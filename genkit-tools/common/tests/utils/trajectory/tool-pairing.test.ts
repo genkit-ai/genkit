@@ -25,13 +25,15 @@ import { makeModelSpan, makeToolSpan, makeTurnSpan } from './mock_data.js';
 
 function makeTrajectorySpans(
   toolSpans: NestedSpanData[],
-  parentMap = new Map<string, NestedSpanData>()
+  parentMap = new Map<string, NestedSpanData>(),
+  subagentByToolSpanId = new Map<string, string>()
 ): TrajectorySpans {
   return {
     parentMap,
     modelSpans: [],
     toolSpans,
     scopeSpans: toolSpans,
+    subagentByToolSpanId,
   };
 }
 
@@ -244,5 +246,180 @@ describe('trajectory tool-pairing helpers', () => {
       actionId: 'unexec-1',
       status: 'in-progress',
     });
+  });
+
+  it.each([
+    {
+      name: 'delegate_to_<agent> request matching plain <agent> subagent span',
+      reqName: 'delegate_to_researcher',
+      spanName: 'researcher',
+      isSubagent: true,
+      expectedSpanId: 'span-1',
+      expectedType: 'subagent',
+    },
+    {
+      name: 'plain <agent> request does not match non-subagent delegate_to_<agent> tool',
+      reqName: 'foo',
+      spanName: 'delegate_to_foo',
+      isSubagent: false,
+      expectedSpanId: undefined,
+      expectedType: 'tool',
+    },
+  ])(
+    'handles subagent name matching ($name)',
+    ({ reqName, spanName, isSubagent, expectedSpanId, expectedType }) => {
+      const modelSpan = makeModelSpan({
+        spanId: 'm1',
+        startTime: 100,
+        endTime: 120,
+      }) as NestedSpanData;
+      const toolSpan = makeToolSpan({
+        spanId: 'span-1',
+        name: spanName,
+        startTime: 130,
+        endTime: 180,
+      }) as NestedSpanData;
+      const subagentMap = isSubagent
+        ? new Map([['span-1', 'sub-traj-1']])
+        : new Map<string, string>();
+
+      const actions = pairStepToolActions(
+        [{ toolRequest: { ref: 'r1', name: reqName } }],
+        modelSpan,
+        undefined,
+        0,
+        'stop',
+        {
+          trajectorySpans: makeTrajectorySpans(
+            [toolSpan],
+            new Map(),
+            subagentMap
+          ),
+          claimedToolSpanIds: new Set(),
+          toolResponses: [],
+        }
+      );
+
+      expect(actions[0]).toMatchObject({
+        actionId: 'r1',
+        type: expectedType,
+        ...(expectedSpanId ? { spanId: expectedSpanId } : {}),
+      });
+      if (!expectedSpanId) {
+        expect(actions[0].spanId).toBeUndefined();
+      }
+    }
+  );
+
+  it('prefers exact short-name matches before normalized subagent matches', () => {
+    const modelSpan = makeModelSpan({
+      spanId: 'm1',
+      startTime: 100,
+      endTime: 120,
+    }) as NestedSpanData;
+    const delegateSpan = makeToolSpan({
+      spanId: 'span-delegate',
+      name: 'delegate_to_researcher',
+      startTime: 125,
+      endTime: 180,
+    }) as NestedSpanData;
+    const exactSpan = makeToolSpan({
+      spanId: 'span-exact',
+      name: 'researcher',
+      startTime: 130,
+      endTime: 160,
+    }) as NestedSpanData;
+
+    const actions = pairStepToolActions(
+      [
+        { toolRequest: { ref: 'r-exact', name: 'researcher' } },
+        { toolRequest: { ref: 'r-del', name: 'delegate_to_researcher' } },
+      ],
+      modelSpan,
+      undefined,
+      0,
+      'stop',
+      {
+        trajectorySpans: makeTrajectorySpans(
+          [delegateSpan, exactSpan],
+          new Map(),
+          new Map([['span-delegate', 'sub-researcher']])
+        ),
+        claimedToolSpanIds: new Set(),
+        toolResponses: [],
+      }
+    );
+
+    expect(actions).toMatchObject([
+      { actionId: 'r-exact', spanId: 'span-exact', type: 'tool' },
+      {
+        actionId: 'r-del',
+        spanId: 'span-delegate',
+        type: 'subagent',
+        subtrajectoryId: 'sub-researcher',
+      },
+    ]);
+  });
+
+  it('propagates type: subagent and subtrajectoryId for failed and in-progress subagent spans', () => {
+    const modelSpan = makeModelSpan({
+      spanId: 'm1',
+      startTime: 100,
+      endTime: 120,
+    }) as NestedSpanData;
+    const failedSub = makeToolSpan({
+      spanId: 'sub-fail',
+      name: 'delegate_to_alpha',
+      startTime: 125,
+      endTime: 150,
+      status: { code: 2, message: 'Subagent crashed' },
+    }) as NestedSpanData;
+    const runningSub = makeToolSpan({
+      spanId: 'sub-run',
+      name: 'delegate_to_beta',
+      startTime: 130,
+      endTime: 0,
+    }) as NestedSpanData;
+
+    const actions = pairStepToolActions(
+      [
+        { toolRequest: { ref: 'c-fail', name: 'delegate_to_alpha' } },
+        { toolRequest: { ref: 'c-run', name: 'delegate_to_beta' } },
+      ],
+      modelSpan,
+      undefined,
+      0,
+      'stop',
+      {
+        trajectorySpans: makeTrajectorySpans(
+          [failedSub, runningSub],
+          new Map(),
+          new Map([
+            ['sub-fail', 'traj-alpha'],
+            ['sub-run', 'traj-beta'],
+          ])
+        ),
+        claimedToolSpanIds: new Set(),
+        toolResponses: [],
+      }
+    );
+
+    expect(actions).toMatchObject([
+      {
+        actionId: 'c-fail',
+        spanId: 'sub-fail',
+        type: 'subagent',
+        subtrajectoryId: 'traj-alpha',
+        status: 'error',
+        error: { message: 'Subagent crashed' },
+      },
+      {
+        actionId: 'c-run',
+        spanId: 'sub-run',
+        type: 'subagent',
+        subtrajectoryId: 'traj-beta',
+        status: 'in-progress',
+      },
+    ]);
   });
 });

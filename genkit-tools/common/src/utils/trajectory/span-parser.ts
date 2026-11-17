@@ -55,6 +55,11 @@ export interface TrajectorySpans {
   toolSpans: NestedSpanData[];
   /** All spans belonging to this trajectory in traversal order. */
   scopeSpans: NestedSpanData[];
+  /**
+   * Maps each delegating tool `spanId` (or direct subagent `spanId` when invoked
+   * without an enclosing tool span) to the delegated child `trajectoryId`.
+   */
+  subagentByToolSpanId: Map<string, string>;
 }
 
 /** Parsed structure of a model span's `genkit:input` JSON attribute. */
