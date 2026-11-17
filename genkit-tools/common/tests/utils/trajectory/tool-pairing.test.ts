@@ -101,6 +101,7 @@ describe('trajectory tool-pairing helpers', () => {
       {
         trajectorySpans: makeTrajectorySpans(toolSpans),
         claimedToolSpanIds: new Set(),
+        resumeDecisions: [],
         toolResponses: [],
       }
     );
@@ -139,6 +140,7 @@ describe('trajectory tool-pairing helpers', () => {
       {
         trajectorySpans: makeTrajectorySpans([v2Tool]),
         claimedToolSpanIds: new Set(),
+        resumeDecisions: [],
         toolResponses: [],
       }
     );
@@ -181,6 +183,7 @@ describe('trajectory tool-pairing helpers', () => {
       {
         trajectorySpans: makeTrajectorySpans([skewedTool], parentMap),
         claimedToolSpanIds: new Set(),
+        resumeDecisions: [],
         toolResponses: [
           {
             part: {
@@ -229,6 +232,7 @@ describe('trajectory tool-pairing helpers', () => {
       {
         trajectorySpans: makeTrajectorySpans([failedTool, inProgressTool]),
         claimedToolSpanIds: new Set(),
+        resumeDecisions: [],
         toolResponses: [],
       }
     );
@@ -297,6 +301,7 @@ describe('trajectory tool-pairing helpers', () => {
           ),
           claimedToolSpanIds: new Set(),
           toolResponses: [],
+          resumeDecisions: [],
         }
       );
 
@@ -347,6 +352,7 @@ describe('trajectory tool-pairing helpers', () => {
         ),
         claimedToolSpanIds: new Set(),
         toolResponses: [],
+        resumeDecisions: [],
       }
     );
 
@@ -401,6 +407,7 @@ describe('trajectory tool-pairing helpers', () => {
         ),
         claimedToolSpanIds: new Set(),
         toolResponses: [],
+        resumeDecisions: [],
       }
     );
 
@@ -419,6 +426,109 @@ describe('trajectory tool-pairing helpers', () => {
         type: 'subagent',
         subtrajectoryId: 'traj-beta',
         status: 'in-progress',
+      },
+    ]);
+  });
+
+  it('keeps resumed lookahead responses from suppressing inferred interrupts, preserves pending siblings, and merges restarted tool.v2 content', () => {
+    const modelSpan = makeModelSpan({
+      spanId: 'm1',
+      startTime: 100,
+      endTime: 120,
+    }) as NestedSpanData;
+    const restartedV2Span = makeToolSpan({
+      spanId: 'restarted-v2',
+      name: '/tool.v2/mcp/bookFlight',
+      startTime: 200,
+      endTime: 250,
+      resumed: { seat: '12A' },
+      output: {
+        output: { pnr: 'XYZ' },
+        content: [{ text: 'Boarding pass' }],
+      },
+    }) as NestedSpanData;
+
+    const toolResponses = collectToolResponses([
+      {
+        messages: [
+          {
+            role: 'tool',
+            metadata: { resumed: true },
+            content: [
+              {
+                toolResponse: {
+                  ref: 'sib-1',
+                  name: 'checkBalance',
+                  output: { ok: true },
+                },
+                metadata: { source: 'pending' },
+              },
+              {
+                toolResponse: {
+                  ref: 'int-1',
+                  name: 'confirmPay',
+                  output: { approved: true },
+                },
+                metadata: { interruptResponse: true },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    const actions = pairStepToolActions(
+      [
+        { toolRequest: { ref: 'sib-1', name: 'checkBalance' } },
+        { toolRequest: { ref: 'int-1', name: 'confirmPay' } },
+        { toolRequest: { ref: 'flt-1', name: 'bookFlight' } },
+      ],
+      modelSpan,
+      undefined,
+      0,
+      'interrupted',
+      {
+        trajectorySpans: makeTrajectorySpans([restartedV2Span]),
+        claimedToolSpanIds: new Set(),
+        toolResponses,
+        resumeDecisions: [
+          {
+            name: 'confirmPay',
+            ref: 'int-1',
+            strategy: 'respond',
+            payload: { approved: true },
+            output: { approved: true },
+          },
+          {
+            name: 'bookFlight',
+            ref: 'flt-1',
+            strategy: 'restart',
+            payload: { seat: '12A' },
+          },
+        ],
+      }
+    );
+
+    expect(actions).toMatchObject([
+      {
+        actionId: 'sib-1',
+        status: 'success',
+        output: { ok: true },
+      },
+      {
+        actionId: 'int-1',
+        status: 'interrupted',
+        interrupt: true,
+        output: { approved: true },
+        resume: { strategy: 'respond', payload: { approved: true } },
+      },
+      {
+        actionId: 'flt-1',
+        status: 'interrupted',
+        interrupt: true,
+        output: { pnr: 'XYZ' },
+        content: [{ text: 'Boarding pass' }],
+        resume: { strategy: 'restart', payload: { seat: '12A' } },
       },
     ]);
   });

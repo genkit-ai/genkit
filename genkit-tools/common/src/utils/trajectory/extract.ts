@@ -39,6 +39,7 @@ import {
   sortSpansChronologically,
   stackTraceSpans,
 } from '../trace.js';
+import { collectScopeResumeDecisions } from './interrupts.js';
 import {
   aggregateUsage,
   extractSpanRuntimeError,
@@ -345,12 +346,14 @@ function resolveTrajectoryOutcome(
   if (scopeFinish === 'aborted') {
     return { status: 'error', finishReason: 'aborted' };
   }
-  const lastStep = steps[steps.length - 1];
+  const lastStep = steps.at(-1);
   if (
     scopeFinish === 'interrupted' ||
     (!scopeFinish &&
       (lastStep?.finishReason === 'interrupted' ||
-        lastStep?.actions.some((a) => a.status === 'interrupted')))
+        steps.some((s) =>
+          s.actions.some((a) => a.status === 'interrupted' && !a.resume)
+        )))
   ) {
     return { status: 'interrupted', finishReason: 'interrupted' };
   }
@@ -448,6 +451,13 @@ function appendModelStep(
   const model = cleanActionName(getSpanName(modelSpan));
   const stepNumber = state.steps.length + 1;
 
+  const isStepInterrupted =
+    actions.some(
+      (a) => a.status === 'interrupted' || a.interrupt !== undefined
+    ) || finishReason === 'interrupted';
+
+  const stepFinishReason = isStepInterrupted ? 'interrupted' : finishReason;
+
   state.steps.push({
     stepId: nextStepId(modelSpan.spanId, state),
     stepNumber,
@@ -460,7 +470,7 @@ function appendModelStep(
     ...(model ? { model } : {}),
     content: contentParts,
     actions,
-    ...(finishReason ? { finishReason } : {}),
+    ...(stepFinishReason ? { finishReason: stepFinishReason } : {}),
     ...(error ? { error } : {}),
     ...(usage ? { usage } : {}),
   });
@@ -487,6 +497,7 @@ function buildTrajectory(
     trajectorySpans,
     claimedToolSpanIds: new Set<string>(),
     toolResponses: collectToolResponses(parsedInputs),
+    resumeDecisions: collectScopeResumeDecisions(parsedInputs),
     emittedMessageSigs: new Set<string>(),
     spanStepCounts: new Map<string, number>(),
     steps: [],
