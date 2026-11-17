@@ -19,6 +19,7 @@ import {
   embedderActionMetadata,
   EmbedderReference,
   GenkitError,
+  GenkitSchema,
   modelActionMetadata,
   ModelReference,
   z,
@@ -288,15 +289,15 @@ export type MistralPlugin = {
     name: keyof typeof SUPPORTED_MISTRAL_MODELS,
     config?: z.infer<typeof MistralChatCompletionConfigSchema>
   ): ModelReference<typeof MistralChatCompletionConfigSchema>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
   embedder(
     name: keyof typeof SUPPORTED_MISTRAL_EMBEDDERS,
     config?: z.infer<typeof MistralEmbeddingConfigSchema>
   ): EmbedderReference<typeof MistralEmbeddingConfigSchema>;
-  embedder(name: string, config?: any): EmbedderReference<z.ZodTypeAny>;
+  embedder(name: string, config?: any): EmbedderReference<GenkitSchema>;
 };
 
-const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
+const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
   return mistralModelRef({
     name,
     info: lookup(SUPPORTED_MISTRAL_MODELS, name)?.info,
@@ -307,7 +308,7 @@ const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
 const embedder = ((
   name: string,
   config?: any
-): EmbedderReference<z.ZodTypeAny> => {
+): EmbedderReference<GenkitSchema> => {
   return mistralEmbedderRef({
     name,
     info: lookup(SUPPORTED_MISTRAL_EMBEDDERS, name)?.info,
