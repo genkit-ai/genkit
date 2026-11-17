@@ -88,7 +88,7 @@ describe('closeObjectSchemas', () => {
         pick: z.union([z.object({ a: z.string() }), z.number()]),
       }),
     }) as any;
-    expect(schema.additionalProperties).toBe(true);
+    expect(schema.additionalProperties).toBeUndefined();
     const closed = closeObjectSchemas(schema) as any;
     expect(closed.additionalProperties).toBe(false);
     const p = closed.properties;

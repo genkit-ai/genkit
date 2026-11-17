@@ -153,12 +153,22 @@ describe('wrapSchemaRoot local references', () => {
     return result.valid;
   }
 
-  it('re-points refs into a reused Zod schema', () => {
-    const Inner = z.object({ n: z.number() });
-    const schema = toJsonSchema({
-      schema: z.array(z.object({ first: Inner, second: Inner })),
-    }) as Record<string, unknown>;
-    expect(JSON.stringify(schema)).toContain('"$ref":"#/items/');
+  it('re-points local JSON pointer refs into $defs', () => {
+    const schema: Record<string, unknown> = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          first: {
+            type: 'object',
+            properties: { n: { type: 'number' } },
+            required: ['n'],
+          },
+          second: { $ref: '#/items/properties/first' },
+        },
+        required: ['first', 'second'],
+      },
+    };
 
     // Strict hosts accept references only to top-level definitions.
     const refs: string[] = [];
@@ -248,10 +258,23 @@ describe('wrapSchemaRoot local references', () => {
   it('treats property and definition names as names, not keywords', () => {
     // `default`, `enum`, `const` and `examples` are data only in keyword
     // position. As property or definition names they hold schemas.
-    const Inner = z.object({ n: z.number() }).strict();
-    const schema = toJsonSchema({
-      schema: z.array(z.object({ default: Inner, other: Inner }).strict()),
-    }) as any;
+    const schema = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          default: {
+            type: 'object',
+            properties: { n: { type: 'number' } },
+            required: ['n'],
+            additionalProperties: false,
+          },
+          other: { $ref: '#/items/properties/default' },
+        },
+        required: ['default', 'other'],
+        additionalProperties: false,
+      },
+    };
     const wrapped = wrapSchemaRoot(schema) as any;
     const refs: string[] = [];
     const collect = (node: unknown): void => {
