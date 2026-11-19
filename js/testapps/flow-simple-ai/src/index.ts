@@ -15,7 +15,6 @@
  */
 
 import { GenkitMetric, genkitEval } from '@genkit-ai/evaluator';
-import { defineFirestoreRetriever } from '@genkit-ai/firebase';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
 import { filesystem, skills, toolApproval } from '@genkit-ai/middleware';
 import { GoogleGenAI } from '@google/genai';
@@ -23,6 +22,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import fs from 'fs';
 import {
+  Document,
   MessageSchema,
   dynamicTool,
   genkit,
@@ -244,7 +244,7 @@ export const jokeWithToolsFlow = ai.defineFlow(
   },
   async (input) => {
     const llmResponse = await ai.generate({
-      model: googleAI.model(input.modelName as string),
+      model: googleAI.model(input.modelName),
       tools,
       output: { schema: z.object({ joke: z.string() }) },
       prompt: `Tell a joke about ${input.subject}.`,
@@ -318,14 +318,7 @@ export const multimodalFlow = ai.defineFlow(
   }
 );
 
-const destinationsRetriever = defineFirestoreRetriever(ai, {
-  name: 'destinationsRetriever',
-  firestore: getFirestore(app),
-  collection: 'destinations',
-  contentField: 'knownFor',
-  embedder: googleAI.embedder('gemini-embedding-001'),
-  vectorField: 'embedding',
-});
+const firestore = getFirestore(app);
 
 export const searchDestinations = ai.defineFlow(
   {
@@ -334,10 +327,26 @@ export const searchDestinations = ai.defineFlow(
     outputSchema: z.string(),
   },
   async (input) => {
-    const docs = await ai.retrieve({
-      retriever: destinationsRetriever,
-      query: input,
-      options: { limit: 5 },
+    // Vector search with the Firestore SDK. Requires a vector index on
+    // `destinations.embedding`.
+    const docs = await ai.run('retrieve', async () => {
+      const [{ embedding }] = await ai.embed({
+        embedder: googleAI.embedder('gemini-embedding-001'),
+        content: input,
+      });
+      const snapshot = await firestore
+        .collection('destinations')
+        .findNearest({
+          vectorField: 'embedding',
+          queryVector: embedding,
+          limit: 5,
+          distanceMeasure: 'COSINE',
+        })
+        .get();
+      return snapshot.docs.map((d) => {
+        const { name, knownFor } = d.data();
+        return Document.fromText(knownFor, { name });
+      });
     });
 
     const result = await ai.generate({
