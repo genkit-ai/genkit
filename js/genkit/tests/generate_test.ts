@@ -25,7 +25,7 @@ import { ModelAction } from '@genkit-ai/ai/model';
 import { Operation, z, type JSONSchema7 } from '@genkit-ai/core';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { dynamicResource, genkit, tool, type GenkitBeta } from '../src/beta.js';
+import { genkit, resource, tool, type GenkitBeta } from '../src/beta.js';
 import {
   defineEchoModel,
   defineProgrammableModel,
@@ -279,6 +279,7 @@ describe('generate', () => {
 
     it('strips out the noop streaming callback', async () => {
       const model = defineEchoModel(ai);
+      // A non-streamed flow's `sendChunk` is the noop sentinel.
       const flow = ai.defineFlow('wrapper', async (_, { sendChunk }) => {
         const response = await ai.generate({
           model: model,
@@ -508,7 +509,7 @@ describe('generate', () => {
         },
         async () => 'tool called 1'
       );
-      const dynamicTestTool2 = ai.dynamicTool(
+      const dynamicTestTool2 = tool(
         {
           name: 'dynamicTestTool2',
           inputJsonSchema: schema,
@@ -683,7 +684,7 @@ describe('generate', () => {
     });
 
     it('calls the dynamic resource', async () => {
-      const dynamicTestResource = dynamicResource(
+      const dynamicTestResource = resource(
         {
           name: 'dynamicTestTool',
           uri: 'foo://foo',
@@ -746,7 +747,7 @@ describe('generate', () => {
           foo: { type: 'string' },
         },
       } as JSONSchema7;
-      const dynamicTestTool = ai.dynamicTool({
+      const dynamicTestTool = tool({
         name: 'dynamicTestTool',
         inputJsonSchema: schema,
         description: 'description',
