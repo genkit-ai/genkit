@@ -36,7 +36,7 @@ import {
   type VertexAI,
 } from '@google-cloud/vertexai';
 import { ApiClient } from '@google-cloud/vertexai/build/src/resources/index.js';
-import { GenkitError, z, type Genkit, type JSONSchema } from 'genkit';
+import { GenkitError, z, type JSONSchema } from 'genkit';
 import {
   getBasicUsageStats,
   modelRef,
@@ -55,6 +55,7 @@ import {
   downloadRequestMedia,
   simulateSystemPrompt,
 } from 'genkit/model/middleware';
+import { model } from 'genkit/plugin';
 import { runInNewSpan } from 'genkit/tracing';
 import { GoogleAuth } from 'google-auth-library';
 import { getGenkitClientHeader, lookup } from './common/index.js';
@@ -1136,11 +1137,10 @@ export function cleanSchema(schema: JSONSchema): JSONSchema {
 }
 
 /**
- * Define a Vertex AI Gemini model.
+ * Creates (does not register) a Vertex AI Gemini model action.
  * @deprecated
  */
 export function defineGeminiKnownModel(
-  ai: Genkit,
   name: string,
   vertexClientFactory: (
     request: GenerateRequest<typeof GeminiConfigSchema>
@@ -1154,7 +1154,6 @@ export function defineGeminiKnownModel(
   if (!model) throw new Error(`Unsupported model: ${name}`);
 
   return defineGeminiModel({
-    ai,
     modelName,
     version: name,
     modelInfo: model?.info,
@@ -1165,11 +1164,10 @@ export function defineGeminiKnownModel(
 }
 
 /**
- * Define a Vertex AI Gemini model.
+ * Creates (does not register) a Vertex AI Gemini model action.
  * @deprecated
  */
 export function defineGeminiModel({
-  ai,
   modelName,
   version,
   modelInfo,
@@ -1177,7 +1175,6 @@ export function defineGeminiModel({
   options,
   debugTraces,
 }: {
-  ai: Genkit;
   modelName: string;
   version: string;
   modelInfo: ModelInfo | undefined;
@@ -1213,7 +1210,7 @@ export function defineGeminiModel({
     );
   }
 
-  return ai.defineModel(
+  return model(
     {
       name: modelName,
       ...modelInfo,
