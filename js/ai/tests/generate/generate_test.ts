@@ -520,8 +520,8 @@ describe('generate', () => {
   });
 
   it('returns a falsy data part as output for a scalar schema', async () => {
-    defineModel(registry, { name: 'zero' }, async (_, sendChunk) => {
-      sendChunk?.({ content: [{ data: 0 }] });
+    defineModel(registry, { name: 'zero' }, async (_, { sendChunk }) => {
+      sendChunk({ content: [{ data: 0 }] });
       return {
         message: { role: 'model', content: [{ data: 0 }] },
         finishReason: 'stop',
@@ -614,9 +614,9 @@ describe('generate', () => {
       defineModel(
         registry,
         { name: 'echo-streaming', supports: { tools: true } },
-        async (input, streamingCallback) => {
-          streamingCallback!({ content: [{ text: 'hello, ' }] });
-          streamingCallback!({ content: [{ text: 'world!' }] });
+        async (input, { sendChunk }) => {
+          sendChunk({ content: [{ text: 'hello, ' }] });
+          sendChunk({ content: [{ text: 'world!' }] });
           return {
             message: input.messages[0],
             finishReason: 'stop',
@@ -656,7 +656,7 @@ describe('generate', () => {
 
       defineModel(
         registry,
-        { apiVersion: 'v2', name: 'echo-streaming', supports: { tools: true } },
+        { name: 'echo-streaming', supports: { tools: true } },
         async (input, { sendChunk }) => {
           sendChunk({ content: [{ text: 'hello, ' }] });
           sendChunk({ content: [{ text: 'world!' }] });
@@ -911,7 +911,6 @@ describe('generate', () => {
     const echoModel = defineModel(
       registry,
       {
-        apiVersion: 'v2',
         name: 'echoModel',
         supports: { tools: true },
       },
@@ -973,7 +972,6 @@ describe('generate', () => {
     const checkContextModel = defineModel(
       registry,
       {
-        apiVersion: 'v2',
         name: 'checkContextModel',
         supports: { context: true },
       },
@@ -1016,7 +1014,6 @@ describe('generate', () => {
     const checkContextModel = defineModel(
       registry,
       {
-        apiVersion: 'v2',
         name: 'checkContextModel',
         supports: { context: true },
       },
@@ -1612,7 +1609,7 @@ describe('generate failures', () => {
     it('drops streamed text with the failed model call while the chunks reached onChunk', async () => {
       defineModel(
         registry,
-        { name: 'streamThenDie', apiVersion: 'v2' },
+        { name: 'streamThenDie' },
         async (_, { sendChunk }) => {
           sendChunk({ content: [{ text: 'a' }] });
           sendChunk({ content: [{ text: 'b' }] });
