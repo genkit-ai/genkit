@@ -1520,6 +1520,53 @@ describe('Interaction Converters', () => {
       });
     });
 
+    it('keeps MCP header names as given', () => {
+      const result = toInteractionConfigTool({
+        mcpServer: {
+          url: 'https://mcp.example.com',
+          headers: { Authorization: 'Bearer x', 'X-Api-Key': 'k' },
+        },
+      });
+      assert.deepStrictEqual(result, {
+        type: 'mcp_server',
+        url: 'https://mcp.example.com',
+        headers: { Authorization: 'Bearer x', 'X-Api-Key': 'k' },
+      });
+    });
+
+    it("keeps a passed-through tool's nested values as given", () => {
+      const parameters = {
+        type: 'object',
+        properties: { userName: { type: 'string' } },
+        required: ['userName'],
+      };
+      const result = toInteractionConfigTool({
+        type: 'function',
+        name: 'lookup',
+        parameters,
+        deferLoading: true,
+      });
+      assert.deepStrictEqual(result, {
+        type: 'function',
+        name: 'lookup',
+        parameters,
+        defer_loading: true,
+      });
+    });
+
+    it('sends snake_case input unchanged', () => {
+      const tool = {
+        type: 'mcp_server',
+        url: 'https://mcp.example.com',
+        allowed_tools: [{ mode: 'validated', tools: ['a'] }],
+      };
+      assert.deepStrictEqual(toInteractionConfigTool(tool), tool);
+      assert.deepStrictEqual(
+        toInteractionConfigTool({ googleMaps: { enable_widget: true } }),
+        { type: 'google_maps', enable_widget: true }
+      );
+    });
+
     it('should handle mcpServer tool configuration and normalize string array allowed_tools to objects', () => {
       const tool = {
         mcpServer: {
