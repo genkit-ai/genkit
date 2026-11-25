@@ -83,8 +83,10 @@ export const indexCatFactsDocumentsFlow = ai.defineFlow(
     outputSchema: z.void(),
   },
   async (facts) => {
-    await catFacts.index(
-      facts.map((text) => Document.fromText(text, { type: 'animal' }))
+    await ai.run('index', () =>
+      catFacts.index(
+        facts.map((text) => Document.fromText(text, { type: 'animal' }))
+      )
     );
   }
 );
@@ -97,8 +99,10 @@ export const indexDogFactsDocumentsFlow = ai.defineFlow(
     outputSchema: z.void(),
   },
   async (facts) => {
-    await dogFacts.index(
-      facts.map((text) => Document.fromText(text, { type: 'animal' }))
+    await ai.run('index', () =>
+      dogFacts.index(
+        facts.map((text) => Document.fromText(text, { type: 'animal' }))
+      )
     );
   }
 );

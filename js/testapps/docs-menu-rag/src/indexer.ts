@@ -58,7 +58,7 @@ export const indexMenu = ai.defineFlow(
     });
 
     // Add documents to the index.
-    await menuStore.index(documents);
+    await ai.run('index', () => menuStore.index(documents));
   }
 );
 

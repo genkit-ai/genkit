@@ -52,7 +52,7 @@ export const localIndexVideo = ai.defineFlow(
       extractVideo(videoUrl)
     );
 
-    await videoStore.index(documents);
+    await ai.run('index', () => videoStore.index(documents));
   }
 );
 

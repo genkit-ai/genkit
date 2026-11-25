@@ -15,7 +15,7 @@
  */
 
 import { GenkitMetric, genkitEval } from '@genkit-ai/evaluator';
-import { googleAI, vertexAI } from '@genkit-ai/google-genai';
+import { googleAI, vertexAI, type GeminiConfig } from '@genkit-ai/google-genai';
 import {
   fallback,
   filesystem,
@@ -44,7 +44,7 @@ logger.setLogLevel('debug');
 
 // Turn off safety checks for evaluation so that the LLM as an evaluator can
 // respond appropriately to potentially harmful content without error.
-export const PERMISSIVE_SAFETY_SETTINGS = {
+export const PERMISSIVE_SAFETY_SETTINGS: GeminiConfig = {
   safetySettings: [
     {
       category: 'HARM_CATEGORY_HATE_SPEECH',

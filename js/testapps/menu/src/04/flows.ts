@@ -48,7 +48,7 @@ export const s04_indexMenuItemsFlow = ai.defineFlow(
       const text = `${menuItem.title} ${menuItem.price} \n ${menuItem.description}`;
       return Document.fromText(text, menuItem);
     });
-    await menuStore.index(documents);
+    await ai.run('index', () => menuStore.index(documents));
     return { rows: menuItems.length };
   }
 );

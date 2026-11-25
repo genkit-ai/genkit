@@ -146,7 +146,7 @@ export const indexMultimodalPdf = ai.defineFlow(
       documents = imageDocs.concat(textDocs);
     }
 
-    await pdfStore.index(documents);
+    await ai.run('index', () => pdfStore.index(documents));
   }
 );
 

@@ -31,7 +31,7 @@ module.exports = {
           Object.values(trace.spans)
             .filter((span) => span.displayName === 'retrieve')
             .flatMap((span) =>
-              JSON.parse(span.attributes['genkit:output'] ?? '[]')
+              JSON.parse(span.attributes?.['genkit:output'] ?? '[]')
             )
             .flatMap((doc) =>
               doc.content.map((part) => part.text).filter(Boolean)
