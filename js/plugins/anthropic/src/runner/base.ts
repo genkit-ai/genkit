@@ -429,7 +429,6 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
    * @param modelName The name of the Anthropic model to use.
    * @param request The Genkit GenerateRequest to convert.
    * @returns The converted Anthropic API non-streaming request body.
-   * @throws An error if an unsupported output format is requested.
    */
   protected abstract toAnthropicRequestBody(
     modelName: string,
@@ -441,7 +440,6 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
    * @param modelName The name of the Anthropic model to use.
    * @param request The Genkit GenerateRequest to convert.
    * @returns The converted Anthropic API streaming request body.
-   * @throws An error if an unsupported output format is requested.
    */
   protected abstract toAnthropicStreamingRequestBody(
     modelName: string,

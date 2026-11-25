@@ -95,7 +95,7 @@ const BETA_APIS = [
  * Anthropic requires `additionalProperties: false` on all object types.
  * @see https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations
  */
-function toAnthropicSchema(
+export function toAnthropicSchema(
   schema: Record<string, unknown>
 ): Record<string, unknown> {
   const out = structuredClone(schema);

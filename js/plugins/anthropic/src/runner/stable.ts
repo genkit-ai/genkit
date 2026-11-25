@@ -25,6 +25,7 @@ import type {
   MessageCreateParamsStreaming,
   MessageParam,
   MessageStreamEvent,
+  OutputConfig,
   RedactedThinkingBlockParam,
   TextBlockParam,
   ThinkingBlockParam,
@@ -47,6 +48,7 @@ import {
 } from '../types.js';
 import { checkModelName, removeUndefinedProperties } from '../utils.js';
 import { BaseRunner } from './base.js';
+import { toAnthropicSchema } from './beta.js';
 import {
   citationsDeltaToPart,
   redactedThinkingBlockToPart,
@@ -219,12 +221,6 @@ export class Runner extends BaseRunner<RunnerTypes> {
     modelName: string,
     request: GenerateRequest<typeof AnthropicConfigSchema>
   ): MessageCreateParamsNonStreaming {
-    if (request.output?.format && request.output.format !== 'text') {
-      throw new Error(
-        `Only text output format is supported for Claude models currently`
-      );
-    }
-
     const { system, messages } = this.toAnthropicMessages(request.messages);
     const mappedModelName =
       request.config?.version ?? checkModelName(modelName);
@@ -263,6 +259,8 @@ export class Runner extends BaseRunner<RunnerTypes> {
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
       ...restConfig,
+      // After restConfig so the schema format is not overwritten.
+      output_config: this.toAnthropicOutputConfig(request),
     };
 
     return removeUndefinedProperties(body);
@@ -272,12 +270,6 @@ export class Runner extends BaseRunner<RunnerTypes> {
     modelName: string,
     request: GenerateRequest<typeof AnthropicConfigSchema>
   ): MessageCreateParamsStreaming {
-    if (request.output?.format && request.output.format !== 'text') {
-      throw new Error(
-        `Only text output format is supported for Claude models currently`
-      );
-    }
-
     const { system, messages } = this.toAnthropicMessages(request.messages);
     const mappedModelName =
       request.config?.version ?? checkModelName(modelName);
@@ -318,6 +310,8 @@ export class Runner extends BaseRunner<RunnerTypes> {
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
       ...restConfig,
+      // After restConfig so the schema format is not overwritten.
+      output_config: this.toAnthropicOutputConfig(request),
     };
 
     return removeUndefinedProperties(body);
@@ -490,5 +484,37 @@ export class Runner extends BaseRunner<RunnerTypes> {
       custom: response,
       raw: response,
     };
+  }
+
+  /**
+   * Builds `output_config`, adding the JSON schema format to the user's
+   * config when constrained output is requested. The schema from
+   * `request.output` replaces any `format` in `config.output_config`.
+   */
+  private toAnthropicOutputConfig(
+    request: GenerateRequest<typeof AnthropicConfigSchema>
+  ): OutputConfig | undefined {
+    const userOutputConfig = request.config?.output_config as
+      OutputConfig | undefined;
+    if (!this.isStructuredOutputEnabled(request)) {
+      return userOutputConfig;
+    }
+    return {
+      ...userOutputConfig,
+      format: {
+        type: 'json_schema',
+        schema: toAnthropicSchema(request.output!.schema!),
+      },
+    };
+  }
+
+  private isStructuredOutputEnabled(
+    request: GenerateRequest<typeof AnthropicConfigSchema>
+  ): boolean {
+    return !!(
+      request.output?.schema &&
+      request.output.constrained &&
+      request.output.format === 'json'
+    );
   }
 }
