@@ -28,7 +28,6 @@ import {
   type EmbedderInfo,
   type ExecutablePrompt,
   type GenerateOptions,
-  type GenerateRequest,
   type GenerateResponse,
   type GenerateResponseChunk,
   type GenerateStreamResponse,
