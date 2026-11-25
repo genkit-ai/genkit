@@ -28,6 +28,7 @@ import {
   McpHostOptionsWithCache,
 } from './client/index.js';
 import { GenkitMcpServer } from './server.js';
+export { type McpToolResponseMode } from './util/tools.js';
 export {
   GenkitMcpClient,
   GenkitMcpHost,
@@ -79,11 +80,8 @@ export interface McpServerOptions {
  * @param options Configuration for the MCP Client Host, including the definitions of MCP servers to connect to.
  * @returns A new instance of GenkitMcpHost.
  */
-export function defineMcpHost<M extends boolean = false>(
-  ai: Genkit,
-  options: McpHostOptionsWithCache<M>
-) {
-  const mcpHost = new GenkitMcpHost<M>(options);
+export function defineMcpHost(ai: Genkit, options: McpHostOptionsWithCache) {
+  const mcpHost = new GenkitMcpHost(options);
   const dap = ai.defineDynamicActionProvider(
     {
       name: options.name,
@@ -129,11 +127,11 @@ export function defineMcpHost<M extends boolean = false>(
  *                to the MCP server and its behavior.
  * @returns A new instance of GenkitMcpClient.
  */
-export function defineMcpClient<M extends boolean = false>(
+export function defineMcpClient(
   ai: Genkit,
-  options: McpClientOptionsWithCache<M>
+  options: McpClientOptionsWithCache
 ) {
-  const mcpClient = new GenkitMcpClient<M>(options);
+  const mcpClient = new GenkitMcpClient(options);
   const dap = ai.defineDynamicActionProvider(
     {
       name: options.name,
