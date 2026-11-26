@@ -9,6 +9,9 @@
   ],
   "version": "1.45.0",
   "type": "commonjs",
+  "engines": {
+    "node": ">=22.12"
+  },
   "main": "./lib/index.js",
   "scripts": {
     "check": "tsc -p tsconfig.test.json",
