@@ -8,17 +8,17 @@
     "generative-ai"
   ],
   "version": "1.45.0",
-  "type": "commonjs",
+  "type": "module",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
     "check": "tsc -p tsconfig.test.json",
-    "compile": "tsup-node",
+    "compile": "tsc",
     "build:clean": "rimraf ./lib",
-    "build": "pnpm genversion && pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
-    "test": "node --import tsx --test tests/*_test.ts",
+    "build": "genversion -esf src/__codegen/version.ts && rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
+    "test": "tsc -p tsconfig.test.json && node --import tsx --test tests/*_test.ts",
     "genversion": "genversion -esf src/__codegen/version.ts"
   },
   "repository": {
@@ -49,119 +49,61 @@
     "@types/node": "^22.15.3",
     "genversion": "^3.2.0",
     "rimraf": "^6.0.1",
-    "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.9.3",
     "zod": "^4.6.7"
   },
-  "types": "lib/index.d.ts",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
   "exports": {
     ".": {
-      "import": {
-        "types": "./lib/index.d.mts",
-        "default": "./lib/index.mjs"
-      },
-      "require": {
-        "types": "./lib/index.d.ts",
-        "default": "./lib/index.js"
-      },
+      "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
     "./async": {
-      "import": {
-        "types": "./lib/async.d.mts",
-        "default": "./lib/async.mjs"
-      },
-      "require": {
-        "types": "./lib/async.d.ts",
-        "default": "./lib/async.js"
-      },
+      "types": "./lib/async.d.ts",
       "default": "./lib/async.js"
     },
     "./registry": {
-      "import": {
-        "types": "./lib/registry.d.mts",
-        "default": "./lib/registry.mjs"
-      },
-      "require": {
-        "types": "./lib/registry.d.ts",
-        "default": "./lib/registry.js"
-      },
+      "types": "./lib/registry.d.ts",
       "default": "./lib/registry.js"
     },
     "./tracing": {
-      "import": {
-        "types": "./lib/tracing.d.mts",
-        "default": "./lib/tracing.mjs"
-      },
-      "require": {
-        "types": "./lib/tracing.d.ts",
-        "default": "./lib/tracing.js"
-      },
+      "types": "./lib/tracing.d.ts",
       "default": "./lib/tracing.js"
     },
     "./logging": {
-      "import": {
-        "types": "./lib/logging.d.mts",
-        "default": "./lib/logging.mjs"
-      },
-      "require": {
-        "types": "./lib/logging.d.ts",
-        "default": "./lib/logging.js"
-      },
+      "types": "./lib/logging.d.ts",
       "default": "./lib/logging.js"
     },
     "./schema": {
-      "import": {
-        "types": "./lib/schema.d.mts",
-        "default": "./lib/schema.mjs"
-      },
-      "require": {
-        "types": "./lib/schema.d.ts",
-        "default": "./lib/schema.js"
-      },
+      "types": "./lib/schema.d.ts",
       "default": "./lib/schema.js"
     },
     "./node": {
-      "import": {
-        "types": "./lib/node.d.mts",
-        "default": "./lib/node.mjs"
-      },
-      "require": {
-        "types": "./lib/node.d.ts",
-        "default": "./lib/node.js"
-      },
+      "types": "./lib/node.d.ts",
       "default": "./lib/node.js"
     }
   },
   "typesVersions": {
     "*": {
-      "metrics": [
-        "lib/metrics"
+      "async": [
+        "lib/async.d.ts"
       ],
       "registry": [
-        "lib/registry"
+        "lib/registry.d.ts"
       ],
       "tracing": [
-        "lib/tracing"
+        "lib/tracing.d.ts"
       ],
       "logging": [
-        "lib/logging"
-      ],
-      "config": [
-        "lib/config"
-      ],
-      "runtime": [
-        "lib/runtime"
+        "lib/logging.d.ts"
       ],
       "schema": [
-        "lib/schema"
+        "lib/schema.d.ts"
       ],
       "node": [
-        "lib/node"
-      ],
-      "async": [
-        "lib/async"
+        "lib/node.d.ts"
       ]
     }
   },

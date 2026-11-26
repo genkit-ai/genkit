@@ -8,18 +8,17 @@
     "generative-ai"
   ],
   "version": "1.45.0",
-  "type": "commonjs",
+  "type": "module",
   "engines": {
     "node": ">=22.12"
   },
-  "main": "./lib/index.js",
   "scripts": {
     "check": "tsc -p tsconfig.test.json",
-    "compile": "tsup-node",
+    "compile": "tsc",
     "build:clean": "rimraf ./lib",
-    "build": "pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
-    "test": "node --import tsx --test tests/*_test.ts",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
+    "test": "tsc -p tsconfig.test.json && node --import tsx --test tests/*_test.ts",
     "test:watch": "node --watch --import tsx --test tests/*_test.ts"
   },
   "homepage": "https://genkit.dev",
@@ -46,7 +45,6 @@
     "@valibot/to-json-schema": "^1.8.0",
     "arktype": "^2.2.9",
     "rimraf": "^6.0.1",
-    "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.9.3",
     "valibot": "^1.5.0",
@@ -55,282 +53,141 @@
   "files": [
     "lib"
   ],
-  "types": "lib/index.d.ts",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
   "exports": {
     ".": {
-      "import": {
-        "types": "./lib/index.d.mts",
-        "default": "./lib/index.mjs"
-      },
-      "require": {
-        "types": "./lib/index.d.ts",
-        "default": "./lib/index.js"
-      },
+      "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
     "./registry": {
-      "import": {
-        "types": "./lib/registry.d.mts",
-        "default": "./lib/registry.mjs"
-      },
-      "require": {
-        "types": "./lib/registry.d.ts",
-        "default": "./lib/registry.js"
-      },
+      "types": "./lib/registry.d.ts",
       "default": "./lib/registry.js"
     },
     "./beta": {
-      "import": {
-        "types": "./lib/beta.d.mts",
-        "default": "./lib/beta.mjs"
-      },
-      "require": {
-        "types": "./lib/beta.d.ts",
-        "default": "./lib/beta.js"
-      },
+      "types": "./lib/beta.d.ts",
       "default": "./lib/beta.js"
     },
     "./tracing": {
-      "import": {
-        "types": "./lib/tracing.d.mts",
-        "default": "./lib/tracing.mjs"
-      },
-      "require": {
-        "types": "./lib/tracing.d.ts",
-        "default": "./lib/tracing.js"
-      },
+      "types": "./lib/tracing.d.ts",
       "default": "./lib/tracing.js"
     },
     "./logging": {
-      "import": {
-        "types": "./lib/logging.d.mts",
-        "default": "./lib/logging.mjs"
-      },
-      "require": {
-        "types": "./lib/logging.d.ts",
-        "default": "./lib/logging.js"
-      },
+      "types": "./lib/logging.d.ts",
       "default": "./lib/logging.js"
     },
     "./schema": {
-      "import": {
-        "types": "./lib/schema.d.mts",
-        "default": "./lib/schema.mjs"
-      },
-      "require": {
-        "types": "./lib/schema.d.ts",
-        "default": "./lib/schema.js"
-      },
+      "types": "./lib/schema.d.ts",
       "default": "./lib/schema.js"
     },
     "./formats": {
-      "import": {
-        "types": "./lib/formats.d.mts",
-        "default": "./lib/formats.mjs"
-      },
-      "require": {
-        "types": "./lib/formats.d.ts",
-        "default": "./lib/formats.js"
-      },
+      "types": "./lib/formats.d.ts",
       "default": "./lib/formats.js"
     },
     "./retriever": {
-      "import": {
-        "types": "./lib/retriever.d.mts",
-        "default": "./lib/retriever.mjs"
-      },
-      "require": {
-        "types": "./lib/retriever.d.ts",
-        "default": "./lib/retriever.js"
-      },
+      "types": "./lib/retriever.d.ts",
       "default": "./lib/retriever.js"
     },
     "./reranker": {
-      "import": {
-        "types": "./lib/reranker.d.mts",
-        "default": "./lib/reranker.mjs"
-      },
-      "require": {
-        "types": "./lib/reranker.d.ts",
-        "default": "./lib/reranker.js"
-      },
+      "types": "./lib/reranker.d.ts",
       "default": "./lib/reranker.js"
     },
     "./embedder": {
-      "import": {
-        "types": "./lib/embedder.d.mts",
-        "default": "./lib/embedder.mjs"
-      },
-      "require": {
-        "types": "./lib/embedder.d.ts",
-        "default": "./lib/embedder.js"
-      },
+      "types": "./lib/embedder.d.ts",
       "default": "./lib/embedder.js"
     },
     "./evaluator": {
-      "import": {
-        "types": "./lib/evaluator.d.mts",
-        "default": "./lib/evaluator.mjs"
-      },
-      "require": {
-        "types": "./lib/evaluator.d.ts",
-        "default": "./lib/evaluator.js"
-      },
+      "types": "./lib/evaluator.d.ts",
       "default": "./lib/evaluator.js"
     },
     "./model": {
-      "import": {
-        "types": "./lib/model.d.mts",
-        "default": "./lib/model.mjs"
-      },
-      "require": {
-        "types": "./lib/model.d.ts",
-        "default": "./lib/model.js"
-      },
+      "types": "./lib/model.d.ts",
       "default": "./lib/model.js"
     },
     "./model/middleware": {
-      "import": {
-        "types": "./lib/middleware.d.mts",
-        "default": "./lib/middleware.mjs"
-      },
-      "require": {
-        "types": "./lib/middleware.d.ts",
-        "default": "./lib/middleware.js"
-      },
+      "types": "./lib/middleware.d.ts",
       "default": "./lib/middleware.js"
     },
     "./extract": {
-      "import": {
-        "types": "./lib/extract.d.mts",
-        "default": "./lib/extract.mjs"
-      },
-      "require": {
-        "types": "./lib/extract.d.ts",
-        "default": "./lib/extract.js"
-      },
+      "types": "./lib/extract.d.ts",
       "default": "./lib/extract.js"
     },
     "./testing": {
-      "import": {
-        "types": "./lib/testing.d.mts",
-        "default": "./lib/testing.mjs"
-      },
-      "require": {
-        "types": "./lib/testing.d.ts",
-        "default": "./lib/testing.js"
-      },
+      "types": "./lib/testing.d.ts",
       "default": "./lib/testing.js"
     },
     "./tool": {
-      "import": {
-        "types": "./lib/tool.d.mts",
-        "default": "./lib/tool.mjs"
-      },
-      "require": {
-        "types": "./lib/tool.d.ts",
-        "default": "./lib/tool.js"
-      },
+      "types": "./lib/tool.d.ts",
       "default": "./lib/tool.js"
     },
     "./plugin": {
-      "import": {
-        "types": "./lib/plugin.d.mts",
-        "default": "./lib/plugin.mjs"
-      },
-      "require": {
-        "types": "./lib/plugin.d.ts",
-        "default": "./lib/plugin.js"
-      },
+      "types": "./lib/plugin.d.ts",
       "default": "./lib/plugin.js"
     },
     "./beta/client": {
-      "import": {
-        "types": "./lib/client/index.d.mts",
-        "default": "./lib/client/index.mjs"
-      },
-      "require": {
-        "types": "./lib/client/index.d.ts",
-        "default": "./lib/client/index.js"
-      },
+      "types": "./lib/client/index.d.ts",
       "default": "./lib/client/index.js"
     },
     "./context": {
-      "import": {
-        "types": "./lib/context.d.mts",
-        "default": "./lib/context.mjs"
-      },
-      "require": {
-        "types": "./lib/context.d.ts",
-        "default": "./lib/context.js"
-      },
+      "types": "./lib/context.d.ts",
       "default": "./lib/context.js"
     }
   },
   "typesVersions": {
     "*": {
-      "metrics": [
-        "lib/metrics"
+      "registry": [
+        "lib/registry.d.ts"
       ],
       "beta": [
-        "lib/beta"
-      ],
-      "registry": [
-        "lib/registry"
+        "lib/beta.d.ts"
       ],
       "tracing": [
-        "lib/tracing"
+        "lib/tracing.d.ts"
       ],
       "logging": [
-        "lib/logging"
-      ],
-      "config": [
-        "lib/config"
-      ],
-      "runtime": [
-        "lib/runtime"
+        "lib/logging.d.ts"
       ],
       "schema": [
-        "lib/schema"
+        "lib/schema.d.ts"
       ],
       "formats": [
-        "lib/formats"
+        "lib/formats.d.ts"
       ],
       "retriever": [
-        "lib/retriever"
-      ],
-      "embedder": [
-        "lib/embedder"
-      ],
-      "evaluator": [
-        "lib/evaluator"
-      ],
-      "model": [
-        "lib/model"
-      ],
-      "model/middleware": [
-        "lib/middleware"
-      ],
-      "extract": [
-        "lib/extract"
-      ],
-      "testing": [
-        "lib/testing"
-      ],
-      "tool": [
-        "lib/tool"
-      ],
-      "plugin": [
-        "lib/plugin"
-      ],
-      "beta/client": [
-        "lib/client/index"
-      ],
-      "context": [
-        "lib/context"
+        "lib/retriever.d.ts"
       ],
       "reranker": [
-        "lib/reranker"
+        "lib/reranker.d.ts"
+      ],
+      "embedder": [
+        "lib/embedder.d.ts"
+      ],
+      "evaluator": [
+        "lib/evaluator.d.ts"
+      ],
+      "model": [
+        "lib/model.d.ts"
+      ],
+      "model/middleware": [
+        "lib/middleware.d.ts"
+      ],
+      "extract": [
+        "lib/extract.d.ts"
+      ],
+      "testing": [
+        "lib/testing.d.ts"
+      ],
+      "tool": [
+        "lib/tool.d.ts"
+      ],
+      "plugin": [
+        "lib/plugin.d.ts"
+      ],
+      "beta/client": [
+        "lib/client/index.d.ts"
+      ],
+      "context": [
+        "lib/context.d.ts"
       ]
     }
   }

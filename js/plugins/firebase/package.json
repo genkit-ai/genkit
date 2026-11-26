@@ -13,16 +13,16 @@
     "generative-ai"
   ],
   "version": "1.45.0",
-  "type": "commonjs",
+  "type": "module",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "check": "tsc",
-    "compile": "tsup-node",
+    "check": "tsc --noEmit",
+    "compile": "tsc",
     "build:clean": "rimraf ./lib",
-    "build": "pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
     "test": "firebase emulators:exec 'vitest run' --config tests/emulator/firebase.json"
   },
   "repository": {
@@ -52,68 +52,40 @@
     "firebase-tools": "^13.13.2",
     "genkit": "workspace:*",
     "rimraf": "^6.0.1",
-    "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.9.3",
     "vitest": "^4.1.0"
   },
+  "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
     ".": {
-      "import": {
-        "types": "./lib/index.d.mts",
-        "default": "./lib/index.mjs"
-      },
-      "require": {
-        "types": "./lib/index.d.ts",
-        "default": "./lib/index.js"
-      },
+      "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
     "./beta/data-connect": {
-      "import": {
-        "types": "./lib/beta/data-connect.d.mts",
-        "default": "./lib/beta/data-connect.mjs"
-      },
-      "require": {
-        "types": "./lib/beta/data-connect.d.ts",
-        "default": "./lib/beta/data-connect.js"
-      },
+      "types": "./lib/beta/data-connect.d.ts",
       "default": "./lib/beta/data-connect.js"
     },
     "./beta": {
-      "import": {
-        "types": "./lib/beta.d.mts",
-        "default": "./lib/beta.mjs"
-      },
-      "require": {
-        "types": "./lib/beta.d.ts",
-        "default": "./lib/beta.js"
-      },
+      "types": "./lib/beta.d.ts",
       "default": "./lib/beta.js"
     },
     "./context": {
-      "import": {
-        "types": "./lib/context.d.mts",
-        "default": "./lib/context.mjs"
-      },
-      "require": {
-        "types": "./lib/context.d.ts",
-        "default": "./lib/context.js"
-      },
+      "types": "./lib/context.d.ts",
       "default": "./lib/context.js"
     }
   },
   "typesVersions": {
     "*": {
       "beta/data-connect": [
-        "lib/beta/data-connect"
+        "lib/beta/data-connect.d.ts"
       ],
       "beta": [
-        "lib/beta"
+        "lib/beta.d.ts"
       ],
       "context": [
-        "lib/context"
+        "lib/context.d.ts"
       ]
     }
   },
