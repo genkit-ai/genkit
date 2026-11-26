@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from '@jest/globals';
 import { z } from 'genkit';
 import type { GenerateRequest } from 'genkit/model';
 import { toJsonSchema } from 'genkit/schema';
+import { describe, expect, it } from 'vitest';
 import { toOpenAIRequestBody } from '../src/model';
 import { closeObjectSchemas } from '../src/strict-schema';
 

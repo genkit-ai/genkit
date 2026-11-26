@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { genkit, z } from 'genkit';
 import type { GenerateRequest } from 'genkit/model';
 import { toJsonSchema, validateSchema } from 'genkit/schema';
 import OpenAI from 'openai';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   compatOaiModelRef,
   defineCompatOpenAIModel,

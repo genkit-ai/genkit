@@ -14,18 +14,11 @@
  * limitations under the License.
  */
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from '@jest/globals';
 import * as fs from 'fs';
 import { genkit, z, type Genkit, type MessageData } from 'genkit';
 import { logger } from 'genkit/logging';
 import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mistral } from '../src/mistral';
 import { MistralChatCompletionConfigSchema } from '../src/mistral/mistral';
 import { FakeOpenAIServer } from './fake_openai_server';
@@ -1794,7 +1787,7 @@ describe('mistral plugin', () => {
         statusCode: 500,
         body: { object: 'error', message: 'boom', type: 'internal' },
       });
-      const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
       const getWeather = noRetryAi.defineTool(
         {
           name: 'getWeather',

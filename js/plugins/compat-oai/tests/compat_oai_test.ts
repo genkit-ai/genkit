@@ -15,14 +15,6 @@
  * limitations under the License.
  */
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from '@jest/globals';
 import type {
   GenerateRequest,
   GenerateResponseChunkData,
@@ -38,7 +30,8 @@ import type {
   ChatCompletionMessageToolCall,
   ChatCompletionRole,
 } from 'openai/resources/index.mjs';
-import { defineCompatOpenAIEmbedder } from '../src/embedder';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineCompatOpenAIEmbedder } from '../src/embedder.js';
 import {
   ModelRequestBuilder,
   fromOpenAIChoice,
@@ -50,15 +43,15 @@ import {
   toOpenAIRole,
   toOpenAITextAndMedia,
   toOpenAITool,
-} from '../src/model';
-import { FakeOpenAIServer } from './fake_openai_server';
+} from '../src/model.js';
+import { FakeOpenAIServer } from './fake_openai_server.js';
 
-jest.mock('genkit/model', () => {
+vi.mock('genkit/model', async () => {
   const originalModule =
-    jest.requireActual<typeof import('genkit/model')>('genkit/model');
+    await vi.importActual<typeof import('genkit/model')>('genkit/model');
   return {
     ...originalModule,
-    defineModel: jest.fn((_, runner) => {
+    defineModel: vi.fn((_, runner) => {
       return runner;
     }),
   };
@@ -1950,7 +1943,7 @@ describe('openAIModelRunner', () => {
     const openaiClient = {
       chat: {
         completions: {
-          create: jest.fn(async () => ({
+          create: vi.fn(async () => ({
             choices: [{ message: { content: 'response' } }],
           })),
         },
@@ -1990,7 +1983,7 @@ describe('openAIModelRunner', () => {
       ],
     };
     const openaiClient = {
-      chat: { completions: { create: jest.fn(async () => reply) } },
+      chat: { completions: { create: vi.fn(async () => reply) } },
     } as unknown as OpenAI;
 
     const unmarked = await openAIModelRunner(
@@ -2022,7 +2015,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 // Simulate OpenAI SDK request streaming
                 new (class {
@@ -2052,8 +2045,8 @@ describe('openAIModelRunner', () => {
         },
       },
     };
-    const sendChunk = jest.fn();
-    const abortSignal = jest.fn();
+    const sendChunk = vi.fn();
+    const abortSignal = vi.fn();
     const runner = openAIModelRunner(
       'gpt-4o',
       openaiClient as unknown as OpenAI
@@ -2114,7 +2107,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2213,7 +2206,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2298,7 +2291,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2414,7 +2407,7 @@ describe('openAIModelRunner', () => {
       beta: {
         chat: {
           completions: {
-            stream: jest.fn(
+            stream: vi.fn(
               () =>
                 new (class {
                   i = 0;
@@ -2489,7 +2482,7 @@ describe('openAIModelRunner', () => {
     const openaiClient = {
       chat: {
         completions: {
-          create: jest.fn(async () => ({
+          create: vi.fn(async () => ({
             choices: [{ message: { content: 'response' } }],
           })),
         },
@@ -2729,7 +2722,7 @@ describe('openAIModelRunner', () => {
         const openaiClient = {
           chat: {
             completions: {
-              create: jest.fn(async () => {
+              create: vi.fn(async () => {
                 throw tc.error;
               }),
             },
@@ -2752,7 +2745,7 @@ describe('openAIModelRunner', () => {
       const openaiClient = {
         chat: {
           completions: {
-            create: jest.fn(async () => {
+            create: vi.fn(async () => {
               throw error;
             }),
           },
@@ -2978,7 +2971,7 @@ describe('openAIModelRunner runner options', () => {
 
 describe('defineCompatOpenAIEmbedder', () => {
   function fakeEmbeddingsClient() {
-    const create = jest.fn(async (_body: unknown) => ({
+    const create = vi.fn(async (_body: unknown) => ({
       data: [{ embedding: [0.1, 0.2] }],
     }));
     return {
