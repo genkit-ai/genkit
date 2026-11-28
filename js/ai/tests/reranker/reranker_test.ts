@@ -24,6 +24,7 @@ import {
   rerank,
   reranker,
   rerankerRef,
+  type RerankerParams,
 } from '../../src/reranker';
 import { Document } from '../../src/retriever';
 
@@ -56,6 +57,19 @@ describe('reranker', () => {
 
       assert.equal(result.length, 1);
       assert.equal(result[0].text, 'one');
+    });
+
+    it('reports an unresolved reranker when a JavaScript caller passes a nullish value', async () => {
+      for (const value of [null, undefined]) {
+        await assert.rejects(
+          rerank(registry, {
+            reranker: value as unknown as RerankerParams['reranker'],
+            query: 'example',
+            documents: [Document.fromText('one')],
+          }),
+          { name: 'Error', message: 'Unable to resolve the reranker' }
+        );
+      }
     });
 
     it('reranks documents based on custom logic', async () => {
