@@ -40,6 +40,7 @@ import {
 } from '../image.js';
 import { openAICompatible, PluginOptions } from '../index.js';
 import { defineCompatOpenAIModel } from '../model.js';
+import { lookup } from '../utils.js';
 import {
   gptImage1RequestBuilder,
   GPTImageConfigSchema,
@@ -137,11 +138,11 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
         return embedderActionMetadata({
           name: model.id,
           configSchema: TextEmbeddingConfigSchema,
-          info: SUPPORTED_EMBEDDING_MODELS[model.id]?.info,
+          info: lookup(SUPPORTED_EMBEDDING_MODELS, model.id)?.info,
         });
       } else if (isGptImageModel(model.id) || model.id.includes('dall-e')) {
         const modelRef =
-          SUPPORTED_IMAGE_MODELS[model.id] ??
+          lookup(SUPPORTED_IMAGE_MODELS, model.id) ??
           openAIImageModelRef({ name: model.id });
         return modelActionMetadata({
           name: modelRef.name,
@@ -150,7 +151,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
         });
       } else if (model.id.includes('tts')) {
         const modelRef =
-          SUPPORTED_TTS_MODELS[model.id] ??
+          lookup(SUPPORTED_TTS_MODELS, model.id) ??
           openAISpeechModelRef({ name: model.id });
         return modelActionMetadata({
           name: modelRef.name,
@@ -159,7 +160,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
         });
       } else if (model.id.includes('whisper')) {
         const modelRef =
-          SUPPORTED_WHISPER_MODELS[model.id] ??
+          lookup(SUPPORTED_WHISPER_MODELS, model.id) ??
           openAIWhisperModelRef({ name: model.id });
         return modelActionMetadata({
           name: modelRef.name,
@@ -168,7 +169,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
         });
       } else if (model.id.includes('transcribe')) {
         const modelRef =
-          SUPPORTED_STT_MODELS[model.id] ??
+          lookup(SUPPORTED_STT_MODELS, model.id) ??
           openAITranscriptionModelRef({ name: model.id });
         return modelActionMetadata({
           name: modelRef.name,
@@ -177,7 +178,8 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
         });
       } else {
         const modelRef =
-          SUPPORTED_GPT_MODELS[model.id] ?? openAIModelRef({ name: model.id });
+          lookup(SUPPORTED_GPT_MODELS, model.id) ??
+          openAIModelRef({ name: model.id });
         return modelActionMetadata({
           name: modelRef.name,
           info: modelRef.info,
@@ -189,10 +191,15 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
 };
 
 export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
-  const pluginOptions = { name: 'openai', ...options };
-  return openAICompatible({
+  // objectSchemaRoot is internal: it reaches the models below through
+  // pluginOptions but is not a public option.
+  const pluginOptions = {
     name: 'openai',
     ...options,
+    objectSchemaRoot: true,
+  };
+  return openAICompatible({
+    ...pluginOptions,
     initializer: async (client) => {
       const models = [] as ResolvableAction[];
       models.push(

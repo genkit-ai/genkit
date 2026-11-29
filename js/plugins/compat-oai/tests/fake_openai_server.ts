@@ -33,6 +33,8 @@ export class FakeOpenAIServer {
     headers: http.IncomingHttpHeaders;
     body: any;
     path: string;
+    method?: string;
+    url?: string;
   }[] = [];
   private expectedApiKey?: string;
 
@@ -51,6 +53,8 @@ export class FakeOpenAIServer {
         headers: req.headers,
         body: parsedBody,
         path: req.url ?? '',
+        method: req.method,
+        url: req.url,
       });
 
       if (this.expectedApiKey) {
