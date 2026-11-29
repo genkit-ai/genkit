@@ -23,6 +23,7 @@ import {
   logger,
   notifyAnalyticsIfFirstRun,
   record,
+  resolveInitialLogLevel,
   type LogLevel,
 } from '@genkit-ai/tools-common/utils';
 import type { Command } from 'commander';
@@ -98,17 +99,10 @@ export async function startCLI(): Promise<void> {
     .addOption(
       new Option(
         '--log-level <level>',
-        `Set log level for CLI and internal servers (${LOG_LEVELS.join(', ')})`
-      )
-        .argParser(parseCliLogLevel)
-        .env('GENKIT_LOG_LEVEL')
+        `Set log level for CLI and internal servers (${LOG_LEVELS.join(', ')}) (env: GENKIT_LOG_LEVEL)`
+      ).argParser(parseCliLogLevel)
     )
-    .hook('preAction', async (command, actionCommand) => {
-      const logLevel = command.opts<{ logLevel?: LogLevel }>().logLevel;
-      if (logLevel) {
-        logger.level = logLevel;
-      }
-
+    .hook('preAction', async (_command, actionCommand) => {
       // For now only record known command names, to avoid tools plugins causing
       // arbitrary text to get recorded. Once we launch tools plugins, we'll have
       // to give this more thought
@@ -169,6 +163,9 @@ export async function startCLI(): Promise<void> {
   );
   const isNonInteractive = process.argv.includes('--non-interactive');
   const { operands } = program.parseOptions(process.argv.slice(2));
+  logger.level =
+    program.opts<{ logLevel?: LogLevel }>().logLevel ??
+    resolveInitialLogLevel();
   const isMcpCommand = operands[0] === 'mcp';
   if (
     isStderrTTY() &&

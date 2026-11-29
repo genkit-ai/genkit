@@ -115,21 +115,22 @@ describe('option-parsers', () => {
     );
   });
 
-  it.each([
-    ['debug', 'debug'],
-    ['INFO', 'info'],
-    ['Warn', 'warn'],
-    ['error', 'error'],
-  ])('parseCliLogLevel accepts %s as %s', (input, expected) => {
-    expect(parseCliLogLevel(input)).toBe(expected);
-  });
+  describe('parseCliLogLevel', () => {
+    it.each([
+      ['debug', 'debug'],
+      ['INFO', 'info'],
+      ['Warn', 'warn'],
+      ['error', 'error'],
+    ])('accepts %s as %s', (input, expected) => {
+      expect(parseCliLogLevel(input)).toBe(expected);
+    });
 
-  it.each(['verbose', 'trace', ''])(
-    'parseCliLogLevel rejects invalid level "%s"',
-    (input) => {
+    it.each(['verbose', 'trace', ''])('rejects invalid level "%s"', (input) => {
       expect(() => parseCliLogLevel(input)).toThrow(
-        'Allowed choices are debug, info, warn, error.'
+        new InvalidArgumentError(
+          'Allowed choices are debug, info, warn, error.'
+        )
       );
-    }
-  );
+    });
+  });
 });

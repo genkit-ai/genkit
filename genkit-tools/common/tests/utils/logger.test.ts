@@ -182,6 +182,11 @@ describe('logger', () => {
       expected: 'info',
     },
     {
+      name: 'falls back to debug when GENKIT_LOG_LEVEL is invalid and DEBUG is set',
+      env: { GENKIT_LOG_LEVEL: 'invalid', DEBUG: '1' },
+      expected: 'debug',
+    },
+    {
       name: 'defaults to info when neither env var is set',
       env: {},
       expected: 'info',
