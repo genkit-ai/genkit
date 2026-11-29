@@ -152,6 +152,8 @@ describe('logger', () => {
     [' Warn ', 'warn'],
     ['error', 'error'],
     ['verbose', undefined],
+    ['toString', undefined],
+    ['constructor', undefined],
     ['', undefined],
     [undefined, undefined],
   ])('parseLogLevel(%s) returns %s', (input, expected) => {

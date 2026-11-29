@@ -32,7 +32,7 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
 
 export function parseLogLevel(value?: string): LogLevel | undefined {
   const normalized = value?.trim().toLowerCase();
-  if (normalized && normalized in LEVEL_PRIORITY) {
+  if (normalized && (LOG_LEVELS as readonly string[]).includes(normalized)) {
     return normalized as LogLevel;
   }
   return undefined;
@@ -58,10 +58,8 @@ export function debugToFile(dirPath?: string | null) {
 }
 
 function shouldLog(currentLevel: string, targetLevel: LogLevel): boolean {
-  const currentPriority =
-    LEVEL_PRIORITY[currentLevel.toLowerCase() as LogLevel] ??
-    LEVEL_PRIORITY.info;
-  return currentPriority <= LEVEL_PRIORITY[targetLevel];
+  const parsed = parseLogLevel(currentLevel) ?? 'info';
+  return LEVEL_PRIORITY[parsed] <= LEVEL_PRIORITY[targetLevel];
 }
 
 function formatArgs(args: unknown[]): string {
