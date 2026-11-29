@@ -16,8 +16,48 @@
 
 import * as assert from 'assert';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { ModuleKind, transpileModule } from 'typescript';
 import { logger } from '../src/logging.js';
+
+// node:test launches each file in its own process, with its path in argv[1].
+const testRequire = createRequire(resolve(process.argv[1]));
+const loggingSourcePath = testRequire.resolve('../src/logging.ts');
+const tsxLoader = pathToFileURL(testRequire.resolve('tsx')).href;
+
+describe('logger initialization without a Node process global', () => {
+  for (const processValue of [undefined, {}]) {
+    it(`defaults to info when process is ${String(processValue)}`, () => {
+      // Evaluate the actual module with real dependencies and an isolated
+      // global scope. This checks initialization, not an entire edge runtime.
+      const compiled = transpileModule(
+        readFileSync(loggingSourcePath, 'utf8'),
+        {
+          compilerOptions: { module: ModuleKind.CommonJS },
+          fileName: loggingSourcePath,
+        }
+      ).outputText;
+      const loaded = { exports: {} as { logger: typeof logger } };
+      const evaluate = runInNewContext(
+        `(function(exports, require, module, __filename, __dirname) { ${compiled}\n})`,
+        { console, global: {}, process: processValue }
+      );
+      evaluate(
+        loaded.exports,
+        createRequire(loggingSourcePath),
+        loaded,
+        loggingSourcePath,
+        dirname(loggingSourcePath)
+      );
+      assert.strictEqual(loaded.exports.logger.defaultLogger.level, 'info');
+    });
+  }
+});
 
 describe('initial log level', () => {
   // A fresh process exercises module initialization without reusing the global
@@ -30,10 +70,10 @@ describe('initial log level', () => {
       process.execPath,
       [
         '--import',
-        'tsx',
+        tsxLoader,
         '--eval',
         `
-          const { logger } = require('./src/logging.ts');
+          const { logger } = require(${JSON.stringify(loggingSourcePath)});
           ${setup}
           logger.debug('debug message');
           logger.info('info message');

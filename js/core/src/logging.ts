@@ -23,7 +23,8 @@ const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
 const loggerKey = '__genkit_logger';
 
 function initialLogLevel(): string {
-  const value = process.env.GENKIT_LOG_LEVEL;
+  const value =
+    typeof process !== 'undefined' ? process.env?.GENKIT_LOG_LEVEL : undefined;
   if (!value) return 'info';
 
   const level = value.toLowerCase();
