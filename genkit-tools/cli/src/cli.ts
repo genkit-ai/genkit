@@ -16,15 +16,17 @@
 
 import { ToolPluginSubCommandsSchema } from '@genkit-ai/tools-common/plugin';
 import {
+  LOG_LEVELS,
   RunCommandEvent,
   detectRuntime,
   findProjectRoot,
   logger,
   notifyAnalyticsIfFirstRun,
   record,
+  type LogLevel,
 } from '@genkit-ai/tools-common/utils';
 import type { Command } from 'commander';
-import { program } from 'commander';
+import { Option, program } from 'commander';
 import { config } from './commands/config.js';
 import { devTestModel } from './commands/dev-test-model.js';
 import { docsList, docsRead, docsSearch } from './commands/docs.js';
@@ -48,6 +50,7 @@ import { traceList } from './commands/trace-list.js';
 import { uiStart } from './commands/ui-start.js';
 import { uiStop } from './commands/ui-stop.js';
 import { warnIfLegacyGenkitContext } from './utils/legacy-context-warning.js';
+import { parseCliLogLevel } from './utils/option-parsers.js';
 import { isInteractive, isStderrTTY, writeStderr } from './utils/output.js';
 import { detectCLIRuntime } from './utils/runtime-detector.js';
 import { showUpdateNotification } from './utils/updates.js';
@@ -92,7 +95,20 @@ export async function startCLI(): Promise<void> {
       '--non-interactive',
       'Run in non-interactive mode. All interactions will use the default choice.'
     )
+    .addOption(
+      new Option(
+        '--log-level <level>',
+        `Set log level for CLI and internal servers (${LOG_LEVELS.join(', ')})`
+      )
+        .argParser(parseCliLogLevel)
+        .env('GENKIT_LOG_LEVEL')
+    )
     .hook('preAction', async (command, actionCommand) => {
+      const logLevel = command.opts<{ logLevel?: LogLevel }>().logLevel;
+      if (logLevel) {
+        logger.level = logLevel;
+      }
+
       // For now only record known command names, to avoid tools plugins causing
       // arbitrary text to get recorded. Once we launch tools plugins, we'll have
       // to give this more thought

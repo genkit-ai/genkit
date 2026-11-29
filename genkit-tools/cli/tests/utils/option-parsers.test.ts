@@ -17,6 +17,7 @@
 import { Command, InvalidArgumentError } from 'commander';
 import { describe, expect, it } from 'vitest';
 import {
+  parseCliLogLevel,
   parseJson,
   parseNonNegativeInt,
   parsePort,
@@ -113,4 +114,22 @@ describe('option-parsers', () => {
       "error: option '--size <size>' argument 'abc' is invalid. Must be a positive integer."
     );
   });
+
+  it.each([
+    ['debug', 'debug'],
+    ['INFO', 'info'],
+    ['Warn', 'warn'],
+    ['error', 'error'],
+  ])('parseCliLogLevel accepts %s as %s', (input, expected) => {
+    expect(parseCliLogLevel(input)).toBe(expected);
+  });
+
+  it.each(['verbose', 'trace', ''])(
+    'parseCliLogLevel rejects invalid level "%s"',
+    (input) => {
+      expect(() => parseCliLogLevel(input)).toThrow(
+        'Allowed choices are debug, info, warn, error.'
+      );
+    }
+  );
 });
