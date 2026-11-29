@@ -15,8 +15,94 @@
  */
 
 import * as assert from 'assert';
+import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { logger } from '../src/logging.js';
+
+describe('initial log level', () => {
+  // A fresh process exercises module initialization without reusing the global
+  // logger or module cache from another test.
+  function logInFreshProcess(value?: string, setup = '') {
+    const env = { ...process.env };
+    delete env.GENKIT_LOG_LEVEL;
+    if (value !== undefined) env.GENKIT_LOG_LEVEL = value;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--eval',
+        `
+          const { logger } = require('./src/logging.ts');
+          ${setup}
+          logger.debug('debug message');
+          logger.info('info message');
+          logger.warn('warn message');
+          logger.error('error message');
+        `,
+      ],
+      { env, encoding: 'utf8', timeout: 15000 }
+    );
+    assert.ifError(result.error);
+    assert.strictEqual(result.status, 0, result.stderr);
+    return { stdout: result.stdout, stderr: result.stderr };
+  }
+
+  for (const [value, stdout, stderr] of [
+    ['debug', 'debug message\ninfo message\n', 'warn message\nerror message\n'],
+    ['info', 'info message\n', 'warn message\nerror message\n'],
+    ['warn', '', 'warn message\nerror message\n'],
+    ['error', '', 'error message\n'],
+    ['WaRn', '', 'warn message\nerror message\n'],
+    [undefined, 'info message\n', 'warn message\nerror message\n'],
+    ['', 'info message\n', 'warn message\nerror message\n'],
+  ]) {
+    it(`uses the expected threshold for GENKIT_LOG_LEVEL=${String(value)}`, () => {
+      assert.deepStrictEqual(logInFreshProcess(value), { stdout, stderr });
+    });
+  }
+
+  it('warns on an invalid value and falls back to info', () => {
+    const { stdout, stderr } = logInFreshProcess('verbose');
+    assert.strictEqual(stdout, 'info message\n');
+    assert.match(stderr, /ignoring invalid GENKIT_LOG_LEVEL.*verbose/i);
+    assert.ok(stderr.endsWith('warn message\nerror message\n'));
+  });
+
+  it('lets setLogLevel override the environment in both directions', () => {
+    assert.deepStrictEqual(
+      logInFreshProcess('error', "logger.setLogLevel('debug');"),
+      {
+        stdout: 'debug message\ninfo message\n',
+        stderr: 'warn message\nerror message\n',
+      }
+    );
+    assert.deepStrictEqual(
+      logInFreshProcess('debug', "logger.setLogLevel('error');"),
+      { stdout: '', stderr: 'error message\n' }
+    );
+  });
+
+  it('preserves the level and implementation of a custom logger', () => {
+    assert.deepStrictEqual(
+      logInFreshProcess(
+        'error',
+        `logger.init({
+          level: 'debug',
+          debug: (msg) => console.log('custom ' + msg),
+          info: (msg) => console.log('custom ' + msg),
+          warn: (msg) => console.log('custom ' + msg),
+          error: (msg) => console.log('custom ' + msg),
+        });`
+      ),
+      {
+        stdout:
+          'custom debug message\ncustom info message\ncustom warn message\ncustom error message\n',
+        stderr: '',
+      }
+    );
+  });
+});
 
 describe('logging consolidated api', () => {
   let loggedArgs: any[][] = [];
