@@ -147,7 +147,7 @@ func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
 	// existing consumers still read it, and removing it would be a breaking
 	// change to the reflection metadata.
 	inputMetadata := map[string]any{"schema": p.InputSchema}
-	if p.DefaultInput != nil {
+	if !base.IsNil(p.DefaultInput) {
 		inputMetadata["default"] = p.DefaultInput
 	}
 
