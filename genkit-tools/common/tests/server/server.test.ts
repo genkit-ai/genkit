@@ -52,19 +52,24 @@ describe('Tools Server', () => {
     serverPromise = startServer(mockManager as BaseRuntimeManager, port);
   });
 
-  afterEach(async () => {
+  /** Shuts a server down through its quit endpoint and waits for it to close. */
+  async function stopServer(baseUrl: string, running: Promise<void>) {
     const exitSpy = vi
       .spyOn(process, 'exit')
       .mockImplementation((_code?: any) => {
         return undefined as never;
       });
     try {
-      await axios.post(`http://localhost:${port}/api/__quitquitquit`);
+      await axios.post(`${baseUrl}/api/__quitquitquit`);
     } catch {
       // Ignore
     }
-    await serverPromise;
+    await running;
     exitSpy.mockRestore();
+  }
+
+  afterEach(async () => {
+    await stopServer(`http://localhost:${port}`, serverPromise);
   });
 
   it('should handle runAction', async () => {
@@ -553,6 +558,113 @@ describe('Tools Server', () => {
           },
         })
       );
+    });
+  });
+
+  describe('state-changing procedures', () => {
+    beforeEach(() => {
+      mockManager.processManager = {
+        restart: vi.fn(async () => {}),
+        kill: vi.fn(async () => {}),
+      };
+    });
+
+    it('should honor a same-origin restart from the Dev UI', async () => {
+      const response = await axios.get(
+        `http://localhost:${port}/api/restartAppProcess`,
+        { headers: { 'sec-fetch-site': 'same-origin' } }
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockManager.processManager.restart).toHaveBeenCalledTimes(1);
+    });
+
+    it('should honor a non-browser restart with no fetch metadata', async () => {
+      const response = await axios.get(
+        `http://127.0.0.1:${port}/api/restartAppProcess`
+      );
+
+      expect(response.status).toBe(200);
+      expect(mockManager.processManager.restart).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      {
+        name: 'a cross-site restart',
+        procedure: 'restartAppProcess',
+        site: 'cross-site',
+      },
+      {
+        name: 'a cross-site kill',
+        procedure: 'killAppProcess',
+        site: 'cross-site',
+      },
+      {
+        name: 'a same-site kill',
+        procedure: 'killAppProcess',
+        site: 'same-site',
+      },
+      {
+        name: 'a rebinding kill that carries a foreign Host',
+        procedure: 'killAppProcess',
+        site: 'same-origin',
+        host: 'evil.test',
+      },
+    ])('should refuse $name', async ({ procedure, site, host }) => {
+      await expect(
+        axios.get(`http://127.0.0.1:${port}/api/${procedure}`, {
+          headers: {
+            'sec-fetch-site': site,
+            ...(host && { Host: `${host}:${port}` }),
+          },
+        })
+      ).rejects.toMatchObject({ response: { status: 403 } });
+
+      expect(mockManager.processManager.restart).not.toHaveBeenCalled();
+      expect(mockManager.processManager.kill).not.toHaveBeenCalled();
+    });
+
+    describe('when the server is bound to a non-loopback host', () => {
+      let exposedPort: number;
+      let exposedServer: Promise<void>;
+
+      beforeEach(async () => {
+        exposedPort = await getPort();
+        exposedServer = startServer(
+          mockManager as BaseRuntimeManager,
+          exposedPort,
+          '0.0.0.0'
+        );
+      });
+
+      afterEach(async () => {
+        await stopServer(`http://127.0.0.1:${exposedPort}`, exposedServer);
+      });
+
+      it('should honor a kill that carries a non-loopback Host', async () => {
+        const response = await axios.get(
+          `http://127.0.0.1:${exposedPort}/api/killAppProcess`,
+          {
+            headers: {
+              Host: `devbox.example:${exposedPort}`,
+              'sec-fetch-site': 'same-origin',
+            },
+          }
+        );
+
+        expect(response.status).toBe(200);
+        expect(mockManager.processManager.kill).toHaveBeenCalledTimes(1);
+      });
+
+      it('should still refuse a cross-site kill', async () => {
+        await expect(
+          axios.get(`http://127.0.0.1:${exposedPort}/api/killAppProcess`, {
+            headers: { 'sec-fetch-site': 'cross-site' },
+          })
+        ).rejects.toMatchObject({ response: { status: 403 } });
+
+        expect(mockManager.processManager.kill).not.toHaveBeenCalled();
+      });
     });
   });
 });
