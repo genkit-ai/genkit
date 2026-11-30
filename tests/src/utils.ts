@@ -142,7 +142,7 @@ export async function genkitStart(
     const onOutput = (stream: string) => (data: Buffer) => {
       const text = data.toString();
       console.log(`${stream}: ${text}`);
-      const match = text.match(/Genkit Developer UI:\s*(\S+)/);
+      const match = text.match(/Genkit Developer UI:[^\r\n]*?(https?:\/\/[a-zA-Z0-9.\/:-]+)/);
       if (match) {
         console.log('Developer UI ready, launching test ' + match[1]);
         if (done) {
