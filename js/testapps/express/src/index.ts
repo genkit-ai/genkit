@@ -135,7 +135,9 @@ app.get('/jokeStream', async (req: Request, res: Response) => {
       temperature: 1,
     },
     onChunk: (c) => {
-      res.write(c.content[0].text);
+      if (c.text) {
+        res.write(c.text);
+      }
     },
   });
 
