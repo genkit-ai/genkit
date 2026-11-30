@@ -867,7 +867,7 @@ func TestGenerateKeepsToolOrder(t *testing.T) {
 
 	noop := func(tc *ToolContext, in struct{}) (string, error) { return "", nil }
 	names := []string{"kilo", "alpha", "juliet", "bravo", "india", "charlie", "hotel", "delta", "golf", "echo", "foxtrot"}
-	var tools []ToolRef
+	var tools []ToolArg
 	for _, n := range names {
 		tools = append(tools, NewTool(n, n, noop))
 	}
@@ -5843,4 +5843,43 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 			t.Errorf("output instructions = %q, want %q", sent, custom)
 		}
 	})
+}
+
+// TestArgContractsAreDisjoint pins that each model, embedder, and tool value
+// satisfies only its own argument interface. The sealed marker methods turn a
+// crossed kind into a compile error; this test catches a marker added to the
+// wrong type, which the compiler cannot.
+func TestArgContractsAreDisjoint(t *testing.T) {
+	model := NewModel("test/m", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return nil, nil
+	})
+	bg := NewBackgroundModel("test/bg", nil,
+		func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) { return nil, nil },
+		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil })
+	embedder := NewEmbedder("test/e", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+		return nil, nil
+	})
+	tool := NewTool("test/t", "a tool", func(ctx *ToolContext, in string) (string, error) { return in, nil })
+
+	for _, tt := range []struct {
+		name                    string
+		v                       any
+		model, embedder, isTool bool
+	}{
+		{"ModelAction", model, true, false, false},
+		{"BackgroundModelAction", bg, true, false, false},
+		{"ModelRef", NewModelRef("test/m", nil), true, false, false},
+		{"EmbedderAction", embedder, false, true, false},
+		{"EmbedderRef", NewEmbedderRef("test/e", nil), false, true, false},
+		{"ToolAction", tool, false, false, true},
+		{"ToolName", ToolName("test/t"), false, false, true},
+	} {
+		_, isModel := tt.v.(ModelArg)
+		_, isEmbedder := tt.v.(EmbedderArg)
+		_, isTool := tt.v.(ToolArg)
+		if isModel != tt.model || isEmbedder != tt.embedder || isTool != tt.isTool {
+			t.Errorf("%s: ModelArg %v, EmbedderArg %v, ToolArg %v; want %v, %v, %v",
+				tt.name, isModel, isEmbedder, isTool, tt.model, tt.embedder, tt.isTool)
+		}
+	}
 }

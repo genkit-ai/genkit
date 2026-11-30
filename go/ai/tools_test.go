@@ -1085,7 +1085,7 @@ func TestResolveUniqueTools(t *testing.T) {
 			return true, nil
 		})
 
-		toolRefs := []ToolRef{
+		toolRefs := []ToolArg{
 			ToolName("provider/tool1"),
 			ToolName("provider/tool2"),
 		}
@@ -1105,7 +1105,7 @@ func TestResolveUniqueTools(t *testing.T) {
 
 	t.Run("returns error for duplicate tools", func(t *testing.T) {
 		r := newTestRegistry(t)
-		toolRefs := []ToolRef{
+		toolRefs := []ToolArg{
 			ToolName("provider/dup"),
 			ToolName("provider/dup"),
 		}
@@ -1123,7 +1123,7 @@ func TestResolveUniqueTools(t *testing.T) {
 			return "new", nil
 		})
 
-		toolRefs := []ToolRef{newTl}
+		toolRefs := []ToolArg{newTl}
 
 		names, newTools, err := resolveUniqueTools(r, toolRefs)
 

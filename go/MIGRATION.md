@@ -364,3 +364,25 @@ core.NewBackgroundAction(atype, name, &core.BackgroundActionOptions[In, Out]{
 	Metadata: metadata, Check: checkFn, Cancel: cancelFn,
 }, startFn)
 ```
+
+## Model, embedder, and tool arguments are sealed
+
+`ai.ModelArg`, `ai.EmbedderArg`, and `ai.ToolArg` each carry an unexported
+marker method, so only the models, embedders, tools, and references of the
+`ai` package satisfy them. In v1 all three were `interface{ Name() string }`,
+so any model, embedder, or tool fit any of them: passing a model to
+`ai.WithTools` compiled and failed at generation time with a "not found"
+error. It is now a compile error.
+
+`ai.ToolRef` is renamed to `ai.ToolArg` to match the other two. The `Model`,
+`BackgroundModel`, `Embedder`, and `Tool` interfaces embed their argument
+interface, so they are sealed too: build them with the `ai` and `genkit`
+constructors instead of implementing the interfaces yourself.
+
+```go
+// v1: compiles, fails when generating
+genkit.Generate(ctx, g, ai.WithTools(myModel))
+
+// v2: does not compile
+// cannot use myModel (variable of type ai.Model) as ai.ToolArg value
+```

@@ -705,7 +705,7 @@ func TestToolApprovalHoldOnlyResumeIsNamed(t *testing.T) {
 // model that answers each call with the next of its scripted replies.
 type judgeFixture struct {
 	g        *genkit.Genkit
-	tools    []ai.ToolRef
+	tools    []ai.ToolArg
 	judge    ai.ModelRef
 	ran      atomic.Int32       // runs of the dangerous tool
 	requests []*ai.ModelRequest // requests the judge received
@@ -776,7 +776,7 @@ func newJudgeFixture(t *testing.T, replies ...judgeReply) *judgeFixture {
 		f.ran.Add(1)
 		return "deleted", nil
 	})
-	f.tools = []ai.ToolRef{safe, dangerous}
+	f.tools = []ai.ToolArg{safe, dangerous}
 	return f
 }
 

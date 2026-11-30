@@ -60,8 +60,8 @@ func client() {
 
 	logger.FromContext(ctx).Info("Connected to MCP server", "tools", getToolNames(tools))
 
-	// Convert to ToolRef
-	var toolRefs []ai.ToolRef
+	// Convert to ToolArg
+	var toolRefs []ai.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}

@@ -206,7 +206,7 @@ func mcpSelfConnection() {
 	logger.FromContext(ctx).Info("")
 
 	// Convert tools to refs
-	var toolRefs []ai.ToolRef
+	var toolRefs []ai.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
@@ -269,7 +269,7 @@ func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []ai.Resou
 }
 
 // runToolDemo demonstrates enabling and calling a tool from the MCP server.
-func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolRef) {
+func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolArg) {
 	// Explain
 	logger.FromContext(ctx).Info("")
 	logger.FromContext(ctx).Info("Tool demo: Use a tool from our own MCP server")

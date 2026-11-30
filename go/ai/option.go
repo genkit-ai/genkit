@@ -170,7 +170,7 @@ type commonGenOptions struct {
 	Model              ModelArg     // Model to use.
 	MessagesFn         MessagesFn   // Function to generate messages. Used verbatim.
 	MessagesText       *string      // Template text for the conversation, rendered as a dotprompt template.
-	Tools              []ToolRef    // References to tools to use.
+	Tools              []ToolArg    // References to tools to use.
 	Resources          []Resource   // Resources to be temporarily available during generation.
 	ToolChoice         ToolChoice   // Whether tool calls are required, disabled, or optional.
 	MaxTurns           int          // Maximum number of tool call iterations.
@@ -284,7 +284,7 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 
 // WithTools adds tools to use for the generate request. Repeating this option
 // appends; duplicate tools (by name) are rejected when the request runs.
-func WithTools(tools ...ToolRef) CommonGenOption {
+func WithTools(tools ...ToolArg) CommonGenOption {
 	return &commonGenOptions{Tools: tools}
 }
 

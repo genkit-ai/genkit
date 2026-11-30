@@ -1126,7 +1126,7 @@ func interruptOnce(t *testing.T, reg *registry.Registry) (
 
 // generateUntilInterrupt runs the first turn and returns the response plus its
 // single interrupt part.
-func generateUntilInterrupt(t *testing.T, reg *registry.Registry, tl ai.ToolRef) (*ai.ModelResponse, *ai.Part) {
+func generateUntilInterrupt(t *testing.T, reg *registry.Registry, tl ai.ToolArg) (*ai.ModelResponse, *ai.Part) {
 	t.Helper()
 	resp, err := ai.Generate(context.Background(), reg,
 		ai.WithModelName("test/model"),
@@ -1144,7 +1144,7 @@ func generateUntilInterrupt(t *testing.T, reg *registry.Registry, tl ai.ToolRef)
 
 // resumeWith continues an interrupted generation with the given restart or
 // response parts and returns the final text.
-func resumeWith(t *testing.T, reg *registry.Registry, resp *ai.ModelResponse, tl ai.ToolRef, opt ai.GenerateOption) string {
+func resumeWith(t *testing.T, reg *registry.Registry, resp *ai.ModelResponse, tl ai.ToolArg, opt ai.GenerateOption) string {
 	t.Helper()
 	resp2, err := ai.Generate(context.Background(), reg,
 		ai.WithModelName("test/model"),

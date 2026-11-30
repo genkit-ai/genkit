@@ -37,17 +37,24 @@ type EmbedderFunc[Config any] = func(context.Context, *EmbedRequest, Config) (*E
 // are created with [NewEmbedder], or [genkit.DefineEmbedder] in an
 // application.
 type Embedder interface {
-	// Name returns the registry name of the embedder.
-	Name() string
+	EmbedderArg
 	// Embed embeds to content as part of the [EmbedRequest].
 	Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error)
 	// Register registers the embedder with the given registry.
 	Register(r api.Registry)
 }
 
-// EmbedderArg is the interface for embedder arguments. It can either be the embedder action itself or a reference to be looked up.
+// EmbedderArg is the interface for embedder arguments. It is either an
+// embedder value ([Embedder]) or a reference such as [EmbedderRef] whose name
+// is looked up in the registry.
+//
+// EmbedderArg is sealed: only the embedders and references of this package
+// satisfy it, so passing a model or a tool where an embedder is expected
+// fails to compile.
 type EmbedderArg interface {
+	// Name returns the registry name of the embedder.
 	Name() string
+	embedderArg()
 }
 
 // EmbedderRef is a struct to hold embedder name and configuration.
@@ -60,6 +67,8 @@ type EmbedderRef struct {
 func NewEmbedderRef(name string, config any) EmbedderRef {
 	return EmbedderRef{name: name, config: config}
 }
+
+func (EmbedderRef) embedderArg() {}
 
 // Name returns the name of the embedder.
 func (e EmbedderRef) Name() string {
@@ -114,6 +123,8 @@ var (
 
 // Name returns the registry name of the embedder.
 func (e *EmbedderAction) Name() string { return e.action.Name() }
+
+func (*EmbedderAction) embedderArg() {}
 
 // Register registers the embedder with r, making it available to lookups and
 // to the Dev UI. A plugin that returns the embedder from its Init does not

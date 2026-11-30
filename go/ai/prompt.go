@@ -278,7 +278,7 @@ func (p *prompt) Execute(ctx context.Context, opts ...PromptExecuteOption) (*Mod
 
 	toolRefs := execOpts.Tools
 	if len(toolRefs) == 0 {
-		toolRefs = make([]ToolRef, 0, len(actionOpts.Tools))
+		toolRefs = make([]ToolArg, 0, len(actionOpts.Tools))
 		for _, toolName := range actionOpts.Tools {
 			toolRefs = append(toolRefs, ToolName(toolName))
 		}
@@ -972,7 +972,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (Promp
 		return nil, fmt.Errorf("failed to render dotprompt metadata: %w", err)
 	}
 
-	toolRefs := make([]ToolRef, len(metadata.Tools))
+	toolRefs := make([]ToolArg, len(metadata.Tools))
 	for i, tool := range metadata.Tools {
 		toolRefs[i] = ToolName(tool)
 	}

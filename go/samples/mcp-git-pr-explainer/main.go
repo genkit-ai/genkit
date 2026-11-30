@@ -89,7 +89,7 @@ func main() {
 		logger.FromContext(ctx).Error("failed to list GitHub tools", "error", err)
 		os.Exit(1)
 	}
-	var toolRefs []ai.ToolRef
+	var toolRefs []ai.ToolArg
 	for _, t := range tools {
 		toolRefs = append(toolRefs, t)
 	}

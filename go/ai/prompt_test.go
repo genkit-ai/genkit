@@ -236,7 +236,7 @@ func TestValidPrompt(t *testing.T) {
 		promptFn       func(context.Context, HelloPromptInput) (string, error)
 		messages       []*Message
 		messagesFn     func(context.Context, HelloPromptInput) ([]*Message, error)
-		tools          []ToolRef
+		tools          []ToolArg
 		config         *GenerationCommonConfig
 		inputType      any
 		input          any
@@ -451,7 +451,7 @@ func TestValidPrompt(t *testing.T) {
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is foo",
-			tools:      []ToolRef{testTool(reg, "testTool")},
+			tools:      []ToolArg{testTool(reg, "testTool")},
 			input:      HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{
 				WithInput(HelloPromptInput{Name: "foo"}),
@@ -549,7 +549,7 @@ func TestValidPrompt(t *testing.T) {
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is foo",
-			tools:      []ToolRef{testTool(reg, "promptTool")},
+			tools:      []ToolArg{testTool(reg, "promptTool")},
 			input:      HelloPromptInput{Name: "foo"},
 			executeOptions: []PromptExecuteOption{
 				WithInput(HelloPromptInput{Name: "foo"}),

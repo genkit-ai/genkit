@@ -55,7 +55,7 @@ func clientExample() {
 	tools, _ := client.GetActiveTools(ctx, g)
 	logger.FromContext(ctx).Info("Found MCP time tools", "count", len(tools), "client", "mcp-time")
 
-	var toolRefs []ai.ToolRef
+	var toolRefs []ai.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
@@ -110,7 +110,7 @@ func managerExample() {
 	tools, _ := host.GetActiveTools(ctx, g)
 	logger.FromContext(ctx).Info("Found MCP tools", "count", len(tools))
 
-	var toolRefs []ai.ToolRef
+	var toolRefs []ai.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}

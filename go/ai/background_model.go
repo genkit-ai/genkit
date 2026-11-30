@@ -32,8 +32,7 @@ import (
 // implementations are created with [NewBackgroundModel], or
 // [genkit.DefineBackgroundModel] in an application.
 type BackgroundModel interface {
-	// Name returns the registry name of the background model.
-	Name() string
+	ModelArg
 	// Register registers the model with the given registry.
 	Register(r api.Registry)
 	// Start starts a background operation.
@@ -74,6 +73,8 @@ var (
 
 // Name returns the registry name of the background model.
 func (b *BackgroundModelAction) Name() string { return b.backgroundAction.Name() }
+
+func (*BackgroundModelAction) modelArg() {}
 
 // Register registers the model's start, check, and cancel actions with r. The
 // cancel action is registered only if the model supports cancellation. A

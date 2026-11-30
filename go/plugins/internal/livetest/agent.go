@@ -289,7 +289,7 @@ func agentCases() []liveCase {
 			caps := r.visionCaps
 			var opts []ai.PromptOption
 			if caps.Tools {
-				tools := []ai.ToolRef{r.tools.gablorken}
+				tools := []ai.ToolArg{r.tools.gablorken}
 				if r.s.ToolResponseMedia {
 					tools = append(tools, r.tools.swatch)
 				}

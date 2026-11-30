@@ -48,14 +48,22 @@ type MultipartToolFunc[In any] = func(ctx *ToolContext, input In) (*MultipartToo
 // value of Res for a bare restart).
 type ResumableToolFunc[In, Out, Res any] = func(ctx context.Context, input In, resume *Res) (Out, error)
 
-// ToolRef is a reference to a tool.
-type ToolRef interface {
+// ToolArg is the interface for tool arguments. It is either a tool value
+// ([Tool]) or a [ToolName] that is looked up in the registry.
+//
+// ToolArg is sealed: only the tools and names of this package satisfy it, so
+// passing a model or an embedder where a tool is expected fails to compile.
+type ToolArg interface {
+	// Name returns the registry name of the tool.
 	Name() string
+	toolArg()
 }
 
 // ToolName is a distinct type for a tool name.
-// It is meant to be passed where a ToolRef is expected but no Tool is had.
+// It is meant to be passed where a ToolArg is expected but no Tool is had.
 type ToolName string
+
+func (ToolName) toolArg() {}
 
 // Name returns the name of the tool.
 func (t ToolName) Name() string {
@@ -120,8 +128,7 @@ type ToolDef[In, Out any] = ToolAction[In, Out]
 // [ResumableToolAction.Interrupted]). The Respond and Restart methods here
 // are deprecated.
 type Tool interface {
-	// Name returns the name of the tool.
-	Name() string
+	ToolArg
 	// Definition returns the definition for this tool to be passed to models.
 	Definition() *ToolDefinition
 	// RunRaw runs this tool using the provided raw input and returns just the output.
@@ -720,6 +727,8 @@ func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *Multip
 	return resp
 }
 
+func (*ResumableToolAction[In, Out, Res]) toolArg() {}
+
 // Name returns the name of the tool.
 func (t *ResumableToolAction[In, Out, Res]) Name() string {
 	return t.action.Name()
@@ -1269,7 +1278,7 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 
 // resolveUniqueTools resolves the list of tool refs to a list of all tool names and new tools that must be registered.
 // Returns an error if there are tool refs with duplicate names.
-func resolveUniqueTools(r api.Registry, toolRefs []ToolRef) (toolNames []string, newTools []Tool, err error) {
+func resolveUniqueTools(r api.Registry, toolRefs []ToolArg) (toolNames []string, newTools []Tool, err error) {
 	toolMap := make(map[string]bool)
 
 	for _, toolRef := range toolRefs {

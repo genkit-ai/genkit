@@ -48,8 +48,7 @@ import (
 // are created with [NewModel], or [genkit.DefineModel] in an
 // application.
 type Model interface {
-	// Name returns the registry name of the model.
-	Name() string
+	ModelArg
 	// Generate applies the [Model] to provided request, handling tool requests and handles streaming.
 	Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error)
 	// Register registers the model with the given registry.
@@ -60,8 +59,14 @@ type Model interface {
 // ([Model] or [BackgroundModel]), which generation calls directly whether or not
 // it is registered, or a reference such as [ModelRef] whose name is looked up
 // in the registry.
+//
+// ModelArg is sealed: only the models and references of this package satisfy
+// it, so passing a tool or an embedder where a model is expected fails to
+// compile.
 type ModelArg interface {
+	// Name returns the registry name of the model.
 	Name() string
+	modelArg()
 }
 
 // ModelRef is a struct to hold model name and configuration.
@@ -131,6 +136,8 @@ var (
 
 // Name returns the registry name of the model.
 func (m *ModelAction) Name() string { return m.action.Name() }
+
+func (*ModelAction) modelArg() {}
 
 // Register registers the model with r, making it available to lookups and to
 // the Dev UI. A plugin that returns the model from its Init does not need to
@@ -2480,6 +2487,8 @@ func NewResume(restarts, responds []*Part) *GenerateActionResume {
 func NewModelRef(name string, config any) ModelRef {
 	return ModelRef{name: name, config: config}
 }
+
+func (ModelRef) modelArg() {}
 
 // Name returns the name of the model.
 func (m ModelRef) Name() string {

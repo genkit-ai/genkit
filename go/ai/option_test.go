@@ -106,7 +106,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		t2 := &mockTool{name: "t/2"}
 		t3 := &mockTool{name: "t/3"}
 		g := applyGen(WithTools(t1, t2), WithTools(t3))
-		assertEqual(t, g.Tools, []ToolRef{t1, t2, t3}, cmpopts.IgnoreUnexported(mockTool{}))
+		assertEqual(t, g.Tools, []ToolArg{t1, t2, t3}, cmpopts.IgnoreUnexported(mockTool{}))
 	})
 
 	t.Run("docs append across WithDocs and WithTextDocs", func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestGenerateOptionsComplete(t *testing.T) {
 				Config: &GenerationCommonConfig{Temperature: 0.7},
 			},
 			Model:              model,
-			Tools:              []ToolRef{tool},
+			Tools:              []ToolArg{tool},
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
@@ -433,7 +433,7 @@ func TestPromptOptionsComplete(t *testing.T) {
 				Config: &GenerationCommonConfig{Temperature: 0.7},
 			},
 			Model:              model,
-			Tools:              []ToolRef{tool},
+			Tools:              []ToolArg{tool},
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
@@ -522,7 +522,7 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 				Config: &GenerationCommonConfig{Temperature: 0.7},
 			},
 			Model:              model,
-			Tools:              []ToolRef{tool},
+			Tools:              []ToolArg{tool},
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
@@ -561,6 +561,8 @@ func (m *mockModel) Name() string {
 	return m.name
 }
 
+func (*mockModel) modelArg() {}
+
 func (m *mockModel) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 	return nil, nil
 }
@@ -572,6 +574,8 @@ type mockTool struct {
 func (t *mockTool) Name() string {
 	return t.name
 }
+
+func (*mockTool) toolArg() {}
 
 func (t *mockTool) Definition() *ToolDefinition {
 	return &ToolDefinition{Name: t.name}
