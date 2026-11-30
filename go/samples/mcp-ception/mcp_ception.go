@@ -104,7 +104,7 @@ Genkit is Firebase's open-source framework for building AI-powered applications.
 - Creative applications (story writing, brainstorming)
 
 ## Architecture:
-Genkit follows a plugin-based architecture where models, retrievers, evaluators, and other components are provided by plugins.`
+Genkit follows a plugin-based architecture where models, embedders, and other components are provided by plugins.`
 
 		return &ai.ResourceOutput{
 			Content: []*ai.Part{ai.NewTextPart(knowledge)},

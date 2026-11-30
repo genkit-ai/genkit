@@ -27,8 +27,8 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
-// This file holds the typed-config plumbing shared by models, embedders, and
-// evaluators. Requests carry config as `any` on the wire; the
+// This file holds the typed-config plumbing shared by models and embedders.
+// Requests carry config as `any` on the wire; the
 // New*Action constructors wrap the user's typed function so that
 // the raw value is deserialized into the Config type parameter before the
 // function runs, and the request's type-erased config slot is normalized to
@@ -119,7 +119,7 @@ func normalizeConfig[Config any](model string, versions []string) modelMiddlewar
 // effectiveConfigSchema) and the request input schema with its config slot
 // replaced by the null-tolerant wrapping of that schema. reqZero is the zero
 // request value to infer the input schema from and key is the config slot's
-// wire name ("options" for embedders and evaluators; models go
+// wire name ("options" for embedders; models go
 // through [modelConfigSchemas]).
 func actionConfigSchemas[Config any](override map[string]any, reqZero any, key string) (configSchema, inputSchema map[string]any) {
 	configSchema, enforced := configSchemas[Config](override)

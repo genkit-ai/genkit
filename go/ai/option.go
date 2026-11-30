@@ -132,16 +132,15 @@ func textPartsFn[In any](option string, fn func(context.Context, In) (string, er
 
 // configOptions holds configuration options.
 type configOptions struct {
-	Config any // Primitive (model, embedder, evaluator, etc) configuration.
+	Config any // Primitive (model, embedder, etc) configuration.
 }
 
 // ConfigOption is an option for model configuration. It is accepted anywhere
 // a primitive takes a config: generation, prompt definition and execution,
-// embedding, and evaluation.
+// and embedding.
 type ConfigOption interface {
 	CommonGenOption
 	EmbedderOption
-	EvaluatorOption
 	applyConfig(*configOptions)
 }
 
@@ -155,8 +154,6 @@ func (o *configOptions) applyCommonGen(opts *commonGenOptions) { o.applyConfig(&
 func (o *configOptions) applyPrompt(opts *promptOptions)       { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyGenerate(opts *generateOptions)   { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyEmbedder(opts *embedderOptions)   { o.applyConfig(&opts.configOptions) }
-func (o *configOptions) applyEvaluator(opts *evaluatorOptions) { o.applyConfig(&opts.configOptions) }
-
 func (o *configOptions) applyPromptExecute(opts *promptExecutionOptions) {
 	o.applyConfig(&opts.configOptions)
 }
@@ -886,56 +883,6 @@ func WithDocs(docs ...*Document) DocumentOption {
 // documents resolve first, then the computed ones, each in call order.
 func WithDocsFn[In any](fn func(context.Context, In) ([]*Document, error)) PromptOption {
 	return &promptOptions{documentOptions: documentOptions{DocsFn: coerceFn("WithDocsFn", fn)}}
-}
-
-// evaluatorOptions are options for providing a dataset to evaluate.
-type evaluatorOptions struct {
-	configOptions
-	Dataset   []*Example   // Dataset to evaluate.
-	ID        string       // ID of the evaluation.
-	Evaluator EvaluatorArg // Evaluator to use.
-}
-
-// EvaluatorOption is an option for providing a dataset to evaluate.
-// It applies only to [Evaluator.Evaluate].
-type EvaluatorOption interface {
-	applyEvaluator(*evaluatorOptions)
-}
-
-func (o *evaluatorOptions) applyEvaluator(evalOpts *evaluatorOptions) {
-	o.applyConfig(&evalOpts.configOptions)
-
-	evalOpts.Dataset = append(evalOpts.Dataset, o.Dataset...)
-	if o.ID != "" {
-		evalOpts.ID = o.ID
-	}
-	if o.Evaluator != nil {
-		evalOpts.Evaluator = o.Evaluator
-	}
-}
-
-// WithDataset adds examples to the dataset to evaluate. Repeating this option
-// appends.
-func WithDataset(examples ...*Example) EvaluatorOption {
-	return &evaluatorOptions{Dataset: examples}
-}
-
-// WithID sets the ID of the evaluation to uniquely identify it.
-// Repeating this option takes the last ID set.
-func WithID(ID string) EvaluatorOption {
-	return &evaluatorOptions{ID: ID}
-}
-
-// WithEvaluator sets either a [Evaluator] or a [EvaluatorRef] that may contain a config.
-// Passing [WithConfig] will take precedence over the config in WithEvaluator.
-func WithEvaluator(evaluator EvaluatorArg) EvaluatorOption {
-	return &evaluatorOptions{Evaluator: evaluator}
-}
-
-// WithEvaluatorName sets the evaluator name to call for document evaluation.
-// The evaluator name will be resolved to a [Evaluator] and may error if the reference is invalid.
-func WithEvaluatorName(name string) EvaluatorOption {
-	return WithEvaluator(NewEvaluatorRef(name, nil))
 }
 
 // embedderOptions holds configuration and input for an embedder request.

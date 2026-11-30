@@ -106,7 +106,6 @@ type ActionType string
 
 const (
 	ActionTypeEmbedder         ActionType = "embedder"
-	ActionTypeEvaluator        ActionType = "evaluator"
 	ActionTypeFlow             ActionType = "flow"
 	ActionTypeModel            ActionType = "model"
 	ActionTypeBackgroundModel  ActionType = "background-model"

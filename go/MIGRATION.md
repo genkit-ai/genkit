@@ -286,3 +286,20 @@ func (p *MyPlugin) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 `ResolveAction` is unchanged. It only builds the action, has no context, and
 must not call the network. The provider decides whether an ID exists when the
 action runs, with the request's context.
+
+## Evaluators are removed
+
+The evaluator primitive and the `evaluators` plugin are deleted. Go
+applications no longer register evaluators for the Dev UI or `genkit eval`.
+Score model output in your own code or test harness, for example with a flow
+that calls a model as the judge.
+
+Removed: `ai.Evaluator`, `ai.EvaluatorAction`, `ai.EvaluatorRef`,
+`ai.EvaluatorArg`, `ai.EvaluatorOptions`, `ai.EvaluatorFunc`,
+`ai.BatchEvaluatorFunc`, the request, response, and score types,
+`ai.NewEvaluator*`, `ai.NewBatchEvaluator*`, `ai.LookupEvaluator`,
+`ai.Evaluate`, `ai.EvaluatorOption`, `ai.WithEvaluator`,
+`ai.WithEvaluatorName`, `ai.WithDataset`, `ai.WithID`,
+`genkit.DefineEvaluator*`, `genkit.DefineBatchEvaluator*`,
+`genkit.LookupEvaluator`, `genkit.Evaluate`, `api.ActionTypeEvaluator`, and
+`plugins/evaluators`.

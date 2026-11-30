@@ -35,18 +35,6 @@ func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn Embed
 	return e
 }
 
-func defineEvaluator(r api.Registry, name string, opts *EvaluatorOptions, fn EvaluatorFunc) Evaluator {
-	e := NewEvaluator(name, opts, fn)
-	e.Register(r)
-	return e
-}
-
-func defineBatchEvaluator(r api.Registry, name string, opts *EvaluatorOptions, fn BatchEvaluatorFunc) Evaluator {
-	e := NewBatchEvaluator(name, opts, fn)
-	e.Register(r)
-	return e
-}
-
 func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *ToolAction[In, Out] {
 	t := NewTool(name, description, fn, opts...)
 	t.Register(r)

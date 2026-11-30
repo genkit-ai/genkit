@@ -31,10 +31,10 @@ import (
 // core action so that those methods, and the interfaces they satisfy, appear
 // in the package documentation. A redeclared method shadows the promoted one,
 // so a forwarder that calls itself instead of the embedded action recurses
-// until the stack overflows. Exercise every forwarder: Generate, Embed,
-// and Evaluate are covered elsewhere, but RunJSON and
-// RunJSONWithTelemetry are not called anywhere else in the suite, which is
-// exactly where such a mistake would survive.
+// until the stack overflows. Exercise every forwarder: Generate and Embed
+// are covered elsewhere, but RunJSON and RunJSONWithTelemetry are not called
+// anywhere else in the suite, which is exactly where such a mistake would
+// survive.
 func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 	modelFn := func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
@@ -59,18 +59,6 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 			}),
 			atype: api.ActionTypeEmbedder,
 			input: `{"input":[{"content":[{"text":"hi"}]}]}`,
-		},
-		{
-			name: "evaluator",
-			action: NewEvaluatorAction("test/evaluator", &EvaluatorOptions{DisplayName: "Test", Definition: "Test"},
-				func(ctx context.Context, req *EvaluatorCallbackRequest, _ any) (*EvaluatorCallbackResponse, error) {
-					return &EvaluatorCallbackResponse{
-						TestCaseId: req.Input.TestCaseId,
-						Evaluation: []Score{{Id: "score", Score: 1, Status: "PASS"}},
-					}, nil
-				}),
-			atype: api.ActionTypeEvaluator,
-			input: `{"dataset":[{"testCaseId":"case-1","input":"x"}],"evalRunId":"run-1"}`,
 		},
 		{
 			name: "tool",
@@ -132,7 +120,7 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 // A nil receiver reaches a forwarder whenever a caller holds an uninitialized
 // primitive, and dereferencing the embedded action would panic. Every
 // forwarder that can report an error returns INVALID_ARGUMENT instead, the way
-// Generate, Embed, Evaluate, and RunRawMultipart already do.
+// Generate, Embed, and RunRawMultipart already do.
 func TestForwardersRejectNilReceivers(t *testing.T) {
 	ctx := context.Background()
 	in := json.RawMessage(`{}`)
@@ -150,12 +138,6 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		{"embedder RunJSON", func() error { var e *EmbedderAction; _, err := e.RunJSON(ctx, in, nil); return err }},
 		{"embedder RunJSONWithTelemetry", func() error {
 			var e *EmbedderAction
-			_, err := e.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
-		{"evaluator RunJSON", func() error { var e *EvaluatorAction; _, err := e.RunJSON(ctx, in, nil); return err }},
-		{"evaluator RunJSONWithTelemetry", func() error {
-			var e *EvaluatorAction
 			_, err := e.RunJSONWithTelemetry(ctx, in, nil)
 			return err
 		}},

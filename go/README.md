@@ -880,7 +880,6 @@ The local developer UI lets you:
 - **Test flows** with different inputs interactively
 - **Inspect traces** to debug complex multi-step operations
 - **Compare models** by switching providers in real-time
-- **Evaluate prompts** against datasets
 
 [Docs](https://genkit.dev/docs/go/devtools/)
 

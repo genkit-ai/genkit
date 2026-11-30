@@ -165,33 +165,6 @@ func TestEmbedderActionMetadata(t *testing.T) {
 	}
 }
 
-func TestEvaluatorActionMetadata(t *testing.T) {
-	e := NewEvaluatorAction("test/evaluator-metadata",
-		&EvaluatorOptions{
-			Metadata: map[string]any{
-				"custom":    "value",
-				"evaluator": "caller values must not clobber the reserved keys",
-			},
-		},
-		func(ctx context.Context, req *EvaluatorCallbackRequest, cfg testTypedConfig) (*EvaluatorCallbackResponse, error) {
-			return &EvaluatorCallbackResponse{}, nil
-		})
-
-	metadata := e.Desc().Metadata
-	if got := metadata["custom"]; got != "value" {
-		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
-	}
-	if got := metadata["type"]; got != api.ActionTypeEvaluator {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, api.ActionTypeEvaluator)
-	}
-	evalInfo, ok := metadata["evaluator"].(map[string]any)
-	if !ok {
-		t.Errorf(`Metadata["evaluator"] = %v, want the built evaluator info map`, metadata["evaluator"])
-	} else if evalInfo["customOptions"] == nil {
-		t.Errorf(`Metadata["evaluator"]["customOptions"] = nil, want the inferred config schema advertised`)
-	}
-}
-
 func TestBackgroundModelActionMetadata(t *testing.T) {
 	bm := NewBackgroundModelAction("test/bg-metadata",
 		&BackgroundModelOptions{
@@ -609,49 +582,5 @@ func TestEmbedderTypedConfig(t *testing.T) {
 	req = &EmbedRequest{Options: otherProviderConfig{Temperature: 0.1}}
 	if _, err := e.Embed(context.Background(), req); err == nil || !strings.Contains(err.Error(), "invalid config type") {
 		t.Fatalf("Embed() error = %v, want invalid config type error", err)
-	}
-}
-
-func TestEvaluatorTypedConfig(t *testing.T) {
-	r := registry.New()
-
-	var got testTypedConfig
-	e := NewEvaluatorAction("test/typed-config-evaluator", nil, func(ctx context.Context, req *EvaluatorCallbackRequest, cfg testTypedConfig) (*EvaluatorCallbackResponse, error) {
-		got = cfg
-		return &EvaluatorCallbackResponse{
-			TestCaseId: req.Input.TestCaseId,
-			Evaluation: []Score{{Id: "s", Score: 1, Status: ScoreStatusPass.String()}},
-		}, nil
-	})
-	e.Register(r)
-
-	req := &EvaluatorRequest{
-		Dataset:      []*Example{{TestCaseId: "tc1", Input: "in"}},
-		EvaluationId: "run1",
-		Options:      &testTypedConfig{Temperature: 0.3},
-	}
-	if _, err := e.Evaluate(context.Background(), req); err != nil {
-		t.Fatalf("Evaluate() unexpected error: %v", err)
-	}
-	if got.Temperature != 0.3 {
-		t.Errorf("config = %+v, want Temperature 0.3", got)
-	}
-
-	var gotBatch testTypedConfig
-	be := NewBatchEvaluatorAction("test/typed-config-batch-evaluator", nil, func(ctx context.Context, req *EvaluatorRequest, cfg testTypedConfig) (*EvaluatorResponse, error) {
-		gotBatch = cfg
-		return &EvaluatorResponse{}, nil
-	})
-	be.Register(r)
-	breq := &EvaluatorRequest{
-		Dataset:      []*Example{{TestCaseId: "tc1", Input: "in"}},
-		EvaluationId: "run2",
-		Options:      map[string]any{"temperature": 0.8},
-	}
-	if _, err := be.Evaluate(context.Background(), breq); err != nil {
-		t.Fatalf("Evaluate() unexpected error: %v", err)
-	}
-	if gotBatch.Temperature != 0.8 {
-		t.Errorf("config = %+v, want Temperature 0.8", gotBatch)
 	}
 }

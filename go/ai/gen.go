@@ -502,12 +502,6 @@ const (
 	RoleTool Role = "tool"
 )
 
-// ScoreDetails provides additional context and explanation for an evaluation score.
-type ScoreDetails struct {
-	// Reasoning explains the rationale behind the score.
-	Reasoning string `json:"reasoning,omitempty"`
-}
-
 type textPart struct {
 	// Metadata contains arbitrary key-value data for this part.
 	Metadata map[string]any `json:"metadata,omitempty"`

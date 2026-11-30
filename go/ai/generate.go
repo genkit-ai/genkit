@@ -96,7 +96,7 @@ type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
 // action is an unexported alias of [core.Action] used as the embedded field
-// in the ai primitives (ModelAction, EmbedderAction, EvaluatorAction).
+// in the ai primitives (ModelAction, EmbedderAction).
 // Embedding via the alias promotes Action's methods without exporting the
 // field itself, so the containment stays an internal detail of each primitive.
 //

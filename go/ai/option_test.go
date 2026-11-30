@@ -165,19 +165,6 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 			t.Errorf("len(RestartParts) = %d, want 2", len(g.RestartParts))
 		}
 	})
-
-	t.Run("dataset appends", func(t *testing.T) {
-		e := &evaluatorOptions{}
-		for _, o := range []EvaluatorOption{
-			WithDataset(&Example{}),
-			WithDataset(&Example{}, &Example{}),
-		} {
-			o.applyEvaluator(e)
-		}
-		if len(e.Dataset) != 3 {
-			t.Errorf("len(Dataset) = %d, want 3", len(e.Dataset))
-		}
-	})
 }
 
 // TestSingleValueOptionsLastWins verifies that options filling a single slot
@@ -678,21 +665,6 @@ func TestWithOutputEnums(t *testing.T) {
 		enumVals := opts.OutputSchema["enum"].([]string)
 		if enumVals[0] != "red" || enumVals[1] != "green" {
 			t.Errorf("enum values = %v, want [red, green]", enumVals)
-		}
-	})
-}
-
-func TestWithEvaluatorName(t *testing.T) {
-	t.Run("creates evaluator option with reference", func(t *testing.T) {
-		opt := WithEvaluatorName("test/myEvaluator")
-		opts := &evaluatorOptions{}
-		opt.applyEvaluator(opts)
-
-		if opts.Evaluator == nil {
-			t.Fatal("Evaluator is nil")
-		}
-		if opts.Evaluator.Name() != "test/myEvaluator" {
-			t.Errorf("Evaluator.Name() = %q, want %q", opts.Evaluator.Name(), "test/myEvaluator")
 		}
 	})
 }

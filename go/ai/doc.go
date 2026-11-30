@@ -15,8 +15,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
-Package ai defines Genkit's AI primitives: models, prompts, tools, embedders,
-and evaluators, and the options that configure a request to them.
+Package ai defines Genkit's AI primitives: models, prompts, tools, and
+embedders, and the options that configure a request to them.
 
 Applications reach these through the genkit package, whose Define* and
 Generate* functions register with a [github.com/firebase/genkit/go/v2.Genkit]
@@ -31,8 +31,7 @@ combine, so composing a request from several helpers is predictable:
 
   - Collection options accumulate. Repeating one, or mixing its variants,
     appends in call order: WithMessages(a), WithMessages(b) sends [a, b], and
-    [WithTools], [WithResources], [WithUse], [WithDocs], and [WithDataset]
-    behave the same.
+    [WithTools], [WithResources], [WithUse], and [WithDocs] behave the same.
   - Single-value options take the last one set. [WithConfig], [WithModel],
     [WithSystem], [WithPrompt], the output-schema options, and the like each
     fill one slot, so the final call wins and earlier ones are overwritten
