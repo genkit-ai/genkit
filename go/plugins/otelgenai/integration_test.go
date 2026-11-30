@@ -39,7 +39,7 @@ import (
 // defineToolCallingModel defines a model that requests the getWeather tool on
 // its first turn and answers on the second.
 func defineToolCallingModel(g *genkit.Genkit) *ai.ModelAction {
-	return genkit.DefineModelAction(g, "test/weather-bot",
+	return genkit.DefineModel(g, "test/weather-bot",
 		&ai.ModelOptions{Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
 		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]

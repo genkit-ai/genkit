@@ -20,8 +20,9 @@ embedders, and the options that configure a request to them.
 
 Applications reach these through the genkit package, whose Define* and
 Generate* functions register with a [github.com/firebase/genkit/go/v2.Genkit]
-and forward here. Plugins use this package directly: New*Action builds an
-unregistered primitive to return from a plugin's Init.
+and forward here. Plugins use this package directly: [NewModel], [NewEmbedder],
+and their siblings build an unregistered primitive to return from a plugin's
+Init.
 
 # Options
 
@@ -67,8 +68,8 @@ rather than on message text:
 
 # Writing a plugin
 
-A provider plugin builds primitives with the New*Action constructors and returns
-them from its Init. [ModelOptions] and its siblings describe what a model can
+A provider plugin builds primitives with the New* constructors and returns them
+from its Init. [ModelOptions] and its siblings describe what a model can
 do; the constructor copies what it is given, so a table of models may share one
 [ModelSupports] value. [ModelOptions.Overlay] is how a plugin lets an
 application correct that description without restating it: a zero-value field

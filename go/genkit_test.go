@@ -82,7 +82,7 @@ func TestDefineFormats(t *testing.T) {
 
 	echo := DefineModel(g, "test/echo", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("a,b,c")}, nil
 	})
 
@@ -371,7 +371,7 @@ type pluginWithTool struct{}
 func (p *pluginWithTool) Name() string { return "toolplugin" }
 
 func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
-	model := ai.NewModelAction("toolplugin/model", nil,
+	model := ai.NewModel("toolplugin/model", nil,
 		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
 		})

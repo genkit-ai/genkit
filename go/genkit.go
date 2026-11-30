@@ -182,7 +182,7 @@ func WithPlugins(plugins ...api.Plugin) GenkitOption {
 // formatted as "<provider>/<model-id>" (for example,
 // "googleai/gemini-flash-latest").
 //
-// The name may refer to a model registered via [DefineModelAction] or one
+// The name may refer to a model registered via [DefineModel] or one
 // resolved on demand by a dynamic plugin via its provider prefix. This option
 // can only be applied once.
 func WithDefaultModel(model string) GenkitOption {
@@ -756,22 +756,22 @@ func ListTools(g *Genkit) []ai.Tool {
 	return tools
 }
 
-// DefineModelAction defines a custom model implementation, registers it as a
+// DefineModel defines a custom model implementation, registers it as a
 // [core.Action] of type Model, and returns the concrete [ai.ModelAction].
 //
 // name identifies the model (e.g. "myProvider/myModel"), opts describes what it
 // supports, and fn implements generation, streaming chunks through its callback.
 //
 // Config is the model's typed configuration; it is usually inferred from fn's
-// signature. See [ai.NewModelAction] for how the request's config is
+// signature. See [ai.NewModel] for how the request's config is
 // deserialized and validated.
 //
 // For models that don't need to be registered (e.g., for plugin development or
-// testing), use [ai.NewModelAction] instead.
+// testing), use [ai.NewModel] instead.
 //
 // Example:
 //
-//	echoModel := genkit.DefineModelAction(g, "custom/echo",
+//	echoModel := genkit.DefineModel(g, "custom/echo",
 //		&ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
 //		func(ctx context.Context, req *ai.ModelRequest, cfg *echoConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 //			text := req.Messages[len(req.Messages)-1].Text()
@@ -783,29 +783,18 @@ func ListTools(g *Genkit) []ai.Tool {
 //				FinishReason: ai.FinishReasonStop,
 //			}, nil
 //		})
-func DefineModelAction[Config any](
+func DefineModel[Config any](
 	g *Genkit,
 	name string,
 	opts *ai.ModelOptions,
-	fn ai.ModelActionFunc[Config],
+	fn ai.ModelFunc[Config],
 ) *ai.ModelAction {
-	m := ai.NewModelAction(name, opts, fn)
-	m.Register(g.reg)
-	return m
-}
-
-// DefineModel defines a custom model implementation, registers it as a [core.Action]
-// of type Model, and returns an [ai.Model] interface.
-//
-// Deprecated: Use [DefineModelAction], which passes the request's config
-// to fn as a typed value instead of leaving it type-erased on the request.
-func DefineModel(g *Genkit, name string, opts *ai.ModelOptions, fn ai.ModelFunc) ai.Model {
 	m := ai.NewModel(name, opts, fn)
 	m.Register(g.reg)
 	return m
 }
 
-// DefineBackgroundModelAction defines a background model, registers it, and
+// DefineBackgroundModel defines a background model, registers it, and
 // returns the concrete [ai.BackgroundModelAction].
 //
 // The `name` is the identifier the model uses to request the background model. The `opts`
@@ -813,30 +802,18 @@ func DefineModel(g *Genkit, name string, opts *ai.ModelOptions, fn ai.ModelFunc)
 // The `checkFn` is the function that checks the status of the background model.
 //
 // Config is the model's typed configuration; it is usually inferred from
-// startFn's signature. See [ai.NewModelAction] for how the request's config is
+// startFn's signature. See [ai.NewModel] for how the request's config is
 // deserialized and validated.
 //
 // For background models that don't need to be registered (e.g., for plugin
-// development), use [ai.NewBackgroundModelAction] instead.
-func DefineBackgroundModelAction[Config any](
+// development), use [ai.NewBackgroundModel] instead.
+func DefineBackgroundModel[Config any](
 	g *Genkit,
 	name string,
 	opts *ai.BackgroundModelOptions,
-	startFn ai.BackgroundModelActionFunc[Config],
+	startFn ai.BackgroundModelFunc[Config],
 	checkFn ai.CheckModelOpFunc,
 ) *ai.BackgroundModelAction {
-	m := ai.NewBackgroundModelAction(name, opts, startFn, checkFn)
-	m.Register(g.reg)
-	return m
-}
-
-// DefineBackgroundModel defines a background model, registers it as a [ai.BackgroundModel],
-// and returns an [ai.BackgroundModel].
-//
-// Deprecated: Use [DefineBackgroundModelAction], which passes the
-// request's config to startFn as a typed value instead of leaving it
-// type-erased on the request.
-func DefineBackgroundModel(g *Genkit, name string, opts *ai.BackgroundModelOptions, startFn ai.StartModelOpFunc, checkFn ai.CheckModelOpFunc) ai.BackgroundModel {
 	m := ai.NewBackgroundModel(name, opts, startFn, checkFn)
 	m.Register(g.reg)
 	return m
@@ -845,7 +822,7 @@ func DefineBackgroundModel(g *Genkit, name string, opts *ai.BackgroundModelOptio
 // LookupModel retrieves a registered [ai.Model] by its "<provider>/<model-id>"
 // name (for example, "googleai/gemini-flash-latest"). It returns the model
 // instance if found, or `nil` if no model with the given identifier is
-// registered (e.g., via [DefineModelAction] or a plugin). It will try to
+// registered (e.g., via [DefineModel] or a plugin). It will try to
 // resolve the model dynamically by matching the provider prefix; this does not
 // necessarily mean the model ID is valid.
 func LookupModel(g *Genkit, name string) ai.Model {
@@ -1792,7 +1769,7 @@ func Embed(ctx context.Context, g *Genkit, opts ...ai.EmbedderOption) (*ai.Embed
 	return ai.Embed(ctx, g.reg, opts...)
 }
 
-// DefineEmbedderAction defines a custom text embedding implementation,
+// DefineEmbedder defines a custom text embedding implementation,
 // registers it as a [core.Action] of type Embedder, and returns the concrete
 // [ai.EmbedderAction]. Embedders convert text documents or queries into
 // numerical vector representations (embeddings).
@@ -1802,29 +1779,17 @@ func Embed(ctx context.Context, g *Genkit, opts ...ai.EmbedderOption) (*ai.Embed
 // and return an [ai.EmbedResponse] (containing the corresponding embeddings).
 //
 // Config is the embedder's typed configuration; it is usually inferred from
-// fn's signature. See [ai.NewEmbedderAction] for how the request's
+// fn's signature. See [ai.NewEmbedder] for how the request's
 // options are deserialized.
 //
 // For embedders that don't need to be registered (e.g., for plugin development),
-// use [ai.NewEmbedderAction] instead.
-func DefineEmbedderAction[Config any](
+// use [ai.NewEmbedder] instead.
+func DefineEmbedder[Config any](
 	g *Genkit,
 	name string,
 	opts *ai.EmbedderOptions,
-	fn ai.EmbedderActionFunc[Config],
+	fn ai.EmbedderFunc[Config],
 ) *ai.EmbedderAction {
-	e := ai.NewEmbedderAction(name, opts, fn)
-	e.Register(g.reg)
-	return e
-}
-
-// DefineEmbedder defines a custom text embedding implementation, registers it as a
-// [core.Action] of type Embedder, and returns an [ai.Embedder].
-//
-// Deprecated: Use [DefineEmbedderAction], which passes the request's
-// options to fn as a typed value instead of leaving them type-erased on the
-// request.
-func DefineEmbedder(g *Genkit, name string, opts *ai.EmbedderOptions, fn ai.EmbedderFunc) ai.Embedder {
 	e := ai.NewEmbedder(name, opts, fn)
 	e.Register(g.reg)
 	return e

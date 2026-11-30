@@ -579,7 +579,7 @@ func TestValidateVersion(t *testing.T) {
 // user and model pair, which must not leak into the caller's history.
 func TestModelActionFillsTheCallersRequest(t *testing.T) {
 	r := childRegistry(t)
-	m := NewModel("test/no-system-role", &ModelOptions{Supports: &ModelSupports{Multiturn: true}}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+	m := NewModel("test/no-system-role", &ModelOptions{Supports: &ModelSupports{Multiturn: true}}, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		if req.Messages[0].Role == RoleSystem {
 			t.Errorf("model saw a system message, want it simulated")
 		}
@@ -602,11 +602,11 @@ func TestModelActionFillsTheCallersRequest(t *testing.T) {
 // diverge from JS.
 func TestModelActionOutputOmitsRequest(t *testing.T) {
 	r := childRegistry(t)
-	m := NewModel("test/plain", &ModelOptions{Supports: &ModelSupports{Multiturn: true}}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+	m := NewModel("test/plain", &ModelOptions{Supports: &ModelSupports{Multiturn: true}}, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("hi")}, nil
 	})
 	m.Register(r)
-	resp, err := m.(*ModelAction).Generate(t.Context(), &ModelRequest{Messages: []*Message{NewUserTextMessage("hello")}}, nil)
+	resp, err := m.Generate(t.Context(), &ModelRequest{Messages: []*Message{NewUserTextMessage("hello")}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

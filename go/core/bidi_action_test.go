@@ -55,7 +55,7 @@ func TestSendPrefersCompletionOverTeardownCancellation(t *testing.T) {
 
 	ctx := context.Background()
 	want := errors.New("action failed before reading input")
-	action := NewBidiActionOf(api.ActionTypeCustom, "failfast", nil,
+	action := NewBidiAction(api.ActionTypeCustom, "failfast", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			return "", want
 		})
@@ -112,7 +112,7 @@ func TestSendReportsAbortWhileActionRuns(t *testing.T) {
 	newSession := func(t *testing.T) (*BidiConnection[string, string, string], func()) {
 		t.Helper()
 		started, release := make(chan struct{}), make(chan struct{})
-		action := NewBidiActionOf(api.ActionTypeCustom, "blocks", nil,
+		action := NewBidiAction(api.ActionTypeCustom, "blocks", nil,
 			func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 				close(started)
 				<-release
@@ -182,7 +182,7 @@ func TestBidiCompletionSurvivesParentCancelCause(t *testing.T) {
 	}
 	connect := func(t *testing.T, ctx context.Context, fn BidiFunc[string, string, string, struct{}]) *BidiConnection[string, string, string] {
 		t.Helper()
-		conn, err := NewBidiActionOf(api.ActionTypeCustom, "commits", nil, fn).Connect(ctx, struct{}{})
+		conn, err := NewBidiAction(api.ActionTypeCustom, "commits", nil, fn).Connect(ctx, struct{}{})
 		if err != nil {
 			t.Fatalf("Connect() error = %v", err)
 		}
@@ -243,7 +243,7 @@ func TestBidiActionEcho(t *testing.T) {
 	ctx := context.Background()
 
 	// In=string (stream chunks), Out=string, Stream=string, Init=struct{} (no init data).
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "echo", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			var count int
@@ -302,7 +302,7 @@ func TestBidiActionWithConfig(t *testing.T) {
 	}
 
 	// In=string (stream chunks), Out=string, Stream=string, Init=Config.
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "prefixed", nil,
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 			for input := range inCh {
@@ -342,7 +342,7 @@ func TestRunBidi(t *testing.T) {
 
 	type Config struct{ Prefix string }
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "prefixed-oneshot", nil,
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 			var out string
@@ -407,7 +407,7 @@ func TestRunBidiJSON(t *testing.T) {
 		Prefix string `json:"prefix"`
 	}
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "prefixed-json", nil,
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 			for in := range inCh {
@@ -455,7 +455,7 @@ func TestRunBidiJSONInvalidInit(t *testing.T) {
 	type Config struct {
 		Prefix string `json:"prefix"`
 	}
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "bad-json-init", nil,
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 			return "", nil
@@ -486,7 +486,7 @@ func TestRunBidiJSONRequiresInput(t *testing.T) {
 	type Config struct {
 		Prefix string `json:"prefix"`
 	}
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "input-required", nil,
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 			return "ran", nil
@@ -529,7 +529,7 @@ func TestConnectJSONNullInit(t *testing.T) {
 
 	for _, opts := range []*api.BidiJSONOptions{nil, {Init: json.RawMessage(`null`)}} {
 		var sawInit Config
-		action := NewBidiActionOf(
+		action := NewBidiAction(
 			api.ActionTypeCustom, "null-init", nil,
 			func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 				sawInit = cfg
@@ -567,7 +567,7 @@ func TestInitSchemaValidationRejectsBadInit(t *testing.T) {
 		"required": []any{"prefix"},
 	}
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "validated-init",
 		&BidiActionOptions{InitSchema: initSchema},
 		func(ctx context.Context, cfg map[string]any, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -602,7 +602,7 @@ func TestInitSchemaValidationAcceptsGoodInit(t *testing.T) {
 		"required": []any{"prefix"},
 	}
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "validated-init-ok",
 		&BidiActionOptions{InitSchema: initSchema},
 		func(ctx context.Context, cfg map[string]any, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -649,7 +649,7 @@ func TestBidiJSONInitRejectsUnknownFields(t *testing.T) {
 		"additionalProperties": false,
 	}
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "json-init-unknown-fields",
 		&BidiActionOptions{InitSchema: initSchema},
 		func(ctx context.Context, cfg *Config, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -713,7 +713,7 @@ func TestBidiJSONInitNormalizedLikeInput(t *testing.T) {
 	}
 
 	gotCount := make(chan any, 1)
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "json-init-normalized",
 		&BidiActionOptions{InitSchema: initSchema},
 		func(ctx context.Context, cfg any, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -851,7 +851,7 @@ func TestBidiZeroStructInitValidatedWithoutInit(t *testing.T) {
 		"required": []any{"Prefix"},
 	}
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "required-init",
 		&BidiActionOptions{InitSchema: initSchema},
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -885,7 +885,7 @@ func TestBidiConnectionSendAfterClose(t *testing.T) {
 	// Hold the action open so the only Send failure mode is the closed
 	// input side (a completed action would race in ErrActionCompleted).
 	release := make(chan struct{})
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "test", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			<-release
@@ -912,7 +912,7 @@ func TestBidiConnectionSendAfterClose(t *testing.T) {
 func TestBidiConnectionContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "blocking", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			<-ctx.Done()
@@ -966,7 +966,7 @@ func TestBidiActionRegistration(t *testing.T) {
 func TestBidiActionDone(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "quick", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
@@ -1000,7 +1000,7 @@ func TestBidiRunCallbackErrorStopsAction(t *testing.T) {
 	ctx := context.Background()
 
 	fnExited := make(chan struct{})
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "cb-error", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			defer close(fnExited)
@@ -1035,7 +1035,7 @@ func TestBidiRunCallbackErrorStopsAction(t *testing.T) {
 func TestBidiActionPanicRecovered(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "panicky", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			panic("boom")
@@ -1061,7 +1061,7 @@ func TestBidiActionPanicRecovered(t *testing.T) {
 func TestBidiActionClosingOutChIsError(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "closer", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			close(outCh)
@@ -1088,7 +1088,7 @@ func TestBidiActionClosingOutChIsError(t *testing.T) {
 func TestBidiReceiveBreakDoesNotCancelSession(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "resumable", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for i := range 3 {
@@ -1139,7 +1139,7 @@ func TestBidiReceiveBreakDoesNotCancelSession(t *testing.T) {
 
 // TestBidiConnectionCancel verifies that Cancel aborts the session.
 func TestBidiConnectionCancel(t *testing.T) {
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "cancellable", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			<-ctx.Done()
@@ -1166,7 +1166,7 @@ func TestBidiOutputAfterCompletionNotCancelled(t *testing.T) {
 	ctx := context.Background()
 
 	for range 50 {
-		action := NewBidiActionOf(
+		action := NewBidiAction(
 			api.ActionTypeCustom, "completes", nil,
 			func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 				for range inCh {
@@ -1203,7 +1203,7 @@ func TestBidiConnectionCompletionReleasesContext(t *testing.T) {
 
 	// Capture the context the action runs under.
 	ctxCh := make(chan context.Context, 1)
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "capture", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			ctxCh <- ctx
@@ -1236,7 +1236,7 @@ func TestBidiConnectionCompletionReleasesContext(t *testing.T) {
 func TestBidiConnectionNoSpuriousErrorAfterCompletion(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "clean", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			outCh <- "chunk"
@@ -1277,7 +1277,7 @@ func TestBidiConnectionNoSpuriousErrorAfterCompletion(t *testing.T) {
 func TestBidiConnectionReceiveResumesAfterBreak(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "echo", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for input := range inCh {
@@ -1327,7 +1327,7 @@ func TestBidiConnectionReceiveResumesAfterBreak(t *testing.T) {
 func TestBidiJSONConnSendValidatesChunks(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "typed-in", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			var n int
@@ -1400,7 +1400,7 @@ func TestBidiJSONConnSendValidatesChunks(t *testing.T) {
 func TestBidiOutputSchemaValidatedOnConnection(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "bad-output",
 		&BidiActionOptions{OutputSchema: map[string]any{"type": "string"}},
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (int, error) {
@@ -1427,7 +1427,7 @@ func TestBidiJSONConnReceiveMarshalErrorAbortsSession(t *testing.T) {
 	ctx := context.Background()
 
 	fnExited := make(chan struct{})
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "nan-stream", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- float64) (string, error) {
 			defer close(fnExited)
@@ -1473,7 +1473,7 @@ func TestBidiJSONConnReceiveMarshalErrorAbortsSession(t *testing.T) {
 func TestBidiInvalidChunkFailsCtxObliviousSession(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "oblivious", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
@@ -1501,7 +1501,7 @@ func TestBidiInvalidChunkFailsCtxObliviousSession(t *testing.T) {
 // once the action has completed, even when the input channel was never closed
 // and still has buffer space.
 func TestBidiSendAfterCompletionFails(t *testing.T) {
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "one-read", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			<-inCh
@@ -1535,7 +1535,7 @@ func TestBidiSessionWrapperPanicNotMislabeled(t *testing.T) {
 	// An unregistered action with a $ref output schema: schema resolution
 	// dereferences the nil registry after the function returns, panicking
 	// inside the session wrapper.
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "ref-output",
 		&BidiActionOptions{OutputSchema: SchemaRef("missing")},
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -1569,7 +1569,7 @@ func TestBidiRunCallbackPanicReleasesAction(t *testing.T) {
 	ctx := context.Background()
 
 	fnExited := make(chan struct{})
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "cb-panic", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			defer close(fnExited)
@@ -1616,7 +1616,7 @@ func TestBidiJSONConnEmptyChunkValidated(t *testing.T) {
 		"required":   []any{"name"},
 	}
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "required-in",
 		&BidiActionOptions{InputSchema: schema},
 		func(ctx context.Context, _ struct{}, inCh <-chan msg, outCh chan<- string) (string, error) {
@@ -1647,7 +1647,7 @@ func TestBidiJSONConnEmptyChunkValidated(t *testing.T) {
 // streaming actions advertise a streamSchema and only bidi actions with a
 // real Init type advertise an initSchema.
 func TestActionDescSchemaSentinels(t *testing.T) {
-	plain := NewAction("plain-desc", api.ActionTypeCustom, nil, nil,
+	plain := NewAction(api.ActionTypeCustom, "plain-desc", nil,
 		func(ctx context.Context, in string) (string, error) { return in, nil })
 	if got := plain.Desc().StreamSchema; got != nil {
 		t.Errorf("non-streaming action StreamSchema = %v, want nil", got)
@@ -1656,13 +1656,13 @@ func TestActionDescSchemaSentinels(t *testing.T) {
 		t.Errorf("non-streaming action InitSchema = %v, want nil", got)
 	}
 
-	streaming := NewStreamingAction("streaming-desc", api.ActionTypeCustom, nil, nil,
+	streaming := NewStreamingAction(api.ActionTypeCustom, "streaming-desc", nil,
 		func(ctx context.Context, in string, cb StreamCallback[string]) (string, error) { return in, nil })
 	if got := streaming.Desc().StreamSchema; got == nil {
 		t.Error("streaming action StreamSchema = nil, want schema")
 	}
 
-	noInit := NewBidiActionOf(api.ActionTypeCustom, "bidi-noinit-desc", nil,
+	noInit := NewBidiAction(api.ActionTypeCustom, "bidi-noinit-desc", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			return "", nil
 		})
@@ -1674,7 +1674,7 @@ func TestActionDescSchemaSentinels(t *testing.T) {
 	}
 
 	type Config struct{ Prefix string }
-	withInit := NewBidiActionOf(api.ActionTypeCustom, "bidi-init-desc", nil,
+	withInit := NewBidiAction(api.ActionTypeCustom, "bidi-init-desc", nil,
 		func(ctx context.Context, cfg Config, inCh <-chan string, outCh chan<- string) (string, error) {
 			return "", nil
 		})
@@ -1689,7 +1689,7 @@ func TestActionDescSchemaSentinels(t *testing.T) {
 func TestBidiEchoStress(t *testing.T) {
 	ctx := context.Background()
 
-	action := NewBidiActionOf(
+	action := NewBidiAction(
 		api.ActionTypeCustom, "stress-echo", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan int, outCh chan<- int) (int, error) {
 			var sum int
@@ -1789,7 +1789,7 @@ func TestResolveBidiActionFor(t *testing.T) {
 // defineTestBidiAction creates and registers a bidi action in one call for
 // the tests in this file.
 func defineTestBidiAction[In, Out, Stream, Init any](r api.Registry, atype api.ActionType, name string, opts *BidiActionOptions, fn BidiFunc[In, Out, Stream, Init]) *BidiAction[In, Out, Stream, Init] {
-	b := NewBidiActionOf(atype, name, opts, fn)
+	b := NewBidiAction(atype, name, opts, fn)
 	b.Register(r)
 	return b
 }

@@ -127,7 +127,7 @@ func newVeoModel(
 		return updatedOp, nil
 	}
 
-	return ai.NewBackgroundModelAction(api.NewName(provider, name), &ai.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
+	return ai.NewBackgroundModel(api.NewName(provider, name), &ai.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
 }
 
 // extractTextFromRequest extracts the text prompt from a model request.

@@ -30,7 +30,7 @@ func TestConstructorsDoNotMutateOptions(t *testing.T) {
 	t.Run("model", func(t *testing.T) {
 		supports := &ModelSupports{Multiturn: true, Output: []string{"text"}}
 		opts := &ModelOptions{Supports: supports}
-		NewModelAction("first", opts, func(context.Context, *ModelRequest, any, ModelStreamCallback) (*ModelResponse, error) {
+		NewModel("first", opts, func(context.Context, *ModelRequest, any, ModelStreamCallback) (*ModelResponse, error) {
 			return nil, nil
 		})
 		if opts.Label != "" {
@@ -43,7 +43,7 @@ func TestConstructorsDoNotMutateOptions(t *testing.T) {
 
 	t.Run("embedder", func(t *testing.T) {
 		opts := &EmbedderOptions{}
-		NewEmbedderAction("first", opts, func(context.Context, *EmbedRequest, any) (*EmbedResponse, error) {
+		NewEmbedder("first", opts, func(context.Context, *EmbedRequest, any) (*EmbedResponse, error) {
 			return nil, nil
 		})
 		if opts.Label != "" || opts.Supports != nil {
@@ -53,7 +53,7 @@ func TestConstructorsDoNotMutateOptions(t *testing.T) {
 
 	t.Run("background model", func(t *testing.T) {
 		opts := &BackgroundModelOptions{}
-		NewBackgroundModelAction("first", opts,
+		NewBackgroundModel("first", opts,
 			func(context.Context, *ModelRequest, any) (*ModelOperation, error) { return nil, nil },
 			func(context.Context, *ModelOperation) (*ModelOperation, error) { return nil, nil })
 		if opts.Label != "" || opts.Supports != nil {
@@ -65,8 +65,8 @@ func TestConstructorsDoNotMutateOptions(t *testing.T) {
 	// action either: two models built from one *ModelSupports get their own.
 	t.Run("shared supports is copied", func(t *testing.T) {
 		shared := &ModelSupports{Tools: true, Output: []string{"text"}}
-		first := NewModelAction("first", &ModelOptions{Supports: shared}, nilModelFn)
-		second := NewModelAction("second", &ModelOptions{Supports: shared}, nilModelFn)
+		first := NewModel("first", &ModelOptions{Supports: shared}, nilModelFn)
+		second := NewModel("second", &ModelOptions{Supports: shared}, nilModelFn)
 
 		firstSupports := first.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
 		secondSupports := second.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
@@ -93,10 +93,10 @@ func TestConstructorsDefaultLabelToName(t *testing.T) {
 		key   string
 	}{
 		{"model", func(n string) map[string]any {
-			return NewModelAction(n, &ModelOptions{Versions: []string{"v1"}}, nilModelFn).Desc().Metadata
+			return NewModel(n, &ModelOptions{Versions: []string{"v1"}}, nilModelFn).Desc().Metadata
 		}, "model"},
 		{"embedder", func(n string) map[string]any {
-			return NewEmbedderAction(n, &EmbedderOptions{Dimensions: 3}, func(context.Context, *EmbedRequest, any) (*EmbedResponse, error) {
+			return NewEmbedder(n, &EmbedderOptions{Dimensions: 3}, func(context.Context, *EmbedRequest, any) (*EmbedResponse, error) {
 				return nil, nil
 			}).Desc().Metadata
 		}, "info"},

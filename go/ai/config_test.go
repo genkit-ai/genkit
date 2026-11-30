@@ -26,7 +26,7 @@ import (
 )
 
 // testTypedConfig is a provider-style config struct used to exercise the
-// typed-config deserialization that New*Action constructors wrap around user
+// typed-config deserialization that the New* constructors wrap around user
 // functions.
 type testTypedConfig struct {
 	Temperature float64 `json:"temperature,omitempty"`
@@ -46,7 +46,7 @@ func TestModelTypedConfig(t *testing.T) {
 
 	var got testTypedConfig
 	var gotReqConfig any
-	m := NewModelAction("test/typed-config", nil, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
+	m := NewModel("test/typed-config", nil, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 		got = cfg
 		gotReqConfig = req.Config
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
@@ -100,7 +100,7 @@ func TestModelTypedConfig(t *testing.T) {
 func TestModelConfigNormalizedBeforeBuiltins(t *testing.T) {
 	r := registry.New()
 
-	m := NewModelAction("test/config-order", &ModelOptions{
+	m := NewModel("test/config-order", &ModelOptions{
 		Supports: &ModelSupports{Multiturn: true}, // no media support
 	}, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
@@ -118,7 +118,7 @@ func TestModelConfigNormalizedBeforeBuiltins(t *testing.T) {
 }
 
 func TestModelActionMetadata(t *testing.T) {
-	m := NewModelAction("test/model-metadata",
+	m := NewModel("test/model-metadata",
 		&ModelOptions{
 			Metadata: map[string]any{
 				"custom": "value",
@@ -142,7 +142,7 @@ func TestModelActionMetadata(t *testing.T) {
 }
 
 func TestEmbedderActionMetadata(t *testing.T) {
-	e := NewEmbedderAction("test/embedder-metadata",
+	e := NewEmbedder("test/embedder-metadata",
 		&EmbedderOptions{
 			Metadata: map[string]any{
 				"custom": "value",
@@ -166,7 +166,7 @@ func TestEmbedderActionMetadata(t *testing.T) {
 }
 
 func TestBackgroundModelActionMetadata(t *testing.T) {
-	bm := NewBackgroundModelAction("test/bg-metadata",
+	bm := NewBackgroundModel("test/bg-metadata",
 		&BackgroundModelOptions{
 			ModelOptions: ModelOptions{
 				Metadata: map[string]any{"inner": "kept", "shared": "inner"},
@@ -205,7 +205,7 @@ func TestBackgroundModelActionMetadata(t *testing.T) {
 func TestBackgroundModelConfigValidation(t *testing.T) {
 	r := registry.New()
 
-	bm := NewBackgroundModelAction("test/bg-typed-config", nil,
+	bm := NewBackgroundModel("test/bg-typed-config", nil,
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig) (*ModelOperation, error) {
 			return &ModelOperation{ID: "op1", Done: false}, nil
 		},
@@ -240,7 +240,7 @@ func TestBackgroundModelConfigValidation(t *testing.T) {
 // drops it, not have it rejected by the closed inferred schema.
 func TestModelVersionWithTypedConfig(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/versioned", &ModelOptions{Versions: []string{"v1"}},
+	m := NewModel("test/versioned", &ModelOptions{Versions: []string{"v1"}},
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -292,7 +292,7 @@ type nilableConfig struct {
 // make enforcement worth having, so unknown and mistyped fields still fail.
 func TestInferredConfigSchemaToleratesNulls(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/nilable", &ModelOptions{},
+	m := NewModel("test/nilable", &ModelOptions{},
 		func(ctx context.Context, req *ModelRequest, cfg nilableConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -339,7 +339,7 @@ func TestInferredConfigSchemaToleratesNulls(t *testing.T) {
 // when a model declares no versions, so advertising the key there would offer
 // a config field that can only ever error.
 func TestModelWithoutVersionsHidesVersionProperty(t *testing.T) {
-	m := NewModelAction("test/unversioned", &ModelOptions{},
+	m := NewModel("test/unversioned", &ModelOptions{},
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -378,7 +378,7 @@ type strictFieldConfig struct {
 
 func TestPartialConfigNotRequired(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/partial-config", nil,
+	m := NewModel("test/partial-config", nil,
 		func(ctx context.Context, req *ModelRequest, cfg strictFieldConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -409,7 +409,7 @@ func TestPointerConfigNilStaysNil(t *testing.T) {
 	r := registry.New()
 	var gotCfg *testTypedConfig
 	var gotReqConfig any
-	m := NewModelAction("test/pointer-config", nil,
+	m := NewModel("test/pointer-config", nil,
 		func(ctx context.Context, req *ModelRequest, cfg *testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			gotCfg = cfg
 			gotReqConfig = req.Config
@@ -450,7 +450,7 @@ func TestPointerConfigNilStaysNil(t *testing.T) {
 // types.
 func TestCallerRequestNotMutated(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/no-mutation", nil,
+	m := NewModel("test/no-mutation", nil,
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -468,7 +468,7 @@ func TestCallerRequestNotMutated(t *testing.T) {
 }
 
 func TestModelConfigSchemaInference(t *testing.T) {
-	newFn := func() ModelActionFunc[testTypedConfig] {
+	newFn := func() ModelFunc[testTypedConfig] {
 		return func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		}
@@ -485,7 +485,7 @@ func TestModelConfigSchemaInference(t *testing.T) {
 	}
 
 	t.Run("inferred from Config type", func(t *testing.T) {
-		m := NewModelAction("test/inferred-schema", nil, newFn())
+		m := NewModel("test/inferred-schema", nil, newFn())
 		schema, ok := configSchemaOf(t, m).(map[string]any)
 		if !ok {
 			t.Fatalf("customOptions = %v, want inferred schema map", configSchemaOf(t, m))
@@ -501,7 +501,7 @@ func TestModelConfigSchemaInference(t *testing.T) {
 
 	t.Run("explicit ConfigSchema wins", func(t *testing.T) {
 		override := map[string]any{"type": "object", "properties": map[string]any{"custom": map[string]any{"type": "string"}}}
-		m := NewModelAction("test/override-schema", &ModelOptions{ConfigSchema: override}, newFn())
+		m := NewModel("test/override-schema", &ModelOptions{ConfigSchema: override}, newFn())
 		schema, ok := configSchemaOf(t, m).(map[string]any)
 		if !ok {
 			t.Fatalf("customOptions missing")
@@ -513,28 +513,18 @@ func TestModelConfigSchemaInference(t *testing.T) {
 	})
 
 	t.Run("any config infers no schema", func(t *testing.T) {
-		m := NewModelAction("test/any-schema", nil, func(ctx context.Context, req *ModelRequest, cfg any, cb ModelStreamCallback) (*ModelResponse, error) {
+		m := NewModel("test/any-schema", nil, func(ctx context.Context, req *ModelRequest, cfg any, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
 		if s, _ := configSchemaOf(t, m).(map[string]any); len(s) != 0 {
 			t.Errorf("customOptions = %v, want no inferred schema for any config", s)
 		}
 	})
-
-	t.Run("deprecated NewModel behaves like any config", func(t *testing.T) {
-		m := NewModel("test/legacy-schema", nil, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
-		})
-		if s, _ := configSchemaOf(t, m.(*ModelAction)).(map[string]any); len(s) != 0 {
-			t.Errorf("customOptions = %v, want no inferred schema for legacy models", s)
-		}
-	})
 }
 
-// TestDeprecatedModelPassesConfigThrough pins the compatibility contract of
-// the deprecated untyped constructors: any config value, including another
-// provider's struct, still reaches the model function unconverted.
-func TestDeprecatedModelPassesConfigThrough(t *testing.T) {
+// TestAnyConfigPassesThrough pins that a model whose Config is any receives
+// any config value, including another provider's struct, unconverted.
+func TestAnyConfigPassesThrough(t *testing.T) {
 	r := registry.New()
 
 	var gotConfig any
@@ -561,7 +551,7 @@ func TestEmbedderTypedConfig(t *testing.T) {
 
 	var got testTypedConfig
 	var gotReqOptions any
-	e := NewEmbedderAction("test/typed-config-embedder", nil, func(ctx context.Context, req *EmbedRequest, cfg testTypedConfig) (*EmbedResponse, error) {
+	e := NewEmbedder("test/typed-config-embedder", nil, func(ctx context.Context, req *EmbedRequest, cfg testTypedConfig) (*EmbedResponse, error) {
 		got = cfg
 		gotReqOptions = req.Options
 		return &EmbedResponse{}, nil

@@ -45,7 +45,7 @@ import (
 
 // Model represents a model that can generate content based on a request. It
 // is the type to accept as an argument and to look up by name; implementations
-// are created with [NewModelAction], or [genkit.DefineModelAction] in an
+// are created with [NewModel], or [genkit.DefineModel] in an
 // application.
 type Model interface {
 	// Name returns the registry name of the model.
@@ -80,19 +80,22 @@ type ToolConfig struct {
 	ReturnToolRequests bool // Whether to return tool requests instead of making the tool calls and continuing the generation.
 }
 
-// ModelFunc is a streaming function that takes in a ModelRequest and generates a ModelResponse, optionally streaming ModelResponseChunks.
-type ModelFunc = core.StreamingFunc[*ModelRequest, *ModelResponse, *ModelResponseChunk]
+// modelFunc is the untyped form of a model function that the built-in
+// wrappers and middleware chain around: the config stays on the request.
+type modelFunc = core.StreamingFunc[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
-// ModelActionFunc is a [ModelFunc] that additionally receives the
-// request's typed Config: the framework deserializes the request's raw config
-// into it before calling the function (see [NewModelAction]).
-type ModelActionFunc[Config any] = func(context.Context, *ModelRequest, Config, ModelStreamCallback) (*ModelResponse, error)
+// ModelFunc generates a [ModelResponse] for a request, optionally streaming
+// chunks through the callback. It receives the request's config as a typed
+// Config: the framework deserializes the request's raw config into it before
+// calling the function (see [NewModel]). Use any for a model that reads the
+// config from the request itself.
+type ModelFunc[Config any] = func(context.Context, *ModelRequest, Config, ModelStreamCallback) (*ModelResponse, error)
 
 // ModelStreamCallback is a stream callback of a ModelAction.
 type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 
-// modelMiddleware wraps a [ModelFunc]. Every model is built with a fixed chain
-// of them (see [NewModelAction]); callers add behavior with [Middleware].
+// modelMiddleware wraps a [modelFunc]. Every model is built with a fixed chain
+// of them (see [NewModel]); callers add behavior with [Middleware].
 type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
 // action is an unexported alias of [core.Action] used as the embedded field
@@ -108,7 +111,7 @@ type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResp
 type action[In, Out, Stream any] = core.Action[In, Out, Stream]
 
 // ModelAction is a generative model backed by a registry action. It is the
-// concrete type returned by [NewModelAction]; pass it to [WithModel] to use it
+// concrete type returned by [NewModel]; pass it to [WithModel] to use it
 // for generation, or return it from a plugin's Init for the framework to
 // register.
 //
@@ -202,7 +205,7 @@ type ModelOptions struct {
 
 // DefineGenerateAction defines a utility generate action.
 func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
-	a := core.NewStreamingActionOf(api.ActionTypeUtil, "generate", nil,
+	a := core.NewStreamingAction(api.ActionTypeUtil, "generate", nil,
 		func(ctx context.Context, actionOpts *GenerateActionOptions, cb ModelStreamCallback) (resp *ModelResponse, err error) {
 			// The action's own span records the request and response, and
 			// stands in for the first turn's: opening one would nest a
@@ -213,10 +216,10 @@ func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
 	return (*generateAction)(a)
 }
 
-// NewModelAction creates an unregistered [ModelAction]: return it from a
+// NewModel creates an unregistered [ModelAction]: return it from a
 // plugin's Init for the framework to register, or call
 // [ModelAction.Register] directly. Applications should define models with
-// [genkit.DefineModelAction].
+// [genkit.DefineModel].
 //
 // Config is the model's typed configuration; it is usually inferred from fn's
 // signature. The framework deserializes the request's raw config into Config
@@ -232,13 +235,13 @@ func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
 // wrapper types like Opt[float64] that marshal to primitives but reflect as
 // objects), set [ModelOptions.ConfigSchema] explicitly or requests will be
 // rejected at the action boundary.
-func NewModelAction[Config any](
+func NewModel[Config any](
 	name string,
 	opts *ModelOptions,
-	fn ModelActionFunc[Config],
+	fn ModelFunc[Config],
 ) *ModelAction {
 	if name == "" {
-		panic("ai.NewModelAction: name is required")
+		panic("ai.NewModel: name is required")
 	}
 
 	o := ModelOptions{}
@@ -274,7 +277,7 @@ func NewModelAction[Config any](
 		addAutomaticTelemetry(),
 	)(typedFn)
 
-	return &ModelAction{*core.NewStreamingActionOf(api.ActionTypeModel, name, &core.ActionOptions{
+	return &ModelAction{*core.NewStreamingAction(api.ActionTypeModel, name, &core.ActionOptions{
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 	}, rawFn)}
@@ -302,19 +305,6 @@ func modelActionMetadata(actionType api.ActionType, opts *ModelOptions, configSc
 		"customOptions": configSchema,
 	}
 	return actionMetadata(actionType, map[string]any{"model": model}, callerMetadata...)
-}
-
-// NewModel creates a new [Model].
-//
-// Deprecated: Use [NewModelAction], which passes the request's config to
-// fn as a typed value instead of leaving it type-erased on the request.
-func NewModel(name string, opts *ModelOptions, fn ModelFunc) Model {
-	if name == "" {
-		panic("ai.NewModel: name is required")
-	}
-	return NewModelAction(name, opts, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
-		return fn(ctx, req, cb)
-	})
 }
 
 // LookupModel looks up a registered [Model] by name.
@@ -614,7 +604,7 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 		Output:     &outputCfg,
 	}
 
-	var fn ModelFunc
+	var fn modelFunc
 	if bm != nil {
 		if cb != nil {
 			logger.Warn(ctx, "background model does not support streaming, ignoring stream callback", "model", bm.Name())
@@ -1070,7 +1060,7 @@ func buildGenerateChain(mws []namedHooks, run func(ctx context.Context, params *
 // buildModelChain composes the WrapModel hooks from mws (outer-to-inner)
 // around fn. Middleware with a nil WrapModel hook is skipped. Hook
 // invocations are logged as in [buildGenerateChain].
-func buildModelChain(mws []namedHooks, fn ModelFunc) ModelFunc {
+func buildModelChain(mws []namedHooks, fn modelFunc) modelFunc {
 	chain := fn
 	for i := len(mws) - 1; i >= 0; i-- {
 		mw := mws[i]
@@ -1700,7 +1690,7 @@ func (m *ModelAction) Generate(ctx context.Context, req *ModelRequest, cb ModelS
 }
 
 // resolveModel returns the model or background model that serves name. arg is
-// used as is when it is a model value, so a model made with [NewModelAction]
+// used as is when it is a model value, so a model made with [NewModel]
 // runs without being registered, and in preference to a registered model of
 // the same name; any other arg (a [ModelRef], or none) is resolved by name.
 func resolveModel(r api.Registry, name string, arg ModelArg) (Model, BackgroundModel) {

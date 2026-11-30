@@ -390,6 +390,7 @@ func (o *OpenAICompatible) DefineModel(provider, id string, opts ai.ModelOptions
 	return ai.NewModel(api.NewName(provider, id), &opts, func(
 		ctx context.Context,
 		input *ai.ModelRequest,
+		_ any,
 		cb ai.ModelStreamCallback,
 	) (*ai.ModelResponse, error) {
 		return o.newGenerator(o.client, id).
@@ -413,7 +414,7 @@ func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model
 		opts.Label = internal.ProviderLabel(o.Provider, id)
 	}
 
-	return ai.NewModelAction(api.NewName(o.Provider, id), &opts, func(
+	return ai.NewModel(api.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
 		input *ai.ModelRequest,
 		config openai.ChatCompletionNewParams,
@@ -483,7 +484,7 @@ func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.Mod
 		opts.Label = internal.ProviderLabel(o.Provider, id)
 	}
 
-	return ai.NewModelAction(api.NewName(o.Provider, id), &opts, func(
+	return ai.NewModel(api.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
 		input *ai.ModelRequest,
 		config Config,
@@ -597,7 +598,7 @@ func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string
 func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
 	o.checkInitted()
 
-	return ai.NewEmbedderAction(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, config Config) (*ai.EmbedResponse, error) {
+	return ai.NewEmbedder(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, config Config) (*ai.EmbedResponse, error) {
 		var data openai.EmbeddingNewParamsInputUnion
 		for _, doc := range req.Input {
 			for _, p := range doc.Content {

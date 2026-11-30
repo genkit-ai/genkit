@@ -66,7 +66,7 @@ func newCCFixture(t *testing.T, reply replyFunc) *ccFixture {
 // defineModel defines a model that appends each request to *requests.
 func (f *ccFixture) defineModel(name string, reply replyFunc, requests *[]*ai.ModelRequest) ai.Model {
 	var mu sync.Mutex
-	return genkit.DefineModelAction(f.g, name, &ai.ModelOptions{
+	return genkit.DefineModel(f.g, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},
 	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		mu.Lock()
@@ -1516,7 +1516,7 @@ func TestContextCompressionSummarizerCall(t *testing.T) {
 	f.defineModel("test/summarizer", func(_ int, req *ai.ModelRequest) *ai.ModelResponse {
 		return &ai.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: ai.FinishReasonStop}
 	}, &requests)
-	genkit.DefineModelAction(f.g, "test/authSummarizer", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(f.g, "test/authSummarizer", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		gotAuth = core.FromContext(ctx)["auth"]
 		return &ai.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: ai.FinishReasonStop}, nil
 	})
@@ -1584,7 +1584,7 @@ func TestContextCompressionPropagatesCancellation(t *testing.T) {
 	f := newCCFixture(t, textReply("done", 10))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	genkit.DefineModelAction(f.g, "test/cancellingSummarizer", nil, func(ctx context.Context, _ *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(f.g, "test/cancellingSummarizer", nil, func(ctx context.Context, _ *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		cancel()
 		return nil, ctx.Err()
 	})
@@ -2118,7 +2118,7 @@ func TestContextCompressionRestoresHistoryUnderRetry(t *testing.T) {
 	long := strings.Repeat("Z", 500)
 	failures := 1
 	f := &ccFixture{g: genkit.MustInit(context.Background())}
-	f.model = genkit.DefineModelAction(f.g, "test/flaky", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true}},
+	f.model = genkit.DefineModel(f.g, "test/flaky", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true}},
 		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			f.requests = append(f.requests, req)
 			if failures > 0 {
@@ -2272,7 +2272,7 @@ func TestContextCompressionValidation(t *testing.T) {
 func genkitContext(t *testing.T, g *genkit.Genkit) context.Context {
 	t.Helper()
 	var seeded context.Context
-	m := genkit.DefineModelAction(g, "test/seed", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := genkit.DefineModel(g, "test/seed", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		seeded = ctx
 		return &ai.ModelResponse{Message: modelMsg("ok")}, nil
 	})

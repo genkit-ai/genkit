@@ -43,6 +43,18 @@ import (
 
 // newToolTestRegistry returns a registry with the formats and generate action
 // configured, ready for ai.Generate / ai.GenerateStream.
+
+// untypedModelFunc is a test model function that reads its config from the
+// request rather than taking it as a parameter.
+type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+
+// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
+	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		return fn(ctx, req, cb)
+	}
+}
+
 func newToolTestRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
@@ -53,8 +65,8 @@ func newToolTestRegistry(t *testing.T) *registry.Registry {
 
 // defineTestModel builds and registers a model, the two steps
 // genkit.DefineModel fuses for an application.
-func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn ai.ModelFunc) ai.Model {
-	m := ai.NewModel(name, opts, fn)
+func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) ai.Model {
+	m := ai.NewModel(name, opts, withAnyConfig(fn))
 	m.Register(reg)
 	return m
 }

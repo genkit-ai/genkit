@@ -504,7 +504,7 @@ func NewMultipartTool[In any](name, description string, fn MultipartToolFunc[In]
 			return fn(newToolContext(ctx), input)
 		})
 	}
-	action := core.NewActionOf(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
+	action := core.NewAction(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
 	return &ToolAction[In, *MultipartToolResponse]{action: action}
 }
 
@@ -614,7 +614,7 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 			return &MultipartToolResponse{Output: output}, nil
 		})
 	}
-	action := core.NewActionOf(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
+	action := core.NewAction(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
 	return &ResumableToolAction[In, Out, Res]{action: action}
 }
 

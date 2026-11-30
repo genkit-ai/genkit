@@ -116,7 +116,7 @@ func TestLookupAgent(t *testing.T) {
 			t.Errorf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
 
-		core.NewActionOf(api.ActionTypeAgent, "impostor", nil,
+		core.NewAction(api.ActionTypeAgent, "impostor", nil,
 			func(ctx context.Context, in string) (string, error) { return in, nil },
 		).Register(reg)
 		if h := LookupAgent(reg, "impostor"); h != nil {

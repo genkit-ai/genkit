@@ -17,20 +17,26 @@
 package ai
 
 import (
+	"context"
+
 	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
 // removed registry-taking Define functions so tests stay concise.
 
-func defineModel(r api.Registry, name string, opts *ModelOptions, fn ModelFunc) Model {
-	m := NewModel(name, opts, fn)
+func defineModel(r api.Registry, name string, opts *ModelOptions, fn modelFunc) Model {
+	m := NewModel(name, opts, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return fn(ctx, req, cb)
+	})
 	m.Register(r)
 	return m
 }
 
-func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn EmbedderFunc) Embedder {
-	e := NewEmbedder(name, opts, fn)
+func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) Embedder {
+	e := NewEmbedder(name, opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+		return fn(ctx, req)
+	})
 	e.Register(r)
 	return e
 }

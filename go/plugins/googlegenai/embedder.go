@@ -54,7 +54,7 @@ func newEmbedder(client *genai.Client, id string, embedOpts *ai.EmbedderOptions)
 	}
 	batch := embedBatchSize(backend, id)
 
-	return ai.NewEmbedderAction(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, embedConfig genai.EmbedContentConfig) (*ai.EmbedResponse, error) {
+	return ai.NewEmbedder(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, embedConfig genai.EmbedContentConfig) (*ai.EmbedResponse, error) {
 		content := make([]*genai.Content, 0, len(req.Input))
 		for _, doc := range req.Input {
 			parts, err := toGeminiParts(doc.Content)

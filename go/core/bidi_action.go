@@ -81,11 +81,11 @@ type BidiActionOptions struct {
 	InitSchema   map[string]any // JSON schema for the session's initial configuration. Inferred from Init if nil.
 }
 
-// NewBidiActionOf creates a new bidirectional streaming [BidiAction]
+// NewBidiAction creates a new bidirectional streaming [BidiAction]
 // without registering it.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
-func NewBidiActionOf[In, Out, Stream, Init any](
+func NewBidiAction[In, Out, Stream, Init any](
 	atype api.ActionType,
 	name string,
 	opts *BidiActionOptions,
@@ -115,19 +115,6 @@ func NewBidiActionOf[In, Out, Stream, Init any](
 	b.desc.InitSchema = schemaFor[Init](opts.InitSchema, true)
 
 	return b
-}
-
-// NewBidiAction creates a new bidirectional streaming [BidiAction] without registering it.
-//
-// Deprecated: Use [NewBidiActionOf], which takes the action type
-// first like the other action constructors.
-func NewBidiAction[In, Out, Stream, Init any](
-	name string,
-	atype api.ActionType,
-	opts *BidiActionOptions,
-	fn BidiFunc[In, Out, Stream, Init],
-) *BidiAction[In, Out, Stream, Init] {
-	return NewBidiActionOf(atype, name, opts, fn)
 }
 
 // Register registers the bidi action with the given registry. It overrides

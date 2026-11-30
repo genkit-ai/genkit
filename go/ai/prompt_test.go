@@ -746,7 +746,7 @@ func TestOptionsPatternExecute(t *testing.T) {
 			WithInput(InputOutput{
 				Text: "testing",
 			}),
-			WithModel(NewModelAction("options/unregistered", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+			WithModel(NewModel("options/unregistered", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 				return testGenerate(ctx, req, cb)
 			})),
 		)

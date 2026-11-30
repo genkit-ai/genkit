@@ -98,10 +98,10 @@ func (b *BackgroundAction[In, Out]) Register(r api.Registry) {
 }
 
 // BackgroundActionOptions configures a background action created with
-// [NewBackgroundActionOf]. The descriptor slots are [ActionOptions] minus the
+// [NewBackgroundAction]. The descriptor slots are [ActionOptions] minus the
 // stream slot: the component actions are non-streaming, so a background
 // action never advertises a stream schema. When [ActionOptions] gains a
-// field, mirror it here (and copy it through in [NewBackgroundActionOf])
+// field, mirror it here (and copy it through in [NewBackgroundAction])
 // unless it is stream-specific.
 //
 // The operation lifecycle functions beyond start also live here. They are
@@ -131,26 +131,26 @@ type BackgroundActionOptions[In, Out any] struct {
 func checkOpName(name string) string  { return name + "/check" }
 func cancelOpName(name string) string { return name + "/cancel" }
 
-// NewBackgroundActionOf creates a new background action without
+// NewBackgroundAction creates a new background action without
 // registering it. Register it with [BackgroundAction.Register].
 //
 // startFn starts an operation; the rest of the operation lifecycle rides in
 // opts: [BackgroundActionOptions.Check] is required and
 // [BackgroundActionOptions.Cancel] is optional.
-func NewBackgroundActionOf[In, Out any](
+func NewBackgroundAction[In, Out any](
 	atype api.ActionType,
 	name string,
 	opts *BackgroundActionOptions[In, Out],
 	startFn StartOpFunc[In, Out],
 ) *BackgroundAction[In, Out] {
 	if name == "" {
-		panic("core.NewBackgroundActionOf: name is required")
+		panic("core.NewBackgroundAction: name is required")
 	}
 	if startFn == nil {
-		panic("core.NewBackgroundActionOf: startFn is required")
+		panic("core.NewBackgroundAction: startFn is required")
 	}
 	if opts == nil || opts.Check == nil {
-		panic("core.NewBackgroundActionOf: opts.Check is required")
+		panic("core.NewBackgroundAction: opts.Check is required")
 	}
 	// Bind the lifecycle functions now so mutating opts after construction
 	// cannot change the action's behavior.
@@ -168,7 +168,7 @@ func NewBackgroundActionOf[In, Out any](
 	if startOutputSchema == nil {
 		startOutputSchema = opSchema
 	}
-	startAction := NewActionOf(atype, name, &ActionOptions{
+	startAction := NewAction(atype, name, &ActionOptions{
 		Description:  opts.Description,
 		Metadata:     opts.Metadata,
 		InputSchema:  opts.InputSchema,
@@ -193,7 +193,7 @@ func NewBackgroundActionOf[In, Out any](
 		OutputSchema: opSchema,
 	}
 
-	checkAction := NewActionOf(api.ActionTypeCheckOperation, checkOpName(name), opOpts,
+	checkAction := NewAction(api.ActionTypeCheckOperation, checkOpName(name), opOpts,
 		func(ctx context.Context, op *Operation[Out]) (*Operation[Out], error) {
 			updatedOp, err := checkFn(ctx, op)
 			if err != nil {
@@ -205,7 +205,7 @@ func NewBackgroundActionOf[In, Out any](
 
 	var cancelAction *Action[*Operation[Out], *Operation[Out], struct{}]
 	if cancelFn != nil {
-		cancelAction = NewActionOf(api.ActionTypeCancelOperation, cancelOpName(name), opOpts,
+		cancelAction = NewAction(api.ActionTypeCancelOperation, cancelOpName(name), opOpts,
 			func(ctx context.Context, op *Operation[Out]) (*Operation[Out], error) {
 				cancelledOp, err := cancelFn(ctx, op)
 				if err != nil {
@@ -221,35 +221,6 @@ func NewBackgroundActionOf[In, Out any](
 		check:  checkAction,
 		cancel: cancelAction,
 	}
-}
-
-// NewBackgroundAction creates a new background action without registering it.
-//
-// Deprecated: Use [NewBackgroundActionOf], which takes the action type first
-// and a [BackgroundActionOptions] struct covering the schema slots and the
-// check and cancel functions.
-func NewBackgroundAction[In, Out any](
-	name string,
-	atype api.ActionType,
-	metadata map[string]any,
-	startFn StartOpFunc[In, Out],
-	checkFn CheckOpFunc[Out],
-	cancelFn CancelOpFunc[Out],
-) *BackgroundAction[In, Out] {
-	if name == "" {
-		panic("core.NewBackgroundAction: name is required")
-	}
-	if startFn == nil {
-		panic("core.NewBackgroundAction: startFn is required")
-	}
-	if checkFn == nil {
-		panic("core.NewBackgroundAction: checkFn is required")
-	}
-	return NewBackgroundActionOf(atype, name, &BackgroundActionOptions[In, Out]{
-		Metadata: metadata,
-		Check:    checkFn,
-		Cancel:   cancelFn,
-	}, startFn)
 }
 
 // LookupBackgroundAction looks up a background action by key (which includes the action type, provider, and name).

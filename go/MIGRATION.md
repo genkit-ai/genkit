@@ -303,3 +303,64 @@ Removed: `ai.Evaluator`, `ai.EvaluatorAction`, `ai.EvaluatorRef`,
 `genkit.DefineEvaluator*`, `genkit.DefineBatchEvaluator*`,
 `genkit.LookupEvaluator`, `genkit.Evaluate`, `api.ActionTypeEvaluator`, and
 `plugins/evaluators`.
+
+## Typed constructors take the plain names
+
+The constructors that pass a primitive's config to its function as a typed
+value were added next to the untyped ones under longer names. The untyped
+constructors are removed, and the typed ones take their names.
+
+| v1 (removed) | v1 typed form | v2 |
+| --- | --- | --- |
+| `genkit.DefineModel` | `genkit.DefineModelAction` | `genkit.DefineModel` |
+| `genkit.DefineBackgroundModel` | `genkit.DefineBackgroundModelAction` | `genkit.DefineBackgroundModel` |
+| `genkit.DefineEmbedder` | `genkit.DefineEmbedderAction` | `genkit.DefineEmbedder` |
+| `ai.NewModel` | `ai.NewModelAction` | `ai.NewModel` |
+| `ai.NewBackgroundModel` | `ai.NewBackgroundModelAction` | `ai.NewBackgroundModel` |
+| `ai.NewEmbedder` | `ai.NewEmbedderAction` | `ai.NewEmbedder` |
+| `ai.ModelFunc` | `ai.ModelActionFunc[Config]` | `ai.ModelFunc[Config]` |
+| `ai.StartModelOpFunc` | `ai.BackgroundModelActionFunc[Config]` | `ai.BackgroundModelFunc[Config]` |
+| `ai.EmbedderFunc` | `ai.EmbedderActionFunc[Config]` | `ai.EmbedderFunc[Config]` |
+| `core.NewAction` | `core.NewActionOf` | `core.NewAction` |
+| `core.NewStreamingAction` | `core.NewStreamingActionOf` | `core.NewStreamingAction` |
+| `core.NewBackgroundAction` | `core.NewBackgroundActionOf` | `core.NewBackgroundAction` |
+| `core.NewBidiAction` | `core.NewBidiActionOf` | `core.NewBidiAction` |
+
+Code that already uses the typed forms only renames them. Code on the untyped
+forms adds a config parameter. `Config` is inferred from the function, and
+`any` keeps the v1 behavior: the function gets the config as sent and reads it
+from the request as before.
+
+```go
+// v1
+genkit.DefineModel(g, "acme/echo", nil,
+	func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		...
+	})
+
+// v2, config untyped as before
+genkit.DefineModel(g, "acme/echo", nil,
+	func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		...
+	})
+
+// v2, config typed and validated against its schema
+genkit.DefineModel(g, "acme/echo", nil,
+	func(ctx context.Context, req *ai.ModelRequest, cfg EchoConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		...
+	})
+```
+
+The `core` constructors take the action type first and an options struct:
+
+```go
+// v1
+core.NewAction(name, atype, metadata, inputSchema, fn)
+core.NewBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
+
+// v2
+core.NewAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+core.NewBackgroundAction(atype, name, &core.BackgroundActionOptions[In, Out]{
+	Metadata: metadata, Check: checkFn, Cancel: cancelFn,
+}, startFn)
+```

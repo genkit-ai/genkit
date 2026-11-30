@@ -36,11 +36,23 @@ import (
 )
 
 // toolModel defines a model with full tool/multiturn support backed by fn.
-func toolModel(t *testing.T, g *genkit.Genkit, name string, fn ai.ModelFunc) ai.Model {
+
+// untypedModelFunc is a test model function that reads its config from the
+// request rather than taking it as a parameter.
+type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+
+// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
+	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		return fn(ctx, req, cb)
+	}
+}
+
+func toolModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) ai.Model {
 	t.Helper()
 	return genkit.DefineModel(g, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
-	}, fn)
+	}, withAnyConfig(fn))
 }
 
 // textResp is a model response carrying a single model text message.

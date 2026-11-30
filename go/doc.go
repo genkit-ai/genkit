@@ -433,8 +433,8 @@ components without registering them in Genkit. This is useful for plugins
 or when you need to pass components directly:
 
   - [ai.NewTool]: Create an unregistered tool
-  - [ai.NewModelAction]: Create an unregistered model
-  - [ai.NewEmbedderAction]: Create an unregistered embedder
+  - [ai.NewModel]: Create an unregistered model
+  - [ai.NewEmbedder]: Create an unregistered embedder
 
 Use the corresponding Define* functions in this package to create and register
 components for use with Genkit's action system, tracing, and Dev UI.

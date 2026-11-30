@@ -36,7 +36,7 @@ func failingTool(r api.Registry, name string, err error) ai.Tool {
 
 // toolLoopModel requests the named tools, one per turn, and then answers
 // "done". It records every tool response it receives in *got.
-func toolLoopModel(got *[]*ai.Part, names ...string) ai.ModelFunc {
+func toolLoopModel(got *[]*ai.Part, names ...string) untypedModelFunc {
 	turn := 0
 	return func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		if last := req.Messages[len(req.Messages)-1]; last.Role == ai.RoleTool {

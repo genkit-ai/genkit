@@ -57,7 +57,7 @@ type Config struct {
 // state.
 func NewModel(c *Client, name, id string, spec Spec) *ai.ModelAction {
 	m := &model{client: c, id: id, reads: spec.Reads}
-	return ai.NewModelAction(name, &ai.ModelOptions{
+	return ai.NewModel(name, &ai.ModelOptions{
 		Label: spec.Label,
 		Supports: &ai.ModelSupports{
 			Media:       spec.Reads.Images || spec.Reads.Audio || spec.Reads.Video,

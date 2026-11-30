@@ -34,7 +34,7 @@ provide:
 
 Define a non-streaming action:
 
-	action := core.NewActionOf(api.ActionTypeCustom, "myAction", nil,
+	action := core.NewAction(api.ActionTypeCustom, "myAction", nil,
 		func(ctx context.Context, input string) (string, error) {
 			return "processed: " + input, nil
 		},
@@ -45,7 +45,7 @@ Define a non-streaming action:
 
 Define a streaming action that sends chunks during execution:
 
-	streamingAction := core.NewStreamingActionOf(api.ActionTypeCustom, "countdown", nil,
+	streamingAction := core.NewStreamingAction(api.ActionTypeCustom, "countdown", nil,
 		func(ctx context.Context, start int, cb core.StreamCallback[string]) (string, error) {
 			for i := start; i > 0; i-- {
 				if cb != nil {
@@ -163,7 +163,7 @@ and other capabilities. Implement the [api.Plugin] interface:
 			return nil, errors.New("myplugin: APIKey is required")
 		}
 		// Initialize the plugin and return actions to register
-		model := ai.NewModelAction(...)
+		model := ai.NewModel(...)
 		tool := ai.NewTool(...)
 		return []api.Action{model, tool}, nil
 	}
@@ -191,7 +191,7 @@ from an API), implement [api.DynamicPlugin]:
 For long-running operations, use background actions that return immediately
 with an operation ID that can be polled for completion:
 
-	bgAction := core.NewBackgroundActionOf(api.ActionTypeCustom, "longTask",
+	bgAction := core.NewBackgroundAction(api.ActionTypeCustom, "longTask",
 		&core.BackgroundActionOptions[Input, Output]{
 			// Check polls operation status; omitting Cancel means the
 			// action does not support cancellation.

@@ -84,7 +84,7 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAc
 	// Image generation reads only the request's text prompt, so imagen models
 	// skip the media download the generateContent path does.
 	if mt == ModelTypeImagen {
-		return ai.NewModelAction(api.NewName(provider, id), &opts,
+		return ai.NewModel(api.NewName(provider, id), &opts,
 			func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateImagesConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 				return generateImage(ctx, client, id, input, &config, cb)
 			})
@@ -93,7 +93,7 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAc
 	// The Gemini API cannot download media from most HTTP(S) URLs.
 	download := opts.Supports != nil && opts.Supports.Media
 
-	return ai.NewModelAction(api.NewName(provider, id), &opts,
+	return ai.NewModel(api.NewName(provider, id), &opts,
 		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			if download {
 				if err := media.Download(ctx, input, maxDownloadBytes, needsDownload); err != nil {

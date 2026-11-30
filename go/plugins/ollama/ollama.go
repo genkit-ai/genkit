@@ -240,7 +240,7 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 		client:        o.client,
 		headers:       o.headers,
 	}
-	return genkit.DefineModel(g, api.NewName(provider, model.Name), meta, gen.generate)
+	return genkit.DefineModel(g, api.NewName(provider, model.Name), meta, gen.generateAny)
 }
 
 // IsDefinedModel reports whether a model is defined.
@@ -577,7 +577,7 @@ func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
 		client:        o.client,
 		headers:       o.headers,
 	}
-	return ai.NewModel(api.NewName(provider, name), meta, gen.generate)
+	return ai.NewModel(api.NewName(provider, name), meta, gen.generateAny)
 }
 
 // ListActions calls /api/tags to discover locally installed Ollama models.
@@ -669,6 +669,12 @@ func Ptr[T any](v T) *T {
 }
 
 // Generate makes a request to the Ollama API and processes the response.
+// generateAny is generate as an [ai.ModelFunc] that takes its config
+// untyped: generate reads the config from the request itself.
+func (g *generator) generateAny(ctx context.Context, input *ai.ModelRequest, _ any, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+	return g.generate(ctx, input, cb)
+}
+
 func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
 	stream := cb != nil
 	var payload any

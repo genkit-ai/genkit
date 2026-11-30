@@ -711,7 +711,7 @@ func newSnapshotActions[State any](
 	}
 	getSnapshotKey := api.KeyFromName(api.ActionTypeAgentSnapshot, agentName)
 	waitKey := api.KeyFromName(api.ActionTypeAgentWait, agentName)
-	getSnapshotAction := core.NewActionOf(api.ActionTypeAgentSnapshot, agentName, nil,
+	getSnapshotAction := core.NewAction(api.ActionTypeAgentSnapshot, agentName, nil,
 		func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[State], error) {
 			if err := checkGetSnapshotRequest(req); err != nil {
 				return nil, err
@@ -729,7 +729,7 @@ func newSnapshotActions[State any](
 	// does on a read. One request holds for at most maxWait, so a long task
 	// does not outlive a proxy's or a platform's request timeout: the caller
 	// asks again.
-	waitAction := core.NewActionOf(api.ActionTypeAgentWait, agentName, nil,
+	waitAction := core.NewAction(api.ActionTypeAgentWait, agentName, nil,
 		func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[State], error) {
 			if err := checkWaitRequest(req); err != nil {
 				return nil, err
@@ -743,7 +743,7 @@ func newSnapshotActions[State any](
 		// abort lifecycle is unsupported; don't surface the action.
 		return getSnapshotAction, waitAction, nil
 	}
-	abortAction := core.NewActionOf(api.ActionTypeAgentAbort, agentName, nil,
+	abortAction := core.NewAction(api.ActionTypeAgentAbort, agentName, nil,
 		func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 			if err := checkAbortRequest(req); err != nil {
 				return nil, err

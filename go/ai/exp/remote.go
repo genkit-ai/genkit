@@ -583,7 +583,7 @@ func (h *AgentHandle) Register(r api.Registry) {
 	if d := h.Description(); d != "" {
 		metadata["description"] = d
 	}
-	core.NewBidiActionOf(api.ActionTypeAgent, h.name,
+	core.NewBidiAction(api.ActionTypeAgent, h.name,
 		&core.BidiActionOptions{Metadata: metadata}, h.forwardTurns).Register(r)
 
 	st, ok := h.transport.(SnapshotTransport)
@@ -591,14 +591,14 @@ func (h *AgentHandle) Register(r api.Registry) {
 		return
 	}
 	if meta == nil || meta.StateManagement == AgentStateManagementServer {
-		core.NewActionOf(api.ActionTypeAgentSnapshot, h.name, nil,
+		core.NewAction(api.ActionTypeAgentSnapshot, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkGetSnapshotRequest(req); err != nil {
 					return nil, err
 				}
 				return st.GetSnapshot(ctx, req)
 			}).Register(r)
-		core.NewActionOf(api.ActionTypeAgentWait, h.name, nil,
+		core.NewAction(api.ActionTypeAgentWait, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkWaitRequest(req); err != nil {
 					return nil, err
@@ -607,7 +607,7 @@ func (h *AgentHandle) Register(r api.Registry) {
 			}).Register(r)
 	}
 	if meta == nil || meta.Abortable {
-		core.NewActionOf(api.ActionTypeAgentAbort, h.name, nil,
+		core.NewAction(api.ActionTypeAgentAbort, h.name, nil,
 			func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 				if err := checkAbortRequest(req); err != nil {
 					return nil, err

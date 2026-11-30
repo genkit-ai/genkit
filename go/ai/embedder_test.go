@@ -51,7 +51,7 @@ func TestEmbedderRef(t *testing.T) {
 
 func TestNewEmbedder(t *testing.T) {
 	t.Run("creates embedder with valid name", func(t *testing.T) {
-		e := NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
+		e := NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 			return &EmbedResponse{}, nil
 		})
 
@@ -65,7 +65,7 @@ func TestNewEmbedder(t *testing.T) {
 
 	t.Run("panics with empty name", func(t *testing.T) {
 		assertPanic(t, func() {
-			NewEmbedder("", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
+			NewEmbedder("", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 				return &EmbedResponse{}, nil
 			})
 		}, "name is required")
@@ -87,7 +87,7 @@ func TestNewEmbedder(t *testing.T) {
 			},
 		}
 
-		e := NewEmbedder("test/embedder", opts, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
+		e := NewEmbedder("test/embedder", opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 			return &EmbedResponse{}, nil
 		})
 
@@ -97,7 +97,7 @@ func TestNewEmbedder(t *testing.T) {
 	})
 
 	t.Run("uses defaults when options nil", func(t *testing.T) {
-		e := NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
+		e := NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 			return &EmbedResponse{}, nil
 		})
 

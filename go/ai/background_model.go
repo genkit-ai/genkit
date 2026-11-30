@@ -29,8 +29,8 @@ import (
 
 // BackgroundModel represents a model that can run operations in the
 // background. It is the type to accept as an argument and to look up by name;
-// implementations are created with [NewBackgroundModelAction], or
-// [genkit.DefineBackgroundModelAction] in an application.
+// implementations are created with [NewBackgroundModel], or
+// [genkit.DefineBackgroundModel] in an application.
 type BackgroundModel interface {
 	// Name returns the registry name of the background model.
 	Name() string
@@ -53,7 +53,7 @@ type BackgroundModel interface {
 type backgroundAction[In, Out any] = core.BackgroundAction[In, Out]
 
 // BackgroundModelAction is a background model backed by registry actions. It
-// is the concrete type returned by [NewBackgroundModelAction]; return it from
+// is the concrete type returned by [NewBackgroundModel]; return it from
 // a plugin's Init for the framework to register.
 //
 // It implements [BackgroundModel] and [api.Action], so it can be passed
@@ -136,14 +136,11 @@ func (b *BackgroundModelAction) RunJSONWithTelemetry(ctx context.Context, input 
 // ModelOperation is a background operation for a model.
 type ModelOperation = core.Operation[*ModelResponse]
 
-// StartModelOpFunc starts a background model operation.
-type StartModelOpFunc = func(ctx context.Context, req *ModelRequest) (*ModelOperation, error)
-
-// BackgroundModelActionFunc is a [StartModelOpFunc] that additionally
-// receives the request's typed Config: the framework deserializes the
+// BackgroundModelFunc starts a background model operation. It receives the
+// request's config as a typed Config: the framework deserializes the
 // request's raw config into it before calling the function (see
-// [NewBackgroundModelAction]).
-type BackgroundModelActionFunc[Config any] = func(ctx context.Context, req *ModelRequest, config Config) (*ModelOperation, error)
+// [NewBackgroundModel]).
+type BackgroundModelFunc[Config any] = func(ctx context.Context, req *ModelRequest, config Config) (*ModelOperation, error)
 
 // CheckModelOpFunc checks the status of a background model operation.
 type CheckModelOpFunc = func(ctx context.Context, op *ModelOperation) (*ModelOperation, error)
@@ -152,7 +149,7 @@ type CheckModelOpFunc = func(ctx context.Context, op *ModelOperation) (*ModelOpe
 type CancelModelOpFunc = func(ctx context.Context, op *ModelOperation) (*ModelOperation, error)
 
 // BackgroundModelOptions configures a background model created with
-// [NewBackgroundModelAction]. It extends [ModelOptions] with the operation
+// [NewBackgroundModel]. It extends [ModelOptions] with the operation
 // lifecycle hooks a background model needs; the required start and check
 // functions are constructor arguments.
 type BackgroundModelOptions struct {
@@ -179,28 +176,28 @@ func LookupBackgroundModel(r api.Registry, name string) BackgroundModel {
 	return &BackgroundModelAction{*action}
 }
 
-// NewBackgroundModelAction creates an unregistered [BackgroundModelAction]:
+// NewBackgroundModel creates an unregistered [BackgroundModelAction]:
 // return it from a plugin's Init for the framework to register, or call
 // [BackgroundModelAction.Register] directly. Applications should define
-// background models with [genkit.DefineBackgroundModelAction].
+// background models with [genkit.DefineBackgroundModel].
 //
 // Config is the model's typed configuration; it is usually inferred from
-// startFn's signature. See [NewModelAction] for how the request's config
+// startFn's signature. See [NewModel] for how the request's config
 // is deserialized.
-func NewBackgroundModelAction[Config any](
+func NewBackgroundModel[Config any](
 	name string,
 	opts *BackgroundModelOptions,
-	startFn BackgroundModelActionFunc[Config],
+	startFn BackgroundModelFunc[Config],
 	checkFn CheckModelOpFunc,
 ) *BackgroundModelAction {
 	if name == "" {
-		panic("ai.NewBackgroundModelAction: name is required")
+		panic("ai.NewBackgroundModel: name is required")
 	}
 	if startFn == nil {
-		panic("ai.NewBackgroundModelAction: startFn is required")
+		panic("ai.NewBackgroundModel: startFn is required")
 	}
 	if checkFn == nil {
-		panic("ai.NewBackgroundModelAction: checkFn is required")
+		panic("ai.NewBackgroundModel: checkFn is required")
 	}
 
 	o := BackgroundModelOptions{}
@@ -260,33 +257,13 @@ func NewBackgroundModelAction[Config any](
 			description = ""
 		}
 	}
-	return &BackgroundModelAction{*core.NewBackgroundActionOf(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
+	return &BackgroundModelAction{*core.NewBackgroundAction(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
 		Description: description,
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 		Check:       checkFn,
 		Cancel:      o.Cancel,
 	}, wrappedFn)}
-}
-
-// NewBackgroundModel defines a new model that runs in the background.
-//
-// Deprecated: Use [NewBackgroundModelAction], which passes the request's
-// config to startFn as a typed value instead of leaving it type-erased on the
-// request.
-func NewBackgroundModel(name string, opts *BackgroundModelOptions, startFn StartModelOpFunc, checkFn CheckModelOpFunc) BackgroundModel {
-	if name == "" {
-		panic("ai.NewBackgroundModel: name is required")
-	}
-	if startFn == nil {
-		panic("ai.NewBackgroundModel: startFn is required")
-	}
-	if checkFn == nil {
-		panic("ai.NewBackgroundModel: checkFn is required")
-	}
-	return NewBackgroundModelAction(name, opts, func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
-		return startFn(ctx, req)
-	}, checkFn)
 }
 
 // GenerateOperation generates a model response as a long-running operation based on the provided options.
@@ -304,8 +281,8 @@ func CheckModelOperation(ctx context.Context, r api.Registry, op *ModelOperation
 	return core.CheckOperation[*ModelRequest](ctx, r, op)
 }
 
-// backgroundModelToModelFn wraps a background model start function into a [ModelFunc] for middleware compatibility.
-func backgroundModelToModelFn(startFn StartModelOpFunc) ModelFunc {
+// backgroundModelToModelFn wraps a background model start function into a [modelFunc] for middleware compatibility.
+func backgroundModelToModelFn(startFn func(context.Context, *ModelRequest) (*ModelOperation, error)) modelFunc {
 	return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 		op, err := startFn(ctx, req)
 		if err != nil {

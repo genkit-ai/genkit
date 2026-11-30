@@ -123,6 +123,17 @@ type programmableModel struct {
 	handler func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error)
 }
 
+// untypedModelFunc is a test model function that reads its config from the
+// request rather than taking it as a parameter.
+type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+
+// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
+	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		return fn(ctx, req, cb)
+	}
+}
+
 func (pm *programmableModel) setHandler(h func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error)) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
@@ -1262,8 +1273,8 @@ func toFloat(v any) float64 {
 
 // defineTestModel and defineTestTool register actions in one call, mirroring
 // the removed registry-taking ai.Define* helpers.
-func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn ai.ModelFunc) ai.Model {
-	m := ai.NewModel(name, opts, fn)
+func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) ai.Model {
+	m := ai.NewModel(name, opts, withAnyConfig(fn))
 	m.Register(r)
 	return m
 }

@@ -17,6 +17,8 @@
 package middleware
 
 import (
+	"context"
+
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 )
@@ -24,8 +26,19 @@ import (
 // Test-local define helpers: New* + Register in one call, mirroring the
 // removed registry-taking ai.Define* helpers so tests stay concise.
 
-func registerTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn ai.ModelFunc) ai.Model {
-	m := ai.NewModel(name, opts, fn)
+// untypedModelFunc is a test model function that reads its config from the
+// request rather than taking it as a parameter.
+type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+
+// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
+	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		return fn(ctx, req, cb)
+	}
+}
+
+func registerTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) ai.Model {
+	m := ai.NewModel(name, opts, withAnyConfig(fn))
 	m.Register(r)
 	return m
 }

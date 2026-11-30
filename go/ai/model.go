@@ -74,7 +74,7 @@ func CalculateInputOutputUsage(req *ModelRequest, resp *ModelResponse) {
 
 // addAutomaticTelemetry creates middleware that automatically measures latency and calculates character and media counts.
 func addAutomaticTelemetry() modelMiddleware {
-	return func(fn ModelFunc) ModelFunc {
+	return func(fn modelFunc) modelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			startTime := time.Now()
 
@@ -103,7 +103,7 @@ func addAutomaticTelemetry() modelMiddleware {
 // It wraps the telemetry middleware so the usage it reports carries the
 // character and media counts.
 func reportUsage() modelMiddleware {
-	return func(fn ModelFunc) ModelFunc {
+	return func(fn modelFunc) modelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			resp, err := fn(ctx, req, cb)
 			if resp != nil && resp.Usage != nil {
@@ -124,7 +124,7 @@ func reportUsage() modelMiddleware {
 // an observer reports. The model action's own output does not carry the
 // request, so its trace and wire form do not repeat the input.
 func fillRequest() modelMiddleware {
-	return func(fn ModelFunc) ModelFunc {
+	return func(fn modelFunc) modelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			resp, err := fn(ctx, req, cb)
 			if resp != nil && resp.Request == nil {
@@ -214,7 +214,7 @@ func countOutputCharacters(resp *ModelResponse) int {
 
 // simulateSystemPrompt provides a simulated system prompt for models that don't support it natively.
 func simulateSystemPrompt(modelOpts *ModelOptions, opts map[string]string) modelMiddleware {
-	return func(next ModelFunc) ModelFunc {
+	return func(next modelFunc) modelFunc {
 		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			// Short-circuiting middleware if system role is supported in model.
 			if modelOpts.Supports.SystemRole {
@@ -254,7 +254,7 @@ func simulateSystemPrompt(modelOpts *ModelOptions, opts map[string]string) model
 
 // validateSupport validates whether a model supports the features used in the model request.
 func validateSupport(model string, opts *ModelOptions) modelMiddleware {
-	return func(next ModelFunc) ModelFunc {
+	return func(next modelFunc) modelFunc {
 		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			if opts == nil {
 				opts = &ModelOptions{
@@ -372,7 +372,7 @@ func contextItemTemplate(d Document, index int, options *augmentWithContextOptio
 
 // augmentWithContext augments a request with context documents.
 func augmentWithContext(modelOpts *ModelOptions, augOpts *augmentWithContextOptions) modelMiddleware {
-	return func(next ModelFunc) ModelFunc {
+	return func(next modelFunc) modelFunc {
 		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			// Short-circuiting middleware if context is supported in model.
 			if modelOpts.Supports.Context {

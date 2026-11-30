@@ -36,11 +36,11 @@ func newTestGenkit(t *testing.T) *genkit.Genkit {
 	return genkit.MustInit(context.Background())
 }
 
-func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn ai.ModelFunc) ai.Model {
+func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) ai.Model {
 	t.Helper()
 	return genkit.DefineModel(g, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
-	}, fn)
+	}, withAnyConfig(fn))
 }
 
 func TestFallbackNotTriggeredOnSuccess(t *testing.T) {
@@ -549,7 +549,7 @@ func TestFallbackRetriesTransientFailureNextTurn(t *testing.T) {
 
 // echoLoopModel returns a model that requests the echo tool on each of its
 // first turns-1 calls and answers "done" after that, counting calls in calls.
-func echoLoopModel(calls *int, turns int) ai.ModelFunc {
+func echoLoopModel(calls *int, turns int) untypedModelFunc {
 	return func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		*calls++
 		if *calls >= turns {

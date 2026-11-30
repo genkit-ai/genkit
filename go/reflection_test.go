@@ -1160,7 +1160,7 @@ func TestRunActionPlainErrorResponse(t *testing.T) {
 // defineTestBidiAction creates and registers a bidi action in one call for
 // the reflection and server tests in this package.
 func defineTestBidiAction[In, Out, Stream, Init any](r api.Registry, atype api.ActionType, name string, opts *core.BidiActionOptions, fn core.BidiFunc[In, Out, Stream, Init]) *core.BidiAction[In, Out, Stream, Init] {
-	b := core.NewBidiActionOf(atype, name, opts, fn)
+	b := core.NewBidiAction(atype, name, opts, fn)
 	b.Register(r)
 	return b
 }
@@ -1169,13 +1169,13 @@ func defineTestBidiAction[In, Out, Stream, Init any](r api.Registry, atype api.A
 // call for the tests in this package, mirroring the removed registry-taking
 // core.Define* helpers.
 func defineTestAction[In, Out any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.Func[In, Out]) *core.Action[In, Out, struct{}] {
-	a := core.NewActionOf(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	a := core.NewAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
 	a.Register(r)
 	return a
 }
 
 func defineTestStreamingAction[In, Out, Stream any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.StreamingFunc[In, Out, Stream]) *core.Action[In, Out, Stream] {
-	a := core.NewStreamingActionOf(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	a := core.NewStreamingAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
 	a.Register(r)
 	return a
 }

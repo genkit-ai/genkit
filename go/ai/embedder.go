@@ -27,17 +27,14 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
-// EmbedderFunc is the function type for embedding documents.
-type EmbedderFunc = func(context.Context, *EmbedRequest) (*EmbedResponse, error)
-
-// EmbedderActionFunc is an [EmbedderFunc] that additionally receives the
-// request's typed Config: the framework deserializes the request's raw
-// options into it before calling the function (see [NewEmbedderAction]).
-type EmbedderActionFunc[Config any] = func(context.Context, *EmbedRequest, Config) (*EmbedResponse, error)
+// EmbedderFunc embeds the documents of a request. It receives the request's
+// options as a typed Config: the framework deserializes the request's raw
+// options into it before calling the function (see [NewEmbedder]).
+type EmbedderFunc[Config any] = func(context.Context, *EmbedRequest, Config) (*EmbedResponse, error)
 
 // Embedder represents an embedder that can perform content embedding. It is
 // the type to accept as an argument and to look up by name; implementations
-// are created with [NewEmbedderAction], or [genkit.DefineEmbedderAction] in an
+// are created with [NewEmbedder], or [genkit.DefineEmbedder] in an
 // application.
 type Embedder interface {
 	// Name returns the registry name of the embedder.
@@ -97,7 +94,7 @@ type EmbedderOptions struct {
 }
 
 // EmbedderAction is an embedder backed by a registry action. It is the
-// concrete type returned by [NewEmbedderAction]; pass it to [WithEmbedder] to
+// concrete type returned by [NewEmbedder]; pass it to [WithEmbedder] to
 // use it for embedding, or return it from a plugin's Init for the framework
 // to register.
 //
@@ -146,10 +143,10 @@ func (e *EmbedderAction) RunJSONWithTelemetry(ctx context.Context, input json.Ra
 	return e.action.RunJSONWithTelemetry(ctx, input, cb)
 }
 
-// NewEmbedderAction creates an unregistered [EmbedderAction]: return it from a
+// NewEmbedder creates an unregistered [EmbedderAction]: return it from a
 // plugin's Init for the framework to register, or call
 // [EmbedderAction.Register] directly. Applications should define embedders
-// with [genkit.DefineEmbedderAction].
+// with [genkit.DefineEmbedder].
 //
 // Config is the embedder's typed configuration; it is usually inferred from
 // fn's signature. The framework deserializes the request's raw options into
@@ -159,13 +156,13 @@ func (e *EmbedderAction) RunJSONWithTelemetry(ctx context.Context, input json.Ra
 // normalized to the converted value, so it always matches the typed
 // parameter. The config's JSON schema is inferred from Config unless
 // [EmbedderOptions.ConfigSchema] overrides it.
-func NewEmbedderAction[Config any](
+func NewEmbedder[Config any](
 	name string,
 	opts *EmbedderOptions,
-	fn EmbedderActionFunc[Config],
+	fn EmbedderFunc[Config],
 ) *EmbedderAction {
 	if name == "" {
-		panic("ai.NewEmbedderAction: name is required")
+		panic("ai.NewEmbedder: name is required")
 	}
 
 	o := EmbedderOptions{}
@@ -192,24 +189,11 @@ func NewEmbedderAction[Config any](
 	}, o.Metadata)
 
 	return &EmbedderAction{
-		action: *core.NewActionOf(api.ActionTypeEmbedder, name, &core.ActionOptions{
+		action: *core.NewAction(api.ActionTypeEmbedder, name, &core.ActionOptions{
 			Metadata:    metadata,
 			InputSchema: inputSchema,
 		}, typedConfigFn(func(r *EmbedRequest) *any { return &r.Options }, fn)),
 	}
-}
-
-// NewEmbedder creates a new [Embedder].
-//
-// Deprecated: Use [NewEmbedderAction], which passes the request's options
-// to fn as a typed value instead of leaving them type-erased on the request.
-func NewEmbedder(name string, opts *EmbedderOptions, fn EmbedderFunc) Embedder {
-	if name == "" {
-		panic("ai.NewEmbedder: name is required")
-	}
-	return NewEmbedderAction(name, opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
-		return fn(ctx, req)
-	})
 }
 
 // LookupEmbedder looks up a registered [Embedder] by name.

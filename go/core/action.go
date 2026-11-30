@@ -96,23 +96,23 @@ type ActionOptions struct {
 
 type noStream = func(context.Context, struct{}) error
 
-// NewActionOf creates a new non-streaming [Action] without
+// NewAction creates a new non-streaming [Action] without
 // registering it.
-func NewActionOf[In, Out any](
+func NewAction[In, Out any](
 	atype api.ActionType,
 	name string,
 	opts *ActionOptions,
 	fn Func[In, Out],
 ) *Action[In, Out, struct{}] {
-	return NewStreamingActionOf(atype, name, opts,
+	return NewStreamingAction(atype, name, opts,
 		func(ctx context.Context, in In, _ noStream) (Out, error) {
 			return fn(ctx, in)
 		})
 }
 
-// NewStreamingActionOf creates a new streaming [Action] without
+// NewStreamingAction creates a new streaming [Action] without
 // registering it.
-func NewStreamingActionOf[In, Out, Stream any](
+func NewStreamingAction[In, Out, Stream any](
 	atype api.ActionType,
 	name string,
 	opts *ActionOptions,
@@ -121,42 +121,6 @@ func NewStreamingActionOf[In, Out, Stream any](
 	a := newAction[In, Out, Stream](atype, name, opts)
 	a.fn = fn
 	return a
-}
-
-// NewAction creates a new non-streaming [Action] without registering it.
-// If inputSchema is nil, it is inferred from the function's input type.
-//
-// Deprecated: Use [NewActionOf], which takes the action type first
-// and an [ActionOptions] struct covering all schema slots.
-func NewAction[In, Out any](
-	name string,
-	atype api.ActionType,
-	metadata map[string]any,
-	inputSchema map[string]any,
-	fn Func[In, Out],
-) *Action[In, Out, struct{}] {
-	return NewActionOf(atype, name, &ActionOptions{
-		Metadata:    metadata,
-		InputSchema: inputSchema,
-	}, fn)
-}
-
-// NewStreamingAction creates a new streaming [Action] without registering it.
-// If inputSchema is nil, it is inferred from the function's input type.
-//
-// Deprecated: Use [NewStreamingActionOf], which takes the action
-// type first and an [ActionOptions] struct covering all schema slots.
-func NewStreamingAction[In, Out, Stream any](
-	name string,
-	atype api.ActionType,
-	metadata map[string]any,
-	inputSchema map[string]any,
-	fn StreamingFunc[In, Out, Stream],
-) *Action[In, Out, Stream] {
-	return NewStreamingActionOf(atype, name, &ActionOptions{
-		Metadata:    metadata,
-		InputSchema: inputSchema,
-	}, fn)
 }
 
 // newAction builds an Action's descriptor from opts, inferring any schema not

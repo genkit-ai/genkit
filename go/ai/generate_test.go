@@ -996,7 +996,7 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 	t.Parallel()
 
 	scripted := func(text string) *ModelAction {
-		return NewModelAction("test/scripted", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return NewModel("test/scripted", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{
 				Request: req,
 				Message: NewModelTextMessage(text),

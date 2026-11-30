@@ -24,21 +24,28 @@ import (
 // removed registry-taking Define functions so tests stay concise.
 
 func defineAction[In, Out any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, inputSchema map[string]any, fn Func[In, Out]) *Action[In, Out, struct{}] {
-	a := NewActionOf(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	a := NewAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
 	a.Register(r)
 	return a
 }
 
 func defineStreamingAction[In, Out, Stream any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, inputSchema map[string]any, fn StreamingFunc[In, Out, Stream]) *Action[In, Out, Stream] {
-	a := NewStreamingActionOf(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	a := NewStreamingAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
 	a.Register(r)
 	return a
 }
 
 func defineBackgroundAction[In, Out any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
-	a := NewBackgroundActionOf(atype, name, &BackgroundActionOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
+	a := newBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
 	a.Register(r)
 	return a
+}
+
+// newBackgroundAction builds a background action from positional lifecycle
+// functions, so tests can leave Check nil to exercise the constructor's
+// checks.
+func newBackgroundAction[In, Out any](name string, atype api.ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
+	return NewBackgroundAction(atype, name, &BackgroundActionOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
 }
 
 func defineFlow[In, Out any](r api.Registry, name string, fn Func[In, Out]) *Flow[In, Out, struct{}] {

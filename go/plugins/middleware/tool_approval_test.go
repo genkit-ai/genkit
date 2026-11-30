@@ -37,7 +37,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func defineToolModel(t *testing.T, r *registry.Registry, name string, fn ai.ModelFunc) ai.Model {
+func defineToolModel(t *testing.T, r *registry.Registry, name string, fn untypedModelFunc) ai.Model {
 	t.Helper()
 	return registerTestModel(r, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
@@ -56,7 +56,7 @@ func defineTool(t *testing.T, r api.Registry, name string) ai.Tool {
 
 // twoToolModelHandler returns a model handler that requests two tools on the first call,
 // then returns a final text response when it sees tool responses.
-func twoToolModelHandler(tool1, tool2 string) ai.ModelFunc {
+func twoToolModelHandler(tool1, tool2 string) untypedModelFunc {
 	return func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		for _, msg := range req.Messages {
 			for _, part := range msg.Content {
@@ -724,7 +724,7 @@ func newJudgeFixture(t *testing.T, replies ...judgeReply) *judgeFixture {
 	f := &judgeFixture{g: newTestGenkit(t)}
 	genkit.DefineModel(f.g, "test/agent", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		responses := 0
 		for _, msg := range req.Messages {
 			for _, part := range msg.Content {
@@ -747,7 +747,7 @@ func newJudgeFixture(t *testing.T, replies ...judgeReply) *judgeFixture {
 	var mu sync.Mutex
 	judge := genkit.DefineModel(f.g, "test/judge", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		f.requests = append(f.requests, req)
@@ -906,7 +906,7 @@ func TestToolApprovalJudgeSkipsFilesystemContents(t *testing.T) {
 	f := newJudgeFixture(t, judgeReply{text: "allow"})
 	genkit.DefineModel(f.g, "test/reader", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		var content []*ai.Part
 		switch responses := len(slices.DeleteFunc(slices.Clone(req.Messages), func(m *ai.Message) bool { return m.Role != ai.RoleTool })); responses {
 		case 0:

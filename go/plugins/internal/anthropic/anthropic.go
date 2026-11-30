@@ -111,7 +111,7 @@ func NewModel(client anthropic.Client, provider, name string, opts ai.ModelOptio
 		opts.Label = internal.ProviderLabel(DisplayName(provider), name)
 	}
 
-	return ai.NewModelAction(api.NewName(provider, name), &opts, func(
+	return ai.NewModel(api.NewName(provider, name), &opts, func(
 		ctx context.Context,
 		input *ai.ModelRequest,
 		config anthropic.MessageNewParams,

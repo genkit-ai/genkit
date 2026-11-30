@@ -29,7 +29,7 @@ import (
 
 // This file holds the typed-config plumbing shared by models and embedders.
 // Requests carry config as `any` on the wire; the
-// New*Action constructors wrap the user's typed function so that
+// New* constructors wrap the user's typed function so that
 // the raw value is deserialized into the Config type parameter before the
 // function runs, and the request's type-erased config slot is normalized to
 // that same converted value so the two views never disagree.
@@ -100,7 +100,7 @@ func nullableConfigSchema(schema map[string]any) map[string]any {
 // lossy: a "version" key sent by a JSON caller would be silently dropped when
 // deserializing into a Config type that has no such field.
 func normalizeConfig[Config any](model string, versions []string) modelMiddleware {
-	return func(next ModelFunc) ModelFunc {
+	return func(next modelFunc) modelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			if err := validateVersion(model, versions, req.Config); err != nil {
 				return nil, err

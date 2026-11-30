@@ -44,7 +44,7 @@ func echoModel(t *testing.T, r *registry.Registry, name, reply string) (ai.Model
 	var captured []*ai.Message
 	m := ai.NewModel(name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		captured = req.Messages
 		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage(reply)}, nil
 	})
@@ -165,7 +165,7 @@ func TestMiddlewareRewritesFinalMessageSplitAcrossParts(t *testing.T) {
 
 	m := ai.NewModel("test/split", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return &ai.ModelResponse{Request: req, Message: ai.NewMessage(ai.RoleModel, nil, parts...)}, nil
 	})
 	m.Register(r)
@@ -230,7 +230,7 @@ func TestMiddlewareTransformsStream(t *testing.T) {
 	full := strings.Join(chunks, "")
 	m := ai.NewModel("test/stream", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		if cb != nil {
 			for _, c := range chunks {
 				if err := cb(ctx, &ai.ModelResponseChunk{Content: []*ai.Part{ai.NewTextPart(c)}}); err != nil {
@@ -341,7 +341,7 @@ func TestMiddlewarePreservesTextPartMetadata(t *testing.T) {
 	sig := "thought-sig-123"
 	m := ai.NewModel("test/meta", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		part := ai.NewTextPart("just prose, no UI")
 		part.ContentType = "application/json"
 		part.Metadata = map[string]any{"signature": sig}
@@ -414,7 +414,7 @@ func TestMiddlewareSkipsParseOnAbnormalFinish(t *testing.T) {
 	reply := "partial ```a2ui\n[{\"createSurface\": bad"
 	m := ai.NewModel("test/blocked", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return &ai.ModelResponse{
 			Request:       req,
 			Message:       ai.NewModelTextMessage(reply),

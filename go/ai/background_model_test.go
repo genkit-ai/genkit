@@ -25,7 +25,7 @@ import (
 )
 
 func TestNewBackgroundModelInputSchema(t *testing.T) {
-	startFn := func(ctx context.Context, req *ModelRequest) (*ModelOperation, error) {
+	startFn := func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
 		return &ModelOperation{ID: "op-1"}, nil
 	}
 	checkFn := func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
@@ -44,10 +44,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			ModelOptions: ModelOptions{ConfigSchema: configSchema},
 		}, startFn, checkFn)
 
-		action, ok := m.(api.Action)
-		if !ok {
-			t.Fatal("background model does not implement api.Action")
-		}
+		var action api.Action = m
 
 		props, ok := action.Desc().InputSchema["properties"].(map[string]any)
 		if !ok {
@@ -81,7 +78,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			Metadata: map[string]any{"team": "media", "type": "bogus"},
 		}, startFn, checkFn)
 
-		md := m.(api.Action).Desc().Metadata
+		md := m.Desc().Metadata
 		if md["team"] != "media" {
 			t.Errorf("caller metadata dropped: %v", md)
 		}
@@ -116,7 +113,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			Metadata: map[string]any{"description": "generates videos"},
 		}, startFn, checkFn)
 
-		if got := m.(api.Action).Desc().Description; got != "generates videos" {
+		if got := m.Desc().Description; got != "generates videos" {
 			t.Errorf("Description = %q, want the caller's metadata description", got)
 		}
 	})
@@ -127,7 +124,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			Metadata:     map[string]any{"description": "generates videos"},
 		}, startFn, checkFn)
 
-		if got := m.(api.Action).Desc().Description; got != "Test Background Model" {
+		if got := m.Desc().Description; got != "Test Background Model" {
 			t.Errorf("Description = %q, want the explicit label", got)
 		}
 	})
@@ -135,10 +132,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 	t.Run("input schema is inferred without a config schema", func(t *testing.T) {
 		m := NewBackgroundModel("test/bgmodel", nil, startFn, checkFn)
 
-		action, ok := m.(api.Action)
-		if !ok {
-			t.Fatal("background model does not implement api.Action")
-		}
+		var action api.Action = m
 
 		props, ok := action.Desc().InputSchema["properties"].(map[string]any)
 		if !ok {

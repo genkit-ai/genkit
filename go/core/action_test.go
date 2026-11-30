@@ -236,7 +236,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input string) (string, error) {
 			return "Hello, " + input, nil
 		}
-		a := NewAction("greet", api.ActionTypeCustom, nil, nil, fn)
+		a := NewAction(api.ActionTypeCustom, "greet", nil, fn)
 
 		if a == nil {
 			t.Fatal("NewAction returned nil")
@@ -250,7 +250,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input int) (int, error) {
 			return input * 2, nil
 		}
-		a := NewAction("double", api.ActionTypeCustom, nil, nil, fn)
+		a := NewAction(api.ActionTypeCustom, "double", nil, fn)
 
 		got, err := a.Run(context.Background(), 5, nil)
 		if err != nil {
@@ -271,7 +271,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input any) (string, error) {
 			return "ok", nil
 		}
-		a := NewAction("withSchema", api.ActionTypeCustom, nil, customSchema, fn)
+		a := NewAction(api.ActionTypeCustom, "withSchema", &ActionOptions{InputSchema: customSchema}, fn)
 
 		desc := a.Desc()
 		if desc.InputSchema == nil {
@@ -287,7 +287,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input struct{}) (bool, error) {
 			return true, nil
 		}
-		a := NewAction("withMeta", api.ActionTypeCustom, meta, nil, fn)
+		a := NewAction(api.ActionTypeCustom, "withMeta", &ActionOptions{Metadata: meta}, fn)
 
 		desc := a.Desc()
 		if desc.Description != "A test action" {
@@ -308,7 +308,7 @@ func TestNewStreamingAction(t *testing.T) {
 			}
 			return n, nil
 		}
-		a := NewStreamingAction("counter", api.ActionTypeCustom, nil, nil, fn)
+		a := NewStreamingAction(api.ActionTypeCustom, "counter", nil, fn)
 
 		if a == nil {
 			t.Fatal("NewStreamingAction returned nil")
@@ -329,7 +329,7 @@ func TestNewStreamingAction(t *testing.T) {
 			}
 			return n, nil
 		}
-		a := NewStreamingAction("streamer", api.ActionTypeCustom, nil, nil, fn)
+		a := NewStreamingAction(api.ActionTypeCustom, "streamer", nil, fn)
 
 		var chunks []string
 		got, err := a.Run(context.Background(), 3, func(ctx context.Context, chunk string) error {
@@ -406,7 +406,7 @@ func TestActionDesc(t *testing.T) {
 		r.RegisterSchema("AgentResponse", outputSchema)
 
 		fn := func(ctx context.Context, input any) (any, error) { return nil, nil }
-		a := NewAction("test/refs", api.ActionTypeCustom, nil, SchemaRef("AgentRequest"), fn)
+		a := NewAction(api.ActionTypeCustom, "test/refs", &ActionOptions{InputSchema: SchemaRef("AgentRequest")}, fn)
 		// Override the inferred output schema with a $ref so we can test resolution
 		// of OutputSchema as well.
 		a.desc.OutputSchema = SchemaRef("AgentResponse")
@@ -452,7 +452,7 @@ func TestActionRegister(t *testing.T) {
 		fn := func(ctx context.Context, input string) (string, error) {
 			return input, nil
 		}
-		a := NewAction("test/register", api.ActionTypeCustom, nil, nil, fn)
+		a := NewAction(api.ActionTypeCustom, "test/register", nil, fn)
 
 		a.Register(r)
 

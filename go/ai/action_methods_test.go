@@ -48,13 +48,13 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 	}{
 		{
 			name:   "model",
-			action: NewModelAction("test/model", nil, modelFn),
+			action: NewModel("test/model", nil, modelFn),
 			atype:  api.ActionTypeModel,
 			input:  `{"messages":[{"role":"user","content":[{"text":"hi"}]}]}`,
 		},
 		{
 			name: "embedder",
-			action: NewEmbedderAction("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+			action: NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 				return &EmbedResponse{Embeddings: []*Embedding{{Embedding: []float32{1, 2}}}}, nil
 			}),
 			atype: api.ActionTypeEmbedder,
@@ -70,7 +70,7 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 		},
 		{
 			name: "background model",
-			action: NewBackgroundModelAction("test/background", nil,
+			action: NewBackgroundModel("test/background", nil,
 				func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
 					return &ModelOperation{ID: "op-1"}, nil
 				},
@@ -212,7 +212,7 @@ func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
 	}
 
 	t.Run("without cancel", func(t *testing.T) {
-		b := NewBackgroundModelAction("test/no-cancel", nil, startFn, checkFn)
+		b := NewBackgroundModel("test/no-cancel", nil, startFn, checkFn)
 		if b.SupportsCancel() {
 			t.Error("SupportsCancel() = true, want false when no cancel function is given")
 		}
@@ -222,7 +222,7 @@ func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
 	})
 
 	t.Run("with cancel", func(t *testing.T) {
-		b := NewBackgroundModelAction("test/cancel", &BackgroundModelOptions{
+		b := NewBackgroundModel("test/cancel", &BackgroundModelOptions{
 			Cancel: func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
 				return &ModelOperation{ID: op.ID, Done: true}, nil
 			},
