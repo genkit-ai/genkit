@@ -14,7 +14,7 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 
 * **Package Structure**:
   * `genkit`: The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools.
-  * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, Retriever, etc.).
+  * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, Evaluator, etc.).
   * `core`: Contains the underlying framework primitives (Actions, Flows, Tracing, Registry). Mostly for internal use or plugin development.
   * `plugins`: Contains implementations for specific providers (Google AI, Vertex AI, Ollama, etc.).
   * `internal`: Contains private implementations, shared utilities, and development tools.

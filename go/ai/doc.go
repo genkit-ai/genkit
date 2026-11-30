@@ -16,7 +16,7 @@
 
 /*
 Package ai defines Genkit's AI primitives: models, prompts, tools, embedders,
-retrievers, and evaluators, and the options that configure a request to them.
+and evaluators, and the options that configure a request to them.
 
 Applications reach these through the genkit package, whose Define* and
 Generate* functions register with a [github.com/firebase/genkit/go/genkit.Genkit]

@@ -51,16 +51,6 @@ func TestConstructorsDoNotMutateOptions(t *testing.T) {
 		}
 	})
 
-	t.Run("retriever", func(t *testing.T) {
-		opts := &RetrieverOptions{}
-		NewRetrieverAction("first", opts, func(context.Context, *RetrieverRequest, any) (*RetrieverResponse, error) {
-			return nil, nil
-		})
-		if opts.Label != "" || opts.Supports != nil {
-			t.Errorf("constructor mutated the caller's options: %+v", opts)
-		}
-	})
-
 	t.Run("background model", func(t *testing.T) {
 		opts := &BackgroundModelOptions{}
 		NewBackgroundModelAction("first", opts,
@@ -107,11 +97,6 @@ func TestConstructorsDefaultLabelToName(t *testing.T) {
 		}, "model"},
 		{"embedder", func(n string) map[string]any {
 			return NewEmbedderAction(n, &EmbedderOptions{Dimensions: 3}, func(context.Context, *EmbedRequest, any) (*EmbedResponse, error) {
-				return nil, nil
-			}).Desc().Metadata
-		}, "info"},
-		{"retriever", func(n string) map[string]any {
-			return NewRetrieverAction(n, &RetrieverOptions{}, func(context.Context, *RetrieverRequest, any) (*RetrieverResponse, error) {
 				return nil, nil
 			}).Desc().Metadata
 		}, "info"},

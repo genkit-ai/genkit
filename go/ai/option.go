@@ -132,16 +132,15 @@ func textPartsFn[In any](option string, fn func(context.Context, In) (string, er
 
 // configOptions holds configuration options.
 type configOptions struct {
-	Config any // Primitive (model, embedder, retriever, etc) configuration.
+	Config any // Primitive (model, embedder, evaluator, etc) configuration.
 }
 
 // ConfigOption is an option for model configuration. It is accepted anywhere
 // a primitive takes a config: generation, prompt definition and execution,
-// embedding, retrieval, and evaluation.
+// embedding, and evaluation.
 type ConfigOption interface {
 	CommonGenOption
 	EmbedderOption
-	RetrieverOption
 	EvaluatorOption
 	applyConfig(*configOptions)
 }
@@ -156,7 +155,6 @@ func (o *configOptions) applyCommonGen(opts *commonGenOptions) { o.applyConfig(&
 func (o *configOptions) applyPrompt(opts *promptOptions)       { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyGenerate(opts *generateOptions)   { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyEmbedder(opts *embedderOptions)   { o.applyConfig(&opts.configOptions) }
-func (o *configOptions) applyRetriever(opts *retrieverOptions) { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyEvaluator(opts *evaluatorOptions) { o.applyConfig(&opts.configOptions) }
 
 func (o *configOptions) applyPromptExecute(opts *promptExecutionOptions) {
@@ -840,14 +838,12 @@ type documentOptions struct {
 }
 
 // DocumentOption is an option for providing context or input documents.
-// It applies to [DefinePrompt], [Generate], [Prompt.Execute], [Embed], and
-// [Retrieve].
+// It applies to [DefinePrompt], [Generate], [Prompt.Execute], and [Embed].
 type DocumentOption interface {
 	PromptOption
 	GenerateOption
 	PromptExecuteOption
 	EmbedderOption
-	RetrieverOption
 	applyDocument(*documentOptions)
 }
 
@@ -866,9 +862,6 @@ func (o *documentOptions) applyGenerate(opts *generateOptions) {
 	o.applyDocument(&opts.documentOptions)
 }
 func (o *documentOptions) applyEmbedder(opts *embedderOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-func (o *documentOptions) applyRetriever(opts *retrieverOptions) {
 	o.applyDocument(&opts.documentOptions)
 }
 
@@ -893,7 +886,7 @@ func WithDocs(docs ...*Document) DocumentOption {
 }
 
 // WithDocsFn sets the function that selects the context documents for a prompt,
-// such as by querying a retriever. It applies only to [DefinePrompt], since
+// such as by searching a vector store. It applies only to [DefinePrompt], since
 // only a prompt has input to give it.
 //
 // fn receives the prompt's input converted to In.
@@ -992,40 +985,6 @@ func WithEmbedder(embedder EmbedderArg) EmbedderOption {
 // provider on demand without pre-registration.
 func WithEmbedderName(name string) EmbedderOption {
 	return WithEmbedder(NewEmbedderRef(name, nil))
-}
-
-// retrieverOptions holds configuration and input for a retriever request.
-type retrieverOptions struct {
-	configOptions
-	documentOptions
-	Retriever RetrieverArg // Retriever to use.
-}
-
-// RetrieverOption is an option for configuring a retriever request.
-// It applies only to [Retriever.Retrieve].
-type RetrieverOption interface {
-	applyRetriever(*retrieverOptions)
-}
-
-func (o *retrieverOptions) applyRetriever(retOpts *retrieverOptions) {
-	o.applyConfig(&retOpts.configOptions)
-	o.applyDocument(&retOpts.documentOptions)
-
-	if o.Retriever != nil {
-		retOpts.Retriever = o.Retriever
-	}
-}
-
-// WithRetriever sets either a [Retriever] or a [RetrieverRef] that may contain a config.
-// Passing [WithConfig] will take precedence over the config in WithRetriever.
-func WithRetriever(retriever RetrieverArg) RetrieverOption {
-	return &retrieverOptions{Retriever: retriever}
-}
-
-// WithRetrieverName sets the retriever name to call for document retrieval.
-// The retriever name will be resolved to a [Retriever] and may error if the reference is invalid.
-func WithRetrieverName(name string) RetrieverOption {
-	return WithRetriever(NewRetrieverRef(name, nil))
 }
 
 // generateOptions are options for generating a model response by calling a model directly.

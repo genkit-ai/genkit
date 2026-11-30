@@ -32,7 +32,7 @@ import (
 // in the package documentation. A redeclared method shadows the promoted one,
 // so a forwarder that calls itself instead of the embedded action recurses
 // until the stack overflows. Exercise every forwarder: Generate, Embed,
-// Retrieve, and Evaluate are covered elsewhere, but RunJSON and
+// and Evaluate are covered elsewhere, but RunJSON and
 // RunJSONWithTelemetry are not called anywhere else in the suite, which is
 // exactly where such a mistake would survive.
 func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
@@ -59,14 +59,6 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 			}),
 			atype: api.ActionTypeEmbedder,
 			input: `{"input":[{"content":[{"text":"hi"}]}]}`,
-		},
-		{
-			name: "retriever",
-			action: NewRetrieverAction("test/retriever", nil, func(ctx context.Context, req *RetrieverRequest, _ any) (*RetrieverResponse, error) {
-				return &RetrieverResponse{Documents: []*Document{DocumentFromText("doc", nil)}}, nil
-			}),
-			atype: api.ActionTypeRetriever,
-			input: `{"query":{"content":[{"text":"hi"}]}}`,
 		},
 		{
 			name: "evaluator",
@@ -140,7 +132,7 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 // A nil receiver reaches a forwarder whenever a caller holds an uninitialized
 // primitive, and dereferencing the embedded action would panic. Every
 // forwarder that can report an error returns INVALID_ARGUMENT instead, the way
-// Generate, Embed, Evaluate, Retrieve, and RunRawMultipart already do.
+// Generate, Embed, Evaluate, and RunRawMultipart already do.
 func TestForwardersRejectNilReceivers(t *testing.T) {
 	ctx := context.Background()
 	in := json.RawMessage(`{}`)
@@ -159,12 +151,6 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		{"embedder RunJSONWithTelemetry", func() error {
 			var e *EmbedderAction
 			_, err := e.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
-		{"retriever RunJSON", func() error { var r *RetrieverAction; _, err := r.RunJSON(ctx, in, nil); return err }},
-		{"retriever RunJSONWithTelemetry", func() error {
-			var r *RetrieverAction
-			_, err := r.RunJSONWithTelemetry(ctx, in, nil)
 			return err
 		}},
 		{"evaluator RunJSON", func() error { var e *EvaluatorAction; _, err := e.RunJSON(ctx, in, nil); return err }},

@@ -119,7 +119,7 @@ func normalizeConfig[Config any](model string, versions []string) ModelMiddlewar
 // effectiveConfigSchema) and the request input schema with its config slot
 // replaced by the null-tolerant wrapping of that schema. reqZero is the zero
 // request value to infer the input schema from and key is the config slot's
-// wire name ("options" for embedders, retrievers, and evaluators; models go
+// wire name ("options" for embedders and evaluators; models go
 // through [modelConfigSchemas]).
 func actionConfigSchemas[Config any](override map[string]any, reqZero any, key string) (configSchema, inputSchema map[string]any) {
 	configSchema, enforced := configSchemas[Config](override)

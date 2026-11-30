@@ -1226,7 +1226,7 @@ func LookupMiddleware(g *Genkit, name string) *ai.MiddlewareDesc {
 //
 // Context Documents:
 //   - [ai.WithDocs]: Attach a fixed set of context documents
-//   - [ai.WithDocsFn]: Select context documents from the input, e.g. via a retriever
+//   - [ai.WithDocsFn]: Select context documents from the input, e.g. via a vector store
 //
 // Input Schema:
 //   - [ai.WithInputType]: Set input schema from a Go type (provides default values)
@@ -1718,36 +1718,6 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...ai.Gene
 	return ai.GenerateDataStream[Out](genkitCtxKey.NewContext(ctx, g), g.reg, opts...)
 }
 
-// Retrieve performs a document retrieval request using a flexible set of options
-// provided via [ai.RetrieverOption] arguments. It's a convenient way to retrieve
-// relevant documents from registered retrievers without directly calling the
-// retriever instance.
-//
-// # Options
-//
-//   - [ai.WithRetriever]: Specify the retriever (accepts [ai.Retriever] or [ai.RetrieverRef])
-//   - [ai.WithRetrieverName]: Specify retriever by name string
-//   - [ai.WithConfig]: Set retriever-specific configuration
-//   - [ai.WithTextDocs]: Provide query text as documents
-//   - [ai.WithDocs]: Provide query as [ai.Document] instances
-//
-// Example:
-//
-//	resp, err := genkit.Retrieve(ctx, g,
-//		ai.WithRetrieverName("myRetriever"),
-//		ai.WithTextDocs("What is the capital of France?"),
-//	)
-//	if err != nil {
-//		log.Fatalf("Retrieve failed: %v", err)
-//	}
-//
-//	for _, doc := range resp.Documents {
-//		fmt.Printf("Document: %+v\n", doc)
-//	}
-func Retrieve(ctx context.Context, g *Genkit, opts ...ai.RetrieverOption) (*ai.RetrieverResponse, error) {
-	return ai.Retrieve(ctx, g.reg, opts...)
-}
-
 // Embed performs an embedding request using a flexible set of options
 // provided via [ai.EmbedderOption] arguments. It's a convenient way to generate
 // embeddings from registered embedders without directly calling the embedder instance.
@@ -1775,51 +1745,6 @@ func Retrieve(ctx context.Context, g *Genkit, opts ...ai.RetrieverOption) (*ai.R
 //	}
 func Embed(ctx context.Context, g *Genkit, opts ...ai.EmbedderOption) (*ai.EmbedResponse, error) {
 	return ai.Embed(ctx, g.reg, opts...)
-}
-
-// DefineRetrieverAction defines a custom retriever implementation, registers it
-// as a [core.Action] of type Retriever, and returns the concrete
-// [ai.RetrieverAction].
-// Retrievers are used to find documents relevant to a given query, often by
-// performing similarity searches in a vector database.
-//
-// The `name` is the unique identifier for the retriever. The `fn` function
-// contains the logic to process an [ai.RetrieverRequest] (containing the query)
-// and return an [ai.RetrieverResponse] (containing the relevant documents).
-//
-// Config is the retriever's typed configuration; it is usually inferred from
-// fn's signature. See [ai.NewRetrieverAction] for how the request's options are
-// deserialized.
-//
-// For retrievers that don't need to be registered (e.g., for plugin development),
-// use [ai.NewRetrieverAction] instead.
-func DefineRetrieverAction[Config any](
-	g *Genkit,
-	name string,
-	opts *ai.RetrieverOptions,
-	fn ai.RetrieverActionFunc[Config],
-) *ai.RetrieverAction {
-	ret := ai.NewRetrieverAction(name, opts, fn)
-	ret.Register(g.reg)
-	return ret
-}
-
-// DefineRetriever defines a custom retriever implementation, registers it as a
-// [core.Action] of type Retriever, and returns an [ai.Retriever].
-//
-// Deprecated: Use [DefineRetrieverAction], which passes the request's options
-// to fn as a typed value instead of leaving them type-erased on the request.
-func DefineRetriever(g *Genkit, name string, opts *ai.RetrieverOptions, fn ai.RetrieverFunc) ai.Retriever {
-	ret := ai.NewRetriever(name, opts, fn)
-	ret.Register(g.reg)
-	return ret
-}
-
-// LookupRetriever retrieves a registered [ai.Retriever] by its provider and name.
-// It returns the retriever instance if found, or `nil` if no retriever with the
-// given identifier is registered (e.g., via [DefineRetriever] or a plugin).
-func LookupRetriever(g *Genkit, name string) ai.Retriever {
-	return ai.LookupRetriever(g.reg, name)
 }
 
 // DefineEmbedderAction defines a custom text embedding implementation,

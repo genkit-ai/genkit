@@ -147,7 +147,7 @@ Schemas can be referenced in .prompt files by name.
 
 # Plugin Development
 
-Plugins extend Genkit's functionality by providing models, tools, retrievers,
+Plugins extend Genkit's functionality by providing models, tools, embedders,
 and other capabilities. Implement the [api.Plugin] interface:
 
 	type MyPlugin struct {

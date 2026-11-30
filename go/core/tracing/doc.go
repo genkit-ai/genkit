@@ -96,7 +96,7 @@ Create spans with rich metadata for better observability:
 	metadata := &tracing.SpanMetadata{
 		Name:    "processDocument",
 		Type:    "action",
-		Subtype: "retriever",
+		Subtype: "flow",
 	}
 
 	output, err := tracing.RunInNewSpan(ctx, metadata, input,

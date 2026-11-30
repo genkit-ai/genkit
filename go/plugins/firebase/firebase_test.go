@@ -21,11 +21,6 @@ import (
 	firebasev4 "firebase.google.com/go/v4"
 )
 
-/*
-  - Pre-requisites to run this test:
-
-Same as that in retriever_test.go
-*/
 func TestInit(t *testing.T) {
 	t.Parallel()
 

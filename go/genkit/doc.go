@@ -322,7 +322,7 @@ use [WithStreamManager]:
 # Plugins
 
 Genkit's functionality is extended through plugins that provide models, tools,
-retrievers, and other capabilities. Common plugins include:
+embedders, and other capabilities. Common plugins include:
 
   - googlegenai: Google AI (Gemini models)
   - vertexai: Google Cloud Vertex AI
@@ -422,7 +422,6 @@ or when you need to pass components directly:
 
   - [ai.NewTool]: Create an unregistered tool
   - [ai.NewModelAction]: Create an unregistered model
-  - [ai.NewRetrieverAction]: Create an unregistered retriever
   - [ai.NewEmbedderAction]: Create an unregistered embedder
 
 Use the corresponding Define* functions in this package to create and register

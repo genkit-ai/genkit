@@ -20,11 +20,8 @@ import (
 	"context"
 	"log"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/localvec"
 )
 
 // menuItem is the data model for an item on the menu.
@@ -63,7 +60,6 @@ func main() {
 	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
 
 	model := googlegenai.VertexAIModel(g, "gemini-flash-latest")
-	embedder := googlegenai.VertexAIEmbedder(g, "text-embedding-004")
 
 	if err := setup01(g, model); err != nil {
 		log.Fatal(err)
@@ -72,27 +68,6 @@ func main() {
 		log.Fatal(err)
 	}
 	if err := setup03(g, model); err != nil {
-		log.Fatal(err)
-	}
-
-	if err := localvec.Init(); err != nil {
-		log.Fatal(err)
-	}
-
-	retOpts := &ai.RetrieverOptions{
-		ConfigSchema: core.InferSchemaMap(localvec.RetrieverOptions{}),
-		Label:        "go-menu_items",
-		Supports: &ai.RetrieverSupports{
-			Media: false,
-		},
-	}
-	docStore, retriever, err := localvec.DefineRetriever(g, "go-menu_items", localvec.Config{
-		Embedder: embedder,
-	}, retOpts)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := setup04(ctx, g, docStore, retriever, model); err != nil {
 		log.Fatal(err)
 	}
 

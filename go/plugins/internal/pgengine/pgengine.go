@@ -14,8 +14,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package pgengine holds the connection setup the postgresql and alloydb
-// plugins share, so their engines connect the same way.
+// Package pgengine holds the connection setup of the postgresql plugin's
+// engine.
 package pgengine
 
 import (
