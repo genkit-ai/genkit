@@ -23,12 +23,17 @@ import {
   type StreamManager,
 } from 'genkit/beta';
 
-// How long a single XREAD waits for new entries before polling again.
+// How long a single XREAD waits for new entries before reading again. BLOCK
+// works over the Upstash REST API for up to ~30s. A read that is in flight
+// when the subscriber unsubscribes finishes (up to BLOCK_MS) and is ignored.
 const BLOCK_MS = 10000;
 
 export interface UpstashStreamManagerOptions {
+  /** Upstash Redis client. Defaults to `Redis.fromEnv()`. */
   redis?: Redis;
+  /** Prefix for stream keys. Defaults to `genkit-streams:`. */
   keyPrefix?: string;
+  /** Subscriber timeout in milliseconds without new events. Defaults to 60000. */
   timeout?: number;
 }
 

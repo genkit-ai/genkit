@@ -37,7 +37,7 @@ describe(
 
     after(async () => {
       await redis.del(
-        ...[1, 2, 3, 4, 5, 6].map((i) => `${keyPrefix}test-stream-${i}`)
+        ...[1, 2, 3, 4, 5, 6, 7].map((i) => `${keyPrefix}test-stream-${i}`)
       );
     });
 
@@ -123,6 +123,22 @@ describe(
 
       assert.deepStrictEqual(chunks, ['a', '1']);
       assert.strictEqual(finalOutput, 'done');
+    });
+
+    it('should deliver a stream error to the subscriber', async () => {
+      const streamId = 'test-stream-7';
+      const stream = await streamManager.open(streamId);
+
+      const err: any = new Promise((resolve) => {
+        streamManager.subscribe(streamId, {
+          onChunk: () => {},
+          onDone: () => assert.fail('should not have received done'),
+          onError: resolve,
+        });
+      });
+      await stream.error(new Error('test error'));
+
+      assert.strictEqual((await err).message, 'test error');
     });
 
     it('should throw an error when subscribing to a non-existent stream', async () => {
