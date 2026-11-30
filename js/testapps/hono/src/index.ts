@@ -119,7 +119,12 @@ app.get('/', (c) =>
 );
 
 app.post('/models/gemini-flash', async (c) => {
-  const model = await googleAI().model('gemini-4-hydrogen');
+  const model = await ai.registry.lookupAction(
+    '/model/googleai/gemini-4-hydrogen'
+  );
+  if (!model) {
+    return c.text('Model not found', 404);
+  }
   return fetchHandler(model)(c.req.raw);
 });
 

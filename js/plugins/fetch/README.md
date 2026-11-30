@@ -41,11 +41,15 @@ const app = new Hono();
 app.all('/simpleFlow', (c) => fetchHandler(simpleFlow)(c.req.raw));
 ```
 
-For a model, resolve it from the plugin then pass to `fetchHandler`:
+For a model, look it up from the registry then pass it to `fetchHandler`:
 
 ```ts
-const gai = googleAI();
-const model = await gai.model('gemini-flash-latest');
+const model = await ai.registry.lookupAction(
+  '/model/googleai/gemini-flash-latest'
+);
+if (!model) {
+  throw new Error('Model not found');
+}
 app.post('/models/gemini-flash', (c) => fetchHandler(model)(c.req.raw));
 ```
 
