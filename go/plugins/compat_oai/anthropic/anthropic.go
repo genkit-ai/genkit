@@ -162,7 +162,7 @@ func claudeModel(label string, versions ...string) ai.ModelOptions {
 // the set of usable models: any Claude model resolves on demand and takes
 // [dynamicModelOptions], so an ID absent here still works. Dated snapshots are
 // folded into Versions rather than registered as separate models. The Claude 4
-// generations alias by bare name (claude-sonnet-4-5, never -latest), and IDs
+// generations alias by bare name (claude-opus-4-5, never -latest), and IDs
 // from the 4.6 generation on are dateless pinned snapshots.
 //
 // Claude Mythos models are left out: they are open only to verified
@@ -172,30 +172,20 @@ func claudeModel(label string, versions ...string) ai.ModelOptions {
 // Catalog: https://platform.claude.com/docs/en/models/overview
 // Retirements: https://platform.claude.com/docs/en/about-claude/model-deprecations
 var supportedModels = map[string]ai.ModelOptions{
-	"claude-fable-5-2":         claudeModel("Claude Fable 5.2", "claude-fable-5-2"),
-	"claude-fable-5-1":         claudeModel("Claude Fable 5.1", "claude-fable-5-1"),
-	"claude-fable-5":           claudeModel("Claude Fable 5", "claude-fable-5"),
-	"claude-opus-5-5":          claudeModel("Claude Opus 5.5", "claude-opus-5-5"),
-	"claude-opus-5":            claudeModel("Claude Opus 5", "claude-opus-5"),
-	"claude-opus-4-8":          claudeModel("Claude Opus 4.8", "claude-opus-4-8"),
-	"claude-opus-4-7":          claudeModel("Claude Opus 4.7", "claude-opus-4-7"),
-	"claude-opus-4-6":          claudeModel("Claude Opus 4.6", "claude-opus-4-6"),
-	"claude-opus-4-5-20251101": claudeModel("Claude Opus 4.5", "claude-opus-4-5", "claude-opus-4-5-20251101"),
-	"claude-sonnet-5-5":        claudeModel("Claude Sonnet 5.5", "claude-sonnet-5-5"),
-	"claude-sonnet-5":          claudeModel("Claude Sonnet 5", "claude-sonnet-5"),
-	"claude-sonnet-4-6":        claudeModel("Claude Sonnet 4.6", "claude-sonnet-4-6"),
-	// Deprecated September 30, 2026; retires November 30, 2026, replaced by
-	// claude-sonnet-5-5.
-	"claude-sonnet-4-5-20250929": deprecatedModel(claudeModel("Claude Sonnet 4.5", "claude-sonnet-4-5", "claude-sonnet-4-5-20250929")),
-	"claude-haiku-5-5":           claudeModel("Claude Haiku 5.5", "claude-haiku-5-5"),
-	"claude-haiku-4-5-20251001":  claudeModel("Claude Haiku 4.5", "claude-haiku-4-5", "claude-haiku-4-5-20251001"),
-}
-
-// deprecatedModel marks opts as a model Anthropic has deprecated: it still
-// serves it until its retirement date, but the framework warns on each use.
-func deprecatedModel(opts ai.ModelOptions) ai.ModelOptions {
-	opts.Stage = ai.ModelStageDeprecated
-	return opts
+	"claude-fable-5-2":          claudeModel("Claude Fable 5.2", "claude-fable-5-2"),
+	"claude-fable-5-1":          claudeModel("Claude Fable 5.1", "claude-fable-5-1"),
+	"claude-fable-5":            claudeModel("Claude Fable 5", "claude-fable-5"),
+	"claude-opus-5-5":           claudeModel("Claude Opus 5.5", "claude-opus-5-5"),
+	"claude-opus-5":             claudeModel("Claude Opus 5", "claude-opus-5"),
+	"claude-opus-4-8":           claudeModel("Claude Opus 4.8", "claude-opus-4-8"),
+	"claude-opus-4-7":           claudeModel("Claude Opus 4.7", "claude-opus-4-7"),
+	"claude-opus-4-6":           claudeModel("Claude Opus 4.6", "claude-opus-4-6"),
+	"claude-opus-4-5-20251101":  claudeModel("Claude Opus 4.5", "claude-opus-4-5", "claude-opus-4-5-20251101"),
+	"claude-sonnet-5-5":         claudeModel("Claude Sonnet 5.5", "claude-sonnet-5-5"),
+	"claude-sonnet-5":           claudeModel("Claude Sonnet 5", "claude-sonnet-5"),
+	"claude-sonnet-4-6":         claudeModel("Claude Sonnet 4.6", "claude-sonnet-4-6"),
+	"claude-haiku-5-5":          claudeModel("Claude Haiku 5.5", "claude-haiku-5-5"),
+	"claude-haiku-4-5-20251001": claudeModel("Claude Haiku 4.5", "claude-haiku-4-5", "claude-haiku-4-5-20251001"),
 }
 
 // dynamicModelOptions is advertised for Claude models that resolve dynamically

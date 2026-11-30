@@ -48,6 +48,7 @@ func TestConstrainedSupport(t *testing.T) {
 // Retirements: https://platform.claude.com/docs/en/about-claude/model-deprecations
 func TestNoRetiredModels(t *testing.T) {
 	retired := []string{
+		"claude-sonnet-4-5", // retired 2026-11-30
 		"claude-opus-4-1",   // retired 2026-08-05
 		"claude-opus-4",     // retired 2026-06-15
 		"claude-sonnet-4",   // retired 2026-06-15
@@ -65,8 +66,7 @@ func TestNoRetiredModels(t *testing.T) {
 }
 
 // TestSupportedModelsAreServableLive sends one small request to every curated
-// model, so a retired model still marked stable is caught here rather than by
-// an application. Deprecated entries are skipped.
+// model, so a retired model is caught here rather than by an application.
 //
 // A curated ID is not checked against anything at build time: a model
 // Anthropic has retired still resolves, registers, and advertises curated
@@ -88,23 +88,21 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {
-			if supportedModels[id].Stage == ai.ModelStageDeprecated {
-				t.Skip("deprecated: an account can lose access to it before its retirement date")
-			}
 			t.Parallel()
 			resp, err := genkit.Generate(ctx, g,
 				ai.WithModelName(provider+"/"+id),
 				// No temperature: it is deprecated on Claude 4.7 and later and
 				// returns 400 when set, so the request must not carry one.
-				// The budget leaves room for a model that thinks by default
-				// to finish thinking and still reach a text block.
+				// A model that thinks by default can use the whole budget
+				// before any text, so a stop at the output limit counts as
+				// servable.
 				ai.WithConfig(&anthropic.MessageNewParams{MaxTokens: 1024}),
 				ai.WithPrompt("Reply with the single word: ok"))
 			if err != nil {
 				t.Fatalf("%s is curated but not servable: %v", id, err)
 			}
-			if strings.TrimSpace(resp.Text()) == "" {
-				t.Errorf("%s returned an empty response", id)
+			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != ai.FinishReasonLength {
+				t.Errorf("%s returned an empty response (finish reason %q)", id, resp.FinishReason)
 			}
 		})
 	}

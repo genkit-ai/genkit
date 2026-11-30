@@ -26,7 +26,7 @@ import (
 )
 
 // TestCuratedModels pins the current lineup: each curated entry has the
-// structured-output capabilities, and only Sonnet 4.5 is marked deprecated.
+// structured-output capabilities and a stable stage.
 //
 // Catalog: https://platform.claude.com/docs/en/models/overview
 func TestCuratedModels(t *testing.T) {
@@ -43,7 +43,6 @@ func TestCuratedModels(t *testing.T) {
 		"claude-sonnet-5-5",
 		"claude-sonnet-5",
 		"claude-sonnet-4-6",
-		"claude-sonnet-4-5-20250929",
 		"claude-haiku-5-5",
 		"claude-haiku-4-5-20251001",
 	}
@@ -71,10 +70,8 @@ func TestCuratedModels(t *testing.T) {
 		} else if opts.Supports.Constrained != ai.ConstrainedSupportAll || !opts.Supports.SystemRole || !opts.Supports.Tools || !opts.Supports.Media {
 			t.Errorf("%s supports = %+v, want the structured-output set", id, opts.Supports)
 		}
-		// Anthropic deprecated Sonnet 4.5 on September 30, 2026.
-		wantDeprecated := id == "claude-sonnet-4-5-20250929"
-		if got := opts.Stage == ai.ModelStageDeprecated; got != wantDeprecated {
-			t.Errorf("%s deprecated = %v, want %v", id, got, wantDeprecated)
+		if opts.Stage != ai.ModelStageStable {
+			t.Errorf("%s stage = %q, want %q", id, opts.Stage, ai.ModelStageStable)
 		}
 	}
 	if len(supportedModels) != len(current) {
@@ -89,6 +86,7 @@ func TestCuratedModels(t *testing.T) {
 // Retirements: https://platform.claude.com/docs/en/about-claude/model-deprecations
 func TestNoRetiredModels(t *testing.T) {
 	retired := []string{
+		"claude-sonnet-4-5", // retired 2026-11-30
 		"claude-opus-4-1",   // retired 2026-08-05
 		"claude-opus-4",     // retired 2026-06-15
 		"claude-sonnet-4",   // retired 2026-06-15
@@ -130,11 +128,10 @@ func TestDynamicModelOptions(t *testing.T) {
 }
 
 // TestSupportedModelsAreServableLive sends one small request to every curated
-// model through the OpenAI-compatible endpoint, so a retired model still
-// marked stable is caught here rather than by an application. Deprecated
-// entries are skipped. A retired model left in supportedModels still resolves
-// and registers with curated capabilities, and only fails when a request
-// comes back 404.
+// model through the OpenAI-compatible endpoint, so a retired model is caught
+// here rather than by an application. A retired model left in supportedModels
+// still resolves and registers with curated capabilities, and only fails when
+// a request comes back 404.
 //
 // Reads supportedModels directly so a model added to the catalog is covered
 // without touching this test.
@@ -149,22 +146,19 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {
-			if supportedModels[id].Stage == ai.ModelStageDeprecated {
-				t.Skip("deprecated: an account can lose access to it before its retirement date")
-			}
 			t.Parallel()
 			resp, err := genkit.Generate(ctx, g,
 				// Temperature stays unset: it is deprecated on Claude 4.7 and
-				// later and returns 400 when set. The budget leaves room for a
-				// model that thinks by default to finish thinking and still
-				// reach a text block.
+				// later and returns 400 when set. A model that thinks by
+				// default can use the whole budget before any text, so a stop
+				// at the output limit counts as servable.
 				ai.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
 				ai.WithPrompt("Reply with the single word: ok"))
 			if err != nil {
 				t.Fatalf("%s is curated but not servable: %v", id, err)
 			}
-			if strings.TrimSpace(resp.Text()) == "" {
-				t.Errorf("%s returned an empty response", id)
+			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != ai.FinishReasonLength {
+				t.Errorf("%s returned an empty response (finish reason %q)", id, resp.FinishReason)
 			}
 		})
 	}

@@ -37,8 +37,8 @@ import (
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
 // the shared modelOptions helper (used by both ListActions and ResolveAction)
 // with supports that include JSON output, tools and the system role, and a
-// stable stage, or a deprecated one for claude-sonnet-4-5. The set is
-// Anthropic's current catalog, less the Mythos models.
+// stable stage. The set is Anthropic's current catalog, less the Mythos
+// models.
 func TestModelOptionsKnownModels(t *testing.T) {
 	knownModels := []string{
 		"claude-fable-5-2",
@@ -54,7 +54,6 @@ func TestModelOptionsKnownModels(t *testing.T) {
 		"claude-opus-4-6",
 		"claude-opus-4-5",
 		"claude-sonnet-4-6",
-		"claude-sonnet-4-5",
 		"claude-haiku-4-5",
 	}
 	for _, name := range knownModels {
@@ -69,13 +68,8 @@ func TestModelOptionsKnownModels(t *testing.T) {
 		if !opts.Supports.Tools || !opts.Supports.SystemRole {
 			t.Errorf("modelOptions(%q): expected Tools and SystemRole supported, got %+v", name, opts.Supports)
 		}
-		// Anthropic deprecated Sonnet 4.5 on September 30, 2026.
-		wantStage := ai.ModelStageStable
-		if name == "claude-sonnet-4-5" {
-			wantStage = ai.ModelStageDeprecated
-		}
-		if opts.Stage != wantStage {
-			t.Errorf("modelOptions(%q): Stage = %q, want %q", name, opts.Stage, wantStage)
+		if opts.Stage != ai.ModelStageStable {
+			t.Errorf("modelOptions(%q): Stage = %q, want %q", name, opts.Stage, ai.ModelStageStable)
 		}
 		if opts.Label == "" {
 			t.Errorf("modelOptions(%q): Label is empty", name)
@@ -86,7 +80,6 @@ func TestModelOptionsKnownModels(t *testing.T) {
 func TestModelOptionsKnownVersionedModels(t *testing.T) {
 	advancedModels := []string{
 		"claude-opus-4-5-20251101",
-		"claude-sonnet-4-5-20250929",
 		"claude-haiku-4-5-20251001",
 	}
 	for _, name := range advancedModels {

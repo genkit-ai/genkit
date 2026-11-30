@@ -66,13 +66,6 @@ func structuredModel(label string) ai.ModelOptions {
 	}
 }
 
-// deprecatedModel marks opts as a model Anthropic has deprecated: it still
-// serves it until its retirement date, but the framework warns on each use.
-func deprecatedModel(opts ai.ModelOptions) ai.ModelOptions {
-	opts.Stage = ai.ModelStageDeprecated
-	return opts
-}
-
 // supportedModels curates capabilities for well-known Claude models. It is
 // not the set of usable models: any Claude model resolves on demand and takes
 // [dynamicModelOptions], so an ID absent here still works. Both ListActions
@@ -97,9 +90,6 @@ var supportedModels = map[string]ai.ModelOptions{
 	"claude-sonnet-5-5": structuredModel("Claude Sonnet 5.5"),
 	"claude-sonnet-5":   structuredModel("Claude Sonnet 5"),
 	"claude-sonnet-4-6": structuredModel("Claude Sonnet 4.6"),
-	// Deprecated September 30, 2026; retires November 30, 2026, replaced by
-	// claude-sonnet-5-5.
-	"claude-sonnet-4-5": deprecatedModel(structuredModel("Claude Sonnet 4.5")),
 	"claude-haiku-5-5":  structuredModel("Claude Haiku 5.5"),
 	"claude-haiku-4-5":  structuredModel("Claude Haiku 4.5"),
 }
