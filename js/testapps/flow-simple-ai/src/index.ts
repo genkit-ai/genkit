@@ -17,7 +17,12 @@
 import { GenkitMetric, genkitEval } from '@genkit-ai/evaluator';
 import { defineFirestoreRetriever } from '@genkit-ai/firebase';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
-import { filesystem, skills, toolApproval } from '@genkit-ai/middleware';
+import {
+  contextCompression,
+  filesystem,
+  skills,
+  toolApproval,
+} from '@genkit-ai/middleware';
 import { GoogleGenAI } from '@google/genai';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -1362,5 +1367,61 @@ export const transferFlowManual = ai.defineFlow(
     });
 
     return finalResponse.text;
+  }
+);
+
+// A tool with long responses: the key facts come first, so they survive
+// when contextCompression truncates the response.
+const getCityReport = ai.defineTool(
+  {
+    name: 'getCityReport',
+    description: 'Returns a detailed weather report for a city.',
+    inputSchema: z.object({ city: z.string() }),
+    outputSchema: z.string(),
+  },
+  async ({ city }) => {
+    const temperature = city.toLowerCase().includes('tokyo') ? 24 : 18;
+    return (
+      `${city}: ${temperature}°C, light wind. ` +
+      `Detailed observations: ${'Clear skies, steady pressure. '.repeat(80)}`
+    );
+  }
+);
+
+// contextCompression shrinks what the model is sent, while the response
+// keeps the full history. With this low token budget, every tool response
+// is truncated on the turn after the tool call, and the response reports
+// what was done in response.metadata.contextCompressionStats.
+export const contextCompressionFlow = ai.defineFlow(
+  {
+    name: 'contextCompression',
+    outputSchema: z.object({
+      text: z.string(),
+      contextCompressionStats: z.unknown(),
+    }),
+  },
+  async () => {
+    const response = await ai.generate({
+      model: googleAI.model('gemini-3.6-flash'),
+      prompt:
+        'Use getCityReport for Paris and for Tokyo, then tell me in one ' +
+        'sentence which city is warmer.',
+      tools: [getCityReport],
+      use: [
+        contextCompression({
+          maxInputTokens: 300,
+          toolResponses: { maxChars: 200, preserveRecent: 0 },
+        }),
+      ],
+    });
+
+    const stats = response.metadata?.contextCompressionStats;
+    if (stats === undefined) {
+      throw new Error(
+        'Expected contextCompressionStats in response.metadata: the ' +
+          'context was not compressed.'
+      );
+    }
+    return { text: response.text, contextCompressionStats: stats };
   }
 );

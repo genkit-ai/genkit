@@ -173,11 +173,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -260,11 +255,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -304,10 +294,10 @@ describe('fromAnthropicResponse', () => {
   ];
   for (const test of testCases) {
     it(test.should, () => {
-      assert.deepEqual(
-        fromAnthropicResponse(test.input, test.response),
-        test.expectedOutput
-      );
+      assert.deepEqual(fromAnthropicResponse(test.input, test.response), {
+        ...test.expectedOutput,
+        raw: test.response,
+      });
     });
   }
 });

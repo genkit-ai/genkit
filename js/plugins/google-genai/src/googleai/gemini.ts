@@ -1580,7 +1580,7 @@ export function defineModel(
 
       return {
         candidates: candidateData,
-        custom: response,
+        raw: response,
         usage: {
           ...getBasicUsageStats(request.messages, candidateData),
           inputTokens: response.usageMetadata?.promptTokenCount,

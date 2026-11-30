@@ -1025,6 +1025,40 @@ describe('generateMiddleware', () => {
     );
   });
 
+  it('returns response metadata set by a generate middleware', async () => {
+    const mockModel = defineModel(
+      registry,
+      { name: 'mockModel' },
+      async () => ({
+        message: { role: 'model', content: [{ text: 'done' }] },
+        raw: { id: 'resp-1' },
+      })
+    );
+
+    const statsMiddleware = generateMiddleware({ name: 'stats' }, () => ({
+      generate: async (envelope, ctx, next) => {
+        const response = await next(envelope, ctx);
+        return {
+          ...response,
+          metadata: { ...response.metadata, statsReport: { turns: 1 } },
+        };
+      },
+    }));
+
+    const response = await generate(registry, {
+      model: mockModel,
+      prompt: 'hi',
+      use: [statsMiddleware()],
+    });
+
+    assert.deepStrictEqual(response.metadata, { statsReport: { turns: 1 } });
+    assert.deepStrictEqual(response.toJSON().metadata, {
+      statsReport: { turns: 1 },
+    });
+    // The provider's response stays apart from the middleware's report.
+    assert.deepStrictEqual(response.raw, { id: 'resp-1' });
+  });
+
   it('wraps raw chunks from middleware in GenerateResponseChunk', async () => {
     const mockModel = defineModel(
       registry,

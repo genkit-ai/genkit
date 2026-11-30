@@ -499,11 +499,6 @@ export function fromAnthropicResponse(
       response.stop_reason as
         'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | null
     ),
-    custom: {
-      id: response.id,
-      model: response.model,
-      type: response.type,
-    },
     raw: response,
     usage: {
       ...getBasicUsageStats(input.messages, message),

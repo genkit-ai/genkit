@@ -1405,7 +1405,7 @@ export function defineGeminiModel({
 
         return {
           candidates: candidateData,
-          custom: response,
+          raw: response,
           usage: {
             ...getBasicUsageStats(request.messages, candidateData),
             inputTokens: usageMetadata?.promptTokenCount,
@@ -1439,7 +1439,7 @@ export function defineGeminiModel({
             },
             async (metadata) => {
               const response = await callGemini();
-              metadata.output = response.custom;
+              metadata.output = response.raw;
               return response;
             }
           )
