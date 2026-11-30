@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
+  mockLogger,
   mockNotifyAnalyticsIfFirstRun,
   mockRecord,
   mockFindProjectRoot,
@@ -27,6 +28,13 @@ const {
   mockLoadDocs,
   mockServerHarnessAction,
 } = vi.hoisted(() => ({
+  mockLogger: {
+    level: 'info' as string,
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  },
   mockNotifyAnalyticsIfFirstRun: vi.fn(() => Promise.resolve()),
   mockRecord: vi.fn(() => Promise.resolve()),
   mockFindProjectRoot: vi.fn(() => Promise.resolve('/mock/root')),
@@ -47,12 +55,7 @@ vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
     record: mockRecord,
     findProjectRoot: mockFindProjectRoot,
     detectRuntime: mockDetectRuntime,
-    logger: {
-      debug: vi.fn(),
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-    },
+    logger: mockLogger,
   };
 });
 
@@ -96,6 +99,8 @@ vi.mock('../src/commands/server-harness.js', async () => {
 
 describe('startCLI', () => {
   const originalArgv = process.argv;
+  const origLogLevelEnv = process.env.GENKIT_LOG_LEVEL;
+  const origDebugEnv = process.env.DEBUG;
   const origStdinTTY = process.stdin.isTTY;
   const origStderrTTY = process.stderr.isTTY;
   let startCLI: typeof import('../src/cli.js').startCLI;
@@ -103,6 +108,9 @@ describe('startCLI', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    mockLogger.level = 'info';
+    delete process.env.GENKIT_LOG_LEVEL;
+    delete process.env.DEBUG;
     Object.defineProperty(process.stdin, 'isTTY', {
       value: true,
       configurable: true,
@@ -126,6 +134,16 @@ describe('startCLI', () => {
 
   afterEach(() => {
     process.argv = originalArgv;
+    if (origLogLevelEnv === undefined) {
+      delete process.env.GENKIT_LOG_LEVEL;
+    } else {
+      process.env.GENKIT_LOG_LEVEL = origLogLevelEnv;
+    }
+    if (origDebugEnv === undefined) {
+      delete process.env.DEBUG;
+    } else {
+      process.env.DEBUG = origDebugEnv;
+    }
     Object.defineProperty(process.stdin, 'isTTY', {
       value: origStdinTTY,
       configurable: true,
@@ -234,5 +252,85 @@ describe('startCLI', () => {
       '4000',
       '/tmp/devui.log'
     );
+  });
+
+  it('sets logger.level from --log-level flag', async () => {
+    process.argv = ['node', 'genkit', '--log-level', 'warn', 'docs:list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('warn');
+  });
+
+  it('sets logger.level from GENKIT_LOG_LEVEL environment variable', async () => {
+    process.env.GENKIT_LOG_LEVEL = 'DEBUG';
+    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('debug');
+  });
+
+  it('prefers --log-level flag over GENKIT_LOG_LEVEL environment variable', async () => {
+    process.env.GENKIT_LOG_LEVEL = 'debug';
+    process.argv = [
+      'node',
+      'genkit',
+      '--log-level',
+      'error',
+      'docs:list',
+      'js',
+    ];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('error');
+  });
+
+  it('applies --log-level before startup update notifications run', async () => {
+    let levelDuringStartup: string | undefined;
+    mockShowUpdateNotification.mockImplementationOnce(async () => {
+      levelDuringStartup = mockLogger.level;
+    });
+    process.argv = [
+      'node',
+      'genkit',
+      '--log-level',
+      'error',
+      'docs:list',
+      'js',
+    ];
+
+    await startCLI();
+
+    expect(levelDuringStartup).toBe('error');
+  });
+
+  it('defaults logger.level to info when neither --log-level nor env vars are set', async () => {
+    mockLogger.level = 'warn';
+    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('info');
+  });
+
+  it('falls back to DEBUG when GENKIT_LOG_LEVEL is empty', async () => {
+    process.env.GENKIT_LOG_LEVEL = '';
+    process.env.DEBUG = '1';
+    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('debug');
+  });
+
+  it('falls back to info when GENKIT_LOG_LEVEL is unrecognized', async () => {
+    process.env.GENKIT_LOG_LEVEL = 'WARN+1';
+    process.argv = ['node', 'genkit', 'docs:list', 'js'];
+
+    await startCLI();
+
+    expect(mockLogger.level).toBe('info');
   });
 });

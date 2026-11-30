@@ -19,7 +19,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { format, stripVTControlCharacters } from 'util';
 
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
+
+export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const LEVEL_PRIORITY: Record<LogLevel, number> = {
   debug: 0,
@@ -27,6 +29,20 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
   warn: 2,
   error: 3,
 };
+
+export function parseLogLevel(value?: string): LogLevel | undefined {
+  const normalized = value?.trim().toLowerCase();
+  if (normalized && (LOG_LEVELS as readonly string[]).includes(normalized)) {
+    return normalized as LogLevel;
+  }
+  return undefined;
+}
+
+export function resolveInitialLogLevel(
+  env: NodeJS.ProcessEnv = process.env
+): LogLevel {
+  return parseLogLevel(env.GENKIT_LOG_LEVEL) ?? (env.DEBUG ? 'debug' : 'info');
+}
 
 let debugFilePath: string | undefined;
 
@@ -42,10 +58,8 @@ export function debugToFile(dirPath?: string | null) {
 }
 
 function shouldLog(currentLevel: string, targetLevel: LogLevel): boolean {
-  const currentPriority =
-    LEVEL_PRIORITY[currentLevel.toLowerCase() as LogLevel] ??
-    LEVEL_PRIORITY.info;
-  return currentPriority <= LEVEL_PRIORITY[targetLevel];
+  const parsed = parseLogLevel(currentLevel) ?? 'info';
+  return LEVEL_PRIORITY[parsed] <= LEVEL_PRIORITY[targetLevel];
 }
 
 function formatArgs(args: unknown[]): string {
@@ -97,7 +111,7 @@ export interface Logger {
 }
 
 export const logger: Logger = {
-  level: process.env.DEBUG ? 'debug' : 'info',
+  level: resolveInitialLogLevel(),
   debug(...args: unknown[]) {
     emit('debug', args);
   },

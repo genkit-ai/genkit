@@ -19,7 +19,12 @@ import * as os from 'os';
 import * as path from 'path';
 import { stripVTControlCharacters } from 'util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { debugToFile, logger } from '../../src/utils/logger.js';
+import {
+  debugToFile,
+  logger,
+  parseLogLevel,
+  resolveInitialLogLevel,
+} from '../../src/utils/logger.js';
 
 describe('logger', () => {
   const origLevel = logger.level;
@@ -139,5 +144,54 @@ describe('logger', () => {
       debugToFile(null);
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    ['debug', 'debug'],
+    ['INFO', 'info'],
+    [' Warn ', 'warn'],
+    ['error', 'error'],
+    ['verbose', undefined],
+    ['toString', undefined],
+    ['constructor', undefined],
+    ['', undefined],
+    [undefined, undefined],
+  ])('parseLogLevel(%s) returns %s', (input, expected) => {
+    expect(parseLogLevel(input)).toBe(expected);
+  });
+
+  it.each([
+    {
+      name: 'uses GENKIT_LOG_LEVEL when valid',
+      env: { GENKIT_LOG_LEVEL: 'warn' },
+      expected: 'warn',
+    },
+    {
+      name: 'prefers GENKIT_LOG_LEVEL over DEBUG',
+      env: { GENKIT_LOG_LEVEL: 'error', DEBUG: '1' },
+      expected: 'error',
+    },
+    {
+      name: 'falls back to debug when DEBUG is set and GENKIT_LOG_LEVEL is unset',
+      env: { DEBUG: '1' },
+      expected: 'debug',
+    },
+    {
+      name: 'falls back to info when GENKIT_LOG_LEVEL is invalid and DEBUG is unset',
+      env: { GENKIT_LOG_LEVEL: 'invalid' },
+      expected: 'info',
+    },
+    {
+      name: 'falls back to debug when GENKIT_LOG_LEVEL is invalid and DEBUG is set',
+      env: { GENKIT_LOG_LEVEL: 'invalid', DEBUG: '1' },
+      expected: 'debug',
+    },
+    {
+      name: 'defaults to info when neither env var is set',
+      env: {},
+      expected: 'info',
+    },
+  ])('resolveInitialLogLevel $name', ({ env, expected }) => {
+    expect(resolveInitialLogLevel(env)).toBe(expected);
   });
 });
