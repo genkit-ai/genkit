@@ -1035,7 +1035,7 @@ func discoverDescription(g *genkit.Genkit, name string) string {
 			return d
 		}
 	}
-	if p, ok := genkit.LookupPrompt(g, name).(api.Action); ok {
+	if p := genkit.LookupPrompt(g, name); p != nil {
 		return p.Desc().Description
 	}
 	return ""

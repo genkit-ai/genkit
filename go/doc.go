@@ -119,23 +119,23 @@ They encapsulate model configuration, input schemas, and template logic for reus
 
 Define a prompt in code:
 
-	jokePrompt := genkit.DefinePrompt(g, "joke",
+	jokePrompt := genkit.DefinePrompt[JokeRequest](g, "joke",
 		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithInputType(JokeRequest{Topic: "default topic"}),
 		ai.WithPrompt("Share a joke about {{topic}}."),
 	)
 
-	stream := jokePrompt.ExecuteStream(ctx, ai.WithInput(map[string]any{"topic": "cats"}))
-	for result, err := range stream {
+	for result, err := range jokePrompt.ExecuteStream(ctx, JokeRequest{Topic: "cats"}) {
 		if err != nil {
 			return err
 		}
 		if result.Done {
-			fmt.Println(result.Response.Text())
+			fmt.Println(result.Output)
 		}
 	}
 
-For type-safe prompts with structured input and output, use [DefineDataPrompt]:
+The type parameter is the prompt's input type, from which its input schema
+comes. [DefinePrompt] produces text; for structured output, use
+[DefineDataPrompt]:
 
 	type RecipeRequest struct {
 		Cuisine     string `json:"cuisine"`
@@ -165,8 +165,7 @@ the prompt's input. The function declares its own input type, and what it
 returns is used as written, so text from a user or a database never has to be
 escaped:
 
-	supportPrompt := genkit.DefinePrompt(g, "support",
-		ai.WithInputType(Ticket{}),
+	supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
 		ai.WithSystem("You are a support agent."),
 		ai.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*ai.Part, error) {
 			parts := []*ai.Part{ai.NewTextPart(t.Question)}

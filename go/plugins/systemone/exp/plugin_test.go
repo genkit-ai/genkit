@@ -640,7 +640,7 @@ The state is a support ticket.
 	if prompt == nil {
 		t.Fatal("triage.prompt was not loaded")
 	}
-	resp, err := prompt.Execute(t.Context(), ai.WithInput(ticketInput{Ticket: "charged twice"}))
+	_, resp, err := prompt.Execute(t.Context(), ticketInput{Ticket: "charged twice"})
 	if err != nil {
 		t.Fatal(err)
 	}

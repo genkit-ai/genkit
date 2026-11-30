@@ -639,7 +639,7 @@ joke, resp, err := jokePrompt.Execute(ctx, JokeRequest{Topic: "cats"})
 fmt.Println(joke.Punchline)
 ```
 
-`ExecuteStream` streams typed chunks of the output. `genkit.DefinePrompt` is the untyped form.
+`ExecuteStream` streams typed chunks of the output. `genkit.DefinePrompt[In]` is the text form, returning the response text.
 
 [Docs](https://genkit.dev/docs/go/dotprompt/#defining-prompts-in-code) &middot; [Example](samples/basic-prompts)
 
@@ -648,9 +648,8 @@ fmt.Println(joke.Punchline)
 Fill any part of a prompt with a Go function instead of a template. What it returns is sent as written, so user text never needs escaping:
 
 ```go
-supportPrompt := genkit.DefinePrompt(g, "support",
+supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
     ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithInputType(Ticket{}),
     ai.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*ai.Part, error) {
         return []*ai.Part{
             ai.NewTextPart(t.Question),

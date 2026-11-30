@@ -148,12 +148,13 @@ func main() {
 // input: system text chosen by branching, a trimmed conversation, multi-part
 // user content, and documents selected from a field.
 func DefineSupportAnswer(g *genkit.Genkit) {
-	supportPrompt := genkit.DefinePrompt(
+	// The type parameter is the input type, so every content function and
+	// every Execute call works with a SupportRequest.
+	supportPrompt := genkit.DefinePrompt[SupportRequest](
 		g, "support",
 		ai.WithModel(model),
 
-		// WithInputType fixes the type every content function receives, whatever
-		// the caller passed. The values here are the defaults.
+		// WithInputType supplies the defaults for a run with no input.
 		ai.WithInputType(SupportRequest{Area: "api", Tier: "free"}),
 
 		// A function fits because the instruction branches on the data rather
@@ -216,8 +217,7 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 
 	genkit.DefineStreamingFlow(g, "supportFlow",
 		func(ctx context.Context, ticket SupportTicket, sendChunk core.StreamCallback[string]) (string, error) {
-			resp, err := supportPrompt.Execute(ctx,
-				ai.WithInput(ticket.Request),
+			answer, _, err := supportPrompt.Execute(ctx, ticket.Request,
 
 				// Passed per execution rather than baked into the prompt.
 				// WithMessagesFn above decides what to do with it.
@@ -233,7 +233,7 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 			if err != nil {
 				return "", fmt.Errorf("could not answer the ticket: %w", err)
 			}
-			return resp.Text(), nil
+			return answer, nil
 		},
 	)
 }

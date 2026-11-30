@@ -58,7 +58,7 @@ func (ch *chatHistoryStore) Retrieve(sessionID string) chatHistory {
 }
 
 func setup03(g *genkit.Genkit, m ai.Model) error {
-	chatPreamblePrompt := genkit.DefinePrompt(g, "s03_chatPreamble",
+	chatPreamblePrompt := genkit.DefinePrompt[any](g, "s03_chatPreamble",
 		// The turns are a template, so the menu listing is rendered from the
 		// input. Values passed to WithMessages would be used verbatim.
 		ai.WithMessagesTemplate(`{{role "user"}}Hi. What's on the menu today?

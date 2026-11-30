@@ -316,11 +316,11 @@ func WithReflectionPort(port int) GenkitOption {
 //			log.Fatalf("Prompt 'jokePrompt' not found.")
 //		}
 //
-//		resp, err := jokePrompt.Execute(ctx, nil) // Execute with default input (if any)
+//		joke, _, err := jokePrompt.Execute(ctx, nil) // Execute with default input (if any)
 //		if err != nil {
 //			log.Fatalf("jokePrompt.Execute failed: %v", err)
 //		}
-//		log.Println("Generated joke:", resp.Text())
+//		log.Println("Generated joke:", joke)
 //	}
 func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	// Registration reports a conflict such as a duplicate action name by
@@ -1185,8 +1185,11 @@ func LookupMiddleware(g *Genkit, name string) *ai.MiddlewareDesc {
 	return ai.LookupMiddleware(g.reg, name)
 }
 
-// DefinePrompt defines a prompt programmatically, registers it as a [core.Action]
-// of type Prompt, and returns an executable [ai.Prompt].
+// DefinePrompt defines a prompt with input of type In and text output,
+// registers it as a [core.Action] of type Prompt, and returns an executable
+// [ai.TextPrompt]. The input schema comes from In unless an input schema option
+// is given; an interface type such as any leaves the input untyped. For
+// structured output, use [DefineDataPrompt].
 //
 // This provides an alternative to defining prompts in `.prompt` files, offering
 // more flexibility through Go code. Prompts encapsulate configuration (model, parameters),
@@ -1195,10 +1198,8 @@ func LookupMiddleware(g *Genkit, name string) *ai.MiddlewareDesc {
 // Prompts can be executed in two main ways:
 //  1. Render + Generate: Call [ai.Prompt.Render] to get [ai.GenerateActionOptions],
 //     modify them if needed, and pass them to [GenerateWithRequest].
-//  2. Execute: Call [ai.Prompt.Execute] directly, passing input and execution options.
-//
-// For prompts that don't need to be registered (e.g., for single-use or testing),
-// use [ai.NewPrompt] instead.
+//  2. Execute: Call [ai.Prompt.Execute] directly, passing the input and execution
+//     options. It returns the response text and the full response.
 //
 // # Options
 //
@@ -1251,7 +1252,8 @@ func LookupMiddleware(g *Genkit, name string) *ai.MiddlewareDesc {
 //   - [ai.WithDocsFn]: Select context documents from the input, e.g. via a vector store
 //
 // Input Schema:
-//   - [ai.WithInputType]: Set input schema from a Go type (provides default values)
+//   - [ai.WithInputType]: Set input schema from a Go value, which is also the
+//     default input when In is an interface type
 //   - [ai.WithInputSchema]: Provide a custom JSON schema for input
 //   - [ai.WithInputSchemaName]: Reference a pre-registered schema by name
 //
@@ -1282,51 +1284,42 @@ func LookupMiddleware(g *Genkit, name string) *ai.MiddlewareDesc {
 //	}
 //
 //	// Define the prompt
-//	capitalPrompt := genkit.DefinePrompt(g, "findCapital",
+//	capitalPrompt := genkit.DefinePrompt[GeoInput](g, "findCapital",
 //		ai.WithDescription("Finds the capital of a country."),
 //		ai.WithModelName("googleai/gemini-3-flash-preview"),
 //		ai.WithSystem("You are a helpful geography assistant."),
 //		ai.WithPrompt("What is the capital of {{country}}?"),
-//		ai.WithInputType(GeoInput{Country: "USA"}),
-//		ai.WithOutputType(GeoOutput{}),
-//		// Config is provider-specific, e.g., genai.GenerateContentConfig for Google AI
 //	)
 //
-//	// Option 1: Render + Generate (using default input "USA")
-//	actionOpts, err := capitalPrompt.Render(ctx, nil) // nil input uses default
+//	// Option 1: Render + Generate
+//	actionOpts, err := capitalPrompt.Render(ctx, GeoInput{Country: "USA"})
 //	if err != nil {
 //		log.Fatalf("Render failed: %v", err)
 //	}
-//	resp1, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil)
+//	resp, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil)
 //	if err != nil {
 //		log.Fatalf("GenerateWithRequest failed: %v", err)
 //	}
-//	var out1 GeoOutput
-//	if err = resp1.Output(&out1); err != nil {
-//		log.Fatalf("Output failed: %v", err)
-//	}
-//	fmt.Printf("Capital of USA: %s\n", out1.Capital) // Output: Capital of USA: Washington D.C.
+//	fmt.Println(resp.Text())
 //
-//	// Option 2: Execute directly (with new input)
-//	resp2, err := capitalPrompt.Execute(ctx, ai.WithInput(GeoInput{Country: "France"}))
+//	// Option 2: Execute directly
+//	text, _, err := capitalPrompt.Execute(ctx, GeoInput{Country: "France"})
 //	if err != nil {
 //		log.Fatalf("Execute failed: %v", err)
 //	}
-//	var out2 GeoOutput
-//	if err = resp2.Output(&out2); err != nil {
-//		log.Fatalf("Output failed: %v", err)
-//	}
-//	fmt.Printf("Capital of France: %s\n", out2.Capital) // Output: Capital of France: Paris
-func DefinePrompt(g *Genkit, name string, opts ...ai.PromptOption) ai.Prompt {
-	return ai.DefinePrompt(g.reg, name, opts...)
+//	fmt.Println(text)
+func DefinePrompt[In any](g *Genkit, name string, opts ...ai.PromptOption) *ai.TextPrompt[In] {
+	return ai.DefinePrompt[In](g.reg, name, opts...)
 }
 
-// LookupPrompt retrieves a registered [ai.Prompt] by its name.
+// LookupPrompt retrieves a registered prompt by its name. The prompt it returns
+// is untyped: it accepts any input and returns the response text. Use
+// [LookupDataPrompt] to look a prompt up with static types instead.
 // Prompts can be registered via [DefinePrompt] or loaded automatically from
 // `.prompt` files in the directory specified by [WithPromptDir] or [LoadPromptDir].
 // It returns the prompt instance if found, or `nil` otherwise. See
 // [ai.LookupPrompt] for how prompts loaded from subdirectories are found.
-func LookupPrompt(g *Genkit, name string) ai.Prompt {
+func LookupPrompt(g *Genkit, name string) *ai.TextPrompt[any] {
 	return ai.LookupPrompt(g.reg, name)
 }
 
@@ -1424,8 +1417,8 @@ func DefineSchemaFor[T any](g *Genkit) {
 // use [ai.NewDataPrompt] instead.
 //
 // DefineDataPrompt accepts the same options as [DefinePrompt]. See [DefinePrompt] for
-// the full list of available options. Note that input and output schemas are automatically
-// inferred from the type parameters.
+// the full list of available options. The input and output schemas come from the type
+// parameters unless the matching schema option is given.
 //
 // Example:
 //
@@ -1452,9 +1445,9 @@ func DefineDataPrompt[In, Out any](g *Genkit, name string, opts ...ai.PromptOpti
 	return ai.DefineDataPrompt[In, Out](g.reg, name, opts...)
 }
 
-// LookupDataPrompt looks up a prompt by name and wraps it with type information.
-// This is useful for wrapping prompts loaded from .prompt files with strong types.
-// It returns nil if the prompt was not found.
+// LookupDataPrompt looks up a prompt by name and gives it static input and
+// output types. It is how a prompt loaded from a .prompt file is used with Go
+// types. It returns nil if the prompt was not found.
 func LookupDataPrompt[In, Out any](g *Genkit, name string) *ai.DataPrompt[In, Out] {
 	return ai.LookupDataPrompt[In, Out](g.reg, name)
 }
@@ -1900,7 +1893,7 @@ func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
 }
 
 // LoadPrompt loads a single `.prompt` file specified by `path` into the registry,
-// associating it with the given `namespace`, and returns the resulting [ai.Prompt].
+// associating it with the given `namespace`, and returns the resulting untyped [ai.TextPrompt].
 //
 // The `path` should be the full path to the `.prompt` file.
 // The `namespace` acts as a prefix to the prompt name (e.g., namespace "myApp" and
@@ -1919,9 +1912,9 @@ func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
 //	}
 //
 //	// Execute the loaded prompt
-//	resp, err := customPrompt.Execute(ctx, ai.WithInput(map[string]any{"text": "some data"}))
+//	text, _, err := customPrompt.Execute(ctx, map[string]any{"text": "some data"})
 //	// ... handle response and error ...
-func LoadPrompt(g *Genkit, path, namespace string) (ai.Prompt, error) {
+func LoadPrompt(g *Genkit, path, namespace string) (*ai.TextPrompt[any], error) {
 	dir, filename := filepath.Split(path)
 	if dir == "" {
 		dir = "."
@@ -1933,7 +1926,7 @@ func LoadPrompt(g *Genkit, path, namespace string) (ai.Prompt, error) {
 }
 
 // LoadPromptFromSource loads a prompt from raw `.prompt` file content (frontmatter + template)
-// into the registry and returns the resulting [ai.Prompt].
+// into the registry and returns the resulting untyped [ai.TextPrompt].
 //
 // The `source` parameter should contain the complete `.prompt` file text, including
 // the YAML frontmatter (delimited by `---`) and the template body.
@@ -1960,9 +1953,9 @@ func LoadPrompt(g *Genkit, path, namespace string) (ai.Prompt, error) {
 //		log.Fatalf("Failed to load prompt: %v", err)
 //	}
 //
-//	resp, err := prompt.Execute(ctx, ai.WithInput(map[string]any{"name": "World"}))
+//	text, _, err := prompt.Execute(ctx, map[string]any{"name": "World"})
 //	// ...
-func LoadPromptFromSource(g *Genkit, source, name, namespace string) (ai.Prompt, error) {
+func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*ai.TextPrompt[any], error) {
 	return ai.LoadPromptFromSource(g.reg, source, name, namespace)
 }
 

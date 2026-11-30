@@ -87,7 +87,7 @@ type DocsFn = func(context.Context, any) ([]*Document, error)
 // several slots from functions and only one of them rejected the input.
 //
 // The raw value's Go type depends on how the prompt was invoked: an in-process
-// call with [WithInput] passes the value through as-is, while the reflection
+// call to [Prompt.Execute] passes the value through as-is, while the reflection
 // API (Dev UI, flows over HTTP) and the default recorded by [WithInputType]
 // both arrive as map[string]any. Converting here means content functions see
 // the same type whichever way they were reached. A nil raw value yields the
@@ -1060,10 +1060,9 @@ type promptExecutionOptions struct {
 	commonGenOptions
 	executionOptions
 	documentOptions
-	Input any // Input fields for the prompt. If not nil this should be a struct that matches the prompt's input schema.
 }
 
-// PromptExecuteOption is an option for executing a prompt. It applies only to [prompt.Execute].
+// PromptExecuteOption is an option for executing a prompt. It applies only to [Prompt.Execute] and [Prompt.ExecuteStream].
 type PromptExecuteOption interface {
 	applyPromptExecute(*promptExecutionOptions)
 }
@@ -1072,17 +1071,4 @@ func (o *promptExecutionOptions) applyPromptExecute(pgOpts *promptExecutionOptio
 	o.commonGenOptions.applyPromptExecute(pgOpts)
 	o.executionOptions.applyPromptExecute(pgOpts)
 	o.documentOptions.applyPromptExecute(pgOpts)
-
-	if o.Input != nil {
-		pgOpts.Input = o.Input
-	}
-}
-
-// WithInput sets the input for the prompt request. Input must conform to the
-// prompt's input schema and can either be a map[string]any or a struct of the same api.
-// Repeating this option takes the last input set. APIs that take the input as
-// a typed argument ([DataPrompt.Execute], [DataPrompt.ExecuteStream]) apply
-// that argument after these options, so the typed argument wins.
-func WithInput(input any) PromptExecuteOption {
-	return &promptExecutionOptions{Input: input}
 }

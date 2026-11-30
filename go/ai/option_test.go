@@ -239,16 +239,6 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		}
 	})
 
-	t.Run("prompt input: last wins", func(t *testing.T) {
-		opts := &promptExecutionOptions{}
-		for _, o := range []PromptExecuteOption{WithInput("input1"), WithInput("input2")} {
-			o.applyPromptExecute(opts)
-		}
-		if opts.Input != "input2" {
-			t.Errorf("Input = %v, want input2", opts.Input)
-		}
-	})
-
 	t.Run("input config: last wins as one slot, stale defaults cleared", func(t *testing.T) {
 		opts := &promptOptions{}
 		for _, o := range []InputOption{
@@ -495,7 +485,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
-	input := map[string]string{"key": "value"}
 	doc := DocumentFromText("doc", nil)
 
 	options := []PromptExecuteOption{
@@ -508,7 +497,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 		WithReturnToolRequests(true),
 		WithDocs(doc),
 		WithStreaming(streamFunc),
-		WithInput(input),
 	}
 
 	for _, opt := range options {
@@ -533,7 +521,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 		documentOptions: documentOptions{
 			Documents: []*Document{doc},
 		},
-		Input: input,
 	}
 
 	if diff := cmp.Diff(expected, opts,

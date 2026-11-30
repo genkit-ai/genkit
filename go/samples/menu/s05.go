@@ -34,18 +34,17 @@ func setup05(g *genkit.Genkit, model ai.Model) error {
 	text := `Extract _all_ of the text, in order, from the following image of a restaurant menu.
 
 {{media url=imageUrl}}`
-	readMenuPrompt := genkit.DefinePrompt(
+	readMenuPrompt := genkit.DefinePrompt[imageURLInput](
 		g, "s05_readMenu",
 		ai.WithPrompt(text),
 		ai.WithModel(model),
-		ai.WithInputType(imageURLInput{}),
 		ai.WithOutputFormat(ai.OutputFormatText),
 		ai.WithConfig(&genai.GenerateContentConfig{
 			Temperature: genai.Ptr[float32](0.1),
 		}),
 	)
 
-	textMenuPrompt := genkit.DefinePrompt(
+	textMenuPrompt := genkit.DefinePrompt[*textMenuQuestionInput](
 		g, "s05_textMenu",
 		ai.WithPrompt(`
 You are acting as Walt, a helpful AI assistant here at the restaurant.
@@ -59,7 +58,6 @@ Answer this customer's question:
 {{question}}?
 `),
 		ai.WithModel(model),
-		ai.WithInputType(textMenuQuestionInput{}),
 		ai.WithOutputFormat(ai.OutputFormatText),
 		ai.WithConfig(&genai.GenerateContentConfig{
 			Temperature: genai.Ptr[float32](0.3),
@@ -80,16 +78,13 @@ Answer this customer's question:
 			base64.StdEncoding.Encode(data, image)
 			imageDataURL := "data:image/jpeg;base64," + string(data)
 
-			presp, err := readMenuPrompt.Execute(ctx,
-				ai.WithInput(&imageURLInput{
-					ImageURL: imageDataURL,
-				}))
+			menuText, _, err := readMenuPrompt.Execute(ctx, imageURLInput{
+				ImageURL: imageDataURL,
+			})
 			if err != nil {
 				return "", err
 			}
-
-			ret := presp.Message.Content[0].Text
-			return ret, nil
+			return menuText, nil
 		},
 	)
 
@@ -97,14 +92,11 @@ Answer this customer's question:
 	// Just returns the LLM's text response to the question.
 	textMenuQuestionFlow := genkit.DefineFlow(g, "s05_textMenuQuestion",
 		func(ctx context.Context, input *textMenuQuestionInput) (*answerOutput, error) {
-			presp, err := textMenuPrompt.Execute(ctx, ai.WithInput(input))
+			answer, _, err := textMenuPrompt.Execute(ctx, input)
 			if err != nil {
 				return nil, err
 			}
-			ret := &answerOutput{
-				Answer: presp.Message.Content[0].Text,
-			}
-			return ret, nil
+			return &answerOutput{Answer: answer}, nil
 		},
 	)
 

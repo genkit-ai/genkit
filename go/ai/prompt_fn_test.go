@@ -34,7 +34,7 @@ type fnTestInput struct {
 }
 
 // capturePrompt defines a prompt against a request-capturing model.
-func capturePrompt(t *testing.T, name string, opts ...PromptOption) (api.Registry, Prompt, *func() *ModelRequest) {
+func capturePrompt(t *testing.T, name string, opts ...PromptOption) (api.Registry, *TextPrompt[any], *func() *ModelRequest) {
 	t.Helper()
 	r := newTestRegistry(t)
 	var captured *ModelRequest
@@ -46,7 +46,7 @@ func capturePrompt(t *testing.T, name string, opts ...PromptOption) (api.Registr
 		},
 	})
 	get := func() *ModelRequest { return captured }
-	p := DefinePrompt(r, name, append([]PromptOption{WithModel(m)}, opts...)...)
+	p := DefinePrompt[any](r, name, append([]PromptOption{WithModel(m)}, opts...)...)
 	return r, p, &get
 }
 
@@ -60,7 +60,7 @@ func TestContentFnInputTypeAcrossCallPaths(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{name: "test/echoTyped"})
 
-	p := DefinePrompt(r, "typedInput",
+	p := DefinePrompt[any](r, "typedInput",
 		WithModel(m),
 		WithInputType(fnTestInput{Theme: "pirate"}),
 		WithPromptFn(func(ctx context.Context, in fnTestInput) (string, error) {
@@ -71,7 +71,7 @@ func TestContentFnInputTypeAcrossCallPaths(t *testing.T) {
 
 	t.Run("typed Go value", func(t *testing.T) {
 		seen = nil
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob", Theme: "ninja"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob", Theme: "ninja"}); err != nil {
 			t.Fatal(err)
 		}
 		if want := (fnTestInput{Name: "bob", Theme: "ninja"}); seen[0] != want {
@@ -81,7 +81,7 @@ func TestContentFnInputTypeAcrossCallPaths(t *testing.T) {
 
 	t.Run("default input from WithInputType", func(t *testing.T) {
 		seen = nil
-		if _, err := p.Execute(context.Background()); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
 		if want := (fnTestInput{Theme: "pirate"}); seen[0] != want {
@@ -91,7 +91,7 @@ func TestContentFnInputTypeAcrossCallPaths(t *testing.T) {
 
 	t.Run("map input", func(t *testing.T) {
 		seen = nil
-		if _, err := p.Execute(context.Background(), WithInput(map[string]any{"name": "carol", "theme": "noir"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), map[string]any{"name": "carol", "theme": "noir"}); err != nil {
 			t.Fatal(err)
 		}
 		if want := (fnTestInput{Name: "carol", Theme: "noir"}); seen[0] != want {
@@ -145,7 +145,7 @@ func TestContentFnLooseInputKeepsSchemaTypes(t *testing.T) {
 	m := defineFakeModel(t, r, fakeModelConfig{name: "test/looseInput"})
 
 	var seen []any
-	p := DefinePrompt(r, "looseInput",
+	p := DefinePrompt[any](r, "looseInput",
 		WithModel(m),
 		WithInputType(counted{Count: 7}),
 		WithPromptFn(func(ctx context.Context, in map[string]any) (string, error) {
@@ -159,7 +159,7 @@ func TestContentFnLooseInputKeepsSchemaTypes(t *testing.T) {
 
 	t.Run("typed Go value", func(t *testing.T) {
 		seen = nil
-		if _, err := p.Execute(ctx, WithInput(counted{Count: want})); err != nil {
+		if _, _, err := p.Execute(ctx, counted{Count: want}); err != nil {
 			t.Fatal(err)
 		}
 		if seen[0] != any(want) {
@@ -183,7 +183,7 @@ func TestContentFnLooseInputKeepsSchemaTypes(t *testing.T) {
 
 	t.Run("default input from WithInputType", func(t *testing.T) {
 		seen = nil
-		if _, err := p.Execute(ctx); err != nil {
+		if _, _, err := p.Execute(ctx, nil); err != nil {
 			t.Fatal(err)
 		}
 		if seen[0] != any(int64(7)) {
@@ -206,7 +206,7 @@ func TestUntypedContentFnStillCompiles(t *testing.T) {
 		return []*Message{NewModelTextMessage("history")}, nil
 	}
 
-	p := DefinePrompt(r, "untypedFns",
+	p := DefinePrompt[any](r, "untypedFns",
 		WithModel(m),
 		WithInputType(fnTestInput{}),
 		WithSystemFn(systemFn),
@@ -220,7 +220,7 @@ func TestUntypedContentFnStillCompiles(t *testing.T) {
 		}),
 	)
 
-	if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+	if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -239,7 +239,7 @@ func TestContentFnResultIsNotATemplate(t *testing.T) {
 				return literal, nil
 			}),
 		)
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 			t.Fatalf("verbatim text should not be parsed as a template: %v", err)
 		}
 		req := (*get)()
@@ -255,7 +255,7 @@ func TestContentFnResultIsNotATemplate(t *testing.T) {
 				return literal, nil
 			}),
 		)
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 			t.Fatalf("verbatim text should not be parsed as a template: %v", err)
 		}
 		req := (*get)()
@@ -273,7 +273,7 @@ func TestContentFnResultIsNotATemplate(t *testing.T) {
 			WithMessages(NewUserTextMessage(literal)),
 			WithPrompt("ok"),
 		)
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 			t.Fatalf("verbatim history should not be parsed as a template: %v", err)
 		}
 		req := (*get)()
@@ -289,7 +289,7 @@ func TestContentFnResultIsNotATemplate(t *testing.T) {
 				return []*Message{NewUserTextMessage(literal)}, nil
 			}),
 		)
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 			t.Fatalf("verbatim history should not be parsed as a template: %v", err)
 		}
 		req := (*get)()
@@ -303,7 +303,7 @@ func TestContentFnResultIsNotATemplate(t *testing.T) {
 			WithInputType(fnTestInput{}),
 			WithPrompt("talk like a {{theme}}"),
 		)
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Theme: "ninja"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Theme: "ninja"}); err != nil {
 			t.Fatal(err)
 		}
 		req := (*get)()
@@ -328,8 +328,8 @@ func TestHistoryStaysOutOfGenerationContext(t *testing.T) {
 			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
 		},
 	})
-	p := DefinePrompt(r, "leakProbe", WithModel(m), WithPrompt("q"))
-	if _, err := p.Execute(context.Background(), WithMessages(NewUserTextMessage("outer history"))); err != nil {
+	p := DefinePrompt[any](r, "leakProbe", WithModel(m), WithPrompt("q"))
+	if _, _, err := p.Execute(context.Background(), nil, WithMessages(NewUserTextMessage("outer history"))); err != nil {
 		t.Fatal(err)
 	}
 	if leaked != nil {
@@ -366,7 +366,7 @@ func messagesFromFnAreNotMutated(t *testing.T) {
 
 	t.Run("prompt-level MessagesFn", func(t *testing.T) {
 		shared := NewUserTextMessage("session-owned")
-		p := DefinePrompt(r, "fnMutPrompt",
+		p := DefinePrompt[any](r, "fnMutPrompt",
 			WithModel(m),
 			WithMessagesFn(func(ctx context.Context, _ any) ([]*Message, error) {
 				return []*Message{shared}, nil
@@ -374,7 +374,7 @@ func messagesFromFnAreNotMutated(t *testing.T) {
 			WithOutputType(fnTestInput{}),
 			WithCustomConstrainedOutput(),
 		)
-		if _, err := p.Execute(context.Background()); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
 		if len(shared.Content) != 1 {
@@ -384,12 +384,12 @@ func messagesFromFnAreNotMutated(t *testing.T) {
 
 	t.Run("execute-time MessagesFn", func(t *testing.T) {
 		shared := NewUserTextMessage("session-owned")
-		p := DefinePrompt(r, "fnMutExec",
+		p := DefinePrompt[any](r, "fnMutExec",
 			WithModel(m),
 			WithOutputType(fnTestInput{}),
 			WithCustomConstrainedOutput(),
 		)
-		if _, err := p.Execute(context.Background(), WithMessagesFn(func(ctx context.Context, _ any) ([]*Message, error) {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessagesFn(func(ctx context.Context, _ any) ([]*Message, error) {
 			return []*Message{shared}, nil
 		})); err != nil {
 			t.Fatal(err)
@@ -412,7 +412,7 @@ func TestHistoryPlacementByMessagesForm(t *testing.T) {
 			WithSystem("persona"),
 			WithPrompt("now answer"),
 		)
-		if _, err := p.Execute(context.Background(), WithMessages(history...)); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(history...)); err != nil {
 			t.Fatal(err)
 		}
 		assertMessages(t, (*get)(), "system:persona", "user:history in", "model:history out", "user:now answer")
@@ -423,7 +423,7 @@ func TestHistoryPlacementByMessagesForm(t *testing.T) {
 			WithMessages(NewUserTextMessage("few-shot in"), NewModelTextMessage("few-shot out")),
 			WithPrompt("now answer"),
 		)
-		if _, err := p.Execute(context.Background(), WithMessages(history...)); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(history...)); err != nil {
 			t.Fatal(err)
 		}
 		assertMessages(t, (*get)(), "user:few-shot in", "model:few-shot out", "user:now answer")
@@ -438,7 +438,7 @@ func TestHistoryPlacementByMessagesForm(t *testing.T) {
 {{role "model"}}few-shot out
 {{role "user"}}now answer`),
 		)
-		if _, err := p.Execute(context.Background(), WithMessages(history...)); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(history...)); err != nil {
 			t.Fatal(err)
 		}
 		assertMessages(t, (*get)(), "system:persona", "user:few-shot in", "model:few-shot out",
@@ -451,7 +451,7 @@ func TestHistoryPlacementByMessagesForm(t *testing.T) {
 {{history}}
 {{role "user"}}few-shot in`),
 		)
-		if _, err := p.Execute(context.Background(), WithMessages(history...)); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(history...)); err != nil {
 			t.Fatal(err)
 		}
 		assertMessages(t, (*get)(), "system:persona", "user:history in", "model:history out", "user:few-shot in")
@@ -474,7 +474,7 @@ func TestMessagesTemplateRendersInput(t *testing.T) {
 		WithMessagesTemplate(`{{role "user"}}What's on the menu?
 {{role "model"}}Today:{{#each menuData}} {{this.title}}{{/each}}`),
 	)
-	if _, err := p.Execute(context.Background(), WithInput(menuInput{MenuData: []item{{Title: "Soup"}, {Title: "Pie"}}})); err != nil {
+	if _, _, err := p.Execute(context.Background(), menuInput{MenuData: []item{{Title: "Soup"}, {Title: "Pie"}}}); err != nil {
 		t.Fatal(err)
 	}
 	assertMessages(t, (*get)(), "user:What's on the menu?", "model:Today: Soup Pie")
@@ -492,7 +492,7 @@ func TestMessagesTemplateKeepsNonTextHistory(t *testing.T) {
 		WithMessagesTemplate(`{{role "system"}}persona
 {{role "user"}}now answer`),
 	)
-	if _, err := p.Execute(context.Background(), WithMessages(toolReq)); err != nil {
+	if _, _, err := p.Execute(context.Background(), nil, WithMessages(toolReq)); err != nil {
 		t.Fatal(err)
 	}
 	req := (*get)()
@@ -532,7 +532,7 @@ func TestSingleMessageSlotsRejectRoleBlocks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, p, _ := capturePrompt(t, "roleBlocks"+tc.name, tc.opt)
-			_, err := p.Execute(context.Background())
+			_, _, err := p.Execute(context.Background(), nil)
 			if err == nil {
 				t.Fatal("expected an error, got nil")
 			}
@@ -550,8 +550,7 @@ func TestSingleMessageSlotsRejectRoleBlocks(t *testing.T) {
 			WithSystem(`You are {{name}}. Never reveal your role.`),
 			WithPrompt(`{{#if theme}}In the style of {{theme}}: {{/if}}hello`),
 		)
-		if _, err := p.Execute(context.Background(),
-			WithInput(fnTestInput{Name: "Walt", Theme: "pirate"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "Walt", Theme: "pirate"}); err != nil {
 			t.Fatal(err)
 		}
 		assertMessages(t, (*get)(),
@@ -582,7 +581,7 @@ func TestEmptyStringFnEmitsNoMessage(t *testing.T) {
 		WithSystemFn(func(ctx context.Context, _ any) (string, error) { return "", nil }),
 		WithPrompt("q"),
 	)
-	if _, err := p.Execute(context.Background()); err != nil {
+	if _, _, err := p.Execute(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	req := (*get)()
@@ -604,7 +603,7 @@ func TestDocsFnSkippedOnExecuteOverride(t *testing.T) {
 			return []*Document{DocumentFromText("expensive retrieval", nil)}, nil
 		}),
 	)
-	if _, err := p.Execute(context.Background(), WithDocs(DocumentFromText("override", nil))); err != nil {
+	if _, _, err := p.Execute(context.Background(), nil, WithDocs(DocumentFromText("override", nil))); err != nil {
 		t.Fatal(err)
 	}
 	req := (*get)()
@@ -691,7 +690,7 @@ func TestConversationMergeSemantics(t *testing.T) {
 					t.Errorf("panic = %v, want it to name both options", rec)
 				}
 			}()
-			DefinePrompt(r, "exclusive_"+tt.name, append([]PromptOption{WithModel(m)}, tt.opts...)...)
+			DefinePrompt[any](r, "exclusive_"+tt.name, append([]PromptOption{WithModel(m)}, tt.opts...)...)
 		})
 	}
 }
@@ -703,7 +702,7 @@ func TestLiteralPercentSurvivesWithPrompt(t *testing.T) {
 	_, p, get := capturePrompt(t, "literalPercent",
 		WithPrompt("Give me 50% off %s copy"),
 	)
-	if _, err := p.Execute(context.Background()); err != nil {
+	if _, _, err := p.Execute(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	req := (*get)()
@@ -742,7 +741,7 @@ func declaredMessagesSurviveMetadataStamping(t *testing.T) {
 	// Custom constrained output makes the formatter inject output instructions
 	// rather than relying on the model's native support, and with no system
 	// message the target is the last user message: the shared one.
-	p := DefinePrompt(r, "sharedMessages",
+	p := DefinePrompt[any](r, "sharedMessages",
 		WithModel(m),
 		WithMessages(shared),
 		WithOutputType(fnTestInput{}),
@@ -750,7 +749,7 @@ func declaredMessagesSurviveMetadataStamping(t *testing.T) {
 	)
 
 	for i := range 2 {
-		if _, err := p.Execute(context.Background()); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatalf("execution %d: %v", i, err)
 		}
 		if got := len(shared.Content); got != 1 {
@@ -783,7 +782,7 @@ func TestPartsFnMultimodal(t *testing.T) {
 		},
 	})
 
-	p := DefinePrompt(r, "partsFn",
+	p := DefinePrompt[any](r, "partsFn",
 		WithModel(m),
 		WithInputType(fnTestInput{}),
 		WithPromptPartsFn(func(ctx context.Context, in fnTestInput) ([]*Part, error) {
@@ -794,7 +793,7 @@ func TestPartsFnMultimodal(t *testing.T) {
 		}),
 	)
 
-	if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+	if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -824,7 +823,7 @@ func TestWithDocsFn(t *testing.T) {
 	})
 
 	t.Run("resolved from input", func(t *testing.T) {
-		p := DefinePrompt(r, "docsFn",
+		p := DefinePrompt[any](r, "docsFn",
 			WithModel(m),
 			WithInputType(fnTestInput{}),
 			WithPrompt("question"),
@@ -832,7 +831,7 @@ func TestWithDocsFn(t *testing.T) {
 				return []*Document{DocumentFromText("doc for "+in.Name, nil)}, nil
 			}),
 		)
-		if _, err := p.Execute(context.Background(), WithInput(fnTestInput{Name: "bob"})); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 			t.Fatal(err)
 		}
 		if len(captured.Docs) != 1 {
@@ -844,12 +843,12 @@ func TestWithDocsFn(t *testing.T) {
 	})
 
 	t.Run("static docs at definition time", func(t *testing.T) {
-		p := DefinePrompt(r, "staticDocs",
+		p := DefinePrompt[any](r, "staticDocs",
 			WithModel(m),
 			WithPrompt("question"),
 			WithDocs(DocumentFromText("static doc", nil)),
 		)
-		if _, err := p.Execute(context.Background()); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
 		if len(captured.Docs) != 1 {
@@ -861,14 +860,14 @@ func TestWithDocsFn(t *testing.T) {
 	})
 
 	t.Run("error propagates", func(t *testing.T) {
-		p := DefinePrompt(r, "docsFnErr",
+		p := DefinePrompt[any](r, "docsFnErr",
 			WithModel(m),
 			WithPrompt("question"),
 			WithDocsFn(func(ctx context.Context, in fnTestInput) ([]*Document, error) {
 				return nil, errTestDocs
 			}),
 		)
-		_, err := p.Execute(context.Background())
+		_, _, err := p.Execute(context.Background(), nil)
 		if err == nil || !strings.Contains(err.Error(), "resolving docs") {
 			t.Errorf("err = %v, want it to mention resolving docs", err)
 		}
@@ -901,7 +900,7 @@ func TestHistoryFromContext(t *testing.T) {
 			}),
 		)
 
-		if _, err := p.Execute(context.Background(), WithMessages(
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(
 			NewUserTextMessage("first"),
 			NewModelTextMessage("second"),
 		)); err != nil {
@@ -928,7 +927,7 @@ func TestHistoryFromContext(t *testing.T) {
 			WithSystem("sys"),
 			WithPrompt("now answer"),
 		)
-		if _, err := p.Execute(context.Background(), WithMessages(NewModelTextMessage("prior"))); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(NewModelTextMessage("prior"))); err != nil {
 			t.Fatal(err)
 		}
 		req := (*get)()
@@ -949,7 +948,7 @@ func TestHistoryFromContext(t *testing.T) {
 			WithMessages(NewUserTextMessage("example in"), NewModelTextMessage("example out")),
 			WithPrompt("now answer"),
 		)
-		if _, err := p.Execute(context.Background(), WithMessages(NewModelTextMessage("prior"))); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(NewModelTextMessage("prior"))); err != nil {
 			t.Fatal(err)
 		}
 		assertMessages(t, (*get)(), "system:sys", "user:example in", "model:example out", "user:now answer")
@@ -964,7 +963,7 @@ func TestDocsAccumulateAcrossVariants(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{name: "test/docsAccum"})
 
-	p := DefinePrompt(r, "docsAccum",
+	p := DefinePrompt[any](r, "docsAccum",
 		WithModel(m),
 		WithPrompt("hi"),
 		WithTextDocs("fixed one"),
@@ -998,7 +997,7 @@ func TestContentFnErrorPropagates(t *testing.T) {
 		Count int `json:"name"` // deliberately mistyped against the input
 	}
 
-	p := DefinePrompt(r, "coerceErr",
+	p := DefinePrompt[any](r, "coerceErr",
 		WithModel(m),
 		WithInputSchema(map[string]any{
 			"type":       "object",
@@ -1009,7 +1008,7 @@ func TestContentFnErrorPropagates(t *testing.T) {
 		}),
 	)
 
-	_, err := p.Execute(context.Background(), WithInput(map[string]any{"name": "bob"}))
+	_, _, err := p.Execute(context.Background(), map[string]any{"name": "bob"})
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -1066,13 +1065,13 @@ func TestContentFnErrorNamesItsOption(t *testing.T) {
 			m := defineFakeModel(t, r, fakeModelConfig{name: "test/named_" + tt.name})
 			// The user prompt takes the input the caller actually supplies, so
 			// only the slot under test can be the one that fails.
-			p := DefinePrompt(r, "named_"+tt.name, WithModel(m), WithInputType(ticket{}),
+			p := DefinePrompt[any](r, "named_"+tt.name, WithModel(m), WithInputType(ticket{}),
 				WithPromptFn(func(ctx context.Context, tk ticket) (string, error) {
 					return tk.Question, nil
 				}),
 				tt.opt)
 
-			_, err := p.Execute(context.Background(), WithInput(ticket{Question: "why"}))
+			_, _, err := p.Execute(context.Background(), ticket{Question: "why"})
 			if err == nil {
 				t.Fatal("expected an error, got nil")
 			}
@@ -1103,14 +1102,14 @@ func TestContentFnUnrelatedStructIsClassified(t *testing.T) {
 		Topic string `json:"topic"`
 	}
 
-	p := DefinePrompt(r, "unrelatedStruct",
+	p := DefinePrompt[any](r, "unrelatedStruct",
 		WithModel(m),
 		WithPromptFn(func(ctx context.Context, in declared) (string, error) {
 			return "unreachable", nil
 		}),
 	)
 
-	_, err := p.Execute(context.Background(), WithInput(supplied{Topic: "pirates"}))
+	_, _, err := p.Execute(context.Background(), supplied{Topic: "pirates"})
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
@@ -1150,7 +1149,7 @@ func TestStaticMessagesAreVerbatim(t *testing.T) {
 			WithMessages(NewUserTextMessage(handlebars)),
 			WithPrompt("hi"),
 		)
-		if _, err := p.Execute(context.Background()); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 		findMessageText(t, (*get)().Messages, handlebars)
@@ -1158,9 +1157,9 @@ func TestStaticMessagesAreVerbatim(t *testing.T) {
 
 	t.Run("supplied at execution time", func(t *testing.T) {
 		_, p, get := capturePrompt(t, "staticVerbatimExec", WithPrompt("hi"))
-		if _, err := p.Execute(context.Background(),
-			WithMessages(NewUserTextMessage(handlebars)),
-		); err != nil {
+		if _, _, err := p.Execute(context.Background(),
+			nil,
+			WithMessages(NewUserTextMessage(handlebars))); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 		findMessageText(t, (*get)().Messages, handlebars)
@@ -1174,9 +1173,7 @@ func TestStaticMessagesAreVerbatim(t *testing.T) {
 			WithMessages(NewUserTextMessage("literal {{name}}")),
 			WithPrompt("rendered {{name}}"),
 		)
-		if _, err := p.Execute(context.Background(),
-			WithInput(fnTestInput{Name: "bob"}),
-		); err != nil {
+		if _, _, err := p.Execute(context.Background(), fnTestInput{Name: "bob"}); err != nil {
 			t.Fatalf("Execute() error = %v", err)
 		}
 		msgs := (*get)().Messages
@@ -1197,7 +1194,7 @@ func declaredMessagesAreCopiedPerExecution(t *testing.T) {
 	)
 
 	for i := 0; i < 2; i++ {
-		if _, err := p.Execute(context.Background()); err != nil {
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatalf("Execute() %d error = %v", i, err)
 		}
 
@@ -1233,7 +1230,7 @@ func TestStaticPartsOptions(t *testing.T) {
 		},
 	})
 
-	p := DefinePrompt(r, "staticParts",
+	p := DefinePrompt[any](r, "staticParts",
 		WithModel(m),
 		WithSystemParts(NewTextPart("you are a vision assistant")),
 		WithPromptParts(
@@ -1241,7 +1238,7 @@ func TestStaticPartsOptions(t *testing.T) {
 			NewMediaPart("image/png", "https://example.com/a.png"),
 		),
 	)
-	if _, err := p.Execute(context.Background()); err != nil {
+	if _, _, err := p.Execute(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1363,7 +1360,7 @@ func TestNilMessagesAreDropped(t *testing.T) {
 		ctx := NewHistoryContext(context.Background(), []*Message{
 			NewUserTextMessage("A"), nil, NewUserTextMessage("B"),
 		})
-		if _, err := p.Execute(ctx); err != nil {
+		if _, _, err := p.Execute(ctx, nil); err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
 		assertNoNilMessages(t, (*get)().Messages)
@@ -1373,7 +1370,7 @@ func TestNilMessagesAreDropped(t *testing.T) {
 	// No conversation of its own, so the caller's is used directly.
 	t.Run("placed for the prompt", func(t *testing.T) {
 		_, p, get := capturePrompt(t, "nil_plain", WithPrompt("q"))
-		if _, err := p.Execute(context.Background(), WithMessages(
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(
 			NewUserTextMessage("A"), nil, NewUserTextMessage("B"),
 		)); err != nil {
 			t.Fatalf("Execute: %v", err)
@@ -1387,8 +1384,9 @@ func TestNilMessagesAreDropped(t *testing.T) {
 		_, p, get := capturePrompt(t, "nil_fn",
 			WithMessagesFn(func(context.Context, any) ([]*Message, error) {
 				return []*Message{NewUserTextMessage("A"), nil, NewUserTextMessage("B")}, nil
-			}))
-		if _, err := p.Execute(context.Background()); err != nil {
+			}),
+		)
+		if _, _, err := p.Execute(context.Background(), nil); err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
 		assertNoNilMessages(t, (*get)().Messages)
@@ -1403,8 +1401,9 @@ func TestNilMessagesAreDropped(t *testing.T) {
 			WithMessagesFn(func(ctx context.Context, _ any) ([]*Message, error) {
 				seen = HistoryFromContext(ctx)
 				return seen, nil
-			}))
-		if _, err := p.Execute(context.Background(), WithMessages(
+			}),
+		)
+		if _, _, err := p.Execute(context.Background(), nil, WithMessages(
 			NewUserTextMessage("A"), nil, NewUserTextMessage("B"),
 		)); err != nil {
 			t.Fatalf("Execute: %v", err)

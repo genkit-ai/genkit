@@ -386,3 +386,62 @@ genkit.Generate(ctx, g, ai.WithTools(myModel))
 // v2: does not compile
 // cannot use myModel (variable of type ai.Model) as ai.ToolArg value
 ```
+
+## Prompts are one generic type
+
+The `ai.Prompt` interface and the `ai.DataPrompt[In, Out]` struct are merged
+into one generic type, `ai.Prompt[In, Out, Stream]`. Two aliases name its
+shapes, and the constructor sets `Stream`, so code never writes it:
+
+```go
+type ai.TextPrompt[In any]      = ai.Prompt[In, string, *ai.ModelResponseChunk]
+type ai.DataPrompt[In, Out any] = ai.Prompt[In, Out, Out]
+```
+
+| v1 | v2 |
+| --- | --- |
+| `genkit.DefinePrompt(g, name, ...)` returns `ai.Prompt` | `genkit.DefinePrompt[In](g, name, ...)` returns `*ai.TextPrompt[In]` |
+| `genkit.LookupPrompt(g, name)` returns `ai.Prompt` | returns `*ai.TextPrompt[any]` |
+| `genkit.LoadPrompt`, `genkit.LoadPromptFromSource` return `ai.Prompt` | return `*ai.TextPrompt[any]` |
+| `ai.AsDataPrompt[In, Out](p)` | `genkit.LookupDataPrompt[In, Out](g, name)` |
+| `ai.WithInput(v)` | the `input` parameter of `Execute`, `ExecuteStream`, and `Render` |
+
+The input is a parameter, and `Execute` returns the output first, for every
+prompt:
+
+```go
+// v1
+p := genkit.DefinePrompt(g, "greeting",
+	ai.WithInputType(Greeting{}),
+	ai.WithPrompt("Write a {{style}} greeting for {{name}}."),
+)
+resp, err := p.Execute(ctx, ai.WithInput(Greeting{Name: "Ana", Style: "formal"}))
+fmt.Println(resp.Text())
+
+// v2
+p := genkit.DefinePrompt[Greeting](g, "greeting",
+	ai.WithPrompt("Write a {{style}} greeting for {{name}}."),
+)
+text, resp, err := p.Execute(ctx, Greeting{Name: "Ana", Style: "formal"})
+fmt.Println(text)
+```
+
+`DefinePrompt` needs its type parameter. Use `any` to keep a prompt untyped, and
+pass `nil` as the input of a prompt that takes none:
+`p.Execute(ctx, nil, ai.WithModelName(...))`.
+
+Behavior that changes:
+
+- **The input schema comes from `In`** when no input schema option is given.
+  An interface type such as `any` leaves the input untyped. `In` must be a
+  struct, a pointer to one, or a map with string keys, and other types panic
+  where the prompt is defined. The zero value of `In` is not a default input;
+  `ai.WithInputType` still sets one.
+- **A text `ExecuteStream` fills `Output`** on the `Done` value with the
+  response text. Its chunks are still the raw `*ai.ModelResponseChunk`.
+- **An option in the input position is an error.** On a prompt whose `In` is
+  an interface type, `p.Execute(ctx, ai.WithConfig(c))` compiles. It returns
+  an `INVALID_ARGUMENT` error, not a request rendered from the option.
+- **A data prompt keeps the `GenerateData` rules**: a blocked response is an
+  error, and a response with no text yields the zero value. A text prompt
+  returns the response text as `GenerateText` does.

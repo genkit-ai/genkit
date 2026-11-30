@@ -170,16 +170,19 @@ func ExampleDefinePrompt() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	// Define a prompt with Handlebars template syntax
-	prompt := genkit.DefinePrompt(g, "greeting",
+	type Greeting struct {
+		Name  string `json:"name"`
+		Style string `json:"style"`
+	}
+
+	// Define a prompt with Handlebars template syntax. The type parameter is
+	// the input type, from which the input schema comes.
+	prompt := genkit.DefinePrompt[Greeting](g, "greeting",
 		ai.WithPrompt("Say hello to {{name}} in a {{style}} way."),
 	)
 
 	// Render the prompt (without executing - useful for inspection)
-	rendered, err := prompt.Render(ctx, map[string]any{
-		"name":  "Alice",
-		"style": "friendly",
-	})
+	rendered, err := prompt.Render(ctx, Greeting{Name: "Alice", Style: "friendly"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -307,7 +310,7 @@ func ExampleLookupPrompt() {
 	g := genkit.MustInit(ctx)
 
 	// Define a prompt programmatically (simulating a loaded prompt)
-	genkit.DefinePrompt(g, "greeting",
+	genkit.DefinePrompt[any](g, "greeting",
 		ai.WithPrompt("Hello {{name}}!"),
 	)
 

@@ -40,61 +40,55 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
-// Prompt is the interface for a prompt that can be executed and rendered.
-type Prompt interface {
-	// Name returns the name of the prompt.
-	Name() string
-	// Execute executes the prompt with the given options and returns a [ModelResponse].
-	//
-	// # Options
-	//
-	// Input:
-	//
-	//   - [WithInput]: Supply the prompt's input, overriding the default from [WithInputType]
-	//
-	// Conversation:
-	//
-	//   - [WithMessages]: Supply the conversation this execution continues
-	//   - [WithMessagesFn]: As above, computed from the input
-	//
-	// A prompt that declares a conversation of its own decides where these go,
-	// with {{history}} or [HistoryFromContext]. One that declares none uses
-	// them directly, between the system message and the user prompt.
-	//
-	// Overrides, each replacing what the prompt was defined with:
-	//
-	//   - [WithModel], [WithModelName]: Call a different model
-	//   - [WithConfig]: Replace the generation config
-	//   - [WithDocs], [WithTextDocs]: Replace the context documents, skipping any [WithDocsFn]
-	//   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests]: Change tool behavior
-	//   - [WithUse]: Add middleware for this execution
-	//   - [WithStreaming]: Receive streamed chunks
-	Execute(ctx context.Context, opts ...PromptExecuteOption) (*ModelResponse, error)
-	// ExecuteStream executes the prompt with streaming and returns an iterator.
-	// It accepts the same options as Execute.
-	ExecuteStream(ctx context.Context, opts ...PromptExecuteOption) iter.Seq2[*ModelStreamValue, error]
-	// Render renders the prompt with the given input and returns a [GenerateActionOptions] to be used with [GenerateWithRequest].
-	Render(ctx context.Context, input any) (*GenerateActionOptions, error)
-}
-
-// prompt is a prompt template that can be executed to generate a model response.
-type prompt struct {
+// Prompt is an executable prompt with typed input and output.
+//
+// In is the input type, Out is the type Execute returns, and Stream is the
+// type of a streamed chunk. The constructor fixes Stream, so it is never
+// written by hand: [DefinePrompt] makes a [TextPrompt], whose output is the
+// response text, and [DefineDataPrompt] makes a [DataPrompt], whose output is
+// parsed into Out. A prompt whose In is an interface type, such as the
+// *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
+type Prompt[In, Out, Stream any] struct {
 	core.Action[any, *GenerateActionOptions, struct{}]
 	promptOptions
 	registry api.Registry
 }
 
-// DataPrompt is a prompt with strongly-typed input and output.
-// It wraps an underlying [Prompt] and provides type-safe Execute and Render methods.
-// The Out type parameter can be string for text outputs or any struct type for JSON outputs.
-type DataPrompt[In, Out any] struct {
-	prompt
+// TextPrompt is a prompt that produces text. Execute returns the response
+// text, and ExecuteStream yields each [ModelResponseChunk] as the model sends
+// it. [DefinePrompt] and [LookupPrompt] return it.
+type TextPrompt[In any] = Prompt[In, string, *ModelResponseChunk]
+
+// DataPrompt is a prompt that produces structured output of type Out. Execute
+// returns the parsed output, and ExecuteStream yields the output parsed so
+// far. [DefineDataPrompt] and [LookupDataPrompt] return it.
+type DataPrompt[In, Out any] = Prompt[In, Out, Out]
+
+// DefinePrompt creates a prompt with input of type In and text output, and
+// registers it. The input schema comes from In unless an input schema option
+// is given. An interface type such as any leaves the input untyped.
+//
+// The name follows [Generate]: DefinePrompt produces text, and
+// [DefineDataPrompt] produces structured output.
+func DefinePrompt[In any](r api.Registry, name string, opts ...PromptOption) *TextPrompt[In] {
+	return definePrompt[In, string, *ModelResponseChunk]("ai.DefinePrompt", r, name, opts)
 }
 
-// DefinePrompt creates a new [Prompt] and registers it.
-func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
+// DefineDataPrompt creates a prompt with input of type In and output of type
+// Out, and registers it. The input schema comes from In, and the output schema
+// and the JSON format come from Out, unless the matching schema option is
+// given. An interface type such as any leaves that side untyped.
+//
+// The name follows [GenerateData]: DefineDataPrompt produces structured
+// output, and [DefinePrompt] produces text.
+func DefineDataPrompt[In, Out any](r api.Registry, name string, opts ...PromptOption) *DataPrompt[In, Out] {
+	return definePrompt[In, Out, Out]("ai.DefineDataPrompt", r, name, opts)
+}
+
+// definePrompt is the shared body of [DefinePrompt] and [DefineDataPrompt].
+func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string, opts []PromptOption) *Prompt[In, Out, Stream] {
 	if name == "" {
-		panic("ai.DefinePrompt: name is required")
+		panic(ctor + ": name is required")
 	}
 
 	pOpts := &promptOptions{}
@@ -104,10 +98,25 @@ func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
 	// Panic at definition rather than at render: this is a wiring mistake, and
 	// this is the call that has to change.
 	if pOpts.MessagesText != nil && pOpts.MessagesFn != nil {
-		panic(fmt.Sprintf("ai.DefinePrompt: %q sets both WithMessagesTemplate and WithMessages/WithMessagesFn, which have no meaningful combination: the template is the whole conversation. Write the messages as {{role}} blocks in the template, or drop the template and build the conversation from WithMessages and WithMessagesFn.", name))
+		panic(fmt.Sprintf("%s: %q sets both WithMessagesTemplate and WithMessages/WithMessagesFn, which have no meaningful combination: the template is the whole conversation. Write the messages as {{role}} blocks in the template, or drop the template and build the conversation from WithMessages and WithMessagesFn.", ctor, name))
 	}
 
-	p := &prompt{
+	requirePromptInput[In](ctor, name)
+
+	// The type parameters supply a schema only where no option did, so an
+	// explicit schema always wins. The zero value is not a useful default
+	// input, so none is registered.
+	if pOpts.InputSchema == nil && !isInterfaceType[In]() {
+		pOpts.InputSchema = core.InferSchemaMap(base.Zero[In]())
+	}
+	if pOpts.OutputSchema == nil && !isInterfaceType[Out]() && reflect.TypeFor[Out]() != reflect.TypeFor[string]() {
+		pOpts.OutputSchema = core.InferSchemaMap(base.Zero[Out]())
+		if pOpts.OutputFormat == "" {
+			pOpts.OutputFormat = OutputFormatJSON
+		}
+	}
+
+	p := &Prompt[In, Out, Stream]{
 		registry:      r,
 		promptOptions: *pOpts,
 	}
@@ -138,7 +147,7 @@ func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
 
 	use, err := configsToRefs(pOpts.commonGenOptions.Use)
 	if err != nil {
-		panic(fmt.Errorf("ai.DefinePrompt: error processing middleware: %w", err))
+		panic(fmt.Errorf("%s: error processing middleware: %w", ctor, err))
 	}
 
 	promptMetadata := map[string]any{
@@ -172,6 +181,29 @@ func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
 	return p
 }
 
+// isInterfaceType reports whether T is an interface type, such as any, which
+// carries no schema of its own.
+func isInterfaceType[T any]() bool {
+	return reflect.TypeFor[T]().Kind() == reflect.Interface
+}
+
+// requirePromptInput panics unless In is a type a prompt can render from: an
+// interface type, a struct, a pointer to a struct, or a map with string keys.
+// The template reads named fields, so a scalar input has nothing to bind.
+func requirePromptInput[In any](ctor, name string) {
+	t := reflect.TypeFor[In]()
+	if t.Kind() == reflect.Interface {
+		return
+	}
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() == reflect.Struct || (t.Kind() == reflect.Map && t.Key().Kind() == reflect.String) {
+		return
+	}
+	panic(fmt.Sprintf("%s %q: input type %v must be a struct, a pointer to one, or a map with string keys", ctor, name, reflect.TypeFor[In]()))
+}
+
 // promptFallbackPrefix keys the registry values that let [LookupPrompt] find a
 // prompt loaded from a subdirectory by its file name alone.
 const promptFallbackPrefix = "/promptFallback/"
@@ -182,14 +214,17 @@ type promptFallback struct {
 	warn sync.Once // warns the first time a lookup uses the fallback
 }
 
-// LookupPrompt looks up a [Prompt] registered by [DefinePrompt].
+// LookupPrompt looks up a prompt registered by [DefinePrompt] or
+// [DefineDataPrompt], or loaded from a .prompt file. The prompt it returns is
+// untyped: it accepts any input and returns the response text. Use
+// [LookupDataPrompt] to look a prompt up with static types instead.
 // It returns nil if the prompt was not defined.
 //
 // A prompt that [LoadPromptDirFromFS] loaded from a subdirectory is named after
 // its path, such as "support/main". LookupPrompt also finds it by its file name
 // alone, "main", when no other prompt has that name. That fallback logs a
 // warning and goes away in the next major version.
-func LookupPrompt(r api.Registry, name string) Prompt {
+func LookupPrompt(r api.Registry, name string) *TextPrompt[any] {
 	action := core.ResolveActionFor[any, *GenerateActionOptions, struct{}](r, api.ActionTypeExecutablePrompt, name)
 	if action == nil {
 		f, ok := r.LookupValue(promptFallbackPrefix + name).(*promptFallback)
@@ -203,17 +238,111 @@ func LookupPrompt(r api.Registry, name string) Prompt {
 			return nil
 		}
 	}
-	return &prompt{
+	return &TextPrompt[any]{
 		Action:   *action,
 		registry: r,
 	}
 }
 
-// Execute renders a prompt, does variable substitution and
-// passes the rendered template to the AI model specified by the prompt.
-func (p *prompt) Execute(ctx context.Context, opts ...PromptExecuteOption) (*ModelResponse, error) {
+// LookupDataPrompt looks up a prompt by name, as [LookupPrompt] does, and gives
+// it static input and output types. It is how a prompt loaded from a .prompt
+// file is used with Go types. The types are not checked against the schemas
+// the prompt declares; the input is validated when the prompt runs.
+// It returns nil if the prompt was not defined.
+func LookupDataPrompt[In, Out any](r api.Registry, name string) *DataPrompt[In, Out] {
+	return (*DataPrompt[In, Out])(LookupPrompt(r, name))
+}
+
+// Execute renders the prompt with input and sends the result to the model the
+// prompt names. It returns the output, the response text for a [TextPrompt]
+// and the parsed value for a [DataPrompt], along with the full [ModelResponse].
+//
+// A nil input on a prompt whose In is an interface or pointer type renders
+// with the default input from [WithInputType], if the prompt has one.
+//
+// A [TextPrompt] returns the response text as [GenerateText] does. A
+// [DataPrompt] follows [GenerateData]: a refusal is an error, the output is
+// the zero value of Out and the error is [ErrGenerationBlocked], carrying the
+// provider's explanation. The output is also the zero value, with no error,
+// when generation ended failed, aborted, interrupted, or other, or when the
+// response carried no text to parse, which is what a turn holding tool
+// requests, interrupts, or media looks like. Check resp.FinishReason,
+// resp.Interrupts(), and resp.ToolRequests() to handle them.
+//
+// A generation failure returns its error alongside the partial response
+// [Generate] documents, with a zero-value output.
+//
+// # Options
+//
+// Conversation:
+//
+//   - [WithMessages]: Supply the conversation this execution continues
+//   - [WithMessagesFn]: As above, computed from the input
+//
+// A prompt that declares a conversation of its own decides where these go,
+// with {{history}} or [HistoryFromContext]. One that declares none uses
+// them directly, between the system message and the user prompt.
+//
+// Overrides, each replacing what the prompt was defined with:
+//
+//   - [WithModel], [WithModelName]: Call a different model
+//   - [WithConfig]: Replace the generation config
+//   - [WithDocs], [WithTextDocs]: Replace the context documents, skipping any [WithDocsFn]
+//   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests]: Change tool behavior
+//   - [WithUse]: Add middleware for this execution
+//   - [WithStreaming]: Receive streamed chunks
+func (p *Prompt[In, Out, Stream]) Execute(ctx context.Context, input In, opts ...PromptExecuteOption) (Out, *ModelResponse, error) {
+	resp, err := p.execute(ctx, input, opts)
+	if err != nil {
+		return base.Zero[Out](), resp, err
+	}
+	out, err := promptOutput[Out, Stream](resp)
+	return out, resp, err
+}
+
+// isTextPrompt reports whether the type parameters are those of a
+// [TextPrompt], whose output is the raw response text.
+func isTextPrompt[Stream any]() bool {
+	return reflect.TypeFor[Stream]() == reflect.TypeFor[*ModelResponseChunk]()
+}
+
+// promptOutput extracts the output of a finished response. A [TextPrompt]
+// takes the text as [GenerateText] does, and a [DataPrompt] parses it as
+// [GenerateData] does.
+func promptOutput[Out, Stream any](resp *ModelResponse) (Out, error) {
+	if isTextPrompt[Stream]() {
+		return any(resp.Text()).(Out), nil
+	}
+
+	// A refusal cannot produce the value a data prompt promises, so it is
+	// reported rather than handed back as a zero value that reads as success.
+	// [Generate] still returns the response unwrapped.
+	if resp.FinishReason == FinishReasonBlocked {
+		return base.Zero[Out](), blockedError(resp)
+	}
+
+	// The remaining abnormal finishes, and a response with no text at all
+	// (what a turn holding tool requests, interrupts, or media looks like), have
+	// nothing to extract but are not failures. The response goes back unparsed
+	// rather than as a schema error naming the wrong cause.
+	if resp.FinishReason.isAbnormal() || resp.Text() == "" {
+		return base.Zero[Out](), nil
+	}
+
+	return extractTypedOutput[Out](resp)
+}
+
+// execute renders the prompt with input and runs the generate request,
+// returning the raw model response.
+func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []PromptExecuteOption) (*ModelResponse, error) {
 	if p == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Prompt.Execute: prompt is nil")
+	}
+
+	// With an untyped input, an option passed where the input goes compiles.
+	// Catch it here rather than render the option as template variables.
+	if _, ok := any(input).(PromptExecuteOption); ok {
+		return nil, status.Errorf(status.ErrInvalidArgument, "Prompt.Execute: an option (%T) was passed as the prompt input; the input is the argument before the options (pass nil for no input)", input)
 	}
 
 	execOpts := &promptExecutionOptions{}
@@ -226,7 +355,7 @@ func (p *prompt) Execute(ctx context.Context, opts ...PromptExecuteOption) (*Mod
 	// tool call and nested prompt in the generate loop.
 	renderCtx := ctx
 	if execOpts.MessagesFn != nil {
-		history, err := execOpts.MessagesFn(ctx, execOpts.Input)
+		history, err := execOpts.MessagesFn(ctx, input)
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +370,7 @@ func (p *prompt) Execute(ctx context.Context, opts ...PromptExecuteOption) (*Mod
 	// Render() should populate all data from the prompt. Prompt fields should
 	// *not* be referenced in this function as it may have been loaded from
 	// the registry and is missing the options passed in at definition.
-	actionOpts, err := p.Render(renderCtx, execOpts.Input)
+	actionOpts, err := p.Render(renderCtx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -312,21 +441,29 @@ func (p *prompt) Execute(ctx context.Context, opts ...PromptExecuteOption) (*Mod
 }
 
 // ExecuteStream executes the prompt with streaming and returns an iterator.
+// It takes the same input and options as [Prompt.Execute].
 //
-// If the yield function is passed a non-nil error, execution has failed with that
-// error; the yield function will not be called again.
+// If the yield function is passed a non-nil error, execution has failed with
+// that error; the yield function will not be called again.
 //
-// If the yield function's [ModelStreamValue] argument has Done == true, the value's
-// Response field contains the final response; the yield function will not be called again.
+// If the yield function's [StreamValue] argument has Done == true, its Output
+// and Response fields hold the final output and response, with the same
+// meaning as the results of [Prompt.Execute]; the yield function will not be
+// called again.
 //
-// Otherwise the Chunk field of the passed [ModelStreamValue] holds a streamed chunk.
-func (p *prompt) ExecuteStream(ctx context.Context, opts ...PromptExecuteOption) iter.Seq2[*ModelStreamValue, error] {
-	return func(yield func(*ModelStreamValue, error) bool) {
+// Otherwise the Chunk field holds a streamed chunk: the raw
+// [ModelResponseChunk] for a [TextPrompt], or the output parsed so far for a
+// [DataPrompt], which skips chunks that do not parse yet. Parsed chunks are
+// provisional, for the reason given on [GenerateDataStream]: the Done value is
+// the authoritative one.
+func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, opts ...PromptExecuteOption) iter.Seq2[*StreamValue[Out, Stream], error] {
+	return func(yield func(*StreamValue[Out, Stream], error) bool) {
 		if p == nil {
 			yield(nil, status.Errorf(status.ErrInvalidArgument, "Prompt.ExecuteStream: prompt is nil"))
 			return
 		}
 
+		rawChunks := isTextPrompt[Stream]()
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
 			if done {
@@ -335,7 +472,23 @@ func (p *prompt) ExecuteStream(ctx context.Context, opts ...PromptExecuteOption)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if !yield(&ModelStreamValue{Chunk: chunk}, nil) {
+			var value Stream
+			if rawChunks {
+				value = any(chunk).(Stream)
+			} else {
+				parsed, err := extractTypedOutput[Stream](chunk)
+				if err != nil {
+					yield(nil, err)
+					done = true
+					return err
+				}
+				// Skip chunks with no parseable output yet, such as incomplete JSON.
+				if base.IsNil(parsed) {
+					return nil
+				}
+				value = parsed
+			}
+			if !yield(&StreamValue[Out, Stream]{Chunk: value}, nil) {
 				done = true
 				return errStop
 			}
@@ -345,7 +498,7 @@ func (p *prompt) ExecuteStream(ctx context.Context, opts ...PromptExecuteOption)
 		// Chain rather than set the callback so a caller-supplied
 		// WithStreaming still receives every chunk.
 		allOpts := append(slices.Clone(opts), withChainedStreaming(cb))
-		resp, err := p.Execute(ctx, allOpts...)
+		resp, err := p.execute(ctx, input, allOpts)
 		if done || errors.Is(err, errStop) {
 			return
 		}
@@ -354,26 +507,34 @@ func (p *prompt) ExecuteStream(ctx context.Context, opts ...PromptExecuteOption)
 			return
 		}
 
-		yield(&ModelStreamValue{Done: true, Response: resp}, nil)
+		output, err := promptOutput[Out, Stream](resp)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		yield(&StreamValue[Out, Stream]{Done: true, Output: output, Response: resp}, nil)
 	}
 }
 
-// Render renders the prompt template based on user input.
-func (p *prompt) Render(ctx context.Context, input any) (*GenerateActionOptions, error) {
+// Render renders the prompt template with input and returns the
+// [GenerateActionOptions] to pass to [GenerateWithRequest]. A nil input
+// renders with the default input from [WithInputType], if the prompt has one.
+func (p *Prompt[In, Out, Stream]) Render(ctx context.Context, input In) (*GenerateActionOptions, error) {
 	if p == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Prompt.Render: prompt is nil")
 	}
 
-	// TODO: This is hacky; we should have a helper that fetches the metadata.
-	if input == nil {
-		input = p.Desc().Metadata["prompt"].(map[string]any)["defaultInput"]
+	var in any = input
+	if base.IsNil(in) {
+		// TODO: This is hacky; we should have a helper that fetches the metadata.
+		in = p.Desc().Metadata["prompt"].(map[string]any)["defaultInput"]
 	}
 
-	return p.Run(ctx, input, nil)
+	return p.Run(ctx, in, nil)
 }
 
 // Desc returns a descriptor of the prompt with resolved schema references.
-func (p *prompt) Desc() api.ActionDesc {
+func (p *Prompt[In, Out, Stream]) Desc() api.ActionDesc {
 	desc := p.Action.Desc()
 	descMeta := maps.Clone(desc.Metadata)
 	if promptMeta, ok := descMeta["prompt"].(map[string]any); ok {
@@ -467,8 +628,8 @@ fieldLoop:
 }
 
 // buildRequest prepares a [GenerateActionOptions] based on the prompt,
-// using the input variables and other information in the [prompt].
-func (p *prompt) buildRequest(ctx context.Context, input any) (*GenerateActionOptions, error) {
+// using the input variables and other information in the [Prompt].
+func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (*GenerateActionOptions, error) {
 	// Only the text options need template variables; content functions receive
 	// the raw input.
 	var m map[string]any
@@ -925,7 +1086,7 @@ func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace str
 // LoadPromptFromFS loads a single prompt from a filesystem into the registry.
 // The fsys parameter should be an fs.FS implementation (e.g., embed.FS or os.DirFS).
 // The dir parameter specifies the directory within the filesystem where the prompt is located.
-func LoadPromptFromFS(r api.Registry, fsys fs.FS, dir, filename, namespace string) (Prompt, error) {
+func LoadPromptFromFS(r api.Registry, fsys fs.FS, dir, filename, namespace string) (*TextPrompt[any], error) {
 	name := strings.TrimSuffix(filename, ".prompt")
 
 	sourceFile := path.Join(dir, filename)
@@ -957,7 +1118,7 @@ func registerPromptFallback(r api.Registry, name, shortName string) {
 // LoadPromptFromSource loads a prompt from raw .prompt file content.
 // The source parameter should contain the complete .prompt file text (frontmatter + template).
 // The name parameter is the prompt name (may include variant suffix like "myPrompt.variant").
-func LoadPromptFromSource(r api.Registry, source, name, namespace string) (Prompt, error) {
+func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*TextPrompt[any], error) {
 	name, variant := splitVariant(name)
 
 	dp := r.Dotprompt()
@@ -1072,7 +1233,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (Promp
 
 	key := promptKey(name, variant, namespace)
 
-	prompt := DefinePrompt(r, key, opts, WithMessagesTemplate(parsedPrompt.Template))
+	prompt := DefinePrompt[any](r, key, opts, WithMessagesTemplate(parsedPrompt.Template))
 
 	return prompt, nil
 }
@@ -1117,7 +1278,7 @@ func LoadPromptDir(r api.Registry, dir string, namespace string) error {
 }
 
 // LoadPrompt loads a single prompt from a directory on the local filesystem into the registry.
-func LoadPrompt(r api.Registry, dir, filename, namespace string) (Prompt, error) {
+func LoadPrompt(r api.Registry, dir, filename, namespace string) (*TextPrompt[any], error) {
 	return LoadPromptFromFS(r, os.DirFS(dir), ".", filename, namespace)
 }
 
@@ -1176,206 +1337,4 @@ func contentType(ct, uri string) (string, []byte, error) {
 	}
 
 	return "", nil, status.Errorf(ErrInvalidPart, "uri content type not found")
-}
-
-// DefineDataPrompt creates a new data prompt and registers it.
-// It automatically infers input schema from the In type parameter and configures
-// output schema and JSON format from the Out type parameter (unless Out is string).
-func DefineDataPrompt[In, Out any](r api.Registry, name string, opts ...PromptOption) *DataPrompt[In, Out] {
-	if name == "" {
-		panic("ai.DefineDataPrompt: name is required")
-	}
-
-	var in In
-	allOpts := []PromptOption{WithInputType(in)}
-
-	var out Out
-	switch any(out).(type) {
-	case string:
-		// String output - no schema needed
-	default:
-		// Prepend WithOutputType so the user can override the output format.
-		allOpts = append(allOpts, WithOutputType(out))
-	}
-
-	allOpts = append(allOpts, opts...)
-	p := DefinePrompt(r, name, allOpts...)
-
-	return &DataPrompt[In, Out]{prompt: *p.(*prompt)}
-}
-
-// LookupDataPrompt looks up a prompt by name and wraps it with type information.
-// This is useful for wrapping prompts loaded from .prompt files with strong types.
-// It returns nil if the prompt was not found.
-func LookupDataPrompt[In, Out any](r api.Registry, name string) *DataPrompt[In, Out] {
-	return AsDataPrompt[In, Out](LookupPrompt(r, name))
-}
-
-// AsDataPrompt wraps an existing Prompt with type information, returning a DataPrompt.
-// This is useful for adding strong typing to a dynamically obtained prompt.
-func AsDataPrompt[In, Out any](p Prompt) *DataPrompt[In, Out] {
-	if p == nil {
-		return nil
-	}
-
-	return &DataPrompt[In, Out]{prompt: *p.(*prompt)}
-}
-
-// Execute executes the typed prompt and returns the strongly-typed output along with the full model response.
-// For structured output types (non-string Out), the prompt must be configured with the appropriate
-// output schema, either through [DefineDataPrompt] or by using [WithOutputType] when defining the prompt.
-// The typed input argument fills the input slot last, so it wins over any
-// [WithInput] passed in opts.
-//
-// A refusal is an error: when the response finished blocked, the output is the
-// zero value of Out and the error is [ErrGenerationBlocked], carrying the
-// provider's explanation. The response is still returned alongside it. A
-// generation failure likewise returns its error alongside the partial
-// response [Generate] documents, with a zero-value output.
-//
-// The output is the zero value of Out with no error in two other cases:
-// generation ended failed, aborted, interrupted, or other, or the response carried no
-// text to parse, which is what a turn holding tool requests, interrupts, or
-// media looks like. Check resp.FinishReason, resp.Interrupts(), and
-// resp.ToolRequests() to handle them.
-//
-// This holds for a string Out as well, whose text is on the response rather
-// than the returned value: text produced alongside an abnormal finish is a
-// block notice or a partial answer, not the completion the prompt asked for.
-func (dp *DataPrompt[In, Out]) Execute(ctx context.Context, input In, opts ...PromptExecuteOption) (Out, *ModelResponse, error) {
-	if dp == nil {
-		return base.Zero[Out](), nil, status.Errorf(status.ErrInvalidArgument, "DataPrompt.Execute: prompt is nil")
-	}
-
-	allOpts := append(slices.Clone(opts), WithInput(input))
-	resp, err := dp.prompt.Execute(ctx, allOpts...)
-	if err != nil {
-		return base.Zero[Out](), resp, err
-	}
-
-	// A refusal cannot produce the value this helper promises, so it is
-	// reported rather than handed back as a zero value that reads as success.
-	// [Generate] still returns the response unwrapped.
-	if resp.FinishReason == FinishReasonBlocked {
-		return base.Zero[Out](), resp, blockedError(resp)
-	}
-
-	// The remaining abnormal finishes, and a response with no text at all
-	// (what a turn holding tool requests, interrupts, or media looks like), have
-	// nothing to extract but are not failures. The response goes back unparsed
-	// rather than as a schema error naming the wrong cause.
-	if resp.FinishReason.isAbnormal() || resp.Text() == "" {
-		return base.Zero[Out](), resp, nil
-	}
-
-	output, err := extractTypedOutput[Out](resp)
-	if err != nil {
-		return base.Zero[Out](), resp, err
-	}
-
-	return output, resp, nil
-}
-
-// ExecuteStream executes the typed prompt with streaming and returns an iterator.
-//
-// If the yield function is passed a non-nil error, execution has failed with that
-// error; the yield function will not be called again.
-//
-// If the yield function's StreamValue argument has Done == true, the value's
-// Output and Response fields contain the final typed output and response; the yield function
-// will not be called again.
-//
-// Otherwise the Chunk field of the passed StreamValue holds a streamed chunk.
-//
-// For structured output types (non-string Out), the prompt must be configured with the appropriate
-// output schema, either through [DefineDataPrompt] or by using [WithOutputType] when defining the prompt.
-// The typed input argument fills the input slot last, so it wins over any
-// [WithInput] passed in opts.
-//
-// Like [DataPrompt.Execute], a blocked response fails with
-// [ErrGenerationBlocked], while one that ends failed, aborted, interrupted, or other,
-// or carries no text to parse, yields zero-value Output and no error; check
-// Response.FinishReason, Response.Interrupts(), and Response.ToolRequests().
-//
-// Chunks are provisional, for the reason given on [GenerateDataStream]: the
-// Done value is the authoritative one.
-func (dp *DataPrompt[In, Out]) ExecuteStream(ctx context.Context, input In, opts ...PromptExecuteOption) iter.Seq2[*StreamValue[Out, Out], error] {
-	return func(yield func(*StreamValue[Out, Out], error) bool) {
-		if dp == nil {
-			yield(nil, status.Errorf(status.ErrInvalidArgument, "DataPrompt.ExecuteStream: prompt is nil"))
-			return
-		}
-
-		done := false
-		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
-			if done {
-				return errStop
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			streamValue, err := extractTypedOutput[Out](chunk)
-			if err != nil {
-				yield(nil, err)
-				done = true
-				return err
-			}
-			// Skip yielding if there's no parseable output yet (e.g., incomplete JSON during streaming).
-			if base.IsNil(streamValue) {
-				return nil
-			}
-			if !yield(&StreamValue[Out, Out]{Chunk: streamValue}, nil) {
-				done = true
-				return errStop
-			}
-			return nil
-		}
-
-		// The typed input is applied last so it wins the input slot; the
-		// iterator callback is chained so a caller-supplied WithStreaming
-		// still receives every chunk.
-		allOpts := append(slices.Clone(opts), WithInput(input), withChainedStreaming(cb))
-		resp, err := dp.prompt.Execute(ctx, allOpts...)
-		if done || errors.Is(err, errStop) {
-			return
-		}
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-
-		// A refusal cannot produce the value this helper promises, so it is
-		// reported rather than handed back as a zero value that reads as success.
-		// [Generate] still returns the response unwrapped.
-		if resp.FinishReason == FinishReasonBlocked {
-			yield(nil, blockedError(resp))
-			return
-		}
-
-		// The remaining abnormal finishes, and a response with no text at all
-		// (what a turn holding tool requests, interrupts, or media looks like), have
-		// nothing to extract but are not failures. The response goes back unparsed
-		// rather than as a schema error naming the wrong cause.
-		if resp.FinishReason.isAbnormal() || resp.Text() == "" {
-			yield(&StreamValue[Out, Out]{Done: true, Response: resp}, nil)
-			return
-		}
-
-		output, err := extractTypedOutput[Out](resp)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-
-		yield(&StreamValue[Out, Out]{Done: true, Output: output, Response: resp}, nil)
-	}
-}
-
-// Render renders the typed prompt template with the given input.
-func (dp *DataPrompt[In, Out]) Render(ctx context.Context, input In) (*GenerateActionOptions, error) {
-	if dp == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "DataPrompt.Render: prompt is nil")
-	}
-
-	return dp.prompt.Render(ctx, input)
 }
