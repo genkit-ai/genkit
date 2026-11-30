@@ -59,13 +59,6 @@ import {
 import { lookup } from '../src/utils';
 import * as LISTING_FIXTURE from './openai_listing_fixture.json';
 
-/** Info a dated snapshot gets from its alias: everything except `constrained`. */
-function snapshotInfo(alias: keyof typeof SUPPORTED_GPT_MODELS) {
-  const info = SUPPORTED_GPT_MODELS[alias].info!;
-  const { constrained: _, ...supports } = info.supports!;
-  return { ...info, supports };
-}
-
 describe('gptModel', () => {
   afterEach(() => {
     jest.clearAllMocks();
@@ -165,7 +158,7 @@ describe('gptModel', () => {
       supports: {
         multiturn: true,
         tools: true,
-        toolChoice: true,
+        toolChoice: false,
         media: true,
         systemRole: true,
         output: ['text', 'json'],
@@ -332,17 +325,15 @@ describe('GPT model catalog', () => {
     }
   });
 
-  it('advertises toolChoice exactly when it advertises tools', () => {
+  it('does not advertise toolChoice, which the request path never sends', () => {
     for (const [id, ref] of Object.entries(SUPPORTED_GPT_MODELS)) {
-      const supports = ref.info?.supports;
-      expect({ id, toolChoice: supports?.toolChoice }).toEqual({
+      expect({ id, toolChoice: ref.info?.supports?.toolChoice }).toEqual({
         id,
-        toolChoice: supports?.tools,
+        toolChoice: false,
       });
     }
-    expect(SUPPORTED_GPT_MODELS.o3.info?.supports?.toolChoice).toBe(true);
     expect(gptModelRef('gpt-4o-2024-08-06').info?.supports?.toolChoice).toBe(
-      true
+      false
     );
   });
 
@@ -357,7 +348,7 @@ describe('GPT model catalog', () => {
       }
     });
 
-    it('gives dated snapshots the info of their alias, except constrained', () => {
+    it('gives dated snapshots the info of their alias', () => {
       for (const [snapshot, alias] of [
         ['gpt-4o-2024-08-06', 'gpt-4o'],
         ['gpt-4o-mini-2024-07-18', 'gpt-4o-mini'],
@@ -368,12 +359,9 @@ describe('GPT model catalog', () => {
         const ref = gptModelRef(snapshot);
         expect({ name: ref.name, info: ref.info }).toEqual({
           name: `openai/${snapshot}`,
-          info: snapshotInfo(alias),
+          info: SUPPORTED_GPT_MODELS[alias].info,
         });
-        expect(ref.info?.supports?.constrained).toBeUndefined();
-        expect(SUPPORTED_GPT_MODELS[alias].info?.supports?.constrained).toBe(
-          'all'
-        );
+        expect(ref.info?.supports?.constrained).toBe('all');
       }
       expect(gptModelRef('gpt-5-2025-08-07').info?.stage).toBe('deprecated');
       expect(gptModelRef('gpt-5.5-2026-04-23').info?.stage).toBeUndefined();
@@ -534,7 +522,7 @@ describe('openAI listActions', () => {
     }
   });
 
-  it('uses the alias info, except constrained, for dated snapshots', async () => {
+  it('uses the alias info for dated snapshots', async () => {
     const actions = await listActions();
     for (const [snapshot, alias] of [
       ['gpt-5-2025-08-07', 'gpt-5'],
@@ -549,8 +537,8 @@ describe('openAI listActions', () => {
         supports: model?.supports,
       }).toEqual({
         snapshot,
-        stage: snapshotInfo(alias).stage,
-        supports: snapshotInfo(alias).supports,
+        stage: SUPPORTED_GPT_MODELS[alias].info?.stage,
+        supports: SUPPORTED_GPT_MODELS[alias].info?.supports,
       });
     }
     expect(
@@ -560,13 +548,13 @@ describe('openAI listActions', () => {
 });
 
 describe('openAI resolve', () => {
-  it('resolves a dated snapshot with the supports of its alias, except constrained', async () => {
+  it('resolves a dated snapshot with the supports of its alias', async () => {
     const ai = genkit({ plugins: [openAI({ apiKey: 'test-key' })] });
     const action = await ai.registry.lookupAction(
       '/model/openai/gpt-4o-2024-08-06'
     );
     expect(action?.__action.metadata?.model?.supports).toEqual(
-      snapshotInfo('gpt-4o').supports
+      SUPPORTED_GPT_MODELS['gpt-4o'].info?.supports
     );
   });
 
@@ -585,7 +573,10 @@ describe('openAI resolve', () => {
 });
 
 describe('openAI structured output', () => {
-  async function requestBody(model: string) {
+  async function requestBody(
+    model: string,
+    config?: z.infer<typeof OpenAIChatCompletionConfigSchema>
+  ) {
     let body: Record<string, unknown> | undefined;
     const fakeFetch: Fetch = async (_url, init) => {
       body = JSON.parse(String(init?.body));
@@ -613,20 +604,31 @@ describe('openAI structured output', () => {
       model: `openai/${model}`,
       prompt: 'Answer.',
       output: { schema: z.object({ answer: z.number() }) },
+      config,
     });
     return body!;
   }
 
-  it.each(['gpt-4o-2024-08-06', 'gpt-4.1-2025-04-14', 'o3-2025-04-16'])(
-    'sends dated snapshot %s format instructions, not json_schema',
-    async (model) => {
-      const body = await requestBody(model);
-      expect(body.response_format).toBeUndefined();
-      expect(JSON.stringify(body.messages)).toContain(
-        'Output should be in JSON format'
-      );
-    }
-  );
+  it.each([
+    'gpt-4o-2024-08-06',
+    'gpt-4o-mini-2024-07-18',
+    'gpt-4.1-2025-04-14',
+    'o3-2025-04-16',
+  ])('sends dated snapshot %s a json_schema response format', async (model) => {
+    const body = await requestBody(model);
+    expect(body.response_format).toMatchObject({ type: 'json_schema' });
+    expect(JSON.stringify(body.messages)).not.toContain(
+      'Output should be in JSON format'
+    );
+  });
+
+  it('sends a dated snapshot a strict json_schema when configured', async () => {
+    const body = await requestBody('gpt-4o-mini-2024-07-18', { strict: true });
+    expect(body.response_format).toMatchObject({
+      type: 'json_schema',
+      json_schema: { strict: true },
+    });
+  });
 
   it.each(['gpt-4o', 'gpt-4.1', 'o3', 'gpt-5-search-api'])(
     'sends constrained alias %s a json_schema response format',

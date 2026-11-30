@@ -53,7 +53,7 @@ export function openAIModelRef(params: {
 type ToolsSupport = 'always' | 'effortNone' | 'never';
 
 interface GptModelSpec {
-  /** Capabilities other than tools and toolChoice, which follow from `tools`. */
+  /** Capabilities other than `tools` and `toolChoice`, which `gptModelInfo` sets. */
   supports: Omit<NonNullable<ModelInfo['supports']>, 'tools' | 'toolChoice'>;
   tools: ToolsSupport;
   /**
@@ -87,7 +87,7 @@ const SEARCH_SUPPORTS = {
 
 /**
  * The OpenAI chat catalog: one entry per registered model id. Model info
- * (stage, supports.tools, supports.toolChoice) is derived from these entries.
+ * (stage, supports.tools) is derived from these entries.
  */
 const GPT_MODEL_SPECS = {
   'gpt-4o': {
@@ -158,9 +158,13 @@ const GPT_MODEL_SPECS = {
 type GptModelId = keyof typeof GPT_MODEL_SPECS;
 
 function gptModelInfo(spec: GptModelSpec): ModelInfo {
-  const tools = spec.tools !== 'never';
   return {
-    supports: { ...spec.supports, tools, toolChoice: tools },
+    supports: {
+      ...spec.supports,
+      tools: spec.tools !== 'never',
+      // The request body carries no `tool_choice`.
+      toolChoice: false,
+    },
     ...(spec.shutdownDate ? { stage: 'deprecated' as const } : {}),
   };
 }
@@ -185,22 +189,13 @@ function gptModelSpec(name: string): GptModelSpec | undefined {
   if (spec || SHUT_DOWN_SNAPSHOTS.has(id)) {
     return spec;
   }
-  const aliasSpec = lookup(
-    GPT_MODEL_SPECS,
-    id.replace(SNAPSHOT_DATE_SUFFIX, '')
-  );
-  if (!aliasSpec) {
-    return undefined;
-  }
-  const { constrained: _, ...supports } = aliasSpec.supports;
-  return { ...aliasSpec, supports };
+  return lookup(GPT_MODEL_SPECS, id.replace(SNAPSHOT_DATE_SUFFIX, ''));
 }
 
 /**
  * Returns a chat model reference for an OpenAI model id. Catalogued ids carry
  * catalog info (including stage). Live dated snapshots carry their alias's
- * info without `constrained`, so JSON output uses prompt instructions. Other
- * ids get generic info.
+ * info. Other ids get generic info.
  */
 export function gptModelRef(
   name: string,
