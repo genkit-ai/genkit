@@ -175,6 +175,14 @@ describe('Vertex AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiImageConfigSchema);
     });
 
+    it('accepts imageConfig values not in the list (new models)', () => {
+      assert.ok(
+        GeminiImageConfigSchema.safeParse({
+          imageConfig: { aspectRatio: '2:1', imageSize: '8K' },
+        }).success
+      );
+    });
+
     it('names a known model under the given namespace, keeping its schema and info', () => {
       const known = model('gemini-3-pro-image-preview');
       const ref = model('gemini-3-pro-image-preview', {}, 'googlegenai');
@@ -443,6 +451,30 @@ describe('Vertex AI Gemini', () => {
         assert.strictEqual(apiRequest.generationConfig?.maxOutputTokens, 100);
       });
 
+      it('sends out-of-range sampling values to the server unchanged', async () => {
+        // No range checks in the plugin: the server validates them.
+        const config = {
+          temperature: 3,
+          topP: 1.5,
+          stopSequences: ['a', 'b', 'c', 'd', 'e', 'f'],
+        };
+        assert.ok(GeminiConfigSchema.safeParse(config).success);
+
+        mockFetchResponse(defaultApiResponse);
+        const model = defineModel('gemini-2.5-flash', clientOptions);
+        await model.run({ ...minimalRequest, config });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.strictEqual(apiRequest.generationConfig?.temperature, 3);
+        assert.strictEqual(apiRequest.generationConfig?.topP, 1.5);
+        assert.deepStrictEqual(
+          apiRequest.generationConfig?.stopSequences,
+          config.stopSequences
+        );
+      });
+
       it('passes thinkingLevel to the API', async () => {
         mockFetchResponse(defaultApiResponse);
         const request: GenerateRequest<typeof GeminiConfigSchema> = {
@@ -674,12 +706,12 @@ describe('Vertex AI Gemini', () => {
         }
       });
 
-      it('handles googleSearchRetrieval tool (as googleSearch)', async () => {
+      it('handles googleSearch tool', async () => {
         mockFetchResponse(defaultApiResponse);
         const request: GenerateRequest<typeof GeminiConfigSchema> = {
           ...minimalRequest,
           config: {
-            googleSearchRetrieval: {},
+            googleSearch: {},
           },
         };
         const model = defineModel('gemini-2.5-flash', clientOptions);
@@ -688,11 +720,32 @@ describe('Vertex AI Gemini', () => {
           fetchStub.lastCall.args[1].body
         );
         const searchTool = apiRequest.tools?.find(isGoogleSearchRetrievalTool);
-        assert.ok(searchTool, 'Expected GoogleSearchRetrievalTool');
-        if (searchTool) {
-          assert.ok(searchTool.googleSearch, 'Expected googleSearch property');
-          assert.deepStrictEqual(searchTool, { googleSearch: {} });
-        }
+        assert.deepStrictEqual(searchTool, { googleSearch: {} });
+      });
+
+      it('sends googleSearch: true as an empty googleSearch tool', async () => {
+        mockFetchResponse(defaultApiResponse);
+        const model = defineModel('gemini-2.5-flash', clientOptions);
+        await model.run({ ...minimalRequest, config: { googleSearch: true } });
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [{ googleSearch: {} }]);
+      });
+
+      it('passes other googleSearch fields through unchanged', async () => {
+        mockFetchResponse(defaultApiResponse);
+        const model = defineModel('gemini-2.5-flash', clientOptions);
+        await model.run({
+          ...minimalRequest,
+          config: { googleSearch: { excludeDomains: ['example.com'] } },
+        });
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [
+          { googleSearch: { excludeDomains: ['example.com'] } },
+        ]);
       });
 
       it('handles googleMaps tool', async () => {
@@ -727,7 +780,6 @@ describe('Vertex AI Gemini', () => {
             config: {
               vertexRetrieval: {
                 datastore: { dataStoreId: 'my-store' },
-                disableAttribution: true,
               },
             },
           };
@@ -746,7 +798,6 @@ describe('Vertex AI Gemini', () => {
                   // The project and location come from the client options.
                   datastore: `projects/test-project/locations/${clientOptions.location}/collections/default_collection/dataStores/my-store`,
                 },
-                disableAttribution: true,
               },
             });
           }
@@ -1211,7 +1262,7 @@ describe('Vertex AI Gemini', () => {
             temperature: 0.5,
             maxOutputTokens: 100,
             thinkingConfig: { thinkingLevel: 'LOW', includeThoughts: true },
-            googleSearchRetrieval: {},
+            googleSearch: true,
           },
         });
 
@@ -1359,6 +1410,29 @@ describe('Vertex AI Gemini', () => {
           { type: 'hate_speech', threshold: 'block_low_and_above' },
         ]);
         assert.deepStrictEqual(body.labels, { team: 'genkit' });
+      });
+
+      it('converts values not in the schema lists like the listed ones', async () => {
+        // The schemas accept values added to the API later; they get the
+        // same Interactions conversion (lower case, no HARM_CATEGORY_).
+        const config = {
+          thinkingConfig: { thinkingLevel: 'XHIGH' },
+          functionCallingConfig: { mode: 'VALIDATED' },
+          safetySettings: [
+            { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'OFF' },
+          ],
+        };
+        assert.ok(GeminiConfigSchema.safeParse(config).success);
+
+        mockFetchResponse(interactionResponse);
+        const model = defineModel(interactionsModel, clientOptions);
+        await model.run({ ...minimalRequest, config });
+        const body = lastRequestBody();
+        assert.deepStrictEqual(body.safety_settings, [
+          { type: 'jailbreak', threshold: 'off' },
+        ]);
+        assert.strictEqual(body.generation_config.thinking_level, 'xhigh');
+        assert.strictEqual(body.generation_config.tool_choice, 'validated');
       });
 
       it('does not send topK (the platform rejects top_k with a 400)', async () => {
@@ -1747,7 +1821,7 @@ describe('Vertex AI Gemini', () => {
         'previousInteractionId',
         'functionCallingConfig',
         'retrievalConfig',
-        'googleSearchRetrieval',
+        'googleSearch',
         'vertexRetrieval',
         'responseModalities',
         'thinkingConfig',

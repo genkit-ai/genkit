@@ -34,6 +34,7 @@ import {
   withBasicUsageStats,
 } from '../common/interaction-converters.js';
 import { CreateInteractionRequest } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { isKnownKey } from '../common/utils.js';
 import { createInteraction, lyriaPredict } from './client.js';
 import { fromLyriaResponse, toLyriaPredictRequest } from './converters.js';
@@ -89,7 +90,7 @@ export const Lyria3ConfigSchema = z
       )
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+      .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
       .describe(
         "The modalities to be used in response. When not set, the server's default (AUDIO and TEXT) is used."
       )

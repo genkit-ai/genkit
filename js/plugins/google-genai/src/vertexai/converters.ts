@@ -24,8 +24,6 @@ import {
 } from 'genkit';
 import { CandidateData, getBasicUsageStats } from 'genkit/model';
 import {
-  HarmBlockThreshold,
-  HarmCategory,
   ImagenInstance,
   ImagenParameters,
   ImagenPredictRequest,
@@ -66,8 +64,8 @@ export function toGeminiSafetySettings(
   if (!genkitSettings) return undefined;
   return genkitSettings.map((s) => {
     return {
-      category: s.category as HarmCategory,
-      threshold: s.threshold as HarmBlockThreshold,
+      category: s.category,
+      threshold: s.threshold,
     };
   });
 }
@@ -495,6 +493,17 @@ export function toVeoModel(op: Operation<GenerateResponseData>): string {
     op.id.indexOf('models/') + 7,
     op.id.indexOf('/operations/')
   );
+}
+
+/**
+ * The location in a Veo operation name
+ * (`projects/<p>/locations/<location>/publishers/...`), or undefined if the
+ * name has none.
+ */
+export function toVeoLocation(
+  op: Operation<GenerateResponseData>
+): string | undefined {
+  return op.id.match(/\/locations\/([^/]+)\//)?.[1];
 }
 
 export function toVeoOperationRequest(

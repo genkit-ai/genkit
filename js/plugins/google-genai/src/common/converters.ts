@@ -438,14 +438,15 @@ export function toGeminiSystemInstruction(message: MessageData): GeminiContent {
 
 /**
  * Converts mode from either genkit tool choice (lowercase)
- * or functionCallingConfig (uppercase).
+ * or functionCallingConfig (uppercase). Other modes (e.g. ones added to the
+ * API later) are sent as given; the server rejects modes it doesn't support.
  * @param from The mode to convert from
  * @returns
  */
 export function toGeminiFunctionModeEnum(
   from?: string
   //genkitMode: 'auto' | 'required' | 'none'
-): FunctionCallingMode | undefined {
+): FunctionCallingMode | (string & {}) | undefined {
   if (from === undefined) {
     return undefined;
   }
@@ -466,7 +467,7 @@ export function toGeminiFunctionModeEnum(
       return FunctionCallingMode.NONE;
     }
     default:
-      throw new Error(`unsupported function calling mode: ${from}`);
+      return from;
   }
 }
 
@@ -821,10 +822,6 @@ export function fromGeminiCandidate(
     },
     finishReason: fromGeminiFinishReason(candidate.finishReason),
     finishMessage: candidate.finishMessage,
-    custom: {
-      safetyRatings: candidate.safetyRatings,
-      citationMetadata: candidate.citationMetadata,
-    },
   };
 
   return genkitCandidate;

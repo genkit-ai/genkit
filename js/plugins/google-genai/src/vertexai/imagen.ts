@@ -250,9 +250,9 @@ const GENERIC_MODEL = commonRef('imagen', {
   },
 });
 
-// The 'regular' imagen models are deprecated, but not shutdown yet.
-// Shutdown is June 30, 2026 - until then, we need to keep the same
-// logic as before in the definitions so we are backwards compatible.
+// The Imagen generation models were shut down on June 30, 2026; only
+// virtual try-on remains. The Imagen code and ImagenConfigSchema stay for
+// try-on (it uses the same predict path) and go when try-on shuts down.
 export const KNOWN_MODELS = {
   'virtual-try-on-001': commonRef(
     'virtual-try-on-001',

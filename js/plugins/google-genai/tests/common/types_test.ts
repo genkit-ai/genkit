@@ -16,7 +16,7 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { isObject } from '../../src/common/types.js';
+import { isObject, openEnum } from '../../src/common/types.js';
 
 describe('isObject', () => {
   it('accepts plain objects', () => {
@@ -37,5 +37,26 @@ describe('isObject', () => {
     assert.strictEqual(isObject('text'), false);
     assert.strictEqual(isObject(1), false);
     assert.strictEqual(isObject(true), false);
+  });
+});
+
+describe('openEnum', () => {
+  const schema = openEnum(['LOW', 'HIGH']);
+
+  it('accepts the listed values', () => {
+    assert.strictEqual(schema.safeParse('LOW').success, true);
+    assert.strictEqual(schema.safeParse('HIGH').success, true);
+  });
+
+  it('accepts other strings unchanged (values added to the API later)', () => {
+    const result = schema.safeParse('XHIGH');
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.data, 'XHIGH');
+  });
+
+  it('rejects non-strings', () => {
+    assert.strictEqual(schema.safeParse(1).success, false);
+    assert.strictEqual(schema.safeParse(null).success, false);
+    assert.strictEqual(schema.safeParse({}).success, false);
   });
 });
