@@ -220,6 +220,7 @@ describe('log:list command', () => {
           body: 'JSONL log',
         },
       ],
+      continuationToken: 'next-jsonl-token',
     });
 
     await logList.parseAsync([
@@ -247,6 +248,10 @@ describe('log:list command', () => {
 
     expect(output.writeStdout).toHaveBeenCalledWith(
       JSON.stringify({ timestamp: 1718302195000, body: 'JSONL log' })
+    );
+    expect(output.writeStdout).toHaveBeenCalledOnce();
+    expect(output.writeStderr).toHaveBeenCalledExactlyOnceWith(
+      'To get the next page, use: --continuation-token next-jsonl-token'
     );
   });
 

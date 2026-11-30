@@ -33,8 +33,12 @@ describe('logger', () => {
       expected: 'Debug: debug msg',
     },
     { level: 'info' as const, message: 'info msg', expected: 'info msg' },
-    { level: 'warn' as const, message: 'warn msg', expected: 'Warn:' },
-    { level: 'error' as const, message: 'error msg', expected: 'Error:' },
+    { level: 'warn' as const, message: 'warn msg', expected: 'Warn: warn msg' },
+    {
+      level: 'error' as const,
+      message: 'error msg',
+      expected: 'Error: error msg',
+    },
   ])(
     'routes $level logs to process.stderr instead of process.stdout',
     ({ level, message, expected }) => {

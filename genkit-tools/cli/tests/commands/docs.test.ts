@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { docsList, docsSearch } from '../../src/commands/docs.js';
+import { docsList, docsRead, docsSearch } from '../../src/commands/docs.js';
 import * as docsUtils from '../../src/utils/docs.js';
 import * as outputUtils from '../../src/utils/output.js';
 import { SAMPLE_DOCS } from '../utils/docs.js';
@@ -86,6 +86,17 @@ describe('docs CLI commands', () => {
       await docsSearch.parseAsync(['node', 'docs:search', 'Flows', 'python']);
       const output = stdoutLines.join('\n');
       expect(output).toContain('Path: python/flows.md');
+    });
+  });
+
+  describe('docs:read', () => {
+    it('writes document title and body to stdout and nothing to stderr', async () => {
+      await docsRead.parseAsync(['node', 'docs:read', 'python/flows.md']);
+
+      const output = stdoutLines.join('\n');
+      expect(output).toContain(SAMPLE_DOCS['python/flows.md'].title);
+      expect(output).toContain(SAMPLE_DOCS['python/flows.md'].text);
+      expect(stderrLines).toEqual([]);
     });
   });
 });

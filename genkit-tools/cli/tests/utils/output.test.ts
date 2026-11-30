@@ -97,18 +97,15 @@ describe('TTY and interactivity helpers', () => {
     [true, true],
     [false, false],
     [undefined, false],
-  ])(
-    'isStderrTTY returns %s when process.stderr.isTTY is %s',
-    (tty, expected) => {
-      Object.defineProperty(process.stderr, 'isTTY', {
-        value: tty,
-        configurable: true,
-        writable: true,
-      });
+  ])('isStderrTTY maps process.stderr.isTTY=%s to %s', (tty, expected) => {
+    Object.defineProperty(process.stderr, 'isTTY', {
+      value: tty,
+      configurable: true,
+      writable: true,
+    });
 
-      expect(isStderrTTY()).toBe(expected);
-    }
-  );
+    expect(isStderrTTY()).toBe(expected);
+  });
 
   it.each([
     {
