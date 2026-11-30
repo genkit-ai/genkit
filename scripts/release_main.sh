@@ -50,6 +50,7 @@ JS_PACKAGES=(
   js/plugins/google-cloud
   js/plugins/ollama
   js/plugins/pinecone
+  js/plugins/upstash
   js/plugins/vertexai
   js/plugins/evaluators
   js/plugins/langchain

@@ -52,6 +52,7 @@ This reference documents the following packages:
 | **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                                  | Ollama local model plugin.                                               |
 | **[@genkit-ai/chroma](modules/genkitx-chromadb.html)**                                | ChromaDB vector store plugin.                                            |
 | **[@genkit-ai/pinecone](modules/genkitx-pinecone.html)**                              | Pinecone vector store plugin.                                            |
+| **[genkitx-upstash](modules/genkitx-upstash.html)**                                   | Upstash Redis durable streaming plugin.                                  |
 | **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                                     | Model Context Protocol (MCP) plugin.                                     |
 | **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**                         | Anthropic (Claude) model plugin.                                         |
 | **[@genkit-ai/compat-oai](modules/_genkit-ai_compat-oai.html)**                       | OpenAI-compatible model plugin.                                          |

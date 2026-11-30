@@ -51,6 +51,7 @@ bump_version js/plugins/langchain genkitx-langchain
 bump_version js/plugins/next @genkit-ai/next next-v
 bump_version js/plugins/ollama genkitx-ollama
 bump_version js/plugins/pinecone genkitx-pinecone
+bump_version js/plugins/upstash genkitx-upstash
 bump_version js/plugins/vertexai @genkit-ai/vertexai vertexai-v
 bump_version js/plugins/checks @genkit-ai/checks checks-v
 bump_version js/plugins/mcp @genkit-ai/mcp mcp-v
