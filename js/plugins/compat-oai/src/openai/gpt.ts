@@ -100,11 +100,6 @@ const GPT_MODEL_SPECS = {
     tools: 'always',
     shutdownDate: '2027-01-14',
   },
-  'gpt-4o-mini-2024-07-18': {
-    supports: CHAT_SUPPORTS,
-    tools: 'always',
-    shutdownDate: '2027-01-14',
-  },
   'gpt-4.1': {
     supports: CHAT_SUPPORTS,
     tools: 'always',

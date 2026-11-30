@@ -77,7 +77,7 @@ const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /^gpt-5\.6-cyber/,
   /rosalind/,
   /^gpt-daybreak-/,
-  /(^|-)(babbage|curie|davinci)(-|:|$)|^((text|code)-)?ada(-\d{3}$|:)|^(text|code)-(similarity|search)-/,
+  /^((text|code)-)?(babbage|curie|davinci)(-|:|$)|^((text|code)-)?ada(-\d{3}$|:)|^(text|code)-(similarity|search)-/,
   /^computer-use/,
   /deep-research/,
   /^sora/,

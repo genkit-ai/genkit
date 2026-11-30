@@ -253,7 +253,6 @@ describe('GPT model catalog', () => {
     for (const id of [
       'gpt-4o',
       'gpt-4o-mini',
-      'gpt-4o-mini-2024-07-18',
       'gpt-4.1',
       'gpt-4.1-mini',
     ] as const) {
@@ -282,7 +281,6 @@ describe('GPT model catalog', () => {
       [
         'gpt-4o',
         'gpt-4o-mini',
-        'gpt-4o-mini-2024-07-18',
         'gpt-4.1',
         'gpt-4.1-mini',
         'o3',
@@ -362,6 +360,7 @@ describe('GPT model catalog', () => {
     it('gives dated snapshots the info of their alias, except constrained', () => {
       for (const [snapshot, alias] of [
         ['gpt-4o-2024-08-06', 'gpt-4o'],
+        ['gpt-4o-mini-2024-07-18', 'gpt-4o-mini'],
         ['gpt-5-2025-08-07', 'gpt-5'],
         ['gpt-5.5-2026-04-23', 'gpt-5.5'],
         ['gpt-4.1-2025-04-14', 'gpt-4.1'],
@@ -540,6 +539,7 @@ describe('openAI listActions', () => {
     for (const [snapshot, alias] of [
       ['gpt-5-2025-08-07', 'gpt-5'],
       ['gpt-4o-2024-08-06', 'gpt-4o'],
+      ['gpt-4o-mini-2024-07-18', 'gpt-4o-mini'],
       ['gpt-5.5-2026-04-23', 'gpt-5.5'],
     ] as const) {
       const model = findAction(actions, snapshot)?.metadata?.model;
