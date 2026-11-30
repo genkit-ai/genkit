@@ -721,7 +721,11 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	var listed *api.ActionDesc
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		if desc.Name == "xai/grok-brand-new" {
 			listed = &desc
 			break

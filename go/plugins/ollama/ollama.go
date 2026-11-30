@@ -581,11 +581,10 @@ func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
 }
 
 // ListActions calls /api/tags to discover locally installed Ollama models.
-func (o *Ollama) ListActions(ctx context.Context) []api.ActionDesc {
+func (o *Ollama) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	models, err := o.listLocalModels(ctx)
 	if err != nil {
-		logger.Error(ctx, "unable to list ollama models", "error", err)
-		return nil
+		return nil, err
 	}
 
 	filtered := make([]ollamaLocalModel, 0, len(models))
@@ -635,8 +634,7 @@ scheduleQueries:
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		logger.Warn(ctx, "ollama model discovery canceled", "error", err)
-		return nil
+		return nil, err
 	}
 
 	actions := make([]api.ActionDesc, 0, len(filtered))
@@ -646,7 +644,7 @@ scheduleQueries:
 			actions = append(actions, action.Desc())
 		}
 	}
-	return actions
+	return actions, nil
 }
 
 // ResolveAction dynamically creates a model action on demand.

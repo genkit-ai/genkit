@@ -100,6 +100,11 @@ func FromContext(ctx context.Context) *Genkit {
 // A Genkit instance is created using [Init].
 type Genkit struct {
 	reg *registry.Registry // Registry for actions, values, and other resources.
+
+	// listFailing holds the names of the dynamic plugins whose last
+	// ListActions failed, so that a failure the Dev UI polls into is logged
+	// once at warning level rather than on every poll.
+	listFailing sync.Map
 }
 
 // genkitOptions are options for configuring the Genkit instance.

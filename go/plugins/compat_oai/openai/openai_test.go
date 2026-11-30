@@ -641,7 +641,11 @@ func TestListActionsListsChatModelsOnly(t *testing.T) {
 	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	var got []string
-	for _, d := range o.ListActions(context.Background()) {
+	gotDescs, err := o.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range gotDescs {
 		got = append(got, d.Name)
 	}
 	slices.Sort(got)
@@ -705,7 +709,11 @@ func TestListActionsMatchesFixture(t *testing.T) {
 	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	listed := map[string]map[string]any{}
-	for _, d := range o.ListActions(context.Background()) {
+	gotDescs, err := o.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range gotDescs {
 		listed[strings.TrimPrefix(d.Name, "openai/")] = d.Metadata["model"].(map[string]any)["supports"].(map[string]any)
 	}
 
@@ -740,10 +748,9 @@ func TestListActionsMatchesFixture(t *testing.T) {
 	}
 }
 
-// TestListActionsLogsListError pins that a failed listing is reported rather
-// than swallowed: ListActions has no error to return, so it lists nothing and
-// logs why.
-func TestListActionsLogsListError(t *testing.T) {
+// TestListActionsReturnsListError pins that a failed listing returns the
+// API's error rather than an empty list.
+func TestListActionsReturnsListError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -755,22 +762,12 @@ func TestListActionsLogsListError(t *testing.T) {
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
-	var logged bytes.Buffer
-	ctx := logger.WithContext(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
-	if got := o.ListActions(ctx); len(got) != 0 {
+	got, err := o.ListActions(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Incorrect API key") {
+		t.Errorf("ListActions() error = %v, want the API's error", err)
+	}
+	if len(got) != 0 {
 		t.Errorf("ListActions() = %v, want nothing listed", got)
-	}
-	out := logged.String()
-	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "provider=openai") || !strings.Contains(out, "Incorrect API key") {
-		t.Errorf("log = %q, want a warning naming the provider and the API's error", out)
-	}
-
-	// Reflection polls the list, so a failure that persists is warned
-	// about once; the repeats go to debug, below the handler's level.
-	logged.Reset()
-	o.ListActions(ctx)
-	if out := logged.String(); out != "" {
-		t.Errorf("second failing ListActions() logged %q, want nothing at warn level", out)
 	}
 }
 

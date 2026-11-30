@@ -536,7 +536,7 @@ func EmbedderRef(id string, config *EmbedConfig) ai.EmbedderRef {
 
 // ListActions lists the chat models the configured Mistral endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (m *Mistral) ListActions(ctx context.Context) []api.ActionDesc {
+func (m *Mistral) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &m.openAICompatible, m.modelOptions)
 }
 

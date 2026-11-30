@@ -206,7 +206,11 @@ func TestOpenRouterLive(t *testing.T) {
 
 	t.Run("listing", func(t *testing.T) {
 		var names []string
-		for _, desc := range genkit.LookupPlugin(g, "openrouter-decisions").(*SystemOne).ListActions(t.Context()) {
+		gotDescs, err := genkit.LookupPlugin(g, "openrouter-decisions").(*SystemOne).ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, desc := range gotDescs {
 			names = append(names, desc.Name)
 		}
 		t.Logf("listed: %v", names)

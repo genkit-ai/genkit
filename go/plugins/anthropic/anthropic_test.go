@@ -322,7 +322,11 @@ func TestInitOptsCarryAuth(t *testing.T) {
 	}}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	header := lastHeader()
@@ -354,7 +358,11 @@ func TestInitOptsWinOverFields(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	if fieldHeader() != nil {
@@ -384,7 +392,11 @@ func TestInitAPIKeyRidesAlongsideOptsAuth(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	header := lastHeader()
@@ -411,7 +423,11 @@ func TestInitHeaderDelStripsAPIKey(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	if got := lastHeader().Get("X-Api-Key"); got != "" {
@@ -466,7 +482,10 @@ func TestModelsOverrideReachesListActions(t *testing.T) {
 	}
 	genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	actions := a.ListActions(context.Background())
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}

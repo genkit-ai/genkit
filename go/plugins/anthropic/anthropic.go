@@ -29,7 +29,6 @@ import (
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/plugins/internal"
 	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
@@ -161,14 +160,11 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 	return nil, nil
 }
 
-// ListActions describes every model the API currently advertises. A discovery
-// failure is reported as an empty catalog rather than an error, since the
-// interface has nowhere to return one.
-func (a *Anthropic) ListActions(ctx context.Context) []api.ActionDesc {
+// ListActions describes every model the API currently advertises.
+func (a *Anthropic) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	models, err := a.discoveredModels(ctx)
 	if err != nil {
-		logger.Error(ctx, "unable to list anthropic models from Anthropic API", "error", err)
-		return nil
+		return nil, err
 	}
 
 	actions := []api.ActionDesc{}
@@ -177,7 +173,7 @@ func (a *Anthropic) ListActions(ctx context.Context) []api.ActionDesc {
 		// so the action name and the API model ID are identical here.
 		actions = append(actions, newModel(a.client, id, a.modelOptions(id)).Desc())
 	}
-	return actions
+	return actions, nil
 }
 
 // ResolveAction builds the model named by a request. Models are the only

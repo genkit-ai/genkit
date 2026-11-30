@@ -275,7 +275,11 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	listed := map[string]bool{}
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		listed[desc.Name] = true
 		if desc.Name == "anthropic/claude-brand-new" {
 			model := desc.Metadata["model"].(map[string]any)
@@ -446,7 +450,11 @@ func TestListingStopsOnStuckCursor(t *testing.T) {
 	genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	listed := false
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		if desc.Name == "anthropic/claude-stuck" {
 			listed = true
 		}

@@ -309,7 +309,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured Kimi endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (k *Kimi) ListActions(ctx context.Context) []api.ActionDesc {
+func (k *Kimi) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &k.openAICompatible, k.modelOptions)
 }
 

@@ -252,7 +252,10 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			actions := o.ListActions(context.Background())
+			actions, err := o.ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			if len(actions) != 2 {
 				t.Fatalf("ListActions() returned %d actions, want 2", len(actions))
@@ -275,7 +278,10 @@ func TestDynamicPlugin(t *testing.T) {
 
 		t.Run("server unreachable", func(t *testing.T) {
 			o := newTestOllama("http://localhost:0")
-			actions := o.ListActions(context.Background())
+			actions, err := o.ListActions(context.Background())
+			if err == nil {
+				t.Error("ListActions() error = nil, want one when the server is unreachable")
+			}
 			if actions != nil {
 				t.Errorf("ListActions() should return nil when server is unreachable, got %v", actions)
 			}
@@ -293,7 +299,10 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			actions := newTestOllama(server.URL).ListActions(context.Background())
+			actions, err := newTestOllama(server.URL).ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
@@ -318,7 +327,10 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			actions := newTestOllama(server.URL).ListActions(context.Background())
+			actions, err := newTestOllama(server.URL).ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
@@ -352,7 +364,11 @@ func TestDynamicPlugin(t *testing.T) {
 
 			o := newTestOllama(server.URL)
 			for range 3 {
-				if actions := o.ListActions(t.Context()); len(actions) != 1 {
+				actions, err := o.ListActions(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(actions) != 1 {
 					t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 				}
 			}
@@ -379,7 +395,11 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			if actions := o.ListActions(t.Context()); len(actions) != 1 {
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
 			action := o.ResolveAction(api.ActionTypeModel, "dynamic-model")
@@ -415,7 +435,11 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			if actions := o.ListActions(t.Context()); len(actions) != 1 {
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
 
@@ -465,7 +489,10 @@ func TestDynamicPlugin(t *testing.T) {
 
 			o := newTestOllama(server.URL)
 			for range 2 {
-				actions := o.ListActions(t.Context())
+				actions, err := o.ListActions(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
 				if len(actions) != 1 {
 					t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 				}
@@ -483,7 +510,10 @@ func TestDynamicPlugin(t *testing.T) {
 			o.capabilitiesCache["recovering-model"] = entry
 			o.capMu.Unlock()
 
-			actions := o.ListActions(t.Context())
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() after recovery returned %d actions, want 1", len(actions))
 			}
@@ -516,7 +546,13 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			result := make(chan []api.ActionDesc, 1)
-			go func() { result <- newTestOllama(server.URL).ListActions(t.Context()) }()
+			go func() {
+				actions, err := newTestOllama(server.URL).ListActions(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				result <- actions
+			}()
 			for range 2 {
 				select {
 				case <-started:
@@ -566,7 +602,13 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			result := make(chan []api.ActionDesc, 1)
-			go func() { result <- newTestOllama(server.URL).ListActions(t.Context()) }()
+			go func() {
+				actions, err := newTestOllama(server.URL).ListActions(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				result <- actions
+			}()
 			for range maxConcurrentCapabilityQueries {
 				select {
 				case <-started:
@@ -605,7 +647,11 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			if actions := newTestOllama(server.URL).ListActions(ctx); actions != nil {
+			actions, err := newTestOllama(server.URL).ListActions(ctx)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ListActions() error = %v, want context.Canceled", err)
+			}
+			if actions != nil {
 				t.Fatalf("ListActions() returned partial actions after cancellation: %v", actions)
 			}
 		})
@@ -1109,7 +1155,11 @@ func TestDefineModelReusesDiscoveredCapabilities(t *testing.T) {
 	defer server.Close()
 
 	o := newTestOllama(server.URL)
-	if actions := o.ListActions(t.Context()); len(actions) != 1 {
+	actions, err := o.ListActions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
 	g := genkit.MustInit(t.Context())
@@ -1256,7 +1306,11 @@ func TestHeadersAndHTTPClientReachEveryEndpoint(t *testing.T) {
 	}
 	g := genkit.MustInit(t.Context(), genkit.WithPlugins(o))
 
-	if actions := o.ListActions(t.Context()); len(actions) != 1 {
+	actions, err := o.ListActions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
 	req := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hello")}}

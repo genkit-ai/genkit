@@ -287,7 +287,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured Z.ai endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (z *ZAI) ListActions(ctx context.Context) []api.ActionDesc {
+func (z *ZAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &z.openAICompatible, z.modelOptions)
 }
 

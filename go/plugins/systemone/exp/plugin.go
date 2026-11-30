@@ -31,7 +31,6 @@ import (
 
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/plugins/internal"
 	"github.com/firebase/genkit/go/v2/plugins/internal/systemone"
 )
@@ -138,10 +137,11 @@ type SystemOne struct {
 	media  [3]MediaSupport
 
 	// listMu serializes model listings, so concurrent ones share a fetch;
-	// listed is the last list of actions, and listedUntil when it goes
-	// stale.
+	// listed is the last list of actions, listErr the error of the listing
+	// that produced it, and listedUntil when it goes stale.
 	listMu      sync.Mutex
 	listed      []api.ActionDesc
+	listErr     error
 	listedUntil time.Time
 }
 
@@ -273,21 +273,21 @@ func rooted(path string) string {
 
 // ListActions implements [api.DynamicPlugin]. It lists the models in
 // Models together with the ones the server's listing names. A listing that
-// fails or takes too long leaves the models in Models, so the Dev UI still
-// shows them while offline. A listing is kept for a few minutes, and a
+// fails or takes too long returns its error with the models in Models, so
+// the Dev UI still shows them while offline. A listing is kept for a few minutes, and a
 // failed one is not tried again for a minute, so the Dev UI does not wait
 // on the server each time it lists actions.
-func (s *SystemOne) ListActions(ctx context.Context) []api.ActionDesc {
+func (s *SystemOne) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	c := s.initialized()
 	if c == nil {
-		return nil
+		return nil, nil
 	}
 	s.listMu.Lock()
 	defer s.listMu.Unlock()
 	if s.listed != nil && time.Now().Before(s.listedUntil) {
-		return slices.Clone(s.listed)
+		return slices.Clone(s.listed), s.listErr
 	}
-	listed, fresh := s.listing(ctx, c)
+	listed, fresh, err := s.listing(ctx, c)
 	ids := append(slices.Collect(maps.Keys(s.models)), listed...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
@@ -295,23 +295,22 @@ func (s *SystemOne) ListActions(ctx context.Context) []api.ActionDesc {
 	for _, id := range ids {
 		actions = append(actions, s.newModel(c, id).Desc())
 	}
-	s.listed, s.listedUntil = actions, time.Now().Add(fresh)
-	return slices.Clone(actions)
+	s.listed, s.listErr, s.listedUntil = actions, err, time.Now().Add(fresh)
+	return slices.Clone(actions), err
 }
 
 // listing returns the IDs the server's listing names and how long they
 // stay fresh. The fetch outlives a caller that gives up, since its result
 // serves every caller until it goes stale.
-func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string, time.Duration) {
+func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string, time.Duration, error) {
 	if c.Endpoint.ModelsPath == "" {
-		return nil, listingTTL
+		return nil, listingTTL, nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), listingTimeout)
 	defer cancel()
 	models, err := c.ListModels(ctx)
 	if err != nil {
-		logger.Debug(ctx, c.Endpoint.Name+": model listing failed, advertising the configured models", "error", err)
-		return nil, listingRetry
+		return nil, listingRetry, err
 	}
 	ids := make([]string, 0, len(models))
 	for _, m := range models {
@@ -319,7 +318,7 @@ func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string,
 			ids = append(ids, id)
 		}
 	}
-	return ids, listingTTL
+	return ids, listingTTL, nil
 }
 
 // ResolveAction implements [api.DynamicPlugin]. Models are the only action

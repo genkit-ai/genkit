@@ -248,3 +248,41 @@ A plugin that wraps another plugin, such as one built on
 Every plugin in this module returns its configuration errors from `Init`. Code
 that recovered a panic from a direct call to a plugin's `Init` checks the
 returned error instead.
+
+## `DynamicPlugin.ListActions` returns an error
+
+For plugin authors. `api.DynamicPlugin.ListActions` returns
+`([]api.ActionDesc, error)`. Return a failed listing (an unreachable server, a
+rejected key) as an error rather than logging it and returning nothing. The
+Dev UI's action list logs the error once per run of failures and still shows
+the actions of the other plugins. Descriptors returned together with an error
+are still listed, so a plugin can describe the actions it knows without the
+server.
+
+```go
+// v1
+func (p *MyPlugin) ListActions(ctx context.Context) []api.ActionDesc {
+	ids, err := p.client.ListModels(ctx)
+	if err != nil {
+		logger.Error(ctx, "unable to list models", "error", err)
+		return nil
+	}
+	return p.describe(ids)
+}
+
+// v2
+func (p *MyPlugin) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+	ids, err := p.client.ListModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.describe(ids), nil
+}
+```
+
+`compat_oai.ListChatActions` and `compat_oai.ListModelActions` also return
+`([]api.ActionDesc, error)`.
+
+`ResolveAction` is unchanged. It only builds the action, has no context, and
+must not call the network. The provider decides whether an ID exists when the
+action runs, with the request's context.

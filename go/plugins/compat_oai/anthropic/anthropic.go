@@ -376,7 +376,7 @@ func listClaudeModels(ctx context.Context, client *openai.Client) ([]string, err
 
 // ListActions lists the Claude models the configured endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (a *Anthropic) ListActions(ctx context.Context) []api.ActionDesc {
+func (a *Anthropic) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &a.openAICompatible, a.modelOptions)
 }
 

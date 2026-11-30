@@ -74,7 +74,10 @@ func TestOllama(t *testing.T) {
 	})
 
 	t.Run("lists clef", func(t *testing.T) {
-		descs := p.ListActions(t.Context())
+		descs, err := p.ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(descs) != 1 || descs[0].Name != "ollama-decisions/clef" {
 			t.Errorf("listed %d actions, want ollama-decisions/clef alone", len(descs))
 		}

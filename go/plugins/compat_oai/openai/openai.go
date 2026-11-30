@@ -535,11 +535,14 @@ func (o *OpenAI) Embedder(g *genkit.Genkit, id string) ai.Embedder {
 // completion models, such as davinci-coder-7b or curie:7b, which are left out
 // on any host. If the endpoint cannot be listed, the error is logged and
 // nothing is listed.
-func (o *OpenAI) ListActions(ctx context.Context) []api.ActionDesc {
-	actions := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
+func (o *OpenAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+	actions, err := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
+	if err != nil {
+		return nil, err
+	}
 	return slices.DeleteFunc(actions, func(a api.ActionDesc) bool {
 		return !isChatModel(strings.TrimPrefix(a.Name, provider+"/"))
-	})
+	}), nil
 }
 
 // ResolveAction dynamically builds a model the OpenAI endpoint exposes,

@@ -105,7 +105,10 @@ func TestPluginLive(t *testing.T) {
 	t.Run("dynamic discovery", func(t *testing.T) {
 		dynamic := envOr("GENKIT_OLLAMA_DYNAMIC_MODEL", defaultDynamicModel)
 		capabilities, detected := getLiveModelCapabilities(t, t.Context(), server, dynamic)
-		actions := o.ListActions(t.Context())
+		actions, err := o.ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
 		i := slices.IndexFunc(actions, func(a api.ActionDesc) bool { return sameLiveModelName(a.Name, dynamic) })
 		if i < 0 {
 			t.Fatalf("ListActions() did not include %q; pull it first", dynamic)

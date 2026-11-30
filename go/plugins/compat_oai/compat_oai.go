@@ -23,12 +23,10 @@ import (
 	"math"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/firebase/genkit/go/v2/plugins/internal"
@@ -254,9 +252,6 @@ type OpenAICompatible struct {
 	// model on every reflection poll is wasteful. A plugin instance lists
 	// through one config type, so the cache never mixes schemas.
 	descs sync.Map
-
-	// listFailing records that the last model listing failed.
-	listFailing atomic.Bool
 }
 
 // Init implements genkit.Plugin.
@@ -716,7 +711,7 @@ func (o *OpenAICompatible) IsDefinedModel(g *genkit.Genkit, name string) bool {
 // ListActions lists the models the provider's API reports, described with the
 // SDK config schema and generic multimodal capabilities. Plugins with a config
 // type and curated capabilities of their own use [ListChatActions].
-func (o *OpenAICompatible) ListActions(ctx context.Context) []api.ActionDesc {
+func (o *OpenAICompatible) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return listActions(ctx, o, func(id string) api.ActionDesc {
 		return newSDKModel(o, id, sdkModelOptions(o.Provider, id)).Desc()
 	})
@@ -795,7 +790,7 @@ func ModelOptionsFor(provider, id string, curated map[string]ai.ModelOptions, dy
 //
 // [OpenAICompatible.ListActions] is the same listing for a plugin with no
 // catalog of its own, describing every model with the generic defaults.
-func ListModelActions(ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) []api.ActionDesc {
+func ListModelActions(ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) ([]api.ActionDesc, error) {
 	return listActions(ctx, o, func(id string) api.ActionDesc {
 		return newSDKModel(o, id, modelOptions(id)).Desc()
 	})
@@ -815,7 +810,7 @@ func ResolveModelAction(o *OpenAICompatible, atype api.ActionType, id string, mo
 // by modelOptions and the schema of the plugin's Config type. Plugins with
 // curated capabilities pass the same options lookup their ResolveAction uses,
 // so listing and resolving a model can never disagree.
-func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) []api.ActionDesc {
+func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) ([]api.ActionDesc, error) {
 	return listActions(ctx, o, func(id string) api.ActionDesc {
 		return NewChatModel[Config](o, id, modelOptions(id)).Desc()
 	})
@@ -833,25 +828,15 @@ func ResolveChatAction[Config ChatConfig](o *OpenAICompatible, atype api.ActionT
 }
 
 // listActions lists the models the provider's API reports, described by desc.
-func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) api.ActionDesc) []api.ActionDesc {
+func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) api.ActionDesc) ([]api.ActionDesc, error) {
 	listModels := o.ListModels
 	if listModels == nil {
 		listModels = listOpenAIModels
 	}
 	models, err := listModels(ctx, o.client)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			logger.Debug(ctx, "model listing cancelled", "provider", o.Provider, "error", err)
-			return nil
-		}
-		if o.listFailing.CompareAndSwap(false, true) {
-			logger.Warn(ctx, "unable to list models", "provider", o.Provider, "error", err)
-		} else {
-			logger.Debug(ctx, "unable to list models", "provider", o.Provider, "error", err)
-		}
-		return nil
+		return nil, err
 	}
-	o.listFailing.Store(false)
 	actions := make([]api.ActionDesc, 0, len(models))
 	// Descriptors are cached per ID: they are deterministic, and reflection
 	// polls the list often.
@@ -864,7 +849,7 @@ func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) 
 		o.descs.Store(id, d)
 		actions = append(actions, d)
 	}
-	return actions
+	return actions, nil
 }
 
 func listOpenAIModels(ctx context.Context, client *openai.Client) ([]string, error) {

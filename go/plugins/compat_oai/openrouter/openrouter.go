@@ -600,8 +600,8 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 // so listing the catalog would put megabytes on every reflection poll for a
 // list nobody reads in full. Models stay reachable by name through
 // [OpenRouter.ResolveAction].
-func (o *OpenRouter) ListActions(ctx context.Context) []api.ActionDesc {
-	return nil
+func (o *OpenRouter) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+	return nil, nil
 }
 
 // ResolveAction dynamically builds a model served by OpenRouter, described by

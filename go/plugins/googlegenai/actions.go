@@ -13,20 +13,20 @@ import (
 )
 
 // ListActions lists all the actions supported by the Google AI plugin.
-func (ga *GoogleAI) ListActions(ctx context.Context) []api.ActionDesc {
+func (ga *GoogleAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return listActions(ctx, ga.gclient, ga.catalog())
 }
 
 // ListActions lists all the actions supported by the Vertex AI plugin.
-func (v *VertexAI) ListActions(ctx context.Context) []api.ActionDesc {
+func (v *VertexAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return listActions(ctx, v.gclient, v.catalog())
 }
 
 // listActions is the shared implementation for listing actions.
-func listActions(ctx context.Context, client *genai.Client, c catalog) []api.ActionDesc {
+func listActions(ctx context.Context, client *genai.Client, c catalog) ([]api.ActionDesc, error) {
 	models, err := listGenaiModels(ctx, client)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	actions := []api.ActionDesc{}
@@ -47,7 +47,7 @@ func listActions(ctx context.Context, client *genai.Client, c catalog) []api.Act
 		actions = append(actions, newEmbedder(client, name, &opts).Desc())
 	}
 
-	return actions
+	return actions, nil
 }
 
 // ResolveAction resolves an action with the given ID.

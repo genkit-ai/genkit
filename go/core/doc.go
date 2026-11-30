@@ -173,12 +173,12 @@ from an API), implement [api.DynamicPlugin]:
 
 	type DynamicModelPlugin struct{}
 
-	func (p *DynamicModelPlugin) ListActions(ctx context.Context) []api.ActionDesc {
-		// Return descriptors of available actions
+	func (p *DynamicModelPlugin) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+		// Return descriptors of available actions, often from the provider's API
 		return []api.ActionDesc{
 			{Key: "/model/myplugin/model-a", Name: "model-a"},
 			{Key: "/model/myplugin/model-b", Name: "model-b"},
-		}
+		}, nil
 	}
 
 	func (p *DynamicModelPlugin) ResolveAction(atype api.ActionType, id string) api.Action {

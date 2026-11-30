@@ -860,7 +860,11 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	var names []string
 	var listed *api.ActionDesc
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		names = append(names, desc.Name)
 		if desc.Name == "mistral/mistral-brand-new" {
 			listed = &desc

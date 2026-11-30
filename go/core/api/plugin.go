@@ -37,11 +37,20 @@ type Plugin interface {
 // DynamicPlugin is a [Plugin] that can dynamically resolve actions.
 type DynamicPlugin interface {
 	Plugin
-	// ListActions returns a list of action descriptors that the plugin is capable of resolving to [Action]s.
-	ListActions(ctx context.Context) []ActionDesc
+	// ListActions returns descriptors of the actions the plugin can resolve
+	// to [Action]s. It may call the provider's API, for example to list its
+	// models. When it returns an error, the descriptors it returns with the
+	// error are still listed, so a plugin can report a failed listing and
+	// still describe the actions it knows without one.
+	ListActions(ctx context.Context) ([]ActionDesc, error)
 	// ResolveAction resolves an action type and ID to a [Action]. id is the
 	// bare action ID: the registry has already parsed the key and matched the
 	// provider to this plugin, so the prefix is gone by the time it arrives.
+	// It returns nil when the plugin does not serve the action.
+	//
+	// ResolveAction only builds the action. It has no context and must not
+	// call the network: the provider decides whether an ID exists when the
+	// action runs, with the request's context.
 	//
 	// The registry registers the returned action and then looks up the
 	// requested key, so the action's Register may cover sibling keys beyond

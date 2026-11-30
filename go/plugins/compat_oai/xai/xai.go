@@ -360,7 +360,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured xAI endpoint exposes, described
 // by the plugin's config schema and capabilities.
-func (x *XAI) ListActions(ctx context.Context) []api.ActionDesc {
+func (x *XAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &x.openAICompatible, x.modelOptions)
 }
 

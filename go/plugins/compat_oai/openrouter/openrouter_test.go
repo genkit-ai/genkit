@@ -509,7 +509,11 @@ func TestListActionsIsEmpty(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key"}
 	genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	if got := plugin.ListActions(ctx); len(got) != 0 {
+	got, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
 		t.Errorf("ListActions() returned %d descriptors, want none", len(got))
 	}
 	if plugin.ResolveAction(api.ActionTypeModel, "openai/gpt-5") == nil {

@@ -351,7 +351,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured DashScope endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (d *DashScope) ListActions(ctx context.Context) []api.ActionDesc {
+func (d *DashScope) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &d.openAICompatible, d.modelOptions)
 }
 

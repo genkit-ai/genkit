@@ -397,7 +397,9 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 func TestListActions(t *testing.T) {
 	names := func(g *genkit.Genkit) []string {
 		var names []string
-		for _, desc := range genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context()) {
+		// A failed listing still returns the configured models.
+		gotDescs, _ := genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context())
+		for _, desc := range gotDescs {
 			if desc.Type != api.ActionTypeModel {
 				t.Errorf("listed a %s action", desc.Type)
 			}
@@ -446,7 +448,8 @@ func TestListActions(t *testing.T) {
 		if ref := p.ModelRef("jev-1.13.0", nil); ref.Name() != "typesafe/jev-1.13.0" {
 			t.Errorf("ModelRef after a rename = %q, want the name Init read", ref.Name())
 		}
-		if desc := p.ListActions(t.Context())[0]; !strings.Contains(base.JSONString(desc.Metadata), `"label":"Pinned"`) {
+		gotDescs, _ := p.ListActions(t.Context()) // the server's listing fails
+		if desc := gotDescs[0]; !strings.Contains(base.JSONString(desc.Metadata), `"label":"Pinned"`) {
 			t.Errorf("the label from the prefixed key was not used")
 		}
 	})
@@ -709,7 +712,9 @@ func TestOpenRouter(t *testing.T) {
 	fake.Models = `{"data":[{"id":"liquid/d1","name":"Liquid: d1"},{"id":"upstage/solar-decide"}]}`
 	names := func(p *SystemOne) []string {
 		var names []string
-		for _, desc := range p.ListActions(t.Context()) {
+		// A failed listing still returns the configured models.
+		gotDescs, _ := p.ListActions(t.Context())
+		for _, desc := range gotDescs {
 			names = append(names, desc.Name)
 		}
 		return names

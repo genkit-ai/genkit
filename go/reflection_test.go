@@ -18,11 +18,13 @@ package genkit
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +35,7 @@ import (
 
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/core/tracing"
 	"github.com/firebase/genkit/go/v2/internal/tracingtest"
@@ -1175,4 +1178,41 @@ func defineTestStreamingAction[In, Out, Stream any](r api.Registry, name string,
 	a := core.NewStreamingActionOf(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
 	a.Register(r)
 	return a
+}
+
+// TestLogListFailure pins the logging of failed plugin listings: a failure
+// warns once, each repeat logs at debug level, and a success re-arms the
+// warning. A cancelled listing logs at debug level and leaves the warning
+// armed; one past its deadline warns.
+func TestLogListFailure(t *testing.T) {
+	var logged bytes.Buffer
+	handler := slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})
+	ctx := logger.WithContext(context.Background(), slog.New(handler))
+	g := &Genkit{}
+	broke := errors.New("listing broke")
+	check := func(step string, ctx context.Context, err error, warns, debugs int) {
+		t.Helper()
+		logged.Reset()
+		logListFailure(ctx, g, "p", err)
+		log := logged.String()
+		if got := strings.Count(log, "level=WARN"); got != warns {
+			t.Errorf("%s: %d warn records, want %d; log %q", step, got, warns, log)
+		}
+		if got := strings.Count(log, "level=DEBUG"); got != debugs {
+			t.Errorf("%s: %d debug records, want %d; log %q", step, got, debugs, log)
+		}
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	check("cancelled", cancelled, context.Canceled, 0, 1)
+	check("first failure", ctx, broke, 1, 0)
+	check("repeat failure", ctx, broke, 0, 1)
+	check("success", ctx, nil, 0, 0)
+	check("failure after a success", ctx, broke, 1, 0)
+
+	expired, cancelExpired := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+	defer cancelExpired()
+	check("success before a deadline", ctx, nil, 0, 0)
+	check("past its deadline", expired, context.DeadlineExceeded, 1, 0)
 }

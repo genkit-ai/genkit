@@ -758,7 +758,9 @@ func listResolvableActions(ctx context.Context, g *Genkit) []api.ActionDesc {
 			continue
 		}
 
-		for _, desc := range dp.ListActions(ctx) {
+		descs, err := dp.ListActions(ctx)
+		logListFailure(ctx, g, dp.Name(), err)
+		for _, desc := range descs {
 			if _, exists := keys[desc.Name]; !exists {
 				resolveDescSchemas(g.reg, &desc)
 				ads = append(ads, desc)
@@ -772,6 +774,28 @@ func listResolvableActions(ctx context.Context, g *Genkit) []api.ActionDesc {
 	})
 
 	return ads
+}
+
+// logListFailure logs a failed ListActions of the named plugin. The reflection
+// server lists on every Dev UI poll, so a failure is logged at warning level
+// once per run of failures and at debug level after that. A listing cancelled
+// by its caller is logged at debug level only and does not end the run; one
+// that passed its deadline counts as a failure, so a hung endpoint is not
+// silent.
+func logListFailure(ctx context.Context, g *Genkit, plugin string, err error) {
+	if err == nil {
+		g.listFailing.Delete(plugin)
+		return
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		logger.Debug(ctx, "action listing cancelled", "plugin", plugin, "error", err)
+		return
+	}
+	if _, failing := g.listFailing.Swap(plugin, struct{}{}); failing {
+		logger.Debug(ctx, "unable to list plugin actions", "plugin", plugin, "error", err)
+		return
+	}
+	logger.Warn(ctx, "unable to list plugin actions", "plugin", plugin, "error", err)
 }
 
 // resolveDescSchemas best-effort resolves any "genkit:" schema references in
