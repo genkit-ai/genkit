@@ -35,18 +35,13 @@ func dropDatalessSSEEvents(req *http.Request, next option.MiddlewareNext) (*http
 	if err != nil || resp == nil || resp.Body == nil || resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return resp, err
 	}
-	kind := eventStreamKind(req, resp)
-	if kind == notEventStream {
+	if !isEventStream(req, resp) {
 		return resp, err
 	}
 	if enc := resp.Header.Get("Content-Encoding"); enc != "" && !strings.EqualFold(enc, "identity") {
 		return resp, err
 	}
-	if kind == labelledEventStream {
-		resp.Body = newSSEFilter(resp.Body)
-	} else {
-		resp.Body = &sniffedSSEBody{src: resp.Body}
-	}
+	resp.Body = newSSEFilter(resp.Body)
 	// The filtered body is shorter than what the server declared.
 	resp.ContentLength = -1
 	resp.Header.Del("Content-Length")
@@ -62,98 +57,14 @@ func withStreamingRequest(ctx context.Context) context.Context {
 	return context.WithValue(ctx, streamingRequestKey{}, true)
 }
 
-type streamKind int
-
-const (
-	notEventStream      streamKind = iota
-	labelledEventStream            // labelled text/event-stream
-	maybeEventStream               // a streamed request's reply, labelled otherwise
-)
-
-// eventStreamKind reports whether resp is an SSE stream. One labelled
-// text/event-stream always is. For a request the plugin streams, the SDK
-// decodes any successful reply as SSE whatever its Content-Type, so a
-// gateway that labels the stream text/plain or not at all may be one too;
-// its body decides (see sniffedSSEBody).
-func eventStreamKind(req *http.Request, resp *http.Response) streamKind {
+// isEventStream reports whether the SDK will decode resp as SSE: it is
+// labelled text/event-stream, or it answers a request the plugin streams,
+// which the SDK decodes as SSE whatever its Content-Type.
+func isEventStream(req *http.Request, resp *http.Response) bool {
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if mediaType == "text/event-stream" {
-		return labelledEventStream
-	}
-	if streaming, _ := req.Context().Value(streamingRequestKey{}).(bool); !streaming {
-		return notEventStream
-	}
-	return maybeEventStream
+	streaming, _ := req.Context().Value(streamingRequestKey{}).(bool)
+	return streaming || mediaType == "text/event-stream"
 }
-
-// sniffedSSEBody filters a body only if it starts like an event stream: its
-// first non-blank line is a comment or a data, event, id or retry field.
-type sniffedSSEBody struct {
-	src io.ReadCloser
-	r   io.Reader // set by the first Read
-}
-
-func (b *sniffedSSEBody) Read(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
-	if b.r == nil {
-		b.r = sniffSSE(b.src)
-	}
-	return b.r.Read(p)
-}
-
-func (b *sniffedSSEBody) Close() error {
-	return b.src.Close()
-}
-
-// sniffSSE reads src up to the first non-blank line's field name and returns
-// a reader for the whole body: filtered if it is an event stream, as sent
-// otherwise.
-func sniffSSE(src io.Reader) io.Reader {
-	br := bufio.NewReader(src)
-	var seen []byte
-	start := -1 // index in seen of the first non-blank line
-	for {
-		c, err := br.ReadByte()
-		if err != nil {
-			// The body ended or failed before showing what it is: hand on
-			// what was read and then the error, unfiltered.
-			return io.MultiReader(bytes.NewReader(seen), errReader{err})
-		}
-		seen = append(seen, c)
-		if start < 0 {
-			if c == '\r' || c == '\n' {
-				if len(seen) > maxSniffedBlankBytes {
-					// Only blank lines so far; that reads as SSE, not as a
-					// document.
-					return newSSEFilter(io.NopCloser(io.MultiReader(bytes.NewReader(seen), br)))
-				}
-				continue
-			}
-			start = len(seen) - 1
-		}
-		name := seen[start : len(seen)-1]
-		if c == ':' || c == '\r' || c == '\n' || len(name) > len("retry") {
-			body := io.MultiReader(bytes.NewReader(seen), br)
-			switch string(name) {
-			case "", "data", "event", "id", "retry":
-				// An empty name is a comment: the line began with ':'.
-				return newSSEFilter(io.NopCloser(body))
-			}
-			return body
-		}
-	}
-}
-
-// maxSniffedBlankBytes bounds the leading blank lines sniffSSE reads before
-// deciding. A body that is only blank lines that far is treated as SSE.
-const maxSniffedBlankBytes = 64 << 10
-
-// errReader returns err from every Read.
-type errReader struct{ err error }
-
-func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 // maxHeldSSEFields bounds the total bytes sseFilter holds back for one event
 // before its first data line. Past it the fields are passed on as they are, leaving the

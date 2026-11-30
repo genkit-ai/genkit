@@ -17,6 +17,7 @@ package compat_oai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -335,6 +336,18 @@ func TestStreamingSkipsKeepAlivesInUnlabelledStreams(t *testing.T) {
 			}
 		})
 	}
+	// Leading lines that are not SSE fields or comments are dropped too.
+	for _, prefix := range []string{"\ufeff", "x-req: 1\n\n", " : ping\n\n"} {
+		t.Run(fmt.Sprintf("text/plain after %q", prefix), func(t *testing.T) {
+			got, err := streamTextAs(t, "text/plain", prefix+body)
+			if err != nil {
+				t.Fatalf("Generate() error = %v", err)
+			}
+			if got != "hello" {
+				t.Errorf("text = %q, want %q", got, "hello")
+			}
+		})
+	}
 }
 
 func TestDropDatalessSSEEventsOnStreamingRequests(t *testing.T) {
@@ -376,52 +389,9 @@ func TestDropDatalessSSEEventsOnStreamingRequests(t *testing.T) {
 	}
 }
 
-// TestSniffedSSEBody pins that an unlabelled reply is filtered only when it
-// starts like an event stream; anything else reaches the SDK as sent.
-func TestSniffedSSEBody(t *testing.T) {
-	html := "<!DOCTYPE html>\n<html>\n\n<body>502 Bad Gateway</body>\n\n</html>\n"
-	prettyJSON := "{\n\n  \"error\": {\"message\": \"quota\"}\n\n}\n"
-	tests := []struct{ name, in, want string }{
-		{"HTML page", html, html},
-		{"pretty-printed JSON", prettyJSON, prettyJSON},
-		{"JSON after blank lines", "\n\n" + prettyJSON, "\n\n" + prettyJSON},
-		{"a field-like word that is not a field", "dataset: x\n\n", "dataset: x\n\n"},
-		{"keep-alive first", ": ka\n\ndata: x\n\n", "data: x\n\n"},
-		{"blank lines, then a keep-alive", "\n\n: ka\n\ndata: x\n\n", "data: x\n\n"},
-		{"data first", "data: x\n\n", "data: x\n\n"},
-		{"data with no colon", "data\ndata: x\n\n", "data\ndata: x\n\n"},
-		{"event first", "event: e\ndata: x\n\n", "event: e\ndata: x\n\n"},
-		{"retry only", "retry: 5\n\n", ""},
-		{"CRLF", "\r\n: ka\r\n\r\ndata: x\r\n\r\n", "data: x\n\n"},
-		{"blank lines past the sniff limit", strings.Repeat("\n", maxSniffedBlankBytes+1) + "data: x\n\n", "data: x\n\n"},
-		{"empty", "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			body := &sniffedSSEBody{src: io.NopCloser(iotest.OneByteReader(strings.NewReader(tt.in)))}
-			got, err := io.ReadAll(body)
-			if err != nil {
-				t.Fatalf("ReadAll() error = %v", err)
-			}
-			if string(got) != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-
-	t.Run("error before the body shows what it is", func(t *testing.T) {
-		boom := errors.New("connection reset")
-		body := &sniffedSSEBody{src: io.NopCloser(io.MultiReader(strings.NewReader("\n\n"), iotest.ErrReader(boom)))}
-		got, err := io.ReadAll(body)
-		if !errors.Is(err, boom) || string(got) != "\n\n" {
-			t.Errorf("ReadAll() = %q, %v; want %q, %v", got, err, "\n\n", boom)
-		}
-	})
-}
-
 // TestStreamingNonSSEReplyStillFails pins that a gateway page or JSON error
-// sent with a 200 on a streaming request fails as it did without the filter,
-// rather than having its lines dropped and reading as an empty completion.
+// sent with a 200 on a streaming request still fails rather than reading as
+// an empty completion.
 func TestStreamingNonSSEReplyStillFails(t *testing.T) {
 	tests := []struct{ name, contentType, body string }{
 		{"HTML page", "text/html", "<!DOCTYPE html>\n<html>\n\n<body>502 Bad Gateway</body>\n\n</html>\n"},
@@ -431,8 +401,8 @@ func TestStreamingNonSSEReplyStillFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := streamTextAs(t, tt.contentType, tt.body)
-			if err == nil || !strings.Contains(err.Error(), "unexpected end of JSON input") {
-				t.Errorf("Generate() error = %v, want the SDK's own decode error", err)
+			if err == nil || !strings.Contains(err.Error(), "no choices in completion") {
+				t.Errorf("Generate() error = %v, want %q", err, "no choices in completion")
 			}
 		})
 	}
