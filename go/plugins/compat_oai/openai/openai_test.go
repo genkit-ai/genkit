@@ -573,6 +573,7 @@ func TestIsChatModel(t *testing.T) {
 		// pass even when they carry a word that marks an OpenAI non-chat model.
 		"claude-sonnet-4-5", "meta-llama/Llama-3.1-8B-Instruct", "qwen2.5-7b-instruct", "acme-pro",
 		"my-realtime-llama", "llama-guard-moderation", "my-image-model", "ada-lovelace-7b", "adapter-llama",
+		"llama-3-davinci", "marie-curie-7b", "mistral-babbage:latest",
 	}
 	notChat := []string{
 		// Image, speech, transcription, realtime and Live.

@@ -552,7 +552,7 @@ var nonChatPrefixes = []string{
 // legacyCompletionID matches OpenAI's legacy completion, edit, similarity and
 // search model IDs and their fine-tunes, on any host.
 var legacyCompletionID = regexp.MustCompile(
-	`(^|-)(babbage|curie|davinci)(-|:|$)|^((text|code)-)?ada(-\d{3})?(:|$)|^(text|code)-(similarity|search)-`)
+	`^((text|code)-)?(babbage|curie|davinci)(-|:|$)|^((text|code)-)?ada(-\d{3})?(:|$)|^(text|code)-(similarity|search)-`)
 
 // nonChatMarkers are ID words that mark models Chat Completions does not
 // serve.
