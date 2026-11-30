@@ -67,7 +67,7 @@ type WeatherInput struct {
 }
 
 var WeatherTool = genkit.DefineTool(g, "getWeather", "fetches current weather for a location",
-	func(ctx *ai.ToolContext, input *WeatherInput) (string, error) {
+	func(ctx context.Context, input *WeatherInput) (string, error) {
 		// Implementation logic
 		return "Sunny", nil
 	},

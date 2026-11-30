@@ -445,3 +445,73 @@ Behavior that changes:
 - **A data prompt keeps the `GenerateData` rules**: a blocked response is an
   error, and a response with no text yields the zero value. A text prompt
   returns the response text as `GenerateText` does.
+
+## Tools take a `context.Context`, and `ToolContext` is removed
+
+A tool function takes a plain `context.Context`. The verbs in package
+`ai/tool` act on the running call through it, so `ai.ToolContext` and the
+deprecated tool API around it are removed.
+
+```go
+// v1
+genkit.DefineTool(g, "getWeather", "Gets the weather",
+	func(ctx *ai.ToolContext, in WeatherInput) (string, error) { ... })
+
+// v2
+genkit.DefineTool(g, "getWeather", "Gets the weather",
+	func(ctx context.Context, in WeatherInput) (string, error) { ... })
+```
+
+Inside a tool:
+
+| v1 | v2 |
+| --- | --- |
+| `ctx.Interrupt(&ai.InterruptOptions{Metadata: m})`, `ai.InterruptWith(ctx, v)` | `tool.Interrupt(ctx, v)` |
+| `ctx.IsResumed()`, `ctx.Resumed`, `ai.IsToolResumed(ctx)` | `resume, ok := tool.ResumeData[T](ctx)`, or a resume parameter with `genkit.DefineResumableTool` |
+| `ai.ResumedValue[T](ctx, key)` | `tool.ResumeData[T](ctx)` with a struct that names the fields |
+| `ctx.OriginalInput`, `ai.OriginalInputAs[T](ctx)` | `tool.OriginalInput[T](ctx)` |
+| a `*ai.MultipartToolResponse` from `genkit.DefineMultipartTool` | `tool.AttachParts(ctx, parts...)` and `tool.AttachMetadata(ctx, m)` from any tool |
+
+`tool.AttachMetadata` is new. It sets the response metadata that a multipart
+tool returned in v1, and it merges across calls, a later key replacing an
+earlier one.
+
+```go
+// v1
+genkit.DefineMultipartTool(g, "chart", "Draws a chart",
+	func(ctx *ai.ToolContext, in ChartInput) (*ai.MultipartToolResponse, error) {
+		return &ai.MultipartToolResponse{
+			Output:   "drawn",
+			Content:  []*ai.Part{ai.NewMediaPart("image/png", png)},
+			Metadata: map[string]any{"source": "plotter"},
+		}, nil
+	})
+
+// v2
+genkit.DefineTool(g, "chart", "Draws a chart",
+	func(ctx context.Context, in ChartInput) (string, error) {
+		tool.AttachParts(ctx, ai.NewMediaPart("image/png", png))
+		tool.AttachMetadata(ctx, map[string]any{"source": "plotter"})
+		return "drawn", nil
+	})
+```
+
+The output schema now comes from the output type, as for any tool.
+
+On the caller side, the verbs that answer an interrupt are on the part or on
+the claimed call, and `ai.WithResume` takes both kinds of part:
+
+| v1 | v2 |
+| --- | --- |
+| `t.Restart(part, &ai.RestartOptions{...})`, `t.RestartWith(part, ...)` | `call, _ := t.Interrupted(part)` then `call.Restart(resume)` or `call.RestartWithInput(in, resume)`; or `part.ToToolRestart(resume)` |
+| `t.Respond(part, out, ...)`, `t.RespondWith(part, out, ...)` | `call.Respond(out)`, or `part.ToToolResponse(out)` |
+| `ai.WithToolRestarts(parts...)`, `ai.WithToolResponses(parts...)` | `ai.WithResume(parts...)` |
+
+Also removed: `genkit.DefineToolWithInputSchema` and
+`ai.NewToolWithInputSchema` (use `DefineTool` or `NewTool` with
+`ai.WithInputSchema` and `In = any`), `ai.MultipartToolFunc`, the `ai.ToolDef`
+alias (use `ai.ToolAction`), the `Respond` and `Restart` methods of the
+`ai.Tool` interface, and the option types `ai.InterruptOptions`,
+`ai.RestartOptions`, `ai.RespondOptions`, `ai.RestartWithOption`,
+`ai.RespondWithOption`, `ai.WithNewInput`, `ai.WithResumedMetadata`, and
+`ai.WithResponseMetadata`.

@@ -83,7 +83,8 @@ func partSinkContext() (context.Context, func() []*ai.Part) {
 	ctx := base.ToolPartSinkKey.NewContext(context.Background(), sink)
 	return ctx, func() []*ai.Part {
 		var parts []*ai.Part
-		for _, p := range sink.Close() {
+		attached, _ := sink.Close()
+		for _, p := range attached {
 			parts = append(parts, p.(*ai.Part))
 		}
 		return parts

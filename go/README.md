@@ -515,7 +515,7 @@ type WeatherInput struct {
 // The model sees a JSON schema inferred from WeatherInput.
 weatherTool := genkit.DefineTool(g, "getWeather",
     "Gets the current weather for a location",
-    func(ctx *ai.ToolContext, input WeatherInput) (string, error) {
+    func(ctx context.Context, input WeatherInput) (string, error) {
         return fmt.Sprintf("Weather in %s: 72°F and sunny", input.Location), nil
     },
 )
@@ -538,7 +538,7 @@ if errors.Is(err, ErrNoSuchCity) {
 return pop, err // any other error stops the generation
 ```
 
-`tool.SendChunk` streams progress while a tool runs, and `tool.AttachParts` adds media to its response.
+`tool.SendChunk` streams progress while a tool runs, and `tool.AttachParts` and `tool.AttachMetadata` add media and metadata to its response.
 
 [Docs](https://genkit.dev/docs/go/tool-calling/) &middot; [Example](samples/basic-tools/main.go)
 

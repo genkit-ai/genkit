@@ -24,6 +24,7 @@ import (
 
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/tracing"
+	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/firebase/genkit/go/v2/internal/registry"
 	"github.com/firebase/genkit/go/v2/internal/tracingtest"
 	"github.com/google/go-cmp/cmp"
@@ -308,7 +309,7 @@ func assertNoPanic(t *testing.T, fn func()) {
 func defineFakeTool(t *testing.T, r api.Registry, name, description string) Tool {
 	t.Helper()
 	return defineTool(r, name, description,
-		func(ctx *ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "tool result: " + input.Value, nil
@@ -340,4 +341,48 @@ func defineFakeEmbedder(t *testing.T, r api.Registry, name string) Embedder {
 		}
 		return &EmbedResponse{Embeddings: embeddings}, nil
 	})
+}
+
+// Stand-ins for the in-tool verbs of package ai/tool, which this package's own
+// tests cannot import, and for building resume parts without the error
+// results of the public verbs.
+
+// interruptErr is the error tool.Interrupt returns for data.
+func interruptErr(data map[string]any) error {
+	return &base.ToolInterruptError{Data: data}
+}
+
+// isResumed reports whether ctx is a restarted tool call.
+func isResumed(ctx context.Context) bool {
+	return base.ToolResumeKey.FromContext(ctx) != nil
+}
+
+// resumedData returns the resume payload of a restarted tool call as a map,
+// empty for a bare restart, and nil on a first call.
+func resumedData(ctx context.Context) map[string]any {
+	v := base.ToolResumeKey.FromContext(ctx)
+	if v == nil {
+		return nil
+	}
+	if m, ok := base.ConvertTo[map[string]any](v); ok && m != nil {
+		return m
+	}
+	return map[string]any{}
+}
+
+// originalInput returns the input a restarted call replaced, or nil.
+func originalInput(ctx context.Context) any {
+	return base.ToolOriginalInputKey.FromContext(ctx)
+}
+
+// restartPart builds the part that restarts the interrupted request p with
+// resume, replacing its input when newInput is not nil.
+func restartPart(p *Part, resume, newInput any) *Part {
+	return buildRestartPart(p, resume, newInput, !base.IsNil(newInput))
+}
+
+// respondPart builds the part that answers the interrupted request p with
+// output and response metadata.
+func respondPart(p *Part, output any, metadata map[string]any) *Part {
+	return newResponsePart(p, output, metadata)
 }

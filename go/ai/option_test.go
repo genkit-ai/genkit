@@ -135,21 +135,6 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		}
 	})
 
-	t.Run("tool responses and restarts append", func(t *testing.T) {
-		g := applyGen(
-			WithToolResponses(NewTextPart("r1")),
-			WithToolResponses(NewTextPart("r2")),
-			WithToolRestarts(NewTextPart("s1")),
-			WithToolRestarts(NewTextPart("s2")),
-		)
-		if len(g.RespondParts) != 2 {
-			t.Errorf("len(RespondParts) = %d, want 2", len(g.RespondParts))
-		}
-		if len(g.RestartParts) != 2 {
-			t.Errorf("len(RestartParts) = %d, want 2", len(g.RestartParts))
-		}
-	})
-
 	t.Run("resume sorts parts by kind and appends", func(t *testing.T) {
 		g := applyGen(
 			WithResume(
@@ -673,7 +658,7 @@ func TestWithInputTypeAppliesToTools(t *testing.T) {
 	var _ PromptOption = WithInputType(withInputTypeQuery{})
 
 	tl := NewTool("withInputTypeTool", "takes a typed input",
-		func(ctx *ToolContext, in any) (string, error) { return "ok", nil },
+		func(ctx context.Context, in any) (string, error) { return "ok", nil },
 		WithInputType(withInputTypeQuery{}))
 
 	props, ok := tl.Definition().InputSchema["properties"].(map[string]any)

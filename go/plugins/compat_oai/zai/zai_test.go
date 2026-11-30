@@ -316,7 +316,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 		g,
 		"lookup",
 		"Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil

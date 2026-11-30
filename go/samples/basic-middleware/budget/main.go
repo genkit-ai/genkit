@@ -85,7 +85,7 @@ func main() {
 	}
 
 	openBox := genkit.DefineTool(g, "openBox", "Opens a numbered box and says what is inside.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Box int `json:"box"`
 		}) (string, error) {
 			if note, ok := boxes[in.Box]; ok {

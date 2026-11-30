@@ -993,24 +993,6 @@ func WithResume(parts ...*Part) GenerateOption {
 	return o
 }
 
-// WithToolResponses provides resolved responses for interrupted tool calls.
-// Repeating this option appends.
-//
-// Deprecated: Use [WithResume], which takes response and restart parts
-// in one list.
-func WithToolResponses(parts ...*Part) GenerateOption {
-	return &generateOptions{RespondParts: parts}
-}
-
-// WithToolRestarts re-executes interrupted tool calls with additional metadata.
-// Repeating this option appends.
-//
-// Deprecated: Use [WithResume], which takes restart and response parts
-// in one list.
-func WithToolRestarts(parts ...*Part) GenerateOption {
-	return &generateOptions{RestartParts: parts}
-}
-
 // toolOptions holds configuration options for defining tools.
 type toolOptions struct {
 	inputOptions

@@ -101,7 +101,7 @@ func main() {
 
 	// A demo tool the model can call to fetch (fake) weather data.
 	getWeather := genkit.DefineTool(g, "getWeather", "Gets the current weather for a given city.",
-		func(_ *ai.ToolContext, in weatherInput) (weatherOutput, error) {
+		func(_ context.Context, in weatherInput) (weatherOutput, error) {
 			// Deterministic pseudo-random values so the demo is stable per-city.
 			var seed int
 			for _, c := range in.City {

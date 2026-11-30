@@ -44,7 +44,7 @@ func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.In
 		usage = &ai.GenerationUsage{InputTokens: 10}
 	}
 	step := genkit.DefineTool(g, "step", "takes a step",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			V string `json:"v"`
 		}) (string, error) {
 			return "stepped", nil
@@ -166,7 +166,7 @@ func TestBudgetRunScopeCountsSubagents(t *testing.T) {
 		})),
 	})
 	ask := genkit.DefineTool(g, "ask", "asks the child agent",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			V string `json:"v"`
 		}) (string, error) {
 			out, err := child.RunText(ctx, "question")
@@ -347,7 +347,7 @@ func TestBudgetInterruptCannotPauseSpendInATool(t *testing.T) {
 		return resp, nil
 	})
 	check := genkit.DefineTool(g, "check", "asks another model",
-		func(ctx *ai.ToolContext, _ struct{}) (string, error) {
+		func(ctx context.Context, _ struct{}) (string, error) {
 			resp, err := genkit.Generate(ctx, g, ai.WithModel(inner), ai.WithPrompt("check"))
 			if err != nil {
 				return "", err

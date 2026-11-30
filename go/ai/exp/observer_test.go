@@ -41,7 +41,7 @@ func TestObserverSeesEveryModelCall(t *testing.T) {
 	inner := defineTestModel(reg, "test/inner", nil, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return &ai.ModelResponse{Message: ai.NewModelTextMessage("inner")}, nil
 	})
-	ask := defineTestTool(reg, "ask", "Asks another model.", func(tc *ai.ToolContext, _ any) (string, error) {
+	ask := defineTestTool(reg, "ask", "Asks another model.", func(tc context.Context, _ any) (string, error) {
 		resp, err := inner.Generate(tc, &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("q")}}, nil)
 		if err != nil {
 			return "", err
@@ -157,7 +157,7 @@ func (o observing) New(context.Context) (*ai.Hooks, error) {
 func TestObserverAddedInTheFirstIteration(t *testing.T) {
 	reg := newTestRegistry(t)
 	ai.ConfigureFormats(reg)
-	noop := defineTestTool(reg, "noop", "Does nothing.", func(*ai.ToolContext, any) (string, error) { return "ok", nil })
+	noop := defineTestTool(reg, "noop", "Does nothing.", func(context.Context, any) (string, error) { return "ok", nil })
 	defineTestModel(reg, "test/looping", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
 		func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			if req.Messages[len(req.Messages)-1].Role == ai.RoleTool {

@@ -154,7 +154,7 @@ m := ollama.Model(g, "llama3.1")
 
 // Define a tool
 weatherTool := genkit.DefineTool(g, "getWeather", "gets the weather",
- func(ctx *ai.ToolContext, input *WeatherInput) (*WeatherOutput, error) {
+ func(ctx context.Context, input *WeatherInput) (*WeatherOutput, error) {
   return &WeatherOutput{Temp: 72}, nil
  },
 )

@@ -67,7 +67,7 @@ func TestGenkitToolAndModel(t *testing.T) {
 	g := genkit.MustInit(ctx)
 
 	tool := genkit.DefineTool(g, "getWeather", "gets the weather",
-		func(ctx *ai.ToolContext, city string) (string, error) { return "sunny in " + city, nil })
+		func(ctx context.Context, city string) (string, error) { return "sunny in " + city, nil })
 	model := defineToolCallingModel(g)
 
 	if _, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("weather?"), ai.WithTools(tool)); err != nil {

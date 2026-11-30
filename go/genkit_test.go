@@ -376,7 +376,7 @@ func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
 		})
 	tool := ai.NewTool("toolplugin/tool", "a tool shipped by a plugin",
-		func(ctx *ai.ToolContext, in string) (string, error) {
+		func(ctx context.Context, in string) (string, error) {
 			return in + "!", nil
 		})
 	return []api.Action{model, tool}, nil
@@ -387,7 +387,7 @@ func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
 // and it only compiles because *ai.ToolAction satisfies api.Action.
 func TestListTools(t *testing.T) {
 	g := MustInit(context.Background())
-	echo := func(ctx *ai.ToolContext, in string) (string, error) { return in, nil }
+	echo := func(ctx context.Context, in string) (string, error) { return in, nil }
 	// Defined out of order, and with a flow sharing a tool's name, to check
 	// that each tool is listed once and sorted.
 	DefineTool(g, "zeta", "zeta tool", echo)

@@ -843,10 +843,14 @@ func LookupBackgroundModel(g *Genkit, name string) ai.BackgroundModel {
 //
 // The `name` is the identifier the model uses to request the tool. The `description`
 // helps the model understand when to use the tool. The function `fn` implements
-// the tool's logic, taking an [ai.ToolContext] and an input of type `In`, and
+// the tool's logic, taking a [context.Context] and an input of type `In`, and
 // returning an output of type `Out`. The input and output types determine the
 // `inputSchema` and `outputSchema` in the tool's definition, which guide the model
 // on how to provide input and interpret output.
+//
+// Inside fn, the verbs of package [github.com/firebase/genkit/go/v2/ai/tool]
+// act on the running call through ctx, for example to attach media to the
+// response or to stream progress.
 //
 // A tool that pauses generation to ask the caller something is defined with
 // [DefineResumableTool] instead, which hands it the caller's answer.
@@ -870,7 +874,7 @@ func LookupBackgroundModel(g *Genkit, name string) ai.BackgroundModel {
 // Example:
 //
 //	weatherTool := genkit.DefineTool(g, "getWeather", "Fetches the weather for a given city",
-//		func(ctx *ai.ToolContext, city string) (string, error) {
+//		func(ctx context.Context, city string) (string, error) {
 //			// In a real scenario, call a weather API
 //			log.Printf("Tool: Fetching weather for %s", city)
 //			if city == "Paris" {
@@ -980,132 +984,6 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 //	}
 func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableToolAction[In, Out, Res] {
 	t := ai.NewResumableTool(name, description, fn, opts...)
-	t.Register(g.reg)
-	return t
-}
-
-// DefineToolWithInputSchema defines a tool with a custom input schema that can be used by models during generation,
-// registers it as a [core.Action] of type Tool, and returns the concrete [ai.ToolAction].
-//
-// This variant of [DefineTool] allows specifying a JSON Schema for the tool's input, providing more
-// control over input validation and model guidance. The input parameter to the tool function will be
-// of type `any` and should be validated/processed according to the schema.
-//
-// The `name` is the identifier the model uses to request the tool. The `description` helps the model
-// understand when to use the tool. The `inputSchema` defines the expected structure and constraints
-// of the input. The function `fn` implements the tool's logic, taking an [ai.ToolContext] and an
-// input of type `any`, and returning an output of type `Out`.
-//
-// Deprecated: Use [DefineTool] with [ai.WithInputSchema] instead.
-//
-// Example:
-//
-//	// Define a custom input schema
-//	inputSchema := map[string]any{
-//		"type": "object",
-//		"properties": map[string]any{
-//			"city": map[string]any{"type": "string"},
-//			"unit": map[string]any{
-//				"type": "string",
-//				"enum": []any{"C", "F"},
-//			},
-//		},
-//		"required": []string{"city"},
-//	}
-//
-//	// Define the tool with the schema
-//	weatherTool := genkit.DefineTool(g, "getWeather",
-//		"Fetches the weather for a given city with unit preference",
-//		func(ctx *ai.ToolContext, input any) (string, error) {
-//			// Parse and validate input
-//			data := input.(map[string]any)
-//			city := data["city"].(string)
-//			unit := "C" // default
-//			if u, ok := data["unit"].(string); ok {
-//				unit = u
-//			}
-//			// Implementation...
-//			return fmt.Sprintf("Weather in %s: 25°%s", city, unit), nil
-//		},
-//		ai.WithInputSchema(inputSchema),
-//	)
-func DefineToolWithInputSchema[Out any](g *Genkit, name, description string, inputSchema map[string]any, fn ai.ToolFunc[any, Out]) *ai.ToolAction[any, Out] {
-	t := ai.NewTool(name, description, fn, ai.WithInputSchema(inputSchema))
-	t.Register(g.reg)
-	return t
-}
-
-// DefineMultipartTool defines a multipart tool that can be used by models during generation,
-// registers it as a [core.Action] of type Tool, and returns the concrete
-// [ai.ToolAction].
-// Unlike regular tools that return just an output value, multipart tools can return
-// both an output value and additional content parts (like images or other media).
-//
-// The `name` is the identifier the model uses to request the tool. The `description`
-// helps the model understand when to use the tool. The function `fn` implements
-// the tool's logic, taking an [ai.ToolContext] and an input of type `In`, and
-// returning an [ai.MultipartToolResponse] which contains both the output and optional
-// content parts.
-//
-// For multipart tools that don't need to be registered (e.g., dynamically created tools),
-// use [ai.NewMultipartTool] instead.
-//
-// # Options
-//
-// An explicit input schema stands in for In, which must then be any; the
-// output options describe the logical output (the envelope's output field)
-// the tool advertises, and carry no such constraint.
-//
-//   - [ai.WithInputSchema]: Provide a JSON schema for the input
-//   - [ai.WithInputSchemaName]: Reference a pre-registered input schema by name
-//   - [ai.WithInputType]: Derive the input schema from a Go value
-//   - [ai.WithOutputSchema]: Provide a JSON schema for the advertised output
-//   - [ai.WithOutputSchemaName]: Reference a pre-registered output schema by name
-//   - [ai.WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
-//
-// Example:
-//
-//	type ImageGenInput struct {
-//		Prompt string `json:"prompt"`
-//		Style  string `json:"style,omitempty"`
-//	}
-//
-//	imageGenTool := genkit.DefineMultipartTool(g, "generateImage", "Generates an image from a text prompt",
-//		func(ctx *ai.ToolContext, input ImageGenInput) (*ai.MultipartToolResponse, error) {
-//			// In a real scenario, call an image generation API
-//			log.Printf("Tool: Generating image for prompt: %s", input.Prompt)
-//
-//			// Generate image bytes (placeholder)
-//			imageBytes := []byte{...}
-//
-//			return &ai.MultipartToolResponse{
-//				Output: map[string]any{
-//					"status": "success",
-//					"prompt": input.Prompt,
-//				},
-//				Content: []*ai.Part{
-//					ai.NewMediaPart("image/png", string(imageBytes)),
-//				},
-//			}, nil
-//		},
-//	)
-//
-//	// Use the tool in a generation request:
-//	resp, err := genkit.Generate(ctx, g,
-//		ai.WithPrompt("Create an image of a sunset over mountains"),
-//		ai.WithTools(imageGenTool),
-//	)
-//	if err != nil {
-//		log.Fatalf("Generate failed: %v", err)
-//	}
-//
-//	fmt.Println(resp.Text())
-//
-// Deprecated: Use [DefineTool] and attach content parts with
-// [github.com/firebase/genkit/go/v2/ai/tool.AttachParts], which keeps the output
-// type (and therefore the advertised output schema).
-func DefineMultipartTool[In any](g *Genkit, name, description string, fn ai.MultipartToolFunc[In], opts ...ai.ToolOption) *ai.ToolAction[In, *ai.MultipartToolResponse] {
-	t := ai.NewMultipartTool(name, description, fn, opts...)
 	t.Register(g.reg)
 	return t
 }

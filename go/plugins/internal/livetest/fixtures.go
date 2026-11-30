@@ -16,6 +16,7 @@ package livetest
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -30,6 +31,7 @@ import (
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/ai/tool"
 )
 
 // The tools carry made-up names and made-up results, so a correct answer can
@@ -92,7 +94,7 @@ type fixtures struct {
 	started         chan struct{}
 	holdDiagnostics atomic.Bool
 	// swatch returns a red image inside its tool response.
-	swatch *ai.ToolAction[swatchInput, *ai.MultipartToolResponse]
+	swatch *ai.ToolAction[swatchInput, map[string]any]
 }
 
 // errLookupDown is the failure lookupOrder reports while failing.
@@ -103,7 +105,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.gablorken = genkit.DefineTool(g, "gablorken",
 		"Calculates a gablorken. Use it whenever asked for a gablorken.",
-		func(_ *ai.ToolContext, in gablorkenInput) (float64, error) {
+		func(_ context.Context, in gablorkenInput) (float64, error) {
 			// One more than the power, so a model that has seen a result
 			// cannot work out the next one without the tool.
 			return math.Pow(in.Value, in.Over) + 1, nil
@@ -111,13 +113,12 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.transfer = genkit.DefineTool(g, "transferFunds",
 		"Sends money to a person and returns a confirmation code. The app pauses each transfer until the account owner confirms it.",
-		func(tc *ai.ToolContext, in transferInput) (transferResult, error) {
-			if !tc.IsResumed() {
-				return transferResult{}, tc.Interrupt(&ai.InterruptOptions{
-					Metadata: map[string]any{"reason": "needs approval"},
-				})
+		func(ctx context.Context, in transferInput) (transferResult, error) {
+			resume, resumed := tool.ResumeData[map[string]any](ctx)
+			if !resumed {
+				return transferResult{}, tool.Interrupt(ctx, map[string]any{"reason": "needs approval"})
 			}
-			if approved, _ := tc.Resumed["approved"].(bool); approved {
+			if approved, _ := resume["approved"].(bool); approved {
 				return transferResult{Status: "completed", Confirmation: transferCode}, nil
 			}
 			return transferResult{Status: "rejected by the account owner"}, nil
@@ -125,7 +126,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.lookupOrder = genkit.DefineTool(g, "lookupOrder",
 		"Looks up the shipping status of an order by its ID.",
-		func(_ *ai.ToolContext, in orderInput) (orderResult, error) {
+		func(_ context.Context, in orderInput) (orderResult, error) {
 			// Parallel tool calls run concurrently, so the claim on a
 			// failure is a compare-and-swap, not a load then a decrement.
 			for n := f.failLookups.Load(); n > 0; n = f.failLookups.Load() {
@@ -138,7 +139,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.diagnostics = genkit.DefineTool(g, "runDiagnostics",
 		"Runs a diagnostic scan on a target system and returns its report.",
-		func(tc *ai.ToolContext, _ diagnosticsInput) (string, error) {
+		func(tc context.Context, _ diagnosticsInput) (string, error) {
 			if !f.holdDiagnostics.Load() {
 				return "All systems nominal.", nil
 			}
@@ -154,13 +155,11 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 			}
 		})
 
-	f.swatch = genkit.DefineMultipartTool(g, "fetchSwatch",
+	f.swatch = genkit.DefineTool(g, "fetchSwatch",
 		"Fetches the color swatch with the given name as an image.",
-		func(_ *ai.ToolContext, _ swatchInput) (*ai.MultipartToolResponse, error) {
-			return &ai.MultipartToolResponse{
-				Output:  map[string]any{"attached": true},
-				Content: []*ai.Part{ai.NewMediaPart("image/png", RedImage)},
-			}, nil
+		func(ctx context.Context, _ swatchInput) (map[string]any, error) {
+			tool.AttachParts(ctx, ai.NewMediaPart("image/png", RedImage))
+			return map[string]any{"attached": true}, nil
 		})
 
 	return f

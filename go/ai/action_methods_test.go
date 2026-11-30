@@ -62,7 +62,7 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 		},
 		{
 			name: "tool",
-			action: NewTool("test/tool", "a test tool", func(ctx *ToolContext, in string) (string, error) {
+			action: NewTool("test/tool", "a test tool", func(ctx context.Context, in string) (string, error) {
 				return in + "!", nil
 			}),
 			atype: api.ActionTypeToolV2,

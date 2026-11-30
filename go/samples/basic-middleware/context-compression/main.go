@@ -103,14 +103,14 @@ func main() {
 	}
 
 	searchReports := genkit.DefineTool(g, "searchReports", "Searches for the IDs of reports about a project.",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Project string `json:"project"`
 		}) ([]string, error) {
 			return []string{"report-101", "report-102", "report-103"}, nil
 		})
 
 	fetchReport := genkit.DefineTool(g, "fetchReport", "Fetches the full text of one report by ID.",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			ReportID string `json:"reportId"`
 		}) (Report, error) {
 			r, ok := reports[input.ReportID]

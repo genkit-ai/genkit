@@ -512,7 +512,7 @@ func TestReasoningGoesBackAsThinkingChunk(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -571,7 +571,7 @@ func TestStreamedReasoningKeepsSignedBlocks(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result", nil
@@ -621,7 +621,7 @@ func TestStructuredOutputRequest(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return input.Value, nil

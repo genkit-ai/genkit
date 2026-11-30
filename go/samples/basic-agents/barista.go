@@ -63,9 +63,9 @@ type BaristaOrder struct {
 func defineBaristaAgent(g *genkit.Genkit) *aix.Agent[BaristaOrder] {
 	const name = "barista"
 
-	// The write side, an ordinary genkit.DefineTool tool. *ai.ToolContext
-	// embeds the context.Context, so the session lookup reads the same way
-	// it does anywhere else. Use tool.AttachParts if a tool needs to return
+	// The write side, an ordinary genkit.DefineTool tool. It takes a
+	// context.Context, so the session lookup reads the same way it does
+	// anywhere else. Use tool.AttachParts if a tool needs to return
 	// content alongside its output. The banker defines a resumable tool
 	// instead, for a call that waits for the customer's approval.
 	//
@@ -75,7 +75,7 @@ func defineBaristaAgent(g *genkit.Genkit) *aix.Agent[BaristaOrder] {
 	// appending a drink is one line and a typo is a compile error.
 	addToOrder := genkit.DefineTool(g, "addToOrder",
 		"Records one drink the customer ordered. Call it every time they ask for a drink.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Drink string `json:"drink" jsonschema_description:"The drink to add e.g. flat white"`
 		}) (string, error) {
 			sess := aix.SessionFromContext[BaristaOrder](ctx)

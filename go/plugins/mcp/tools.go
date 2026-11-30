@@ -149,13 +149,12 @@ func (c *GenkitMCPClient) fetchToolsPage(ctx context.Context, cursor mcp.Cursor)
 }
 
 // createToolFunction creates a Genkit tool function that will execute the MCP tool
-func (c *GenkitMCPClient) createToolFunction(mcpTool mcp.Tool) func(*ai.ToolContext, interface{}) (interface{}, error) {
+func (c *GenkitMCPClient) createToolFunction(mcpTool mcp.Tool) func(context.Context, interface{}) (interface{}, error) {
 	// Capture mcpTool by value for the closure
 	currentMCPTool := mcpTool
 	client := c.server.Client
 
-	return func(toolCtx *ai.ToolContext, args interface{}) (interface{}, error) {
-		ctx := toolCtx.Context // Get context from tool context
+	return func(ctx context.Context, args interface{}) (interface{}, error) {
 
 		// Convert the arguments to the format expected by MCP
 		callToolArgs, err := prepareToolArguments(currentMCPTool, args)

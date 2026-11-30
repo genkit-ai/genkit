@@ -28,12 +28,15 @@ func TestPartSink_DropsPartsAttachedAfterClose(t *testing.T) {
 	var s PartSink
 	s.Add("a")
 	s.Add("b")
-	if got := s.Close(); !slices.Equal(got, []any{"a", "b"}) {
-		t.Fatalf("Close() = %v, want [a b]", got)
+	s.AddMetadata(map[string]any{"k": 1})
+	s.AddMetadata(map[string]any{"k": 2})
+	if got, md := s.Close(); !slices.Equal(got, []any{"a", "b"}) || md["k"] != 2 {
+		t.Fatalf("Close() = %v, %v; want [a b] and the later metadata value", got, md)
 	}
 	s.Add("late")
-	if got := s.Close(); len(got) != 0 {
-		t.Errorf("Close() after a late Add = %v, want nothing", got)
+	s.AddMetadata(map[string]any{"late": true})
+	if got, md := s.Close(); len(got) != 0 || len(md) != 0 {
+		t.Errorf("Close() after a late Add = %v, %v; want nothing", got, md)
 	}
 	if len(s.parts) != 0 {
 		t.Errorf("sink holds %v after close, want nothing", s.parts)

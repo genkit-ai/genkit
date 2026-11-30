@@ -103,7 +103,7 @@ func main() {
 	// The tool's Generate is a separate call, which middleware on the outer
 	// Generate does not see.
 	factCheck := genkit.DefineTool(g, "factCheck", "Checks a claim and says whether it holds.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Claim string `json:"claim"`
 		}) (string, error) {
 			return genkit.GenerateText(ctx, g,

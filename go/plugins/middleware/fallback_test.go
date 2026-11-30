@@ -490,7 +490,7 @@ func TestFallbackSkipsDeadModelForRestOfCall(t *testing.T) {
 		return nil, status.Errorf(status.ErrNotFound, "model not found")
 	})
 	secondary := defineTestModel(t, g, "test/secondary", echoLoopModel(&secondaryCalls, 3))
-	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx *ai.ToolContext, in struct {
+	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx context.Context, in struct {
 		V string `json:"v"`
 	}) (string, error) {
 		return in.V, nil
@@ -528,7 +528,7 @@ func TestFallbackRetriesTransientFailureNextTurn(t *testing.T) {
 		return &ai.ModelResponse{Message: ai.NewModelTextMessage("primary ok")}, nil
 	})
 	secondary := defineTestModel(t, g, "test/secondary", echoLoopModel(&secondaryCalls, 2))
-	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx *ai.ToolContext, in struct {
+	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx context.Context, in struct {
 		V string `json:"v"`
 	}) (string, error) {
 		return in.V, nil

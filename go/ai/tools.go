@@ -32,20 +32,16 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
-// ToolFunc is the function type for tool implementations.
-type ToolFunc[In, Out any] = func(ctx *ToolContext, input In) (Out, error)
-
-// MultipartToolFunc is the function type for multipart tool implementations.
-// Unlike regular tools that return just an output value, multipart tools
-// can return both an output value and additional content parts (like media).
-type MultipartToolFunc[In any] = func(ctx *ToolContext, input In) (*MultipartToolResponse, error)
+// ToolFunc is the function type for tool implementations. Inside it, the
+// verbs of package [github.com/firebase/genkit/go/v2/ai/tool] act on the
+// running call through ctx.
+type ToolFunc[In, Out any] = func(ctx context.Context, input In) (Out, error)
 
 // ResumableToolFunc is the function type for tools created with
-// [NewResumableTool]. It receives a plain [context.Context]: the resume
-// parameter carries everything [ToolContext] exists for. It is nil on the
-// first call and non-nil when the tool is being re-executed after an
-// interrupt, holding the data the caller passed when restarting (the zero
-// value of Res for a bare restart).
+// [NewResumableTool]. The resume parameter is nil on the first call and
+// non-nil when the tool is being re-executed after an interrupt, holding the
+// data the caller passed when restarting (the zero value of Res for a bare
+// restart).
 type ResumableToolFunc[In, Out, Res any] = func(ctx context.Context, input In, resume *Res) (Out, error)
 
 // ToolArg is the interface for tool arguments. It is either a tool value
@@ -97,11 +93,11 @@ type ResumableToolAction[In, Out, Res any] struct {
 	registry api.Registry // Registry for schema resolution. Set when registered.
 }
 
-// ToolAction is the tool type [NewTool] and [LookupTool] return: an
-// [ResumableToolAction] whose resume payload is an untyped map,
-// the map a tool written against [ToolContext] reads from
-// [ToolContext.Resumed]. Every method of [ResumableToolAction] is
-// available on it, with [InterruptedCall.Restart] taking a map[string]any.
+// ToolAction is the tool type [NewTool] returns: a [ResumableToolAction]
+// whose resume payload is an untyped map, which the tool reads with
+// [github.com/firebase/genkit/go/v2/ai/tool.ResumeData]. Every method of
+// [ResumableToolAction] is available on it, with [InterruptedCall.Restart]
+// taking a map[string]any.
 type ToolAction[In, Out any] = ResumableToolAction[In, Out, map[string]any]
 
 // Pinned here so that breaking either interface fails the build at the type
@@ -111,13 +107,6 @@ var (
 	_ api.Action = (*ResumableToolAction[any, any, any])(nil)
 )
 
-// ToolDef is the previous name for [ToolAction]. It was renamed because it
-// read as a sibling of [ToolDefinition], the wire type a tool advertises to
-// the model, which it is not.
-//
-// Deprecated: use [ToolAction].
-type ToolDef[In, Out any] = ToolAction[In, Out]
-
 // Tool is the type-erased view of a tool: what a model can call, what
 // [Generate] accepts through [WithTools] and [Hooks.Tools], and what
 // [LookupTool] finds by name. The result of every constructor satisfies it.
@@ -125,8 +114,7 @@ type ToolDef[In, Out any] = ToolAction[In, Out]
 // A Tool runs. An interrupt it raised is resolved on the part, with
 // [Part.ToToolRestart] and [Part.ToToolResponse], or with the typed verbs of
 // the tool value when it is in scope (see
-// [ResumableToolAction.Interrupted]). The Respond and Restart methods here
-// are deprecated.
+// [ResumableToolAction.Interrupted]).
 type Tool interface {
 	ToolArg
 	// Definition returns the definition for this tool to be passed to models.
@@ -135,14 +123,6 @@ type Tool interface {
 	RunRaw(ctx context.Context, input any) (any, error)
 	// RunRawMultipart runs this tool and returns the full [MultipartToolResponse].
 	RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error)
-	// Respond creates a part that answers an interrupted tool request.
-	//
-	// Deprecated: Use [Part.ToToolResponse].
-	Respond(toolReq *Part, outputData any, opts *RespondOptions) *Part
-	// Restart creates a part that re-executes an interrupted tool request.
-	//
-	// Deprecated: Use [Part.ToToolRestart].
-	Restart(toolReq *Part, opts *RestartOptions) *Part
 	// Register registers the tool with the given registry.
 	Register(r api.Registry)
 }
@@ -172,159 +152,6 @@ func IsToolFailError(err error) bool {
 	return errors.As(err, &fail)
 }
 
-// InterruptOptions provides configuration for tool interruption.
-//
-// Deprecated: InterruptOptions is the argument of the deprecated
-// [ToolContext.Interrupt]. Use
-// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt] with a struct or a map.
-type InterruptOptions struct {
-	Metadata map[string]any
-}
-
-// RestartOptions provides configuration options for restarting a tool.
-//
-// Deprecated: RestartOptions is the argument of the deprecated
-// [ToolAction.Restart] and the value behind the deprecated [RestartWithOption]
-// constructors. Use [InterruptedCall.Restart] and
-// [InterruptedCall.RestartWithInput], or [Part.ToToolRestart] and
-// [Part.ToToolRestartWithInput], which take the resume data and the new input
-// directly.
-type RestartOptions struct {
-	// ReplaceInput allows replacing the existing input arguments to the tool with different ones,
-	// for example if the user revised an action before confirming. When input is replaced,
-	// the existing tool request will be amended in the message history.
-	ReplaceInput any
-	// ResumedMetadata is the metadata you want to provide to the tool to aide in reprocessing.
-	// Defaults to true if none is supplied.
-	ResumedMetadata any
-}
-
-// RespondOptions provides configuration options for responding to a tool request.
-//
-// Deprecated: RespondOptions is the argument of the deprecated
-// [ToolAction.Respond] and the value behind the deprecated
-// [WithResponseMetadata]. Set [Part.Metadata] on the part that
-// [InterruptedCall.Respond] or [Part.ToToolResponse] returns instead.
-type RespondOptions struct {
-	// Metadata is additional metadata to include in the response.
-	Metadata map[string]any
-}
-
-// RespondWithOption is a functional option for [ToolAction.RespondWith].
-//
-// Deprecated: RespondWithOption is the option type of the deprecated
-// [ToolAction.RespondWith]; [InterruptedCall.Respond] and
-// [Part.ToToolResponse] take none.
-type RespondWithOption[Out any] interface {
-	applyRespondWith(*RespondOptions)
-}
-
-// applyRespondWith applies the option to the respond options. Metadata is a
-// single-value slot, so the last [WithResponseMetadata] set wins.
-func (o *RespondOptions) applyRespondWith(opts *RespondOptions) {
-	if o.Metadata != nil {
-		opts.Metadata = o.Metadata
-	}
-}
-
-// WithResponseMetadata sets metadata for the response. Repeating this option
-// replaces the metadata rather than merging it.
-//
-// Deprecated: WithResponseMetadata only applies to the deprecated
-// [ToolAction.RespondWith]. Set [Part.Metadata] on the part that
-// [InterruptedCall.Respond] or [Part.ToToolResponse] returns instead.
-func WithResponseMetadata[Out any](meta map[string]any) RespondWithOption[Out] {
-	return &RespondOptions{Metadata: meta}
-}
-
-// RestartWithOption is a functional option for [ToolAction.RestartWith].
-//
-// Deprecated: RestartWithOption is the option type of the deprecated
-// [ToolAction.RestartWith]. [InterruptedCall.Restart] and
-// [InterruptedCall.RestartWithInput] take the resume data and the new input
-// directly.
-type RestartWithOption[In any] interface {
-	applyRestartWith(*RestartOptions)
-}
-
-// applyRestartWith applies the option to the restart options. The replacement
-// input and the resumed metadata are independent single-value slots, so the
-// last option to set each one wins.
-func (o *RestartOptions) applyRestartWith(opts *RestartOptions) {
-	if o.ReplaceInput != nil {
-		opts.ReplaceInput = o.ReplaceInput
-	}
-	if o.ResumedMetadata != nil {
-		opts.ResumedMetadata = o.ResumedMetadata
-	}
-}
-
-// WithNewInput sets a new input value to replace the original tool request input.
-// Repeating this option takes the last input set.
-//
-// Deprecated: WithNewInput only applies to the deprecated
-// [ToolAction.RestartWith]. Use [InterruptedCall.RestartWithInput], which
-// checks the input against the tool's In type, or
-// [Part.ToToolRestartWithInput].
-func WithNewInput[In any](input In) RestartWithOption[In] {
-	return &RestartOptions{ReplaceInput: input}
-}
-
-// WithResumedMetadata sets metadata to pass to the resumed tool execution.
-// The metadata will be available in the tool's [ToolContext.Resumed] field.
-// Repeating this option replaces the metadata rather than merging it.
-//
-// Deprecated: WithResumedMetadata only applies to the deprecated
-// [ToolAction.RestartWith]. Use [InterruptedCall.Restart], which checks the
-// data against the tool's Res type, or [Part.ToToolRestart].
-func WithResumedMetadata[In any](meta map[string]any) RestartWithOption[In] {
-	return &RestartOptions{ResumedMetadata: meta}
-}
-
-// ToolContext provides context and utility functions for tool execution.
-type ToolContext struct {
-	context.Context
-	// Resumed is the resume payload of a restarted call, as a map, and nil on
-	// a first call or when the restart answers a WrapTool hook's hold rather
-	// than the tool's own interrupt. A tool created with
-	// [NewResumableTool] receives the payload typed, as its resume
-	// parameter, instead.
-	Resumed map[string]any
-	// OriginalInput is the input the tool was first called with when the
-	// caller restarted it with a new one (see
-	// [InterruptedCall.RestartWithInput]), otherwise nil.
-	OriginalInput any
-}
-
-// Interrupt interrupts the tool execution and returns control to the caller
-// with the total model response so far. The provided metadata is preserved
-// and passed back via [ToolContext.Resumed] when the tool is restarted.
-//
-// Deprecated: Make the tool with [NewResumableTool] and pause it with
-// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt], which takes the payload
-// directly, a struct or a map. The tool receives the caller's answer as its
-// resume parameter, and the caller reads the payload back with [InterruptAs].
-func (tc *ToolContext) Interrupt(opts *InterruptOptions) error {
-	if opts == nil {
-		opts = &InterruptOptions{}
-	}
-	return &base.ToolInterruptError{Data: opts.Metadata}
-}
-
-// InterruptWith is a convenience function to interrupt a tool with a strongly-typed metadata value.
-// The metadata is converted to map[string]any via JSON marshaling.
-//
-// Deprecated: Make the tool with [NewResumableTool] and pause it with
-// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt], which takes the same typed
-// value. The tool receives the caller's answer as its resume parameter.
-func InterruptWith[T any](tc *ToolContext, meta T) error {
-	m, err := base.StructToMap(meta)
-	if err != nil {
-		return fmt.Errorf("InterruptWith: failed to convert metadata: %w", err)
-	}
-	return &base.ToolInterruptError{Data: m}
-}
-
 // InterruptAs returns the data an interrupted tool request carries, decoded
 // into T. A tool sends that data with
 // [github.com/firebase/genkit/go/v2/ai/tool.Interrupt]; it is what the tool chose
@@ -343,72 +170,6 @@ func InterruptAs[T any](p *Part) (T, bool) {
 		return zero, false
 	}
 	return base.ConvertTo[T](it.Data)
-}
-
-// IsResumed returns true if this tool execution is a resumption after an interrupt.
-func (tc *ToolContext) IsResumed() bool {
-	return tc.Resumed != nil
-}
-
-// IsToolResumed reports whether the current context is a resumed tool execution.
-// This is intended for use in middleware that needs to distinguish between
-// first-time and restarted tool calls.
-//
-// Deprecated: Use [github.com/firebase/genkit/go/v2/ai/tool.ResumeData], whose
-// second result reports the same from any context.
-func IsToolResumed(ctx context.Context) bool {
-	return base.ToolResumeKey.FromContext(ctx) != nil
-}
-
-// ResumedValue retrieves a typed value from the resumed metadata on ctx.
-// Returns the zero value and false if the key doesn't exist or the type doesn't match.
-// Accepts either a plain [context.Context] (useful in middleware) or a [*ToolContext],
-// which embeds [context.Context].
-//
-// Deprecated: Use [github.com/firebase/genkit/go/v2/ai/tool.ResumeData] with a
-// struct that names the fields you read, which decodes the whole payload at
-// once from any context.
-func ResumedValue[T any](ctx context.Context, key string) (T, bool) {
-	var zero T
-	m, ok := resumedMap(ctx)
-	if !ok {
-		return zero, false
-	}
-	v, ok := m[key]
-	if !ok {
-		return zero, false
-	}
-	return base.ConvertTo[T](v)
-}
-
-// resumedMap returns the resume payload of a restarted call as a map, and
-// false when the call is not a resumption. The payload rides the context as
-// the caller gave it, so a struct from a typed restart is converted here and
-// a map is handed over untouched.
-func resumedMap(ctx context.Context) (map[string]any, bool) {
-	v := base.ToolResumeKey.FromContext(ctx)
-	if v == nil {
-		return nil, false
-	}
-	m, ok := base.ConvertTo[map[string]any](v)
-	if !ok || m == nil {
-		// Still a resumption: an empty payload keeps IsResumed true.
-		return map[string]any{}, true
-	}
-	return m, true
-}
-
-// OriginalInputAs returns the original input typed appropriately.
-// Returns the zero value and false if not resumed or type doesn't match.
-//
-// Deprecated: Use [github.com/firebase/genkit/go/v2/ai/tool.OriginalInput], which
-// reads the same value from any context, a [ToolContext] included.
-func OriginalInputAs[T any](tc *ToolContext) (T, bool) {
-	var zero T
-	if tc.OriginalInput == nil {
-		return zero, false
-	}
-	return base.ConvertTo[T](tc.OriginalInput)
 }
 
 // toolStrictKey is the metadata key under metadata["tool"] used to carry the
@@ -477,42 +238,7 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 // A tool that pauses generation to ask the caller something is made with
 // [NewResumableTool] instead, which hands it the caller's answer.
 func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *ToolAction[In, Out] {
-	return newTool[In, Out, map[string]any]("ai.NewTool", name, description, opts, func(ctx context.Context, input In) (Out, error) {
-		return fn(newToolContext(ctx), input)
-	})
-}
-
-// NewToolWithInputSchema creates a new [ToolAction] with a custom input schema. It can be passed directly to [Generate].
-//
-// Deprecated: Use [NewTool] with [WithInputSchema] instead.
-func NewToolWithInputSchema[Out any](name, description string, inputSchema map[string]any, fn ToolFunc[any, Out]) *ToolAction[any, Out] {
-	return NewTool(name, description, fn, WithInputSchema(inputSchema))
-}
-
-// NewMultipartTool creates a new multipart [ToolAction]. It can be passed directly to [Generate].
-// Multipart tools can return both output data and additional content parts (like media).
-// Use [WithInputSchema] to provide a custom JSON schema instead of inferring from the type parameter.
-// Use [WithOutputSchema] or [WithOutputSchemaName] to advertise the logical
-// output the tool produces (the envelope's output field); the wire format
-// stays the multipart response envelope.
-//
-// Deprecated: Use [NewTool] and attach content parts with
-// [github.com/firebase/genkit/go/v2/ai/tool.AttachParts], which keeps the output
-// type (and therefore the advertised output schema).
-func NewMultipartTool[In any](name, description string, fn MultipartToolFunc[In], opts ...ToolOption) *ToolAction[In, *MultipartToolResponse] {
-	// Out is fixed to the multipart envelope, so only In can disagree with an
-	// explicit schema. WithOutputSchema describes the envelope's output field
-	// and carries no such constraint.
-	toolOpts := applyToolOptions[In]("ai.NewMultipartTool", name, opts)
-	metadata := toolMetadata(name, description, true, toolOpts.OutputSchema, base.SchemaMapFor[map[string]any]())
-	applyStrictMetadata(metadata, toolOpts.StrictSchema)
-	wrapped := func(ctx context.Context, input In) (*MultipartToolResponse, error) {
-		return runToolFunc(ctx, name, func(ctx context.Context) (*MultipartToolResponse, error) {
-			return fn(newToolContext(ctx), input)
-		})
-	}
-	action := core.NewAction(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
-	return &ToolAction[In, *MultipartToolResponse]{action: action}
+	return newTool[In, Out, map[string]any]("ai.NewTool", name, description, opts, fn)
 }
 
 // NewResumableTool creates a new unregistered [ResumableToolAction]: a
@@ -610,7 +336,7 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 	if outputSchema == nil {
 		outputSchema = base.SchemaMapFor[Out]()
 	}
-	metadata := toolMetadata(name, description, false, outputSchema, resumeSchemaFor[Res]())
+	metadata := toolMetadata(name, description, outputSchema, resumeSchemaFor[Res]())
 	applyStrictMetadata(metadata, toolOpts.StrictSchema)
 	wrapped := func(ctx context.Context, input In) (*MultipartToolResponse, error) {
 		return runToolFunc(ctx, name, func(ctx context.Context) (*MultipartToolResponse, error) {
@@ -643,9 +369,11 @@ func applyToolOptions[In any](ctor, name string, opts []ToolOption) *toolOptions
 // action's own output schema is the multipart envelope, so the schema the tool
 // advertises to models rides in originalOutputSchema, where [ToolAction.Definition]
 // reads it; nil leaves it unset. resumeSchema, the schema of the tool's resume
-// type, rides under the "tool" map with the per-tool flags.
-func toolMetadata(name, description string, multipart bool, originalOutputSchema, resumeSchema map[string]any) map[string]any {
-	toolMeta := map[string]any{"multipart": multipart}
+// type, rides under the "tool" map with the per-tool flags. A Go tool attaches
+// content parts at run time rather than declaring them, so it is never
+// "multipart" in the sense of the JS runtime's flag.
+func toolMetadata(name, description string, originalOutputSchema, resumeSchema map[string]any) map[string]any {
+	toolMeta := map[string]any{"multipart": false}
 	if resumeSchema != nil {
 		toolMeta[toolResumeSchemaKey] = resumeSchema
 	}
@@ -660,19 +388,6 @@ func toolMetadata(name, description string, multipart bool, originalOutputSchema
 		metadata["originalOutputSchema"] = originalOutputSchema
 	}
 	return metadata
-}
-
-// newToolContext builds the [ToolContext] a tool function written against it
-// receives, lifting the restart state off the context.
-func newToolContext(ctx context.Context) *ToolContext {
-	tc := &ToolContext{
-		Context:       ctx,
-		OriginalInput: base.ToolOriginalInputKey.FromContext(ctx),
-	}
-	if m, ok := resumedMap(ctx); ok {
-		tc.Resumed = m
-	}
-	return tc
 }
 
 // runToolFunc runs one invocation of the tool named name. The generate loop
@@ -711,18 +426,29 @@ func runToolFunc(ctx context.Context, name string, run func(ctx context.Context)
 	return foldAttachedParts(resp, sink), nil
 }
 
-// foldAttachedParts appends the parts attached to sink during a tool call to
-// resp and returns it. A multipart function may return a nil response with no
-// error, which the envelope treats as an empty one, so the parts still have a
-// response to land on.
+// foldAttachedParts adds what was attached to sink during a tool call to resp
+// and returns it: the parts after its content, and the metadata merged over
+// its metadata, an attached key replacing the one resp carries. A function may
+// return a nil response with no error, which the envelope treats as an empty
+// one, so the attachments still have a response to land on.
 func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *MultipartToolResponse {
 	if resp == nil {
 		resp = &MultipartToolResponse{}
 	}
-	for _, p := range sink.Close() {
+	parts, metadata := sink.Close()
+	for _, p := range parts {
 		if part, ok := p.(*Part); ok {
 			resp.Content = append(resp.Content, part)
 		}
+	}
+	if len(metadata) > 0 {
+		// Cloned, so a map the function returned is not written through.
+		merged := maps.Clone(resp.Metadata)
+		if merged == nil {
+			merged = make(map[string]any, len(metadata))
+		}
+		maps.Copy(merged, metadata)
+		resp.Metadata = merged
 	}
 	return resp
 }
@@ -1034,9 +760,7 @@ func isStageOf(stage, name string) bool {
 }
 
 // Restart returns the part that re-executes the tool with resume delivered to
-// the stage that paused it: the tool's resume parameter (or
-// [ToolContext.Resumed], for a tool written against [ToolContext]), or, for a
-// hold, the WrapTool hook that raised it, which reads it with
+// the stage that paused it: the tool's resume parameter, or, for a hold, the WrapTool hook that raised it, which reads it with
 // [github.com/firebase/genkit/go/v2/ai/tool.ResumeData] before the tool runs as
 // a fresh call. A nil map is a bare restart: the part carries the
 // bare marker and the tool re-executes with an empty payload, so restarting
@@ -1074,8 +798,8 @@ func (c *InterruptedCall[In, Out, Res]) Respond(output Out) *Part {
 // [ResumableToolAction.Interrupted] gives the same verb typed.
 //
 // resume is delivered to the stage that raised the interrupt: the tool's resume
-// parameter, or [ToolContext.Resumed], for the tool's own interrupt, where a
-// tool with a resume type reads it by its JSON shape, validated against its
+// parameter, for the tool's own interrupt, where a tool with a resume type
+// reads it by its JSON shape, validated against its
 // resume schema (see [ResumableToolAction.Definition]), unless it is
 // already a value of that type; or the WrapTool hook that held the
 // call, which reads it with [github.com/firebase/genkit/go/v2/ai/tool.ResumeData],
@@ -1129,95 +853,6 @@ func (p *Part) ToToolResponse(output any) (*Part, error) {
 		return nil, status.Errorf(ErrInvalidPart, "ai.Part.ToToolResponse: part is not an interrupted tool request")
 	}
 	return newResponsePart(p, output, nil), nil
-}
-
-// Respond creates a part for [WithToolResponses] to provide a resolved response for an interrupted tool call.
-// Returns nil if the part is not a tool request.
-//
-// Deprecated: Use [Part.ToToolResponse], or claim the part with
-// [ResumableToolAction.Interrupted] and use [InterruptedCall.Respond].
-func (t *ResumableToolAction[In, Out, Res]) Respond(toolReq *Part, output any, opts *RespondOptions) *Part {
-	if !toolReq.IsToolRequest() || toolReq.ToolRequest == nil {
-		return nil
-	}
-	if opts == nil {
-		opts = &RespondOptions{}
-	}
-	return newResponsePart(toolReq, output, opts.Metadata)
-}
-
-// Restart creates a part for [WithToolRestarts] to re-execute an interrupted tool call with additional context.
-// Returns nil if the part is not a tool request. The resume data is carried as
-// given: nil or true is a bare restart, and any other value that is not a
-// JSON object fails the resume with INVALID_ARGUMENT before any tool runs.
-//
-// Deprecated: Use [Part.ToToolRestart], or claim the part with
-// [ResumableToolAction.Interrupted] and use [InterruptedCall.Restart].
-func (t *ResumableToolAction[In, Out, Res]) Restart(p *Part, opts *RestartOptions) *Part {
-	if !p.IsToolRequest() || p.ToolRequest == nil {
-		return nil
-	}
-	if opts == nil {
-		opts = &RestartOptions{}
-	}
-	// ReplaceInput is optional, so a nil of any type means it was not set.
-	return buildRestartPart(p, opts.ResumedMetadata, opts.ReplaceInput, !base.IsNil(opts.ReplaceInput))
-}
-
-// RespondWith creates a part for [WithToolResponses] to provide a resolved response for an interrupted tool call.
-//
-// Deprecated: Claim the part with [ResumableToolAction.Interrupted] and
-// use [InterruptedCall.Respond], or answer the part directly with
-// [Part.ToToolResponse].
-func (t *ResumableToolAction[In, Out, Res]) RespondWith(toolReq *Part, output Out, opts ...RespondWithOption[Out]) (*Part, error) {
-	if err := t.checkToolRequest("ai.RespondWith", toolReq); err != nil {
-		return nil, err
-	}
-	cfg := &RespondOptions{}
-	for _, opt := range opts {
-		opt.applyRespondWith(cfg)
-	}
-	return newResponsePart(toolReq, output, cfg.Metadata), nil
-}
-
-// RestartWith creates a part for [WithToolRestarts] to re-execute an interrupted tool call with additional context.
-//
-// Deprecated: Claim the part with [ResumableToolAction.Interrupted] and
-// use [InterruptedCall.Restart] or [InterruptedCall.RestartWithInput], or
-// restart the part directly with [Part.ToToolRestart].
-func (t *ResumableToolAction[In, Out, Res]) RestartWith(toolReq *Part, opts ...RestartWithOption[In]) (*Part, error) {
-	const fnName = "ai.RestartWith"
-	if err := t.checkToolRequest(fnName, toolReq); err != nil {
-		return nil, err
-	}
-	cfg := &RestartOptions{}
-	for _, opt := range opts {
-		opt.applyRestartWith(cfg)
-	}
-	if err := base.CheckObjectPayload(cfg.ResumedMetadata, "resume data"); err != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "%s: %w", fnName, err)
-	}
-	// WithNewInput is optional, so a nil of any type means it was not given.
-	return buildRestartPart(toolReq, cfg.ResumedMetadata, cfg.ReplaceInput, !base.IsNil(cfg.ReplaceInput)), nil
-}
-
-// checkToolRequest is the guard the deprecated RespondWith and RestartWith
-// share: toolReq must be a tool request for this tool. fnName names the verb
-// in the error.
-func (t *ResumableToolAction[In, Out, Res]) checkToolRequest(fnName string, toolReq *Part) error {
-	if toolReq == nil {
-		return status.Errorf(status.ErrInvalidArgument, "%s: toolReq is nil", fnName)
-	}
-	if !toolReq.IsToolRequest() {
-		return status.Errorf(ErrInvalidPart, "%s: part is not a tool request", fnName)
-	}
-	if toolReq.ToolRequest == nil {
-		return status.Errorf(ErrInvalidPart, "%s: tool request part has no request", fnName)
-	}
-	if toolReq.ToolRequest.Name != t.Name() {
-		return status.Errorf(status.ErrInvalidArgument, "%s: tool request is for %q, not %q", fnName, toolReq.ToolRequest.Name, t.Name())
-	}
-	return nil
 }
 
 // buildRestartPart builds the tool request [Part] that re-executes an

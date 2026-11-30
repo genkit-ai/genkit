@@ -39,7 +39,7 @@ type InputOutput struct {
 
 func testTool(reg api.Registry, name string) Tool {
 	return defineTool(reg, name, "use when need to execute a test",
-		func(ctx *ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Test string
 		},
 		) (string, error) {
@@ -2297,7 +2297,7 @@ func TestDataPromptNoTextOutput(t *testing.T) {
 	}
 
 	tool := defineTool(r, "noTextTool", "returns a fact",
-		func(ctx *ToolContext, input struct{}) (string, error) { return "fact", nil })
+		func(ctx context.Context, input struct{}) (string, error) { return "fact", nil })
 
 	model := defineModel(r, "test/promptNoText", &ModelOptions{
 		Supports: &ModelSupports{Multiturn: true, Tools: true, Constrained: ConstrainedSupportAll},

@@ -20,6 +20,7 @@ import (
 	"context"
 
 	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
@@ -47,18 +48,34 @@ func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFu
 	return t
 }
 
-func defineMultipartTool[In any](r api.Registry, name, description string, fn MultipartToolFunc[In], opts ...ToolOption) *ToolAction[In, *MultipartToolResponse] {
-	t := NewMultipartTool(name, description, fn, opts...)
+// defineMultipartTool registers a tool made by [newMultipartTool].
+func defineMultipartTool[In any](r api.Registry, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *ToolAction[In, any] {
+	t := newMultipartTool(name, description, fn, opts...)
 	t.Register(r)
 	return t
+}
+
+// newMultipartTool makes a tool that builds its whole response envelope,
+// splitting it the way a tool does through the ai/tool verbs: the output is
+// returned, and the content and metadata are attached to the call.
+func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *ToolAction[In, any] {
+	return NewTool(name, description, func(ctx context.Context, in In) (any, error) {
+		resp, err := fn(ctx, in)
+		if err != nil || resp == nil {
+			return nil, err
+		}
+		if sink := base.ToolPartSinkKey.FromContext(ctx); sink != nil {
+			for _, p := range resp.Content {
+				sink.Add(p)
+			}
+			sink.AddMetadata(resp.Metadata)
+		}
+		return resp.Output, nil
+	}, opts...)
 }
 
 func defineResource(r api.Registry, name string, opts *ResourceOptions, fn ResourceFunc) Resource {
 	res := NewResource(name, opts, fn)
 	res.Register(r)
 	return res
-}
-
-func defineToolWithInputSchema[Out any](r api.Registry, name, description string, inputSchema map[string]any, fn ToolFunc[any, Out]) *ToolAction[any, Out] {
-	return defineTool(r, name, description, fn, WithInputSchema(inputSchema))
 }

@@ -48,6 +48,7 @@ import (
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/ai/exp"
 	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
+	"github.com/firebase/genkit/go/v2/ai/tool"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/internal/registry"
@@ -184,25 +185,23 @@ func setupHarness(t *testing.T) *harness {
 	// --- Tools ---
 
 	testTool := defineTestTool(reg, "testTool", "A simple test tool",
-		func(tc *ai.ToolContext, _ struct{}) (string, error) {
+		func(tc context.Context, _ struct{}) (string, error) {
 			return "tool called", nil
 		})
 
 	// interruptTool always pauses the turn, returning the tool request to the
 	// client for external resolution (resume.respond).
 	interruptTool := defineTestTool(reg, "interruptTool", "An interrupt tool",
-		func(tc *ai.ToolContext, _ interruptIn) (interruptOut, error) {
-			return interruptOut{}, tc.Interrupt(&ai.InterruptOptions{})
+		func(tc context.Context, _ interruptIn) (interruptOut, error) {
+			return interruptOut{}, tool.Interrupt(tc, nil)
 		})
 
 	// restartTool interrupts on first call and succeeds when restarted with
 	// resumed metadata (resume.restart).
 	restartTool := defineTestTool(reg, "restartTool", "A tool that requires confirmation before executing",
-		func(tc *ai.ToolContext, in restartIn) (restartOut, error) {
-			if tc.Resumed == nil {
-				return restartOut{}, tc.Interrupt(&ai.InterruptOptions{
-					Metadata: map[string]any{"requiresConfirmation": true},
-				})
+		func(tc context.Context, in restartIn) (restartOut, error) {
+			if _, resumed := tool.ResumeData[map[string]any](tc); !resumed {
+				return restartOut{}, tool.Interrupt(tc, map[string]any{"requiresConfirmation": true})
 			}
 			return restartOut{Result: "confirmed: " + in.Action}, nil
 		})
@@ -213,7 +212,7 @@ func setupHarness(t *testing.T) *harness {
 	// fails.
 	var flakyCalls atomic.Int32
 	flakyTool := defineTestTool(reg, "flakyTool", "A tool that fails its first call",
-		func(tc *ai.ToolContext, _ struct{}) (string, error) {
+		func(tc context.Context, _ struct{}) (string, error) {
 			if flakyCalls.Add(1) == 1 {
 				return "", status.Errorf(status.ErrUnavailable, "flaky tool failed")
 			}

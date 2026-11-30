@@ -71,14 +71,10 @@ func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn un
 	return m
 }
 
-// defineTestTool builds and registers a tool written against ai.ToolContext
-// from a function that only wants a context.Context. The adapter is what
-// makes these tests double as coverage that the ai/tool verbs work from a
-// ToolContext tool: the context they receive is the ToolContext itself.
-func defineTestTool[In, Out any](reg api.Registry, name, description string, fn func(context.Context, In) (Out, error)) *ai.ToolAction[In, Out] {
-	tl := ai.NewTool(name, description, func(tc *ai.ToolContext, in In) (Out, error) {
-		return fn(tc, in)
-	})
+// defineTestTool builds and registers a tool, the two steps
+// genkit.DefineTool fuses for an application.
+func defineTestTool[In, Out any](reg api.Registry, name, description string, fn ai.ToolFunc[In, Out]) *ai.ToolAction[In, Out] {
+	tl := ai.NewTool(name, description, fn)
 	tl.Register(reg)
 	return tl
 }
@@ -120,8 +116,7 @@ type weatherIn struct {
 }
 
 // TestTool_AttachParts verifies AttachParts folds extra content into the tool's
-// multipart response without changing the function signature, for a tool
-// written against ToolContext.
+// multipart response without changing the function signature.
 func TestTool_AttachParts(t *testing.T) {
 	reg := newToolTestRegistry(t)
 	shot := defineTestTool(reg, "screenshot", "takes a screenshot",
@@ -144,39 +139,25 @@ func TestTool_AttachParts(t *testing.T) {
 	}
 }
 
-// TestMultipartTool_AttachParts verifies attached parts are appended to the
-// content a multipart tool returns itself, rather than replacing it.
-func TestMultipartTool_AttachParts(t *testing.T) {
-	tl := ai.NewMultipartTool("chart", "charts and annotates",
-		func(tc *ai.ToolContext, _ struct{}) (*ai.MultipartToolResponse, error) {
-			tool.AttachParts(tc, ai.NewMediaPart("image/png", "annotation"))
-			return &ai.MultipartToolResponse{
-				Output:  "charted",
-				Content: []*ai.Part{ai.NewMediaPart("image/png", "chart")},
-			}, nil
+// TestTool_AttachMetadata verifies AttachMetadata lands on the tool's
+// response: repeated calls merge, a later key wins, and the attached map is
+// copied, so a change after the call does not reach the response.
+func TestTool_AttachMetadata(t *testing.T) {
+	stamp := ai.NewTool("stamp", "stamps its response",
+		func(ctx context.Context, _ struct{}) (string, error) {
+			md := map[string]any{"skill": "first", "kept": true}
+			tool.AttachMetadata(ctx, md)
+			md["kept"] = false
+			tool.AttachMetadata(ctx, map[string]any{"skill": "second"})
+			return "ok", nil
 		})
 
-	resp, err := tl.RunRawMultipart(context.Background(), struct{}{})
+	resp, err := stamp.RunRawMultipart(context.Background(), struct{}{})
 	if err != nil {
 		t.Fatalf("RunRawMultipart: %v", err)
 	}
-	if len(resp.Content) != 2 || resp.Content[0].Text != "chart" || resp.Content[1].Text != "annotation" {
-		t.Fatalf("content = %+v, want the returned part followed by the attached one", resp.Content)
-	}
-
-	// A multipart function may return no response at all; the attached parts
-	// still need somewhere to land.
-	silent := ai.NewMultipartTool("silent", "attaches, returns nothing",
-		func(tc *ai.ToolContext, _ struct{}) (*ai.MultipartToolResponse, error) {
-			tool.AttachParts(tc, ai.NewMediaPart("image/png", "only"))
-			return nil, nil
-		})
-	resp, err = silent.RunRawMultipart(context.Background(), struct{}{})
-	if err != nil {
-		t.Fatalf("RunRawMultipart: %v", err)
-	}
-	if len(resp.Content) != 1 || resp.Content[0].Text != "only" {
-		t.Fatalf("content = %+v, want the attached part on an empty response", resp.Content)
+	if resp.Output != "ok" || resp.Metadata["skill"] != "second" || resp.Metadata["kept"] != true {
+		t.Errorf("response = %+v, want output ok and metadata {skill: second, kept: true}", resp)
 	}
 }
 
@@ -241,11 +222,11 @@ type confirmation struct {
 // tl with {"approved": true} as its resume data.
 func approve[In, Out any](t *testing.T, tl *ai.ToolAction[In, Out], interrupt *ai.Part) *ai.Part {
 	t.Helper()
-	restart, err := tl.RestartWith(interrupt, ai.WithResumedMetadata[In](map[string]any{"approved": true}))
-	if err != nil {
-		t.Fatalf("RestartWith: %v", err)
+	call, ok := tl.Interrupted(interrupt)
+	if !ok {
+		t.Fatalf("Interrupted: the part is not an interrupt of %q", tl.Name())
 	}
-	return restart
+	return call.Restart(map[string]any{"approved": true})
 }
 
 // singleInterrupt returns the one interrupt part of resp.
@@ -258,11 +239,10 @@ func singleInterrupt(t *testing.T, resp *ai.ModelResponse) *ai.Part {
 	return interrupts[0]
 }
 
-// TestToolContextTool_InterruptAndResumeData covers the verbs from a tool
-// written against ToolContext: it interrupts with tool.Interrupt and, when
-// restarted, reads the typed answer with tool.ResumeData off the context it
-// was given (the ToolContext itself).
-func TestToolContextTool_InterruptAndResumeData(t *testing.T) {
+// TestTool_InterruptAndResumeData covers the verbs from a tool with no resume
+// type: it interrupts with tool.Interrupt and, when restarted, reads the typed
+// answer with tool.ResumeData off its context.
+func TestTool_InterruptAndResumeData(t *testing.T) {
 	reg := newToolTestRegistry(t)
 	defineToolThenFinishModel(reg, ai.NewToolRequestPart(&ai.ToolRequest{
 		Name: "gate", Input: map[string]any{"amount": 200},
@@ -294,7 +274,7 @@ func TestToolContextTool_InterruptAndResumeData(t *testing.T) {
 	}
 	resp, err = ai.Generate(context.Background(), reg,
 		ai.WithModelName("test/model"), ai.WithMessages(resp.History()...),
-		ai.WithTools(gate), ai.WithToolRestarts(approve(t, gate, interrupt)))
+		ai.WithTools(gate), ai.WithResume(approve(t, gate, interrupt)))
 	if err != nil {
 		t.Fatalf("resume: %v", err)
 	}
@@ -427,7 +407,7 @@ func TestSendChunk_StreamsFromARestartedTool(t *testing.T) {
 		ai.WithModelName("test/model"),
 		ai.WithMessages(resp.History()...),
 		ai.WithTools(progress),
-		ai.WithToolRestarts(approve(t, progress, singleInterrupt(t, resp))))
+		ai.WithResume(approve(t, progress, singleInterrupt(t, resp))))
 	if diff := cmp.Diff([]string{"halfway"}, got); diff != "" {
 		t.Errorf("tool chunks on the resumed stream mismatch (-want +got):\n%s", diff)
 	}
@@ -537,7 +517,7 @@ func restartThen(t *testing.T, reg *registry.Registry, then func(ctx context.Con
 	}
 	resp, err = ai.Generate(context.Background(), reg,
 		ai.WithModelName("test/model"), ai.WithMessages(resp.History()...),
-		ai.WithTools(outer), ai.WithToolRestarts(approve(t, outer, singleInterrupt(t, resp))))
+		ai.WithTools(outer), ai.WithResume(approve(t, outer, singleInterrupt(t, resp))))
 	if err != nil {
 		t.Fatalf("resume: %v", err)
 	}
@@ -662,7 +642,7 @@ func TestToolCall_RetriedToolStageKeepsTheRestart(t *testing.T) {
 	}
 	if _, err := ai.Generate(context.Background(), reg,
 		ai.WithModelName("test/model"), ai.WithMessages(resp.History()...),
-		ai.WithTools(tl), ai.WithUse(retry), ai.WithToolRestarts(approve(t, tl, singleInterrupt(t, resp)))); err != nil {
+		ai.WithTools(tl), ai.WithUse(retry), ai.WithResume(approve(t, tl, singleInterrupt(t, resp)))); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 	if diff := cmp.Diff([]bool{true, true}, runs); diff != "" {
@@ -691,12 +671,22 @@ func pauseOnce(t *testing.T, reg *registry.Registry) (*ai.ToolAction[transferIn,
 }
 
 // restartWith builds the restart part that re-executes the interrupted call
-// to tl with resume as its resume data.
-func restartWith[In, Out any](t *testing.T, tl *ai.ToolAction[In, Out], interrupt *ai.Part, resume map[string]any, opts ...ai.RestartWithOption[In]) *ai.Part {
+// with resume as its resume data.
+func restartWith(t *testing.T, interrupt *ai.Part, resume map[string]any) *ai.Part {
 	t.Helper()
-	restart, err := tl.RestartWith(interrupt, append(opts, ai.WithResumedMetadata[In](resume))...)
+	restart, err := interrupt.ToToolRestart(resume)
 	if err != nil {
-		t.Fatalf("RestartWith: %v", err)
+		t.Fatalf("ToToolRestart: %v", err)
+	}
+	return restart
+}
+
+// restartWithInput is restartWith with the call's input replaced by input.
+func restartWithInput(t *testing.T, interrupt *ai.Part, input any, resume map[string]any) *ai.Part {
+	t.Helper()
+	restart, err := interrupt.ToToolRestartWithInput(input, resume)
+	if err != nil {
+		t.Fatalf("ToToolRestartWithInput: %v", err)
 	}
 	return restart
 }
@@ -767,7 +757,7 @@ func TestRestart_AnswersTheStageThatInterrupted(t *testing.T) {
 					ai.WithMessages(tc.hop(t, history)...),
 					ai.WithTools(transfer),
 					ai.WithUse(hold),
-					ai.WithToolRestarts(part))
+					ai.WithResume(part))
 			}
 
 			resp, err := ai.Generate(context.Background(), reg,
@@ -786,7 +776,7 @@ func TestRestart_AnswersTheStageThatInterrupted(t *testing.T) {
 			// Answering the hook releases the call: the tool runs afresh,
 			// with no resume, and asks its own question, which pauses the
 			// resume.
-			resp2, err := resume(resp.History(), restartWith(t, transfer, held, map[string]any{"ok": true}))
+			resp2, err := resume(resp.History(), restartWith(t, held, map[string]any{"ok": true}))
 			if err != nil || resp2 == nil {
 				t.Fatalf("resume = (%v, %v), want the tool's own interrupt", resp2, err)
 			}
@@ -799,7 +789,7 @@ func TestRestart_AnswersTheStageThatInterrupted(t *testing.T) {
 			}
 
 			// Answering the tool passes the hook, which released the call.
-			resp3, err := resume(resp2.History(), restartWith(t, transfer, asked, map[string]any{"approved": true}))
+			resp3, err := resume(resp2.History(), restartWith(t, asked, map[string]any{"approved": true}))
 			if err != nil {
 				t.Fatalf("second resume: %v", err)
 			}
@@ -834,7 +824,7 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 	}
 	answer := func(t *testing.T, part *ai.Part) ai.GenerateOption {
 		t.Helper()
-		return ai.WithToolRestarts(restartWith(t, transfer, part, map[string]any{"ok": true}))
+		return ai.WithResume(restartWith(t, part, map[string]any{"ok": true}))
 	}
 
 	resp, err := generate(ai.WithPrompt("transfer 200"))
@@ -868,7 +858,7 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 	}
 
 	resp4, err := generate(ai.WithMessages(resp3.History()...),
-		ai.WithToolRestarts(restartWith(t, transfer, asked, map[string]any{"approved": true})))
+		ai.WithResume(restartWith(t, asked, map[string]any{"approved": true})))
 	if err != nil {
 		t.Fatalf("answering the tool: %v", err)
 	}
@@ -907,8 +897,8 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Generate: %v", err)
 		}
-		restart := restartWith(t, transfer, singleInterrupt(t, resp), map[string]any{"ok": true})
-		resp, err = generate(ai.WithMessages(resp.History()...), ai.WithToolRestarts(restart))
+		restart := restartWith(t, singleInterrupt(t, resp), map[string]any{"ok": true})
+		resp, err = generate(ai.WithMessages(resp.History()...), ai.WithResume(restart))
 		if err != nil || resp == nil {
 			t.Fatalf("answering the gate = (%v, %v), want the tool's own interrupt", resp, err)
 		}
@@ -926,7 +916,7 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 		out, err := ai.Generate(context.Background(), reg,
 			ai.WithModelName("test/model"), ai.WithMessages(viaJSON(t, resp.History())...),
 			ai.WithTools(transfer), ai.WithUse(a, b),
-			ai.WithToolRestarts(restartWith(t, transfer, asked, map[string]any{"approved": true})))
+			ai.WithResume(restartWith(t, asked, map[string]any{"approved": true})))
 		if err != nil || out.FinishReason != ai.FinishReasonInterrupted {
 			t.Fatalf("resume = (%v, %v), want the new gate's hold", out, err)
 		}
@@ -940,8 +930,7 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 		out, err := ai.Generate(context.Background(), reg,
 			ai.WithModelName("test/model"), ai.WithMessages(resp.History()...),
 			ai.WithTools(transfer), ai.WithUse(a),
-			ai.WithToolRestarts(restartWith(t, transfer, asked, map[string]any{"approved": true},
-				ai.WithNewInput(transferIn{Amount: 5000}))))
+			ai.WithResume(restartWithInput(t, asked, transferIn{Amount: 5000}, map[string]any{"approved": true})))
 		if err != nil || out.FinishReason != ai.FinishReasonInterrupted {
 			t.Fatalf("resume = (%v, %v), want the gate's hold on the new input", out, err)
 		}
@@ -967,7 +956,7 @@ type reportOut struct {
 // exercises schema inlining.
 func TestResumableTool_OutputSchemaMatchesNewTool(t *testing.T) {
 	classic := ai.NewTool("classic", "d",
-		func(tc *ai.ToolContext, _ weatherIn) (reportOut, error) { return reportOut{}, nil })
+		func(tc context.Context, _ weatherIn) (reportOut, error) { return reportOut{}, nil })
 	want := classic.Definition().OutputSchema
 	if want == nil {
 		t.Fatal("ai.NewTool unexpectedly produced a nil output schema")
@@ -1852,15 +1841,14 @@ func TestResumableTool_UnregisteredViaWithTools(t *testing.T) {
 
 // TestResume_PayloadReachesEveryReaderAlike pins that one restart reads the
 // same through every reader: a map restarted in process keeps its Go types
-// in the tool's resume parameter, in tool.ResumeData and in ai.ResumedValue,
-// rather than widening to float64 in one of them.
+// in the tool's resume parameter and in tool.ResumeData, rather than widening
+// to float64 in one of them.
 func TestResume_PayloadReachesEveryReaderAlike(t *testing.T) {
 	reg := newToolTestRegistry(t)
 	defineToolThenFinishModel(reg, ai.NewToolRequestPart(&ai.ToolRequest{Name: "count", Input: map[string]any{}}))
 
 	var (
 		paramType, dataType string
-		viaValue            int
 	)
 	count := defineTestResumableTool(reg, "count", "d",
 		func(ctx context.Context, _ struct{}, res *map[string]any) (string, error) {
@@ -1870,7 +1858,6 @@ func TestResume_PayloadReachesEveryReaderAlike(t *testing.T) {
 			paramType = fmt.Sprintf("%T", (*res)["n"])
 			rd, _ := tool.ResumeData[map[string]any](ctx)
 			dataType = fmt.Sprintf("%T", rd["n"])
-			viaValue, _ = ai.ResumedValue[int](ctx, "n")
 			return "ok", nil
 		})
 
@@ -1889,7 +1876,7 @@ func TestResume_PayloadReachesEveryReaderAlike(t *testing.T) {
 	if got := resumeWith(t, reg, resp, count, ai.WithResume(call.Restart(map[string]any{"n": 5}))); got != "done" {
 		t.Errorf("Text() = %q, want done", got)
 	}
-	if paramType != "int" || dataType != "int" || viaValue != 5 {
-		t.Errorf("resume parameter saw %s, tool.ResumeData saw %s, ai.ResumedValue saw %d; want int, int, 5", paramType, dataType, viaValue)
+	if paramType != "int" || dataType != "int" {
+		t.Errorf("resume parameter saw %s, tool.ResumeData saw %s; want int, int", paramType, dataType)
 	}
 }

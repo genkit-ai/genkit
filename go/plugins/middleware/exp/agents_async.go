@@ -318,13 +318,13 @@ func maybeDetachRejection(agent *aix.AgentHandle, out *aix.AgentOutput[json.RawM
 func (a *Agents) backgroundTaskTools(st *agentsState) []ai.Tool {
 	names := a.backgroundToolNames()
 	return []ai.Tool{
-		plainTool(names.check,
+		ai.NewTool(names.check,
 			"Returns the current status of background sub-agent tasks without waiting, including results for tasks that finished.",
 			a.taskReportTool(st, readSnapshotOnce)),
 		a.waitTool(names.wait,
 			"Waits until the given background sub-agent tasks finish and returns their results. Set timeoutSeconds to bound the wait; on timeout the current statuses are returned. Set waitFor to \"first\" to return as soon as any one task settles.",
 			a.waitForBackgroundTasks(st)),
-		plainTool(names.abort,
+		ai.NewTool(names.abort,
 			"Stops background sub-agent tasks whose results are no longer needed, and returns where that left each one. A live task reports \"aborting\" while it winds down and "+stoppedTaskSettles+"; a task that had already finished is unaffected and reports its result.",
 			a.taskReportTool(st, a.abortSnapshot())),
 	}
@@ -337,7 +337,7 @@ func (a *Agents) backgroundTaskTools(st *agentsState) []ai.Tool {
 // description extended, and decodes its input itself.
 func (a *Agents) waitTool(name, description string, wait func(context.Context, waitBackgroundTasksInput) (backgroundTasksResult, error)) ai.Tool {
 	if a.MaxWaitSeconds == 0 {
-		return plainTool(name, description, wait)
+		return ai.NewTool(name, description, wait)
 	}
 	// SchemaMapFor builds a fresh map on every call, so this instance owns it
 	// and edits it in place.
@@ -349,7 +349,7 @@ func (a *Agents) waitTool(name, description string, wait func(context.Context, w
 				fmt.Sprintf("until every task settles, for at most %d seconds", a.MaxWaitSeconds), 1)
 		}
 	}
-	return ai.NewTool(name, description, func(tc *ai.ToolContext, raw any) (backgroundTasksResult, error) {
+	return ai.NewTool(name, description, func(tc context.Context, raw any) (backgroundTasksResult, error) {
 		var in waitBackgroundTasksInput
 		b, err := json.Marshal(raw)
 		if err == nil {
@@ -358,7 +358,7 @@ func (a *Agents) waitTool(name, description string, wait func(context.Context, w
 		if err != nil {
 			return backgroundTasksResult{}, status.Errorf(status.ErrInvalidArgument, "%s: decode input: %w", name, err)
 		}
-		return wait(tc.Context, in)
+		return wait(tc, in)
 	}, ai.WithInputSchema(schema))
 }
 

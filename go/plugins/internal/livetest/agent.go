@@ -234,22 +234,14 @@ func agentCases() []liveCase {
 
 			first := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				transferPrompt)})
-			restart, err := r.tools.transfer.RestartWith(first.interrupt(t),
-				ai.WithResumedMetadata[transferInput](map[string]any{"approved": true}))
-			if err != nil {
-				t.Fatalf("RestartWith() error = %v", err)
-			}
+			restart := r.transferCall(t, first.interrupt(t)).Restart(map[string]any{"approved": true})
 			approved := s.send(t, r.ctx, &aix.AgentInput{Resume: &aix.ToolResume{Restart: []*ai.Part{restart}}})
 			approved.wantCompleted(t)
 			approved.wantReply(t, transferCode)
 
 			second := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				"Now send 20 dollars to Grace with the transferFunds tool and tell me whether it went through.")})
-			respond, err := r.tools.transfer.RespondWith(second.interrupt(t),
-				transferResult{Status: "rejected by the account owner"})
-			if err != nil {
-				t.Fatalf("RespondWith() error = %v", err)
-			}
+			respond := r.transferCall(t, second.interrupt(t)).Respond(transferResult{Status: "rejected by the account owner"})
 			rejected := s.send(t, r.ctx, &aix.AgentInput{Resume: &aix.ToolResume{Respond: []*ai.Part{respond}}})
 			rejected.wantCompleted(t)
 			if !containsAnyFold(rejected.reply(), "reject", "declin", "denied", "not go through", "did not", "didn't") {

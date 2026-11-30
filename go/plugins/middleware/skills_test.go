@@ -353,7 +353,7 @@ func TestSkillsToolInterruptsPropagate(t *testing.T) {
 func TestSkillsWrapToolIgnoresOtherTools(t *testing.T) {
 	h := mustHooks(t, &Skills{SkillPaths: []string{setupSkillsDir(t)}})
 
-	other := ai.NewTool("other", "d", func(_ *ai.ToolContext, in struct{}) (string, error) { return "", nil })
+	other := ai.NewTool("other", "d", func(_ context.Context, in struct{}) (string, error) { return "", nil })
 	_, err := h.WrapTool(ctx, &ai.ToolParams{
 		Tool:    other,
 		Request: &ai.ToolRequest{Name: "other"},

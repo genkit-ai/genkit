@@ -151,7 +151,7 @@ func ExampleDefineTool() {
 	// Define a tool that adds two numbers
 	_ = genkit.DefineTool(g, "add",
 		"Adds two numbers together",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			A float64 `json:"a" jsonschema_description:"First number"`
 			B float64 `json:"b" jsonschema_description:"Second number"`
 		}) (float64, error) {

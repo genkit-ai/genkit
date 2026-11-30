@@ -30,6 +30,7 @@ import (
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/ai/tool"
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/google/go-cmp/cmp"
@@ -238,7 +239,7 @@ func TestContextCompressionTruncatesOlderToolResponsesInToolLoop(t *testing.T) {
 		}
 	})
 	heavy := genkit.DefineTool(f.g, "heavyTool", "returns large data",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Query string `json:"query"`
 		}) (string, error) {
 			return "Result for " + in.Query + ": " + strings.Repeat("X", 300), nil
@@ -272,7 +273,7 @@ func TestContextCompressionCapsOversizedToolResponses(t *testing.T) {
 		return &ai.ModelResponse{Message: modelMsg("done"), Usage: &ai.GenerationUsage{InputTokens: 100}}
 	})
 	huge := genkit.DefineTool(f.g, "hugeTool", "returns large data",
-		func(ctx *ai.ToolContext, in struct{}) (string, error) { return strings.Repeat("x", 1000), nil })
+		func(ctx context.Context, in struct{}) (string, error) { return strings.Repeat("x", 1000), nil })
 
 	f.generate(t, &ContextCompression{MaxInputTokens: 100, MaxToolResponseChars: 100},
 		[]*ai.Message{userMsg("Call huge tool")}, ai.WithTools(huge))
@@ -649,7 +650,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 				return &ai.ModelResponse{Message: modelMsg("finished"), Usage: &ai.GenerationUsage{InputTokens: 100}}
 			})
 			search := genkit.DefineTool(f.g, "search", "search tool",
-				func(ctx *ai.ToolContext, in struct {
+				func(ctx context.Context, in struct {
 					Query string `json:"query"`
 				}) (string, error) {
 					return "Result for " + in.Query + ": " + strings.Repeat("A", 500), nil
@@ -675,7 +676,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 			return &ai.ModelResponse{Message: modelMsg("finished"), Usage: &ai.GenerationUsage{InputTokens: 100}}
 		})
 		search := genkit.DefineTool(f.g, "search", "search tool",
-			func(ctx *ai.ToolContext, in struct {
+			func(ctx context.Context, in struct {
 				Query string `json:"query"`
 			}) (string, error) {
 				return "Result for " + in.Query + ": " + strings.Repeat("B", 50), nil
@@ -847,7 +848,7 @@ func TestContextCompressionSummarizes(t *testing.T) {
 	})
 	summarizer, _ := f.defineSummarizer("test/summarizer", "Summary of past events: steps were executed.")
 	step := genkit.DefineTool(f.g, "step", "step",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Step int `json:"step"`
 		}) (string, error) {
 			return fmt.Sprintf("output %d", in.Step), nil
@@ -1222,7 +1223,7 @@ func TestContextCompressionReportsNewestStats(t *testing.T) {
 		}
 		return &ai.ModelResponse{Message: modelMsg("done"), Usage: &ai.GenerationUsage{InputTokens: 50}}
 	})
-	big := genkit.DefineTool(f.g, "big", "returns large data", func(ctx *ai.ToolContext, in struct{}) (string, error) {
+	big := genkit.DefineTool(f.g, "big", "returns large data", func(ctx context.Context, in struct{}) (string, error) {
 		return strings.Repeat("N", 300), nil
 	})
 	// Both iterations exceed the budget and truncate a tool response.
@@ -1706,14 +1707,19 @@ func TestContextCompressionDropsMessagesWhenStrategiesFreeTooLittle(t *testing.T
 func TestContextCompressionCountsResumedTurnOnce(t *testing.T) {
 	f := newCCFixture(t, textReply("done", 50))
 	approve := genkit.DefineTool(f.g, "approve", "Asks for approval.",
-		func(ctx *ai.ToolContext, in struct{}) (string, error) { return "", ctx.Interrupt(nil) })
+		func(ctx context.Context, in struct{}) (string, error) { return "", tool.Interrupt(ctx, nil) })
 	pending := toolCallMsg(&ai.ToolRequest{Name: "approve", Ref: "r1", Input: map[string]any{}})
+	pending.Content[0].Interrupt = &ai.ToolInterrupt{}
+	answer, err := pending.Content[0].ToToolResponse("yes")
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp := f.generate(t, &ContextCompression{MaxToolResponseChars: 100}, []*ai.Message{
 		userMsg("go"),
 		toolCallMsg(&ai.ToolRequest{Name: "fetch", Input: map[string]any{}}),
 		toolResultMsg(&ai.ToolResponse{Name: "fetch", Output: strings.Repeat("x", 500)}),
 		pending,
-	}, ai.WithTools(approve), ai.WithResume(approve.Respond(pending.Content[0], "yes", nil)))
+	}, ai.WithTools(approve), ai.WithResume(answer))
 
 	// The first turn caps the response and the resumed turn builds on its
 	// stamp, so the part is capped once.
@@ -1925,7 +1931,7 @@ func TestContextCompressionStats(t *testing.T) {
 			}
 			return &ai.ModelResponse{Message: modelMsg("done"), Usage: &ai.GenerationUsage{InputTokens: 100}}
 		})
-		step := genkit.DefineTool(f.g, "step", "step", func(ctx *ai.ToolContext, in struct{}) (string, error) { return "tool result", nil })
+		step := genkit.DefineTool(f.g, "step", "step", func(ctx context.Context, in struct{}) (string, error) { return "tool result", nil })
 		resp := f.generate(t, &ContextCompression{
 			MaxInputTokens:        200,
 			TruncateToolResponses: &CompressionToolTruncation{MaxChars: 5, PreserveRecent: -1},

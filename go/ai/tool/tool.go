@@ -15,11 +15,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package tool provides the runtime verbs called from inside a running tool
-// function or WrapTool hook: [Interrupt], [Fail], [AttachParts], [SendChunk],
-// [ResumeData], [OriginalInput], and, in a hook, [Released]. They take a
-// [context.Context], so they work in every tool: one written against
-// [ai.ToolContext] (which embeds the context) as well as one created with
-// [ai.NewResumableTool].
+// function or WrapTool hook: [Interrupt], [Fail], [AttachParts],
+// [AttachMetadata], [SendChunk], [ResumeData], [OriginalInput], and, in a hook,
+// [Released]. They take the [context.Context] the tool function receives, so
+// they work in every tool.
 //
 // Everything for building and wiring a tool (constructors and types) lives in
 // package [ai], and everything that acts on a value you already hold lives on
@@ -142,6 +141,23 @@ func AttachParts(ctx context.Context, parts ...*ai.Part) {
 			sink.Add(p)
 		}
 	}
+}
+
+// AttachMetadata adds metadata to the tool's response, as
+// [ai.MultipartToolResponse.Metadata]. Like [AttachParts], it works from any
+// tool and from a WrapTool hook, and what is attached collects for the whole
+// call. Repeated calls merge, a later key replacing an earlier one, and the
+// result is merged over the metadata of the response the call returns. A nil
+// or empty map is ignored.
+//
+// It must be called before the call returns, under the same rules as
+// [AttachParts]. The map is copied, so changing it afterwards has no effect.
+func AttachMetadata(ctx context.Context, metadata map[string]any) {
+	sink := base.ToolPartSinkKey.FromContext(ctx)
+	if sink == nil {
+		return
+	}
+	sink.AddMetadata(metadata)
 }
 
 // OriginalInput extracts the typed original input if the caller provided a new

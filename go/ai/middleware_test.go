@@ -612,7 +612,7 @@ func TestMiddlewareContributesTool(t *testing.T) {
 	injectTool := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
 			Tools: []Tool{NewTool("mw/tool", "injected",
-				func(tc *ToolContext, in struct {
+				func(tc context.Context, in struct {
 					Value string `json:"value"`
 				}) (string, error) {
 					return "ok", nil
@@ -652,7 +652,7 @@ func TestMiddlewareToolSchemaNamesResolve(t *testing.T) {
 	inject := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
 			Tools: []Tool{NewTool("mw/schemaTool", "named schemas",
-				func(tc *ToolContext, in any) (any, error) { return "ok", nil },
+				func(tc context.Context, in any) (any, error) { return "ok", nil },
 				WithInputSchemaName("Answer"), WithOutputSchemaName("Answer"))},
 		}, nil
 	})
@@ -699,7 +699,7 @@ func TestDuplicateMiddlewareToolRejected(t *testing.T) {
 		return MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 			return &Hooks{
 				Tools: []Tool{NewTool("dup/tool", "d",
-					func(tc *ToolContext, in struct{}) (string, error) { return "x", nil })},
+					func(tc context.Context, in struct{}) (string, error) { return "x", nil })},
 			}, nil
 		})
 	}
@@ -814,7 +814,7 @@ func TestWrapToolInterrupts(t *testing.T) {
 func defineCountingTool(t *testing.T, r api.Registry, name string, calls *int32) Tool {
 	t.Helper()
 	return defineTool(r, name, "A test tool",
-		func(ctx *ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			atomic.AddInt32(calls, 1)
@@ -1016,7 +1016,7 @@ func TestWrapToolValidationErrorReturnedToModel(t *testing.T) {
 	})
 
 	defineTool(r, "validateMe", "A tool that requires a numeric value",
-		func(ctx *ToolContext, input any) (string, error) {
+		func(ctx context.Context, input any) (string, error) {
 			m := input.(map[string]any)
 			return fmt.Sprintf("success: %v", m["value"]), nil
 		},
@@ -1143,9 +1143,9 @@ func TestMiddlewareHookOrderOnToolRestart(t *testing.T) {
 	}
 
 	tool := defineTool(r, "restartable", "interrupts, then runs on resume",
-		func(ctx *ToolContext, in restartInput) (string, error) {
+		func(ctx context.Context, in restartInput) (string, error) {
 			if in.Interrupt {
-				return "", ctx.Interrupt(&InterruptOptions{})
+				return "", interruptErr(nil)
 			}
 			return "ok", nil
 		},

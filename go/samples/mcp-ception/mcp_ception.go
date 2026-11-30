@@ -49,10 +49,10 @@ func createMCPServer() {
 
 	// Define a tool that generates creative content (this will be auto-exposed via MCP)
 	genkit.DefineTool(g, "genkit-brainstorm", "Generate creative ideas about a topic",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Topic string `json:"topic" description:"The topic to brainstorm about"`
 		}) (map[string]interface{}, error) {
-			logger.FromContext(ctx.Context).Debug("Executing genkit-brainstorm tool", "topic", input.Topic)
+			logger.FromContext(ctx).Debug("Executing genkit-brainstorm tool", "topic", input.Topic)
 
 			ideas := fmt.Sprintf(`Creative Ideas for "%s":
 

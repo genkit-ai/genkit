@@ -34,15 +34,6 @@ import (
 	genkitx "github.com/firebase/genkit/go/v2/exp"
 )
 
-// plainTool builds a tool whose function takes a plain [context.Context]. The
-// middleware's tool bodies never need [ai.ToolContext] (which embeds the
-// context), so an adapter keeps them readable.
-func plainTool[In, Out any](name, description string, fn func(context.Context, In) (Out, error)) ai.Tool {
-	return ai.NewTool(name, description, func(tc *ai.ToolContext, in In) (Out, error) {
-		return fn(tc.Context, in)
-	})
-}
-
 // agentsMarker tags the system prompt part injected by this middleware. The
 // listing is constant for a given configuration, so it is injected once and
 // matched (no-op) on later tool-loop iterations.
@@ -328,9 +319,9 @@ func (a Agents) New(ctx context.Context) (*ai.Hooks, error) {
 		// two modes need distinct input schemas (tool schemas are static).
 		st.launchTools[name] = true
 		if a.Async {
-			tools = append(tools, plainTool(name, desc, recordTaskID(st, a.delegateAsync(ref, st))))
+			tools = append(tools, ai.NewTool(name, desc, recordTaskID(st, a.delegateAsync(ref, st))))
 		} else {
-			tools = append(tools, plainTool(name, desc, recordTaskID(st, a.delegate(ref, st))))
+			tools = append(tools, ai.NewTool(name, desc, recordTaskID(st, a.delegate(ref, st))))
 		}
 	}
 	if a.Async {
@@ -360,9 +351,9 @@ func (a Agents) New(ctx context.Context) (*ai.Hooks, error) {
 		}
 		st.launchTools[continueName] = true
 		if a.Async {
-			tools = append(tools, plainTool(continueName, continueToolDescription, recordTaskID(st, a.continueTaskAsync(st))))
+			tools = append(tools, ai.NewTool(continueName, continueToolDescription, recordTaskID(st, a.continueTaskAsync(st))))
 		} else {
-			tools = append(tools, plainTool(continueName, continueToolDescription, recordTaskID(st, a.continueTask(st))))
+			tools = append(tools, ai.NewTool(continueName, continueToolDescription, recordTaskID(st, a.continueTask(st))))
 		}
 	}
 
@@ -519,10 +510,7 @@ type delegatedArtifact struct {
 	Content string `json:"content,omitempty"`
 }
 
-// delegate builds the delegation tool function for one sub-agent. The function
-// takes a plain [context.Context] (see [plainTool])
-// rather than an [ai.ToolContext], since delegation needs only the context for
-// agent resolution, sub-agent execution, and artifact merging.
+// delegate builds the delegation tool function for one sub-agent.
 func (a *Agents) delegate(ref aix.AgentRef, st *agentsState) func(context.Context, delegateInput) (delegationResult, error) {
 	return func(ctx context.Context, in delegateInput) (delegationResult, error) {
 		return a.runDelegation(ctx, ref, st, in.Task, in.Name)

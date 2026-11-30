@@ -14,8 +14,8 @@
 
 // This sample demonstrates a tool whose answer is more than one value: a slow
 // deployment that streams progress while it runs and attaches a chart to what
-// it returns. The runtime helpers in ai/tool do the work without changing the
-// tool's signature (*[ai.ToolContext] embeds the context they take):
+// it returns. The runtime helpers in ai/tool do the work through the tool's
+// context, without changing its signature:
 //
 //   - tool.AttachParts attaches the chart, so the tool returns a plain *Rollout
 //     instead of an *[ai.MultipartToolResponse]. The signature stops having to
@@ -145,7 +145,7 @@ func main() {
 	// writing as carefully as one.
 	deployService := genkit.DefineTool(g, "deployService",
 		"Deploys a service to an environment and reports how the rollout went.",
-		func(ctx *ai.ToolContext, input Deploy) (*Rollout, error) {
+		func(ctx context.Context, input Deploy) (*Rollout, error) {
 			// A wrong name is a mistake the model can fix, so it answers the
 			// call rather than failing the flow. Any other error still would.
 			if !slices.Contains(services, input.Service) {

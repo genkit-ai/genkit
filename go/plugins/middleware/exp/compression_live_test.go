@@ -118,13 +118,13 @@ func TestContextCompressionLive(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}))
 
 	searchReports := genkit.DefineTool(g, "searchReports", "Searches for report IDs about a topic.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Topic string `json:"topic"`
 		}) ([]string, error) {
 			return []string{"report-101", "report-102", "report-103"}, nil
 		})
 	fetchReport := genkit.DefineTool(g, "fetchReport", "Fetches the full text of one report by ID.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			ReportID string `json:"reportId"`
 		}) (map[string]any, error) {
 			return map[string]any{"id": in.ReportID, "title": "Project Alpha " + in.ReportID, "details": reportDetails(in.ReportID)}, nil
@@ -386,7 +386,7 @@ func TestContextCompressionLive(t *testing.T) {
 	// model passes.
 	var pagesRead int
 	readPage := genkit.DefineTool(g, "readPage", "Reads the next page of the Project Alpha audit.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Cursor int `json:"cursor"`
 		}) (map[string]any, error) {
 			if pagesRead == 4 {

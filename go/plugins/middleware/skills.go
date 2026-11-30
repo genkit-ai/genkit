@@ -33,6 +33,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/ai/tool"
 	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/goccy/go-yaml"
 )
@@ -388,39 +389,30 @@ func (s *Skills) resolvePreload(ctx context.Context, info map[string]skillInfo) 
 // newUseSkillTool builds the activation tool. It returns the full SKILL.md,
 // frontmatter included, wrapped so the model and any context-management
 // middleware can tell skill instructions from the rest of the conversation.
-//
-// WithOutputSchema is required rather than cosmetic: a multipart tool does not
-// infer an output schema from a type parameter the way [ai.NewTool] does, so
-// without it the tool would advertise the multipart envelope where the model
-// expects a string.
+// A response that carries a skill's instructions is stamped with the
+// activation metadata; the stubs for an unknown or already loaded skill are
+// not.
 func (s *Skills) newUseSkillTool(info map[string]skillInfo, act *activationSet, available string) ai.Tool {
-	return ai.NewMultipartTool(
+	return ai.NewTool(
 		s.toolName(SkillToolName),
 		"Load a skill's instructions by name.",
-		func(tc *ai.ToolContext, in useSkillInput) (*ai.MultipartToolResponse, error) {
+		func(ctx context.Context, in useSkillInput) (string, error) {
 			si, ok := lookupSkill(info, in.SkillName)
 			if !ok {
-				return &ai.MultipartToolResponse{
-					Output: unknownSkillMessage(in.SkillName, available),
-				}, nil
+				return unknownSkillMessage(in.SkillName, available), nil
 			}
 			claimed, release := act.claim(si.Name)
 			if !claimed {
-				return &ai.MultipartToolResponse{
-					Output: fmt.Sprintf(skillAlreadyLoadedStub, si.Name),
-				}, nil
+				return fmt.Sprintf(skillAlreadyLoadedStub, si.Name), nil
 			}
-			content, err := s.renderSkill(tc, si)
+			content, err := s.renderSkill(ctx, si)
 			if err != nil {
 				release()
-				return nil, err
+				return "", err
 			}
-			return &ai.MultipartToolResponse{
-				Output:   content,
-				Metadata: s.activationMetadata(si.Name),
-			}, nil
+			tool.AttachMetadata(ctx, s.activationMetadata(si.Name))
+			return content, nil
 		},
-		ai.WithOutputSchema(map[string]any{"type": "string"}),
 	)
 }
 
@@ -549,7 +541,7 @@ func (s *Skills) newReadSkillFileTool(info map[string]skillInfo, available strin
 	return ai.NewTool(
 		s.toolName(SkillResourceToolName),
 		"Read a file bundled inside a skill directory, such as a reference document or a script.",
-		func(_ *ai.ToolContext, in readSkillFileInput) (string, error) {
+		func(_ context.Context, in readSkillFileInput) (string, error) {
 			// An unknown name is an answer, not a failure, the same as for
 			// use_skill, and it is the one failure the skill list helps with.
 			si, ok := lookupSkill(info, in.SkillName)
