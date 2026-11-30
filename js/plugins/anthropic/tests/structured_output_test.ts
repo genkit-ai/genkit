@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
 import * as assert from 'assert';
 import { genkit, z } from 'genkit';
+import { logger } from 'genkit/logging';
 import { describe, test } from 'node:test';
 import { anthropic } from '../src/index.js';
 import { __testClient } from '../src/types.js';
@@ -83,6 +84,43 @@ function getApiRequest(
 ) {
   const stub = getCreateStub(mockClient, apiVersion);
   return stub.mock.calls[callIndex]?.arguments[0];
+}
+
+/**
+ * Extracts the request body of the single beta stream call from the mock
+ */
+function getStreamRequest(mockClient: Anthropic) {
+  const stub = mockClient.beta.messages.stream as any;
+  assert.strictEqual(stub.mock.calls.length, 1);
+  return stub.mock.calls[0]?.arguments[0];
+}
+
+/**
+ * Creates a real Anthropic SDK client whose fetch records each request body
+ * and returns a non-streaming message with the given text
+ */
+function createRecordingClient(text: string) {
+  const requestBodies: any[] = [];
+  const fetch = async (_url: string | URL | Request, init?: RequestInit) => {
+    requestBodies.push(JSON.parse(init?.body as string));
+    return new Response(
+      JSON.stringify({
+        id: 'msg_test',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-5-5',
+        content: [{ type: 'text', text }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 10, output_tokens: 5 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  };
+  return {
+    client: new Anthropic({ apiKey: TEST_API_KEY, fetch }),
+    requestBodies,
+  };
 }
 
 /**
@@ -272,9 +310,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const betaStreamStub = mockClient.beta.messages.stream as any;
-    assert.strictEqual(betaStreamStub.mock.calls.length, 1);
-    const requestBody = betaStreamStub.mock.calls[0]?.arguments[0];
+    const requestBody = getStreamRequest(mockClient);
 
     assert.strictEqual(requestBody.output_config?.effort, 'low');
     assert.strictEqual(requestBody.output_config.format?.type, 'json_schema');
@@ -400,9 +436,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const betaStreamStub = mockClient.beta.messages.stream as any;
-    assert.strictEqual(betaStreamStub.mock.calls.length, 1);
-    const requestBody = betaStreamStub.mock.calls[0]?.arguments[0];
+    const requestBody = getStreamRequest(mockClient);
     assert.deepStrictEqual(requestBody.output_format, outputFormat);
     assert.strictEqual(requestBody.output_config, undefined);
     assert.ok(!requestBody.betas.includes('structured-outputs-2025-11-13'));
@@ -491,9 +525,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const betaStreamStub = mockClient.beta.messages.stream as any;
-    assert.strictEqual(betaStreamStub.mock.calls.length, 1);
-    const requestBody = betaStreamStub.mock.calls[0]?.arguments[0];
+    const requestBody = getStreamRequest(mockClient);
 
     assert.strictEqual('output_format' in requestBody, false);
     assert.deepStrictEqual(requestBody.output_config, {
@@ -509,6 +541,113 @@ describe('Structured Output Tests', () => {
         },
       },
     });
+  });
+
+  test('should send output_config.format from the request schema through the real SDK client', async (t) => {
+    t.mock.method(logger, 'warn', () => {});
+    const ignoredFormat = {
+      type: 'json_schema',
+      schema: { type: 'object', properties: {} },
+    };
+    const cases = [
+      { config: { output_format: ignoredFormat }, expectedExtra: {} },
+      {
+        config: { output_config: { effort: 'low', format: ignoredFormat } },
+        expectedExtra: { effort: 'low' },
+      },
+    ] as const;
+
+    for (const { config, expectedExtra } of cases) {
+      const { client, requestBodies } =
+        createRecordingClient('{"name":"Alice"}');
+      const ai = createGenkitInstance(
+        createPlugin({ apiVersion: 'beta', mockClient: client })
+      );
+
+      const response = await ai.generate({
+        model: SUPPORTING_MODEL,
+        prompt: 'Generate JSON',
+        config,
+        output: {
+          format: 'json',
+          constrained: true,
+          schema: z.object({ name: z.string() }),
+        },
+      });
+
+      assert.strictEqual(requestBodies.length, 1);
+      const wireBody = requestBodies[0];
+      assert.strictEqual('output_format' in wireBody, false);
+      assert.deepStrictEqual(wireBody.output_config, {
+        ...expectedExtra,
+        format: {
+          type: 'json_schema',
+          schema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name'],
+            additionalProperties: false,
+          },
+        },
+      });
+      assert.deepStrictEqual(response.output, { name: 'Alice' });
+    }
+  });
+
+  test('should warn when a user output format is ignored for constrained output', async (t) => {
+    const ignoredFormat = {
+      type: 'json_schema',
+      schema: { type: 'object', properties: {} },
+    };
+    const cases = [
+      {
+        config: { output_config: { format: ignoredFormat } },
+        expectedField: 'config.output_config.format',
+      },
+      {
+        config: { output_format: ignoredFormat },
+        expectedField: 'config.output_format',
+      },
+      { config: { output_config: { effort: 'low' } } },
+    ] as const;
+
+    for (const testCase of cases) {
+      const warn = t.mock.method(logger, 'warn', () => {});
+      const mockClient = createMockAnthropicClient({
+        messageResponse: createMockAnthropicMessage({
+          text: '{"name":"Alice"}',
+        }),
+      });
+      const ai = createGenkitInstance(
+        createPlugin({ apiVersion: 'beta', mockClient })
+      );
+
+      await ai.generate({
+        model: SUPPORTING_MODEL,
+        prompt: 'Generate JSON',
+        config: testCase.config,
+        output: {
+          format: 'json',
+          constrained: true,
+          schema: z.object({ name: z.string() }),
+        },
+      });
+
+      const ignoredWarnings = warn.mock.calls.filter((call) =>
+        String(call.arguments[0]).includes('Ignoring Anthropic')
+      );
+      if ('expectedField' in testCase) {
+        assert.strictEqual(ignoredWarnings.length, 1);
+        assert.ok(
+          String(ignoredWarnings[0].arguments[0]).includes(
+            testCase.expectedField
+          )
+        );
+      } else {
+        assert.strictEqual(ignoredWarnings.length, 0);
+      }
+      warn.mock.restore();
+    }
   });
 
   test('should NOT pass output_config.format to API when constrained is false and using beta API', async () => {

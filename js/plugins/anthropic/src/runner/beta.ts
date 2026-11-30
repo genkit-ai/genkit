@@ -539,10 +539,18 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
   private toAnthropicOutputConfig(
     request: GenerateRequest<typeof AnthropicConfigSchema>
   ): BetaOutputConfig | undefined {
-    const userOutputConfig = request.config?.output_config as
-      BetaOutputConfig | undefined;
+    const userOutputConfig = request.config?.output_config;
     if (!this.isStructuredOutputEnabled(request)) {
       return userOutputConfig;
+    }
+    const ignoredFields = [
+      userOutputConfig?.format !== undefined && 'config.output_config.format',
+      request.config?.output_format !== undefined && 'config.output_format',
+    ].filter(Boolean);
+    if (ignoredFields.length > 0) {
+      logger.warn(
+        `Ignoring Anthropic ${ignoredFields.join(' and ')} because the request output schema is used.`
+      );
     }
     return {
       ...userOutputConfig,
