@@ -28,7 +28,10 @@ func TestResolveVertexMaasEnv_ExplicitArgsWin(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "from-env")
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "from-env")
 
-	p, l := resolveVertexMaasEnv("explicit-proj", "explicit-loc")
+	p, l, err := resolveVertexMaasEnv("explicit-proj", "explicit-loc")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if p != "explicit-proj" {
 		t.Errorf("project = %q, want explicit-proj", p)
 	}
@@ -43,7 +46,10 @@ func TestResolveVertexMaasEnv_FallsBackToPrimaryEnv(t *testing.T) {
 	t.Setenv("GCLOUD_PROJECT", "secondary-proj")
 	t.Setenv("GOOGLE_CLOUD_REGION", "secondary-loc")
 
-	p, l := resolveVertexMaasEnv("", "")
+	p, l, err := resolveVertexMaasEnv("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if p != "primary-proj" {
 		t.Errorf("project = %q, want primary-proj", p)
 	}
@@ -58,7 +64,10 @@ func TestResolveVertexMaasEnv_FallsBackToSecondaryEnv(t *testing.T) {
 	t.Setenv("GCLOUD_PROJECT", "secondary-proj")
 	t.Setenv("GOOGLE_CLOUD_REGION", "secondary-loc")
 
-	p, l := resolveVertexMaasEnv("", "")
+	p, l, err := resolveVertexMaasEnv("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if p != "secondary-proj" {
 		t.Errorf("project = %q, want secondary-proj", p)
 	}
@@ -67,22 +76,15 @@ func TestResolveVertexMaasEnv_FallsBackToSecondaryEnv(t *testing.T) {
 	}
 }
 
-func TestResolveVertexMaasEnv_PanicsWithoutProject(t *testing.T) {
+func TestResolveVertexMaasEnv_FailsWithoutProject(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "")
 	t.Setenv("GCLOUD_PROJECT", "")
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
 
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("expected panic when no project env is set")
-		}
-		msg, ok := r.(string)
-		if !ok || !strings.Contains(msg, "GOOGLE_CLOUD_PROJECT") {
-			t.Fatalf("panic = %v, want message mentioning GOOGLE_CLOUD_PROJECT", r)
-		}
-	}()
-	resolveVertexMaasEnv("", "")
+	_, _, err := resolveVertexMaasEnv("", "")
+	if err == nil || !strings.Contains(err.Error(), "GOOGLE_CLOUD_PROJECT") {
+		t.Fatalf("error = %v, want one mentioning GOOGLE_CLOUD_PROJECT", err)
+	}
 }
 
 // TestAnthropicModels_DeprecatedAliases pins the backwards-compat surface:
@@ -112,22 +114,15 @@ func TestAnthropicModels_DeprecatedAliases(t *testing.T) {
 	}
 }
 
-func TestResolveVertexMaasEnv_PanicsWithoutLocation(t *testing.T) {
+func TestResolveVertexMaasEnv_FailsWithoutLocation(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "some-proj")
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "")
 	t.Setenv("GOOGLE_CLOUD_REGION", "")
 
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("expected panic when no location env is set")
-		}
-		msg, ok := r.(string)
-		if !ok || !strings.Contains(msg, "GOOGLE_CLOUD_LOCATION") {
-			t.Fatalf("panic = %v, want message mentioning GOOGLE_CLOUD_LOCATION", r)
-		}
-	}()
-	resolveVertexMaasEnv("", "")
+	_, _, err := resolveVertexMaasEnv("", "")
+	if err == nil || !strings.Contains(err.Error(), "GOOGLE_CLOUD_LOCATION") {
+		t.Fatalf("error = %v, want one mentioning GOOGLE_CLOUD_LOCATION", err)
+	}
 }
 
 // TestAnthropicModelLabelsAreBare pins the catalog's half of the labeling

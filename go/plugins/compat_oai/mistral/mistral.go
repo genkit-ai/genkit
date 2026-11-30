@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -378,7 +379,7 @@ func (m *Mistral) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (m *Mistral) Init(ctx context.Context) []api.Action {
+func (m *Mistral) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("MISTRAL_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -389,7 +390,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("MISTRAL_API_KEY")
 	}
 	if apiKey == "" {
-		panic("mistral plugin initialization failed: apiKey is required")
+		return nil, errors.New("mistral plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -409,7 +410,10 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	m.openAICompatible.SendReasoningAsThinkingChunks = true
 	m.openAICompatible.ClassifyError = classifyError
 	m.openAICompatible.Opts = opts
-	actions := m.openAICompatible.Init(ctx)
+	actions, err := m.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, m.newModel(model, m.modelOptions(model)))
@@ -417,7 +421,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	for id := range supportedEmbedders {
 		actions = append(actions, m.newEmbedder(id, m.embedderOptions(id)))
 	}
-	return actions
+	return actions, nil
 }
 
 // classifyError reads a Mistral error. Mistral answers an unknown or retired

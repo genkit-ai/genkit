@@ -466,12 +466,9 @@ func TestListActions(t *testing.T) {
 
 func TestInitRequiresAKey(t *testing.T) {
 	t.Setenv("TYPESAFE_API_KEY", "")
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "TYPESAFE_API_KEY") {
-			t.Errorf("Init without a key: recovered %v, want a panic naming the variable", r)
-		}
-	}()
-	TypeSafe().Init(t.Context())
+	if _, err := TypeSafe().Init(t.Context()); err == nil || !strings.Contains(err.Error(), "TYPESAFE_API_KEY") {
+		t.Errorf("Init without a key: error = %v, want one naming the variable", err)
+	}
 }
 
 func TestInitRequires(t *testing.T) {
@@ -486,12 +483,9 @@ func TestInitRequires(t *testing.T) {
 			Models: map[string]ModelSpec{"d1": {}, "local/d1": {}}}, "twice"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			defer func() {
-				if r := recover(); r == nil || !strings.Contains(r.(string), tt.want) {
-					t.Errorf("recovered %v, want a panic naming %s", r, tt.want)
-				}
-			}()
-			tt.plugin.Init(t.Context())
+			if _, err := tt.plugin.Init(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Init() error = %v, want one naming %s", err, tt.want)
+			}
 		})
 	}
 }
@@ -741,12 +735,9 @@ func TestOpenRouter(t *testing.T) {
 
 func TestOpenRouterRequiresAKey(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "")
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "OPENROUTER_API_KEY") {
-			t.Errorf("Init without a key: recovered %v, want a panic naming the variable", r)
-		}
-	}()
-	OpenRouter().Init(t.Context())
+	if _, err := OpenRouter().Init(t.Context()); err == nil || !strings.Contains(err.Error(), "OPENROUTER_API_KEY") {
+		t.Errorf("Init without a key: error = %v, want one naming the variable", err)
+	}
 }
 
 func TestMedia(t *testing.T) {

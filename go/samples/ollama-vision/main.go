@@ -80,20 +80,14 @@ func main() {
 	base64Image := base64.StdEncoding.EncodeToString(imageData)
 	dataURI := fmt.Sprintf("data:%s;base64,%s", contentType, base64Image)
 
-	// Create a new Genkit instance
-	g, err := genkit.Init(context.Background())
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	// Initialize the Ollama plugin
+	// Create a new Genkit instance with the Ollama plugin
 	ollamaPlugin := &ollama.Ollama{
 		ServerAddress: "http://localhost:11434", // Default Ollama server address
 	}
-
-	// Initialize the plugin
-	actions := ollamaPlugin.Init(context.Background())
-	log.Printf("Initialized Ollama plugin with %d actions", len(actions))
+	g, err := genkit.Init(context.Background(), genkit.WithPlugins(ollamaPlugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a model that supports images (llava is one of the supported models)
 	modelName := "llava"

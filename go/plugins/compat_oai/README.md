@@ -116,10 +116,13 @@ func (p *MyPlugin) Name() string {
     return "myprovider"
 }
 
-func (p *MyPlugin) Init(ctx context.Context) []api.Action {
+func (p *MyPlugin) Init(ctx context.Context) ([]api.Action, error) {
     // initialize the plugin with the common compatible package
     p.openAICompatible.Provider = p.Name()
-    actions := p.openAICompatible.Init(ctx)
+    actions, err := p.openAICompatible.Init(ctx)
+    if err != nil {
+        return nil, err
+    }
 
     // Define plugin-specific models
     for model := range supportedModels {
@@ -128,7 +131,7 @@ func (p *MyPlugin) Init(ctx context.Context) []api.Action {
 
     // Define embedders, if applicable
 
-    return actions
+    return actions, nil
 }
 ```
 

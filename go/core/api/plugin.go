@@ -28,8 +28,10 @@ type Plugin interface {
 	// Name returns the unique identifier for the plugin.
 	// This name is used for registration and lookup.
 	Name() string
-	// Init initializes the plugin. It is called once during [Init].
-	Init(ctx context.Context) []Action
+	// Init initializes the plugin and returns the actions to register. It is
+	// called once during genkit.Init, which fails with any error it returns.
+	// Report configuration problems, such as a missing API key, as errors.
+	Init(ctx context.Context) ([]Action, error)
 }
 
 // DynamicPlugin is a [Plugin] that can dynamically resolve actions.

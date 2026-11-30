@@ -18,6 +18,7 @@ package dashscope
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"github.com/firebase/genkit/go/v2/ai"
@@ -280,7 +281,7 @@ func (d *DashScope) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DashScope) Init(ctx context.Context) []api.Action {
+func (d *DashScope) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("DASHSCOPE_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -291,7 +292,7 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("DASHSCOPE_API_KEY")
 	}
 	if apiKey == "" {
-		panic("dashscope plugin initialization failed: apiKey is required")
+		return nil, errors.New("dashscope plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -303,7 +304,10 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 	d.openAICompatible.Provider = provider
 	d.openAICompatible.MediaTypes = mediaTypes
 	d.openAICompatible.Opts = opts
-	compatActions := d.openAICompatible.Init(ctx)
+	compatActions, err := d.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	var actions []api.Action
 	actions = append(actions, compatActions...)
@@ -313,7 +317,7 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 		actions = append(actions, d.newModel(model, d.modelOptions(model)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Qwen model without registering it.

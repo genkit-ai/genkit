@@ -29,7 +29,7 @@ import (
 
 // useFakeADC points Application Default Credentials at a throwaway file.
 //
-// VertexAI.Init detects ADC unconditionally and panics when it finds none, so
+// VertexAI.Init detects ADC unconditionally and fails when it finds none, so
 // a test that initializes that backend otherwise passes on a machine holding
 // gcloud credentials and fails everywhere else, CI included. Detection stops at
 // the first source it finds and GOOGLE_APPLICATION_CREDENTIALS is the first one

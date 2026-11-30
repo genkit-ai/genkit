@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth"
+	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
 	"google.golang.org/genai"
 )
@@ -23,19 +24,13 @@ import (
 // so the failure is immediate and clear rather than a confusing 404 at
 // request time.
 func TestVertexAIInit_InvalidAPIVersion(t *testing.T) {
-	recovered := mustPanic(t, func() {
-		(&googlegenai.VertexAI{
-			ProjectID:  "test-project",
-			Location:   "us-central1",
-			APIVersion: "v1beta", // invalid: valid values are "v1" and "v1beta1"
-		}).Init(context.Background())
-	})
-	msg, ok := recovered.(string)
-	if !ok {
-		t.Fatalf("expected panic value to be a string, got %T: %v", recovered, recovered)
-	}
+	msg := initErr(t, &googlegenai.VertexAI{
+		ProjectID:  "test-project",
+		Location:   "us-central1",
+		APIVersion: "v1beta", // invalid: valid values are "v1" and "v1beta1"
+	}).Error()
 	if !strings.Contains(msg, "v1beta") {
-		t.Errorf("panic message %q does not mention the invalid value", msg)
+		t.Errorf("error message %q does not mention the invalid value", msg)
 	}
 }
 
@@ -44,34 +39,24 @@ func TestVertexAIInit_InvalidAPIVersion(t *testing.T) {
 // Vertex AI's valid one, so the test also documents that the two backends
 // name their versions differently.
 func TestGoogleAIInit_InvalidAPIVersion(t *testing.T) {
-	recovered := mustPanic(t, func() {
-		(&googlegenai.GoogleAI{
-			APIKey:     "test-api-key",
-			APIVersion: "v1beta1", // invalid: valid values are "v1", "v1beta", and "v1alpha"
-		}).Init(context.Background())
-	})
-	msg, ok := recovered.(string)
-	if !ok {
-		t.Fatalf("expected panic value to be a string, got %T: %v", recovered, recovered)
-	}
+	msg := initErr(t, &googlegenai.GoogleAI{
+		APIKey:     "test-api-key",
+		APIVersion: "v1beta1", // invalid: valid values are "v1", "v1beta", and "v1alpha"
+	}).Error()
 	if !strings.Contains(msg, "v1beta1") {
-		t.Errorf("panic message %q does not mention the invalid value", msg)
+		t.Errorf("error message %q does not mention the invalid value", msg)
 	}
 }
 
-// mustPanic runs f and returns the recovered panic value, failing the test
-// if f does not panic.
-func mustPanic(t *testing.T, f func()) any {
+// initErr runs the Init of p and returns its error, failing the test if Init
+// succeeds.
+func initErr(t *testing.T, p api.Plugin) error {
 	t.Helper()
-	var recovered any
-	func() {
-		defer func() { recovered = recover() }()
-		f()
-	}()
-	if recovered == nil {
-		t.Fatal("expected a panic, but there was none")
+	_, err := p.Init(context.Background())
+	if err == nil {
+		t.Fatal("Init() succeeded, want an error")
 	}
-	return recovered
+	return err
 }
 
 func TestGoogleAIInit_HTTPOptions(t *testing.T) {
@@ -222,16 +207,14 @@ func TestVertexAIInit_CustomEndpointFromEnv(t *testing.T) {
 }
 
 func TestVertexAIInit_ExpressModeConflicts(t *testing.T) {
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{APIKey: "k", ProjectID: "p"}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{APIKey: "k", ProjectID: "p"})
 	if !strings.Contains(fmt.Sprint(msg), "mutually exclusive") {
-		t.Errorf("panic = %v, want a mutual-exclusion explanation", msg)
+		t.Errorf("error = %v, want a mutual-exclusion explanation", msg)
 	}
 }
 
-// TestVertexAIInit_ExpressModeFromEnv covers the case that used to be a hard
-// panic: no project anywhere, but an Express Mode key in the environment.
+// TestVertexAIInit_ExpressModeFromEnv covers the case with no project
+// anywhere, but an Express Mode key in the environment.
 func TestVertexAIInit_ExpressModeFromEnv(t *testing.T) {
 	for _, name := range []string{"VERTEX_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_API_KEY"} {
 		t.Run(name, func(t *testing.T) {
@@ -282,11 +265,9 @@ func TestVertexAIInit_GeminiAPIKeyIgnored(t *testing.T) {
 	clearVertexEnv(t)
 	t.Setenv("GEMINI_API_KEY", "developer-api-key")
 
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{})
 	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("panic = %v, want it to ask for a project", msg)
+		t.Errorf("error = %v, want it to ask for a project", msg)
 	}
 }
 
@@ -325,11 +306,9 @@ func TestVertexAIInit_EnvLocationSuppressesEnvAPIKey(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "us-central1")
 	t.Setenv("GOOGLE_API_KEY", "ambient-key")
 
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{})
 	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("panic = %v, want it to ask for a project", msg)
+		t.Errorf("error = %v, want it to ask for a project", msg)
 	}
 }
 
@@ -367,11 +346,9 @@ func TestVertexAIInit_CredentialsBeatEnvAPIKey(t *testing.T) {
 		}), nil),
 	})
 
-	msg := mustPanic(t, func() {
-		(&googlegenai.VertexAI{Credentials: creds}).Init(context.Background())
-	})
+	msg := initErr(t, &googlegenai.VertexAI{Credentials: creds})
 	if !strings.Contains(fmt.Sprint(msg), "GOOGLE_CLOUD_PROJECT") {
-		t.Errorf("panic = %v, want it to ask for a project rather than using the ambient key", msg)
+		t.Errorf("error = %v, want it to ask for a project rather than using the ambient key", msg)
 	}
 }
 

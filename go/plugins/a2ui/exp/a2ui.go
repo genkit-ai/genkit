@@ -250,7 +250,7 @@ type A2UI struct{}
 func (p *A2UI) Name() string { return provider }
 
 // Init implements [api.Plugin]. A2UI registers no actions.
-func (p *A2UI) Init(ctx context.Context) []api.Action { return nil }
+func (p *A2UI) Init(ctx context.Context) ([]api.Action, error) { return nil, nil }
 
 // Middlewares implements [ai.MiddlewarePlugin], exposing the [Surfaces]
 // middleware descriptor to Genkit.

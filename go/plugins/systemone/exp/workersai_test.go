@@ -150,14 +150,11 @@ func TestWorkersAI(t *testing.T) {
 
 func TestWorkersAIRequiresAnAccount(t *testing.T) {
 	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "CLOUDFLARE_ACCOUNT_ID") {
-			t.Errorf("Init without an account ID: recovered %v, want a panic naming the variable", r)
-		}
-	}()
 	p := WorkersAI("")
 	p.APIKey = "test-token"
-	p.Init(t.Context())
+	if _, err := p.Init(t.Context()); err == nil || !strings.Contains(err.Error(), "CLOUDFLARE_ACCOUNT_ID") {
+		t.Errorf("Init without an account ID: error = %v, want one naming the variable", err)
+	}
 }
 
 func TestWorkersAIBehindAProxy(t *testing.T) {

@@ -42,14 +42,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	// DeepSeek would silently authenticate with the wrong provider's key.
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 
-	defer func() {
-		got := recover()
-		if got != "deepseek plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&deepseek.DeepSeek{}).Init(context.Background())
+	_, err := (&deepseek.DeepSeek{}).Init(context.Background())
+	if err == nil || err.Error() != "deepseek plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 func TestPluginConfigPrecedence(t *testing.T) {

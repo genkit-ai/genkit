@@ -18,6 +18,7 @@ package anthropic
 
 import (
 	"context"
+	"errors"
 	"os"
 	"regexp"
 	"sync"
@@ -120,15 +121,14 @@ func (a *Anthropic) Name() string {
 // Init prepares the plugin to serve models and registers none: every Claude
 // model arrives through [Anthropic.ResolveAction] on first use.
 //
-// It panics when no authentication is configured (an API key in APIKey or
-// ANTHROPIC_API_KEY, an auth token in ANTHROPIC_AUTH_TOKEN, or a non-empty
-// Opts, which is trusted to carry its own) and when called twice, both being
-// setup mistakes rather than conditions an application can recover from.
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+// It returns an error when no authentication is configured (an API key in
+// APIKey or ANTHROPIC_API_KEY, an auth token in ANTHROPIC_AUTH_TOKEN, or a
+// non-empty Opts, which is trusted to carry its own) and when called twice.
+func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
 	apiKey := a.APIKey
@@ -136,7 +136,7 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("ANTHROPIC_API_KEY")
 	}
 	if apiKey == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" && len(a.Opts) == 0 {
-		panic("Anthropic requires authentication: set APIKey, set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the environment, or carry it in Opts")
+		return nil, errors.New("Anthropic requires authentication: set APIKey, set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the environment, or carry it in Opts")
 	}
 
 	var opts []option.RequestOption
@@ -158,7 +158,7 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 	a.client = anthropic.NewClient(opts...)
 	a.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // ListActions describes every model the API currently advertises. A discovery

@@ -268,8 +268,9 @@ func WithReflectionPort(port int) GenkitOption {
 // to ensure graceful termination of background processes, including the reflection server.
 //
 // Init returns an error, and no [Genkit], when any part of initialization
-// fails: an option, a plugin (including a panic in its Init), a prompt file, or
-// the reflection server. Use [MustInit] to panic instead.
+// fails: an option, a plugin's Init, a prompt file, or the reflection server.
+// A panic during initialization, such as a duplicate action name, is also
+// returned as an error. Use [MustInit] to panic instead.
 //
 // Example:
 //
@@ -317,9 +318,9 @@ func WithReflectionPort(port int) GenkitOption {
 //		log.Println("Generated joke:", resp.Text())
 //	}
 func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
-	// Plugin.Init has no error return, and registration reports a conflict
-	// such as a duplicate action name by panicking. Recover here so that every
-	// initialization failure comes back as an error.
+	// Registration reports a conflict such as a duplicate action name by
+	// panicking, and a plugin can panic on a bug. Recover here so that every
+	// initialization failure on this goroutine comes back as an error.
 	defer func() {
 		if rec := recover(); rec != nil {
 			g = nil
@@ -357,7 +358,10 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	for _, plugin := range gOpts.Plugins {
 		logger.Debug(ctx, "initializing plugin", "plugin", plugin.Name())
 		pluginStart := time.Now()
-		actions := plugin.Init(ctx)
+		actions, err := plugin.Init(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("genkit.Init: plugin %q: %w", plugin.Name(), err)
+		}
 		for _, action := range actions {
 			action.Register(r)
 		}

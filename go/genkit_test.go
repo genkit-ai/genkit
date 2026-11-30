@@ -18,6 +18,7 @@ package genkit
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -369,7 +370,7 @@ type pluginWithTool struct{}
 
 func (p *pluginWithTool) Name() string { return "toolplugin" }
 
-func (p *pluginWithTool) Init(ctx context.Context) []api.Action {
+func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
 	model := ai.NewModelAction("toolplugin/model", nil,
 		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
@@ -378,7 +379,7 @@ func (p *pluginWithTool) Init(ctx context.Context) []api.Action {
 		func(ctx *ai.ToolContext, in string) (string, error) {
 			return in + "!", nil
 		})
-	return []api.Action{model, tool}
+	return []api.Action{model, tool}, nil
 }
 
 // A plugin ships tools the same way it ships models: by returning them in its
@@ -422,11 +423,19 @@ func TestPluginCanReturnTools(t *testing.T) {
 	}
 }
 
+type failingPlugin struct{}
+
+func (failingPlugin) Name() string { return "failing" }
+
+func (failingPlugin) Init(context.Context) ([]api.Action, error) {
+	return nil, errors.New("no credentials")
+}
+
 type panickingPlugin struct{}
 
 func (panickingPlugin) Name() string { return "panicky" }
 
-func (panickingPlugin) Init(context.Context) []api.Action { panic("no credentials") }
+func (panickingPlugin) Init(context.Context) ([]api.Action, error) { panic("plugin bug") }
 
 func TestInitReturnsErrors(t *testing.T) {
 	ctx := context.Background()
@@ -436,7 +445,8 @@ func TestInitReturnsErrors(t *testing.T) {
 		want string
 	}{
 		{"repeated option", []GenkitOption{WithDefaultModel("a/b"), WithDefaultModel("c/d")}, "default model more than once"},
-		{"plugin panic", []GenkitOption{WithPlugins(panickingPlugin{})}, "no credentials"},
+		{"plugin error", []GenkitOption{WithPlugins(failingPlugin{})}, `plugin "failing": no credentials`},
+		{"plugin panic", []GenkitOption{WithPlugins(panickingPlugin{})}, "plugin bug"},
 		{"missing prompt dir", []GenkitOption{WithPromptDir(t.TempDir() + "/missing")}, "prompt directory"},
 		{"bad prompt file", []GenkitOption{WithPromptFS(fstest.MapFS{
 			"prompts/bad.prompt": {Data: []byte("---\nuse: [42]\n---\nhi")},
@@ -460,5 +470,5 @@ func TestMustInitPanics(t *testing.T) {
 			t.Error("MustInit() did not panic on a failed Init")
 		}
 	}()
-	MustInit(context.Background(), WithPlugins(panickingPlugin{}))
+	MustInit(context.Background(), WithPlugins(failingPlugin{}))
 }

@@ -158,11 +158,14 @@ and other capabilities. Implement the [api.Plugin] interface:
 		return "myplugin"
 	}
 
-	func (p *MyPlugin) Init(ctx context.Context) []api.Action {
+	func (p *MyPlugin) Init(ctx context.Context) ([]api.Action, error) {
+		if p.APIKey == "" {
+			return nil, errors.New("myplugin: APIKey is required")
+		}
 		// Initialize the plugin and return actions to register
 		model := ai.NewModelAction(...)
 		tool := ai.NewTool(...)
-		return []api.Action{model, tool}
+		return []api.Action{model, tool}, nil
 	}
 
 For plugins that resolve actions dynamically (e.g., listing available models

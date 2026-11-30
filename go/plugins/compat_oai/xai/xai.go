@@ -18,6 +18,7 @@ package xai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -292,7 +293,7 @@ func (x *XAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (x *XAI) Init(ctx context.Context) []api.Action {
+func (x *XAI) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("XAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -303,7 +304,7 @@ func (x *XAI) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("XAI_API_KEY")
 	}
 	if apiKey == "" {
-		panic("xai plugin initialization failed: apiKey is required")
+		return nil, errors.New("xai plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -317,12 +318,15 @@ func (x *XAI) Init(ctx context.Context) []api.Action {
 	x.openAICompatible.ClassifyError = classifyError
 	x.openAICompatible.Opts = opts
 	x.openAICompatible.SeparateReasoningTokens = true
-	actions := x.openAICompatible.Init(ctx)
+	actions, err := x.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, x.newModel(model, x.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Grok model without registering it.

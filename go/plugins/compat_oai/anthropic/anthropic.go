@@ -242,7 +242,7 @@ func (a *Anthropic) Name() string {
 	return provider
 }
 
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 	url := os.Getenv("ANTHROPIC_BASE_URL")
 	if url == "" {
 		url = baseURL
@@ -277,14 +277,17 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 	a.openAICompatible.MediaTypes = mediaTypes
 	a.openAICompatible.Opts = a.Opts
 	a.openAICompatible.ListModels = listClaudeModels
-	actions := a.openAICompatible.Init(ctx)
+	actions, err := a.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	// define default models
 	for model := range supportedModels {
 		actions = append(actions, a.newModel(model, a.modelOptions(model)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Claude model without registering it.

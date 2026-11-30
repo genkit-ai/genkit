@@ -42,14 +42,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	// xAI would silently authenticate with the wrong provider's key.
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 
-	defer func() {
-		got := recover()
-		if got != "xai plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&xai.XAI{}).Init(context.Background())
+	_, err := (&xai.XAI{}).Init(context.Background())
+	if err == nil || err.Error() != "xai plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 func TestPluginConfigPrecedence(t *testing.T) {

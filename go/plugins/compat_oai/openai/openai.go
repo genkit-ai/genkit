@@ -17,6 +17,7 @@ package openai
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"regexp"
@@ -337,7 +338,7 @@ func (o *OpenAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAI) Init(ctx context.Context) []api.Action {
+func (o *OpenAI) Init(ctx context.Context) ([]api.Action, error) {
 	apiKey := o.APIKey
 
 	// if api key is not set, get it from environment variable
@@ -346,7 +347,7 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 	}
 
 	if apiKey == "" {
-		panic("openai plugin initialization failed: apiKey is required")
+		return nil, errors.New("openai plugin initialization failed: apiKey is required")
 	}
 
 	// The base plugin does not inherit the identity the OpenAI SDK reads from
@@ -366,7 +367,10 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 
 	o.openAICompatible.Provider = provider
 	o.openAICompatible.MediaTypes = mediaTypes
-	actions := o.openAICompatible.Init(ctx)
+	actions, err := o.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	// define default models
 	for model := range supportedModels {
@@ -378,7 +382,7 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 		actions = append(actions, o.newEmbedder(name, o.embedderOptions(name)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates an OpenAI model without registering it.

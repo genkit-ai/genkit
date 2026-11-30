@@ -489,14 +489,14 @@ func (o *Ollama) Name() string {
 // Init initializes the plugin.
 // Since Ollama models are locally hosted, the plugin doesn't initialize any default models.
 // After downloading a model, call [DefineModel] to use it.
-func (o *Ollama) Init(ctx context.Context) []api.Action {
+func (o *Ollama) Init(ctx context.Context) ([]api.Action, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
-		panic("ollama.Init already called")
+		return nil, errors.New("ollama.Init already called")
 	}
 	if o == nil || o.ServerAddress == "" {
-		panic("ollama: need ServerAddress")
+		return nil, errors.New("ollama: need ServerAddress")
 	}
 	o.initted = true
 	if o.Timeout == 0 {
@@ -511,7 +511,7 @@ func (o *Ollama) Init(ctx context.Context) []api.Action {
 		o.headers.Set("Authorization", "Bearer "+key)
 	}
 	o.capabilitiesCache = make(map[string]modelCapabilitiesCacheEntry)
-	return []api.Action{}
+	return nil, nil
 }
 
 // supportsCopy returns a copy of the entry's capabilities, so the model built

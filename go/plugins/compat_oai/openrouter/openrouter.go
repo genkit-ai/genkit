@@ -32,6 +32,7 @@ package openrouter
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -537,7 +538,7 @@ func (o *OpenRouter) Name() string {
 // Init implements genkit.Plugin. It registers no models: OpenRouter's catalog
 // is too large and too fast-moving to enumerate, so every model is resolved on
 // demand by [OpenRouter.ResolveAction].
-func (o *OpenRouter) Init(ctx context.Context) []api.Action {
+func (o *OpenRouter) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("OPENROUTER_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -548,7 +549,7 @@ func (o *OpenRouter) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("OPENROUTER_API_KEY")
 	}
 	if apiKey == "" {
-		panic("openrouter plugin initialization failed: apiKey is required")
+		return nil, errors.New("openrouter plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{

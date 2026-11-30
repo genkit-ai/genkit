@@ -16,6 +16,7 @@ package postgresql
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/firebase/genkit/go/v2/core/api"
@@ -36,21 +37,21 @@ func (p *Postgres) Name() string {
 }
 
 // Init initialize the PostgreSQL
-func (p *Postgres) Init(ctx context.Context) []api.Action {
+func (p *Postgres) Init(ctx context.Context) ([]api.Action, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.initted {
-		panic("postgres.Init already initted")
+		return nil, errors.New("postgres.Init already initted")
 	}
 
 	if p.Engine == nil {
-		panic("postgres.Init engine is nil")
+		return nil, errors.New("postgres.Init engine is nil")
 	}
 
 	if p.Engine.Pool == nil {
-		panic("postgres.Init engine has no pool")
+		return nil, errors.New("postgres.Init engine has no pool")
 	}
 
 	p.initted = true
-	return []api.Action{}
+	return nil, nil
 }

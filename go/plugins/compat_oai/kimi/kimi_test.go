@@ -401,14 +401,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	t.Setenv("KIMI_API_KEY", "")
 	t.Setenv("MOONSHOT_API_KEY", "")
 
-	defer func() {
-		got := recover()
-		if got != "kimi plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&kimi.Kimi{}).Init(context.Background())
+	_, err := (&kimi.Kimi{}).Init(context.Background())
+	if err == nil || err.Error() != "kimi plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 // TestModelRefAndConfigSchema pins the call-site surface: the ref carries the

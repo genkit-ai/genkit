@@ -17,6 +17,7 @@ package zai
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 
@@ -221,7 +222,7 @@ func (z *ZAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (z *ZAI) Init(ctx context.Context) []api.Action {
+func (z *ZAI) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("ZAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -232,7 +233,7 @@ func (z *ZAI) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("ZAI_API_KEY")
 	}
 	if apiKey == "" {
-		panic("zai plugin initialization failed: apiKey is required")
+		return nil, errors.New("zai plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -244,12 +245,15 @@ func (z *ZAI) Init(ctx context.Context) []api.Action {
 	z.openAICompatible.Provider = provider
 	z.openAICompatible.ClassifyError = classifyError
 	z.openAICompatible.Opts = opts
-	actions := z.openAICompatible.Init(ctx)
+	actions, err := z.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, z.newModel(model, z.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a GLM model without registering it.

@@ -184,10 +184,11 @@ return status.Errorf(ErrQuotaExceeded, "tenant %q is over its daily limit", tena
 ## `genkit.Init` returns an error
 
 `genkit.Init` returns `(*Genkit, error)` and no longer panics. It returns an
-error for a bad option, a plugin that panics in its `Init`, a duplicate
-registration, a prompt file that cannot be read or parsed, and a reflection
-server that cannot start. `genkit.MustInit` keeps the v1 behavior and panics
-instead.
+error for a bad option, a plugin whose `Init` fails (a missing API key, for
+example), a duplicate registration, a prompt file that cannot be read or
+parsed, and a reflection server that cannot start. A panic during
+initialization also comes back as an error. `genkit.MustInit` keeps the v1
+behavior and panics instead.
 
 ```go
 // v1
@@ -216,3 +217,34 @@ The prompt loaders also return errors now:
 A prompt or partial file that cannot be read or parsed used to be logged and
 skipped. Now the directory loaders, and so `Init`, stop and return an error
 that names the file.
+
+## `Plugin.Init` returns an error
+
+For plugin authors. `api.Plugin.Init` returns `([]api.Action, error)`, and
+`genkit.Init` fails with that error, naming the plugin. Report configuration
+problems as errors, not panics.
+
+```go
+// v1
+func (p *MyPlugin) Init(ctx context.Context) []api.Action {
+	if p.APIKey == "" {
+		panic("myplugin: APIKey is required")
+	}
+	return []api.Action{p.newModel()}
+}
+
+// v2
+func (p *MyPlugin) Init(ctx context.Context) ([]api.Action, error) {
+	if p.APIKey == "" {
+		return nil, errors.New("myplugin: APIKey is required")
+	}
+	return []api.Action{p.newModel()}, nil
+}
+```
+
+A plugin that wraps another plugin, such as one built on
+`compat_oai.OpenAICompatible`, checks the error of the inner `Init`.
+
+Every plugin in this module returns its configuration errors from `Init`. Code
+that recovered a panic from a direct call to a plugin's `Init` checks the
+returned error instead.

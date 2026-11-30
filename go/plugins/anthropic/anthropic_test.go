@@ -287,17 +287,14 @@ func recordingModelsServer(t *testing.T) (url string, lastHeader func() http.Hea
 	}
 }
 
-// TestInitRequiresAuth pins the panic when no authentication is configured
+// TestInitRequiresAuth pins the error when no authentication is configured
 // anywhere: no APIKey, no key or token in the environment, and no Opts.
 func TestInitRequiresAuth(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Init did not panic with no authentication configured")
-		}
-	}()
-	(&Anthropic{}).Init(context.Background())
+	if _, err := (&Anthropic{}).Init(context.Background()); err == nil {
+		t.Fatal("Init did not fail with no authentication configured")
+	}
 }
 
 // TestInitAuthTokenSuffices covers the bearer-token setups the SDK serves

@@ -18,6 +18,7 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -64,14 +65,17 @@ func (m *Mistral) Name() string { return mistralPluginName }
 
 // Init initializes the Vertex AI Model Garden Mistral plugin and registers
 // all known Mistral/Codestral MaaS models.
-func (m *Mistral) Init(ctx context.Context) []api.Action {
+func (m *Mistral) Init(ctx context.Context) ([]api.Action, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(m.ProjectID, m.Location)
+	projectID, location, err := resolveVertexMaasEnv(m.ProjectID, m.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	// The token source and oauth2 client outlive Init's ctx — they back every
 	// future generate call. Detach from Init's cancellation so a short-lived
@@ -80,7 +84,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	bgCtx := context.WithoutCancel(ctx)
 	ts, err := google.DefaultTokenSource(bgCtx, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		panic(fmt.Errorf("modelgarden mistral: obtaining default Google token source: %w", err))
+		return nil, fmt.Errorf("modelgarden mistral: obtaining default Google token source: %w", err)
 	}
 	httpClient := oauth2.NewClient(bgCtx, ts)
 	// Wrap the oauth2 transport with one that rewrites /chat/completions
@@ -103,19 +107,21 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 		option.WithHTTPClient(httpClient),
 	}
 
-	var actions []api.Action
-	actions = append(actions, m.oai.Init(ctx)...)
+	actions, err := m.oai.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for name, opts := range MistralModels {
 		act, ok := m.oai.DefineModel(provider, name, opts).(api.Action)
 		if !ok {
-			panic(fmt.Sprintf("modelgarden: Mistral model %q does not implement api.Action", name))
+			return nil, fmt.Errorf("modelgarden: Mistral model %q does not implement api.Action", name)
 		}
 		actions = append(actions, act)
 	}
 
 	m.initted = true
-	return actions
+	return actions, nil
 }
 
 // MistralModel returns the Mistral/Codestral [ai.Model] with the given id,

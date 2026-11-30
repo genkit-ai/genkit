@@ -58,17 +58,17 @@ func (ge *GenkitEval) Name() string {
 }
 
 // Init initializes the plugin.
-func (ge *GenkitEval) Init(ctx context.Context) []api.Action {
+func (ge *GenkitEval) Init(ctx context.Context) ([]api.Action, error) {
 	if ge == nil {
 		ge = &GenkitEval{}
 	}
 	ge.mu.Lock()
 	defer ge.mu.Unlock()
 	if ge.initted {
-		panic("genkitEval.Init already called")
+		return nil, errors.New("genkitEval.Init already called")
 	}
 	if ge == nil || len(ge.Metrics) == 0 {
-		panic("genkitEval: need to configure at least one metric")
+		return nil, errors.New("genkitEval: need to configure at least one metric")
 	}
 	ge.initted = true
 
@@ -76,7 +76,7 @@ func (ge *GenkitEval) Init(ctx context.Context) []api.Action {
 	for _, metric := range ge.Metrics {
 		actions = append(actions, ConfigureMetric(metric).(api.Action))
 	}
-	return actions
+	return actions, nil
 }
 
 func ConfigureMetric(metric MetricConfig) ai.Evaluator {

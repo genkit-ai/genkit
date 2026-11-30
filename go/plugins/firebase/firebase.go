@@ -75,37 +75,37 @@ func (f *Firebase) Name() string {
 }
 
 // Init initializes the Firebase plugin. Called automatically by genkit.Init().
-func (f *Firebase) Init(ctx context.Context) []api.Action {
+func (f *Firebase) Init(ctx context.Context) ([]api.Action, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.initted {
-		panic("firebase.Init: plugin already initialized")
+		return nil, errors.New("firebase.Init: plugin already initialized")
 	}
 
 	projectId := resolveProjectId(f.ProjectId)
 
 	if f.App == nil && projectId == "" {
-		panic("firebase.Init: Firebase plugin requires either ProjectId or App to be set.\n" +
+		return nil, errors.New("firebase.Init: Firebase plugin requires either ProjectId or App to be set.\n" +
 			"  Option 1: Set ProjectId directly: &firebase.Firebase{ProjectId: \"your-project-id\"}\n" +
 			"  Option 2: Set FIREBASE_PROJECT_ID environment variable\n" +
 			"  Option 3: Provide an existing Firebase App: &firebase.Firebase{App: yourApp}")
 	}
 
 	if f.App != nil && f.ProjectId != "" {
-		panic("firebase.Init: provide either ProjectId or App, not both")
+		return nil, errors.New("firebase.Init: provide either ProjectId or App, not both")
 	}
 
 	if f.App == nil {
 		firebaseApp, err := firebasev4.NewApp(ctx, &firebasev4.Config{ProjectID: projectId})
 		if err != nil {
-			panic(fmt.Errorf("firebase.Init: failed to initialize Firebase App: %v", err))
+			return nil, fmt.Errorf("firebase.Init: failed to initialize Firebase App: %w", err)
 		}
 		f.App = firebaseApp
 	}
 
 	f.initted = true
-	return []api.Action{}
+	return nil, nil
 }
 
 // Firestore returns a cached Firestore client for the Firebase project.

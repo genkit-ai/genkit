@@ -17,6 +17,7 @@ package deepseek
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -216,7 +217,7 @@ func (d *DeepSeek) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DeepSeek) Init(ctx context.Context) []api.Action {
+func (d *DeepSeek) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("DEEPSEEK_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -227,7 +228,7 @@ func (d *DeepSeek) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("DEEPSEEK_API_KEY")
 	}
 	if apiKey == "" {
-		panic("deepseek plugin initialization failed: apiKey is required")
+		return nil, errors.New("deepseek plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -239,12 +240,15 @@ func (d *DeepSeek) Init(ctx context.Context) []api.Action {
 	d.openAICompatible.Provider = provider
 	d.openAICompatible.ClassifyError = classifyError
 	d.openAICompatible.Opts = opts
-	actions := d.openAICompatible.Init(ctx)
+	actions, err := d.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, d.newModel(model, d.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a DeepSeek model without registering it.

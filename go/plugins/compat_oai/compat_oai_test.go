@@ -101,7 +101,7 @@ func TestInitDropsInheritedOpenAIIdentity(t *testing.T) {
 			wantAuth: "Bearer provider-key",
 		},
 		{
-			// The plugins that panic on a missing key never get here; a
+			// The plugins that fail on a missing key never get here; a
 			// plugin that instead authenticates out of Opts, or not at all,
 			// must send nothing rather than OpenAI's key.
 			name:     "no key sends none",

@@ -31,7 +31,7 @@ type Middleware struct{}
 
 func (p *Middleware) Name() string { return provider }
 
-func (p *Middleware) Init(ctx context.Context) []api.Action { return nil }
+func (p *Middleware) Init(ctx context.Context) ([]api.Action, error) { return nil, nil }
 
 func (p *Middleware) Middlewares(ctx context.Context) ([]*ai.MiddlewareDesc, error) {
 	return []*ai.MiddlewareDesc{

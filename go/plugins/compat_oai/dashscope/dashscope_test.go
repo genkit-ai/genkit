@@ -40,14 +40,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	// DashScope would silently authenticate with the wrong provider's key.
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 
-	defer func() {
-		got := recover()
-		if got != "dashscope plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&dashscope.DashScope{}).Init(context.Background())
+	_, err := (&dashscope.DashScope{}).Init(context.Background())
+	if err == nil || err.Error() != "dashscope plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 func TestPluginConfigPrecedence(t *testing.T) {

@@ -18,6 +18,7 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -59,14 +60,17 @@ func (l *Llama) Name() string { return llamaPluginName }
 // Init initializes the Vertex AI Model Garden Llama plugin and registers all
 // known Llama MaaS models. After calling Init you may call DefineModel to
 // register additional Llama models.
-func (l *Llama) Init(ctx context.Context) []api.Action {
+func (l *Llama) Init(ctx context.Context) ([]api.Action, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(l.ProjectID, l.Location)
+	projectID, location, err := resolveVertexMaasEnv(l.ProjectID, l.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	// The token source and oauth2 client outlive Init's ctx — they back every
 	// future generate call. Detach from Init's cancellation so a short-lived
@@ -75,7 +79,7 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 	bgCtx := context.WithoutCancel(ctx)
 	ts, err := google.DefaultTokenSource(bgCtx, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		panic(fmt.Errorf("modelgarden llama: obtaining default Google token source: %w", err))
+		return nil, fmt.Errorf("modelgarden llama: obtaining default Google token source: %w", err)
 	}
 	httpClient := oauth2.NewClient(bgCtx, ts)
 
@@ -90,15 +94,17 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 		option.WithHTTPClient(httpClient),
 	}
 
-	var actions []api.Action
-	actions = append(actions, l.oai.Init(ctx)...)
+	actions, err := l.oai.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for name, opts := range LlamaModels {
 		actions = append(actions, l.oai.NewModel(name, opts))
 	}
 
 	l.initted = true
-	return actions
+	return actions, nil
 }
 
 // LlamaModel returns the Llama [ai.Model] with the given id, or nil if it was

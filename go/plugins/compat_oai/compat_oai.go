@@ -260,11 +260,11 @@ type OpenAICompatible struct {
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAICompatible) Init(ctx context.Context) []api.Action {
+func (o *OpenAICompatible) Init(ctx context.Context) ([]api.Action, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
-		panic("compat_oai.Init already called")
+		return nil, errors.New("compat_oai.Init already called")
 	}
 
 	// The scrub goes first so everything below wins over it, and it is folded
@@ -286,7 +286,7 @@ func (o *OpenAICompatible) Init(ctx context.Context) []api.Action {
 	o.client = &client
 	o.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // clearInheritedOpenAIIdentity returns the options that undo the OpenAI

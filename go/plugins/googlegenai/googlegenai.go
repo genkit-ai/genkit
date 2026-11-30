@@ -30,6 +30,7 @@ package googlegenai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -253,30 +254,31 @@ func (v *VertexAI) Name() string {
 
 // expressAPIKey returns the API key that selects Express Mode, or "".
 // An explicit APIKey always selects Express Mode, and combining it with
-// project, location, or credentials panics. Explicit project, location, or
+// project, location, or credentials is an error. Explicit project, location, or
 // credentials always select credential authentication instead. With nothing
 // configured, an environment key applies only when the environment names
 // neither a project nor a location, the same precedence rule the genai SDK
 // applies to its variables (the key names follow the JS plugin; see
 // vertexAPIKeyFromEnv). For a key from the environment, source names the
 // variable it came from; for an explicit key, source is "".
-func (v *VertexAI) expressAPIKey() (key, source string) {
+func (v *VertexAI) expressAPIKey() (key, source string, err error) {
 	if v.APIKey != "" {
 		if v.ProjectID != "" || v.Location != "" {
-			panic("Vertex AI: APIKey (Express Mode) is mutually exclusive with ProjectID and Location")
+			return "", "", errors.New("Vertex AI: APIKey (Express Mode) is mutually exclusive with ProjectID and Location")
 		}
 		if v.Credentials != nil {
-			panic("Vertex AI: APIKey (Express Mode) is mutually exclusive with Credentials")
+			return "", "", errors.New("Vertex AI: APIKey (Express Mode) is mutually exclusive with Credentials")
 		}
-		return v.APIKey, ""
+		return v.APIKey, "", nil
 	}
 	if v.ProjectID != "" || v.Location != "" || v.Credentials != nil {
-		return "", ""
+		return "", "", nil
 	}
 	if os.Getenv("GOOGLE_CLOUD_PROJECT") != "" || vertexLocationFromEnv() != "" {
-		return "", ""
+		return "", "", nil
 	}
-	return vertexAPIKeyFromEnv()
+	key, source = vertexAPIKeyFromEnv()
+	return key, source, nil
 }
 
 // customEndpointOnly reports whether the only configuration present, here or
@@ -295,24 +297,24 @@ func (v *VertexAI) customEndpointOnly() bool {
 // models and embedders are resolved on demand via "googleai/<id>" (see
 // [GoogleAI]). Configure [GoogleAI.Models] or [GoogleAI.Embedders] only to
 // override capabilities for a specific ID.
-func (ga *GoogleAI) Init(ctx context.Context) []api.Action {
+func (ga *GoogleAI) Init(ctx context.Context) ([]api.Action, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if ga.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
 	switch ga.APIVersion {
 	case "", "v1", "v1beta", "v1alpha":
 	default:
-		panic(fmt.Sprintf("Google AI APIVersion must be %q, %q, or %q, got %q", "v1", "v1beta", "v1alpha", ga.APIVersion))
+		return nil, fmt.Errorf("Google AI APIVersion must be %q, %q, or %q, got %q", "v1", "v1beta", "v1alpha", ga.APIVersion)
 	}
 
 	apiKey := ga.APIKey
 	if apiKey == "" {
 		apiKey = firstEnv("GEMINI_API_KEY", "GOOGLE_API_KEY")
 		if apiKey == "" {
-			panic("Google AI requires setting GEMINI_API_KEY or GOOGLE_API_KEY in the environment. You can get an API key at https://ai.google.dev")
+			return nil, errors.New("Google AI requires setting GEMINI_API_KEY or GOOGLE_API_KEY in the environment. You can get an API key at https://ai.google.dev")
 		}
 	}
 
@@ -329,29 +331,29 @@ func (ga *GoogleAI) Init(ctx context.Context) []api.Action {
 
 	client, err := genai.NewClient(ctx, &gc)
 	if err != nil {
-		panic(fmt.Errorf("GoogleAI.Init: %w", err))
+		return nil, fmt.Errorf("GoogleAI.Init: %w", err)
 	}
 	ga.gclient = client
 	ga.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // Init initializes the Vertex AI client. It registers no actions up front;
 // models and embedders are resolved on demand via "vertexai/<id>" (see
 // [VertexAI]). Configure [VertexAI.Models] or [VertexAI.Embedders] only to
 // override capabilities for a specific ID.
-func (v *VertexAI) Init(ctx context.Context) []api.Action {
+func (v *VertexAI) Init(ctx context.Context) ([]api.Action, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
 	switch v.APIVersion {
 	case "", "v1", "v1beta1":
 	default:
-		panic(fmt.Sprintf("Vertex AI APIVersion must be %q or %q, got %q", "v1", "v1beta1", v.APIVersion))
+		return nil, fmt.Errorf("Vertex AI APIVersion must be %q or %q, got %q", "v1", "v1beta1", v.APIVersion)
 	}
 
 	gc := genai.ClientConfig{
@@ -363,7 +365,10 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 		},
 	}
 
-	apiKey, keySource := v.expressAPIKey()
+	apiKey, keySource, err := v.expressAPIKey()
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case apiKey != "":
 		// Express Mode: the API key alone authenticates; no project,
@@ -388,7 +393,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 		if projectID == "" {
 			projectID = os.Getenv("GOOGLE_CLOUD_PROJECT")
 			if projectID == "" {
-				panic("Vertex AI requires setting GOOGLE_CLOUD_PROJECT in the environment, or an Express Mode API key in VERTEX_API_KEY or GOOGLE_API_KEY. You can get a project ID at https://console.cloud.google.com/home/dashboard")
+				return nil, errors.New("Vertex AI requires setting GOOGLE_CLOUD_PROJECT in the environment, or an Express Mode API key in VERTEX_API_KEY or GOOGLE_API_KEY. You can get a project ID at https://console.cloud.google.com/home/dashboard")
 			}
 		}
 
@@ -396,7 +401,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 		if location == "" {
 			location = vertexLocationFromEnv()
 			if location == "" {
-				panic("Vertex AI requires setting GOOGLE_CLOUD_LOCATION or GOOGLE_CLOUD_REGION in the environment. You can get a location at https://cloud.google.com/vertex-ai/docs/general/locations")
+				return nil, errors.New("Vertex AI requires setting GOOGLE_CLOUD_LOCATION or GOOGLE_CLOUD_REGION in the environment. You can get a location at https://cloud.google.com/vertex-ai/docs/general/locations")
 			}
 		}
 
@@ -406,7 +411,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 
 		if v.HTTPClient != nil {
 			if v.Credentials != nil {
-				panic("Vertex AI: HTTPClient and Credentials are mutually exclusive; a custom HTTP client must handle authentication itself")
+				return nil, errors.New("Vertex AI: HTTPClient and Credentials are mutually exclusive; a custom HTTP client must handle authentication itself")
 			}
 			gc.HTTPClient = v.HTTPClient
 		} else {
@@ -417,12 +422,12 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 					Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"},
 				})
 				if err != nil {
-					panic(fmt.Errorf("failed to find default credentials: %w", err))
+					return nil, fmt.Errorf("failed to find default credentials: %w", err)
 				}
 			}
 			quotaProjectID, err := cred.QuotaProjectID(ctx)
 			if err != nil {
-				panic(fmt.Errorf("failed to get quota project ID: %w", err))
+				return nil, fmt.Errorf("failed to get quota project ID: %w", err)
 			}
 			var headers http.Header
 			if quotaProjectID != "" {
@@ -436,7 +441,7 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 				Headers:          headers,
 			})
 			if err != nil {
-				panic(fmt.Errorf("failed to create http client: %w", err))
+				return nil, fmt.Errorf("failed to create http client: %w", err)
 			}
 			gc.HTTPClient = httpClient
 		}
@@ -444,12 +449,12 @@ func (v *VertexAI) Init(ctx context.Context) []api.Action {
 
 	client, err := genai.NewClient(ctx, &gc)
 	if err != nil {
-		panic(fmt.Errorf("VertexAI.Init: %w", err))
+		return nil, fmt.Errorf("VertexAI.Init: %w", err)
 	}
 	v.gclient = client
 	v.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
 // Client returns the underlying Google GenAI SDK client used by the plugin.

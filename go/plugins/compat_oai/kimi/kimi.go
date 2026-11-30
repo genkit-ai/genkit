@@ -17,6 +17,7 @@ package kimi
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"github.com/firebase/genkit/go/v2/ai"
@@ -237,7 +238,7 @@ func (k *Kimi) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (k *Kimi) Init(ctx context.Context) []api.Action {
+func (k *Kimi) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("KIMI_BASE_URL")
 	if baseURL == "" {
 		baseURL = os.Getenv("MOONSHOT_BASE_URL")
@@ -254,7 +255,7 @@ func (k *Kimi) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("MOONSHOT_API_KEY")
 	}
 	if apiKey == "" {
-		panic("kimi plugin initialization failed: apiKey is required")
+		return nil, errors.New("kimi plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -266,12 +267,15 @@ func (k *Kimi) Init(ctx context.Context) []api.Action {
 	k.openAICompatible.Provider = provider
 	k.openAICompatible.MediaTypes = mediaTypes
 	k.openAICompatible.Opts = opts
-	actions := k.openAICompatible.Init(ctx)
+	actions, err := k.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, k.newModel(model, k.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Kimi model without registering it.

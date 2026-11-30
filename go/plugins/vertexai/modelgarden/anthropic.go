@@ -18,6 +18,7 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -50,14 +51,17 @@ func (a *Anthropic) Name() string {
 
 // Init initializes the VertexAI Model Garden for Anthropic plugin and all its known models.
 // After calling Init, you may call [DefineModel] to create and register any additional models.
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(a.ProjectID, a.Location)
+	projectID, location, err := resolveVertexMaasEnv(a.ProjectID, a.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	c := anthropic.NewClient(
 		vertex.WithGoogleAuth(ctx, location, projectID, "https://www.googleapis.com/auth/cloud-platform"),
@@ -76,7 +80,7 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 		actions = append(actions, ant.NewModel(a.client, provider, name, opts))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // AnthropicModel returns the [ai.Model] with the given id.

@@ -547,14 +547,10 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 func TestPluginRequiresAPIKey(t *testing.T) {
 	t.Setenv("ZAI_API_KEY", "")
 
-	defer func() {
-		got := recover()
-		if got != "zai plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&zai.ZAI{}).Init(context.Background())
+	_, err := (&zai.ZAI{}).Init(context.Background())
+	if err == nil || err.Error() != "zai plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 // TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
