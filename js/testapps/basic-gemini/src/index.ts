@@ -1010,9 +1010,9 @@ ai.defineFlow('image-search-grounding', async (_) => {
     config: {
       imageConfig: {
         aspectRatio: '1:4',
-        imageSize: '512P',
+        imageSize: '512',
       },
-      google_search: {
+      googleSearch: {
         searchTypes: { webSearch: {}, imageSearch: {} },
       },
       thinkingConfig: {

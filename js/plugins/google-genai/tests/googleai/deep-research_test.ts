@@ -100,15 +100,18 @@ describe('Deep Research', () => {
         assert.ok(names.includes(`googleai/${name}`), name);
       }
     });
+
+    it('no longer registers the shut-down deep-research-pro-preview-12-2025', () => {
+      const names = listKnownModels(defaultPluginOptions).map(
+        (m) => m.__action.name
+      );
+      assert.ok(!names.includes('googleai/deep-research-pro-preview-12-2025'));
+    });
   });
 
   describe('namespace', () => {
-    it('names known, hidden and unlisted models under the given namespace', () => {
-      for (const name of [
-        'deep-research-preview-04-2026',
-        'deep-research-pro-preview-12-2025',
-        'deep-research-9',
-      ]) {
+    it('names known and unlisted models under the given namespace', () => {
+      for (const name of ['deep-research-preview-04-2026', 'deep-research-9']) {
         const ref = model(name, {}, 'googlegenai');
         assert.strictEqual(ref.name, `googlegenai/${name}`);
         assert.strictEqual(ref.configSchema, DeepResearchConfigSchema);

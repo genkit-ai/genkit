@@ -658,6 +658,20 @@ ai.defineFlow('search-grounding', async () => {
   return { text, citations: citations(message) };
 });
 
+// Search grounding with the `googleSearch` config field on a generateContent
+// model. Other Google Search fields (here `excludeDomains`) are sent as given.
+ai.defineFlow('search-grounding-config-field', async () => {
+  const { text, message } = await ai.generate({
+    model: vertexAI.model('gemini-3.1-flash-lite'),
+    prompt: 'What is the weather like today in Toronto?',
+    config: {
+      googleSearch: { excludeDomains: ['weather.com'] },
+    },
+  });
+
+  return { text, citations: citations(message) };
+});
+
 const getWeather = ai.defineTool(
   {
     name: 'getWeather',

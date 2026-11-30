@@ -353,6 +353,21 @@ describe('defineGoogleAIEmbedder', () => {
       });
     });
 
+    it('sends a taskType not in the list unchanged (added to the API later)', async () => {
+      const config = { taskType: 'NEW_TASK_TYPE' };
+      assert.ok(EmbeddingConfigSchema.safeParse(config).success);
+
+      const embedder = defineEmbedder(
+        'gemini-embedding-001',
+        defaultPluginOptions
+      );
+      mockFetchResponse({ embedding: { values: [0.1] } });
+      await embedder.run({ input: [testDoc1], options: config });
+
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.taskType, 'NEW_TASK_TYPE');
+    });
+
     it('uses the correct model name in the URL', async () => {
       const embedder = defineEmbedder('custom-model', defaultPluginOptions);
       mockFetchResponse({ embedding: { values: [0.1] } });

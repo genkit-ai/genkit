@@ -25,6 +25,7 @@ import {
   toInteractionSteps,
   withBasicUsageStats,
 } from '../common/interaction-converters.js';
+import { openEnum } from '../common/types.js';
 import { isKnownKey } from '../common/utils.js';
 import { createInteraction } from './client.js';
 import {
@@ -62,7 +63,7 @@ export const LyriaConfigSchema = z
       )
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+      .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
       .describe(
         'The modalities to be used in response. Defaults to AUDIO and TEXT for Lyria.'
       )
