@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core/api"
@@ -282,8 +283,8 @@ func TestListActionsWarnsOncePerFailingStreak(t *testing.T) {
 }
 
 // TestListActionsCancelledRequestDoesNotWarn pins that a listing that fails
-// because its context ended logs at debug level and leaves the warning armed
-// for a real failure.
+// because its context was cancelled logs at debug level and leaves the warning
+// armed for a real failure.
 func TestListActionsCancelledRequestDoesNotWarn(t *testing.T) {
 	o := &OpenAICompatible{
 		Provider: "test",
@@ -310,5 +311,26 @@ func TestListActionsCancelledRequestDoesNotWarn(t *testing.T) {
 	listActions(base, o, desc)
 	if log := logged.String(); !strings.Contains(log, "level=WARN") {
 		t.Errorf("failure after a cancelled listing logged %q, want a warning", log)
+	}
+}
+
+// TestListActionsExpiredDeadlineWarns pins that a listing that fails because
+// its deadline passed warns, so a hung endpoint is not silent.
+func TestListActionsExpiredDeadlineWarns(t *testing.T) {
+	o := &OpenAICompatible{
+		Provider: "test",
+		ListModels: func(ctx context.Context, _ *openai.Client) ([]string, error) {
+			return nil, ctx.Err()
+		},
+	}
+	var logged bytes.Buffer
+	handler := slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})
+	base := logger.WithContext(context.Background(), slog.New(handler))
+
+	expired, cancel := context.WithDeadline(base, time.Now().Add(-time.Second))
+	defer cancel()
+	listActions(expired, o, func(id string) api.ActionDesc { return api.ActionDesc{Name: id} })
+	if log := logged.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, context.DeadlineExceeded.Error()) {
+		t.Errorf("listing past its deadline logged %q, want a warning carrying the deadline error", log)
 	}
 }

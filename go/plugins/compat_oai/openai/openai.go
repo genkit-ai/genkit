@@ -527,8 +527,10 @@ func (o *OpenAI) Embedder(g *genkit.Genkit, id string) ai.Embedder {
 // moderation, legacy completions and Responses-only models, which Chat
 // Completions cannot serve; those are left out (see [isChatModel]). IDs
 // outside OpenAI's naming, as a proxy or self-hosted server behind a custom
-// base URL may report, are all listed. If the endpoint cannot be listed, the
-// error is logged and nothing is listed.
+// base URL may report, are listed, except IDs named after OpenAI's legacy
+// completion models, such as davinci-coder-7b or curie:7b, which are left out
+// on any host. If the endpoint cannot be listed, the error is logged and
+// nothing is listed.
 func (o *OpenAI) ListActions(ctx context.Context) []api.ActionDesc {
 	actions := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
 	return slices.DeleteFunc(actions, func(a api.ActionDesc) bool {
@@ -580,7 +582,8 @@ var responsesOnlyModels = map[string]bool{
 // isChatModel reports whether an ID from the models list names a model Chat
 // Completions serves. The filter only denies: it drops OpenAI's non-chat
 // models and passes every other ID, so a proxy or self-hosted server behind a
-// custom base URL keeps its whole listing. A fine-tuned model
+// custom base URL keeps its listing, less any ID named after a legacy
+// completion model (see [legacyCompletionID]). A fine-tuned model
 // (ft:<base>:<org>:...) is judged by its base model.
 func isChatModel(id string) bool {
 	if base, ok := fineTuneBase(id); ok {

@@ -19,6 +19,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -774,7 +775,7 @@ func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) 
 	}
 	models, err := listModels(ctx, o.client)
 	if err != nil {
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			logger.Debug(ctx, "model listing cancelled", "provider", o.Provider, "error", err)
 			return nil
 		}
@@ -787,6 +788,8 @@ func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) 
 	}
 	o.listFailing.Store(false)
 	actions := make([]api.ActionDesc, 0, len(models))
+	// Descriptors are cached per ID: they are deterministic, and reflection
+	// polls the list often.
 	for _, id := range models {
 		if cached, ok := o.descs.Load(id); ok {
 			actions = append(actions, cached.(api.ActionDesc))

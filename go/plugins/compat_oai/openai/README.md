@@ -90,8 +90,10 @@ moderation, legacy completions, and Responses-only models OpenAI's endpoint
 also reports. An ID the listing leaves out still resolves by name, and a
 `Models` entry does not bring it back into the listing. IDs that don't follow
 OpenAI's naming, as a proxy or self-hosted server behind a custom base URL may
-report, are always listed. If the endpoint cannot be listed, the plugin logs a
-warning.
+report, are listed, except IDs named after OpenAI's legacy completion models,
+such as `davinci-coder-7b` or `curie:7b`, which the listing leaves out on any
+host. They still resolve by name. If the endpoint cannot be listed, the plugin
+logs a warning.
 
 Use the `Models` field to describe or correct any model, most often one
 released after this plugin:
