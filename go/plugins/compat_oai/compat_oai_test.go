@@ -76,7 +76,7 @@ func assertHeaderAbsent(t *testing.T, header http.Header, name string) {
 func generateOnce(t *testing.T, o *OpenAICompatible) {
 	t.Helper()
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{}))
 	if _, err := genkit.Generate(ctx, g, ai.WithModelName(o.Provider+"/m"), ai.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)

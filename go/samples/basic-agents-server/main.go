@@ -148,7 +148,10 @@ func main() {
 		}
 		plugins = append(plugins, &postgresql.Postgres{Engine: engine})
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugins...), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugins...), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// "chat" persists every conversation to a snapshot store, so a client
 	// only needs to hold on to the sessionId between requests.

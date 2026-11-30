@@ -76,10 +76,13 @@ func main() {
 
 	// Registering the experimental Middleware plugin exposes Budget to the
 	// Dev UI.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}),
 		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	openBox := genkit.DefineTool(g, "openBox", "Opens a numbered box and says what is inside.",
 		func(ctx *ai.ToolContext, in struct {

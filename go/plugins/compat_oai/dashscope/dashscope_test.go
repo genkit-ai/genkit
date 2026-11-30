@@ -88,7 +88,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 		APIKey: "struct-key",
 		Opts:   []option.RequestOption{option.WithBaseURL(right.URL + "/compatible-mode/v1")},
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -157,7 +157,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	if plugin.Name() != "dashscope" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "dashscope")
@@ -328,7 +328,7 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ *ai.ToolContext, input struct {
@@ -510,7 +510,7 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 
 			ctx := context.Background()
 			plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-			g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+			g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 			options := append([]ai.GenerateOption{ai.WithModelName("dashscope/" + test.model)}, test.options...)
 
 			resp, err := genkit.Generate(ctx, g, options...)
@@ -538,7 +538,7 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	_, err := genkit.Generate(ctx, g, ai.WithPrompt("Use a tool."), ai.WithToolChoice(ai.ToolChoiceRequired))
 	if err == nil {
@@ -573,7 +573,7 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	model := genkit.LookupModel(g, "dashscope/qwen-plus")
 	desc := model.(api.Action).Desc()
@@ -629,7 +629,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	}
 
 	plugin := &dashscope.DashScope{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	m := genkit.LookupModel(g, "dashscope/qwen-plus")
 	if m == nil {
@@ -689,7 +689,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	var listed *api.ActionDesc
 	for _, desc := range plugin.ListActions(ctx) {

@@ -46,10 +46,13 @@ import (
 
 ctx := context.Background()
 plugin := &anthropic.Anthropic{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("anthropic/claude-haiku-4-5-20251001"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain constitutional AI."))
 ```

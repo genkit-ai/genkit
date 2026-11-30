@@ -58,7 +58,7 @@ func textReply(text string, inputTokens int) replyFunc {
 
 func newCCFixture(t *testing.T, reply replyFunc) *ccFixture {
 	t.Helper()
-	f := &ccFixture{g: genkit.Init(context.Background())}
+	f := &ccFixture{g: genkit.MustInit(context.Background())}
 	f.model = f.defineModel("test/main", reply, &f.requests)
 	return f
 }
@@ -2117,7 +2117,7 @@ func TestContextCompressionProtectedMessages(t *testing.T) {
 func TestContextCompressionRestoresHistoryUnderRetry(t *testing.T) {
 	long := strings.Repeat("Z", 500)
 	failures := 1
-	f := &ccFixture{g: genkit.Init(context.Background())}
+	f := &ccFixture{g: genkit.MustInit(context.Background())}
 	f.model = genkit.DefineModelAction(f.g, "test/flaky", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true}},
 		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			f.requests = append(f.requests, req)
@@ -2159,7 +2159,7 @@ func TestContextCompressionRestoresHistoryUnderRetry(t *testing.T) {
 }
 
 func TestContextCompressionJSONDispatch(t *testing.T) {
-	g := genkit.Init(context.Background(), genkit.WithPlugins(&Middleware{}))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&Middleware{}))
 	var requests []*ai.ModelRequest
 	f := &ccFixture{g: g}
 	f.model = f.defineModel("test/main", textReply("done", 50), &requests)
@@ -2241,7 +2241,7 @@ func TestContextCompressionHonorsJSBoundaryFields(t *testing.T) {
 }
 
 func TestContextCompressionValidation(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	ctx := genkitContext(t, g)
 	for _, tt := range []struct {
 		name string

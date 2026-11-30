@@ -57,7 +57,10 @@ type textMenuQuestionInput struct {
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	model := googlegenai.VertexAIModel(g, "gemini-flash-latest")
 

@@ -36,10 +36,13 @@ import (
 
 ctx := context.Background()
 plugin := &zai.ZAI{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("zai/glm-5.1"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
 ```

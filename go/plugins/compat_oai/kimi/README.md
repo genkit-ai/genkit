@@ -37,10 +37,13 @@ import (
 
 ctx := context.Background()
 plugin := &kimi.Kimi{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("kimi/kimi-k3"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
 ```

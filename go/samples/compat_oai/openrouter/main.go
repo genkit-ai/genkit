@@ -76,9 +76,12 @@ func main() {
 	// The plugin reads the API key from the OPENROUTER_API_KEY environment
 	// variable. SiteURL and AppName are optional: they name the application on
 	// OpenRouter's public rankings and change nothing else.
-	g := genkit.Init(ctx, genkit.WithPlugins(&openrouter.OpenRouter{
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&openrouter.OpenRouter{
 		AppName: "Genkit OpenRouter sample",
 	}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

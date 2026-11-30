@@ -64,7 +64,7 @@ func defineToolCallingModel(g *genkit.Genkit) *ai.ModelAction {
 func TestGenkitToolAndModel(t *testing.T) {
 	sr := setup(t, &Options{EmitToolSpans: true})
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 
 	tool := genkit.DefineTool(g, "getWeather", "gets the weather",
 		func(ctx *ai.ToolContext, city string) (string, error) { return "sunny in " + city, nil })

@@ -164,7 +164,7 @@ func TestNewPostgresSessionStore(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("PluginNotFound", func(t *testing.T) {
-		g := genkit.Init(ctx)
+		g := genkit.MustInit(ctx)
 		if _, err := NewPostgresSessionStore[testState](ctx, g); err == nil || !strings.Contains(err.Error(), "plugin not found") {
 			t.Errorf("NewPostgresSessionStore without the plugin: err = %v, want a plugin-not-found error", err)
 		}
@@ -176,7 +176,7 @@ func TestNewPostgresSessionStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewPostgresEngine: %v", err)
 		}
-		g := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))
+		g := genkit.MustInit(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))
 		store, err := NewPostgresSessionStore[testState](ctx, g, WithTableName(testTable(t, pool)))
 		if err != nil {
 			t.Fatalf("NewPostgresSessionStore: %v", err)

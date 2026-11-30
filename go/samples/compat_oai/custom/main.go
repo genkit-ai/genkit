@@ -86,11 +86,14 @@ func main() {
 		log.Fatal("OPENROUTER_API_KEY environment variable not set")
 	}
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&compat_oai.OpenAICompatible{
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&compat_oai.OpenAICompatible{
 		Provider: "openrouter",
 		APIKey:   apiKey,
 		BaseURL:  "https://openrouter.ai/api/v1",
 	}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

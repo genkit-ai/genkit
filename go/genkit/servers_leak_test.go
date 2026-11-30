@@ -33,7 +33,7 @@ import (
 // wire. The flow HTTP boundary wrote err.Error() verbatim on every branch, so
 // whatever an error happened to say reached the client.
 func TestHandlerDoesNotLeakInternalDetail(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	// A provider error relayed verbatim. googlegenai wraps the raw SDK error,
 	// whose text can carry project and model resource paths, quota specifics,

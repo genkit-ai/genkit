@@ -40,7 +40,7 @@ func newGenkit(t *testing.T, fake *systemonetest.Server) *genkit.Genkit {
 	t.Helper()
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	return genkit.Init(t.Context(), genkit.WithPlugins(testTypeSafe(srv.URL)))
+	return genkit.MustInit(t.Context(), genkit.WithPlugins(testTypeSafe(srv.URL)))
 }
 
 // testTypeSafe is the TypeSafe plugin pointed at a fake endpoint.
@@ -437,7 +437,7 @@ func TestListActions(t *testing.T) {
 		t.Cleanup(srv.Close)
 		p := testTypeSafe(srv.URL)
 		p.Models = map[string]ModelSpec{"typesafe/jev-1.13.0": {Label: "Pinned"}}
-		g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+		g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 		p.Models["jev-1.14.0"] = ModelSpec{}
 		p.Provider = "renamed"
 		if got, want := names(g), []string{"typesafe/jev-1.13.0"}; !reflect.DeepEqual(got, want) {
@@ -502,7 +502,7 @@ func TestGenericServer(t *testing.T) {
 	fake := &systemonetest.Server{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(), genkit.WithPlugins(
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(
 		&SystemOne{Provider: "local", BaseURL: srv.URL + "/decisions/"},
 		&SystemOne{Provider: "custom", BaseURL: srv.URL, Path: "decide"},
 		&SystemOne{Provider: "whole", BaseURL: srv.URL + "/endpoint", Path: "/"},
@@ -556,7 +556,7 @@ func TestWireHooks(t *testing.T) {
 	}}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(), genkit.WithPlugins(&SystemOne{
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(&SystemOne{
 		Provider: "wrapped",
 		BaseURL:  srv.URL,
 		Path:     "/run",
@@ -634,7 +634,7 @@ The state is a support ticket.
 	fake := &systemonetest.Server{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(),
+	g := genkit.MustInit(t.Context(),
 		genkit.WithPlugins(testTypeSafe(srv.URL)),
 		genkit.WithPromptDir(dir))
 	genkit.DefineSchemasFor(g, ticketInput{}, triage{})
@@ -675,7 +675,7 @@ func TestOpenRouter(t *testing.T) {
 	p := OpenRouter()
 	p.APIKey = "test-key"
 	p.BaseURL = srv.URL
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 
 	// Any ID OpenRouter serves goes out as it is, alias marks included.
 	for _, id := range []string{"liquid/d1", "~typesafe/jev-latest"} {
@@ -733,7 +733,7 @@ func TestOpenRouter(t *testing.T) {
 	offline := OpenRouter()
 	offline.APIKey = "test-key"
 	offline.BaseURL = down.URL
-	genkit.Init(t.Context(), genkit.WithPlugins(offline))
+	genkit.MustInit(t.Context(), genkit.WithPlugins(offline))
 	if got := names(offline); !reflect.DeepEqual(got, known) {
 		t.Errorf("listed %v while offline, want the known models %v", got, known)
 	}
@@ -753,7 +753,7 @@ func TestMedia(t *testing.T) {
 	fake := &systemonetest.Server{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(), genkit.WithPlugins(&SystemOne{
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(&SystemOne{
 		Provider: "local",
 		BaseURL:  srv.URL,
 		Images:   MediaSupported,

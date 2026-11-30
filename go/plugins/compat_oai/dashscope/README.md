@@ -40,10 +40,13 @@ import (
 
 ctx := context.Background()
 plugin := &dashscope.DashScope{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("dashscope/qwen-plus"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
 ```

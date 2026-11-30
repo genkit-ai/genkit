@@ -33,7 +33,7 @@ import (
 
 func newTestGenkit(t *testing.T) *genkit.Genkit {
 	t.Helper()
-	return genkit.Init(context.Background())
+	return genkit.MustInit(context.Background())
 }
 
 func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn ai.ModelFunc) ai.Model {
@@ -389,7 +389,7 @@ func TestFallbackModelNotFound(t *testing.T) {
 // by name. Guards against the action running without a Genkit on the context,
 // which made the fallback lookup dereference a nil *genkit.Genkit.
 func TestFallbackThroughGenerateAction(t *testing.T) {
-	g := genkit.Init(context.Background(), genkit.WithPlugins(&Middleware{}))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&Middleware{}))
 
 	defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")

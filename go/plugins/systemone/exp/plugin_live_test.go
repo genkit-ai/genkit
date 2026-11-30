@@ -42,7 +42,7 @@ func TestOpenRouterLive(t *testing.T) {
 	if os.Getenv("OPENROUTER_API_KEY") == "" {
 		t.Skip("OPENROUTER_API_KEY is not set")
 	}
-	g := genkit.Init(t.Context(), genkit.WithPlugins(OpenRouter()))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(OpenRouter()))
 	const model = "openrouter-decisions/~typesafe/jev-latest"
 
 	t.Run("decision", func(t *testing.T) {
@@ -303,7 +303,7 @@ func TestWorkersAILive(t *testing.T) {
 	if os.Getenv("CLOUDFLARE_API_TOKEN") == "" || os.Getenv("CLOUDFLARE_ACCOUNT_ID") == "" {
 		t.Skip("CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set")
 	}
-	g := genkit.Init(t.Context(), genkit.WithPlugins(WorkersAI("")))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(WorkersAI("")))
 	const omni = "cloudflare-decisions/@cf/cloudflare/clef-omni"
 
 	t.Run("decision", func(t *testing.T) {

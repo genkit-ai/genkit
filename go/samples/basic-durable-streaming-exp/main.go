@@ -89,7 +89,10 @@ type (
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// A slow flow, so there is time to reconnect while it is still running.
 	countdown := genkit.DefineStreamingFlow(g, "countdown",

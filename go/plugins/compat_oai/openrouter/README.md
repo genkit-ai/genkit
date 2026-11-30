@@ -36,10 +36,13 @@ import (
 )
 
 ctx := context.Background()
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&openrouter.OpenRouter{}),
     genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain reinforcement learning."))
 ```

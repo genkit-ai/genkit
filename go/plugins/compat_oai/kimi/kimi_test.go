@@ -97,7 +97,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		APIKey: "test-key",
 		Opts:   []option.RequestOption{option.WithBaseURL(server.URL + "/v1")},
 	}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
@@ -300,7 +300,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
@@ -369,7 +369,7 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModelName("kimi/kimi-k3"),
@@ -427,7 +427,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	}
 
 	plugin := &kimi.Kimi{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	m := genkit.LookupModel(g, "kimi/kimi-k3")
 	if m == nil {
@@ -506,7 +506,7 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ *ai.ToolContext, input struct {
 			Value string `json:"value"`
@@ -537,7 +537,7 @@ func TestStopSequenceLengthRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModelName("kimi/kimi-k3"),

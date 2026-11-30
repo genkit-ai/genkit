@@ -94,7 +94,10 @@ func (m *Meter) Tokens(tenant string) map[string]int {
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 	meter := &Meter{usage: map[string]map[string]*ai.GenerationUsage{}}
 
 	// The tool's Generate is a separate call, which middleware on the outer

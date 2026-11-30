@@ -36,7 +36,7 @@ import (
 
 func TestLookupAgent(t *testing.T) {
 	t.Run("resolves and runs a defined agent", func(t *testing.T) {
-		g := genkit.Init(context.Background(), genkit.WithExperimental())
+		g := genkit.MustInit(context.Background(), genkit.WithExperimental())
 		DefineCustomAgent(g, "echo",
 			func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
 				if err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
@@ -62,7 +62,7 @@ func TestLookupAgent(t *testing.T) {
 	})
 
 	t.Run("unknown agent is nil", func(t *testing.T) {
-		g := genkit.Init(context.Background(), genkit.WithExperimental())
+		g := genkit.MustInit(context.Background(), genkit.WithExperimental())
 		if h := LookupAgent(g, "ghost"); h != nil {
 			t.Fatalf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
@@ -72,7 +72,7 @@ func TestLookupAgent(t *testing.T) {
 		// LookupAgent only reads the registry, so unlike the constructors it
 		// must not panic without genkit.WithExperimental; with no agents
 		// registered it simply reports nil.
-		g := genkit.Init(context.Background())
+		g := genkit.MustInit(context.Background())
 		if h := LookupAgent(g, "anything"); h != nil {
 			t.Fatalf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
@@ -111,7 +111,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 	t.Setenv("GENKIT_ENV", "prod")
 	ctx := context.Background()
 
-	server := genkit.Init(ctx, genkit.WithExperimental())
+	server := genkit.MustInit(ctx, genkit.WithExperimental())
 	DefineCustomAgent(server, "echo", countingEcho,
 		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
 	DefineCustomAgent(server, "broken",
@@ -124,7 +124,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
 	base := serveAgents(t, server)
 
-	client := genkit.Init(ctx, genkit.WithExperimental())
+	client := genkit.MustInit(ctx, genkit.WithExperimental())
 	meta := &aix.AgentMetadata{StateManagement: aix.AgentStateManagementServer, Abortable: true}
 	DefineRemoteAgent(client, "echo", base+"/agents/echo",
 		aix.WithAgentMetadata(meta), aix.WithDescription[any]("Echoes with a count."))

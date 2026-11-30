@@ -42,7 +42,10 @@ import (
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// basic: two sequential steps, output of the first feeds the second.
 	genkit.DefineFlow(g, "basic", func(ctx context.Context, subject string) (string, error) {

@@ -28,7 +28,10 @@
 //		ContentCapturingMode: otelgenai.SpanOnly,
 //		EmitToolSpans:        true,
 //	}))
-//	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 // Configuration is process-wide on purpose: Genkit actions (e.g. a model
 // obtained straight from a plugin) can run without a Genkit instance, and they

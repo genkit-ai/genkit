@@ -97,7 +97,10 @@ func main() {
 
 	// Registering the experimental middleware plugin exposes ContextCompression
 	// to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	searchReports := genkit.DefineTool(g, "searchReports", "Searches for the IDs of reports about a project.",
 		func(ctx *ai.ToolContext, input struct {

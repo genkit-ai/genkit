@@ -846,26 +846,29 @@ func convertToPartPointers(parts []dotprompt.Part) ([]*Part, error) {
 // registers as "name" if no other partial has that name yet. Root-level partials load
 // first, so they keep their name. When two nested partials share a base name, only the
 // first one in walk order gets the short name; reference the others by the full name.
-func LoadPromptDirFromFS(r api.Registry, fsys fs.FS, dir, namespace string) {
+//
+// It returns an error for the first prompt or partial file that cannot be read
+// or parsed; the files loaded before it stay registered.
+func LoadPromptDirFromFS(r api.Registry, fsys fs.FS, dir, namespace string) error {
 	if fsys == nil {
-		panic("ai.LoadPrompt: no prompt filesystem provided")
+		return errors.New("ai.LoadPromptDirFromFS: no prompt filesystem provided")
 	}
 
 	if _, err := fs.Stat(fsys, dir); err != nil {
-		panic(fmt.Errorf("failed to access prompt directory %q in filesystem: %w", dir, err))
+		return fmt.Errorf("failed to access prompt directory %q in filesystem: %w", dir, err)
 	}
 
-	loadPromptDirFromFS(r, fsys, dir, "", namespace, r.Dotprompt().Partials)
+	return loadPromptDirFromFS(r, fsys, dir, "", namespace, r.Dotprompt().Partials)
 }
 
 // loadPromptDirFromFS loads the prompts and partials in root/subdir, then recurses
 // into its subdirectories. partials holds every partial name registered so far and
 // is updated as the walk registers more.
-func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace string, partials map[string]string) {
+func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace string, partials map[string]string) error {
 	dir := path.Join(root, subdir)
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
-		panic(fmt.Errorf("failed to read prompt directory structure: %w", err))
+		return fmt.Errorf("failed to read prompt directory %q: %w", dir, err)
 	}
 
 	// Files load before subdirectories so that a shallower file claims its short
@@ -876,7 +879,11 @@ func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace str
 			continue
 		}
 		if !strings.HasPrefix(filename, "_") {
-			if p := LoadPromptFromFS(r, fsys, root, path.Join(subdir, filename), namespace); p != nil && subdir != "" {
+			p, err := LoadPromptFromFS(r, fsys, root, path.Join(subdir, filename), namespace)
+			if err != nil {
+				return err
+			}
+			if subdir != "" {
 				shortName, variant := splitVariant(strings.TrimSuffix(filename, ".prompt"))
 				registerPromptFallback(r, p.Name(), promptKey(shortName, variant, namespace))
 			}
@@ -886,8 +893,7 @@ func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace str
 		filePath := path.Join(dir, filename)
 		data, err := fs.ReadFile(fsys, filePath)
 		if err != nil {
-			slog.Error("failed to read prompt partial file, skipping it", "file", filePath, "error", err)
-			continue
+			return fmt.Errorf("failed to read prompt partial file %q: %w", filePath, err)
 		}
 		source := string(data)
 		shortName := strings.TrimSuffix(filename[1:], ".prompt")
@@ -908,32 +914,33 @@ func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace str
 
 	for _, entry := range entries {
 		if entry.IsDir() {
-			loadPromptDirFromFS(r, fsys, root, path.Join(subdir, entry.Name()), namespace, partials)
+			if err := loadPromptDirFromFS(r, fsys, root, path.Join(subdir, entry.Name()), namespace, partials); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 // LoadPromptFromFS loads a single prompt from a filesystem into the registry.
 // The fsys parameter should be an fs.FS implementation (e.g., embed.FS or os.DirFS).
 // The dir parameter specifies the directory within the filesystem where the prompt is located.
-func LoadPromptFromFS(r api.Registry, fsys fs.FS, dir, filename, namespace string) Prompt {
+func LoadPromptFromFS(r api.Registry, fsys fs.FS, dir, filename, namespace string) (Prompt, error) {
 	name := strings.TrimSuffix(filename, ".prompt")
 
 	sourceFile := path.Join(dir, filename)
 	source, err := fs.ReadFile(fsys, sourceFile)
 	if err != nil {
-		slog.Error("failed to read prompt file, skipping it", "file", sourceFile, "error", err)
-		return nil
+		return nil, fmt.Errorf("failed to read prompt file %q: %w", sourceFile, err)
 	}
 
 	p, err := LoadPromptFromSource(r, string(source), name, namespace)
 	if err != nil {
-		slog.Error("failed to load prompt file, skipping it", "file", sourceFile, "error", err)
-		return nil
+		return nil, fmt.Errorf("failed to load prompt file %q: %w", sourceFile, err)
 	}
 
 	slog.Debug("registered dotprompt", "prompt", p.Name(), "file", sourceFile)
-	return p
+	return p, nil
 }
 
 // registerPromptFallback lets [LookupPrompt] find the prompt named name by
@@ -1105,12 +1112,12 @@ func parseDotpromptUse(raw any) ([]Middleware, error) {
 }
 
 // LoadPromptDir loads prompts and partials from a directory on the local filesystem.
-func LoadPromptDir(r api.Registry, dir string, namespace string) {
-	LoadPromptDirFromFS(r, os.DirFS(dir), ".", namespace)
+func LoadPromptDir(r api.Registry, dir string, namespace string) error {
+	return LoadPromptDirFromFS(r, os.DirFS(dir), ".", namespace)
 }
 
 // LoadPrompt loads a single prompt from a directory on the local filesystem into the registry.
-func LoadPrompt(r api.Registry, dir, filename, namespace string) Prompt {
+func LoadPrompt(r api.Registry, dir, filename, namespace string) (Prompt, error) {
 	return LoadPromptFromFS(r, os.DirFS(dir), ".", filename, namespace)
 }
 

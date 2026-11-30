@@ -91,7 +91,7 @@ func TestReflectionServer(t *testing.T) {
 	t.Run("server startup and shutdown", func(t *testing.T) {
 		// The runtime file is dev-only now, and this case asserts on it.
 		devEnvWithoutInitServer(t)
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 
 		errCh := make(chan error, 1)
 		serverStartCh := make(chan struct{})
@@ -131,7 +131,7 @@ func TestReflectionServer(t *testing.T) {
 
 	t.Run("OS-assigned port is written to the runtime file", func(t *testing.T) {
 		devEnvWithoutInitServer(t)
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 
 		errCh := make(chan error, 1)
 		serverStartCh := make(chan struct{})
@@ -176,7 +176,7 @@ func TestReflectionServer(t *testing.T) {
 		port := taken.Addr().(*net.TCPAddr).Port
 
 		isolateReflectionEnv(t)
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 		errCh := make(chan error, 1)
 		srv := startReflectionServer(context.Background(), g, reflectionConfig{
 			mode:   reflectionV1,
@@ -218,7 +218,7 @@ func TestWithReflectionPort(t *testing.T) {
 		// runtime file, so nothing outlives the test.
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
-		Init(ctx, WithReflectionPort(port))
+		MustInit(ctx, WithReflectionPort(port))
 
 		res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/__health", port))
 		if err != nil {
@@ -233,12 +233,12 @@ func TestWithReflectionPort(t *testing.T) {
 				t.Fatal("expected Init to panic")
 			}
 		}()
-		Init(context.Background(), WithReflectionPort(-1))
+		MustInit(context.Background(), WithReflectionPort(-1))
 	})
 }
 
 func TestServeMux(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	defineTestAction(g.reg, "test/inc", api.ActionTypeCustom, nil, nil, inc)
 	defineTestAction(g.reg, "test/dec", api.ActionTypeCustom, nil, nil, dec)
@@ -497,7 +497,7 @@ func TestServeMux(t *testing.T) {
 // The key thing we're testing: headers arrive while the action is still running, not after.
 // This allows clients to get the trace ID immediately for cancellation or logging.
 func TestEarlyTraceIDTransmission(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	s := &reflectionServer{Server: &http.Server{}, activeActions: newActiveActionsMap()}
 	ts := httptest.NewServer(serveMux(g, s))
@@ -637,7 +637,7 @@ func TestEarlyTraceIDTransmission(t *testing.T) {
 //  2. Call POST /api/cancelAction with that trace ID
 //  3. Verify: cancel endpoint returns 200, action's ctx.Done() fires, response has error code 1 (gRPC CANCELLED)
 func TestActionCancellation(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	gotTraceID := make(chan string, 1)
 	gotCancelled := make(chan struct{})
@@ -729,7 +729,7 @@ func TestRunActionWithoutProviderIDs(t *testing.T) {
 		tracingtest.InstallDefault()
 	})
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	gotTraceID := make(chan string, 1)
 	defineTestAction(g.reg, "test/blocking", api.ActionTypeCustom, nil, nil,
 		func(ctx context.Context, _ any) (any, error) {
@@ -791,7 +791,7 @@ func TestRunActionWithoutProviderIDs(t *testing.T) {
 }
 
 func TestCancelActionEndpoint(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	s := &reflectionServer{
 		Server:        &http.Server{},
@@ -890,7 +890,7 @@ func TestCancelActionEndpoint(t *testing.T) {
 // request's init payload to the action (matching the JS runtime) and that
 // init on an action without init support fails loudly.
 func TestRunActionWithInit(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	type initConfig struct {
 		Prefix string `json:"prefix"`
@@ -1096,7 +1096,7 @@ func TestReflectionErrorCodeYieldsValidHTTPStatus(t *testing.T) {
 // one: a provider SDK rejecting a request reaches here as its own error type.
 func TestRunActionPlainErrorResponse(t *testing.T) {
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	defineTestAction(g.reg, "test/boom", api.ActionTypeCustom, nil, nil,
 		func(_ context.Context, x int) (int, error) {
 			// Deliberately unclassified, as a provider SDK's error would be.

@@ -42,7 +42,7 @@ func newWorkersAI(t *testing.T, fake *systemonetest.Server) *genkit.Genkit {
 	p := WorkersAI("acct/1")
 	p.APIKey = "test-token"
 	p.BaseURL = srv.URL + "/client/v4/accounts/{account}"
-	return genkit.Init(t.Context(), genkit.WithPlugins(p))
+	return genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 }
 
 func TestWorkersAI(t *testing.T) {
@@ -171,7 +171,7 @@ func TestWorkersAIBehindAProxy(t *testing.T) {
 	p := WorkersAI("")
 	p.APIKey = "test-token"
 	p.BaseURL = srv.URL + "/proxy"
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 
 	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"), ai.WithPrompt("hi")); err != nil {
 		t.Fatal(err)

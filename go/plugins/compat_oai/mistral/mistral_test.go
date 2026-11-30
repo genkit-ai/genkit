@@ -160,7 +160,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &mistral.Mistral{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("mistral/mistral-small-latest"))
 
 	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -176,7 +176,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 }
 
 func TestPluginRegistersModelsAndEmbedders(t *testing.T) {
-	g := genkit.Init(context.Background(), genkit.WithPlugins(&mistral.Mistral{APIKey: "test-key"}))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&mistral.Mistral{APIKey: "test-key"}))
 
 	for modelID, media := range map[string]bool{
 		"mistral-large-latest":  true,
@@ -273,7 +273,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)))
 
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModel(mistral.ModelRef("mistral-small-latest", &mistral.ChatConfig{
@@ -326,7 +326,7 @@ func TestStreamingOmitsStreamOptions(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
 
 	var streamed strings.Builder
 	resp, err := genkit.Generate(ctx, g,
@@ -379,7 +379,7 @@ func TestThinkingChunks(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)))
 	model := ai.WithModel(mistral.ModelRef("mistral-large-4", &mistral.ChatConfig{ReasoningEffort: mistral.ReasoningEffortHigh}))
 
 	t.Run("complete", func(t *testing.T) {
@@ -513,7 +513,7 @@ func TestReasoningGoesBackAsThinkingChunk(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ *ai.ToolContext, input struct {
@@ -573,7 +573,7 @@ func TestStreamedReasoningKeepsSignedBlocks(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-large-4"))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ *ai.ToolContext, input struct {
 			Value string `json:"value"`
@@ -623,7 +623,7 @@ func TestStructuredOutputRequest(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
 		func(_ *ai.ToolContext, input struct {
 			Value string `json:"value"`
@@ -685,7 +685,7 @@ func TestModelLengthFinishReason(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)), genkit.WithDefaultModel("mistral/mistral-small-latest"))
 	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -731,7 +731,7 @@ func TestEmbedderRequest(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(newPlugin(server)))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(newPlugin(server)))
 	res, err := genkit.Embed(ctx, g,
 		ai.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
 			Dimensions: 3,
@@ -766,7 +766,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 		t.Errorf("EmbedderRef() = %q, %v, want the prefixed name and the config", ref.Name(), ref.Config())
 	}
 
-	g := genkit.Init(context.Background(), genkit.WithPlugins(&mistral.Mistral{APIKey: "test-key"}))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&mistral.Mistral{APIKey: "test-key"}))
 
 	m := genkit.LookupModel(g, "mistral/mistral-small-latest")
 	if m == nil {
@@ -860,7 +860,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := newPlugin(server)
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	var names []string
 	var listed *api.ActionDesc
@@ -950,7 +950,7 @@ func TestDynamicModelCapabilities(t *testing.T) {
 			defer server.Close()
 			ctx := context.Background()
 			plugin := newPlugin(server)
-			genkit.Init(ctx, genkit.WithPlugins(plugin))
+			genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 			if tc.list {
 				plugin.ListActions(ctx)
 			}
@@ -990,7 +990,7 @@ func TestStalledListingDoesNotBlockResolution(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 
-	g := genkit.Init(context.Background(), genkit.WithPlugins(newPlugin(server)))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(newPlugin(server)))
 	done := make(chan ai.Model, 1)
 	go func() { done <- genkit.LookupModel(g, "mistral/some-new-model") }()
 	select {
@@ -1038,7 +1038,7 @@ func TestOpenAIIdentityIsNotSent(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := newPlugin(server)
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 	for _, model := range []string{"mistral/mistral-brand-new", "mistral/mistral-small-latest"} {
 		if _, err := genkit.Generate(ctx, g, ai.WithModelName(model), ai.WithPrompt("hi")); err != nil {
 			t.Fatalf("Generate(%s) error = %v", model, err)
@@ -1072,7 +1072,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = io.WriteString(w, body)
 			}))
-			g := genkit.Init(context.Background(), genkit.WithPlugins(newPlugin(server)))
+			g := genkit.MustInit(context.Background(), genkit.WithPlugins(newPlugin(server)))
 			opts := []ai.GenerateOption{ai.WithModelName("mistral/no-such-model"), ai.WithPrompt("hi")}
 			if stream {
 				opts = append(opts, ai.WithStreaming(func(context.Context, *ai.ModelResponseChunk) error { return nil }))

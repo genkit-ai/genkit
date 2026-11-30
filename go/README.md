@@ -63,7 +63,10 @@ import (
 
 func main() {
     ctx := context.Background()
-    g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+    g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+    if err != nil {
+        log.Fatal(err)
+    }
 
     answer, err := genkit.GenerateText(ctx, g,
         ai.WithModelName("googleai/gemini-flash-latest"),
@@ -589,10 +592,13 @@ resp, err = genkit.Generate(ctx, g,
 Middleware wraps generation, model calls, and tool execution. Register the `middleware` plugin to see the built-ins in the Dev UI, then attach them per call with `ai.WithUse`:
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(
+g, err := genkit.Init(ctx, genkit.WithPlugins(
     &googlegenai.GoogleAI{},
     &middleware.Middleware{},
 ))
+if err != nil {
+    log.Fatal(err)
+}
 
 resp, err := genkit.Generate(ctx, g,
     ai.WithModelName("googleai/gemini-flash-latest"),
@@ -683,10 +689,13 @@ Create a {{cuisine}} {{dish}} recipe for {{servingSize}} people.
 //go:embed prompts
 var prompts embed.FS
 
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&googlegenai.GoogleAI{}),
     genkit.WithPromptFS(prompts),
 )
+if err != nil {
+    log.Fatal(err)
+}
 genkit.DefineSchemasFor(g, RecipeRequest{}, Recipe{})
 
 recipePrompt := genkit.LookupDataPrompt[RecipeRequest, *Recipe](g, "recipe")
@@ -808,21 +817,33 @@ Genkit provides a unified interface across all major AI providers. Use whichever
 
 ```go
 // Google AI
-g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 
 // Anthropic
-g := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+if err != nil {
+    log.Fatal(err)
+}
 
 // Ollama (local models)
-g := genkit.Init(ctx, genkit.WithPlugins(&ollama.Ollama{
+g, err := genkit.Init(ctx, genkit.WithPlugins(&ollama.Ollama{
     ServerAddress: "http://localhost:11434",
 }))
+if err != nil {
+    log.Fatal(err)
+}
 
 // Multiple providers at once
-g := genkit.Init(ctx, genkit.WithPlugins(
+g, err := genkit.Init(ctx, genkit.WithPlugins(
     &googlegenai.GoogleAI{},
     &anthropic.Anthropic{},
 ))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 Use `ai.WithModelName` for simple cases, or pair a model with provider-specific config using `ModelRef`:

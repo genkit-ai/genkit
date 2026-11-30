@@ -67,7 +67,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the DASHSCOPE_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&dashscope.DashScope{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&dashscope.DashScope{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

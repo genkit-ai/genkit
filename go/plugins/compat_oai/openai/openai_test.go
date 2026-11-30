@@ -42,7 +42,7 @@ func initPlugin(t *testing.T) (*OpenAI, *genkit.Genkit) {
 	t.Helper()
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 	return o, g
 }
 
@@ -109,7 +109,7 @@ func TestPrefixedNamesAreEquivalent(t *testing.T) {
 	for _, key := range []string{"custom-model", "openai/custom-model"} {
 		t.Setenv("OPENAI_API_KEY", "test-key")
 		o := &OpenAI{Models: map[string]ai.ModelOptions{key: {Label: "Custom"}}}
-		g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+		g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 		m := genkit.LookupModel(g, "openai/custom-model")
 		if m == nil {
@@ -217,7 +217,7 @@ func TestEmbedderPerRequestAPIKey(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "plugin-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	resp, err := genkit.Embed(context.Background(), g,
 		ai.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
@@ -284,7 +284,7 @@ func TestInitSendsOpenAIEnvIdentity(t *testing.T) {
 			t.Setenv("OPENAI_PROJECT_ID", "proj-from-env")
 
 			opts := append([]option.RequestOption{option.WithBaseURL(server.URL)}, tt.opts...)
-			g := genkit.Init(context.Background(), genkit.WithPlugins(&OpenAI{Opts: opts}))
+			g := genkit.MustInit(context.Background(), genkit.WithPlugins(&OpenAI{Opts: opts}))
 			if _, err := genkit.Generate(context.Background(), g,
 				ai.WithModelName("openai/gpt-4o"), ai.WithPrompt("hi")); err != nil {
 				t.Fatalf("Generate() error = %v", err)
@@ -324,7 +324,7 @@ func TestEmbedderBase64EncodingFormat(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	resp, err := genkit.Embed(context.Background(), g,
 		ai.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
@@ -352,7 +352,7 @@ func TestDeprecatedBuildersDoNotRegister(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "test-key")
 
 	o := &OpenAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	const model = "gpt-legacy-define"
 	if m := o.DefineModel(model, ai.ModelOptions{Label: "Legacy"}); m == nil {
@@ -638,7 +638,7 @@ func TestListActionsListsChatModelsOnly(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	genkit.Init(context.Background(), genkit.WithPlugins(o))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	var got []string
 	for _, d := range o.ListActions(context.Background()) {
@@ -702,7 +702,7 @@ func TestListActionsMatchesFixture(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	genkit.Init(context.Background(), genkit.WithPlugins(o))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	listed := map[string]map[string]any{}
 	for _, d := range o.ListActions(context.Background()) {
@@ -753,7 +753,7 @@ func TestListActionsLogsListError(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	genkit.Init(context.Background(), genkit.WithPlugins(o))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	var logged bytes.Buffer
 	ctx := logger.WithContext(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
@@ -845,7 +845,7 @@ func TestModelsOverride(t *testing.T) {
 			"text-embedding-3-small": {Dimensions: 64},
 		},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	// Registered by Init, and carrying the override.
 	model := genkit.LookupModel(g, "openai/gpt-4o").(*ai.ModelAction).Desc().
@@ -901,7 +901,7 @@ func TestModelsEntrySilencesDeprecationWarning(t *testing.T) {
 		Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		Models: map[string]ai.ModelOptions{"gpt-4o": {Stage: ai.ModelStageStable}},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	for _, tc := range []struct {
 		model string

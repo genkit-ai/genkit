@@ -707,7 +707,7 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", ai.ModelOptions{}))
 
 	_, err := genkit.Generate(ctx, g,
@@ -789,7 +789,7 @@ func TestDefineModelKeepsConfigUntyped(t *testing.T) {
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, o.DefineModel("testprovider", "legacy-model", ai.ModelOptions{}).(api.Action))
 	genkit.RegisterAction(g, o.NewModel("sdk-model", ai.ModelOptions{}))
 

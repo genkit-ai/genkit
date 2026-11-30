@@ -45,7 +45,10 @@ pEngine, err := NewPostgresEngine(ctx,
 Then register the plugin when you initialize Genkit:
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: pEngine}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: pEngine}))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ## Session store
@@ -56,9 +59,12 @@ g := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: pEngine}))
 import pgexp "github.com/firebase/genkit/go/plugins/postgresql/exp"
 
 engine, err := postgresql.NewPostgresEngine(ctx, postgresql.WithPool(pool))
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
 	genkit.WithExperimental(),
 	genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))
+if err != nil {
+    log.Fatal(err)
+}
 
 store, err := pgexp.NewPostgresSessionStore[ChatState](ctx, g)
 chatAgent := genkitx.DefineAgent(g, "chat",

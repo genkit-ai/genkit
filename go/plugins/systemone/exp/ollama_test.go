@@ -33,7 +33,7 @@ func TestOllama(t *testing.T) {
 	t.Cleanup(srv.Close)
 	p := Ollama()
 	p.BaseURL = srv.URL
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 	const png = "iVBORw0KGgo="
 
 	t.Run("images as raw base64", func(t *testing.T) {

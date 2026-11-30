@@ -321,10 +321,13 @@ func main() {
 	// jev is reached through OpenRouter's Decisions API here. The questions
 	// and the answers are the same on TypeSafe's own API or any other server
 	// that speaks System One; only the plugin and the model name differ.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(systemonex.OpenRouter(), &googlegenai.GoogleAI{}),
 		genkit.WithPromptFS(promptsFS),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The prompt file names its input and output schemas; the decision type
 	// is registered like any other, and keeps its questions.

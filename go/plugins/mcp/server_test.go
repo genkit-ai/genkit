@@ -90,7 +90,7 @@ func callContent(t *testing.T, s *GenkitMCPServer, name string, args any) []any 
 }
 
 func TestMCPServerAdvertisesFullInputSchema(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	tool := genkit.DefineTool(g, "weather", "Gets the weather", func(_ *ai.ToolContext, in weatherInput) (string, error) {
 		return "", nil
 	})
@@ -110,7 +110,7 @@ func TestMCPServerAdvertisesFullInputSchema(t *testing.T) {
 }
 
 func TestMCPServerNonObjectInputAdvertisesObject(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	genkit.DefineTool(g, "echo", "Echoes", func(_ *ai.ToolContext, in string) (string, error) {
 		return in, nil
 	})
@@ -122,7 +122,7 @@ func TestMCPServerNonObjectInputAdvertisesObject(t *testing.T) {
 }
 
 func TestMCPServerToolOutput(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	genkit.DefineTool(g, "report", "Reports", func(_ *ai.ToolContext, in weatherInput) (weatherReport, error) {
 		return weatherReport{City: in.Location.City, TempC: 18.5, Conditions: "cloudy"}, nil
 	})
@@ -186,7 +186,7 @@ func TestMCPServerToolOutput(t *testing.T) {
 }
 
 func TestMCPServerServeRejectsTransport(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	s := NewMCPServer(g, MCPServerOptions{Name: "test"})
 
 	// A nil transport would serve stdio and block, so only the rejection is

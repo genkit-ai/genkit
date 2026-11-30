@@ -32,10 +32,13 @@ import (
 
 ctx := context.Background()
 plugin := &oai.OpenAI{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("openai/gpt-5.4"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Write a haiku about Go."))
 ```

@@ -80,7 +80,7 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	ga := &GoogleAI{Models: map[string]ai.ModelOptions{
 		id: {Label: "Custom Gemini", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	m := genkit.LookupModel(g, "googleai/"+id)
 	if m == nil {
@@ -99,7 +99,7 @@ func TestEmbeddersOverrideReachesResolution(t *testing.T) {
 	ga := &GoogleAI{Embedders: map[string]ai.EmbedderOptions{
 		id: {Label: "Custom Embedder", Dimensions: 256},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	e := genkit.LookupEmbedder(g, "googleai/"+id)
 	if e == nil {
@@ -127,7 +127,7 @@ func TestVeoOverrideReachesResolution(t *testing.T) {
 	ga := &GoogleAI{Models: map[string]ai.ModelOptions{
 		id: {Label: "Custom Veo"},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	m := genkit.LookupBackgroundModel(g, "googleai/"+id)
 	if m == nil {
@@ -150,7 +150,7 @@ func TestVertexAIOverrideReachesResolution(t *testing.T) {
 	v := &VertexAI{Models: map[string]ai.ModelOptions{
 		id: {Label: "Custom Vertex Gemini"},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(v))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(v))
 
 	m := genkit.LookupModel(g, "vertexai/"+id)
 	if m == nil {
@@ -206,7 +206,7 @@ func TestDefineModelDoesNotRegister(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	const id = "gemini-define-test"
 	opts := &ai.ModelOptions{Label: "Test model", Supports: &ai.ModelSupports{Multiturn: true}}
@@ -225,13 +225,13 @@ func TestDefineModelAcceptsOverriddenID(t *testing.T) {
 
 	const id = "gemini-not-yet-released"
 	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 	if _, err := ga.DefineModel(g, id, nil); err == nil {
 		t.Errorf("DefineModel(%q, nil) error = nil for an unknown model, want it refused", id)
 	}
 
 	withEntry := &GoogleAI{Models: map[string]ai.ModelOptions{id: {Label: "Custom Gemini"}}}
-	g2 := genkit.Init(context.Background(), genkit.WithPlugins(withEntry))
+	g2 := genkit.MustInit(context.Background(), genkit.WithPlugins(withEntry))
 	m, err := withEntry.DefineModel(g2, id, nil)
 	if err != nil {
 		t.Fatalf("DefineModel(%q, nil) error = %v with an entry describing it", id, err)
@@ -248,7 +248,7 @@ func TestIsDefinedEmbedderDoesNotResolve(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	const id = "text-embedding-not-yet-released"
 	if ga.IsDefinedEmbedder(g, id) {
@@ -264,7 +264,7 @@ func TestDefineModelTrimsProviderPrefix(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	opts := &ai.ModelOptions{Label: "Test model", Supports: &ai.ModelSupports{Multiturn: true}}
 	m, err := ga.DefineModel(g, "googleai/gemini-prefixed-test", opts)
@@ -292,7 +292,7 @@ func TestDefineModelRejectsBackgroundModel(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	if _, err := ga.DefineModel(g, veo31GeneratePreview, nil); err == nil {
 		t.Errorf("DefineModel(%q) = nil error, want it refused as a background model", veo31GeneratePreview)

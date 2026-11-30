@@ -29,7 +29,7 @@ import (
 )
 
 func TestStreamFlow(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	f := DefineStreamingFlow(g, "count", count)
 	iter := f.Stream(context.Background(), 2)
@@ -77,7 +77,7 @@ func (csvTestHandler) Config() ai.ModelOutputConfig {
 
 func TestDefineFormats(t *testing.T) {
 	ctx := context.Background()
-	g := Init(ctx)
+	g := MustInit(ctx)
 
 	echo := DefineModel(g, "test/echo", &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true},
@@ -147,7 +147,7 @@ func count(ctx context.Context, n int, cb func(context.Context, int) error) (int
 }
 
 func TestDefineSchemaWithType(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	type UserInfo struct {
 		Name string `json:"name"`
@@ -195,7 +195,7 @@ func TestDefineSchemaWithType(t *testing.T) {
 }
 
 func TestDefineSchemaWithType_Error(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	// We expect a panic because DefineSchemaWithType panics on error
 	defer func() {
@@ -213,7 +213,7 @@ func TestDefineSchemaWithType_Error(t *testing.T) {
 
 func TestDefineSchemasFor(t *testing.T) {
 	t.Run("registers multiple schemas at once", func(t *testing.T) {
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 
 		type User struct {
 			Name string `json:"name"`
@@ -232,7 +232,7 @@ func TestDefineSchemasFor(t *testing.T) {
 	})
 
 	t.Run("panics on map value", func(t *testing.T) {
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 
 		defer func() {
 			if recover() == nil {
@@ -244,7 +244,7 @@ func TestDefineSchemasFor(t *testing.T) {
 	})
 
 	t.Run("panics on unnamed type", func(t *testing.T) {
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 
 		defer func() {
 			if recover() == nil {
@@ -256,7 +256,7 @@ func TestDefineSchemasFor(t *testing.T) {
 	})
 
 	t.Run("panics on nil value", func(t *testing.T) {
-		g := Init(context.Background())
+		g := MustInit(context.Background())
 
 		defer func() {
 			if recover() == nil {
@@ -269,7 +269,7 @@ func TestDefineSchemasFor(t *testing.T) {
 }
 
 func TestDefineSchemaFor(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	type Legacy struct {
 		Name string `json:"name"`
@@ -352,7 +352,7 @@ input:
 				opts = append(opts, WithPromptDir(tt.promptDir))
 			}
 
-			g := Init(ctx, opts...)
+			g := MustInit(ctx, opts...)
 
 			prompt := LookupPrompt(g, tt.promptName)
 			if prompt == nil {
@@ -385,7 +385,7 @@ func (p *pluginWithTool) Init(ctx context.Context) []api.Action {
 // action slice. This is the shape the core package documentation prescribes,
 // and it only compiles because *ai.ToolAction satisfies api.Action.
 func TestListTools(t *testing.T) {
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	echo := func(ctx *ai.ToolContext, in string) (string, error) { return in, nil }
 	// Defined out of order, and with a flow sharing a tool's name, to check
 	// that each tool is listed once and sorted.
@@ -403,7 +403,7 @@ func TestListTools(t *testing.T) {
 }
 
 func TestPluginCanReturnTools(t *testing.T) {
-	g := Init(context.Background(), WithPlugins(&pluginWithTool{}))
+	g := MustInit(context.Background(), WithPlugins(&pluginWithTool{}))
 
 	if m := LookupModel(g, "toolplugin/model"); m == nil {
 		t.Error("LookupModel() = nil, want the model the plugin returned")
@@ -420,4 +420,45 @@ func TestPluginCanReturnTools(t *testing.T) {
 	if out != "hi!" {
 		t.Errorf("RunRaw() = %v, want %q", out, "hi!")
 	}
+}
+
+type panickingPlugin struct{}
+
+func (panickingPlugin) Name() string { return "panicky" }
+
+func (panickingPlugin) Init(context.Context) []api.Action { panic("no credentials") }
+
+func TestInitReturnsErrors(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name string
+		opts []GenkitOption
+		want string
+	}{
+		{"repeated option", []GenkitOption{WithDefaultModel("a/b"), WithDefaultModel("c/d")}, "default model more than once"},
+		{"plugin panic", []GenkitOption{WithPlugins(panickingPlugin{})}, "no credentials"},
+		{"missing prompt dir", []GenkitOption{WithPromptDir(t.TempDir() + "/missing")}, "prompt directory"},
+		{"bad prompt file", []GenkitOption{WithPromptFS(fstest.MapFS{
+			"prompts/bad.prompt": {Data: []byte("---\nuse: [42]\n---\nhi")},
+		})}, "bad.prompt"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := Init(ctx, tt.opts...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Init() error = %v, want one containing %q", err, tt.want)
+			}
+			if g != nil {
+				t.Error("Init() returned a Genkit alongside its error")
+			}
+		})
+	}
+}
+
+func TestMustInitPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("MustInit() did not panic on a failed Init")
+		}
+	}()
+	MustInit(context.Background(), WithPlugins(panickingPlugin{}))
 }

@@ -428,7 +428,7 @@ func TestDynamicPlugin(t *testing.T) {
 				t.Errorf("resolved supports = %v, want detected tools=false and media=true", resolvedSupports)
 			}
 
-			g := genkit.Init(t.Context())
+			g := genkit.MustInit(t.Context())
 			defined := o.DefineModel(g, ModelDefinition{Name: "moondream", Type: "chat"}, nil)
 			definedAction, ok := defined.(api.Action)
 			if !ok {
@@ -1057,7 +1057,7 @@ func TestDefineModelNonChatDoesNotSupportTools(t *testing.T) {
 	defer server.Close()
 
 	o := newTestOllama(server.URL)
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "generate"}, nil)
 	action, ok := model.(api.Action)
 	if !ok {
@@ -1077,7 +1077,7 @@ func TestDefineModelPreservesStaticFallback(t *testing.T) {
 	// An unavailable capability response uses the static fallback for explicitly
 	// registered models, not the permissive dynamic fallback.
 	o.cacheModelSupports("qwen2.5", "digest-1", &defaultOllamaSupports, false)
-	g := genkit.Init(t.Context())
+	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "chat"}, nil)
 	action, ok := model.(api.Action)
 	if !ok {
@@ -1112,7 +1112,7 @@ func TestDefineModelReusesDiscoveredCapabilities(t *testing.T) {
 	if actions := o.ListActions(t.Context()); len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
-	g := genkit.Init(t.Context())
+	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "brand-new-model", Type: "chat"}, nil)
 	action, ok := model.(api.Action)
 	if !ok {
@@ -1254,7 +1254,7 @@ func TestHeadersAndHTTPClientReachEveryEndpoint(t *testing.T) {
 			return http.DefaultTransport.RoundTrip(req)
 		})},
 	}
-	g := genkit.Init(t.Context(), genkit.WithPlugins(o))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(o))
 
 	if actions := o.ListActions(t.Context()); len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))

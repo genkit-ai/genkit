@@ -72,7 +72,7 @@ func TestVertexAILive(t *testing.T) {
 	// checks configure differently from the one above.
 	sayHello := func(t *testing.T, plugin *googlegenai.VertexAI) {
 		t.Helper()
-		gAlt := genkit.Init(t.Context(), genkit.WithPlugins(plugin))
+		gAlt := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
 		resp, err := genkit.Generate(t.Context(), gAlt,
 			ai.WithModel(googlegenai.VertexAIModelRef(flash, nil)),
 			ai.WithPrompt("Say hello in one short sentence."))
@@ -96,7 +96,7 @@ func TestVertexAILive(t *testing.T) {
 		// The tuned model is defined on the plugin before generation, so
 		// it needs an instance of its own.
 		plugin := &googlegenai.VertexAI{ProjectID: projectID, Location: location}
-		gTuned := genkit.Init(t.Context(), genkit.WithPlugins(plugin))
+		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
 		m, err := plugin.DefineModel(gTuned, name, nil)
 		if err != nil {
 			t.Fatalf("DefineModel(%q) error = %v", name, err)

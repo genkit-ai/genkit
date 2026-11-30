@@ -48,7 +48,10 @@ func main() {
 		cancel()
 	}()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The session store is what lets a caller run this agent in the
 	// background: a background task is a pending snapshot in this store, which

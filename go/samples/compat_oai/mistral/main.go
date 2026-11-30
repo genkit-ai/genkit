@@ -80,7 +80,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the MISTRAL_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&mistral.Mistral{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&mistral.Mistral{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

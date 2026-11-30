@@ -1212,7 +1212,9 @@ Hello, {{name}}!
 	reg := registry.New()
 
 	// Call LoadPromptFolder
-	LoadPromptDirFromFS(reg, os.DirFS(tempDir), ".", "test-namespace")
+	if err := LoadPromptDirFromFS(reg, os.DirFS(tempDir), ".", "test-namespace"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Verify that the prompt was registered correctly
 	prompt := LookupPrompt(reg, "test-namespace/example")
@@ -1235,7 +1237,9 @@ func TestLoadPromptFolder_EmptyDirectory(t *testing.T) {
 	tempDir := t.TempDir()
 
 	// Call LoadPromptFolder with an empty directory
-	LoadPromptDirFromFS(reg, os.DirFS(tempDir), ".", "test-namespace")
+	if err := LoadPromptDirFromFS(reg, os.DirFS(tempDir), ".", "test-namespace"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Verify that no prompts were registered
 	if prompt := LookupPrompt(reg, "example"); prompt != nil {
@@ -1271,7 +1275,9 @@ Hello, {{name}}!
 
 	reg := registry.New()
 
-	LoadPromptDirFromFS(reg, fsys, "prompts", "test-namespace")
+	if err := LoadPromptDirFromFS(reg, fsys, "prompts", "test-namespace"); err != nil {
+		t.Fatal(err)
+	}
 
 	prompt := LookupPrompt(reg, "test-namespace/example")
 	if prompt == nil {
@@ -1298,7 +1304,9 @@ func TestLoadPromptDirFromFS_NestedPrompts(t *testing.T) {
 	}
 
 	reg := registry.New()
-	LoadPromptDirFromFS(reg, fsys, "prompts", "ns")
+	if err := LoadPromptDirFromFS(reg, fsys, "prompts", "ns"); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		lookup   string
@@ -1341,7 +1349,9 @@ func TestLoadPromptDirFromFS_NestedPartials(t *testing.T) {
 	}
 
 	reg := registry.New()
-	LoadPromptDirFromFS(reg, fsys, "prompts", "")
+	if err := LoadPromptDirFromFS(reg, fsys, "prompts", ""); err != nil {
+		t.Fatal(err)
+	}
 
 	p := LookupPrompt(reg, "main")
 	if p == nil {
@@ -1375,7 +1385,9 @@ Hello from variant!
 
 	reg := registry.New()
 
-	LoadPromptDirFromFS(reg, fsys, "prompts", "")
+	if err := LoadPromptDirFromFS(reg, fsys, "prompts", ""); err != nil {
+		t.Fatal(err)
+	}
 
 	prompt := LookupPrompt(reg, "greeting.experimental")
 	if prompt == nil {
@@ -1386,13 +1398,9 @@ Hello from variant!
 func TestLoadPromptFS_NilFS(t *testing.T) {
 	reg := registry.New()
 
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic for nil filesystem")
-		}
-	}()
-
-	LoadPromptDirFromFS(reg, nil, "prompts", "test-namespace")
+	if err := LoadPromptDirFromFS(reg, nil, "prompts", "test-namespace"); err == nil {
+		t.Error("Expected an error for nil filesystem")
+	}
 }
 
 func TestLoadPromptFS_InvalidRoot(t *testing.T) {
@@ -1402,13 +1410,9 @@ func TestLoadPromptFS_InvalidRoot(t *testing.T) {
 
 	reg := registry.New()
 
-	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("Expected panic for invalid root directory")
-		}
-	}()
-
-	LoadPromptDirFromFS(reg, fsys, "nonexistent", "test-namespace")
+	if err := LoadPromptDirFromFS(reg, fsys, "nonexistent", "test-namespace"); err == nil {
+		t.Error("Expected an error for invalid root directory")
+	}
 }
 
 func TestLoadPromptFromFS(t *testing.T) {
@@ -1426,9 +1430,8 @@ Test content
 
 	reg := registry.New()
 
-	prompt := LoadPromptFromFS(reg, fsys, "prompts", "single.prompt", "ns")
-	if prompt == nil {
-		t.Fatalf("LoadPromptFromFS failed to load prompt")
+	if _, err := LoadPromptFromFS(reg, fsys, "prompts", "single.prompt", "ns"); err != nil {
+		t.Fatal(err)
 	}
 
 	lookedUp := LookupPrompt(reg, "ns/single")
@@ -1659,7 +1662,10 @@ Hello!
 	ConfigureFormats(reg)
 	definePromptModel(reg)
 
-	prompt := LoadPromptFromFS(reg, os.DirFS(tempDir), ".", "example.prompt", "multi-namespace")
+	prompt, err := LoadPromptFromFS(reg, os.DirFS(tempDir), ".", "example.prompt", "multi-namespace")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	result, err := prompt.Execute(context.Background())
 	if err != nil {
@@ -1720,9 +1726,9 @@ Generate a recipe for {{food}}.
 	})
 
 	// this should succeed and create a placeholder schema in the registry
-	prompt := LoadPrompt(reg, tempDir, "deferred.prompt", "test")
-	if prompt == nil {
-		t.Fatal("Failed to load prompt with undefined schema")
+	prompt, err := LoadPrompt(reg, tempDir, "deferred.prompt", "test")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// verify the prompt is loaded with a schema reference
@@ -1828,12 +1834,12 @@ Generate a recipe.
 		}, nil
 	})
 
-	prompt := LoadPrompt(reg, tempDir, "deferred_missing.prompt", "test")
-	if prompt == nil {
-		t.Fatal("Failed to load prompt")
+	prompt, err := LoadPrompt(reg, tempDir, "deferred_missing.prompt", "test")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	_, err := prompt.Execute(context.Background())
+	_, err = prompt.Execute(context.Background())
 	if err == nil {
 		t.Fatal("Expected error when executing prompt with missing schema")
 	}
@@ -3725,7 +3731,10 @@ Hello {{name}}, welcome to {{place}}!
 			t.Fatalf("Failed to create mock prompt file: %v", err)
 		}
 
-		prompt := LoadPrompt(registry.New(), tempDir, "greeting.prompt", "template-var-test")
+		prompt, err := LoadPrompt(registry.New(), tempDir, "greeting.prompt", "template-var-test")
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		// Test with first set of input values
 		actionOpts1, err := prompt.Render(context.Background(), map[string]any{
@@ -3797,7 +3806,10 @@ Hello {{name}}, please help me with {{task}}.
 			t.Fatalf("Failed to create mock prompt file: %v", err)
 		}
 
-		prompt := LoadPrompt(registry.New(), tempDir, "handlebars_role.prompt", "handlebars-role-test")
+		prompt, err := LoadPrompt(registry.New(), tempDir, "handlebars_role.prompt", "handlebars-role-test")
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		// Test with first set of input values
 		actionOpts1, err := prompt.Render(context.Background(), map[string]any{

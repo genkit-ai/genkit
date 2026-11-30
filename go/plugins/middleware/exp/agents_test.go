@@ -885,7 +885,7 @@ func artifactNames(arts []*aix.Artifact) []string {
 func TestDiscoverDescription_PromptFile(t *testing.T) {
 	// A prompt agent named "triage" finds support/triage.prompt by its file name,
 	// so the roster must find its description the same way.
-	g := genkit.Init(context.Background(), genkit.WithPromptFS(fstest.MapFS{
+	g := genkit.MustInit(context.Background(), genkit.WithPromptFS(fstest.MapFS{
 		"prompts/support/triage.prompt": &fstest.MapFile{Data: []byte("---\ndescription: Routes support requests.\n---\nHi")},
 	}))
 

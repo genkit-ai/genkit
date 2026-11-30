@@ -161,7 +161,7 @@ func TestReflectionServerV2_Register(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	_, cancel := startRuntime(t, g, m)
 	defer cancel()
 
@@ -203,7 +203,7 @@ func TestReflectionServerV2_RegisterHandshakeTelemetry(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	_, cancel := startRuntime(t, g, m)
 	defer cancel()
 
@@ -242,7 +242,7 @@ func TestReflectionServerV2_RegisterSendsSecret(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	startRuntimeWithSecret(t, g, m, "s3cret")
 
 	conn := m.waitForConnection(t)
@@ -257,7 +257,7 @@ func TestReflectionServerV2_AuthRejectionStopsReconnecting(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	startRuntimeWithSecret(t, g, m, "wrong")
 
 	// Reject the way the CLI does (closeUnregistered in manager-v2.ts): a
@@ -287,7 +287,7 @@ func TestReflectionServerV2_ListActions(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	defineTestAction(g.reg, "test/inc", api.ActionTypeCustom, nil, nil, inc)
 	defineTestAction(g.reg, "test/dec", api.ActionTypeCustom, nil, nil, dec)
 
@@ -326,7 +326,7 @@ func TestReflectionServerV2_ListValues(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	g.reg.RegisterValue("defaultModel", "my-model")
 
 	ctx, cancel := startRuntime(t, g, m)
@@ -363,7 +363,7 @@ func TestReflectionServerV2_ListValuesRejectsUnsupportedType(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
 
@@ -391,7 +391,7 @@ func TestReflectionServerV2_RunAction(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	defineTestAction(g.reg, "test/inc", api.ActionTypeCustom, nil, nil, inc)
 
 	ctx, cancel := startRuntime(t, g, m)
@@ -447,7 +447,7 @@ func TestReflectionServerV2_HandlerPanicRecovered(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	DefineFlow(g, "panicky", func(ctx context.Context, _ string) (string, error) {
 		panic("boom")
 	})
@@ -507,7 +507,7 @@ func TestReflectionServerV2_StreamingRunAction(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	streamInc := func(_ context.Context, x int, cb streamingCallback[json.RawMessage]) (int, error) {
 		for i := range x {
 			msg, _ := json.Marshal(i)
@@ -572,7 +572,7 @@ func TestReflectionServerV2_RunActionNotFound(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
 
@@ -610,7 +610,7 @@ func TestReflectionServerV2_CancelAction(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	started := make(chan struct{})
 	defineTestAction(g.reg, "test/slow", api.ActionTypeCustom, nil, nil,
 		func(ctx context.Context, _ any) (any, error) {
@@ -675,7 +675,7 @@ func TestReflectionServerV2_BidiRunAction(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	type initConfig struct {
 		Prefix string `json:"prefix"`
@@ -776,7 +776,7 @@ func TestReflectionServerV2_PromptAgentRejectsEmptyStreamInput(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	var modelCalls atomic.Int64
 	DefineModel(g, "test/agent-empty-guard", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -870,7 +870,7 @@ func TestReflectionServerV2_BidiRunActionDropsAfterEnd(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	// The action records every chunk it sees so the test can assert that
 	// chunks after endInputStream were dropped.
@@ -959,7 +959,7 @@ func TestReflectionServerV2_BidiRunActionErrors(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-fail", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -1018,7 +1018,7 @@ func TestReflectionServerV2_BidiInvalidChunkFailsRun(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-strict", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -1121,7 +1121,7 @@ func TestReflectionServerV2_MethodNotFound(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
 
@@ -1151,7 +1151,7 @@ func TestReflectionServerV2_BidiRunActionNoStream(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-quiet", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
@@ -1230,7 +1230,7 @@ func TestReflectionServerV2_BidiInputClosedOnDisconnect(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
 
-	g := Init(context.Background())
+	g := MustInit(context.Background())
 
 	inputEnded := make(chan struct{})
 	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-hang", nil,

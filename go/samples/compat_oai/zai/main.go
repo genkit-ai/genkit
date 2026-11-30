@@ -65,7 +65,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the ZAI_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&zai.ZAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&zai.ZAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

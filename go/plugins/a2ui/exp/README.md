@@ -46,7 +46,10 @@ import (
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	resp, _ := genkit.Generate(ctx, g,
 		ai.WithModel(googlegenai.GoogleAIModel(g, "gemini-flash-latest")),
@@ -156,7 +159,10 @@ middleware to appear in the Dev UI and be referenceable by name, register the
 plugin during init:
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ## Try it with the web UI

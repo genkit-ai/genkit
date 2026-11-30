@@ -189,7 +189,10 @@ func main() {
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
 	plugin := &googlegenai.GoogleAI{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Uploads go through the plugin's own client, so they authenticate the same
 	// way the model calls do.

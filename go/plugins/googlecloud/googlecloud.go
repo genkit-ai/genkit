@@ -64,14 +64,20 @@ var stderrLogger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 //
 //	// Zero-config (auto-detects project ID)
 //	googlecloud.EnableGoogleCloudTelemetry(nil)
-//	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	// With configuration
 //	googlecloud.EnableGoogleCloudTelemetry(&googlecloud.GoogleCloudTelemetryOptions{
 //		ProjectID:      "my-project",
 //		ForceDevExport: true,
 //	})
-//	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 func EnableGoogleCloudTelemetry(options *GoogleCloudTelemetryOptions) {
 	if options == nil {
 		options = &GoogleCloudTelemetryOptions{}

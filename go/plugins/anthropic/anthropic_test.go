@@ -437,7 +437,7 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 			name: {Label: "Custom Claude", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
 		},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	if IsDefinedModel(g, name) {
 		t.Fatalf("IsDefinedModel(%q) = true before anything resolved it", name)
@@ -467,7 +467,7 @@ func TestModelsOverrideReachesListActions(t *testing.T) {
 			"claude-opus-4-5-20251101": {Label: "Custom Claude"},
 		},
 	}
-	genkit.Init(context.Background(), genkit.WithPlugins(a))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	actions := a.ListActions(context.Background())
 	if len(actions) == 0 {
@@ -513,7 +513,7 @@ func TestModelRef(t *testing.T) {
 // resolves nowhere.
 func TestPrefixedNamesAreEquivalent(t *testing.T) {
 	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	for _, name := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
 		if Model(g, name) == nil {
@@ -543,7 +543,7 @@ func TestPrefixedNamesAreEquivalent(t *testing.T) {
 // which is exactly what this must not trigger.
 func TestIsDefinedModelDoesNotResolve(t *testing.T) {
 	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	if IsDefinedModel(g, "claude-opus-4-5") {
 		t.Fatal("IsDefinedModel() = true for a model nothing has resolved yet")
@@ -563,7 +563,7 @@ func TestDefineModelDoesNotRegister(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 
 	a := &Anthropic{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	const name = "claude-opus-4-5"
 	m, err := a.DefineModel(g, name, nil)
@@ -584,7 +584,7 @@ func TestDefineModelDoesNotRegister(t *testing.T) {
 // later with an error pointing nowhere near the cause.
 func TestDefineModelRequiresInit(t *testing.T) {
 	a := &Anthropic{}
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 
 	if _, err := a.DefineModel(g, "claude-opus-4-5", nil); err == nil {
 		t.Error("DefineModel() error = nil on an uninitialized plugin, want it refused")

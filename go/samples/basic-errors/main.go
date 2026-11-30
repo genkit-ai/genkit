@@ -128,7 +128,10 @@ func lookupRecipe(dish string) (string, error) {
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Note what this flow does NOT do: it never inspects err.Error() text, and
 	// it wraps with fmt.Errorf rather than a new status, so the classification

@@ -46,11 +46,14 @@ import (
 func main() {
     ctx := context.Background()
 
-    g := genkit.Init(ctx,
+    g, err := genkit.Init(ctx,
         genkit.WithPlugins(&googlegenai.GoogleAI{
             APIKey: "your-api-key", // Optional: defaults to GEMINI_API_KEY or GOOGLE_API_KEY env var
         }),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
@@ -68,24 +71,30 @@ import (
 func main() {
     ctx := context.Background()
 
-    g := genkit.Init(ctx,
+    g, err := genkit.Init(ctx,
         genkit.WithPlugins(&googlegenai.VertexAI{
             ProjectID:  "your-project-id", // Optional: defaults to GOOGLE_CLOUD_PROJECT
             Location:   "us-central1",     // Optional: defaults to GOOGLE_CLOUD_LOCATION. Also accepts multi-region ("us", "eu") or "global".
             APIVersion: "v1",              // Optional: defaults to v1beta1. Can be overridden per-request via config.HTTPOptions.APIVersion.
         }),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
 **Using Vertex AI Express Mode (API key, no Google Cloud project):**
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
  genkit.WithPlugins(&googlegenai.VertexAI{
   APIKey: "your-express-mode-api-key", // Optional: defaults to VERTEX_API_KEY, GOOGLE_API_KEY, or GOOGLE_GENAI_API_KEY
  }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 Express Mode authenticates with an API key alone: no project, location, or
@@ -127,7 +136,7 @@ deployment onto a different authentication path.
 Both plugins accept optional fields for nonstandard network setups:
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
  genkit.WithPlugins(&googlegenai.GoogleAI{
   APIVersion: "v1alpha",                           // pin the API version ("v1", "v1beta", or "v1alpha"; default v1beta)
   BaseURL: "https://my-gateway.example.com",       // route through a proxy or API gateway
@@ -135,6 +144,9 @@ g := genkit.Init(ctx,
   HTTPClient: myClient,                            // custom *http.Client, used verbatim
  }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 `VertexAI` additionally accepts `Credentials` (a `*auth.Credentials` from
@@ -152,7 +164,10 @@ without constructing and authenticating a second client:
 
 ```go
 plugin := &googlegenai.GoogleAI{}
-g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+if err != nil {
+    log.Fatal(err)
+}
 
 client, err := plugin.Client()
 if err != nil {
@@ -184,13 +199,16 @@ The `Models` field on either backend describes or corrects any model, most
 often one released after the SDK version your build links:
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&googlegenai.GoogleAI{
         Models: map[string]ai.ModelOptions{
             "gemini-4.0-flash": {Label: "Gemini 4.0 Flash"},
         },
     }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ### Basic Usage

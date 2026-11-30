@@ -193,8 +193,7 @@ func WithDefaultModel(model string) GenkitOption {
 // the embedded filesystem instead of a local disk path. For example, if using
 // `//go:embed prompts/*`, set the directory to "prompts" to match.
 //
-// Invalid prompt files will result in logged errors during initialization,
-// while valid files that define invalid prompts will cause [Init] to panic.
+// A prompt file that cannot be read or parsed makes [Init] return an error.
 func WithPromptDir(dir string) GenkitOption {
 	return &genkitOptions{PromptDir: dir}
 }
@@ -215,14 +214,16 @@ func WithPromptDir(dir string) GenkitOption {
 //	var promptsFS embed.FS
 //
 //	func main() {
-//		g := genkit.Init(ctx,
+//		g, err := genkit.Init(ctx,
 //			genkit.WithPromptFS(promptsFS),
 //			genkit.WithPromptDir("prompts"),
 //		)
+//		if err != nil {
+//			log.Fatal(err)
+//		}
 //	}
 //
-// Invalid prompt files will result in logged errors during initialization,
-// while valid files that define invalid prompts will cause [Init] to panic.
+// A prompt file that cannot be read or parsed makes [Init] return an error.
 func WithPromptFS(fsys fs.FS) GenkitOption {
 	return &genkitOptions{PromptFS: fsys}
 }
@@ -242,7 +243,7 @@ func WithExperimental() GenkitOption {
 }
 
 // WithReflectionPort sets the exact port for the Reflection API server; [Init]
-// panics if it cannot be bound. Port 0 lets the OS pick, as with
+// returns an error if it cannot be bound. Port 0 lets the OS pick, as with
 // [net.Listen]. Without this option the server probes upward from 3100.
 //
 // The GENKIT_REFLECTION_PORT environment variable overrides this. The option
@@ -266,6 +267,10 @@ func WithReflectionPort(port int) GenkitOption {
 // The provided context should handle application shutdown signals (like SIGINT, SIGTERM)
 // to ensure graceful termination of background processes, including the reflection server.
 //
+// Init returns an error, and no [Genkit], when any part of initialization
+// fails: an option, a plugin (including a panic in its Init), a prompt file, or
+// the reflection server. Use [MustInit] to panic instead.
+//
 // Example:
 //
 //	package main
@@ -283,11 +288,14 @@ func WithReflectionPort(port int) GenkitOption {
 //		ctx := context.Background()
 //
 //		// Assumes a prompt file at ./prompts/jokePrompt.prompt
-//		g := genkit.Init(ctx,
+//		g, err := genkit.Init(ctx,
 //			genkit.WithPlugins(&googlegenai.GoogleAI{}),
 //			genkit.WithDefaultModel("googleai/gemini-3-flash-preview"),
 //			genkit.WithPromptDir("./prompts"),
 //		)
+//		if err != nil {
+//			log.Fatalf("genkit.Init failed: %v", err)
+//		}
 //
 //		// Generate text using the default model
 //		funFact, err := genkit.GenerateText(ctx, g, ai.WithPrompt("Tell me a fake fun fact!"))
@@ -308,7 +316,21 @@ func WithReflectionPort(port int) GenkitOption {
 //		}
 //		log.Println("Generated joke:", resp.Text())
 //	}
-func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
+func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
+	// Plugin.Init has no error return, and registration reports a conflict
+	// such as a duplicate action name by panicking. Recover here so that every
+	// initialization failure comes back as an error.
+	defer func() {
+		if rec := recover(); rec != nil {
+			g = nil
+			if e, ok := rec.(error); ok {
+				err = fmt.Errorf("genkit.Init: %w", e)
+			} else {
+				err = fmt.Errorf("genkit.Init: %v", rec)
+			}
+		}
+	}()
+
 	ctx, _ = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 
 	start := time.Now()
@@ -316,7 +338,7 @@ func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
 	gOpts := &genkitOptions{}
 	for _, opt := range opts {
 		if err := opt.apply(gOpts); err != nil {
-			panic(fmt.Errorf("genkit.Init: error applying options: %w", err))
+			return nil, fmt.Errorf("genkit.Init: error applying options: %w", err)
 		}
 	}
 
@@ -325,12 +347,12 @@ func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
 	// silently falling back. Resolved once here and shared with logging setup.
 	reflectCfg, err := resolveReflectionConfig(os.Getenv, gOpts.ReflectionPort)
 	if err != nil {
-		panic(fmt.Errorf("genkit.Init: %w", err))
+		return nil, fmt.Errorf("genkit.Init: %w", err)
 	}
 	configureLoggingOnce.Do(func() { configureLogging(reflectCfg.enabled()) })
 
 	r := registry.New()
-	g := &Genkit{reg: r}
+	g = &Genkit{reg: r}
 
 	for _, plugin := range gOpts.Plugins {
 		logger.Debug(ctx, "initializing plugin", "plugin", plugin.Name())
@@ -344,7 +366,7 @@ func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
 		if mp, ok := plugin.(ai.MiddlewarePlugin); ok {
 			descs, err := mp.Middlewares(ctx)
 			if err != nil {
-				panic(fmt.Errorf("genkit.Init: plugin %q Middlewares failed: %w", plugin.Name(), err))
+				return nil, fmt.Errorf("genkit.Init: plugin %q Middlewares failed: %w", plugin.Name(), err)
 			}
 			for _, d := range descs {
 				d.Register(r)
@@ -363,9 +385,11 @@ func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
 		if dir == "" {
 			dir = "prompts"
 		}
-		ai.LoadPromptDirFromFS(r, gOpts.PromptFS, dir, "")
-	} else {
-		loadPromptDirOS(r, gOpts.PromptDir, "")
+		if err := ai.LoadPromptDirFromFS(r, gOpts.PromptFS, dir, ""); err != nil {
+			return nil, fmt.Errorf("genkit.Init: %w", err)
+		}
+	} else if err := loadPromptDirOS(r, gOpts.PromptDir, ""); err != nil {
+		return nil, fmt.Errorf("genkit.Init: %w", err)
 	}
 
 	r.RegisterValue(api.DefaultModelKey, gOpts.DefaultModel)
@@ -425,10 +449,10 @@ func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
 		select {
 		case err := <-startupErrCh:
 			if err != nil {
-				panic(fmt.Errorf("genkit.Init: reflection server startup failed: %w", err))
+				return nil, fmt.Errorf("genkit.Init: reflection server startup failed: %w", err)
 			}
 		case <-ctx.Done():
-			panic(ctx.Err())
+			return nil, ctx.Err()
 		}
 	}
 
@@ -437,6 +461,18 @@ func Init(ctx context.Context, opts ...GenkitOption) *Genkit {
 		"plugins", pluginNames(gOpts.Plugins),
 		"duration", time.Since(start).Round(time.Millisecond))
 
+	return g, nil
+}
+
+// MustInit is like [Init] but panics if initialization fails. It suits tests,
+// examples, and programs that cannot run without Genkit.
+//
+//	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+func MustInit(ctx context.Context, opts ...GenkitOption) *Genkit {
+	g, err := Init(ctx, opts...)
+	if err != nil {
+		panic(err)
+	}
 	return g
 }
 
@@ -1927,7 +1963,9 @@ func Evaluate(ctx context.Context, g *Genkit, opts ...ai.EvaluatorOption) (*ai.E
 // executable prompts but can be included in other prompts.
 //
 // If `dir` is empty, it defaults to "./prompts". If the directory doesn't exist,
-// it logs a debug message (if using the default) or panics (if specified).
+// it logs a debug message (if using the default) or returns an error (if
+// specified). It also returns an error for the first prompt or partial file
+// that cannot be read or parsed.
 // The `namespace` acts as a prefix to the prompt name (e.g., namespace "myApp" and
 // file "greeting.prompt" results in prompt name "myApp/greeting"). Use an empty
 // string for no namespace. A file in a subdirectory is named after its path:
@@ -1936,12 +1974,13 @@ func Evaluate(ctx context.Context, g *Genkit, opts ...ai.EvaluatorOption) (*ai.E
 // This function is often called implicitly by [Init] using the directory specified
 // by [WithPromptDir], but can be called explicitly to load prompts from other
 // locations or with different namespaces.
-func LoadPromptDir(g *Genkit, dir, namespace string) {
-	loadPromptDirOS(g.reg, dir, namespace)
+func LoadPromptDir(g *Genkit, dir, namespace string) error {
+	return loadPromptDirOS(g.reg, dir, namespace)
 }
 
 // loadPromptDirOS loads prompts from an OS directory by converting to os.DirFS.
-func loadPromptDirOS(r api.Registry, dir, namespace string) {
+// A missing default directory is skipped; a missing explicit one is an error.
+func loadPromptDirOS(r api.Registry, dir, namespace string) error {
 	useDefaultDir := false
 	if dir == "" {
 		dir = "./prompts"
@@ -1951,21 +1990,21 @@ func loadPromptDirOS(r api.Registry, dir, namespace string) {
 	absPath, err := filepath.Abs(dir)
 	if err != nil {
 		if !useDefaultDir {
-			panic(fmt.Errorf("failed to resolve prompt directory %q: %w", dir, err))
+			return fmt.Errorf("failed to resolve prompt directory %q: %w", dir, err)
 		}
 		slog.Debug("default prompt directory not found, skipping prompt loading", "dir", dir)
-		return
+		return nil
 	}
 
 	if _, err := os.Stat(absPath); os.IsNotExist(err) {
 		if !useDefaultDir {
-			panic(fmt.Errorf("failed to resolve prompt directory %q: %w", dir, err))
+			return fmt.Errorf("failed to resolve prompt directory %q: %w", dir, err)
 		}
 		slog.Debug("default prompt directory not found, skipping prompt loading", "dir", dir)
-		return
+		return nil
 	}
 
-	ai.LoadPromptDirFromFS(r, os.DirFS(absPath), ".", namespace)
+	return ai.LoadPromptDirFromFS(r, os.DirFS(absPath), ".", namespace)
 }
 
 // LoadPromptDirFromFS loads all `.prompt` files from the specified embedded filesystem `fsys`
@@ -1993,11 +2032,16 @@ func loadPromptDirOS(r api.Registry, dir, namespace string) {
 //	var promptsFS embed.FS
 //
 //	func main() {
-//		g := genkit.Init(ctx)
-//		genkit.LoadPromptDirFromFS(g, promptsFS, "prompts", "myNamespace")
+//		g, err := genkit.Init(ctx)
+//		if err != nil {
+//			log.Fatal(err)
+//		}
+//		if err := genkit.LoadPromptDirFromFS(g, promptsFS, "prompts", "myNamespace"); err != nil {
+//			log.Fatal(err)
+//		}
 //	}
-func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) {
-	ai.LoadPromptDirFromFS(g.reg, fsys, dir, namespace)
+func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
+	return ai.LoadPromptDirFromFS(g.reg, fsys, dir, namespace)
 }
 
 // LoadPrompt loads a single `.prompt` file specified by `path` into the registry,
@@ -2014,15 +2058,15 @@ func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) {
 // Example:
 //
 //	// Load a specific prompt file with a namespace
-//	customPrompt := genkit.LoadPrompt(g, "./prompts/analyzer.prompt", "analysis")
-//	if customPrompt == nil {
-//		log.Fatal("Custom prompt not found or failed to parse.")
+//	customPrompt, err := genkit.LoadPrompt(g, "./prompts/analyzer.prompt", "analysis")
+//	if err != nil {
+//		log.Fatalf("loading the analyzer prompt: %v", err)
 //	}
 //
 //	// Execute the loaded prompt
 //	resp, err := customPrompt.Execute(ctx, ai.WithInput(map[string]any{"text": "some data"}))
 //	// ... handle response and error ...
-func LoadPrompt(g *Genkit, path, namespace string) ai.Prompt {
+func LoadPrompt(g *Genkit, path, namespace string) (ai.Prompt, error) {
 	dir, filename := filepath.Split(path)
 	if dir == "" {
 		dir = "."

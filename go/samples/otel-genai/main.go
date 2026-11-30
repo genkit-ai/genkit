@@ -63,7 +63,10 @@ func main() {
 		EmitToolSpans:        true,
 	}))
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// One-shot generate: produces a gen_ai chat span (plus its enclosing
 	// generate span) that you can inspect in Jaeger or the Dev UI. The deferred

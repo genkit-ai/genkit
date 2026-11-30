@@ -69,7 +69,10 @@ func main() {
 	}
 	defer researcherStdin.Close()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The researcher is now an agent of this app. The URL is its turn route;
 	// the snapshot routes that background tasks use sit next to it. The

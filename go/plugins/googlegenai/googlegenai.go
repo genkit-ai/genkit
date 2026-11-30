@@ -15,7 +15,10 @@
 //
 // Example:
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	genkit.DefineFlow(g, "helloFlow", func(ctx context.Context, name string) (string, error) {
 //		return genkit.GenerateText(ctx, g,

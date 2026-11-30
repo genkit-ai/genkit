@@ -65,7 +65,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the DEEPSEEK_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&deepseek.DeepSeek{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&deepseek.DeepSeek{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

@@ -145,3 +145,39 @@ var ErrQuotaExceeded = status.ErrResourceExhausted.Subtype("quota exceeded")
 
 return status.Errorf(ErrQuotaExceeded, "tenant %q is over its daily limit", tenant)
 ```
+
+## `genkit.Init` returns an error
+
+`genkit.Init` returns `(*Genkit, error)` and no longer panics. It returns an
+error for a bad option, a plugin that panics in its `Init`, a duplicate
+registration, a prompt file that cannot be read or parsed, and a reflection
+server that cannot start. `genkit.MustInit` keeps the v1 behavior and panics
+instead.
+
+```go
+// v1
+g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+
+// v2
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+if err != nil {
+	log.Fatal(err)
+}
+
+// v2, in tests and programs that cannot run without Genkit
+g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+```
+
+The prompt loaders also return errors now:
+
+| v1 | v2 |
+| --- | --- |
+| `genkit.LoadPromptDir(g, dir, ns)` | `err := genkit.LoadPromptDir(g, dir, ns)` |
+| `genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` | `err := genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` |
+| `p := genkit.LoadPrompt(g, path, ns)` (nil on failure) | `p, err := genkit.LoadPrompt(g, path, ns)` |
+| `ai.LoadPromptDir`, `ai.LoadPromptDirFromFS` | return `error` |
+| `ai.LoadPrompt`, `ai.LoadPromptFromFS` | return `(ai.Prompt, error)` |
+
+A prompt or partial file that cannot be read or parsed used to be logged and
+skipped. Now the directory loaders, and so `Init`, stop and return an error
+that names the file.

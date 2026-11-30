@@ -91,7 +91,7 @@ func TestConfigSchemaConformance(t *testing.T) {
 	for i, p := range plugins {
 		all[i] = p.plugin
 	}
-	genkit.Init(context.Background(), genkit.WithPlugins(all...))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(all...))
 
 	for _, tc := range plugins {
 		name := api.NewName(tc.plugin.Name(), tc.id)
@@ -182,7 +182,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 	// name the same model.
 	pinned := ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Media: false}}
 
-	g := genkit.Init(context.Background(), genkit.WithPlugins(
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(
 		&anthropic.Anthropic{Models: map[string]ai.ModelOptions{
 			"anthropic/claude-haiku-4-5-20251001": pinned}},
 		&dashscope.DashScope{Models: map[string]ai.ModelOptions{"qwen-plus": pinned}},

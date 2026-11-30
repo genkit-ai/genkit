@@ -79,7 +79,10 @@ func main() {
 
 	// Registering the Middleware plugin exposes the built-in middleware
 	// (Retry, Fallback, Filesystem, Skills, ...) to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Streaming starts only once the cascade settles on a model that answers,
 	// so nothing arrives until Fallback has done its work.

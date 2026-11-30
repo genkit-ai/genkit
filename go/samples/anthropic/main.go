@@ -81,7 +81,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the ANTHROPIC_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

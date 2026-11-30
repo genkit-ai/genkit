@@ -25,9 +25,12 @@
 //		postgresql.WithCloudSQLInstance("my-project", "us-central1", "my-instance"),
 //		postgresql.WithDatabase("my-database"))
 //	// handle err; postgresql.WithPool(pool) connects to any other PostgreSQL
-//	g := genkit.Init(ctx,
+//	g, err := genkit.Init(ctx,
 //		genkit.WithExperimental(),
 //		genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	store, err := exp.NewPostgresSessionStore[MyState](ctx, g)
 //	// handle err
@@ -227,7 +230,7 @@ func resolvePool(g *genkit.Genkit) (*pgxpool.Pool, error) {
 	if plugin == nil {
 		return nil, errors.New("PostgreSQL plugin not found.\n" +
 			"  Pass the PostgreSQL plugin to genkit.Init():\n" +
-			"    g := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))")
+			"    g, err := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))")
 	}
 	p, ok := plugin.(*postgresql.Postgres)
 	if !ok {

@@ -84,7 +84,7 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 	livetest.Expensive(t)
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&Anthropic{}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {

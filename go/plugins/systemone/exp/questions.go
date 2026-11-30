@@ -41,7 +41,10 @@
 //		IsUrgent   systemonex.Noul         `json:"is_urgent"  jsonschema_description:"Does the ticket explicitly communicate time pressure?"`
 //	}
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe()))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe()))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	out, resp, err := genkit.GenerateData[Triage](ctx, g,
 //		ai.WithModelName("typesafe/jev-1.13.0"),

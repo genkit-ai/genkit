@@ -83,10 +83,13 @@ func main() {
 	// Experimental mode is required for agents. Registering the A2UI plugin is
 	// optional (it surfaces the middleware in the Dev UI); the middleware works
 	// via ai.WithUse regardless.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &a2uix.A2UI{}),
 		genkit.WithExperimental(),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Register the bundled basic catalog in the registry so it shows up in the
 	// Dev UI (GET /api/values?type=a2ui-catalog) alongside any custom catalogs.

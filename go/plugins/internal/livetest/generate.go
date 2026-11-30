@@ -218,7 +218,7 @@ func generateCases() []liveCase {
 			}
 			return ""
 		}, func(t *testing.T, r *runner) {
-			g := genkit.Init(r.ctx, genkit.WithPlugins(r.s.BadKeyPlugin))
+			g := genkit.MustInit(r.ctx, genkit.WithPlugins(r.s.BadKeyPlugin))
 			wantRefused(t, r, g, r.s.Model, status.Unauthenticated)
 		}},
 

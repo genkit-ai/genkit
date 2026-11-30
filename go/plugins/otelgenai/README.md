@@ -44,7 +44,10 @@ tracing.SetInstrumentation(otelgenai.New(&otelgenai.Options{
 }))
 
 // 3. Use Genkit as usual.
-g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 To also keep Genkit's default `genkit:*` OpenTelemetry spans, list both

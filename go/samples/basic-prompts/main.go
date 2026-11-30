@@ -146,10 +146,13 @@ func main() {
 	// GOOGLE_API_KEY, which is the recommended practice. WithPromptFS then reads
 	// the .prompt files from the embedded FS instead of from disk, using the same
 	// "prompts" directory, so nothing about the lookups below changes.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}),
 		genkit.WithPromptFS(promptsFS),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Registering schemas lets a .prompt file reference one by name, as in
 	// "schema: JokeRequest". The alternative is writing the shape out inline in

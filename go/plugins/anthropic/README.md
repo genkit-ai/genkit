@@ -40,11 +40,14 @@ import (
 )
 
 ctx := context.Background()
-g := genkit.Init(
+g, err := genkit.Init(
     ctx,
     genkit.WithPlugins(&anthropic.Anthropic{}),
     genkit.WithDefaultModel("anthropic/claude-sonnet-5-5"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain constitutional AI."))
 ```

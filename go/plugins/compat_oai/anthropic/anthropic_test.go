@@ -78,7 +78,7 @@ func TestChatConfigApply(t *testing.T) {
 // config contract, without the OpenAI fields Anthropic documents as ignored.
 func TestModelConfigSchema(t *testing.T) {
 	a := &Anthropic{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	m := genkit.LookupModel(g, "anthropic/claude-haiku-4-5-20251001")
 	if m == nil {
@@ -151,7 +151,7 @@ func TestThinkingBudgetFloorRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
@@ -178,7 +178,7 @@ func TestDocumentRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModel(ModelRef("claude-sonnet-4-6", nil)),
@@ -215,7 +215,7 @@ func TestUncuratedModelResolves(t *testing.T) {
 	a := &Anthropic{Models: map[string]ai.ModelOptions{
 		"claude-something-new": {Label: "Something New"},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	for _, name := range []string{"claude-something-new", "anthropic/claude-something-new"} {
 		m := genkit.LookupModel(g, "anthropic/"+strings.TrimPrefix(name, "anthropic/"))
@@ -272,7 +272,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	listed := map[string]bool{}
 	for _, desc := range plugin.ListActions(ctx) {
@@ -343,7 +343,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{APIKey: "struct-key"}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	plugin.ListActions(ctx)
 	if _, err := genkit.Generate(ctx, g,
@@ -389,7 +389,7 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&Anthropic{}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModelName("anthropic/claude-haiku-4-5-20251001"),
@@ -443,7 +443,7 @@ func TestListingStopsOnStuckCursor(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &Anthropic{}
-	genkit.Init(ctx, genkit.WithPlugins(plugin))
+	genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	listed := false
 	for _, desc := range plugin.ListActions(ctx) {

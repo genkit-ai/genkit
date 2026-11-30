@@ -237,7 +237,10 @@ func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
 // passed directly to [ai.WithUse]. Register it with
 // [github.com/firebase/genkit/go/genkit.WithPlugins] during Init:
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 // The plugin carries no settings; every option lives on the per-call [Surfaces].
 type A2UI struct{}

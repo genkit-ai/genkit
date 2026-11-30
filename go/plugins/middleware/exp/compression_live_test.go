@@ -115,7 +115,7 @@ func TestContextCompressionLive(t *testing.T) {
 		t.Skip("set GEMINI_API_KEY or GOOGLE_API_KEY to run the live test")
 	}
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}))
 
 	searchReports := genkit.DefineTool(g, "searchReports", "Searches for report IDs about a topic.",
 		func(ctx *ai.ToolContext, in struct {
@@ -275,7 +275,7 @@ func TestContextCompressionLive(t *testing.T) {
 	t.Run("agent turns compress across the session", func(t *testing.T) {
 		// An inline middleware cannot ride in a prompt, whose rendered options
 		// must encode as JSON, so the session's messages show the compression.
-		ag := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}), genkit.WithExperimental())
+		ag := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}), genkit.WithExperimental())
 		agent := genkitx.DefineAgent(ag, "notes",
 			aix.InlinePrompt{
 				ai.WithModelName(liveModel),

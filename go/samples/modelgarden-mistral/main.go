@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
@@ -28,9 +29,12 @@ func main() {
 
 	// Mistral and Codestral MaaS are served from us-central1. Override Location
 	// if your project has Mistral enabled in a different region.
-	g := genkit.Init(ctx, genkit.WithPlugins(
+	g, err := genkit.Init(ctx, genkit.WithPlugins(
 		&modelgarden.Mistral{Location: "us-central1"},
 	))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a flow that uses Mistral Small to list three interesting facts.
 	genkit.DefineFlow(g, "mistralFlow", func(ctx context.Context, input string) (string, error) {

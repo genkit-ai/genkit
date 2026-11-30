@@ -36,10 +36,13 @@ import (
 
 ctx := context.Background()
 plugin := &deepseek.DeepSeek{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("deepseek/deepseek-v4-flash"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
 ```

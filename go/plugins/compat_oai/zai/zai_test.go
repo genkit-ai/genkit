@@ -107,7 +107,7 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
@@ -307,7 +307,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
@@ -484,7 +484,7 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 
 			ctx := context.Background()
 			plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
-			g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+			g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 			options := append([]ai.GenerateOption{
 				ai.WithModelName("zai/" + test.model),
 			}, test.options...)
@@ -519,7 +519,7 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
@@ -574,7 +574,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 
 	t.Setenv("ZAI_API_KEY", "test-key")
 	plugin := &zai.ZAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	m := genkit.LookupModel(g, "zai/glm-5")
 	if m == nil {
@@ -664,7 +664,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
@@ -715,7 +715,7 @@ func TestPerRequestAPIKey(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &zai.ZAI{APIKey: "plugin-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	if _, err := genkit.Generate(ctx, g,
 		ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
@@ -753,7 +753,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, body)
 		}))
-		g := genkit.Init(context.Background(), genkit.WithPlugins(&zai.ZAI{
+		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&zai.ZAI{
 			APIKey: "test-key",
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))

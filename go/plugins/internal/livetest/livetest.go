@@ -131,7 +131,7 @@ func runSelected() bool {
 // agent cases need. Plugin live tests build their instance with it.
 func Init(t *testing.T, plugins ...api.Plugin) *genkit.Genkit {
 	t.Helper()
-	return genkit.Init(context.Background(),
+	return genkit.MustInit(context.Background(),
 		genkit.WithPlugins(plugins...),
 		genkit.WithExperimental(),
 	)
