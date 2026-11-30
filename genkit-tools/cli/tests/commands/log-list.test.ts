@@ -53,6 +53,7 @@ describe('log:list command', () => {
     vi.spyOn(logger, 'info').mockImplementation((() => {}) as any);
     vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
   });
 
   afterEach(() => {
@@ -83,7 +84,7 @@ describe('log:list command', () => {
       continuationToken: undefined,
       filter: undefined,
     });
-    expect(output.writeStdout).toHaveBeenCalledWith('Found 1 log:\n');
+    expect(output.writeStderr).toHaveBeenCalledWith('Found 1 log:\n');
     expect(output.writeStdout).toHaveBeenCalledWith(
       expect.stringContaining('INFO')
     );
@@ -126,7 +127,7 @@ describe('log:list command', () => {
       continuationToken: 'some-token',
       filter: undefined,
     });
-    expect(output.writeStdout).toHaveBeenCalledWith(
+    expect(output.writeStderr).toHaveBeenCalledWith(
       '\nTo get the next page, use: --continuation-token next-page-token'
     );
   });
@@ -219,6 +220,7 @@ describe('log:list command', () => {
           body: 'JSONL log',
         },
       ],
+      continuationToken: 'next-jsonl-token',
     });
 
     await logList.parseAsync([
@@ -247,16 +249,20 @@ describe('log:list command', () => {
     expect(output.writeStdout).toHaveBeenCalledWith(
       JSON.stringify({ timestamp: 1718302195000, body: 'JSONL log' })
     );
+    expect(output.writeStdout).toHaveBeenCalledOnce();
+    expect(output.writeStderr).toHaveBeenCalledExactlyOnceWith(
+      'To get the next page, use: --continuation-token next-jsonl-token'
+    );
   });
 
-  it('should log info when no logs are found', async () => {
+  it('should write to stderr when no logs are found', async () => {
     mockManager.listLogs.mockResolvedValue({
       logs: [],
     });
 
     await logList.parseAsync(['node', 'log:list']);
 
-    expect(logger.info).toHaveBeenCalledWith('No logs found.');
+    expect(output.writeStderr).toHaveBeenCalledWith('No logs found.');
   });
 
   it('should handle and log errors', async () => {
