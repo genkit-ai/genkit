@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"runtime"
 	"strings"
 
@@ -67,19 +66,6 @@ type Error struct {
 	// Wire field "details" (omitted when empty).
 	Details map[string]any
 
-	// HTTPCode is the HTTP status for Status, recorded at construction.
-	//
-	// Deprecated: use Status.HTTPCode(), which is correct for every Error
-	// including ones built as a struct literal. This field exists so
-	// core.GenkitError can alias Error, and will be removed with it.
-	HTTPCode int
-
-	// Source names the component that raised the error.
-	//
-	// Deprecated: never populated. It exists so core.GenkitError can alias
-	// Error, and will be removed with it.
-	Source *string
-
 	sentinel *Sentinel
 	// cause is the error recorded via %w, if any. Keeping it a single error
 	// (rather than an Unwrap() []error holding the sentinel too) means the
@@ -121,7 +107,6 @@ func newError(sentinel *Sentinel, public bool, format string, args ...any) *Erro
 		Status:   sentinel.status,
 		Message:  msg,
 		Public:   public,
-		HTTPCode: sentinel.status.HTTPCode(),
 		sentinel: sentinel,
 		cause:    causeOf(formatted),
 		stack:    callers(4),
@@ -340,8 +325,7 @@ func Convert(err error) *Error {
 	if e, ok := err.(*Error); ok && e == nil {
 		return nil
 	}
-	n := Of(err)
-	return &Error{Status: n, Message: err.Error(), HTTPCode: n.HTTPCode(), cause: err}
+	return &Error{Status: Of(err), Message: err.Error(), cause: err}
 }
 
 // PublicMessage returns a message for err that is safe to show a client, and
@@ -364,22 +348,7 @@ func PublicMessage(err error) (msg string, public bool) {
 	if e, ok := err.(*Error); ok && e == nil {
 		return "", false
 	}
-	// No Error in the chain: fall back to the interface, which the deprecated
-	// core.UserFacingError implements so its message still reaches clients.
-	var pm publicMessager
-	if errors.As(err, &pm) {
-		if m, ok := pm.PublicMessage(); ok {
-			return m, true
-		}
-	}
 	return genericMessage(Of(err)), false
-}
-
-// publicMessager lets a type declared outside this package mark its message
-// safe to return to clients. It exists for the deprecated core.UserFacingError,
-// whose whole purpose was to be public but which predates [Error.Public].
-type publicMessager interface {
-	PublicMessage() (string, bool)
 }
 
 func genericMessage(n Name) string {
@@ -437,22 +406,12 @@ func formatStack(pcs []uintptr) string {
 // A captured stack is in-process diagnostics, not wire data, so errors
 // embedded in values (a failed agent invocation's output, say) do not leak
 // process internals to clients. Consumers that want the stack read
-// [Error.Stack] directly. [Error.Stack] keeps it off Details to begin with;
-// a "stack" entry put there by hand (as the deprecated core.NewError does for
-// compatibility) is dropped here too.
+// [Error.Stack] directly.
 func (e *Error) MarshalJSON() ([]byte, error) {
-	details := e.Details
-	if _, ok := details["stack"]; ok {
-		details = maps.Clone(details)
-		delete(details, "stack")
-		if len(details) == 0 {
-			details = nil
-		}
-	}
 	return json.Marshal(errorWire{
 		Status:  e.Status,
 		Message: e.Message,
-		Details: details,
+		Details: e.Details,
 	})
 }
 
@@ -466,7 +425,6 @@ func (e *Error) UnmarshalJSON(data []byte) error {
 	e.Status = w.Status
 	e.Message = w.Message
 	e.Details = w.Details
-	e.HTTPCode = w.Status.HTTPCode()
 	return nil
 }
 

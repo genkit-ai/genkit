@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/core"
+	"github.com/firebase/genkit/go/core/status"
 )
 
 func TestInMemoryStreamManager_OpenAndSubscribe(t *testing.T) {
@@ -212,7 +212,7 @@ func TestInMemoryStreamManager_Error(t *testing.T) {
 	defer unsubscribe()
 
 	// Mark as error
-	streamErr := core.NewPublicError(core.INTERNAL, "test error", nil)
+	streamErr := status.PublicErrorf(status.ErrInternal, "test error")
 	if err := writer.Error(ctx, streamErr); err != nil {
 		t.Fatalf("Error failed: %v", err)
 	}
@@ -298,7 +298,7 @@ func TestInMemoryStreamManager_DoneAfterError(t *testing.T) {
 		t.Fatalf("Open failed: %v", err)
 	}
 
-	if err := writer.Error(ctx, core.NewPublicError(core.INTERNAL, "test", nil)); err != nil {
+	if err := writer.Error(ctx, status.PublicErrorf(status.ErrInternal, "test")); err != nil {
 		t.Fatalf("Error failed: %v", err)
 	}
 
@@ -486,7 +486,7 @@ func TestInMemoryStreamManager_SubscribeToErroredStream(t *testing.T) {
 	if err := writer.Write(ctx, json.RawMessage(`"chunk1"`)); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
-	streamErr := core.NewPublicError(core.INTERNAL, "test error", nil)
+	streamErr := status.PublicErrorf(status.ErrInternal, "test error")
 	if err := writer.Error(ctx, streamErr); err != nil {
 		t.Fatalf("Error failed: %v", err)
 	}
@@ -605,7 +605,7 @@ func TestInMemoryStreamManager_ConcurrentOperations(t *testing.T) {
 			}
 
 			if received != numChunks {
-				errors <- core.NewPublicError(core.INTERNAL, "subscriber %d received %d chunks, expected %d", nil)
+				errors <- status.PublicErrorf(status.ErrInternal, "subscriber %d received %d chunks, expected %d", subID, received, numChunks)
 			}
 		}(i)
 	}
@@ -725,7 +725,7 @@ func TestInMemoryStreamManager_ErrorAfterClose(t *testing.T) {
 	}
 
 	// Try to error after close
-	err = writer.Error(ctx, core.NewPublicError(core.INTERNAL, "test", nil))
+	err = writer.Error(ctx, status.PublicErrorf(status.ErrInternal, "test"))
 	if err == nil {
 		t.Fatal("Expected error when calling Error after Close")
 	}

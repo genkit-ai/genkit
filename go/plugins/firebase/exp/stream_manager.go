@@ -413,9 +413,7 @@ func (s *firestoreStreamInput) Error(ctx context.Context, err error) error {
 	// Public=false keeps it from subscribers. For a public error, persist
 	// exactly the message PublicMessage cleared for clients, so an internal
 	// wrapper prefix around a public error cannot ride along and be replayed
-	// to a subscriber as public. This also keeps the deprecated
-	// core.UserFacingError's bare message rather than its "STATUS: message"
-	// stringification, which the Subscribe rebuild would double-prefix.
+	// to a subscriber as public.
 	msg, public := status.PublicMessage(err)
 	if !public {
 		msg = err.Error()

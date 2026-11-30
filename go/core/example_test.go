@@ -182,18 +182,3 @@ func ExampleChainMiddleware() {
 	// After: HELLO
 	// Final: HELLO
 }
-
-// This example demonstrates creating user-facing errors.
-func ExampleNewPublicError() {
-	// Create a user-facing error with details
-	err := core.NewPublicError(core.INVALID_ARGUMENT, "Invalid email format", map[string]any{
-		"field": "email",
-		"value": "not-an-email",
-	})
-
-	fmt.Println("Status:", err.Status)
-	fmt.Println("Message:", err.Message)
-	// Output:
-	// Status: INVALID_ARGUMENT
-	// Message: Invalid email format
-}

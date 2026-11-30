@@ -1008,8 +1008,8 @@ func TestAgent_FailedTurn_ClientManagedReturnsLastGoodState(t *testing.T) {
 	if out.Error == nil {
 		t.Fatal("expected error on failed output")
 	}
-	if out.Error.Status != core.UNAVAILABLE {
-		t.Errorf("expected original status %q preserved, got %q", core.UNAVAILABLE, out.Error.Status)
+	if out.Error.Status != status.Unavailable {
+		t.Errorf("expected original status %q preserved, got %q", status.Unavailable, out.Error.Status)
 	}
 	if !strings.Contains(out.Error.Message, "model timeout") {
 		t.Errorf("expected error message to contain %q, got %q", "model timeout", out.Error.Message)
@@ -1229,7 +1229,7 @@ func TestAgent_CommittedFailedTurn_SnapshotsUnderFailed(t *testing.T) {
 	if snap.Status != SnapshotStatusFailed {
 		t.Errorf("snapshot status = %q, want %q", snap.Status, SnapshotStatusFailed)
 	}
-	if snap.Error == nil || snap.Error.Status != core.UNAVAILABLE {
+	if snap.Error == nil || snap.Error.Status != status.Unavailable {
 		t.Errorf("snapshot error = %+v, want the turn's UNAVAILABLE", snap.Error)
 	}
 	if got := snap.State.Custom.Counter; got != 5 {
@@ -1541,7 +1541,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 	tests := []struct {
 		name       string
 		run        func() (*AgentOutput[testState], error)
-		wantStatus core.StatusName
+		wantStatus status.Name
 		wantMsg    string
 	}{
 		{
@@ -1549,7 +1549,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 			run: func() (*AgentOutput[testState], error) {
 				return serverManaged.RunText(ctx, "hi", WithState(&SessionState[testState]{}))
 			},
-			wantStatus: core.FAILED_PRECONDITION,
+			wantStatus: status.FailedPrecondition,
 			wantMsg:    "session store",
 		},
 		{
@@ -1557,7 +1557,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 			run: func() (*AgentOutput[testState], error) {
 				return clientManaged.RunText(ctx, "hi", WithSnapshotID[testState]("some-id"))
 			},
-			wantStatus: core.FAILED_PRECONDITION,
+			wantStatus: status.FailedPrecondition,
 			wantMsg:    "no session store",
 		},
 		{
@@ -1565,7 +1565,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 			run: func() (*AgentOutput[testState], error) {
 				return serverManaged.RunText(ctx, "hi", WithSnapshotID[testState]("nope"))
 			},
-			wantStatus: core.NOT_FOUND,
+			wantStatus: status.NotFound,
 			wantMsg:    "not found",
 		},
 	}
@@ -1578,7 +1578,7 @@ func TestAgent_InitFailure_FailsActionWithStatus(t *testing.T) {
 			if out != nil {
 				t.Errorf("expected nil output on init failure, got %+v", out)
 			}
-			ge := core.AsGenkitError(err)
+			ge := status.Convert(err)
 			if ge.Status != tc.wantStatus {
 				t.Errorf("expected status %q, got %q (err: %v)", tc.wantStatus, ge.Status, err)
 			}
@@ -1611,8 +1611,8 @@ func TestAgent_JSONInitRejectsUnknownFields(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected INVALID_ARGUMENT for unknown init field, got nil")
 		}
-		if ge := core.AsGenkitError(err); ge.Status != core.INVALID_ARGUMENT {
-			t.Errorf("status = %q, want %q (err: %v)", ge.Status, core.INVALID_ARGUMENT, err)
+		if ge := status.Convert(err); ge.Status != status.InvalidArgument {
+			t.Errorf("status = %q, want %q (err: %v)", ge.Status, status.InvalidArgument, err)
 		}
 	}
 
@@ -2773,8 +2773,8 @@ func TestPromptAgent_RejectsInvalidInputMessage(t *testing.T) {
 			if out.Error == nil {
 				t.Fatal("expected output error, got nil")
 			}
-			if out.Error.Status != core.INVALID_ARGUMENT {
-				t.Errorf("Error.Status = %q, want %q", out.Error.Status, core.INVALID_ARGUMENT)
+			if out.Error.Status != status.InvalidArgument {
+				t.Errorf("Error.Status = %q, want %q", out.Error.Status, status.InvalidArgument)
 			}
 			if !strings.Contains(out.Error.Message, tc.wantMsg) {
 				t.Errorf("Error.Message = %q, want substring %q", out.Error.Message, tc.wantMsg)
@@ -2915,8 +2915,8 @@ func TestValidateResumeAgainstHistory(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error %q does not contain %q", err.Error(), tc.wantErr)
 			}
-			if ge := core.AsGenkitError(err); ge.Status != core.INVALID_ARGUMENT {
-				t.Fatalf("expected status %q, got %q", core.INVALID_ARGUMENT, ge.Status)
+			if ge := status.Convert(err); ge.Status != status.InvalidArgument {
+				t.Fatalf("expected status %q, got %q", status.InvalidArgument, ge.Status)
 			}
 		})
 	}
@@ -2962,8 +2962,8 @@ func TestValidateResumeAgainstHistory_RecurringRefs(t *testing.T) {
 		if !strings.Contains(err.Error(), "modified inputs") {
 			t.Fatalf("error %q does not contain %q", err.Error(), "modified inputs")
 		}
-		if ge := core.AsGenkitError(err); ge.Status != core.INVALID_ARGUMENT {
-			t.Fatalf("expected status %q, got %q", core.INVALID_ARGUMENT, ge.Status)
+		if ge := status.Convert(err); ge.Status != status.InvalidArgument {
+			t.Fatalf("expected status %q, got %q", status.InvalidArgument, ge.Status)
 		}
 	})
 
@@ -3069,7 +3069,7 @@ func TestPromptAgent_RejectsResumeForUnrequestedTool(t *testing.T) {
 	if out.FinishReason != AgentFinishReasonFailed {
 		t.Fatalf("FinishReason = %q, want %q", out.FinishReason, AgentFinishReasonFailed)
 	}
-	if out.Error == nil || out.Error.Status != core.INVALID_ARGUMENT {
+	if out.Error == nil || out.Error.Status != status.InvalidArgument {
 		t.Fatalf("expected INVALID_ARGUMENT error, got %+v", out.Error)
 	}
 	if !strings.Contains(out.Error.Message, "not found in session history") {
@@ -3245,8 +3245,8 @@ func TestAgent_FnPanicResolvesAsFailedOutput(t *testing.T) {
 	if out.Error == nil || !strings.Contains(out.Error.Message, "panicked") {
 		t.Errorf("expected panic error on output, got: %+v", out.Error)
 	}
-	if out.Error != nil && out.Error.Status != core.INTERNAL {
-		t.Errorf("expected status %q, got %q", core.INTERNAL, out.Error.Status)
+	if out.Error != nil && out.Error.Status != status.Internal {
+		t.Errorf("expected status %q, got %q", status.Internal, out.Error.Status)
 	}
 }
 
@@ -3665,8 +3665,8 @@ func TestAgent_Detach_RequiresStore(t *testing.T) {
 	if out.Error == nil || !strings.Contains(out.Error.Message, "detach requires a session store") {
 		t.Errorf("unexpected output error: %+v", out.Error)
 	}
-	if out.Error != nil && out.Error.Status != core.FAILED_PRECONDITION {
-		t.Errorf("expected status %q, got %q", core.FAILED_PRECONDITION, out.Error.Status)
+	if out.Error != nil && out.Error.Status != status.FailedPrecondition {
+		t.Errorf("expected status %q, got %q", status.FailedPrecondition, out.Error.Status)
 	}
 }
 
@@ -4907,7 +4907,7 @@ func TestAgent_AbortedRunsResume(t *testing.T) {
 		}
 		// The classification itself is untouched: only who ended the run is
 		// this layer's call.
-		if snap.Error == nil || snap.Error.Status != core.ABORTED {
+		if snap.Error == nil || snap.Error.Status != status.Aborted {
 			t.Errorf("snapshot error = %+v, want the service's ABORTED preserved", snap.Error)
 		}
 	})
@@ -4951,8 +4951,8 @@ func TestAgent_AbortedRunsResume(t *testing.T) {
 				if !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("error %q does not contain %q", err, tc.want)
 				}
-				if ge := core.AsGenkitError(err); ge.Status != core.FAILED_PRECONDITION {
-					t.Errorf("status = %q, want %q", ge.Status, core.FAILED_PRECONDITION)
+				if ge := status.Convert(err); ge.Status != status.FailedPrecondition {
+					t.Errorf("status = %q, want %q", ge.Status, status.FailedPrecondition)
 				}
 			})
 		}
@@ -5238,8 +5238,8 @@ func TestAgent_ResumeFromErrorSnapshot_Allowed(t *testing.T) {
 		func(_ *SessionSnapshot[testState]) (*SessionSnapshot[testState], error) {
 			return &SessionSnapshot[testState]{
 				Status: SnapshotStatusFailed,
-				Error: &core.GenkitError{
-					Status:  core.INTERNAL,
+				Error: &status.Error{
+					Status:  status.Internal,
 					Message: "underlying failure",
 				},
 				State: &SessionState[testState]{
@@ -5360,13 +5360,13 @@ func TestAgent_GetSnapshotAction_ReturnsTransformedState(t *testing.T) {
 	}
 }
 
-// assertGenkitStatus fails the test unless err is a *core.GenkitError with the
+// assertGenkitStatus fails the test unless err is a *status.Error with the
 // given status.
-func assertGenkitStatus(t *testing.T, err error, want core.StatusName, label string) {
+func assertGenkitStatus(t *testing.T, err error, want status.Name, label string) {
 	t.Helper()
-	var ge *core.GenkitError
+	var ge *status.Error
 	if !errors.As(err, &ge) {
-		t.Errorf("%s: expected *core.GenkitError, got %v", label, err)
+		t.Errorf("%s: expected *status.Error, got %v", label, err)
 		return
 	}
 	if ge.Status != want {
@@ -5463,23 +5463,23 @@ func TestAgent_SnapshotFacade_Errors(t *testing.T) {
 	// Client-managed agent (no store): every facade method is FAILED_PRECONDITION.
 	client := defineCounterAgent(reg, "facadeClient")
 	_, e1 := client.GetSnapshot(ctx, "x")
-	assertGenkitStatus(t, e1, core.FAILED_PRECONDITION, "client GetSnapshot")
+	assertGenkitStatus(t, e1, status.FailedPrecondition, "client GetSnapshot")
 	_, e2 := client.GetLatestSnapshot(ctx, "x")
-	assertGenkitStatus(t, e2, core.FAILED_PRECONDITION, "client GetLatestSnapshot")
+	assertGenkitStatus(t, e2, status.FailedPrecondition, "client GetLatestSnapshot")
 	_, e3 := client.Abort(ctx, "x")
-	assertGenkitStatus(t, e3, core.FAILED_PRECONDITION, "client abortPendingSnapshot")
+	assertGenkitStatus(t, e3, status.FailedPrecondition, "client abortPendingSnapshot")
 
 	// Server-managed agent: empty IDs are INVALID_ARGUMENT, missing rows NOT_FOUND.
 	store := newTestInMemStore[testState]()
 	server := defineCounterAgent(reg, "facadeServer", WithSessionStore(store))
 	_, e4 := server.GetSnapshot(ctx, "")
-	assertGenkitStatus(t, e4, core.INVALID_ARGUMENT, "empty GetSnapshot")
+	assertGenkitStatus(t, e4, status.InvalidArgument, "empty GetSnapshot")
 	_, e5 := server.GetLatestSnapshot(ctx, "")
-	assertGenkitStatus(t, e5, core.INVALID_ARGUMENT, "empty GetLatestSnapshot")
+	assertGenkitStatus(t, e5, status.InvalidArgument, "empty GetLatestSnapshot")
 	_, e6 := server.Abort(ctx, "")
-	assertGenkitStatus(t, e6, core.INVALID_ARGUMENT, "empty abortPendingSnapshot")
+	assertGenkitStatus(t, e6, status.InvalidArgument, "empty abortPendingSnapshot")
 	_, e7 := server.GetSnapshot(ctx, "missing")
-	assertGenkitStatus(t, e7, core.NOT_FOUND, "missing GetSnapshot")
+	assertGenkitStatus(t, e7, status.NotFound, "missing GetSnapshot")
 }
 
 // TestAgent_Abort_Method verifies the in-process convenience flips a
@@ -5602,21 +5602,21 @@ func TestAgent_GetSnapshotAction_BySessionID(t *testing.T) {
 	// A snapshotId whose session does not match the asserted sessionId is rejected.
 	if _, err := action.Run(ctx, &GetSnapshotRequest{SessionID: "other-session", SnapshotID: out1.SnapshotID}, nil); err == nil {
 		t.Fatal("expected snapshot/session mismatch to be rejected")
-	} else if ge := core.AsGenkitError(err); ge.Status != core.INVALID_ARGUMENT {
+	} else if ge := status.Convert(err); ge.Status != status.InvalidArgument {
 		t.Errorf("mismatch status = %q, want INVALID_ARGUMENT (err: %v)", ge.Status, err)
 	}
 
 	// Neither field set is rejected.
 	if _, err := action.Run(ctx, &GetSnapshotRequest{}, nil); err == nil {
 		t.Fatal("expected empty request to be rejected")
-	} else if ge := core.AsGenkitError(err); ge.Status != core.INVALID_ARGUMENT {
+	} else if ge := status.Convert(err); ge.Status != status.InvalidArgument {
 		t.Errorf("empty-request status = %q, want INVALID_ARGUMENT (err: %v)", ge.Status, err)
 	}
 
 	// An unknown session resolves to no snapshot (NOT_FOUND).
 	if _, err := action.Run(ctx, &GetSnapshotRequest{SessionID: "no-such-session"}, nil); err == nil {
 		t.Fatal("expected NOT_FOUND for unknown session")
-	} else if ge := core.AsGenkitError(err); ge.Status != core.NOT_FOUND {
+	} else if ge := status.Convert(err); ge.Status != status.NotFound {
 		t.Errorf("unknown-session status = %q, want NOT_FOUND (err: %v)", ge.Status, err)
 	}
 
@@ -6297,7 +6297,7 @@ func TestNewCustomAgent_UnregisteredUntilRegister(t *testing.T) {
 
 func TestAgent_AbortAction_NotFound(t *testing.T) {
 	// The store's "not found" sentinel (empty status, nil error) must
-	// surface as a core.NOT_FOUND GenkitError on the abort companion
+	// surface as a NOT_FOUND *status.Error on the abort companion
 	// action so callers (Dev UI, remote clients) see a proper status.
 	reg := newTestRegistry(t)
 	DefineCustomAgent(reg, "missingFlow",
@@ -6317,12 +6317,12 @@ func TestAgent_AbortAction_NotFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for missing snapshot, got nil")
 	}
-	var ge *core.GenkitError
+	var ge *status.Error
 	if !errors.As(err, &ge) {
-		t.Fatalf("expected *core.GenkitError, got %T: %v", err, err)
+		t.Fatalf("expected *status.Error, got %T: %v", err, err)
 	}
-	if ge.Status != core.NOT_FOUND {
-		t.Errorf("status = %q, want %q", ge.Status, core.NOT_FOUND)
+	if ge.Status != status.NotFound {
+		t.Errorf("status = %q, want %q", ge.Status, status.NotFound)
 	}
 }
 
@@ -6390,8 +6390,8 @@ func TestAgent_StateTransform_ErrorFailsClientManagedOutputClosed(t *testing.T) 
 	if out.FinishReason != AgentFinishReasonFailed {
 		t.Errorf("FinishReason = %q, want %q", out.FinishReason, AgentFinishReasonFailed)
 	}
-	if out.Error == nil || out.Error.Status != core.PERMISSION_DENIED {
-		t.Errorf("Error = %+v, want status %q from the transform", out.Error, core.PERMISSION_DENIED)
+	if out.Error == nil || out.Error.Status != status.PermissionDenied {
+		t.Errorf("Error = %+v, want status %q from the transform", out.Error, status.PermissionDenied)
 	}
 	if !errors.Is(out.Error, status.ErrPermissionDenied) {
 		t.Errorf("Error = %+v, want it to match status.ErrPermissionDenied", out.Error)
@@ -6440,8 +6440,8 @@ func TestAgent_StateTransform_ErrorFailsSnapshotReadClosed(t *testing.T) {
 	// The typed facade fails closed with the transform's status.
 	if _, err := af.GetSnapshot(ctx, out.SnapshotID); err == nil {
 		t.Error("Agent.GetSnapshot: expected the transform error, got nil")
-	} else if core.AsGenkitError(err).Status != core.PERMISSION_DENIED {
-		t.Errorf("Agent.GetSnapshot error status = %q, want %q", core.AsGenkitError(err).Status, core.PERMISSION_DENIED)
+	} else if status.Convert(err).Status != status.PermissionDenied {
+		t.Errorf("Agent.GetSnapshot error status = %q, want %q", status.Convert(err).Status, status.PermissionDenied)
 	}
 
 	// The getSnapshot companion action fails the same way for non-Go clients.
@@ -6452,8 +6452,8 @@ func TestAgent_StateTransform_ErrorFailsSnapshotReadClosed(t *testing.T) {
 	}
 	if _, err := action.Run(ctx, &GetSnapshotRequest{SnapshotID: out.SnapshotID}, nil); err == nil {
 		t.Error("getSnapshot action: expected the transform error, got nil")
-	} else if core.AsGenkitError(err).Status != core.PERMISSION_DENIED {
-		t.Errorf("getSnapshot action error status = %q, want %q", core.AsGenkitError(err).Status, core.PERMISSION_DENIED)
+	} else if status.Convert(err).Status != status.PermissionDenied {
+		t.Errorf("getSnapshot action error status = %q, want %q", status.Convert(err).Status, status.PermissionDenied)
 	}
 
 	// The stored snapshot itself is untouched: the failure is read-time shaping,
@@ -8100,8 +8100,8 @@ func TestAgent_ResumeFromSessionID_PendingTipRejected(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected error for pending tip, got output: %+v", out)
 	}
-	ge := core.AsGenkitError(err)
-	if ge.Status != core.FAILED_PRECONDITION {
+	ge := status.Convert(err)
+	if ge.Status != status.FailedPrecondition {
 		t.Fatalf("expected FAILED_PRECONDITION, got %q (err: %v)", ge.Status, err)
 	}
 	if !strings.Contains(ge.Message, "still pending") {
@@ -8142,8 +8142,8 @@ func TestAgent_ResumeFromSnapshotID_StalePendingReportsDeadWorker(t *testing.T) 
 	if err == nil {
 		t.Fatalf("expected error for stale pending row, got output: %+v", out)
 	}
-	ge := core.AsGenkitError(err)
-	if ge.Status != core.FAILED_PRECONDITION {
+	ge := status.Convert(err)
+	if ge.Status != status.FailedPrecondition {
 		t.Fatalf("expected FAILED_PRECONDITION, got %q (err: %v)", ge.Status, err)
 	}
 	if !strings.Contains(ge.Message, "presumed dead") {
@@ -8165,7 +8165,7 @@ func TestAgent_ResumeFromSnapshotID_StalePendingReportsDeadWorker(t *testing.T) 
 	if err == nil {
 		t.Fatal("expected error for live pending row")
 	}
-	if ge := core.AsGenkitError(err); !strings.Contains(ge.Message, "still running") {
+	if ge := status.Convert(err); !strings.Contains(ge.Message, "still running") {
 		t.Errorf("expected error message to say still running, got %q", ge.Message)
 	}
 }
@@ -8431,9 +8431,9 @@ func TestAgent_ResumeFromSnapshotID_WithSessionID(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected mismatch error, got output: %+v", out3)
 	}
-	ge := core.AsGenkitError(err)
-	if ge.Status != core.INVALID_ARGUMENT {
-		t.Errorf("expected status %q, got %q (err: %v)", core.INVALID_ARGUMENT, ge.Status, err)
+	ge := status.Convert(err)
+	if ge.Status != status.InvalidArgument {
+		t.Errorf("expected status %q, got %q (err: %v)", status.InvalidArgument, ge.Status, err)
 	}
 	if !strings.Contains(ge.Message, "does not belong to session") {
 		t.Errorf("expected mismatch message, got %q", ge.Message)

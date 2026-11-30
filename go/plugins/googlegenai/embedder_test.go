@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
+	"github.com/firebase/genkit/go/core/status"
 	"google.golang.org/genai"
 )
 
@@ -113,11 +113,11 @@ func TestEmbedderWrapsAPIErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("Embed = nil error, want quota error")
 	}
-	var ge *core.GenkitError
+	var ge *status.Error
 	if !errors.As(err, &ge) {
 		t.Fatalf("error %v (%T) is not status-classified", err, err)
 	}
-	if ge.Status != core.RESOURCE_EXHAUSTED {
+	if ge.Status != status.ResourceExhausted {
 		t.Errorf("status = %q, want RESOURCE_EXHAUSTED", ge.Status)
 	}
 }

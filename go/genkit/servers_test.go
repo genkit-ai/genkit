@@ -54,20 +54,20 @@ func TestHandler(t *testing.T) {
 		return "", errors.New("generic error message")
 	})
 
-	genkitErrorInvalidArgFlow := DefineFlow(g, "handlerGenkitErrorInvalidArg", func(ctx context.Context, input string) (string, error) {
-		return "", core.NewError(core.INVALID_ARGUMENT, "field %q must be an RFC3339 timestamp", "startedAt")
+	invalidArgFlow := DefineFlow(g, "handlerInvalidArg", func(ctx context.Context, input string) (string, error) {
+		return "", status.Errorf(status.ErrInvalidArgument, "field %q must be an RFC3339 timestamp", "startedAt")
 	})
 
-	genkitErrorNotFoundFlow := DefineFlow(g, "handlerGenkitErrorNotFound", func(ctx context.Context, input string) (string, error) {
-		return "", core.NewError(core.NOT_FOUND, "resource not found")
+	notFoundFlow := DefineFlow(g, "handlerNotFound", func(ctx context.Context, input string) (string, error) {
+		return "", status.Errorf(status.ErrNotFound, "resource not found")
 	})
 
-	genkitErrorPermissionDeniedFlow := DefineFlow(g, "handlerGenkitErrorPermissionDenied", func(ctx context.Context, input string) (string, error) {
-		return "", core.NewError(core.PERMISSION_DENIED, "caller lacks roles/aiplatform.user on project acme-prod")
+	permissionDeniedFlow := DefineFlow(g, "handlerPermissionDenied", func(ctx context.Context, input string) (string, error) {
+		return "", status.Errorf(status.ErrPermissionDenied, "caller lacks roles/aiplatform.user on project acme-prod")
 	})
 
-	userFacingErrorFlow := DefineFlow(g, "handlerUserFacingError", func(ctx context.Context, input string) (string, error) {
-		return "", core.NewPublicError(core.INVALID_ARGUMENT, "public error message", nil)
+	publicErrorFlow := DefineFlow(g, "handlerPublicError", func(ctx context.Context, input string) (string, error) {
+		return "", status.PublicErrorf(status.ErrInvalidArgument, "public error message")
 	})
 
 	t.Run("successful request returns 200 with response", func(t *testing.T) {
@@ -114,8 +114,8 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("GenkitError INVALID_ARGUMENT maps to 400", func(t *testing.T) {
-		handler := Handler(genkitErrorInvalidArgFlow)
+	t.Run("INVALID_ARGUMENT maps to 400", func(t *testing.T) {
+		handler := Handler(invalidArgFlow)
 
 		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"test"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -142,8 +142,8 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("GenkitError NOT_FOUND maps to 404", func(t *testing.T) {
-		handler := Handler(genkitErrorNotFoundFlow)
+	t.Run("NOT_FOUND maps to 404", func(t *testing.T) {
+		handler := Handler(notFoundFlow)
 
 		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"test"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -163,8 +163,8 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("GenkitError PERMISSION_DENIED maps to 403", func(t *testing.T) {
-		handler := Handler(genkitErrorPermissionDeniedFlow)
+	t.Run("PERMISSION_DENIED maps to 403", func(t *testing.T) {
+		handler := Handler(permissionDeniedFlow)
 
 		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"test"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -187,11 +187,9 @@ func TestHandler(t *testing.T) {
 		}
 	})
 
-	// A public error reaches the client with its own status. It used to fall
-	// through to 500 because *core.UserFacingError is unrelated to
-	// *core.GenkitError, so the handler's errors.As could never match it.
-	t.Run("UserFacingError keeps its status and message", func(t *testing.T) {
-		handler := Handler(userFacingErrorFlow)
+	// A public error reaches the client with its own status and message.
+	t.Run("public error keeps its status and message", func(t *testing.T) {
+		handler := Handler(publicErrorFlow)
 
 		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"test"}`))
 		req.Header.Set("Content-Type", "application/json")

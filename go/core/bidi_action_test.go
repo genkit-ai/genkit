@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/core/status"
 	"github.com/firebase/genkit/go/internal/registry"
 )
 
@@ -466,12 +467,12 @@ func TestRunBidiJSONInvalidInit(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid JSON, got nil")
 	}
-	gerr, ok := err.(*GenkitError)
+	gerr, ok := err.(*status.Error)
 	if !ok {
-		t.Fatalf("expected *GenkitError, got %T: %v", err, err)
+		t.Fatalf("expected *status.Error, got %T: %v", err, err)
 	}
-	if gerr.Status != INVALID_ARGUMENT {
-		t.Errorf("status = %v, want %v", gerr.Status, INVALID_ARGUMENT)
+	if gerr.Status != status.InvalidArgument {
+		t.Errorf("status = %v, want %v", gerr.Status, status.InvalidArgument)
 	}
 }
 
@@ -503,12 +504,12 @@ func TestRunBidiJSONRequiresInput(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected error for absent input, got nil")
 			}
-			gerr, ok := err.(*GenkitError)
+			gerr, ok := err.(*status.Error)
 			if !ok {
-				t.Fatalf("expected *GenkitError, got %T: %v", err, err)
+				t.Fatalf("expected *status.Error, got %T: %v", err, err)
 			}
-			if gerr.Status != INVALID_ARGUMENT {
-				t.Errorf("status = %v, want %v", gerr.Status, INVALID_ARGUMENT)
+			if gerr.Status != status.InvalidArgument {
+				t.Errorf("status = %v, want %v", gerr.Status, status.InvalidArgument)
 			}
 			if !strings.Contains(gerr.Message, "streaming session") {
 				t.Errorf("message %q should point the caller at streaming sessions", gerr.Message)
@@ -579,12 +580,12 @@ func TestInitSchemaValidationRejectsBadInit(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected validation error, got nil")
 	}
-	gerr, ok := err.(*GenkitError)
+	gerr, ok := err.(*status.Error)
 	if !ok {
-		t.Fatalf("expected *GenkitError, got %T: %v", err, err)
+		t.Fatalf("expected *status.Error, got %T: %v", err, err)
 	}
-	if gerr.Status != INVALID_ARGUMENT {
-		t.Errorf("status = %v, want %v", gerr.Status, INVALID_ARGUMENT)
+	if gerr.Status != status.InvalidArgument {
+		t.Errorf("status = %v, want %v", gerr.Status, status.InvalidArgument)
 	}
 }
 
@@ -663,9 +664,9 @@ func TestBidiJSONInitRejectsUnknownFields(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected INVALID_ARGUMENT for unknown init field, got nil")
 		}
-		var gerr *GenkitError
-		if !errors.As(err, &gerr) || gerr.Status != INVALID_ARGUMENT {
-			t.Fatalf("err = %v, want INVALID_ARGUMENT GenkitError", err)
+		var gerr *status.Error
+		if !errors.As(err, &gerr) || gerr.Status != status.InvalidArgument {
+			t.Fatalf("err = %v, want INVALID_ARGUMENT *status.Error", err)
 		}
 	}
 
@@ -864,9 +865,9 @@ func TestBidiZeroStructInitValidatedWithoutInit(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected validation error for zero init, got nil")
 	}
-	var gerr *GenkitError
-	if !errors.As(err, &gerr) || gerr.Status != INVALID_ARGUMENT {
-		t.Errorf("err = %v, want INVALID_ARGUMENT GenkitError", err)
+	var gerr *status.Error
+	if !errors.As(err, &gerr) || gerr.Status != status.InvalidArgument {
+		t.Errorf("err = %v, want INVALID_ARGUMENT *status.Error", err)
 	}
 
 	got, err := action.RunBidi(ctx, Config{Prefix: ">> "}, "ignored", nil)
@@ -1373,8 +1374,8 @@ func TestBidiJSONConnSendValidatesChunks(t *testing.T) {
 		if serr == nil {
 			t.Fatal("expected validation error for non-string chunk")
 		}
-		if gerr, ok := serr.(*GenkitError); !ok || gerr.Status != INVALID_ARGUMENT {
-			t.Errorf("Send err = %v, want INVALID_ARGUMENT GenkitError", serr)
+		if gerr, ok := serr.(*status.Error); !ok || gerr.Status != status.InvalidArgument {
+			t.Errorf("Send err = %v, want INVALID_ARGUMENT *status.Error", serr)
 		}
 		// The validation error is the session's terminal error.
 		if _, oerr := conn.Output(); oerr == nil || !strings.Contains(oerr.Error(), "invalid stream chunk") {

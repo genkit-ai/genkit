@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
 	"github.com/firebase/genkit/go/core/status"
 	"github.com/firebase/genkit/go/internal/registry"
 )
@@ -76,7 +75,7 @@ func TestRetryRecoversAfterTransientError(t *testing.T) {
 	m := defineModel(t, r, "test/transient", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		calls++
 		if calls <= 2 {
-			return nil, core.NewError(core.UNAVAILABLE, "service down")
+			return nil, status.Errorf(status.ErrUnavailable, "service down")
 		}
 		return &ai.ModelResponse{Message: ai.NewModelTextMessage("recovered")}, nil
 	})
@@ -101,7 +100,7 @@ func TestRetryExhaustsMaxRetries(t *testing.T) {
 	calls := 0
 	m := defineModel(t, r, "test/alwaysfail", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		calls++
-		return nil, core.NewError(core.UNAVAILABLE, "always failing")
+		return nil, status.Errorf(status.ErrUnavailable, "always failing")
 	})
 
 	retry := &Retry{MaxRetries: 2}
@@ -117,12 +116,12 @@ func TestRetryExhaustsMaxRetries(t *testing.T) {
 	}
 }
 
-func TestRetryDoesNotRetryNonMatchingGenkitError(t *testing.T) {
+func TestRetryDoesNotRetryNonMatchingStatus(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
 	m := defineModel(t, r, "test/badarg", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		calls++
-		return nil, core.NewError(core.INVALID_ARGUMENT, "bad input")
+		return nil, status.Errorf(status.ErrInvalidArgument, "bad input")
 	})
 
 	retry := &Retry{}
@@ -137,7 +136,7 @@ func TestRetryDoesNotRetryNonMatchingGenkitError(t *testing.T) {
 	}
 }
 
-func TestRetryRetriesNonGenkitErrors(t *testing.T) {
+func TestRetryRetriesUnclassifiedErrors(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
 	m := defineModel(t, r, "test/plainerr", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -163,7 +162,7 @@ func TestRetryRetriesNonGenkitErrors(t *testing.T) {
 	}
 }
 
-// The v1 contract: unclassified errors are retried regardless of Statuses, so
+// Unclassified errors are retried regardless of Statuses, so
 // narrowing the list must not silently stop retrying transient network errors.
 func TestRetryRetriesUnclassifiedErrorWithNarrowedStatuses(t *testing.T) {
 	r := newTestRegistry(t)
@@ -176,7 +175,7 @@ func TestRetryRetriesUnclassifiedErrorWithNarrowedStatuses(t *testing.T) {
 		return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
 	})
 
-	retry := &Retry{Statuses: []core.StatusName{core.UNAVAILABLE}}
+	retry := &Retry{Statuses: []status.Name{status.Unavailable}}
 	registerTestMiddleware(r, "retry", retry)
 
 	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
@@ -196,11 +195,11 @@ func TestRetryCustomStatuses(t *testing.T) {
 	calls := 0
 	m := defineModel(t, r, "test/forbidden", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		calls++
-		return nil, core.NewError(core.PERMISSION_DENIED, "forbidden")
+		return nil, status.Errorf(status.ErrPermissionDenied, "forbidden")
 	})
 
 	retry := &Retry{
-		Statuses:   []core.StatusName{core.PERMISSION_DENIED},
+		Statuses:   []status.Name{status.PermissionDenied},
 		MaxRetries: 1,
 	}
 	registerTestMiddleware(r, "retry", retry)
@@ -218,7 +217,7 @@ func TestRetryCustomStatuses(t *testing.T) {
 func TestRetryBackoffDelays(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineModel(t, r, "test/delays", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return nil, core.NewError(core.UNAVAILABLE, "down")
+		return nil, status.Errorf(status.ErrUnavailable, "down")
 	})
 
 	var delays []time.Duration
@@ -251,7 +250,7 @@ func TestRetryBackoffDelays(t *testing.T) {
 func TestRetryMaxDelayClamp(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineModel(t, r, "test/clamp", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return nil, core.NewError(core.UNAVAILABLE, "down")
+		return nil, status.Errorf(status.ErrUnavailable, "down")
 	})
 
 	var delays []time.Duration
@@ -289,7 +288,7 @@ func TestRetryStopsWhenContextCanceledDuringBackoff(t *testing.T) {
 	calls := 0
 	m := defineModel(t, r, "test/ctxcancel", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		calls++
-		return nil, core.NewError(core.UNAVAILABLE, "down")
+		return nil, status.Errorf(status.ErrUnavailable, "down")
 	})
 
 	reqCtx, cancel := context.WithCancel(context.Background())

@@ -399,9 +399,9 @@ func toReflectionError(err error) reflectionError {
 	if e == nil {
 		return reflectionError{Code: status.Internal.Code(), Details: &reflectionErrorDetails{}}
 	}
-	// The deprecated core constructors recorded the stack under
-	// Details["stack"]; status.Errorf keeps it off the details map and formats
-	// it on demand. Read both so errors from either carry a stack.
+	// status.Errorf keeps the stack off the details map and formats it on
+	// demand. An error decoded from another runtime can carry its stack in
+	// Details["stack"] instead, so read that first.
 	stack, stackOK := e.Details["stack"].(string)
 	if !stackOK {
 		stack = e.Stack()
@@ -534,7 +534,7 @@ func handleRunAction(g *Genkit, activeActions *activeActionsMap) func(w http.Res
 				}
 				errResp := errorResponse{
 					Error: reflectionError{
-						Code:    core.CodeCancelled, // gRPC CANCELLED = 1
+						Code:    status.Cancelled.Code(), // gRPC CANCELLED = 1
 						Message: "Action was cancelled",
 						Details: &reflectionErrorDetails{
 							TraceID: traceIDPtr,

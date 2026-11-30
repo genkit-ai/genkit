@@ -127,9 +127,7 @@ func TestDevEnvironmentKeepsFullMessage(t *testing.T) {
 	}
 }
 
-// A public error keeps its own status code. It used to fall through to 500
-// because *core.UserFacingError is structurally unrelated to *core.GenkitError,
-// so the handler's errors.As could never match it.
+// A public error keeps its own status code.
 func TestPublicErrorKeepsItsStatusCode(t *testing.T) {
 	for _, tt := range []struct {
 		err  error

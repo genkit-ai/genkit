@@ -856,8 +856,8 @@ func (s *reflectionServerV2) sendRunActionError(id string, err error, traceID st
 	if traceID != "" {
 		details["traceId"] = traceID
 	}
-	// status.Errorf records the stack out of band; core.NewError still puts
-	// one in Details for compatibility. Prefer whichever is present.
+	// An error decoded from another runtime can carry its stack in
+	// Details["stack"]; status.Errorf records it out of band.
 	if stack, ok := e.Details["stack"].(string); ok {
 		details["stack"] = stack
 	} else if stack := e.Stack(); stack != "" {

@@ -23,7 +23,6 @@ import (
 	"testing"
 
 	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
 	"github.com/firebase/genkit/go/core/status"
 	"github.com/firebase/genkit/go/internal/schematest"
 )
@@ -38,7 +37,7 @@ func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 	calls := 0
 	m := defineModel(t, r, "test/alwaysfail", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		calls++
-		return nil, core.NewError(core.UNAVAILABLE, "always failing")
+		return nil, status.Errorf(status.ErrUnavailable, "always failing")
 	})
 	prototype := Retry{}
 	registerTestMiddleware(r, "retry", prototype)

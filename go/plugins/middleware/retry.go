@@ -179,9 +179,8 @@ func (r *Retry) wrapModel(ctx context.Context, params *ai.ModelParams, next ai.M
 }
 
 // isRetryable reports whether err should trigger a retry: a classified error's
-// status must be in statuses, and an unclassified error is always retryable,
-// preserving the v1 contract that non-GenkitError errors are retried
-// regardless of the Statuses setting.
+// status must be in statuses, and an error no Genkit code classified is
+// always retryable, whatever the Statuses setting.
 func isRetryable(err error, statuses []status.Name) bool {
 	if s, ok := status.Classified(err); ok {
 		return slices.Contains(statuses, s)

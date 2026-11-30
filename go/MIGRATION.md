@@ -93,3 +93,55 @@ resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"), ai.WithUse(logRequests
 To make a middleware available by name to the Developer UI and to prompt
 files, define it as a struct and register it with `genkit.DefineMiddleware` or
 a plugin's `Middlewares` method.
+
+## Errors come from `core/status` only
+
+The error types in `core` are removed. `status.Error` is the one error type,
+and sentinels classify failures so callers match them with `errors.Is`.
+
+| v1 | v2 |
+| --- | --- |
+| `core.GenkitError` | `status.Error` |
+| `core.UserFacingError` | `status.Error` with `Public` set, from `status.PublicErrorf` |
+| `core.NewError(core.NOT_FOUND, format, args...)` | `status.Errorf(status.ErrNotFound, format, args...)` |
+| `core.NewPublicError(core.INVALID_ARGUMENT, msg, details)` | `status.PublicErrorf(status.ErrInvalidArgument, "%s", msg).WithDetails(details)` |
+| `core.AsGenkitError(err)` | `status.Convert(err)`, or `status.Of(err)` for the status only |
+| `core.StatusName` | `status.Name` |
+| `core.INVALID_ARGUMENT`, `core.NOT_FOUND`, ... | `status.InvalidArgument`, `status.NotFound`, ... |
+| `core.CodeInvalidArgument`, ..., `core.StatusNameToCode[n]` | `n.Code()` |
+| `core.HTTPStatusCode(n)` | `n.HTTPCode()` |
+| `core.StatusFromHTTPCode(code)` | `status.FromHTTPCode(code)` |
+| `core.Status`, `core.NewStatus` | `status.Error` |
+| `(*status.Error).HTTPCode` | `e.Status.HTTPCode()` |
+| `(*status.Error).Source` | removed |
+
+Behavior changes to know:
+
+- `status.Errorf` formats like `fmt.Errorf`. Use `%w` to wrap a cause.
+  `core.NewError` wrapped the last error argument even without `%w`.
+- The stack is in `(*status.Error).Stack()`, not in `Details["stack"]`.
+- `status.PublicMessage` no longer reads a `PublicMessage()` method from other
+  error types. Return an error from `status.PublicErrorf` to send its message
+  to clients.
+
+Match a failure with `errors.Is` and a sentinel, not with the error's
+message or a type assertion:
+
+```go
+// v1
+var ge *core.GenkitError
+if errors.As(err, &ge) && ge.Status == core.NOT_FOUND { ... }
+
+// v2
+if errors.Is(err, status.ErrNotFound) { ... }       // any NOT_FOUND
+if errors.Is(err, ai.ErrModelNotFound) { ... }      // a missing model only
+```
+
+Define your own sentinels with `Subtype`. They keep the parent's status, so
+callers can match either one:
+
+```go
+var ErrQuotaExceeded = status.ErrResourceExhausted.Subtype("quota exceeded")
+
+return status.Errorf(ErrQuotaExceeded, "tenant %q is over its daily limit", tenant)
+```

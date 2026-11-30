@@ -32,8 +32,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/firebase/genkit/go/ai"
 	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core"
 	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/core/status"
 )
 
 // fakeManager is a test double for the CLI's reflection V2 manager. It accepts
@@ -841,8 +841,8 @@ func TestReflectionServerV2_PromptAgentRejectsEmptyStreamInput(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected agent output error, got %v", output["error"])
 		}
-		if errObj["status"] != string(core.INVALID_ARGUMENT) {
-			t.Errorf("error status = %v, want %s", errObj["status"], core.INVALID_ARGUMENT)
+		if errObj["status"] != string(status.InvalidArgument) {
+			t.Errorf("error status = %v, want %s", errObj["status"], status.InvalidArgument)
 		}
 		if !strings.Contains(errObj["message"].(string), "message") {
 			t.Errorf("error message = %q, want substring %q", errObj["message"], "message")
@@ -965,7 +965,7 @@ func TestReflectionServerV2_BidiRunActionErrors(t *testing.T) {
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}
-			return "", core.NewError(core.INVALID_ARGUMENT, "boom")
+			return "", status.Errorf(status.ErrInvalidArgument, "boom")
 		})
 
 	ctx, cancel := startRuntime(t, g, m)

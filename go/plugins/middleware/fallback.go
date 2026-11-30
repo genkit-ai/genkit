@@ -197,7 +197,7 @@ func (r *fallbackRun) recordFailure(name string, err error) {
 
 // isFallbackRetryable reports whether err should trigger trying the next model:
 // a classified error's status must be in statuses, and an unclassified error
-// propagates immediately, preserving the v1 contract. Failing over to a
+// propagates immediately. Failing over to a
 // different billed model is a bigger action than retrying the same one, so it
 // requires an explicit classification; without this, a deterministic bug in a
 // model plugin would silently reroute every request to the fallback.
