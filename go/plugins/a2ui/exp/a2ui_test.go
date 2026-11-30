@@ -736,7 +736,7 @@ func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 			Model:    m.Name(),
 			Messages: []*ai.Message{ai.NewUserTextMessage("hi")},
 			Use:      []*ai.MiddlewareRef{{Name: provider, Config: config}},
-		}, nil, nil)
+		}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

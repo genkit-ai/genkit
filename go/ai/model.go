@@ -18,11 +18,8 @@ package ai
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,21 +30,15 @@ import (
 	"github.com/firebase/genkit/go/internal/base"
 )
 
-// AugmentWithContextOptions configures how a request is augmented with context.
-type AugmentWithContextOptions struct {
+// augmentWithContextOptions configures how a request is augmented with context.
+type augmentWithContextOptions struct {
 	Preface      *string                                                                // Preceding text to place before the rendered context documents.
-	ItemTemplate func(d Document, index int, options *AugmentWithContextOptions) string // A function to render a document into a text part to be included in the message.
+	ItemTemplate func(d Document, index int, options *augmentWithContextOptions) string // A function to render a document into a text part to be included in the message.
 	CitationKey  *string                                                                // Metadata key to use for citation reference. Pass `nil` to provide no citations.
 }
 
 // contextPreface is the default preface for context augmentation.
 const contextPreface = "\n\nUse the following information to complete your task:\n\n"
-
-// DownloadMediaOptions configures how media is downloaded in the [DownloadRequestMedia] middleware.
-type DownloadMediaOptions struct {
-	MaxBytes int64                 // Maximum number of bytes to download.
-	Filter   func(part *Part) bool // Filter to apply to parts that are media URLs.
-}
 
 // CalculateInputOutputUsage fills in the character, image, and video counts on
 // resp.Usage, for providers whose API reports token counts only.
@@ -82,7 +73,7 @@ func CalculateInputOutputUsage(req *ModelRequest, resp *ModelResponse) {
 }
 
 // addAutomaticTelemetry creates middleware that automatically measures latency and calculates character and media counts.
-func addAutomaticTelemetry() ModelMiddleware {
+func addAutomaticTelemetry() modelMiddleware {
 	return func(fn ModelFunc) ModelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			startTime := time.Now()
@@ -111,7 +102,7 @@ func addAutomaticTelemetry() ModelMiddleware {
 // generate loop, a hook that calls another model directly, a nested generate.
 // It wraps the telemetry middleware so the usage it reports carries the
 // character and media counts.
-func reportUsage() ModelMiddleware {
+func reportUsage() modelMiddleware {
 	return func(fn ModelFunc) ModelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			resp, err := fn(ctx, req, cb)
@@ -132,7 +123,7 @@ func reportUsage() ModelMiddleware {
 // caller's conversation, not the rewritten one, and agrees with the request
 // an observer reports. The model action's own output does not carry the
 // request, so its trace and wire form do not repeat the input.
-func fillRequest() ModelMiddleware {
+func fillRequest() modelMiddleware {
 	return func(fn ModelFunc) ModelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			resp, err := fn(ctx, req, cb)
@@ -222,7 +213,7 @@ func countOutputCharacters(resp *ModelResponse) int {
 }
 
 // simulateSystemPrompt provides a simulated system prompt for models that don't support it natively.
-func simulateSystemPrompt(modelOpts *ModelOptions, opts map[string]string) ModelMiddleware {
+func simulateSystemPrompt(modelOpts *ModelOptions, opts map[string]string) modelMiddleware {
 	return func(next ModelFunc) ModelFunc {
 		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			// Short-circuiting middleware if system role is supported in model.
@@ -262,7 +253,7 @@ func simulateSystemPrompt(modelOpts *ModelOptions, opts map[string]string) Model
 }
 
 // validateSupport validates whether a model supports the features used in the model request.
-func validateSupport(model string, opts *ModelOptions) ModelMiddleware {
+func validateSupport(model string, opts *ModelOptions) modelMiddleware {
 	return func(next ModelFunc) ModelFunc {
 		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			if opts == nil {
@@ -362,7 +353,7 @@ func validateVersion(model string, versions []string, config any) error {
 }
 
 // ContextItemTemplate is the default item template for context augmentation.
-func contextItemTemplate(d Document, index int, options *AugmentWithContextOptions) string {
+func contextItemTemplate(d Document, index int, options *augmentWithContextOptions) string {
 	out := "- "
 	if options != nil && options.CitationKey != nil {
 		out += fmt.Sprintf("[%v]: ", d.Metadata[*options.CitationKey])
@@ -380,7 +371,7 @@ func contextItemTemplate(d Document, index int, options *AugmentWithContextOptio
 }
 
 // augmentWithContext augments a request with context documents.
-func augmentWithContext(modelOpts *ModelOptions, augOpts *AugmentWithContextOptions) ModelMiddleware {
+func augmentWithContext(modelOpts *ModelOptions, augOpts *augmentWithContextOptions) modelMiddleware {
 	return func(next ModelFunc) ModelFunc {
 		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			// Short-circuiting middleware if context is supported in model.
@@ -460,52 +451,4 @@ func (d *Document) concatText() string {
 		}
 	}
 	return builder.String()
-}
-
-// DownloadRequestMedia downloads media from a URL and replaces the media part with a base64 encoded string.
-func DownloadRequestMedia(opts *DownloadMediaOptions) ModelMiddleware {
-	return func(next ModelFunc) ModelFunc {
-		return func(ctx context.Context, input *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			client := &http.Client{}
-			for _, message := range input.Messages {
-				for j, part := range message.Content {
-					if !part.IsMedia() || !strings.HasPrefix(part.Text, "http") || (opts != nil && opts.Filter != nil && !opts.Filter(part)) {
-						continue
-					}
-
-					mediaUrl := part.Text
-
-					resp, err := client.Get(mediaUrl)
-					if err != nil {
-						return nil, status.Errorf(status.ErrInvalidArgument, "HTTP error downloading media %q: %w", mediaUrl, err)
-					}
-					defer resp.Body.Close()
-
-					if resp.StatusCode != http.StatusOK {
-						body, _ := io.ReadAll(resp.Body)
-						return nil, status.Errorf(status.ErrUnknown, "HTTP error downloading media %q: %s", mediaUrl, string(body))
-					}
-
-					contentType := part.ContentType
-					if contentType == "" {
-						contentType = resp.Header.Get("Content-Type")
-					}
-
-					var data []byte
-					if opts != nil && opts.MaxBytes > 0 {
-						limitedReader := io.LimitReader(resp.Body, int64(opts.MaxBytes))
-						data, err = io.ReadAll(limitedReader)
-					} else {
-						data, err = io.ReadAll(resp.Body)
-					}
-					if err != nil {
-						return nil, status.Errorf(status.ErrUnknown, "error reading media %q: %w", mediaUrl, err)
-					}
-
-					message.Content[j] = NewMediaPart(contentType, fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data)))
-				}
-			}
-			return next(ctx, input, cb)
-		}
-	}
 }

@@ -170,16 +170,15 @@ func WithConfig(config any) ConfigOption {
 // commonGenOptions are common options for model generation, prompt definition, and prompt execution.
 type commonGenOptions struct {
 	configOptions
-	Model              ModelArg          // Model to use.
-	MessagesFn         MessagesFn        // Function to generate messages. Used verbatim.
-	MessagesText       *string           // Template text for the conversation, rendered as a dotprompt template.
-	Tools              []ToolRef         // References to tools to use.
-	Resources          []Resource        // Resources to be temporarily available during generation.
-	ToolChoice         ToolChoice        // Whether tool calls are required, disabled, or optional.
-	MaxTurns           int               // Maximum number of tool call iterations.
-	ReturnToolRequests *bool             // Whether to return tool requests instead of making the tool calls and continuing the generation.
-	Middleware         []ModelMiddleware // Deprecated: Use WithUse instead. Middleware to apply to the model request and model response.
-	Use                []Middleware      // Middleware to apply to generation (Generate, Model, and Tool hooks).
+	Model              ModelArg     // Model to use.
+	MessagesFn         MessagesFn   // Function to generate messages. Used verbatim.
+	MessagesText       *string      // Template text for the conversation, rendered as a dotprompt template.
+	Tools              []ToolRef    // References to tools to use.
+	Resources          []Resource   // Resources to be temporarily available during generation.
+	ToolChoice         ToolChoice   // Whether tool calls are required, disabled, or optional.
+	MaxTurns           int          // Maximum number of tool call iterations.
+	ReturnToolRequests *bool        // Whether to return tool requests instead of making the tool calls and continuing the generation.
+	Use                []Middleware // Middleware to apply to generation (Generate, Model, and Tool hooks).
 }
 
 // CommonGenOption is an option common to model generation, prompt definition,
@@ -212,7 +211,6 @@ func (o *commonGenOptions) applyCommonGen(opts *commonGenOptions) {
 	if o.ReturnToolRequests != nil {
 		opts.ReturnToolRequests = o.ReturnToolRequests
 	}
-	opts.Middleware = append(opts.Middleware, o.Middleware...)
 	opts.Use = append(opts.Use, o.Use...)
 }
 
@@ -311,14 +309,6 @@ func WithModel(model ModelArg) CommonGenOption {
 // mixing it with [WithModel], takes the last model set.
 func WithModelName(name string) CommonGenOption {
 	return WithModel(NewModelRef(name, nil))
-}
-
-// WithMiddleware adds middleware to apply to the model request. Repeating this
-// option appends to the chain.
-//
-// Deprecated: Use [WithUse] instead, which supports Generate, Model, and Tool hooks.
-func WithMiddleware(middleware ...ModelMiddleware) CommonGenOption {
-	return &commonGenOptions{Middleware: middleware}
 }
 
 // WithUse adds middleware to apply to generation. Middleware hooks wrap the

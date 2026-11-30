@@ -91,10 +91,9 @@ type ModelActionFunc[Config any] = func(context.Context, *ModelRequest, Config, 
 // ModelStreamCallback is a stream callback of a ModelAction.
 type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 
-// ModelMiddleware is middleware for model generate requests that takes in a ModelFunc, does something, then returns another ModelFunc.
-//
-// Deprecated: Use [Middleware] interface with [WithUse] instead, which supports Generate, Model, and Tool hooks.
-type ModelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResponseChunk]
+// modelMiddleware wraps a [ModelFunc]. Every model is built with a fixed chain
+// of them (see [NewModelAction]); callers add behavior with [Middleware].
+type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
 // action is an unexported alias of [core.Action] used as the embedded field
 // in the ai primitives (ModelAction, EmbedderAction, EvaluatorAction).
@@ -208,7 +207,7 @@ func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
 			// The action's own span records the request and response, and
 			// stands in for the first turn's: opening one would nest a
 			// duplicate "generate" span directly inside it.
-			return generateWithRequest(ctx, r, actionOpts, nil, nil, cb, false /* spanTurnZero */)
+			return generateWithRequest(ctx, r, actionOpts, nil, cb, false /* spanTurnZero */)
 		})
 	a.Register(r)
 	return (*generateAction)(a)
@@ -445,9 +444,10 @@ func failurePartial(ctx context.Context, base *ModelResponse, req *ModelRequest,
 
 // GenerateWithRequest is the central generation implementation for ai.Generate(), prompt.Execute(), and the GenerateAction direct call.
 //
-// Failures follow the partial-response contract documented on [Generate].
-func GenerateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActionOptions, mmws []ModelMiddleware, cb ModelStreamCallback) (*ModelResponse, error) {
-	return generateWithRequest(ctx, r, opts, nil, mmws, cb, true /* spanTurnZero */)
+// Middleware comes from opts.Use (see [Middleware] and [WithUse]). Failures
+// follow the partial-response contract documented on [Generate].
+func GenerateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActionOptions, cb ModelStreamCallback) (*ModelResponse, error) {
+	return generateWithRequest(ctx, r, opts, nil, cb, true /* spanTurnZero */)
 }
 
 // withoutToolCall returns ctx without the state of a tool call it may run
@@ -470,7 +470,7 @@ func withoutToolCall(ctx context.Context) context.Context {
 // argument, if any, named by opts.Model (see [resolveModel]). spanTurnZero
 // reports whether the first turn opens its own "generate" span; the generate
 // action passes false because its own span already serves as that one.
-func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActionOptions, model ModelArg, mmws []ModelMiddleware, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
+func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActionOptions, model ModelArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
 	// Every path into the loop (genkit.Generate, Prompt.Execute, the generate
 	// action the Dev UI runs) puts the *genkit.Genkit backing r on the
 	// context, so middleware that resolves other actions through
@@ -651,7 +651,6 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 	// with WrapGenerate hooks. These chains are reused across every tool-loop
 	// iteration rather than rebuilt each turn.
 	fn = buildModelChain(mws, fn)
-	fn = core.ChainMiddleware(mmws...)(fn)
 
 	// Share one streaming format handler across middleware- and model-emitted
 	// chunks so its per-index accumulation (e.g. accumulatedText) spans both.
@@ -1469,7 +1468,7 @@ func Generate(ctx context.Context, r api.Registry, opts ...GenerateOption) (*Mod
 	}
 	actionOpts.Messages = processedMessages
 
-	return generateWithRequest(ctx, r, actionOpts, genOpts.Model, genOpts.Middleware, genOpts.Stream, true /* spanTurnZero */)
+	return generateWithRequest(ctx, r, actionOpts, genOpts.Model, genOpts.Stream, true /* spanTurnZero */)
 }
 
 // GenerateText run generate request for this model. Returns generated text only.

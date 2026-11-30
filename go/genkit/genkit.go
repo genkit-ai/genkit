@@ -1275,7 +1275,7 @@ func LookupMiddleware(g *Genkit, name string) *ai.MiddlewareDesc {
 //	if err != nil {
 //		log.Fatalf("Render failed: %v", err)
 //	}
-//	resp1, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil, nil)
+//	resp1, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil)
 //	if err != nil {
 //		log.Fatalf("GenerateWithRequest failed: %v", err)
 //	}
@@ -1461,13 +1461,13 @@ func LookupDataPrompt[In, Out any](g *Genkit, name string) *ai.DataPrompt[In, Ou
 //
 //	// Optional: Modify actionOpts here if needed (config is provider-specific)
 //
-//	resp, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil, nil) // No middleware or streaming
+//	resp, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil) // No streaming
 //	if err != nil {
 //		// handle error
 //	}
 //	fmt.Println(resp.Text())
-func GenerateWithRequest(ctx context.Context, g *Genkit, actionOpts *ai.GenerateActionOptions, mw []ai.ModelMiddleware, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-	return ai.GenerateWithRequest(ctx, g.reg, actionOpts, mw, cb)
+func GenerateWithRequest(ctx context.Context, g *Genkit, actionOpts *ai.GenerateActionOptions, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	return ai.GenerateWithRequest(ctx, g.reg, actionOpts, cb)
 }
 
 // Generate performs a model generation request using a flexible set of options

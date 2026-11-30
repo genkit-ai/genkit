@@ -219,7 +219,7 @@ text of the same messages stays the state; a message of media alone is a turn
 with empty text. A request may carry media and no text, except to Ollama. Media
 goes out as a base64 data URL, or as raw base64 to Ollama; a part given as a URL
 is refused rather than fetched, so download it first, for example with the
-`ai.DownloadRequestMedia` middleware. Any other media type is refused.
+`middleware.DownloadRequestMedia` middleware. Any other media type is refused.
 
 ```go
 damage, _, err := genkit.GenerateData[Damage](ctx, g,

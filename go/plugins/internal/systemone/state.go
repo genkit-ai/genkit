@@ -234,12 +234,12 @@ func (b *stateBuilder) documentValue(doc *ai.Document) (any, error) {
 // and the media type are read without regard to case. A remote URL is
 // refused: the servers take inline media only, and fetching it here would
 // hide a network call, so the caller downloads it, as
-// [ai.DownloadRequestMedia] does.
+// the DownloadRequestMedia middleware does.
 func mediaURL(part *ai.Part) (dataURL, contentType string, err error) {
 	scheme, rest, _ := strings.Cut(part.Text, ":")
 	switch strings.ToLower(scheme) {
 	case "http", "https", "gs":
-		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: the media %q is a URL, and the models take inline media only; download it first, for example with the ai.DownloadRequestMedia middleware", part.Text)
+		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: the media %q is a URL, and the models take inline media only; download it first, for example with the middleware.DownloadRequestMedia middleware", part.Text)
 	case "data":
 	default:
 		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: a media part must carry its content as a data URL")

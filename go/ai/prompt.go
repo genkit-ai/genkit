@@ -36,7 +36,6 @@ import (
 
 	"github.com/firebase/genkit/go/core"
 	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
 	"github.com/firebase/genkit/go/core/status"
 	"github.com/firebase/genkit/go/internal/base"
 )
@@ -68,7 +67,7 @@ type Prompt interface {
 	//   - [WithConfig]: Replace the generation config
 	//   - [WithDocs], [WithTextDocs]: Replace the context documents, skipping any [WithDocsFn]
 	//   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests]: Change tool behavior
-	//   - [WithMiddleware], [WithUse]: Add middleware for this execution
+	//   - [WithUse]: Add middleware for this execution
 	//   - [WithStreaming]: Receive streamed chunks
 	Execute(ctx context.Context, opts ...PromptExecuteOption) (*ModelResponse, error)
 	// ExecuteStream executes the prompt with streaming and returns an iterator.
@@ -309,7 +308,7 @@ func (p *prompt) Execute(ctx context.Context, opts ...PromptExecuteOption) (*Mod
 		actionOpts.Use = refs
 	}
 
-	return generateWithRequest(ctx, r, actionOpts, execOpts.Model, execOpts.Middleware, execOpts.Stream, true /* spanTurnZero */)
+	return generateWithRequest(ctx, r, actionOpts, execOpts.Model, execOpts.Stream, true /* spanTurnZero */)
 }
 
 // ExecuteStream executes the prompt with streaming and returns an iterator.
@@ -363,10 +362,6 @@ func (p *prompt) ExecuteStream(ctx context.Context, opts ...PromptExecuteOption)
 func (p *prompt) Render(ctx context.Context, input any) (*GenerateActionOptions, error) {
 	if p == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Prompt.Render: prompt is nil")
-	}
-
-	if len(p.Middleware) > 0 {
-		logger.Warn(ctx, "middleware set on prompt is ignored during Prompt.Render, use Prompt.Execute to apply it", "prompt", p.Name())
 	}
 
 	// TODO: This is hacky; we should have a helper that fetches the metadata.

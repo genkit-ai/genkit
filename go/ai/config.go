@@ -99,7 +99,7 @@ func nullableConfigSchema(schema map[string]any) map[string]any {
 // Version validation runs here, against the raw config, because conversion is
 // lossy: a "version" key sent by a JSON caller would be silently dropped when
 // deserializing into a Config type that has no such field.
-func normalizeConfig[Config any](model string, versions []string) ModelMiddleware {
+func normalizeConfig[Config any](model string, versions []string) modelMiddleware {
 	return func(next ModelFunc) ModelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			if err := validateVersion(model, versions, req.Config); err != nil {

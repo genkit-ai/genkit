@@ -726,35 +726,6 @@ func TestGenerate(t *testing.T) {
 		}
 	})
 
-	t.Run("applies middleware", func(t *testing.T) {
-		middlewareCalled := false
-		testMiddleware := func(next ModelFunc) ModelFunc {
-			return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-				middlewareCalled = true
-				req.Messages = append(req.Messages, NewUserTextMessage("middleware was here"))
-				return next(ctx, req, cb)
-			}
-		}
-
-		res, err := Generate(context.Background(), r,
-			WithModel(echoModel),
-			WithPrompt("test middleware"),
-			WithMiddleware(testMiddleware),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !middlewareCalled {
-			t.Error("middleware was not called")
-		}
-
-		expectedText := "middleware was here"
-		if res.Text() != expectedText {
-			t.Errorf("got text %q, want %q", res.Text(), expectedText)
-		}
-	})
-
 	t.Run("registers dynamic tools", func(t *testing.T) {
 		// A root registry, not the enclosing child: Generate only quarantines
 		// dynamic tools in a child of its own when the caller hands it a root,
@@ -5853,7 +5824,7 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 				Constrained:  true,
 				Instructions: &custom,
 			},
-		}, nil, nil) // only the request matters
+		}, nil) // only the request matters
 		if got == nil {
 			t.Fatal("the model was not called")
 		}

@@ -34,6 +34,7 @@ import (
 	"github.com/firebase/genkit/go/internal"
 	"github.com/firebase/genkit/go/internal/base"
 	plugininternal "github.com/firebase/genkit/go/plugins/internal"
+	"github.com/firebase/genkit/go/plugins/internal/media"
 	"github.com/firebase/genkit/go/plugins/internal/uri"
 )
 
@@ -81,7 +82,7 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAc
 	}
 
 	// Image generation reads only the request's text prompt, so imagen models
-	// skip the media-download middleware the generateContent path gets.
+	// skip the media download the generateContent path does.
 	if mt == ModelTypeImagen {
 		return ai.NewModelAction(api.NewName(provider, id), &opts,
 			func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateImagesConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -89,36 +90,15 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAc
 			})
 	}
 
-	// The gemini api doesn't support downloading media from http(s).
-	var download ai.ModelMiddleware
-	if opts.Supports != nil && opts.Supports.Media {
-		download = ai.DownloadRequestMedia(&ai.DownloadMediaOptions{
-			MaxBytes: 1024 * 1024 * 20, // 20MB
-			Filter: func(part *ai.Part) bool {
-				u, err := url.Parse(part.Text)
-				if err != nil {
-					return true
-				}
-				// Gemini can handle these URLs
-				return !slices.Contains(
-					[]string{
-						"generativelanguage.googleapis.com",
-						"www.youtube.com", "youtube.com", "youtu.be",
-					},
-					u.Hostname(),
-				)
-			},
-		})
-	}
+	// The Gemini API cannot download media from most HTTP(S) URLs.
+	download := opts.Supports != nil && opts.Supports.Media
 
 	return ai.NewModelAction(api.NewName(provider, id), &opts,
 		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-			// The middleware wraps per call because it must run over the
-			// request while generate needs the per-request typed config.
-			if download != nil {
-				return download(func(ctx context.Context, input *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-					return generate(ctx, client, id, input, &config, cb)
-				})(ctx, input, cb)
+			if download {
+				if err := media.Download(ctx, input, maxDownloadBytes, needsDownload); err != nil {
+					return nil, err
+				}
 			}
 			return generate(ctx, client, id, input, &config, cb)
 		})
@@ -876,4 +856,22 @@ func metadataSignature(metadata map[string]any) []byte {
 		return decoded
 	}
 	return nil
+}
+
+// maxDownloadBytes caps the media Gemini models download for a request.
+const maxDownloadBytes = 20 << 20
+
+// geminiFetchedHosts are the hosts whose media URLs Gemini fetches itself.
+var geminiFetchedHosts = []string{
+	"generativelanguage.googleapis.com",
+	"www.youtube.com", "youtube.com", "youtu.be",
+}
+
+// needsDownload reports whether Gemini needs part's media downloaded for it.
+func needsDownload(part *ai.Part) bool {
+	u, err := url.Parse(part.Text)
+	if err != nil {
+		return true
+	}
+	return !slices.Contains(geminiFetchedHosts, u.Hostname())
 }

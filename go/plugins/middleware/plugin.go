@@ -41,5 +41,6 @@ func (p *Middleware) Middlewares(ctx context.Context) ([]*ai.MiddlewareDesc, err
 		ai.NewMiddleware("Return tool errors to the model instead of failing the generation", SoftToolErrors{}),
 		ai.NewMiddleware("Expose a local library of skills as loadable system instructions", Skills{}),
 		ai.NewMiddleware("Grant the model file access scoped to a directory", Filesystem{}),
+		ai.NewMiddleware("Download HTTP(S) media URLs and inline them before each model call", DownloadRequestMedia{}),
 	}, nil
 }

@@ -122,7 +122,7 @@ func TestPluginStateCarriedThroughPrototype(t *testing.T) {
 			Model:    m.Name(),
 			Messages: []*Message{NewUserTextMessage("go")},
 			Use:      refs,
-		}, nil, nil)
+		}, nil)
 		assertNoError(t, err)
 	}
 	if got := atomic.LoadInt32(&shared); got != 3 {
@@ -479,7 +479,7 @@ func TestMiddlewareFuncSerializedRequest(t *testing.T) {
 	if err := json.Unmarshal(b, &replayed); err != nil {
 		t.Fatalf("unmarshal request: %v", err)
 	}
-	_, err = GenerateWithRequest(testCtx, r, &replayed, nil, nil)
+	_, err = GenerateWithRequest(testCtx, r, &replayed, nil)
 	if got := status.Of(err); got != status.FailedPrecondition {
 		t.Errorf("status = %v, want FAILED_PRECONDITION (err: %v)", got, err)
 	}

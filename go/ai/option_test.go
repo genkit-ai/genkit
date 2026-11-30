@@ -128,15 +128,10 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 	})
 
 	t.Run("middleware appends in order", func(t *testing.T) {
-		g := applyGen(
-			WithMiddleware(func(next ModelFunc) ModelFunc { return next }),
-			WithMiddleware(
-				func(next ModelFunc) ModelFunc { return next },
-				func(next ModelFunc) ModelFunc { return next },
-			),
-		)
-		if len(g.Middleware) != 3 {
-			t.Errorf("len(Middleware) = %d, want 3", len(g.Middleware))
+		noop := MiddlewareFunc(func(context.Context) (*Hooks, error) { return &Hooks{}, nil })
+		g := applyGen(WithUse(noop), WithUse(noop, noop))
+		if len(g.Use) != 3 {
+			t.Errorf("len(Use) = %d, want 3", len(g.Use))
 		}
 	})
 
@@ -328,7 +323,6 @@ func TestPromptOptions(t *testing.T) {
 func TestGenerateOptionsComplete(t *testing.T) {
 	opts := &generateOptions{}
 
-	mw := func(next ModelFunc) ModelFunc { return next }
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
@@ -341,7 +335,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
 		WithReturnToolRequests(true),
-		WithMiddleware(mw),
 		WithSystem("system prompt"),
 		WithPrompt("user prompt"),
 		WithDocs(doc),
@@ -366,7 +359,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
-			Middleware:         []ModelMiddleware{mw},
 		},
 		promptingOptions: promptingOptions{
 			SystemText: opts.SystemText,
@@ -390,7 +382,7 @@ func TestGenerateOptionsComplete(t *testing.T) {
 	}
 
 	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn", "Middleware"),
+		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
 		cmpopts.IgnoreFields(promptingOptions{}, "SystemFn", "PromptFn"),
 		cmpopts.IgnoreFields(executionOptions{}, "Stream"),
 		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
@@ -401,9 +393,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 
 	if opts.MessagesFn == nil {
 		t.Errorf("MessagesFn should not be nil")
-	}
-	if len(opts.Middleware) == 0 {
-		t.Errorf("Middleware should not be empty")
 	}
 	// WithSystem and WithPrompt fill their slot with template text; the
 	// parts and function forms fill the same slot with a function instead.
@@ -420,7 +409,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 func TestPromptOptionsComplete(t *testing.T) {
 	opts := &promptOptions{}
 
-	mw := func(next ModelFunc) ModelFunc { return next }
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	input := struct {
@@ -437,7 +425,6 @@ func TestPromptOptionsComplete(t *testing.T) {
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
 		WithReturnToolRequests(true),
-		WithMiddleware(mw),
 		WithSystem("system prompt"),
 		WithPrompt("user prompt"),
 		WithDescription("test description"),
@@ -463,7 +450,6 @@ func TestPromptOptionsComplete(t *testing.T) {
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
-			Middleware:         []ModelMiddleware{mw},
 		},
 		promptingOptions: promptingOptions{
 			SystemText: opts.SystemText,
@@ -487,7 +473,7 @@ func TestPromptOptionsComplete(t *testing.T) {
 	}
 
 	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn", "Middleware"),
+		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
 		cmpopts.IgnoreFields(promptingOptions{}, "SystemFn", "PromptFn"),
 		cmpopts.IgnoreFields(outputOptions{}, "OutputSchema"),
 		cmpopts.IgnoreFields(inputOptions{}, "InputSchema"),
@@ -499,9 +485,6 @@ func TestPromptOptionsComplete(t *testing.T) {
 
 	if opts.MessagesFn == nil {
 		t.Errorf("MessagesFn should not be nil")
-	}
-	if len(opts.Middleware) == 0 {
-		t.Errorf("Middleware should not be empty")
 	}
 	// WithSystem and WithPrompt fill their slot with template text; the
 	// parts and function forms fill the same slot with a function instead.
@@ -522,7 +505,6 @@ func TestPromptOptionsComplete(t *testing.T) {
 func TestPromptExecuteOptionsComplete(t *testing.T) {
 	opts := &promptExecutionOptions{}
 
-	mw := func(next ModelFunc) ModelFunc { return next }
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
@@ -537,7 +519,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
 		WithReturnToolRequests(true),
-		WithMiddleware(mw),
 		WithDocs(doc),
 		WithStreaming(streamFunc),
 		WithInput(input),
@@ -558,7 +539,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
-			Middleware:         []ModelMiddleware{mw},
 		},
 		executionOptions: executionOptions{
 			Stream: streamFunc,
@@ -570,7 +550,7 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 	}
 
 	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn", "Middleware"),
+		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
 		cmpopts.IgnoreFields(executionOptions{}, "Stream"),
 		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
 		cmp.AllowUnexported(promptExecutionOptions{}, commonGenOptions{},
@@ -580,9 +560,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 
 	if opts.MessagesFn == nil {
 		t.Errorf("MessagesFn should not be nil")
-	}
-	if opts.Middleware == nil {
-		t.Errorf("Middleware should not be nil")
 	}
 	if opts.Stream == nil {
 		t.Errorf("Stream should not be nil")

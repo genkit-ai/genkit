@@ -50,7 +50,7 @@ func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 			Model:    m.Name(),
 			Messages: []*ai.Message{ai.NewUserTextMessage("hello")},
 			Use:      []*ai.MiddlewareRef{{Name: provider + "/retry", Config: config}},
-		}, nil, nil)
+		}, nil)
 		if err == nil {
 			t.Fatal("expected the always-failing model to return an error")
 		}

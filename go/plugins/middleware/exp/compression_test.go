@@ -2177,7 +2177,7 @@ func TestContextCompressionJSONDispatch(t *testing.T) {
 				"summarize":      map[string]any{"model": "test/summarizer", "preserveRecent": 1},
 			},
 		}},
-	}, nil, nil)
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

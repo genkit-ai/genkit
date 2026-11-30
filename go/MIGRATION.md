@@ -49,3 +49,47 @@ genkit.DefinePrompt(g, "answer",
 	// ...
 )
 ```
+
+## Model middleware uses `ai.Middleware` only
+
+The `ModelMiddleware` function type is removed. Write middleware as an
+`ai.Middleware` and attach it with `ai.WithUse`. Its `WrapModel` hook replaces
+a `ModelMiddleware`, and it can also hook the generate loop (`WrapGenerate`)
+and tool calls (`WrapTool`).
+
+| v1 | v2 |
+| --- | --- |
+| `ai.ModelMiddleware` | `ai.Middleware` with a `WrapModel` hook |
+| `ai.WithMiddleware(mw)` | `ai.WithUse(mw)` |
+| `ai.GenerateWithRequest(ctx, r, opts, mw, cb)` | `ai.GenerateWithRequest(ctx, r, opts, cb)`, with middleware in `opts.Use` |
+| `genkit.GenerateWithRequest(ctx, g, opts, mw, cb)` | `genkit.GenerateWithRequest(ctx, g, opts, cb)` |
+| `ai.DownloadRequestMedia(&ai.DownloadMediaOptions{...})` | `&middleware.DownloadRequestMedia{...}` from `plugins/middleware` |
+| `ai.AugmentWithContextOptions` | removed; models add context documents to the prompt when they do not support them natively |
+
+For a one-off middleware, adapt a function:
+
+```go
+// v1
+logRequests := func(next ai.ModelFunc) ai.ModelFunc {
+	return func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		log.Printf("model request: %d messages", len(req.Messages))
+		return next(ctx, req, cb)
+	}
+}
+resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"), ai.WithMiddleware(logRequests))
+
+// v2
+logRequests := ai.MiddlewareFunc(func(ctx context.Context) (*ai.Hooks, error) {
+	return &ai.Hooks{
+		WrapModel: func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+			log.Printf("model request: %d messages", len(params.Request.Messages))
+			return next(ctx, params)
+		},
+	}, nil
+})
+resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"), ai.WithUse(logRequests))
+```
+
+To make a middleware available by name to the Developer UI and to prompt
+files, define it as a struct and register it with `genkit.DefineMiddleware` or
+a plugin's `Middlewares` method.

@@ -1333,7 +1333,7 @@ func callerMessagesSurviveInstructionInjection(t *testing.T) {
 				JsonSchema:  schema,
 				Constrained: false,
 			},
-		}, nil, nil)
+		}, nil)
 		if err != nil {
 			t.Fatalf("run %d: %v", i, err)
 		}
