@@ -138,10 +138,12 @@ export async function genkitStart(
       }
     }, 30000);
 
-    appProcess.stdout?.on('data', (data) => {
-      console.log('stdout: ' + data.toString());
-      const match = data.toString().match(/Genkit Developer UI:\w*([^ ]*)/);
-      if (match && match.length > 1) {
+    // The CLI logs to stderr, so the ready line is looked for on both streams.
+    const onOutput = (stream: string) => (data: Buffer) => {
+      const text = data.toString();
+      console.log(`${stream}: ${text}`);
+      const match = text.match(/Genkit Developer UI:\s*(\S+)/);
+      if (match) {
         console.log('Developer UI ready, launching test ' + match[1]);
         if (done) {
           return;
@@ -152,10 +154,9 @@ export async function genkitStart(
           process: appProcess,
         });
       }
-    });
-    appProcess.stderr?.on('data', (data) => {
-      console.log(data.toString());
-    });
+    };
+    appProcess.stdout?.on('data', onOutput('stdout'));
+    appProcess.stderr?.on('data', onOutput('stderr'));
     appProcess.on('error', (error): void => {
       console.log(`Error in app process: ${error}`);
       process.exitCode = 22;
