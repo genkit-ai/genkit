@@ -437,7 +437,11 @@ listing adds, which is kept for five minutes. A listing contributes at most
 Authorization header the API key makes replaces one given there, in any case. The `extra` config merges fields into
 the request body that the plugin does not model, such as a gateway's
 `session_id` or `trace`; it cannot replace a field the request builds itself,
-and a NaN or infinite number in it is refused rather than sent as null.
+and a NaN or infinite number in it is refused rather than sent as null. So
+is anything else JSON would drop or rewrite without an error: a Map or Set,
+which it writes as `{}`, a function, a symbol, a BigInt, or an instance of a
+class with no `toJSON` (INVALID_ARGUMENT). A Date, or any object with a
+`toJSON`, goes as its JSON.
 
 Each attempt is bounded at 30 seconds with the global `fetch`, which is looked
 up per request, and by your own `fetch` when you pass one, unless

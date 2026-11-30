@@ -57,10 +57,16 @@ export class RawJson {
 export function stringifyBody(body: unknown): string {
   const raws: string[] = [];
   const token = `systemone-raw-${Math.random().toString(36).slice(2)}-`;
-  const text = JSON.stringify(body, (_key, value) => {
+  const text = JSON.stringify(body, (key, value) => {
     // JSON would write NaN and Infinity as null, which is not what was meant.
     if (typeof value === 'number' && !Number.isFinite(value)) {
       throw new Error('a number is NaN or infinite, which JSON cannot carry');
+    }
+    const kind = unfaithful(value);
+    if (kind) {
+      throw new Error(
+        `${JSON.stringify(key)} is a ${kind}, which JSON cannot carry; pass a plain object, array, or primitive, or give it a toJSON`
+      );
     }
     if (value instanceof RawJson) {
       raws.push(value.text);
@@ -80,6 +86,47 @@ export function stringifyBody(body: unknown): string {
   return text.replace(
     new RegExp(`"${token}(\\d+)"`, 'g'),
     (_match, i: string) => raws[Number(i)]
+  );
+}
+
+/**
+ * Names the kind of a value JSON would drop or turn into something else
+ * without an error: a function, a symbol, or a bigint, and an object that is
+ * not plain, such as a Map or Set, which JSON writes as `{}`. It sees a value
+ * after its `toJSON`, so a Date or an object of its own with a `toJSON` is
+ * fine. An undefined field is left out, as JSON does, since that is what an
+ * unset optional field means. A plain object from another realm is plain.
+ */
+function unfaithful(value: unknown): string | undefined {
+  switch (typeof value) {
+    case 'function':
+    case 'symbol':
+    case 'bigint':
+      return typeof value;
+    case 'object':
+      break;
+    default:
+      return undefined;
+  }
+  if (
+    value === null ||
+    Array.isArray(value) ||
+    value instanceof RawJson ||
+    value instanceof Options ||
+    // JSON writes a boxed primitive as the primitive.
+    value instanceof Number ||
+    value instanceof String ||
+    value instanceof Boolean
+  ) {
+    return undefined;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto === null || Object.getPrototypeOf(proto) === null) {
+    return undefined;
+  }
+  return (
+    (proto.constructor as { name?: string } | undefined)?.name ||
+    'class instance'
   );
 }
 

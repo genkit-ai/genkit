@@ -637,6 +637,28 @@ describe('client', () => {
     assert.strictEqual(server.requests.length, before);
   });
 
+  it('refuses a Map in extra rather than sending it as {}', async () => {
+    const before = server.requests.length;
+    await assert.rejects(
+      client(server).decide('jev', {
+        ...request,
+        extra: { tags: new Map([['team', 'billing']]) },
+      }),
+      (e: GenkitError) =>
+        e.status === 'INVALID_ARGUMENT' &&
+        /request is not JSON: "tags" is a Map/.test(e.message)
+    );
+    assert.strictEqual(server.requests.length, before);
+  });
+
+  it('sends a plain object from another realm in extra', async () => {
+    await client(server).decide('jev', {
+      ...request,
+      extra: { trace: vm.runInNewContext('({ id: "t1", at: [1] })') },
+    });
+    assert.deepStrictEqual(server.bodies.at(-1)?.trace, { id: 't1', at: [1] });
+  });
+
   it('sends a per-request key, and leaves a timeout to a caller fetch', async () => {
     let init: RequestInit | undefined;
     const own = new Client({

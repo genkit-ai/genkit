@@ -283,6 +283,58 @@ describe('state', () => {
     );
   });
 
+  it('refuses values JSON would drop or mangle without an error', () => {
+    class Point {
+      constructor(readonly x: number) {}
+    }
+    const cases: [unknown, RegExp][] = [
+      [new Map([['a', 1]]), /"trace" is a Map/],
+      [new Set([1]), /"trace" is a Set/],
+      [() => 1, /"trace" is a function/],
+      [Symbol('s'), /"trace" is a symbol/],
+      [BigInt(1), /"trace" is a bigint/],
+      [new Point(1), /"trace" is a Point/],
+      [new Uint8Array([1]), /"trace" is a Uint8Array/],
+      [[new Map()], /"0" is a Map/],
+      [{ toJSON: () => new Map() }, /"trace" is a Map/],
+    ];
+    for (const [value, message] of cases) {
+      assert.throws(
+        () => stringifyBody({ extra: { trace: value } }),
+        message,
+        String(message)
+      );
+    }
+  });
+
+  it('keeps what JSON carries faithfully', () => {
+    const when = new Date(Date.UTC(2026, 0, 2));
+    const value = {
+      text: 's',
+      n: 1.5,
+      yes: true,
+      none: null,
+      list: [1, 'two', { three: 3 }],
+      nested: { deep: { deeper: [] } },
+      bare: Object.assign(Object.create(null), { k: 'v' }),
+      when,
+      own: { toJSON: () => ({ id: 7 }) },
+      boxed: new String('b'),
+    };
+    assert.deepStrictEqual(JSON.parse(stringifyBody(value)), {
+      text: 's',
+      n: 1.5,
+      yes: true,
+      none: null,
+      list: [1, 'two', { three: 3 }],
+      nested: { deep: { deeper: [] } },
+      bare: { k: 'v' },
+      when: when.toISOString(),
+      own: { id: 7 },
+      boxed: 'b',
+    });
+  });
+
   it('refuses a request with no state, and parts that cannot be state', () => {
     assert.throws(
       () =>
