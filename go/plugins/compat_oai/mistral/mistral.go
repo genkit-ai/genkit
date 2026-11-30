@@ -260,10 +260,11 @@ var (
 		SystemRole: true,
 		Output:     []string{"text"},
 	}
-	// unlistedSupports is for a model resolved while the models endpoint
-	// can't be listed. The registry keeps a resolved model until restart, so
-	// the request goes to Mistral to accept or reject, rather than failing in
-	// Genkit for good after a transient error.
+	// unlistedSupports is for a model resolved before a listing has
+	// succeeded. ResolveAction never lists itself, since it runs under the
+	// registry's resolve lock, and the registry keeps a resolved model until
+	// restart, so the request goes to Mistral to accept or reject rather than
+	// failing in Genkit for good.
 	unlistedSupports = textOnly
 )
 
@@ -363,13 +364,11 @@ type Mistral struct {
 	Embedders map[string]ai.EmbedderOptions
 
 	openAICompatible compat_oai.OpenAICompatible
-	// client lists the models for ResolveAction, which has no listing of its
-	// own to read capabilities from.
-	client *openai.Client
 
 	listMu sync.Mutex
 	// listed holds the capabilities of each chat model outside
-	// supportedModels from the last successful listing, nil before one.
+	// supportedModels from the last successful listing by ListActions, nil
+	// before one.
 	listed map[string]ai.ModelSupports
 }
 
@@ -411,8 +410,6 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	m.openAICompatible.ClassifyError = classifyError
 	m.openAICompatible.Opts = opts
 	actions := m.openAICompatible.Init(ctx)
-	client := openai.NewClient(opts...)
-	m.client = &client
 
 	for model := range supportedModels {
 		actions = append(actions, m.newModel(model, m.modelOptions(model)))
@@ -479,19 +476,14 @@ func (m *Mistral) modelOptions(id string) ai.ModelOptions {
 }
 
 // dynamicSupports returns the capabilities of a model outside
-// supportedModels, as the models endpoint describes it, listing the models
-// first if no listing has succeeded yet.
+// supportedModels, as the last listing by [Mistral.ListActions] describes it.
+// It makes no network call: ResolveAction reaches it while the registry holds
+// the lock every plugin's resolution shares, so a stalled models endpoint
+// would stall them all.
 func (m *Mistral) dynamicSupports(id string) *ai.ModelSupports {
 	m.listMu.Lock()
 	listed := m.listed
 	m.listMu.Unlock()
-	if listed == nil && m.client != nil {
-		if _, err := m.listChatModels(context.Background(), m.client); err == nil {
-			m.listMu.Lock()
-			listed = m.listed
-			m.listMu.Unlock()
-		}
-	}
 	if listed == nil {
 		s := unlistedSupports
 		return &s

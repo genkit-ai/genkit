@@ -77,7 +77,10 @@ demand, a config `version` pins a dated snapshot such as
 curated or not. A model the plugin does not curate takes tool and image
 support from the `capabilities` Mistral's `/v1/models` reports for it
 (`function_calling`, `vision`), with no constrained output; one the endpoint
-doesn't describe is text only. A `Models` entry overrides either. The model list is at
+doesn't describe is text only. That listing is the one the Dev UI's model list
+makes; a model resolved before any listing has succeeded keeps the Mistral
+defaults and lets Mistral reject what it doesn't support. A `Models` entry
+overrides any of these. The model list is at
 https://docs.mistral.ai/getting-started/models and the API reference at
 https://docs.mistral.ai/api.
 

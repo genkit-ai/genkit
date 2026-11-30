@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core/api"
@@ -895,34 +896,49 @@ func TestDynamicListingAndResolution(t *testing.T) {
 }
 
 // TestDynamicModelCapabilities pins the capabilities of a model outside the
-// curated list when it is resolved without a listing first: they come from the
-// models endpoint, text only when it doesn't describe the model, and left to
-// Mistral when the endpoint can't be listed.
+// curated list: they come from the last listing by ListActions, text only
+// when it doesn't describe the model, and left to Mistral when no listing has
+// succeeded. Resolving never lists by itself.
 func TestDynamicModelCapabilities(t *testing.T) {
 	for _, tc := range []struct {
 		name, models, id string
+		list             bool
 		want             map[string]any
 	}{
 		{
 			name:   "described",
 			models: `{"object":"list","data":[{"id":"vision-new","object":"model","created":1,"owned_by":"mistralai","capabilities":{"completion_chat":true,"function_calling":false,"vision":true}}]}`,
 			id:     "vision-new",
+			list:   true,
 			want:   map[string]any{"tools": false, "media": true, "constrained": ai.ConstrainedSupport("")},
 		},
 		{
 			name:   "not described",
 			models: `{"object":"list","data":[{"id":"gateway-chat","object":"model","created":1,"owned_by":"gateway"}]}`,
 			id:     "gateway-chat",
+			list:   true,
 			want:   map[string]any{"tools": false, "media": false, "constrained": ai.ConstrainedSupport("")},
 		},
 		{
 			name: "listing fails",
 			id:   "anything-new",
+			list: true,
 			want: map[string]any{"tools": true, "media": false, "constrained": ai.ConstrainedSupportNoTools},
+		},
+		{
+			name:   "not listed yet",
+			models: `{"object":"list","data":[{"id":"vision-new","object":"model","created":1,"owned_by":"mistralai","capabilities":{"completion_chat":true,"function_calling":false,"vision":true}}]}`,
+			id:     "vision-new",
+			want:   map[string]any{"tools": true, "media": false, "constrained": ai.ConstrainedSupportNoTools},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			listings := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				listings++
+				mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				if tc.models == "" {
 					w.WriteHeader(http.StatusInternalServerError)
@@ -932,13 +948,25 @@ func TestDynamicModelCapabilities(t *testing.T) {
 				_, _ = io.WriteString(w, tc.models)
 			}))
 			defer server.Close()
+			ctx := context.Background()
 			plugin := newPlugin(server)
-			genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+			genkit.Init(ctx, genkit.WithPlugins(plugin))
+			if tc.list {
+				plugin.ListActions(ctx)
+			}
+			mu.Lock()
+			before := listings
+			mu.Unlock()
 
 			action := plugin.ResolveAction(api.ActionTypeModel, tc.id)
 			if action == nil {
 				t.Fatalf("ResolveAction(%q) = nil", tc.id)
 			}
+			mu.Lock()
+			if listings != before {
+				t.Errorf("ResolveAction(%q) listed the models", tc.id)
+			}
+			mu.Unlock()
 			model := action.Desc().Metadata["model"].(map[string]any)
 			supports := model["supports"].(map[string]any)
 			for key, want := range tc.want {
@@ -947,6 +975,86 @@ func TestDynamicModelCapabilities(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStalledListingDoesNotBlockResolution pins that resolving a model makes
+// no call to the models endpoint. The registry resolves every plugin's models
+// under one lock, so a resolve that waited on a stalled /models would stall
+// model lookups for every plugin.
+func TestStalledListingDoesNotBlockResolution(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+
+	g := genkit.Init(context.Background(), genkit.WithPlugins(newPlugin(server)))
+	done := make(chan ai.Model, 1)
+	go func() { done <- genkit.LookupModel(g, "mistral/some-new-model") }()
+	select {
+	case model := <-done:
+		if model == nil {
+			t.Fatal("LookupModel() = nil, want the model resolved on demand")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("LookupModel() is blocked on the stalled models endpoint")
+	}
+}
+
+// TestOpenAIIdentityIsNotSent pins that the OPENAI_ORG_ID and
+// OPENAI_PROJECT_ID the OpenAI SDK reads from the environment never reach
+// Mistral, on the models listing or on a generation, including one with an
+// uncurated model that resolves before anything has been listed.
+func TestOpenAIIdentityIsNotSent(t *testing.T) {
+	t.Setenv("OPENAI_ORG_ID", "org-should-not-be-sent")
+	t.Setenv("OPENAI_PROJECT_ID", "proj-should-not-be-sent")
+
+	var mu sync.Mutex
+	hit := map[string]bool{}
+	var leaks []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hit[r.URL.Path] = true
+		for _, name := range []string{"OpenAI-Organization", "OpenAI-Project"} {
+			if got := r.Header.Get(name); got != "" {
+				leaks = append(leaks, r.URL.Path+" carries "+name+" = "+got)
+			}
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/models" {
+			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"mistral-brand-new","object":"model","created":1,"owned_by":"mistralai","capabilities":{"completion_chat":true}}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{
+			"id":"c1","object":"chat.completion","created":1,"model":"mistral-small-latest",
+			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
+		}`)
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	plugin := newPlugin(server)
+	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	for _, model := range []string{"mistral/mistral-brand-new", "mistral/mistral-small-latest"} {
+		if _, err := genkit.Generate(ctx, g, ai.WithModelName(model), ai.WithPrompt("hi")); err != nil {
+			t.Fatalf("Generate(%s) error = %v", model, err)
+		}
+	}
+	plugin.ListActions(ctx)
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, path := range []string{"/models", "/chat/completions"} {
+		if !hit[path] {
+			t.Errorf("no request to %s", path)
+		}
+	}
+	for _, leak := range leaks {
+		t.Error(leak)
 	}
 }
 
