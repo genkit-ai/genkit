@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // Ollama is a local Ollama server, which serves the decision models it has

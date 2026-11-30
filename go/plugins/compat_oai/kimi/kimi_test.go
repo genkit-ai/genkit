@@ -25,10 +25,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/kimi"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/plugins/compat_oai/kimi"
 	"github.com/openai/openai-go/option"
 )
 

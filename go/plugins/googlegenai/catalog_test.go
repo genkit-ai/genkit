@@ -22,9 +22,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 // useFakeADC points Application Default Credentials at a throwaway file.

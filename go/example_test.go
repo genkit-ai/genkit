@@ -23,9 +23,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
 )
 
 // This example shows basic initialization and flow definition.

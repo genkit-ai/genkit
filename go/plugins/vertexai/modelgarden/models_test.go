@@ -20,8 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	ant "github.com/firebase/genkit/go/plugins/internal/anthropic"
+	"github.com/firebase/genkit/go/v2/ai"
+	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
 )
 
 func TestResolveVertexMaasEnv_ExplicitArgsWin(t *testing.T) {

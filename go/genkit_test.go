@@ -23,9 +23,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 func TestStreamFlow(t *testing.T) {

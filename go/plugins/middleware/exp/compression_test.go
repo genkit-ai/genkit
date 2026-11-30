@@ -28,10 +28,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/google/go-cmp/cmp"
 )
 

@@ -19,8 +19,8 @@ package middleware
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal/media"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/internal/media"
 )
 
 // DownloadRequestMedia is a middleware that downloads the media a request

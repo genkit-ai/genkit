@@ -19,7 +19,7 @@ package jsonschema
 import (
 	"reflect"
 
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/invopop/jsonschema"
 )
 

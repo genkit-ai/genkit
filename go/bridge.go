@@ -19,12 +19,12 @@ package genkit
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/genkitbridge"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
+	"github.com/firebase/genkit/go/v2/internal/registry"
 )
 
-// Expose first-party hooks into a *Genkit to subpackages (genkit/exp) without
+// Expose first-party hooks into a *Genkit to subpackages (exp) without
 // adding public accessors. genkitbridge lives under go/internal, so only code
 // inside the Genkit module can read it. See [genkitbridge.RegistryOf] and
 // [genkitbridge.SeedContextForRegistry].

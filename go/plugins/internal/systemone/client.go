@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // Endpoint is how a server takes System One requests: the paths, and the

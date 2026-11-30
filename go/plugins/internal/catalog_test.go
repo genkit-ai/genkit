@@ -19,7 +19,7 @@ package internal
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 // TestLookupOverride pins that a caller's entry is found under either spelling

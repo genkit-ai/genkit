@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 func TestInMemoryStreamManager_OpenAndSubscribe(t *testing.T) {

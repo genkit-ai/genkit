@@ -13,7 +13,7 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * `genkit`: The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools.
+  * Module root (package `genkit`, import path `github.com/firebase/genkit/go/v2`): The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools. Its experimental constructors live in `exp` (package `genkitx`).
   * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, Evaluator, etc.).
   * `core`: Contains the underlying framework primitives (Actions, Flows, Tracing, Registry). Mostly for internal use or plugin development.
   * `plugins`: Contains implementations for specific providers (Google AI, Vertex AI, Ollama, etc.).

@@ -26,10 +26,10 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/core/tracing"
+	"github.com/firebase/genkit/go/v2/plugins/otelgenai/internal/genai"
 )
 
 // setupMetrics configures the instrumentation with a meter backed by a manual

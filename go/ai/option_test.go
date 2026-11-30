@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )

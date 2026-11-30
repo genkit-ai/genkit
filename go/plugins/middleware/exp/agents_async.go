@@ -33,7 +33,7 @@ package exp
 // and those IDs, with the ones this generate call minted, are the only ones
 // the background-task tools accept (see launchedHere).
 // Status goes through the sub-agent's [aix.AgentHandle] (resolved via
-// resolveAgent, i.e. genkit/exp.LookupAgent, the sanctioned path for
+// resolveAgent, i.e. genkitx.LookupAgent, the sanctioned path for
 // third-party middleware): the check tool dispatches the agent's getSnapshot
 // companion action, the wait tool its waitForSnapshot counterpart, which
 // blocks next to the store rather than making this middleware re-read on a
@@ -50,12 +50,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // Names of the shared background-task tools added when [Agents.Async] is set.

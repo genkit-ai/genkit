@@ -17,11 +17,11 @@ package openai_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/compat_oai/openai"
+	"github.com/firebase/genkit/go/v2/plugins/internal/livetest"
+	"github.com/firebase/genkit/go/v2/plugins/internal/oailive"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )

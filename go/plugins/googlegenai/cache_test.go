@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 func TestGetContentForCache_NoCacheMetadata(t *testing.T) {

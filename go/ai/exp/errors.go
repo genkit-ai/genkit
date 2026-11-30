@@ -16,7 +16,7 @@
 
 package exp
 
-import "github.com/firebase/genkit/go/core/status"
+import "github.com/firebase/genkit/go/v2/core/status"
 
 // Failure modes agents and session stores report. Match them with errors.Is.
 var (

@@ -8,9 +8,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 	"google.golang.org/genai"
 )
 

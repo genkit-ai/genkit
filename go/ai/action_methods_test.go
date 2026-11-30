@@ -22,9 +22,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/registry"
 )
 
 // The concrete primitives redeclare the methods promoted from their embedded

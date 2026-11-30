@@ -33,14 +33,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/registry"
-	"github.com/firebase/genkit/go/internal/tracingbridge"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/tracing"
+	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/firebase/genkit/go/v2/internal/tracingbridge"
 )
 
 // genkitCtxKey is the context key for the Genkit instance.
@@ -87,7 +87,7 @@ func configureLogging(reflectionOn bool) {
 // This is set automatically by every generation, whether it starts from
 // [Generate] and related functions, a prompt's Execute, or the generate action
 // that the Dev UI runs, and in each agent turn by the agent constructors in
-// [github.com/firebase/genkit/go/genkit/exp]. Middleware implementations can
+// [github.com/firebase/genkit/go/v2/exp]. Middleware implementations can
 // use this to access the Genkit instance during generation.
 func FromContext(ctx context.Context) *Genkit {
 	return genkitCtxKey.FromContext(ctx)
@@ -108,7 +108,7 @@ type genkitOptions struct {
 	PromptDir    string       // Directory where dotprompts are stored. Will be loaded automatically on initialization.
 	PromptFS     fs.FS        // Embedded filesystem containing prompts (alternative to PromptDir).
 	Plugins      []api.Plugin // Plugin to initialize automatically.
-	Experimental bool         // Whether the experimental genkit/exp surface is allowed to be used.
+	Experimental bool         // Whether the experimental genkitx surface is allowed to be used.
 	// ReflectionPort is the exact reflection API port; nil means unset (probe
 	// from 3100) and 0 lets the OS pick. A pointer so that 0 is not mistaken
 	// for unset. See [WithReflectionPort].
@@ -229,7 +229,7 @@ func WithPromptFS(fsys fs.FS) GenkitOption {
 }
 
 // WithExperimental opts the Genkit instance into its experimental surface: the
-// constructors in the genkit/exp package, such as DefineAgent, DefineTool, and
+// constructors in the genkitx package, such as DefineAgent, DefineTool, and
 // DefineStreamingFlow. Without this option, calling any of those constructors
 // panics with a message pointing back here.
 //
@@ -279,9 +279,9 @@ func WithReflectionPort(port int) GenkitOption {
 //		"context"
 //		"log"
 //
-//		"github.com/firebase/genkit/go/ai"
-//		"github.com/firebase/genkit/go/genkit"
-//		"github.com/firebase/genkit/go/plugins/googlegenai" // Example plugin
+//		"github.com/firebase/genkit/go/v2/ai"
+//		"github.com/firebase/genkit/go/v2"
+//		"github.com/firebase/genkit/go/v2/plugins/googlegenai" // Example plugin
 //	)
 //
 //	func main() {
@@ -919,7 +919,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 // Unlike [DefineTool], the function receives a plain [context.Context] and a
 // third parameter for the resume payload: nil on the first call, and set to
 // what the caller sent when the tool is re-executed after an interrupt. Inside
-// the function, return [github.com/firebase/genkit/go/ai/tool.Interrupt] to
+// the function, return [github.com/firebase/genkit/go/v2/ai/tool.Interrupt] to
 // pause, with typed data if there is something to say about the pause. Res must
 // be a struct or a map with string keys, so that the payload serializes to a
 // JSON object; any other type panics here. The schema inferred from Res is
@@ -1116,7 +1116,7 @@ func DefineToolWithInputSchema[Out any](g *Genkit, name, description string, inp
 //	fmt.Println(resp.Text())
 //
 // Deprecated: Use [DefineTool] and attach content parts with
-// [github.com/firebase/genkit/go/ai/tool.AttachParts], which keeps the output
+// [github.com/firebase/genkit/go/v2/ai/tool.AttachParts], which keeps the output
 // type (and therefore the advertised output schema).
 func DefineMultipartTool[In any](g *Genkit, name, description string, fn ai.MultipartToolFunc[In], opts ...ai.ToolOption) *ai.ToolAction[In, *ai.MultipartToolResponse] {
 	t := ai.NewMultipartTool(name, description, fn, opts...)

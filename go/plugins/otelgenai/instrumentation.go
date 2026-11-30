@@ -60,10 +60,10 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/internal"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/tracing"
+	"github.com/firebase/genkit/go/v2/internal"
+	"github.com/firebase/genkit/go/v2/plugins/otelgenai/internal/genai"
 )
 
 // CaptureContentEnvVar is the spec's canonical opt-in env var for capturing

@@ -23,8 +23,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 func TestInterrupt_CarriesData(t *testing.T) {

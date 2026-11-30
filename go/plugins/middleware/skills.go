@@ -32,8 +32,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/logger"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/goccy/go-yaml"
 )
 

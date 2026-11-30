@@ -3,6 +3,41 @@
 This guide lists the breaking changes in Genkit Go v2 and how to update your
 code for each one.
 
+## Module path is `/v2`, and `genkit` is at the module root
+
+The module path is `github.com/firebase/genkit/go/v2`. The `genkit` package
+moves from the `genkit` directory to the module root, so its import path no
+longer repeats "genkit". The package name is still `genkit`, and the
+experimental `genkitx` package moves with it.
+
+| v1 import path | v2 import path |
+| --- | --- |
+| `github.com/firebase/genkit/go/genkit` | `github.com/firebase/genkit/go/v2` |
+| `github.com/firebase/genkit/go/genkit/exp` | `github.com/firebase/genkit/go/v2/exp` |
+| `github.com/firebase/genkit/go/ai`, `.../core`, `.../plugins/...` | `github.com/firebase/genkit/go/v2/ai`, `.../v2/core`, `.../v2/plugins/...` |
+
+Because the last element of the root path is not `genkit`, tools such as
+`goimports` write the import with a name:
+
+```go
+import (
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+)
+```
+
+To update a module, rewrite the import paths and then fetch v2:
+
+```bash
+perl -pi -e 's#firebase/genkit/go/genkit/exp"#firebase/genkit/go/v2/exp"#g; s#"github.com/firebase/genkit/go/genkit"#"github.com/firebase/genkit/go/v2"#g; s#github.com/firebase/genkit/go/(?!v2[/"])#github.com/firebase/genkit/go/v2/#g' $(git ls-files '*.go')
+go get github.com/firebase/genkit/go/v2
+go mod tidy
+```
+
+v1 and v2 are different modules, so one binary can import both while you
+migrate. They do not share a registry: an action defined with one is not
+visible to the other.
+
 ## Retrievers, indexers, and rerankers are removed
 
 Genkit Go no longer has retriever, indexer, or reranker primitives. Call your

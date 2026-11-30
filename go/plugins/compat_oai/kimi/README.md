@@ -30,9 +30,9 @@ export KIMI_API_KEY=<your-api-key>
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/kimi"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/ai"
+    "github.com/firebase/genkit/go/v2/plugins/compat_oai/kimi"
 )
 
 ctx := context.Background()

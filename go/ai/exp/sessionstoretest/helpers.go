@@ -25,9 +25,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // row returns a row with status st and both timestamps set to at.

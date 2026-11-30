@@ -25,8 +25,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // Each case below is a path that used to put internal failure detail on the

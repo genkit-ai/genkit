@@ -23,10 +23,10 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/x/streaming"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/firebase"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/core/x/streaming"
+	"github.com/firebase/genkit/go/v2/plugins/firebase"
 	"google.golang.org/api/iterator"
 )
 

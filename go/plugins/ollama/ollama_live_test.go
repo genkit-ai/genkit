@@ -27,11 +27,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	ollamaPlugin "github.com/firebase/genkit/go/plugins/ollama"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/plugins/internal/livetest"
+	ollamaPlugin "github.com/firebase/genkit/go/v2/plugins/ollama"
 )
 
 // The live test runs against the Ollama server OLLAMA_HOST names, with these

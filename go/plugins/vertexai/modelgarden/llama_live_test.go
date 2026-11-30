@@ -19,10 +19,10 @@ package modelgarden_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/internal/livetest"
+	"github.com/firebase/genkit/go/v2/plugins/internal/oailive"
+	"github.com/firebase/genkit/go/v2/plugins/vertexai/modelgarden"
 )
 
 func TestLlamaLive(t *testing.T) {

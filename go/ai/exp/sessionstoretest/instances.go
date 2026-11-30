@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai/exp"
 )
 
 func (s *suite[State]) testSecondInstance(t *testing.T) {

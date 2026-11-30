@@ -26,9 +26,9 @@ import (
 	"testing/fstest"
 	"unicode/utf8"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/tool"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/ai/tool"
+	"github.com/firebase/genkit/go/v2/internal/registry"
 )
 
 // writeSkill creates dir/<name>/SKILL.md with the given contents and returns

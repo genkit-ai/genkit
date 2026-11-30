@@ -19,7 +19,7 @@ package internal
 import (
 	"strings"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 // A plugin's model catalog answers two questions that must agree: what

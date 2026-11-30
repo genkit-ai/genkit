@@ -4,8 +4,8 @@
 package anthropic
 
 import (
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/firebase/genkit/go/v2/plugins/internal"
 )
 
 // The presentation layered onto the reflected [anthropic.MessageNewParams]

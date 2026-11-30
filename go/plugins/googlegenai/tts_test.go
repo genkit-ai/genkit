@@ -6,7 +6,7 @@ package googlegenai
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 // ttsModels are the dedicated text-to-speech models the plugin registers.

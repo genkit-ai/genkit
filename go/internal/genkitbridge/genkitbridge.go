@@ -15,10 +15,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package genkitbridge is an internal bridge that lets first-party Genkit
-// subpackages (notably genkit/exp) reach the [api.Registry] backing a
+// subpackages (notably exp) reach the [api.Registry] backing a
 // *genkit.Genkit without the genkit package exposing a public accessor.
 //
-// The genkit package installs [RegistryOf] from its init; genkit/exp calls it
+// The genkit package installs [RegistryOf] from its init; genkitx calls it
 // to hand the registry to the registry-level constructors in ai/exp. Because
 // this package lives under go/internal, code outside the Genkit module cannot
 // import it, so registry access stays first-party only.
@@ -27,7 +27,7 @@ package genkitbridge
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 // RegistryOf returns the [api.Registry] backing host, which must be a

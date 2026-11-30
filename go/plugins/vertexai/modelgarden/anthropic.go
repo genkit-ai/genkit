@@ -23,12 +23,12 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/vertex"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/api"
 
-	"github.com/firebase/genkit/go/plugins/internal"
-	ant "github.com/firebase/genkit/go/plugins/internal/anthropic"
+	"github.com/firebase/genkit/go/v2/plugins/internal"
+	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
 )
 
 const pluginName = "vertex-model-garden-anthropic"

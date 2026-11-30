@@ -20,8 +20,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/otelgenai/internal/genai"
 )
 
 // Config keys per gen_ai.request.* attribute, in lookup order. Configs arrive

@@ -20,8 +20,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/firebase/genkit/go/internal/registry"
-	"github.com/firebase/genkit/go/internal/tracingtest"
+	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/firebase/genkit/go/v2/internal/tracingtest"
 	"github.com/google/go-cmp/cmp"
 )
 

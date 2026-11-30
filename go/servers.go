@@ -31,12 +31,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/x/streaming"
-	"github.com/firebase/genkit/go/internal/wire"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/core/x/streaming"
+	"github.com/firebase/genkit/go/v2/internal/wire"
 )
 
 // HandlerOption configures a Handler.

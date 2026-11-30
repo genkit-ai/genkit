@@ -23,8 +23,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/ai/exp"
 )
 
 func (s *suite[State]) testSave(t *testing.T) {

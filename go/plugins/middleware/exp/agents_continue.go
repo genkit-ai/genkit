@@ -39,10 +39,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // continueTaskToolName is the well-known name of the shared continue tool,

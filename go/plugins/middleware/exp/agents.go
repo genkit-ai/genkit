@@ -25,13 +25,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	genkitx "github.com/firebase/genkit/go/v2/exp"
 )
 
 // plainTool builds a tool whose function takes a plain [context.Context]. The
@@ -101,7 +101,7 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 // system prompt.
 //
 // When the model calls a delegation tool the middleware resolves the target
-// agent from the registry (via the [github.com/firebase/genkit/go/genkit.Genkit]
+// agent from the registry (via the [github.com/firebase/genkit/go/v2.Genkit]
 // instance carried on the context), optionally forwards recent conversation
 // history, runs the sub-agent with the task, and returns its response as the
 // tool result.
@@ -145,7 +145,7 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 // capability-like secrets where those are exposed.
 //
 // The middleware resolves agents through genkit.FromContext, which is seeded by
-// genkit.Generate and by agents defined via the genkit/exp constructors
+// genkit.Generate and by agents defined via the genkitx constructors
 // (genkitx.DefineAgent and friends). It is therefore typically attached to an
 // orchestrator agent (or a genkit.Generate call).
 //

@@ -54,9 +54,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // ANSI styling for the small amount of tasteful color the CLI uses: cyan as

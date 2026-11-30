@@ -18,7 +18,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 // The provider used in the registry.

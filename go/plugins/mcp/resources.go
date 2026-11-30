@@ -18,7 +18,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 

@@ -17,7 +17,7 @@
 package core
 
 import (
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core/api"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the

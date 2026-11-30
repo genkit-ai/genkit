@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // recorder is a fake endpoint that records what it was sent and answers

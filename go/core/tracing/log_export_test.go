@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/core/logger"
+	"github.com/firebase/genkit/go/v2/core/logger"
 )
 
 // startLogCollector runs a test telemetry server that accumulates OTLP log

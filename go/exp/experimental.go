@@ -19,9 +19,9 @@ package exp
 import (
 	"fmt"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/genkitbridge"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
 )
 
 // requireExperimental panics unless g was initialized with
@@ -35,8 +35,8 @@ func requireExperimental(g *genkit.Genkit, fn string) {
 		return
 	}
 	panic(fmt.Sprintf(
-		"genkit/exp.%s: experimental features are not enabled. "+
-			"Pass genkit.WithExperimental() to genkit.Init() before using the genkit/exp surface.\n\n"+
+		"genkitx.%s: experimental features are not enabled. "+
+			"Pass genkit.WithExperimental() to genkit.Init() before using the genkitx surface.\n\n"+
 			"These features are in preview and/or under active development, so their APIs may have "+
 			"breaking or backward-incompatible changes between minor releases.",
 		fn))

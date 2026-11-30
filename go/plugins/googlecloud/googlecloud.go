@@ -32,7 +32,7 @@ import (
 	"cloud.google.com/go/logging"
 	mexporter "github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric"
 	texporter "github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/trace"
-	corelogger "github.com/firebase/genkit/go/core/logger"
+	corelogger "github.com/firebase/genkit/go/v2/core/logger"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 

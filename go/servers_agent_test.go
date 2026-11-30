@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // These tests exercise genkit.Handler serving experimental agents. Agents are
-// defined via genkit/exp, which imports genkit, so the tests live in the
+// defined via genkitx, which imports genkit, so the tests live in the
 // external genkit_test package to avoid an import cycle.
 package genkit_test
 
@@ -31,13 +31,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/genkit/exp"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/exp"
 )
 
 // agentHTTPResult mirrors the AgentOutput fields the agent handler tests

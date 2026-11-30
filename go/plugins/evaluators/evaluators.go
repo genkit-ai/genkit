@@ -13,9 +13,9 @@ import (
 	"sync"
 
 	jsonata "github.com/blues/jsonata-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
 )
 
 const provider = "genkitEval"

@@ -48,10 +48,10 @@ import (
 	"net/http"
 
 	sdk "github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/anthropic"
-	"github.com/firebase/genkit/go/plugins/server"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/anthropic"
+	"github.com/firebase/genkit/go/v2/plugins/server"
 )
 
 // JokeRequest is what the flow takes. A struct rather than a bare string lets

@@ -15,10 +15,10 @@
 package main
 
 import (
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	genkitx "github.com/firebase/genkit/go/v2/exp"
 )
 
 // defineInlineAgent demonstrates DefineAgent with aix.InlinePrompt. The

@@ -1,12 +1,6 @@
-module github.com/firebase/genkit/go
+module github.com/firebase/genkit/go/v2
 
 go 1.25.0
-
-retract (
-	v1.13.0 // Shipped the A2UI preview at plugins/a2ui; v1.13.1 moves it to plugins/a2ui/exp as the notes describe.
-	v0.1.4 // Retraction only.
-	v0.1.3 // This shold have been a minor release.
-)
 
 require (
 	cloud.google.com/go/auth v0.18.2

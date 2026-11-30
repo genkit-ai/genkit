@@ -25,10 +25,10 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/sessionstoretest"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/firebase"
+	genkit "github.com/firebase/genkit/go/v2"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai/exp/sessionstoretest"
+	"github.com/firebase/genkit/go/v2/plugins/firebase"
 	"github.com/google/uuid"
 )
 

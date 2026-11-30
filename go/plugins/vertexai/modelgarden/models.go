@@ -19,8 +19,8 @@ package modelgarden
 import (
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/internal"
 )
 
 // resolveVertexMaasEnv resolves project and location from explicit arguments

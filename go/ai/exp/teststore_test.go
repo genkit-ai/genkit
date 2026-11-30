@@ -19,7 +19,7 @@ package exp
 // This file is a private session store fixture used only by the agent's
 // internal tests (which need access to unexported package symbols and so
 // must remain in [package exp]). The production in-memory and file stores
-// live in [github.com/firebase/genkit/go/ai/exp/localstore]; importing that
+// live in [github.com/firebase/genkit/go/v2/ai/exp/localstore]; importing that
 // package here would create an import cycle, since localstore depends on
 // exp.
 

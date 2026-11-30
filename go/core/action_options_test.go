@@ -21,8 +21,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/internal/registry"
 )
 
 func TestNewActionOf(t *testing.T) {

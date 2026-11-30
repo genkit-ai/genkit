@@ -25,7 +25,7 @@ The plugin supports a wide range of capabilities:
 ### Installation
 
 ```bash
-go get github.com/firebase/genkit/go/plugins/googlegenai
+go get github.com/firebase/genkit/go/v2/plugins/googlegenai
 ```
 
 ### Configuration
@@ -39,8 +39,8 @@ import (
     "context"
     "log"
 
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/plugins/googlegenai"
 )
 
 func main() {
@@ -64,8 +64,8 @@ import (
     "context"
     "log"
 
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/plugins/googlegenai"
 )
 
 func main() {
@@ -219,8 +219,8 @@ import (
     "fmt"
     "log"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/ai"
 )
 
 func main() {

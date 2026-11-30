@@ -19,10 +19,10 @@ package exp
 import (
 	"net/http"
 
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/wire"
+	genkit "github.com/firebase/genkit/go/v2"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/internal/wire"
 )
 
 // Base paths for the built-in serving layouts.

@@ -52,16 +52,16 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	a2uix "github.com/firebase/genkit/go/plugins/a2ui/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	"github.com/firebase/genkit/go/plugins/server"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
+	"github.com/firebase/genkit/go/v2/core/api"
+	genkitx "github.com/firebase/genkit/go/v2/exp"
+	a2uix "github.com/firebase/genkit/go/v2/plugins/a2ui/exp"
+	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	"github.com/firebase/genkit/go/v2/plugins/middleware"
+	"github.com/firebase/genkit/go/v2/plugins/server"
 )
 
 // weatherInput is the getWeather tool's input.

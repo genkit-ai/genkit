@@ -19,7 +19,7 @@
 package ai
 
 import (
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 type ActionMetadata struct {

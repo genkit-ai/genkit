@@ -24,13 +24,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/wire"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/wire"
 )
 
 // --- Snapshot ---
@@ -265,7 +265,7 @@ type SessionDeleter interface {
 //
 // An implementation can check itself against this contract, optional
 // capabilities included, with
-// [github.com/firebase/genkit/go/ai/exp/sessionstoretest.Run].
+// [github.com/firebase/genkit/go/v2/ai/exp/sessionstoretest.Run].
 type SessionStore[State any] interface {
 	SnapshotReader[State]
 	SnapshotWriter[State]

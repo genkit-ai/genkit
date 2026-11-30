@@ -28,14 +28,14 @@ import (
 	"github.com/invopop/jsonschema"
 	"google.golang.org/genai"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal"
-	"github.com/firebase/genkit/go/internal/base"
-	plugininternal "github.com/firebase/genkit/go/plugins/internal"
-	"github.com/firebase/genkit/go/plugins/internal/media"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal"
+	"github.com/firebase/genkit/go/v2/internal/base"
+	plugininternal "github.com/firebase/genkit/go/v2/plugins/internal"
+	"github.com/firebase/genkit/go/v2/plugins/internal/media"
+	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 )
 
 var (

@@ -21,8 +21,8 @@ import (
 	"encoding/json"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 func menu(ctx *ai.ToolContext, _ any) ([]*menuItem, error) {

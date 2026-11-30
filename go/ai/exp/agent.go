@@ -35,15 +35,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/genkitbridge"
-	"github.com/firebase/genkit/go/internal/wire"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/core/tracing"
+	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
+	"github.com/firebase/genkit/go/v2/internal/wire"
 )
 
 // --- Heartbeat ---
@@ -1228,7 +1228,7 @@ func newCustomAgent[State any](
 	cfg *agentOptions[State],
 ) *Agent[State] {
 	// Typed under ActionTypeAgent so agents surface as their own action
-	// kind rather than as flows (genkit/exp.ListAgents vs genkit.ListFlows). Built on
+	// kind rather than as flows (genkitx.ListAgents vs genkit.ListFlows). Built on
 	// NewBidiAction so the agent capability metadata is set at construction
 	// time; actions must be immutable once registered. WithFlowContext
 	// below preserves the flow-context wrapping that makes core.Run work

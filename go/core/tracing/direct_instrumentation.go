@@ -27,7 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/base"
 	"go.opentelemetry.io/otel/attribute"
 )
 

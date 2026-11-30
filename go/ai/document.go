@@ -23,8 +23,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // A Document is a piece of data that can be embedded, indexed, or retrieved.
@@ -81,13 +81,13 @@ type ToolInterrupt struct {
 	// middleware's name (suffixed "#n" when the name repeats in the chain), and
 	// is empty when the tool itself did. A restart answers the stage named
 	// here: the hook reads the payload with
-	// [github.com/firebase/genkit/go/ai/tool.ResumeData] and the tool then runs
+	// [github.com/firebase/genkit/go/v2/ai/tool.ResumeData] and the tool then runs
 	// as a fresh call, while [ResumableToolAction.Interrupted] claims only
 	// the tool's own interrupts. Carried on the wire as "interruptedBy".
 	RaisedBy string
 	// ReleasedBy names, in chain order, the WrapTool hooks that let the call
 	// through before it interrupted. A restart that keeps the call's input
-	// reports [github.com/firebase/genkit/go/ai/tool.Released] to exactly
+	// reports [github.com/firebase/genkit/go/v2/ai/tool.Released] to exactly
 	// these hooks, so a hook that approved the call is not asked again, while
 	// a hook added to the chain since, or one facing a replaced input, decides
 	// afresh. Carried on the wire as "releasedBy".
@@ -307,7 +307,7 @@ func (p *Part) IsData() bool {
 
 // DataString returns a data part's payload as a string: the string as-is if
 // Data already holds one (e.g. a "data:" URI), otherwise its JSON encoding.
-// This is the single place provider converters and [github.com/firebase/genkit/go/plugins/internal/uri.Data]
+// This is the single place provider converters and [github.com/firebase/genkit/go/v2/plugins/internal/uri.Data]
 // should read a data part's payload from, so a structured Data value (a
 // map/slice, as [NewDataPart] and the A2UI middleware now produce) yields the
 // same answer everywhere instead of failing one converter and silently

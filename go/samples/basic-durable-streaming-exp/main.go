@@ -63,9 +63,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/firebase/genkit/go/core/x/streaming"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/server"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/core/x/streaming"
+	"github.com/firebase/genkit/go/v2/plugins/server"
 )
 
 type (

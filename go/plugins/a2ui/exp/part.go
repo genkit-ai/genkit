@@ -16,7 +16,7 @@
 
 package exp
 
-import "github.com/firebase/genkit/go/ai"
+import "github.com/firebase/genkit/go/v2/ai"
 
 // newPart builds the canonical "a2ui part": a Genkit data part whose Data is the
 // A2UI spec's {"messages": [...]} payload wrapper around the array of A2UI

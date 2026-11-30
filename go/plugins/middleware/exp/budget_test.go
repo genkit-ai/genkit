@@ -25,13 +25,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/middleware"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
+	"github.com/firebase/genkit/go/v2/core/status"
+	genkitx "github.com/firebase/genkit/go/v2/exp"
+	"github.com/firebase/genkit/go/v2/plugins/middleware"
 )
 
 // defineStepModel defines a model that asks for the "step" tool until the

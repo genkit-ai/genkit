@@ -4,8 +4,8 @@
 package googlegenai
 
 import (
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/internal"
 )
 
 // catalog is what one plugin instance knows about the models and embedders it

@@ -25,11 +25,11 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // ToolFunc is the function type for tool implementations.
@@ -141,7 +141,7 @@ type Tool interface {
 }
 
 // IsToolInterruptError reports whether err is an interrupt raised by a tool
-// call (see [github.com/firebase/genkit/go/ai/tool.Interrupt]) and returns the
+// call (see [github.com/firebase/genkit/go/v2/ai/tool.Interrupt]) and returns the
 // interrupt data as a map, nil for a bare interrupt. It is for code that runs a
 // tool outside of [Generate], such as middleware; inside the loop, interrupts
 // surface through [ModelResponse.Interrupts].
@@ -157,7 +157,7 @@ func IsToolInterruptError(err error) (bool, map[string]any) {
 }
 
 // IsToolFailError reports whether err, or any error it wraps, was made with
-// [github.com/firebase/genkit/go/ai/tool.Fail]: an error the loop returns to
+// [github.com/firebase/genkit/go/v2/ai/tool.Fail]: an error the loop returns to
 // the model as the tool's response instead of failing the generation. Use it
 // to check in a test that a tool returns its error to the model.
 func IsToolFailError(err error) bool {
@@ -169,7 +169,7 @@ func IsToolFailError(err error) bool {
 //
 // Deprecated: InterruptOptions is the argument of the deprecated
 // [ToolContext.Interrupt]. Use
-// [github.com/firebase/genkit/go/ai/tool.Interrupt] with a struct or a map.
+// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt] with a struct or a map.
 type InterruptOptions struct {
 	Metadata map[string]any
 }
@@ -294,7 +294,7 @@ type ToolContext struct {
 // and passed back via [ToolContext.Resumed] when the tool is restarted.
 //
 // Deprecated: Make the tool with [NewResumableTool] and pause it with
-// [github.com/firebase/genkit/go/ai/tool.Interrupt], which takes the payload
+// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt], which takes the payload
 // directly, a struct or a map. The tool receives the caller's answer as its
 // resume parameter, and the caller reads the payload back with [InterruptAs].
 func (tc *ToolContext) Interrupt(opts *InterruptOptions) error {
@@ -308,7 +308,7 @@ func (tc *ToolContext) Interrupt(opts *InterruptOptions) error {
 // The metadata is converted to map[string]any via JSON marshaling.
 //
 // Deprecated: Make the tool with [NewResumableTool] and pause it with
-// [github.com/firebase/genkit/go/ai/tool.Interrupt], which takes the same typed
+// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt], which takes the same typed
 // value. The tool receives the caller's answer as its resume parameter.
 func InterruptWith[T any](tc *ToolContext, meta T) error {
 	m, err := base.StructToMap(meta)
@@ -320,7 +320,7 @@ func InterruptWith[T any](tc *ToolContext, meta T) error {
 
 // InterruptAs returns the data an interrupted tool request carries, decoded
 // into T. A tool sends that data with
-// [github.com/firebase/genkit/go/ai/tool.Interrupt]; it is what the tool chose
+// [github.com/firebase/genkit/go/v2/ai/tool.Interrupt]; it is what the tool chose
 // to say about the pause, e.g. why it needs approval. The input the model
 // provided is on [InterruptedCall.Input] instead, typed by the tool. Returns
 // the zero value and false if the part is not an interrupt, the interrupt
@@ -347,7 +347,7 @@ func (tc *ToolContext) IsResumed() bool {
 // This is intended for use in middleware that needs to distinguish between
 // first-time and restarted tool calls.
 //
-// Deprecated: Use [github.com/firebase/genkit/go/ai/tool.ResumeData], whose
+// Deprecated: Use [github.com/firebase/genkit/go/v2/ai/tool.ResumeData], whose
 // second result reports the same from any context.
 func IsToolResumed(ctx context.Context) bool {
 	return base.ToolResumeKey.FromContext(ctx) != nil
@@ -358,7 +358,7 @@ func IsToolResumed(ctx context.Context) bool {
 // Accepts either a plain [context.Context] (useful in middleware) or a [*ToolContext],
 // which embeds [context.Context].
 //
-// Deprecated: Use [github.com/firebase/genkit/go/ai/tool.ResumeData] with a
+// Deprecated: Use [github.com/firebase/genkit/go/v2/ai/tool.ResumeData] with a
 // struct that names the fields you read, which decodes the whole payload at
 // once from any context.
 func ResumedValue[T any](ctx context.Context, key string) (T, bool) {
@@ -394,7 +394,7 @@ func resumedMap(ctx context.Context) (map[string]any, bool) {
 // OriginalInputAs returns the original input typed appropriately.
 // Returns the zero value and false if not resumed or type doesn't match.
 //
-// Deprecated: Use [github.com/firebase/genkit/go/ai/tool.OriginalInput], which
+// Deprecated: Use [github.com/firebase/genkit/go/v2/ai/tool.OriginalInput], which
 // reads the same value from any context, a [ToolContext] included.
 func OriginalInputAs[T any](tc *ToolContext) (T, bool) {
 	var zero T
@@ -462,9 +462,9 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 
 // NewTool creates a new [ToolAction]. It can be passed directly to [Generate].
 // The options it accepts are listed on [ToolOption]. Inside the function,
-// [github.com/firebase/genkit/go/ai/tool.AttachParts] adds content parts (e.g.
+// [github.com/firebase/genkit/go/v2/ai/tool.AttachParts] adds content parts (e.g.
 // media) to the response and
-// [github.com/firebase/genkit/go/ai/tool.SendChunk] streams progress, neither
+// [github.com/firebase/genkit/go/v2/ai/tool.SendChunk] streams progress, neither
 // of which changes the signature.
 //
 // A tool that pauses generation to ask the caller something is made with
@@ -490,7 +490,7 @@ func NewToolWithInputSchema[Out any](name, description string, inputSchema map[s
 // stays the multipart response envelope.
 //
 // Deprecated: Use [NewTool] and attach content parts with
-// [github.com/firebase/genkit/go/ai/tool.AttachParts], which keeps the output
+// [github.com/firebase/genkit/go/v2/ai/tool.AttachParts], which keeps the output
 // type (and therefore the advertised output schema).
 func NewMultipartTool[In any](name, description string, fn MultipartToolFunc[In], opts ...ToolOption) *ToolAction[In, *MultipartToolResponse] {
 	// Out is fixed to the multipart envelope, so only In can disagree with an
@@ -514,7 +514,7 @@ func NewMultipartTool[In any](name, description string, fn MultipartToolFunc[In]
 // which registers it for the duration of the call.
 // The options it accepts are listed on [ToolOption].
 //
-// Inside the function, [github.com/firebase/genkit/go/ai/tool.Interrupt] pauses
+// Inside the function, [github.com/firebase/genkit/go/v2/ai/tool.Interrupt] pauses
 // generation; the resume parameter is nil on that first call and set to what
 // the caller sent when the tool re-executes. Res must be a struct or a map with
 // string keys whose JSON form is an object, so that the payload serializes to
@@ -669,7 +669,7 @@ func newToolContext(ctx context.Context) *ToolContext {
 }
 
 // runToolFunc runs one invocation of the tool named name. The generate loop
-// installs the part sink [github.com/firebase/genkit/go/ai/tool.AttachParts]
+// installs the part sink [github.com/firebase/genkit/go/v2/ai/tool.AttachParts]
 // writes to around the whole tool call, WrapTool hooks included, folds it
 // when the call returns, and marks the tool stage for the tool to claim (see
 // [base.ToolCall]). Any other run is a call of its own: a direct run (RunRaw,
@@ -1028,7 +1028,7 @@ func isStageOf(stage, name string) bool {
 // the stage that paused it: the tool's resume parameter (or
 // [ToolContext.Resumed], for a tool written against [ToolContext]), or, for a
 // hold, the WrapTool hook that raised it, which reads it with
-// [github.com/firebase/genkit/go/ai/tool.ResumeData] before the tool runs as
+// [github.com/firebase/genkit/go/v2/ai/tool.ResumeData] before the tool runs as
 // a fresh call. A nil map is a bare restart: the part carries the
 // bare marker and the tool re-executes with an empty payload, so restarting
 // is itself the approval for a tool that keys on the presence of a resume. A
@@ -1045,7 +1045,7 @@ func (c *InterruptedCall[In, Out, Res]) Restart(resume Res) *Part {
 // by input, for a person who revised the request before approving it. The tool
 // re-executes with the new input, whatever its value (a nil pointer or map is
 // sent as JSON null), and the original stays on [ToolRestart.OriginalInput],
-// where [github.com/firebase/genkit/go/ai/tool.OriginalInput] reads it.
+// where [github.com/firebase/genkit/go/v2/ai/tool.OriginalInput] reads it.
 func (c *InterruptedCall[In, Out, Res]) RestartWithInput(input In, resume Res) *Part {
 	return buildRestartPart(c.Part, resume, input, true)
 }
@@ -1069,13 +1069,13 @@ func (c *InterruptedCall[In, Out, Res]) Respond(output Out) *Part {
 // tool with a resume type reads it by its JSON shape, validated against its
 // resume schema (see [ResumableToolAction.Definition]), unless it is
 // already a value of that type; or the WrapTool hook that held the
-// call, which reads it with [github.com/firebase/genkit/go/ai/tool.ResumeData],
+// call, which reads it with [github.com/firebase/genkit/go/v2/ai/tool.ResumeData],
 // after which the tool runs as a fresh call. It must serialize to a JSON object
 // (a struct or a map). nil is a bare restart, an empty object. For the tool's
 // own interrupt, restarting is itself the approval when the tool keys on the
 // presence of a resume, while a tool whose resume type has required fields
 // needs them filled in. A hook's hold needs the payload that hook names, such
-// as {"toolApproved": true} for [github.com/firebase/genkit/go/plugins/middleware.ToolApproval],
+// as {"toolApproved": true} for [github.com/firebase/genkit/go/v2/plugins/middleware.ToolApproval],
 // which refuses the call on any other restart, a bare one included.
 //
 //	for _, part := range resp.Interrupts() {

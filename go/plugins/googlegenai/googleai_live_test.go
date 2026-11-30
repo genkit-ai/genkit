@@ -19,9 +19,9 @@ package googlegenai_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	"github.com/firebase/genkit/go/v2/plugins/internal/livetest"
 	"google.golang.org/genai"
 )
 

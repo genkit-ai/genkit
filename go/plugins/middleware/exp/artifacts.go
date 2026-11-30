@@ -22,8 +22,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
 )
 
 // artifactsMarker tags the system prompt part injected by this middleware so it
@@ -53,7 +53,7 @@ const artifactsMarker = "artifacts-listing"
 //
 // Artifacts live on the active agent session, so this middleware only has an
 // effect when generation runs inside an agent invocation (see
-// [github.com/firebase/genkit/go/genkit/exp.DefineAgent]). With no active
+// [github.com/firebase/genkit/go/v2/exp.DefineAgent]). With no active
 // session the tools report that gracefully and the listing is empty.
 //
 // Usage:

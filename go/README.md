@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://pkg.go.dev/github.com/firebase/genkit/go"><img src="https://pkg.go.dev/badge/github.com/firebase/genkit/go.svg" alt="Go Reference"></a>
-  <a href="https://goreportcard.com/report/github.com/firebase/genkit/go"><img src="https://goreportcard.com/badge/github.com/firebase/genkit/go" alt="Go Report Card"></a>
+  <a href="https://pkg.go.dev/github.com/firebase/genkit/go/v2"><img src="https://pkg.go.dev/badge/github.com/firebase/genkit/go.svg" alt="Go Reference"></a>
+  <a href="https://goreportcard.com/report/github.com/firebase/genkit/go/v2"><img src="https://goreportcard.com/badge/github.com/firebase/genkit/go/v2" alt="Go Report Card"></a>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://genkit.dev/docs/overview/?lang=go">Documentation</a> &bull;
-  <a href="https://pkg.go.dev/github.com/firebase/genkit/go">API Reference</a> &bull;
+  <a href="https://pkg.go.dev/github.com/firebase/genkit/go/v2">API Reference</a> &bull;
   <a href="https://discord.gg/qXt5zzQKpc">Discord</a>
 </p>
 
@@ -41,7 +41,7 @@
 ## Installation
 
 ```bash
-go get github.com/firebase/genkit/go
+go get github.com/firebase/genkit/go/v2
 ```
 
 ## Quick Start
@@ -56,9 +56,9 @@ import (
     "fmt"
     "log"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/ai"
+    "github.com/firebase/genkit/go/v2/plugins/googlegenai"
 )
 
 func main() {
@@ -170,7 +170,7 @@ Agents run multi-turn conversations. Each one owns its turn loop and session sta
 > [!WARNING]
 > This API is in preview and may experience breaking changes in minor releases.
 
-Constructors live in `genkit/exp` (`genkitx`) and types and options in `ai/exp` (`aix`). Enable them with `genkit.WithExperimental()`.
+Constructors live in `exp` (`genkitx`) and types and options in `ai/exp` (`aix`). Enable them with `genkit.WithExperimental()`.
 
 [Docs](https://genkit.dev/docs/go/agents/overview/)
 

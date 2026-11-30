@@ -34,9 +34,9 @@ plugin struct fields.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/anthropic"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/ai"
+    "github.com/firebase/genkit/go/v2/plugins/anthropic"
 )
 
 ctx := context.Background()
@@ -86,9 +86,9 @@ so alias one of them:
 import (
     sdk "github.com/anthropics/anthropic-sdk-go"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/anthropic"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/ai"
+    "github.com/firebase/genkit/go/v2/plugins/anthropic"
 )
 
 response, err := genkit.Generate(ctx, g,

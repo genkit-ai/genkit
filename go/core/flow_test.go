@@ -22,10 +22,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/internal/registry"
-	"github.com/firebase/genkit/go/internal/tracingtest"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/core/tracing"
+	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/firebase/genkit/go/v2/internal/tracingtest"
 )
 
 func TestRunInFlow(t *testing.T) {

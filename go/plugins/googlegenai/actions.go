@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core/api"
 	"google.golang.org/genai"
 )
 

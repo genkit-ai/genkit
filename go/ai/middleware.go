@@ -21,9 +21,9 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // Hooks is the per-call bundle of hook functions produced by a [Middleware]'s

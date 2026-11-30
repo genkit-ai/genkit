@@ -23,8 +23,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/yosida95/uritemplate/v3"
 )
 

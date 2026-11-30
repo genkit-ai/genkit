@@ -34,8 +34,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // Interrupt returns the error a tool function returns to pause generation and

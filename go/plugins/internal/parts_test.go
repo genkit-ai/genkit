@@ -19,7 +19,7 @@ package internal
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/google/go-cmp/cmp"
 )
 

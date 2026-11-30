@@ -21,8 +21,8 @@ import (
 	"log/slog"
 	"reflect"
 
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // LoadCatalog registers an A2UI catalog in the Genkit registry under the key

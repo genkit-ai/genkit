@@ -25,9 +25,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/core/logger"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // augmentWithContextOptions configures how a request is augmented with context.

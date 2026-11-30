@@ -40,10 +40,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	oai "github.com/firebase/genkit/go/plugins/compat_oai/openai"
-	"github.com/firebase/genkit/go/plugins/server"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	oai "github.com/firebase/genkit/go/v2/plugins/compat_oai/openai"
+	"github.com/firebase/genkit/go/v2/plugins/server"
 	"github.com/openai/openai-go"
 )
 

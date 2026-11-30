@@ -23,7 +23,7 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // wrapAPIError wraps a [genai.APIError] in a [status.Error] whose status

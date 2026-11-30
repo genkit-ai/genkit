@@ -20,7 +20,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 var actionCtxKey = base.NewContextKey[int]()

@@ -30,8 +30,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // SchemaRef returns a JSON schema reference map for the given name.

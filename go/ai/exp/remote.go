@@ -33,11 +33,11 @@ import (
 
 	"go.opentelemetry.io/otel/propagation"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/wire"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/wire"
 )
 
 // --- RemoteAgentOption ---
@@ -117,7 +117,7 @@ func WithAgentMetadata(meta *AgentMetadata) RemoteAgentOption {
 // --- NewRemoteAgent ---
 
 // NewRemoteAgent returns a handle to an agent that a Genkit app serves over
-// HTTP, in Go (the genkit/exp package's AgentRoutes layout), JS, or Dart. url
+// HTTP, in Go (the genkitx package's AgentRoutes layout), JS, or Dart. url
 // is the agent's turn route (e.g. "https://billing.internal/agents/billing");
 // the snapshot companions are at url+"/getSnapshot", url+"/waitForSnapshot",
 // and url+"/abort", unless [WithRouteURLs] puts them elsewhere. It performs no
@@ -131,7 +131,7 @@ func WithAgentMetadata(meta *AgentMetadata) RemoteAgentOption {
 //
 // To call the agent by name (from the agents middleware, the Dev UI, or
 // [LookupAgent]), register the handle with [AgentHandle.Register], or use the
-// genkit/exp package's DefineRemoteAgent.
+// genkitx package's DefineRemoteAgent.
 //
 // It panics if name is empty or url, or a URL [WithRouteURLs] sets, is not
 // an absolute http or https URL without user info, query, or fragment.
@@ -228,7 +228,7 @@ const (
 )
 
 // httpTransport reaches an agent that a Genkit app serves over HTTP, through
-// the routes of the genkit/exp package's AgentRoutes layout, speaking the
+// the routes of the genkitx package's AgentRoutes layout, speaking the
 // wire format in internal/wire.
 type httpTransport struct {
 	name    string
@@ -559,7 +559,7 @@ func olderGenkitError(mediaType string, body []byte) bool {
 // inputs of an invocation one after another, each as its own turn on the
 // transport, and carries the session from one turn to the next; a detach
 // applies to the input that carries it. Serving layouts that list every agent
-// (the genkit/exp package's AllAgentRoutes) skip it, so a server does not
+// (the genkitx package's AllAgentRoutes) skip it, so a server does not
 // expose another service's agent with its own credentials.
 //
 // Like every registration, it panics if r already holds an agent by the same

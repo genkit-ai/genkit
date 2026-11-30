@@ -40,10 +40,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/zai"
-	"github.com/firebase/genkit/go/plugins/server"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/compat_oai/zai"
+	"github.com/firebase/genkit/go/v2/plugins/server"
 )
 
 // JokeRequest is what the flow takes. A struct rather than a bare string lets

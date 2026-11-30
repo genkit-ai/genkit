@@ -29,9 +29,9 @@ to use another compatible endpoint.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/zai"
+    genkit "github.com/firebase/genkit/go/v2"
+    "github.com/firebase/genkit/go/v2/ai"
+    "github.com/firebase/genkit/go/v2/plugins/compat_oai/zai"
 )
 
 ctx := context.Background()

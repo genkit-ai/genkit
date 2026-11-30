@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/v2/core/status"
 )
 
 // StreamEventType indicates the type of stream event.

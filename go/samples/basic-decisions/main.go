@@ -95,11 +95,11 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
-	systemonex "github.com/firebase/genkit/go/plugins/systemone/exp"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	"github.com/firebase/genkit/go/v2/plugins/server"
+	systemonex "github.com/firebase/genkit/go/v2/plugins/systemone/exp"
 	"google.golang.org/genai"
 )
 

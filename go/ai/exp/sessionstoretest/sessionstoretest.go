@@ -45,7 +45,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai/exp"
+	"github.com/firebase/genkit/go/v2/ai/exp"
 )
 
 const (

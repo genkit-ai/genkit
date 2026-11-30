@@ -21,9 +21,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // PromptFn is a function that generates a prompt from a prompt's input.
@@ -418,7 +418,7 @@ func WithInputSchema(schema map[string]any) InputSchemaOption {
 
 // WithInputSchemaName sets a pre-registered schema by name for the input.
 // The schema is resolved from the registry at execution time; register it with
-// [github.com/firebase/genkit/go/genkit.DefineSchema].
+// [github.com/firebase/genkit/go/v2.DefineSchema].
 func WithInputSchemaName(name string) InputSchemaOption {
 	return &inputOptions{InputSchema: core.SchemaRef(name)}
 }
@@ -711,7 +711,7 @@ func WithOutputSchema(schema map[string]any) OutputSchemaOption {
 }
 
 // WithOutputSchemaName sets the schema name that will be resolved at execution time.
-// Register the schema with [github.com/firebase/genkit/go/genkit.DefineSchema].
+// Register the schema with [github.com/firebase/genkit/go/v2.DefineSchema].
 func WithOutputSchemaName(name string) OutputSchemaOption {
 	return &outputOptions{
 		OutputSchema: core.SchemaRef(name),

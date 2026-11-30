@@ -19,7 +19,7 @@ package uri
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 func TestData(t *testing.T) {

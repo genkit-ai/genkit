@@ -29,12 +29,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/registry"
-	"github.com/firebase/genkit/go/internal/tracingtest"
-	test_utils "github.com/firebase/genkit/go/tests/utils"
+	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/firebase/genkit/go/v2/internal/tracingtest"
+	test_utils "github.com/firebase/genkit/go/v2/tests/utils"
 	"github.com/google/go-cmp/cmp"
 )
 

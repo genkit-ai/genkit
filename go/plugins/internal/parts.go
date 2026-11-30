@@ -19,7 +19,7 @@ package internal
 import (
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 // MergeAdjacentText merges each run of adjacent text parts, and each run of

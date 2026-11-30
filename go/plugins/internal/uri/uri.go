@@ -23,7 +23,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/firebase/genkit/go/v2/ai"
 )
 
 // Data returns the content type and bytes of the media part.

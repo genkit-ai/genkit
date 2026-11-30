@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/auth"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
+	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
 	"google.golang.org/genai"
 )
 

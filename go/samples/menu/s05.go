@@ -21,8 +21,8 @@ import (
 	"encoding/base64"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
 	"google.golang.org/genai"
 )
 

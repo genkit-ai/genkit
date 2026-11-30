@@ -78,12 +78,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
+	genkit "github.com/firebase/genkit/go/v2"
+	"github.com/firebase/genkit/go/v2/ai"
+	aix "github.com/firebase/genkit/go/v2/ai/exp"
+	genkitx "github.com/firebase/genkit/go/v2/exp"
+	"github.com/firebase/genkit/go/v2/plugins/middleware"
+	middlewarex "github.com/firebase/genkit/go/v2/plugins/middleware/exp"
 )
 
 // The incident: checkout-api started failing at 14:03. The logs and the deploy
