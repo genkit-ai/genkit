@@ -474,8 +474,9 @@ describe('client', () => {
             setImmediate(() => abort.abort());
             return nodeBody(body);
           }).decide('jev', request, { signal: abort.signal }),
+          // The cancel ends the wait itself, before the transport's error.
           (e: GenkitError) =>
-            e.status === 'CANCELLED' && /user aborted a request/.test(e.message)
+            e.status === 'CANCELLED' && /aborted by the caller/.test(e.message)
         );
         assert.strictEqual(calls, 1);
         // The read ended because the transport destroyed the body.
@@ -658,6 +659,52 @@ describe('client', () => {
     });
     assert.deepStrictEqual(server.bodies.at(-1)?.trace, { id: 't1', at: [1] });
   });
+
+  it(
+    'ends the wait at once on a cancel, even if fetch ignores the signal',
+    { timeout: 5_000 },
+    async () => {
+      const abort = new AbortController();
+      let answer!: (resp: Response) => void;
+      const own = new Client({
+        // Ignores init.signal, and answers only when told to.
+        fetch: () => new Promise<Response>((resolve) => (answer = resolve)),
+        baseUrl: server.url,
+        apiKey: 'key',
+        endpoint: { name: 'test', path: '/v1/systemone', modelsPath: '' },
+      });
+      const call = own.decide('jev', request, { signal: abort.signal });
+      setImmediate(() => abort.abort());
+      await assert.rejects(call, (e: GenkitError) => e.status === 'CANCELLED');
+      // A late answer is dropped: its body is not read, and nothing is
+      // reported as unhandled.
+      const late = new Response(
+        JSON.stringify({ model: 'jev', answers: { urgent: {} } })
+      );
+      answer(late);
+      await new Promise((r) => setImmediate(r));
+      assert.strictEqual(late.bodyUsed || late.body?.locked, true);
+    }
+  );
+
+  it(
+    'ends the wait at once on a cancel, even if fetch never settles',
+    { timeout: 5_000 },
+    async () => {
+      const abort = new AbortController();
+      const own = new Client({
+        fetch: () => new Promise<Response>(() => {}),
+        baseUrl: server.url,
+        apiKey: 'key',
+        endpoint: { name: 'test', path: '/v1/systemone', modelsPath: '' },
+      });
+      setTimeout(() => abort.abort(), 20);
+      await assert.rejects(
+        own.decide('jev', request, { signal: abort.signal }),
+        (e: GenkitError) => e.status === 'CANCELLED'
+      );
+    }
+  );
 
   it('sends a per-request key, and leaves a timeout to a caller fetch', async () => {
     let init: RequestInit | undefined;

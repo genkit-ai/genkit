@@ -374,15 +374,16 @@ export class Client {
         -1
       );
     }
-    const attempt = anySignal(
-      [signal, timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined].filter(
-        (s): s is AbortSignal => !!s
-      )
-    );
-    let resp: Response;
-    let text: string;
-    try {
-      resp = await this.options.fetch(url, {
+    const outside = [
+      signal,
+      timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+    ].filter((s): s is AbortSignal => !!s);
+    const attempt = anySignal(outside);
+    // Ends the wait when the caller or the timeout gives up, even if a fetch
+    // of your own ignores its signal and answers late, or never.
+    const givenUp = rejectOnAbort(outside);
+    const work = (async () => {
+      const resp = await this.options.fetch(url, {
         method,
         headers: requestHeaders,
         body: payload,
@@ -391,7 +392,22 @@ export class Client {
         // never depends on the transport's redirect rules.
         redirect: 'manual',
       });
-      text = await readBody(resp, attempt.abort);
+      if (attempt.signal.aborted) {
+        // An answer that came after the attempt was given up is dropped.
+        discardBody(resp);
+        throw attempt.signal.reason;
+      }
+      return {
+        resp,
+        text: await readBody(resp, attempt.abort, attempt.signal),
+      };
+    })();
+    // Once the wait is given up, how the work ends is of no interest.
+    work.catch(() => {});
+    let resp: Response;
+    let text: string;
+    try {
+      ({ resp, text } = await Promise.race([work, givenUp.promise]));
     } catch (e) {
       if (signal?.aborted) throw stopped(endpoint.name, signal, e);
       if (e instanceof BodyRefused) {
@@ -421,6 +437,7 @@ export class Client {
       );
     } finally {
       attempt.release();
+      givenUp.release();
     }
     if (resp.ok) return { text };
     const code = resp.status;
@@ -572,6 +589,49 @@ function anySignal(signals: AbortSignal[]): {
   };
 }
 
+/**
+ * A promise that rejects with the reason of the first of the given signals to
+ * abort, and never settles otherwise. `release` removes its listeners.
+ */
+function rejectOnAbort(signals: AbortSignal[]): {
+  promise: Promise<never>;
+  release: () => void;
+} {
+  const listeners: [AbortSignal, () => void][] = [];
+  const promise = new Promise<never>((_resolve, reject) => {
+    for (const signal of signals) {
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      listeners.push([signal, onAbort]);
+    }
+  });
+  return {
+    promise,
+    release: () => {
+      for (const [signal, onAbort] of listeners) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    },
+  };
+}
+
+/** Lets go of a response body that will not be read. */
+function discardBody(resp: Response): void {
+  const body = resp?.body as unknown;
+  if (!body) return;
+  if (typeof (body as ReadableStream).cancel === 'function') {
+    if (!(body as ReadableStream).locked) {
+      (body as ReadableStream).cancel().catch(() => {});
+    }
+  } else {
+    (body as { destroy?: () => void }).destroy?.();
+  }
+}
+
 function isThenable(value: unknown): boolean {
   return (
     !!value &&
@@ -613,10 +673,33 @@ function hook<T>(name: string, which: 'route' | 'unwrap', run: () => T): T {
  * connection for node-fetch v2, whose body is a Node.js stream that does not
  * reach the socket when destroyed. Each refusal aborts first, while the read
  * still listens to the body: node-fetch v2 emits the abort as an error on
- * the body, and with no listener left that error would be uncaught.
+ * the body, and with no listener left that error would be uncaught. When
+ * `signal` aborts, the read lets go of the body, so a transport that ignores
+ * the signal is not read on after the caller has given up.
  */
-async function readBody(resp: Response, abort: () => void): Promise<string> {
+async function readBody(
+  resp: Response,
+  abort: () => void,
+  signal: AbortSignal
+): Promise<string> {
   if (!resp.body) return '';
+  let letGo: (() => void) | undefined;
+  const onAbort = () => letGo?.();
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    return await readChunks(resp.body as unknown, abort, (stop) => {
+      letGo = stop;
+    });
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+async function readChunks(
+  body: unknown,
+  abort: () => void,
+  onStart: (letGo: () => void) => void
+): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   // Returns why a chunk is refused, or undefined once it is kept. A string
@@ -636,9 +719,9 @@ async function readBody(resp: Response, abort: () => void): Promise<string> {
     chunks.push(bytes);
     return undefined;
   };
-  const body = resp.body as unknown;
   if (typeof (body as ReadableStream).getReader === 'function') {
     const reader = (body as ReadableStream<unknown>).getReader();
+    onStart(() => reader.cancel().catch(() => {}));
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -657,6 +740,7 @@ async function readBody(resp: Response, abort: () => void): Promise<string> {
     // A fetch of your own may hand back a Node.js stream as the body, as
     // node-fetch v2 does; it is async iterable.
     const stream = body as AsyncIterable<unknown> & { destroy?: () => void };
+    onStart(() => stream.destroy?.());
     for await (const chunk of stream) {
       const refused = take(chunk);
       if (refused) {

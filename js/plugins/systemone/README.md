@@ -446,8 +446,9 @@ class with no `toJSON` (INVALID_ARGUMENT). A Date, or any object with a
 Each attempt is bounded at 30 seconds with the global `fetch`, which is looked
 up per request, and by your own `fetch` when you pass one, unless
 `timeoutMs`, a whole number of milliseconds from 1 to 2^31 - 1, says otherwise.
-A request the caller aborts fails with CANCELLED, or DEADLINE_EXCEEDED when its
-signal's reason is a timeout; Go returns the context's own cause. Requests that fail to connect, time out, are rate
+A request the caller aborts fails with CANCELLED at once, even when your own
+`fetch` ignores the signal, and an answer that comes after is dropped; or
+DEADLINE_EXCEEDED when its signal's reason is a timeout; Go returns the context's own cause. Requests that fail to connect, time out, are rate
 limited, or hit a server error other than 501 and 505 are retried twice, with
 `Retry-After` honored up to 30 seconds. These retries stack with a `retry()`
 middleware on top, so a call can make up to three attempts for each of its
