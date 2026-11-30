@@ -37,7 +37,9 @@ describe(
 
     after(async () => {
       await redis.del(
-        ...[1, 2, 3, 4, 5, 6, 7].map((i) => `${keyPrefix}test-stream-${i}`)
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+          (i) => `${keyPrefix}test-stream-${i}`
+        )
       );
     });
 
@@ -82,6 +84,59 @@ describe(
       assert.strictEqual(events.length, 2);
       assert.strictEqual(events[1].type, 'error');
       assert.strictEqual(events[1].err.message, 'test error');
+    });
+
+    it('should store only the message and status of an error', async () => {
+      const streamId = 'test-stream-8';
+      const stream = await streamManager.open(streamId);
+      const err: any = new Error('test error');
+      err.status = 'INTERNAL';
+      err.headers = { authorization: 'Bearer secret' };
+
+      await stream.error(err);
+
+      const events = await readEvents(streamId);
+      assert.deepStrictEqual(events[1].err, {
+        message: 'test error',
+        status: 'INTERNAL',
+      });
+    });
+
+    it('should expire a stream and refresh the TTL on each write', async () => {
+      const streamId = 'test-stream-9';
+      streamManager = new UpstashStreamManager({
+        redis,
+        keyPrefix,
+        ttlSeconds: 120,
+      });
+      const stream = await streamManager.open(streamId);
+      const ttlAfterOpen = await redis.ttl(keyPrefix + streamId);
+      assert.ok(ttlAfterOpen > 0 && ttlAfterOpen <= 120);
+
+      await redis.expire(keyPrefix + streamId, 10);
+      await stream.write('a');
+      const ttlAfterWrite = await redis.ttl(keyPrefix + streamId);
+      assert.ok(ttlAfterWrite > 10 && ttlAfterWrite <= 120);
+    });
+
+    it('should reject invalid stream ids', async () => {
+      for (const streamId of ['a:b', 'a*', 'a,b', '']) {
+        await assert.rejects(streamManager.open(streamId), (err: any) => {
+          assert.strictEqual(err.status, 'INVALID_ARGUMENT');
+          return true;
+        });
+        await assert.rejects(
+          streamManager.subscribe(streamId, {
+            onChunk: () => {},
+            onDone: () => {},
+            onError: () => {},
+          }),
+          (err: any) => {
+            assert.strictEqual(err.status, 'INVALID_ARGUMENT');
+            return true;
+          }
+        );
+      }
     });
 
     it('should subscribe to a stream', async () => {

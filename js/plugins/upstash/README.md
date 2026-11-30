@@ -45,6 +45,4 @@ app.listen(8080);
 
 `redis` defaults to `Redis.fromEnv()`. Each stream is stored as a Redis stream under `keyPrefix + streamId` (`keyPrefix` defaults to `genkit-streams:`).
 
-### Limitations
-
-Streams are not expired automatically. Delete old stream keys yourself, for example with a scheduled job, if you don't need them after the flow finishes.
+Stream keys expire `ttlSeconds` after their last event (defaults to 3600), so a client can reconnect to a finished stream until then. Stream ids may only contain letters, digits, `-` and `_`.
