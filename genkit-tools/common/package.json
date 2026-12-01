@@ -24,7 +24,7 @@
     "axios": "catalog:",
     "chokidar": "^5.0.0",
     "colorette": "catalog:",
-    "configstore": "^7.1.0",
+    "configstore": "^8.0.0",
     "cors": "catalog:",
     "express": "catalog:",
     "get-port": "catalog:",
