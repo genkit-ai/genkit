@@ -315,7 +315,7 @@ describe('Structured Output Tests', () => {
           name: z.string(),
         }),
       },
-      streamingCallback: () => {},
+      onChunk: () => {},
     });
 
     const requestBody = getStreamRequest(mockClient, 'beta');
@@ -441,7 +441,7 @@ describe('Structured Output Tests', () => {
       config: {
         output_format: outputFormat,
       },
-      streamingCallback: () => {},
+      onChunk: () => {},
     });
 
     const requestBody = getStreamRequest(mockClient, 'beta');
@@ -530,7 +530,7 @@ describe('Structured Output Tests', () => {
           name: z.string(),
         }),
       },
-      streamingCallback: () => {},
+      onChunk: () => {},
     });
 
     const requestBody = getStreamRequest(mockClient, 'beta');
@@ -1055,7 +1055,7 @@ describe('Structured Output Tests', () => {
         constrained: true,
         schema: z.object({ name: z.string() }),
       },
-      streamingCallback: () => {},
+      onChunk: () => {},
     });
 
     const apiRequest = getStreamRequest(mockClient, 'stable');

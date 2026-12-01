@@ -596,7 +596,6 @@ export function toInteractionSpeechConfig(
  *    so other thinking fields (e.g. `thinkingBudget`) are dropped; a budget
  *    of 0 is reported as `thinkingConfig.thinkingBudget: 0` (it can't turn
  *    thinking off here, which deserves its own warning);
- *  - `contextCache` (not implemented by this plugin) is dropped;
  *  - `topK` is dropped: there's no `top_k` in the Interactions
  *    `generation_config` (Gemini Enterprise Agent Platform rejects it with a
  *    400; the Gemini API accepts and ignores it);
@@ -616,8 +615,6 @@ export function toInteractionGenerationConfig(
     speechConfig,
     thinkingConfig,
     thinking_config,
-    contextCache,
-    context_cache,
     topK,
     top_k,
     // Sent as `response_format` entries (see toInteractionResponseFormat).
@@ -655,10 +652,6 @@ export function toInteractionGenerationConfig(
         onDropped?.(`thinkingConfig.${key}`);
       }
     }
-  }
-
-  if (contextCache !== undefined || context_cache !== undefined) {
-    onDropped?.('contextCache');
   }
 
   if (topK !== undefined || top_k !== undefined) {
