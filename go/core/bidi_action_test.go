@@ -770,8 +770,8 @@ func TestBidiNilInitSkipsValidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunJSON: %v", err)
 		}
-		if string(out) != `"default: hello"` {
-			t.Errorf("output = %s, want %q", out, "default: hello")
+		if string(out.Result) != `"default: hello"` {
+			t.Errorf("output = %s, want %q", out.Result, "default: hello")
 		}
 	})
 

@@ -32,7 +32,7 @@ import (
 // in the package documentation. A redeclared method shadows the promoted one,
 // so a forwarder that calls itself instead of the embedded action recurses
 // until the stack overflows. Exercise every forwarder: Generate and Embed
-// are covered elsewhere, but RunJSON and RunJSONWithTelemetry are not called
+// are covered elsewhere, but RunJSON and RunJSON are not called
 // anywhere else in the suite, which is exactly where such a mistake would
 // survive.
 func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
@@ -98,20 +98,12 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 				t.Errorf("Register() did not reach the registry: no action at key %q", desc.Key)
 			}
 
-			out, err := tt.action.RunJSON(context.Background(), json.RawMessage(tt.input), nil)
+			res, err := tt.action.RunJSON(context.Background(), json.RawMessage(tt.input), nil)
 			if err != nil {
 				t.Fatalf("RunJSON() error: %v", err)
 			}
-			if len(out) == 0 {
-				t.Error("RunJSON() returned no output")
-			}
-
-			res, err := tt.action.RunJSONWithTelemetry(context.Background(), json.RawMessage(tt.input), nil)
-			if err != nil {
-				t.Fatalf("RunJSONWithTelemetry() error: %v", err)
-			}
 			if res == nil || len(res.Result) == 0 {
-				t.Error("RunJSONWithTelemetry() returned no result")
+				t.Error("RunJSON() returned no result")
 			}
 		})
 	}
@@ -130,25 +122,10 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		call func() error
 	}{
 		{"model RunJSON", func() error { var m *ModelAction; _, err := m.RunJSON(ctx, in, nil); return err }},
-		{"model RunJSONWithTelemetry", func() error {
-			var m *ModelAction
-			_, err := m.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
 		{"embedder RunJSON", func() error { var e *EmbedderAction; _, err := e.RunJSON(ctx, in, nil); return err }},
-		{"embedder RunJSONWithTelemetry", func() error {
-			var e *EmbedderAction
-			_, err := e.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
 		{"tool RunJSON", func() error {
 			var tl *ToolAction[any, any]
 			_, err := tl.RunJSON(ctx, in, nil)
-			return err
-		}},
-		{"tool RunJSONWithTelemetry", func() error {
-			var tl *ToolAction[any, any]
-			_, err := tl.RunJSONWithTelemetry(ctx, in, nil)
 			return err
 		}},
 		{"tool RunRawMultipart", func() error {
@@ -164,11 +141,6 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		{"background RunJSON", func() error {
 			var b *BackgroundModelAction
 			_, err := b.RunJSON(ctx, in, nil)
-			return err
-		}},
-		{"background RunJSONWithTelemetry", func() error {
-			var b *BackgroundModelAction
-			_, err := b.RunJSONWithTelemetry(ctx, in, nil)
 			return err
 		}},
 		{"background Start", func() error {

@@ -682,7 +682,7 @@ func TestNewSnapshotActions_WaitAction(t *testing.T) {
 		t.Fatalf("wait action: %v", err)
 	}
 	var snap SessionSnapshot[any]
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	if err := json.Unmarshal(raw.Result, &snap); err != nil {
 		t.Fatalf("unmarshal snapshot: %v", err)
 	}
 	if snap.Status != SnapshotStatusCompleted {
@@ -703,7 +703,7 @@ func TestNewSnapshotActions_WaitAction(t *testing.T) {
 		t.Fatalf("capped wait action: %v", err)
 	}
 	snap = SessionSnapshot[any]{}
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	if err := json.Unmarshal(raw.Result, &snap); err != nil {
 		t.Fatalf("unmarshal snapshot: %v", err)
 	}
 	if snap.Status != SnapshotStatusPending {

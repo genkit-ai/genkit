@@ -301,16 +301,8 @@ func (a *Action[In, Out, Stream]) validateOutput(out Out, schema map[string]any)
 
 // RunJSON runs the action with a JSON input, and returns a JSON result. Like
 // [Action.Run], a failure carries whatever the function produced.
-func (a *Action[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (json.RawMessage, error) {
-	r, err := a.RunJSONWithTelemetry(ctx, input, cb)
-	if r == nil {
-		return nil, err
-	}
-	return r.Result, err
-}
-
-// RunJSONWithTelemetry runs the action with a JSON input, and returns a JSON result along with telemetry info.
-func (a *Action[In, Out, Stream]) RunJSONWithTelemetry(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
+// The result also carries the run's trace and span IDs.
+func (a *Action[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	return a.runJSONWithTelemetry(ctx, input, cb, a.fn, nil)
 }
 

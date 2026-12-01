@@ -551,20 +551,12 @@ func errNilTool(method string) error {
 // multipart response envelope, which is what the registry serves for this
 // tool. Prefer [ResumableToolAction.RunRaw], which unwraps the envelope's
 // output for a regular tool.
-func (t *ResumableToolAction[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (json.RawMessage, error) {
+// The result also carries the run's trace and span IDs.
+func (t *ResumableToolAction[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	if t == nil {
 		return nil, errNilTool("RunJSON")
 	}
 	return t.action.RunJSON(ctx, input, cb)
-}
-
-// RunJSONWithTelemetry is [ResumableToolAction.RunJSON] with the run's
-// telemetry returned alongside the output.
-func (t *ResumableToolAction[In, Out, Res]) RunJSONWithTelemetry(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if t == nil {
-		return nil, errNilTool("RunJSONWithTelemetry")
-	}
-	return t.action.RunJSONWithTelemetry(ctx, input, cb)
 }
 
 // RunRaw runs this tool using the provided raw map format data (JSON parsed as map[string]any).
@@ -592,7 +584,7 @@ func (t *ResumableToolAction[In, Out, Res]) RunRawMultipart(ctx context.Context,
 	}
 
 	var resp MultipartToolResponse
-	if err := json.Unmarshal(output, &resp); err != nil {
+	if err := json.Unmarshal(output.Result, &resp); err != nil {
 		return nil, status.Errorf(status.ErrInvalidOutput, "parsing output of tool %q: %w", t.Name(), err)
 	}
 	return &resp, nil

@@ -56,7 +56,7 @@ func TestActionRunJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
+	if !bytes.Equal(got.Result, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
@@ -85,8 +85,8 @@ func TestActionRunPartialResult(t *testing.T) {
 		if !errors.Is(err, boom) {
 			t.Fatalf("RunJSON err = %v, want boom", err)
 		}
-		if !bytes.Equal(raw, []byte("4")) {
-			t.Errorf("RunJSON result = %s, want the marshaled partial 4", raw)
+		if !bytes.Equal(raw.Result, []byte("4")) {
+			t.Errorf("RunJSON result = %s, want the marshaled partial 4", raw.Result)
 		}
 	})
 
@@ -95,7 +95,7 @@ func TestActionRunPartialResult(t *testing.T) {
 		a := defineStreamingAction(r, "test/nothing", api.ActionTypeCustom, nil, nil,
 			func(_ context.Context, _ int, _ noStream) (*int, error) { return nil, boom })
 
-		res, err := a.RunJSONWithTelemetry(context.Background(), []byte("3"), nil)
+		res, err := a.RunJSON(context.Background(), []byte("3"), nil)
 		if !errors.Is(err, boom) {
 			t.Fatalf("err = %v, want boom", err)
 		}
@@ -519,7 +519,7 @@ func TestLookupActionFor(t *testing.T) {
 	})
 }
 
-func TestRunJSONWithTelemetry(t *testing.T) {
+func TestRunJSON(t *testing.T) {
 	t.Run("returns telemetry info with result", func(t *testing.T) {
 		r := registry.New()
 		fn := func(ctx context.Context, input int) (int, error) {
@@ -527,10 +527,10 @@ func TestRunJSONWithTelemetry(t *testing.T) {
 		}
 		a := defineAction(r, "test/telemetry", api.ActionTypeCustom, nil, nil, fn)
 
-		result, err := a.RunJSONWithTelemetry(context.Background(), []byte("5"), nil)
+		result, err := a.RunJSON(context.Background(), []byte("5"), nil)
 
 		if err != nil {
-			t.Fatalf("RunJSONWithTelemetry error: %v", err)
+			t.Fatalf("RunJSON error: %v", err)
 		}
 		if result == nil {
 			t.Fatal("result is nil")
@@ -567,10 +567,10 @@ func TestRunJSONWithTelemetry(t *testing.T) {
 			return nil
 		}
 
-		result, err := a.RunJSONWithTelemetry(context.Background(), []byte("3"), cb)
+		result, err := a.RunJSON(context.Background(), []byte("3"), cb)
 
 		if err != nil {
-			t.Fatalf("RunJSONWithTelemetry error: %v", err)
+			t.Fatalf("RunJSON error: %v", err)
 		}
 		if result == nil {
 			t.Fatal("result is nil")
@@ -587,7 +587,7 @@ func TestRunJSONWithTelemetry(t *testing.T) {
 		}
 		a := defineAction(r, "test/invalidInput", api.ActionTypeCustom, nil, nil, fn)
 
-		_, err := a.RunJSONWithTelemetry(context.Background(), []byte("not valid json"), nil)
+		_, err := a.RunJSON(context.Background(), []byte("not valid json"), nil)
 
 		if err == nil {
 			t.Error("expected error for invalid JSON, got nil")

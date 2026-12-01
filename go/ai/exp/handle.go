@@ -693,7 +693,7 @@ func callJSON[Resp any](ctx context.Context, agentName string, act api.Action, w
 		return nil, err
 	}
 	var resp Resp
-	if err := json.Unmarshal(raw, &resp); err != nil {
+	if err := json.Unmarshal(raw.Result, &resp); err != nil {
 		return nil, fmt.Errorf("agent %q: unmarshal %s response: %w", agentName, what, err)
 	}
 	return &resp, nil

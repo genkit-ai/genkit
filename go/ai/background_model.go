@@ -118,20 +118,12 @@ func (b *BackgroundModelAction) SupportsCancel() bool { return b.backgroundActio
 // RunJSON starts an operation from a JSON-encoded [ModelRequest] and returns
 // the JSON-encoded operation. The framework uses it to serve reflection and
 // registry-driven calls; prefer [BackgroundModelAction.Start].
-func (b *BackgroundModelAction) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (json.RawMessage, error) {
+// The result also carries the run's trace and span IDs.
+func (b *BackgroundModelAction) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.RunJSON: model called on a nil background model; check that all background models are defined")
 	}
 	return b.backgroundAction.RunJSON(ctx, input, cb)
-}
-
-// RunJSONWithTelemetry is [BackgroundModelAction.RunJSON] with the run's
-// telemetry returned alongside the output.
-func (b *BackgroundModelAction) RunJSONWithTelemetry(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if b == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.RunJSONWithTelemetry: model called on a nil background model; check that all background models are defined")
-	}
-	return b.backgroundAction.RunJSONWithTelemetry(ctx, input, cb)
 }
 
 // ModelOperation is a background operation for a model.
