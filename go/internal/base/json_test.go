@@ -19,7 +19,6 @@ package base
 import (
 	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -260,10 +259,8 @@ func TestInferJSONSchema_RecursiveTypes(t *testing.T) {
 		if len(defs) != 1 {
 			t.Fatalf("$defs = %v, want one definition", defs)
 		}
-		for name := range defs {
-			if strings.ContainsAny(name, "/[]~") {
-				t.Errorf("definition name %q is not a plain JSON pointer segment", name)
-			}
+		if _, ok := defs["recursiveTree_string"]; !ok {
+			t.Errorf("$defs = %v, want recursiveTree_string", defs)
 		}
 	})
 
@@ -279,6 +276,14 @@ func TestInferJSONSchema_RecursiveTypes(t *testing.T) {
 		want := []string{"#/$defs/Node", "#/$defs/Node_2", "#/$defs/Node"}
 		if diff := cmp.Diff(want, refs); diff != "" {
 			t.Errorf("refs diff (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("generic type argument from another package", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema(recursiveTree[time.Duration]{}))
+		defs, _ := got["$defs"].(map[string]any)
+		if _, ok := defs["recursiveTree_Duration"]; !ok {
+			t.Errorf("$defs = %v, want recursiveTree_Duration", defs)
 		}
 	})
 

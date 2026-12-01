@@ -17,6 +17,7 @@ package ai
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -398,7 +399,7 @@ func (j jsonlFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 		return nil, status.Errorf(status.ErrInvalidSchema, "schema must be an array of objects for JSONL format")
 	}
 
-	jsonBytes, err := json.Marshal(schema["items"])
+	jsonBytes, err := json.Marshal(itemSchema(schema))
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "marshalling schema to JSONL: %w", err)
 	}
@@ -509,7 +510,7 @@ func (a arrayFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 		return nil, status.Errorf(status.ErrInvalidSchema, "schema must be an array of objects for array format")
 	}
 
-	jsonBytes, err := json.Marshal(schema["items"])
+	jsonBytes, err := json.Marshal(itemSchema(schema))
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "marshalling schema to JSON: %w", err)
 	}
@@ -660,4 +661,27 @@ func (e *enumHandler) parseEnum(text string) (string, error) {
 	}
 
 	return trimmed, nil
+}
+
+// itemSchema returns the items schema of the array schema for the model's
+// instructions, with the array's definitions beside it, so that a $ref in an
+// item, which a recursive item type has, still resolves.
+func itemSchema(schema map[string]any) any {
+	items, ok := schema["items"].(map[string]any)
+	if !ok {
+		return schema["items"]
+	}
+	var out map[string]any
+	for _, key := range []string{"$defs", "definitions"} {
+		if defs, ok := schema[key]; ok {
+			if out == nil {
+				out = maps.Clone(items)
+			}
+			out[key] = defs
+		}
+	}
+	if out == nil {
+		return items
+	}
+	return out
 }

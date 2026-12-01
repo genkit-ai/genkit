@@ -1418,3 +1418,33 @@ func TestJSONLFormatterParseMessage(t *testing.T) {
 		}
 	})
 }
+
+// TestArrayFormatsCarryDefinitions pins that the array and jsonl instructions
+// give the model the definitions a recursive item type refers to.
+func TestArrayFormatsCarryDefinitions(t *testing.T) {
+	node := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"children": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/Node"}},
+		},
+	}
+	schema := map[string]any{
+		"type":  "array",
+		"items": node,
+		"$defs": map[string]any{"Node": node},
+	}
+	for name, formatter := range map[string]Formatter{"array": arrayFormatter{}, "jsonl": jsonlFormatter{}} {
+		t.Run(name, func(t *testing.T) {
+			handler, err := formatter.Handler(schema)
+			if err != nil {
+				t.Fatalf("Handler() error = %v", err)
+			}
+			if !strings.Contains(handler.Instructions(), `"$defs":{"Node"`) {
+				t.Errorf("Instructions() = %q, want the item schema with its $defs", handler.Instructions())
+			}
+		})
+	}
+	if _, ok := node["$defs"]; ok {
+		t.Error("Handler() modified the items schema")
+	}
+}

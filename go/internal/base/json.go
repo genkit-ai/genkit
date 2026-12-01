@@ -174,7 +174,12 @@ func newSchemaDefs() *schemaDefs {
 func (d *schemaDefs) ref(t reflect.Type) string {
 	name, ok := d.names[t]
 	if !ok {
-		base := defNamePattern.ReplaceAllString(t.Name(), "_")
+		// Models see this name, so generic type arguments lose their package
+		// paths: Tree[github.com/acme/pkg.Leaf] becomes Tree_Leaf.
+		base := strings.Trim(defNamePattern.ReplaceAllString(pkgQualifierPattern.ReplaceAllString(t.Name(), ""), "_"), "_")
+		if base == "" {
+			base = "Type"
+		}
 		name = base
 		for i := 2; d.taken[name]; i++ {
 			name = fmt.Sprintf("%s_%d", base, i)
@@ -195,9 +200,13 @@ func (d *schemaDefs) complete(t reflect.Type, s *jsonschema.Schema) {
 	d.schemas[name] = &def
 }
 
+// pkgQualifierPattern matches the package path and name that qualify a type
+// argument in a generic type's name, such as "github.com/acme/pkg.".
+var pkgQualifierPattern = regexp.MustCompile(`(?:[A-Za-z0-9_.~-]+/)*[A-Za-z0-9_-]+\.`)
+
 // defNamePattern matches the characters of a Go type name (generic type
-// names carry package paths and brackets) that are left out of a $defs key.
-var defNamePattern = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
+// names carry brackets and commas) that are left out of a $defs key.
+var defNamePattern = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
 // ErrTypeMismatch reports that a value's Go type cannot be reinterpreted as
 // the requested type in [ConvertToExact].
