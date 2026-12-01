@@ -88,16 +88,20 @@ var jsonMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
 // InferJSONSchema infers a JSON schema from a Go value.
 //
 // Recursion is detected by stack: while a struct type T is being reflected, T
-// is marked in-progress. Any nested encounter of T (a self-reference) returns
-// an "any" schema; T is unmarked when its reflection completes. Each top-level
-// occurrence of T (siblings, repeats) gets its own full reflection — so a
-// struct used in multiple fields produces the correct schema each time.
+// is marked in-progress. A nested encounter of T (a self-reference) becomes a
+// reference to "#/$defs/<T>", and T's full schema is added to the root's
+// $defs once its reflection completes, so the schema stays closed and exact.
+// Each top-level occurrence of T (siblings, repeats) gets its own full
+// reflection, so a struct used in multiple fields produces the correct schema
+// each time. A recursive type that implements json.Marshaler may not encode
+// as its fields, so its self-references become an open schema instead.
 //
 // We can't observe reflection completion through the library's Mapper hook
 // alone, so each struct type is reflected via a sub-Reflector. The Mapper's
 // defer fires when the sub-Reflector returns, which is the exit point.
 func InferJSONSchema(x any) *jsonschema.Schema {
 	inProgress := make(map[reflect.Type]bool)
+	defs := newSchemaDefs()
 	var mapper func(reflect.Type) *jsonschema.Schema
 	mapper = func(t reflect.Type) *jsonschema.Schema {
 		// []any reflects to `{ type: "array", items: true }` which is not valid JSON schema.
@@ -115,7 +119,10 @@ func InferJSONSchema(x any) *jsonschema.Schema {
 			return nil
 		}
 		if inProgress[baseType] {
-			return anyStructSchema(baseType)
+			if implementsMarshaler(baseType) {
+				return anyStructSchema(baseType)
+			}
+			return &jsonschema.Schema{Ref: defs.ref(baseType)}
 		}
 
 		inProgress[baseType] = true
@@ -139,14 +146,58 @@ func InferJSONSchema(x any) *jsonschema.Schema {
 		}
 		s := sub.ReflectFromType(baseType)
 		s.Version = "" // suppress $schema on this nested schema
+		defs.complete(baseType, s)
 		return s
 	}
 
 	r := jsonschema.Reflector{DoNotReference: true, Anonymous: true, Mapper: mapper}
 	s := r.Reflect(x)
 	s.Version = ""
+	if len(defs.schemas) > 0 {
+		s.Definitions = defs.schemas
+	}
 	return s
 }
+
+// schemaDefs collects the $defs of the recursive types InferJSONSchema meets.
+type schemaDefs struct {
+	names   map[reflect.Type]string
+	taken   map[string]bool
+	schemas jsonschema.Definitions
+}
+
+func newSchemaDefs() *schemaDefs {
+	return &schemaDefs{names: map[reflect.Type]string{}, taken: map[string]bool{}, schemas: jsonschema.Definitions{}}
+}
+
+// ref returns the $ref for t, naming its definition on first use.
+func (d *schemaDefs) ref(t reflect.Type) string {
+	name, ok := d.names[t]
+	if !ok {
+		base := defNamePattern.ReplaceAllString(t.Name(), "_")
+		name = base
+		for i := 2; d.taken[name]; i++ {
+			name = fmt.Sprintf("%s_%d", base, i)
+		}
+		d.names[t], d.taken[name] = name, true
+	}
+	return "#/$defs/" + name
+}
+
+// complete records s as t's definition if t was referenced and has none yet.
+func (d *schemaDefs) complete(t reflect.Type, s *jsonschema.Schema) {
+	name, ok := d.names[t]
+	if !ok || d.schemas[name] != nil {
+		return
+	}
+	// A copy, so that $defs set on the root later never nests inside itself.
+	def := *s
+	d.schemas[name] = &def
+}
+
+// defNamePattern matches the characters of a Go type name (generic type
+// names carry package paths and brackets) that are left out of a $defs key.
+var defNamePattern = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
 
 // ErrTypeMismatch reports that a value's Go type cannot be reinterpreted as
 // the requested type in [ConvertToExact].
@@ -317,13 +368,18 @@ func ConvertTo[T any](v any) (T, bool) {
 // that implement json.Marshaler may serialize to a non-object, so we omit
 // `type: object` for them.
 func anyStructSchema(t reflect.Type) *jsonschema.Schema {
-	if t.Implements(jsonMarshalerType) || reflect.PointerTo(t).Implements(jsonMarshalerType) {
+	if implementsMarshaler(t) {
 		return &jsonschema.Schema{AdditionalProperties: jsonschema.TrueSchema}
 	}
 	return &jsonschema.Schema{
 		Type:                 "object",
 		AdditionalProperties: jsonschema.TrueSchema,
 	}
+}
+
+// implementsMarshaler reports whether t or *t implements json.Marshaler.
+func implementsMarshaler(t reflect.Type) bool {
+	return t.Implements(jsonMarshalerType) || reflect.PointerTo(t).Implements(jsonMarshalerType)
 }
 
 // MapToStruct converts a map[string]any to a struct of type T via JSON round-trip.
