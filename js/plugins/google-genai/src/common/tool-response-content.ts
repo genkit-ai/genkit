@@ -18,8 +18,7 @@ import type { MediaPart, Part } from 'genkit';
 import { extractMimeType } from './utils.js';
 
 // Helpers for mapping `toolResponse.content` (multipart tool responses) to
-// Gemini function responses. The plugin declares
-// `supports.toolResponseContent`, so it must deliver every part or degrade it
+// Gemini function responses: deliver every part the API accepts or degrade it
 // to text, never fail the request or drop it silently.
 
 /** The MIME type of a media part, from `contentType` or its URL. */

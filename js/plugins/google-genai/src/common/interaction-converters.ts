@@ -834,7 +834,7 @@ function videoProcessingOf(part: Part): Pick<VideoContent, 'processing'> {
 /**
  * Converts a tool response content part to a function result block. Parts the
  * API doesn't accept in function results are degraded to text instead of
- * failing the request (the plugin declares `supports.toolResponseContent`).
+ * failing the request.
  */
 function toInteractionToolResultContent(part: Part): FunctionResultSubcontent {
   if (part.text !== undefined) return { type: 'text', text: part.text };

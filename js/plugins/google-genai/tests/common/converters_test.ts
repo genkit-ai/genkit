@@ -290,6 +290,12 @@ describe('toGeminiMessage', () => {
                 { resource: { uri: 'demo://resource/1' } },
                 {
                   media: {
+                    contentType: 'text/plain',
+                    url: 'data:text/plain,hello%20world',
+                  },
+                },
+                {
+                  media: {
                     contentType: 'application/gzip',
                     url: 'data:application/gzip;base64,H4sI',
                   },
@@ -314,7 +320,7 @@ describe('toGeminiMessage', () => {
               name: 'files',
               response: {
                 name: 'files',
-                text: 'Resource: demo://resource/1\n[application/gzip content omitted: not supported by the model]',
+                text: 'Resource: demo://resource/1\nhello world\n[application/gzip content omitted: not supported by the model]',
               },
               parts: [
                 {

@@ -26,6 +26,7 @@ import {
 } from 'genkit/model';
 import { JSONPath } from 'jsonpath-plus';
 import {
+  decodeDataUrlText,
   isGeminiToolResultMimeType,
   mediaMimeType,
   toolContentNote,
@@ -210,11 +211,19 @@ function toGeminiToolResponse(part: Part): GeminiPart {
   for (const p of toolResponse.content ?? []) {
     if (p.text !== undefined) {
       text.push(p.text);
-    } else if (
-      p.media &&
-      isGeminiToolResultMimeType(mediaMimeType(p as MediaPart))
-    ) {
-      media.push(p as MediaPart);
+    } else if (p.media) {
+      const mimeType = mediaMimeType(p as MediaPart);
+      if (
+        mimeType.startsWith('text/') &&
+        mimeType !== 'text/csv' &&
+        p.media.url.startsWith('data:')
+      ) {
+        text.push(decodeDataUrlText(p.media.url));
+      } else if (isGeminiToolResultMimeType(mimeType)) {
+        media.push(p as MediaPart);
+      } else {
+        text.push(toolContentNote(p));
+      }
     } else {
       text.push(toolContentNote(p));
     }
