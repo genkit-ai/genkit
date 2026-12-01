@@ -110,7 +110,21 @@ function isToolV2Span(span: NestedSpanData): boolean {
   );
 }
 
-function parseToolSpanResult(span?: NestedSpanData): {
+/** Formats a fallback `actionId` when a `toolRequest` omits `ref`. */
+function formatSyntheticActionId(spanId: string, index: number): string {
+  return `${spanId}-action-${index + 1}`;
+}
+
+/** Returns true if `actionId` was synthesized by {@link formatSyntheticActionId} for `spanId`. */
+export function isSyntheticActionId(
+  actionId: string,
+  spanId?: string
+): boolean {
+  return Boolean(spanId && actionId.startsWith(`${spanId}-action-`));
+}
+
+/** Parses `output` and optional `content` parts from a tool execution span. */
+export function parseToolSpanResult(span?: NestedSpanData): {
   output?: unknown;
   content?: Part[];
 } {
@@ -313,6 +327,7 @@ function buildSingleToolAction(
       claimedToolSpanIds: ctx.claimedToolSpanIds,
       actionOutput: output,
       actionContent: content,
+      afterTimestamp: modelSpan.startTime,
     });
     resume = resolved.resumeInfo;
     output = resolved.resolvedOutput;
@@ -328,7 +343,7 @@ function buildSingleToolAction(
   const endTime = matchedSpan?.endTime || undefined;
 
   return {
-    actionId: req.ref || `${modelSpan.spanId}-action-${reqIdx + 1}`,
+    actionId: req.ref || formatSyntheticActionId(modelSpan.spanId, reqIdx),
     ...(matchedSpan ? { spanId: matchedSpan.spanId } : {}),
     name: req.name,
     type,

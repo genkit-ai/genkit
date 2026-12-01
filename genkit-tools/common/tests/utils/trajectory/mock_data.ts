@@ -854,3 +854,487 @@ export const MOCK_SESSION_SUBAGENT_TRACE_2: TraceData = makeTrace(
   ],
   { traceId: 'trace-2', startTime: 300, endTime: 600 }
 );
+
+/** Interrupt trace for cross-trace HITL `respond` pairing tests (`trace-int`). */
+export const MOCK_CROSS_TRACE_RESPOND_INT: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-1',
+      name: 'bankingAgent',
+      sessionId: 'sess-hitl-cross',
+      startTime: 100,
+      endTime: 300,
+      output: { finishReason: 'interrupted' },
+    }),
+    makeTurnSpan({
+      spanId: 'turn-1',
+      parentSpanId: 'agent-1',
+      turn: 1,
+      startTime: 105,
+      endTime: 295,
+    }),
+    makeSpan({
+      spanId: 'gen-1',
+      parentSpanId: 'turn-1',
+      displayName: 'generate',
+      startTime: 108,
+      endTime: 290,
+      attributes: {
+        'genkit:type': 'util',
+        'genkit:name': 'generate',
+        'genkit:output': JSON.stringify({
+          finishReason: 'interrupted',
+          message: {
+            role: 'model',
+            content: [
+              {
+                toolRequest: {
+                  name: 'userApproval',
+                  ref: 'call_373433',
+                  input: { action: 'Transfer Money' },
+                },
+                metadata: { interrupt: true },
+              },
+            ],
+          },
+        }),
+      },
+    }),
+    makeModelSpan({
+      spanId: 'm1',
+      parentSpanId: 'gen-1',
+      startTime: 110,
+      endTime: 250,
+      messages: [{ role: 'user', content: [{ text: 'Transfer $10,000' }] }],
+      outputMessage: {
+        role: 'model',
+        content: [
+          {
+            toolRequest: {
+              name: 'userApproval',
+              ref: 'call_373433',
+              input: { action: 'Transfer Money' },
+            },
+          },
+        ],
+      },
+    }),
+    makeToolSpan({
+      spanId: 'tool-1',
+      parentSpanId: 'gen-1',
+      name: 'userApproval',
+      startTime: 255,
+      endTime: 260,
+      input: { action: 'Transfer Money' },
+      status: { code: 2, message: '' },
+      attributes: {
+        'genkit:state': 'error',
+        'genkit:isFailureSource': true,
+      },
+    }),
+  ],
+  { traceId: 'trace-int', startTime: 100, endTime: 300 }
+);
+
+/** Resume trace (`respond` with multipart content and `finishReason: 'length'`). */
+export const MOCK_CROSS_TRACE_RESPOND_RES: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-2',
+      name: 'bankingAgent',
+      sessionId: 'sess-hitl-cross',
+      startTime: 500,
+      endTime: 700,
+      input: {
+        resume: {
+          respond: [
+            {
+              toolResponse: {
+                name: 'userApproval',
+                ref: 'call_373433',
+                output: { approved: false },
+                content: [{ text: 'Denied by approver' }],
+              },
+            },
+          ],
+        },
+      },
+      output: { finishReason: 'length' },
+    }),
+    makeTurnSpan({
+      spanId: 'turn-1-r',
+      parentSpanId: 'agent-2',
+      turn: 1,
+      startTime: 505,
+      endTime: 695,
+    }),
+    makeModelSpan({
+      spanId: 'm2',
+      parentSpanId: 'turn-1-r',
+      startTime: 510,
+      endTime: 680,
+      messages: [
+        { role: 'user', content: [{ text: 'Transfer $10,000' }] },
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'userApproval',
+                ref: 'call_373433',
+                output: { approved: false },
+              },
+            },
+          ],
+          metadata: { resumed: true },
+        },
+      ],
+      outputMessage: {
+        role: 'model',
+        content: [{ text: 'Transfer cancelled.' }],
+      },
+      finishReason: 'length',
+    }),
+  ],
+  { traceId: 'trace-res', startTime: 500, endTime: 700 }
+);
+
+/** Interrupt trace for cross-trace HITL `restart` pairing tests (`trace-int-r`). */
+export const MOCK_CROSS_TRACE_RESTART_INT: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-1',
+      name: 'travelAgent',
+      sessionId: 'sess-restart',
+      startTime: 100,
+      endTime: 300,
+      output: { finishReason: 'interrupted' },
+    }),
+    makeTurnSpan({
+      spanId: 'turn-1',
+      parentSpanId: 'agent-1',
+      turn: 1,
+      startTime: 105,
+      endTime: 295,
+    }),
+    makeModelSpan({
+      spanId: 'm1',
+      parentSpanId: 'turn-1',
+      startTime: 110,
+      endTime: 200,
+      messages: [{ role: 'user', content: [{ text: 'Book flight' }] }],
+      outputMessage: {
+        role: 'model',
+        content: [
+          {
+            toolRequest: {
+              ref: 'flt-1',
+              name: 'bookFlight',
+              input: { dest: 'SEA' },
+            },
+          },
+        ],
+      },
+    }),
+    makeToolSpan({
+      spanId: 'flt-span-1',
+      parentSpanId: 'turn-1',
+      name: 'bookFlight',
+      startTime: 210,
+      endTime: 240,
+      interrupt: { seatNeeded: true },
+      status: { code: 2, message: 'ToolInterruptError' },
+    }),
+  ],
+  { traceId: 'trace-int-r', startTime: 100, endTime: 300 }
+);
+
+/** Resume trace (`restart` with restarted `tool.v2` output and multipart content). */
+export const MOCK_CROSS_TRACE_RESTART_RES: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-2',
+      name: 'travelAgent',
+      sessionId: 'sess-restart',
+      startTime: 400,
+      endTime: 700,
+      input: {
+        resume: {
+          restart: [
+            {
+              toolRequest: {
+                ref: 'flt-1',
+                name: 'bookFlight',
+                input: { dest: 'SEA' },
+              },
+              metadata: { resumed: { seat: '14C' } },
+            },
+          ],
+        },
+      },
+      output: { finishReason: 'stop' },
+    }),
+    makeTurnSpan({
+      spanId: 'turn-1-r',
+      parentSpanId: 'agent-2',
+      turn: 1,
+      startTime: 405,
+      endTime: 695,
+    }),
+    makeToolSpan({
+      spanId: 'flt-span-2',
+      parentSpanId: 'turn-1-r',
+      name: 'bookFlight',
+      startTime: 410,
+      endTime: 500,
+      resumed: { seat: '14C' },
+      attributes: { 'genkit:metadata:subtype': 'tool.v2' },
+      output: {
+        output: { pnr: 'ABC123', seat: '14C' },
+        content: [{ text: 'Boarding pass issued' }],
+      },
+    }),
+    makeModelSpan({
+      spanId: 'm2',
+      parentSpanId: 'turn-1-r',
+      startTime: 510,
+      endTime: 650,
+      messages: [
+        {
+          role: 'user',
+          content: [{ text: 'Book flight' }],
+          metadata: { _genkit_history: true },
+        },
+      ],
+      outputMessage: {
+        role: 'model',
+        content: [{ text: 'Booked seat 14C.' }],
+      },
+    }),
+  ],
+  { traceId: 'trace-res-r', startTime: 400, endTime: 700 }
+);
+
+/** Nested subagent interrupt trace for cross-trace HITL pairing tests. */
+export const MOCK_CROSS_TRACE_SUBAGENT_INT: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'coord-1',
+      name: 'coordinator',
+      startTime: 100,
+      endTime: 300,
+      output: { finishReason: 'interrupted' },
+    }),
+    makeModelSpan({
+      spanId: 'coord-m1',
+      parentSpanId: 'coord-1',
+      startTime: 110,
+      endTime: 150,
+      messages: [{ role: 'user', content: [{ text: 'Delegate' }] }],
+      outputMessage: {
+        role: 'model',
+        content: [
+          {
+            toolRequest: {
+              ref: 'del-1',
+              name: 'delegate_to_helper',
+              input: {},
+            },
+          },
+        ],
+      },
+    }),
+    makeToolSpan({
+      spanId: 'del-tool',
+      parentSpanId: 'coord-1',
+      name: 'delegate_to_helper',
+      startTime: 160,
+      endTime: 290,
+    }),
+    makeAgentSpan({
+      spanId: 'sub-1',
+      parentSpanId: 'del-tool',
+      name: 'helper',
+      startTime: 170,
+      endTime: 280,
+      output: { finishReason: 'interrupted' },
+    }),
+    makeModelSpan({
+      spanId: 'sub-m1',
+      parentSpanId: 'sub-1',
+      startTime: 180,
+      endTime: 250,
+      messages: [{ role: 'user', content: [{ text: 'Need approval' }] }],
+      outputMessage: {
+        role: 'model',
+        content: [
+          {
+            toolRequest: {
+              ref: 'sub-approval-1',
+              name: 'approveSub',
+              input: { amount: 50 },
+            },
+            metadata: { interrupt: true },
+          },
+        ],
+      },
+    }),
+  ],
+  { traceId: 'trace-sub-int', startTime: 100, endTime: 300 }
+);
+
+/** Resume trace resolving `sub-approval-1` inside nested subagent `sub-1`. */
+export const MOCK_CROSS_TRACE_SUBAGENT_RES: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'coord-2',
+      name: 'coordinator',
+      startTime: 400,
+      endTime: 600,
+      input: {
+        resume: {
+          respond: [
+            {
+              toolResponse: {
+                ref: 'sub-approval-1',
+                name: 'approveSub',
+                output: { approved: true },
+              },
+            },
+          ],
+        },
+      },
+      output: { finishReason: 'stop' },
+    }),
+    makeModelSpan({
+      spanId: 'coord-m2',
+      parentSpanId: 'coord-2',
+      startTime: 450,
+      endTime: 580,
+      messages: [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'sub-approval-1',
+                name: 'approveSub',
+                output: { approved: true },
+              },
+            },
+          ],
+          metadata: { resumed: true },
+        },
+      ],
+      outputMessage: {
+        role: 'model',
+        content: [{ text: 'Subagent approved.' }],
+      },
+    }),
+  ],
+  { traceId: 'trace-sub-res', startTime: 400, endTime: 600 }
+);
+
+/** Builds a minimal interrupted trace with one model span emitting an interrupted tool request. */
+export function makeSimpleInterruptTrace(options: {
+  traceId: string;
+  agentSpanId: string;
+  modelSpanId: string;
+  toolName: string;
+  ref?: string;
+  input?: unknown;
+  userText?: string;
+  startTime: number;
+  endTime: number;
+}): TraceData {
+  const {
+    traceId,
+    agentSpanId,
+    modelSpanId,
+    toolName,
+    ref,
+    input = {},
+    userText = 'Request',
+    startTime,
+    endTime,
+  } = options;
+  return makeTrace(
+    [
+      makeAgentSpan({
+        spanId: agentSpanId,
+        name: 'agent',
+        startTime,
+        endTime,
+        output: { finishReason: 'interrupted' },
+      }),
+      makeModelSpan({
+        spanId: modelSpanId,
+        parentSpanId: agentSpanId,
+        startTime: startTime + 10,
+        endTime: endTime - 10,
+        messages: [{ role: 'user', content: [{ text: userText }] }],
+        outputMessage: {
+          role: 'model',
+          content: [
+            {
+              toolRequest: {
+                name: toolName,
+                ...(ref ? { ref } : {}),
+                input,
+              },
+              metadata: { interrupt: true },
+            },
+          ],
+        },
+      }),
+    ],
+    { traceId, startTime, endTime }
+  );
+}
+
+/** Builds a minimal resume trace with optional `input.resume`, extra spans, and resumed tool messages. */
+export function makeSimpleResumeTrace(options: {
+  traceId: string;
+  agentSpanId: string;
+  modelSpanId: string;
+  agentInput?: unknown;
+  messages: MessageData[];
+  outputText?: string;
+  extraSpans?: SpanData[];
+  startTime: number;
+  endTime: number;
+}): TraceData {
+  const {
+    traceId,
+    agentSpanId,
+    modelSpanId,
+    agentInput,
+    messages,
+    outputText = 'Done.',
+    extraSpans = [],
+    startTime,
+    endTime,
+  } = options;
+  return makeTrace(
+    [
+      makeAgentSpan({
+        spanId: agentSpanId,
+        name: 'agent',
+        startTime,
+        endTime,
+        ...(agentInput !== undefined ? { input: agentInput } : {}),
+        output: { finishReason: 'stop' },
+      }),
+      ...extraSpans,
+      makeModelSpan({
+        spanId: modelSpanId,
+        parentSpanId: agentSpanId,
+        startTime: startTime + 20,
+        endTime: endTime - 10,
+        messages,
+        outputMessage: { role: 'model', content: [{ text: outputText }] },
+      }),
+    ],
+    { traceId, startTime, endTime }
+  );
+}
