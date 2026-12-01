@@ -19,10 +19,8 @@ import { openAICompatible } from '@genkit-ai/compat-oai';
 import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 import { xAI } from '@genkit-ai/compat-oai/xai';
-import { devLocalVectorstore } from '@genkit-ai/dev-local-vectorstore';
 import { genkitEval } from '@genkit-ai/evaluator';
 import { expressHandler } from '@genkit-ai/express';
-import { defineFirestoreRetriever } from '@genkit-ai/firebase';
 import { firebaseContext } from '@genkit-ai/firebase/context';
 import { modelArmor } from '@genkit-ai/google-cloud';
 import {
@@ -39,20 +37,11 @@ import { appRoute } from '@genkit-ai/next';
 import { vertexAI } from '@genkit-ai/vertexai';
 import { vertexAIEvaluation } from '@genkit-ai/vertexai/evaluation';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
-import { vertexAIRerankers } from '@genkit-ai/vertexai/rerankers';
 import { genkit } from 'genkit';
 import { Session } from 'genkit/beta';
 import { modelRef } from 'genkit/model';
 import { embedder } from 'genkit/plugin';
-import { chroma } from 'genkitx-chromadb';
-import {
-  PostgresEngine,
-  postgres,
-  postgresIndexerRef,
-  postgresRetrieverRef,
-} from 'genkitx-cloud-sql-pg';
 import { ollama } from 'genkitx-ollama';
-import { pinecone } from 'genkitx-pinecone';
 
 // This file compiles to CommonJS, so every import above becomes a require()
 // of an ESM-only Genkit package (Node require(esm), >= 20.19 / 22.12).
@@ -61,26 +50,17 @@ if (typeof require !== 'function' || typeof module !== 'object') {
 }
 
 firebaseContext();
-defineFirestoreRetriever;
 modelArmor;
 checks;
 googleAI;
 vertexAI;
 vertexModelGarden;
 vertexAIEvaluation;
-vertexAIRerankers;
 ollama;
-pinecone;
-chroma;
-devLocalVectorstore;
 genkitEval;
 defineMcpClient;
 createMcpServer;
 defineMcpHost;
-PostgresEngine;
-postgres;
-postgresRetrieverRef;
-postgresIndexerRef;
 openAICompatible;
 openAI;
 xAI;
