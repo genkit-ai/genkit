@@ -60,10 +60,6 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
-    "./retriever": {
-      "types": "./lib/retriever.d.ts",
-      "default": "./lib/retriever.js"
-    },
     "./embedder": {
       "types": "./lib/embedder.d.ts",
       "default": "./lib/embedder.js"
@@ -92,10 +88,6 @@
       "types": "./lib/testing/index.d.ts",
       "default": "./lib/testing/index.js"
     },
-    "./reranker": {
-      "types": "./lib/reranker.d.ts",
-      "default": "./lib/reranker.js"
-    },
     "./session": {
       "types": "./lib/session.d.ts",
       "default": "./lib/session.js"
@@ -119,9 +111,6 @@
   },
   "typesVersions": {
     "*": {
-      "retriever": [
-        "lib/retriever.d.ts"
-      ],
       "embedder": [
         "lib/embedder.d.ts"
       ],
@@ -142,9 +131,6 @@
       ],
       "testing": [
         "lib/testing/index.d.ts"
-      ],
-      "reranker": [
-        "lib/reranker.d.ts"
       ],
       "session": [
         "lib/session.d.ts"
