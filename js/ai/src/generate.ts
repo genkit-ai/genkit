@@ -58,7 +58,6 @@ import {
   resolveModel,
   type GenerateActionOptions,
   type GenerateRequest,
-  type GenerationCommonConfigSchema,
   type MessageData,
   type MiddlewareRef,
   type ModelArgument,
@@ -569,6 +568,18 @@ export async function normalizeMiddleware(
   return refs;
 }
 
+function assertGenerateOptionsObject(
+  options: unknown,
+  fnName: 'generate' | 'generateStream'
+): void {
+  if (typeof options === 'string' || Array.isArray(options)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `${fnName}() takes an options object: use ai.${fnName}({ prompt }) instead of ai.${fnName}(prompt).`,
+    });
+  }
+}
+
 /**
  * Generate calls a generative model based on the provided prompt and configuration. If
  * `history` is provided, the generation will include a conversation history in its
@@ -618,15 +629,17 @@ export async function normalizeMiddleware(
  */
 export async function generate<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(
   registry: Registry,
   options:
     | GenerateOptions<O, CustomOptions>
     | PromiseLike<GenerateOptions<O, CustomOptions>>
 ): Promise<GenerateResponse<InferOutput<O>>> {
+  const rawOptions = await Promise.resolve(options);
+  assertGenerateOptionsObject(rawOptions, 'generate');
   const resolvedOptions: GenerateOptions<O, CustomOptions> = {
-    ...(await Promise.resolve(options)),
+    ...rawOptions,
   };
   const resolvedFormat = await resolveFormat(registry, resolvedOptions.output);
 
@@ -690,7 +703,7 @@ export async function generate<
 
 export async function generateOperation<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(
   registry: Registry,
   options:
@@ -735,7 +748,7 @@ export function maybeRegisterDynamicMiddlewareTools(
 
 function maybeRegisterDynamicTools<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(registry: Registry, options: GenerateOptions<O, CustomOptions>) {
   options?.tools?.forEach((t) => {
     if (isDynamicTool(t)) {
@@ -746,7 +759,7 @@ function maybeRegisterDynamicTools<
 
 function maybeRegisterDynamicResources<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(registry: Registry, options: GenerateOptions<O, CustomOptions>) {
   options?.resources?.forEach((r) => {
     if (isDynamicResourceAction(r)) {
@@ -757,7 +770,7 @@ function maybeRegisterDynamicResources<
 
 export async function toGenerateActionOptions<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(
   registry: Registry,
   options: GenerateOptions<O, CustomOptions>
@@ -902,7 +915,7 @@ async function resolveFullResourceNames(
 /** Options for {@link Genkit.generateStream}. Same as {@link GenerateOptions}. */
 export type GenerateStreamOptions<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 > = GenerateOptions<O, CustomOptions>;
 
 /** The return type of {@link Genkit.generateStream}, providing both a stream of chunks and the final response. */
@@ -913,21 +926,23 @@ export interface GenerateStreamResponse<O = unknown> {
 
 export function generateStream<
   O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = typeof GenerationCommonConfigSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
 >(
   registry: Registry,
   options:
     | GenerateOptions<O, CustomOptions>
     | PromiseLike<GenerateOptions<O, CustomOptions>>
 ): GenerateStreamResponse<InferOutput<O>> {
+  assertGenerateOptionsObject(options, 'generateStream');
   const channel = new Channel<GenerateResponseChunk>();
 
-  const generated = Promise.resolve(options).then((resolvedOptions) =>
-    generate<O, CustomOptions>(registry, {
+  const generated = Promise.resolve(options).then((resolvedOptions) => {
+    assertGenerateOptionsObject(resolvedOptions, 'generateStream');
+    return generate<O, CustomOptions>(registry, {
       ...resolvedOptions,
       onChunk: (chunk) => channel.send(chunk),
-    })
-  );
+    });
+  });
   generated.then(
     () => channel.close(),
     (err) => channel.error(err)
