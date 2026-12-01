@@ -558,13 +558,9 @@ func errNilTool(method string) error {
 
 // RunJSON runs the tool on JSON-encoded input and returns the JSON-encoded
 // multipart response envelope, which is what the registry serves for this
-// tool. Prefer [ResumableTool.RunRaw], which unwraps the envelope's
-// output for a regular tool.
-// The result also carries the run's trace and span IDs.
-func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if t == nil {
-		return nil, errNilTool("RunJSON")
-	}
+// tool, with the run's trace and span IDs. Prefer [ResumableTool.RunRaw],
+// which unwraps the envelope's output for a regular tool.
+func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (api.RunResult, error) {
 	return t.action.RunJSON(ctx, input, cb)
 }
 
@@ -593,7 +589,7 @@ func (t *ResumableTool[In, Out, Res]) RunRawMultipart(ctx context.Context, input
 	}
 
 	var resp MultipartToolResponse
-	if err := json.Unmarshal(output.Result, &resp); err != nil {
+	if err := json.Unmarshal(output.Output, &resp); err != nil {
 		return nil, status.Errorf(status.ErrInvalidOutput, "parsing output of tool %q: %w", t.Name(), err)
 	}
 	return &resp, nil

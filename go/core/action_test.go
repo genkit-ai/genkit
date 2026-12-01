@@ -56,7 +56,7 @@ func TestActionRunJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got.Result, want) {
+	if !bytes.Equal(got.Output, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
@@ -85,8 +85,8 @@ func TestActionRunPartialResult(t *testing.T) {
 		if !errors.Is(err, boom) {
 			t.Fatalf("RunJSON err = %v, want boom", err)
 		}
-		if !bytes.Equal(raw.Result, []byte("4")) {
-			t.Errorf("RunJSON result = %s, want the marshaled partial 4", raw.Result)
+		if !bytes.Equal(raw.Output, []byte("4")) {
+			t.Errorf("RunJSON result = %s, want the marshaled partial 4", raw.Output)
 		}
 	})
 
@@ -99,8 +99,8 @@ func TestActionRunPartialResult(t *testing.T) {
 		if !errors.Is(err, boom) {
 			t.Fatalf("err = %v, want boom", err)
 		}
-		if res.Result != nil {
-			t.Errorf("result = %s, want none rather than a null", res.Result)
+		if res.Output != nil {
+			t.Errorf("result = %s, want none rather than a null", res.Output)
 		}
 	})
 }
@@ -532,18 +532,15 @@ func TestRunJSON(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunJSON error: %v", err)
 		}
-		if result == nil {
-			t.Fatal("result is nil")
+		if string(result.Output) != "10" {
+			t.Errorf("Result = %s, want %q", result.Output, "10")
 		}
-		if string(result.Result) != "10" {
-			t.Errorf("Result = %s, want %q", result.Result, "10")
+		// TraceID and SpanID should be set
+		if result.TraceID == "" {
+			t.Error("TraceID is empty")
 		}
-		// TraceId and SpanId should be set
-		if result.TraceId == "" {
-			t.Error("TraceId is empty")
-		}
-		if result.SpanId == "" {
-			t.Error("SpanId is empty")
+		if result.SpanID == "" {
+			t.Error("SpanID is empty")
 		}
 	})
 
@@ -567,13 +564,8 @@ func TestRunJSON(t *testing.T) {
 			return nil
 		}
 
-		result, err := a.RunJSON(context.Background(), []byte("3"), cb)
-
-		if err != nil {
+		if _, err := a.RunJSON(context.Background(), []byte("3"), cb); err != nil {
 			t.Fatalf("RunJSON error: %v", err)
-		}
-		if result == nil {
-			t.Fatal("result is nil")
 		}
 		if len(chunks) != 3 {
 			t.Errorf("len(chunks) = %d, want 3", len(chunks))

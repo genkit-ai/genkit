@@ -623,7 +623,7 @@ func (t *actionTransport) Run(ctx context.Context, input *AgentInput, init *Agen
 		return nil, err
 	}
 	var out AgentOutput[json.RawMessage]
-	if err := json.Unmarshal(res.Result, &out); err != nil {
+	if err := json.Unmarshal(res.Output, &out); err != nil {
 		return nil, fmt.Errorf("agent %q: unmarshal output: %w", t.name, err)
 	}
 	return &out, nil
@@ -693,7 +693,7 @@ func callJSON[Resp any](ctx context.Context, agentName string, act api.Action, w
 		return nil, err
 	}
 	var resp Resp
-	if err := json.Unmarshal(raw.Result, &resp); err != nil {
+	if err := json.Unmarshal(raw.Output, &resp); err != nil {
 		return nil, fmt.Errorf("agent %q: unmarshal %s response: %w", agentName, what, err)
 	}
 	return &resp, nil

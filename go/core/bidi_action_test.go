@@ -433,7 +433,7 @@ func TestRunBidiJSON(t *testing.T) {
 		t.Fatalf("RunBidiJSON: %v", err)
 	}
 	var got string
-	if err := json.Unmarshal(r.Result, &got); err != nil {
+	if err := json.Unmarshal(r.Output, &got); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}
 	if got != "done" {
@@ -442,8 +442,8 @@ func TestRunBidiJSON(t *testing.T) {
 	if len(chunks) != 1 || chunks[0] != ">> hello" {
 		t.Errorf("chunks = %v, want [\">> hello\"]", chunks)
 	}
-	if r.TraceId == "" {
-		t.Error("TraceId is empty")
+	if r.TraceID == "" {
+		t.Error("TraceID is empty")
 	}
 }
 
@@ -770,8 +770,8 @@ func TestBidiNilInitSkipsValidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunJSON: %v", err)
 		}
-		if string(out.Result) != `"default: hello"` {
-			t.Errorf("output = %s, want %q", out.Result, "default: hello")
+		if string(out.Output) != `"default: hello"` {
+			t.Errorf("output = %s, want %q", out.Output, "default: hello")
 		}
 	})
 
@@ -780,8 +780,8 @@ func TestBidiNilInitSkipsValidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunBidiJSON: %v", err)
 		}
-		if string(res.Result) != `"default: hello"` {
-			t.Errorf("output = %s, want %q", res.Result, "default: hello")
+		if string(res.Output) != `"default: hello"` {
+			t.Errorf("output = %s, want %q", res.Output, "default: hello")
 		}
 	})
 

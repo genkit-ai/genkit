@@ -219,8 +219,8 @@ func TestFlowRunJSON(t *testing.T) {
 			t.Fatalf("RunJSON error: %v", err)
 		}
 
-		if string(got.Result) != "10" {
-			t.Errorf("RunJSON result = %s, want %q", got.Result, "10")
+		if string(got.Output) != "10" {
+			t.Errorf("RunJSON result = %s, want %q", got.Output, "10")
 		}
 	})
 }
@@ -237,17 +237,14 @@ func TestFlowRunJSONTelemetry(t *testing.T) {
 			t.Fatalf("RunJSON error: %v", err)
 		}
 
-		if result == nil {
-			t.Fatal("result is nil")
+		if string(result.Output) != "6" {
+			t.Errorf("Result = %s, want %q", result.Output, "6")
 		}
-		if string(result.Result) != "6" {
-			t.Errorf("Result = %s, want %q", result.Result, "6")
+		if result.TraceID == "" {
+			t.Error("TraceID is empty")
 		}
-		if result.TraceId == "" {
-			t.Error("TraceId is empty")
-		}
-		if result.SpanId == "" {
-			t.Error("SpanId is empty")
+		if result.SpanID == "" {
+			t.Error("SpanID is empty")
 		}
 	})
 }

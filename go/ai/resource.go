@@ -18,7 +18,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/url"
@@ -142,17 +141,6 @@ func (r *Resource) Register(reg api.Registry) { r.action.Register(reg) }
 // Desc returns the resource's action descriptor: its name, schemas, and
 // metadata.
 func (r *Resource) Desc() api.ActionDesc { return r.action.Desc() }
-
-// RunJSON runs the resource on a JSON-encoded [ResourceInput] and returns the
-// JSON-encoded [ResourceOutput] with the run's trace and span IDs. The
-// framework uses it to serve reflection and registry-driven calls; prefer
-// [Resource.Execute].
-func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if r == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "Resource.RunJSON: resource called on a nil resource; check that all resources are defined")
-	}
-	return r.action.RunJSON(ctx, input, cb)
-}
 
 // NewResource creates a resource but does not register it in the registry.
 // It can be registered later via the Register method.

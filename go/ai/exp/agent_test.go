@@ -5203,7 +5203,7 @@ func TestAgent_Detach_CommitSurvivesClientDeadline(t *testing.T) {
 		t.Fatalf("RunBidiJSON: %v, want the detached output", err)
 	}
 	var out AgentOutput[testState]
-	if err := json.Unmarshal(res.Result, &out); err != nil {
+	if err := json.Unmarshal(res.Output, &out); err != nil {
 		t.Fatalf("unmarshal output: %v", err)
 	}
 	if out.FinishReason != AgentFinishReasonDetached {

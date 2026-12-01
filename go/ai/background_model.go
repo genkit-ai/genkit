@@ -18,7 +18,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/firebase/genkit/go/v2/core"
@@ -100,17 +99,6 @@ func (b *BackgroundModel) Cancel(ctx context.Context, op *ModelOperation) (*Mode
 // SupportsCancel reports whether the model was defined with a cancel
 // function.
 func (b *BackgroundModel) SupportsCancel() bool { return b.backgroundAction.SupportsCancel() }
-
-// RunJSON starts an operation from a JSON-encoded [ModelRequest] and returns
-// the JSON-encoded operation. The framework uses it to serve reflection and
-// registry-driven calls; prefer [BackgroundModel.Start].
-// The result also carries the run's trace and span IDs.
-func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if b == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.RunJSON: model called on a nil background model; check that all background models are defined")
-	}
-	return b.backgroundAction.RunJSON(ctx, input, cb)
-}
 
 // ModelOperation is a background operation for a model.
 type ModelOperation = core.Operation[*ModelResponse]

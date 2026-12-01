@@ -96,11 +96,12 @@ type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResp
 // Embedding via the alias promotes Action's methods without exporting the
 // field itself, so the containment stays an internal detail of each primitive.
 //
-// Each primitive redeclares the promoted methods that satisfy [api.Action],
-// forwarding to the embedded action. Promotion alone would compile, but godoc
-// cannot see through an alias into another package: a promoted method appears
-// in no documentation and no doc link to it resolves, so a reader would find
-// a model with one method that nonetheless claims to be an [api.Action].
+// Each primitive redeclares the promoted methods that callers use (Name,
+// Register, Desc), forwarding to the embedded action: godoc cannot see through
+// an alias into another package, so a promoted method appears in no
+// documentation and no doc link to it resolves. RunJSON, which the framework
+// calls, is left promoted. Name also answers for a nil primitive, which a
+// lookup that found nothing returns.
 type action[In, Out, Stream any] = core.Action[In, Out, Stream]
 
 // Model is a generative model backed by a registry action. Create one with
@@ -136,17 +137,6 @@ func (m *Model) Register(r api.Registry) { m.action.Register(r) }
 
 // Desc returns the model's action descriptor: its name, schemas, and metadata.
 func (m *Model) Desc() api.ActionDesc { return m.action.Desc() }
-
-// RunJSON runs the model on a JSON-encoded [ModelRequest] and returns a
-// JSON-encoded [ModelResponse]. The framework uses it to serve reflection and
-// registry-driven calls; prefer [Model.Generate].
-// The result also carries the run's trace and span IDs.
-func (m *Model) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if m == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "Model.RunJSON: model called on a nil model; check that all models are defined")
-	}
-	return m.action.RunJSON(ctx, input, cb)
-}
 
 // generateAction is the type for a utility model generation action that takes in a GenerateActionOptions instead of a ModelRequest.
 type generateAction = core.Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk]

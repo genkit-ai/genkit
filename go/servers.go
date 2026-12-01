@@ -237,11 +237,11 @@ func handler(a api.Action, opts *handlerOptions) func(http.ResponseWriter, *http
 		}
 
 		run := func(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (json.RawMessage, error) {
-			r, err := runActionWithOptionalInit(ctx, a, input, body.Init, cb)
+			res, err := runActionWithOptionalInit(ctx, a, input, body.Init, cb)
 			if err != nil {
 				return nil, err
 			}
-			return r.Result, nil
+			return res.Output, nil
 		}
 
 		stream, err := parseBoolQueryParam(r, "stream")

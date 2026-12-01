@@ -1057,9 +1057,9 @@ func (a *Agent[State]) Desc() api.ActionDesc {
 
 // RunJSON runs a one-shot invocation with no init (a fresh session):
 // input is the turn's [AgentInput] and the result is the final
-// [AgentOutput]. To supply a session source, use [Agent.RunBidiJSON]. The
-// result also carries the run's trace and span IDs.
-func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (*api.ActionRunResult[json.RawMessage], error) {
+// [AgentOutput], with the run's trace and span IDs. To supply a session
+// source, use [Agent.RunBidiJSON].
+func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
 	return a.action.RunJSON(ctx, input, cb)
 }
 
@@ -1067,7 +1067,7 @@ func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb fu
 // counterpart of the [InvocationOption] values) rides in opts: input is
 // delivered as the only chunk on the input stream and outgoing chunks are
 // forwarded to cb.
-func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *api.BidiJSONOptions) (*api.ActionRunResult[json.RawMessage], error) {
+func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *api.BidiJSONOptions) (api.RunResult, error) {
 	return a.action.RunBidiJSON(ctx, input, cb, opts)
 }
 

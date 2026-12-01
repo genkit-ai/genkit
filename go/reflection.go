@@ -842,27 +842,13 @@ func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawM
 		ctx = tracing.WithTelemetryLabels(ctx, telemetryAttributes)
 	}
 
-	// Run the action and capture trace ID. We need to ensure there's a valid trace context.
-	var traceID string
-	output, err := func() (json.RawMessage, error) {
-		r, err := runActionWithOptionalInit(ctx, action, input, init, cb)
-		if r != nil {
-			traceID = r.TraceId
-		}
-		if err != nil {
-			return nil, err
-		}
-		return r.Result, err
-	}()
+	res, err := runActionWithOptionalInit(ctx, action, input, init, cb)
 	if err != nil {
-		return &runActionResponse{
-			Telemetry: telemetry{TraceID: traceID},
-		}, err
+		return &runActionResponse{Telemetry: telemetry{TraceID: res.TraceID}}, err
 	}
-
 	return &runActionResponse{
-		Result:    output,
-		Telemetry: telemetry{TraceID: traceID},
+		Result:    res.Output,
+		Telemetry: telemetry{TraceID: res.TraceID},
 	}, nil
 }
 
@@ -885,9 +871,9 @@ func checkInitSupported(a api.Action, init json.RawMessage) error {
 // non-bidi action is rejected with INVALID_ARGUMENT. Shared by the reflection
 // servers and the HTTP action handler so the init-acceptance contract stays
 // in one place.
-func runActionWithOptionalInit(ctx context.Context, a api.Action, input, init json.RawMessage, cb streamingCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
+func runActionWithOptionalInit(ctx context.Context, a api.Action, input, init json.RawMessage, cb streamingCallback[json.RawMessage]) (api.RunResult, error) {
 	if err := checkInitSupported(a, init); err != nil {
-		return nil, err
+		return api.RunResult{}, err
 	}
 	if bidi, ok := a.(api.BidiAction); ok && base.HasJSONValue(init) {
 		return bidi.RunBidiJSON(ctx, input, cb, &api.BidiJSONOptions{Init: init})

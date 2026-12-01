@@ -18,7 +18,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/firebase/genkit/go/v2/core"
@@ -124,17 +123,6 @@ func (e *Embedder) Register(r api.Registry) { e.action.Register(r) }
 // Desc returns the embedder's action descriptor: its name, schemas, and
 // metadata.
 func (e *Embedder) Desc() api.ActionDesc { return e.action.Desc() }
-
-// RunJSON runs the embedder on a JSON-encoded [EmbedRequest] and returns a
-// JSON-encoded [EmbedResponse]. The framework uses it to serve reflection and
-// registry-driven calls; prefer [Embedder.Embed].
-// The result also carries the run's trace and span IDs.
-func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
-	if e == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "Embedder.RunJSON: embedder called on a nil embedder; check that all embedders are defined")
-	}
-	return e.action.RunJSON(ctx, input, cb)
-}
 
 // NewEmbedder creates an unregistered [Embedder]: return it from a
 // plugin's Init for the framework to register, or call

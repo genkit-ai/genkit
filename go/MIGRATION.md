@@ -515,25 +515,28 @@ alias (use `ai.Tool`), the `Respond` and `Restart` methods of the v1
 
 ## `RunJSON` returns the run's trace and span IDs
 
-For code that runs actions through `api.Action`. `RunJSON` returns
-`*api.ActionRunResult[json.RawMessage]`, which has the output in `Result`
-and the run's `TraceId` and `SpanId`. `RunJSONWithTelemetry`, which returned
-the same value, is removed. This applies to each action type, such as
-`core.Action`, `core.Flow`, and the model, embedder, and tool types.
+For code that runs actions through `api.Action`. `RunJSON` returns an
+`api.RunResult` value, which has the output in `Output` and the run's
+`TraceID` and `SpanID`. `RunJSONWithTelemetry` and `api.ActionRunResult`,
+which it returned, are removed. `api.BidiAction.RunBidiJSON` returns
+`api.RunResult` too. This applies to each action type, such as `core.Action`,
+`core.Flow`, and the model, embedder, and tool types.
 
 ```go
 // v1
 out, err := action.RunJSON(ctx, input, nil)
 res, err := action.RunJSONWithTelemetry(ctx, input, nil)
+traceID := res.TraceId
 
 // v2
 res, err := action.RunJSON(ctx, input, nil)
-out := res.Result
+out, traceID := res.Output, res.TraceID
 ```
 
-When `RunJSON` returns an error, `res` can be nil. When it is not nil, it
-holds the trace and span IDs and, if the action returned output together
-with its error, that output.
+When `RunJSON` returns an error, the result still holds the trace and span
+IDs if the run started, and the output if the action returned output together
+with its error. `core.BidiAction.RunBidi` also returns that output with its
+error, the same as `Run`.
 
 ## Explicit context caching is removed
 

@@ -133,7 +133,7 @@ func (b *BidiAction[In, Out, Stream, Init]) Register(r api.Registry) {
 // oneShotFn adapts the bidi function into a single streaming call with the
 // given init: the call's input becomes the only chunk on the input stream and
 // outgoing chunks are forwarded to cb. The call's span and metrics come from
-// the unary path (runWithTelemetry), so unlike startBidi the connection runs
+// the unary path (run), so unlike startBidi the connection runs
 // the function bare. Init is validated inside the call so that validation
 // failures are recorded on the action's trace span, like input validation
 // failures.
@@ -196,11 +196,8 @@ func (b *BidiAction[In, Out, Stream, Init]) spanInitValue(init Init) any {
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 func (b *BidiAction[In, Out, Stream, Init]) RunBidi(ctx context.Context, init Init, input In, cb StreamCallback[Stream]) (Out, error) {
-	r, err := b.Action.runWithTelemetry(ctx, input, cb, b.oneShotFn(init), b.spanInitValue(init))
-	if err != nil {
-		return base.Zero[Out](), err
-	}
-	return r.Result, nil
+	out, _, err := b.Action.run(ctx, input, cb, b.oneShotFn(init), b.spanInitValue(init))
+	return out, err
 }
 
 // RunBidiJSON runs the bidi action as a single one-shot call: input is
@@ -209,24 +206,24 @@ func (b *BidiAction[In, Out, Stream, Init]) RunBidi(ctx context.Context, init In
 // input is absent or init fails to decode or validate.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
-func (b *BidiAction[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], opts *api.BidiJSONOptions) (*api.ActionRunResult[json.RawMessage], error) {
+func (b *BidiAction[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], opts *api.BidiJSONOptions) (api.RunResult, error) {
 	// A one-shot run with no input would start the function and run zero
 	// turns, so reject it with a clearer message than the schema failure
 	// it would otherwise hit (JSON null never satisfies an object input
 	// schema). Deferring input past startup is a streaming session
 	// capability; see ConnectJSON.
 	if !base.HasJSONValue(input) {
-		return nil, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
+		return api.RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
 	}
 	init, hasInit, err := b.decodeInit(opts)
 	if err != nil {
-		return nil, err
+		return api.RunResult{}, err
 	}
 	var spanInit any
 	if hasInit {
 		spanInit = init
 	}
-	return b.Action.runJSONWithTelemetry(ctx, input, cb, b.oneShotFn(init), spanInit)
+	return b.Action.runJSON(ctx, input, cb, b.oneShotFn(init), spanInit)
 }
 
 // Connect starts a bidirectional streaming connection with the given
@@ -341,7 +338,7 @@ func (b *BidiAction[In, Out, Stream, Init]) validateInit(init Init) error {
 // startBidi launches the bidi function in a goroutine with the given initial
 // configuration and returns a live connection for sending/receiving chunks.
 // The session gets its own span (open for the connection's lifetime) and
-// metrics, unlike the one-shot path, which gets both from runWithTelemetry.
+// metrics, unlike the one-shot path, which gets both from run.
 // spanInit, when non-nil, is recorded as the span's genkit:init attribute.
 func (b *BidiAction[In, Out, Stream, Init]) startBidi(ctx context.Context, init Init, spanInit any) *BidiConnection[In, Out, Stream] {
 	conn := newBidiConnection[In, Out, Stream](ctx)

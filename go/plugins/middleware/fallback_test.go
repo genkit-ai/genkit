@@ -412,7 +412,7 @@ func TestFallbackThroughGenerateAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	var resp ai.ModelResponse
-	if err := json.Unmarshal(out.Result, &resp); err != nil {
+	if err := json.Unmarshal(out.Output, &resp); err != nil {
 		t.Fatal(err)
 	}
 	if got := resp.Text(); got != "secondary ok" {

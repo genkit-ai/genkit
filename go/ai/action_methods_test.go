@@ -102,32 +102,24 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 			if err != nil {
 				t.Fatalf("RunJSON() error: %v", err)
 			}
-			if res == nil || len(res.Result) == 0 {
+			if len(res.Output) == 0 {
 				t.Error("RunJSON() returned no result")
 			}
 		})
 	}
 }
 
-// A nil receiver reaches a forwarder whenever a caller holds an uninitialized
-// primitive, and dereferencing the embedded action would panic. Every
-// forwarder that can report an error returns INVALID_ARGUMENT instead, the way
-// Generate, Embed, and RunRawMultipart already do.
+// A nil receiver reaches a run method whenever a caller holds an
+// uninitialized primitive, and dereferencing the embedded action would panic.
+// The methods application code calls return INVALID_ARGUMENT instead. RunJSON,
+// which only the framework calls on registered actions, is not covered.
 func TestForwardersRejectNilReceivers(t *testing.T) {
 	ctx := context.Background()
-	in := json.RawMessage(`{}`)
 
 	tests := []struct {
 		name string
 		call func() error
 	}{
-		{"model RunJSON", func() error { var m *Model; _, err := m.RunJSON(ctx, in, nil); return err }},
-		{"embedder RunJSON", func() error { var e *Embedder; _, err := e.RunJSON(ctx, in, nil); return err }},
-		{"tool RunJSON", func() error {
-			var tl *Tool[any, any]
-			_, err := tl.RunJSON(ctx, in, nil)
-			return err
-		}},
 		{"tool RunRawMultipart", func() error {
 			var tl *Tool[any, any]
 			_, err := tl.RunRawMultipart(ctx, nil)
@@ -136,11 +128,6 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		{"resumable tool RunRaw", func() error {
 			var tl *ResumableTool[any, any, struct{}]
 			_, err := tl.RunRaw(ctx, nil)
-			return err
-		}},
-		{"background RunJSON", func() error {
-			var b *BackgroundModel
-			_, err := b.RunJSON(ctx, in, nil)
 			return err
 		}},
 		{"background Start", func() error {
