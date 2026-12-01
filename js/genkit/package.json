@@ -84,14 +84,6 @@
       "types": "./lib/formats.d.ts",
       "default": "./lib/formats.js"
     },
-    "./retriever": {
-      "types": "./lib/retriever.d.ts",
-      "default": "./lib/retriever.js"
-    },
-    "./reranker": {
-      "types": "./lib/reranker.d.ts",
-      "default": "./lib/reranker.js"
-    },
     "./embedder": {
       "types": "./lib/embedder.d.ts",
       "default": "./lib/embedder.js"
@@ -152,12 +144,6 @@
       ],
       "formats": [
         "lib/formats.d.ts"
-      ],
-      "retriever": [
-        "lib/retriever.d.ts"
-      ],
-      "reranker": [
-        "lib/reranker.d.ts"
       ],
       "embedder": [
         "lib/embedder.d.ts"
