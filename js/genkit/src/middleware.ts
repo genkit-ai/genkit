@@ -34,7 +34,9 @@
 export {
   augmentWithContext,
   downloadRequestMedia,
+  foldToolResponseContent,
   simulateSystemPrompt,
   validateSupport,
   type AugmentWithContextOptions,
+  type FoldToolResponseContentOptions,
 } from '@genkit-ai/ai/model/middleware';
