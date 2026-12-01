@@ -39,7 +39,10 @@ import {
   transportFrom,
 } from '../util/index.js';
 import { fetchDynamicResources } from '../util/resource.js';
-import type { McpToolResponseMode } from '../util/tools.js';
+import {
+  warnRemovedToolResponseOptions,
+  type McpToolResponseMode,
+} from '../util/tools.js';
 
 interface McpServerRef {
   client: Client;
@@ -162,6 +165,8 @@ export class GenkitMcpClient {
   private _ready = false;
 
   constructor(options: McpClientOptions) {
+    warnRemovedToolResponseOptions(options);
+    warnRemovedToolResponseOptions(options.mcpServer);
     this.name = options.name;
     this.suppliedServerName = options.serverName;
     this.version = options.version || '1.0.0';

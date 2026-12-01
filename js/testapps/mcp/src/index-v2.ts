@@ -190,7 +190,9 @@ ai.defineFlow('tool-response-modes', async () => {
   return {
     content: {
       content: content.content,
-      structuredContent: content.metadata?.mcp,
+      structuredContent: (
+        content.metadata?.mcp as Record<string, unknown> | undefined
+      )?.structuredContent,
     },
     structured: { output: structured.output, content: structured.content },
   };

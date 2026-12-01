@@ -24,7 +24,10 @@ import {
   type ToolAction,
 } from 'genkit';
 import { logger } from 'genkit/logging';
-import type { McpToolResponseMode } from '../util/tools.js';
+import {
+  warnRemovedToolResponseOptions,
+  type McpToolResponseMode,
+} from '../util/tools.js';
 import { GenkitMcpClient, McpServerConfig } from './client.js';
 
 export interface McpHostOptions {
@@ -107,6 +110,7 @@ export class GenkitMcpHost {
   toolResponseMode?: McpToolResponseMode;
 
   constructor(options: McpHostOptions) {
+    warnRemovedToolResponseOptions(options);
     this.name = options.name || 'genkit-mcp';
     this.toolResponseMode = options.toolResponseMode;
     this.roots = options.roots;

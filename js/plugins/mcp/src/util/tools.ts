@@ -50,13 +50,38 @@ export type McpToolResponseMode =
       tool: { server: string; name: string }
     ) => MultipartToolResponse);
 
+/** Warns plain-JS callers still passing removed v1 tool response flags. */
+export function warnRemovedToolResponseOptions(options: object): void {
+  if ('rawToolResponses' in options) {
+    logger.warn(
+      `[MCP] Option 'rawToolResponses' was removed in Genkit v2; use toolResponseMode: 'raw' instead.`
+    );
+  }
+  if ('multipart' in options) {
+    logger.warn(
+      `[MCP] Option 'multipart' was removed in Genkit v2; multipart tool responses are now always enabled (configure mapping via toolResponseMode).`
+    );
+  }
+}
+
 /** Converts an MCP tool result to a Genkit tool response. */
 export function toToolResponse(
   result: CallToolResult,
-  mode: McpToolResponseMode = 'content',
+  mode?: Exclude<McpToolResponseMode, Function>
+): MultipartToolResponse;
+export function toToolResponse(
+  result: CallToolResult,
+  mode: McpToolResponseMode | undefined,
   tool: { server: string; name: string }
+): MultipartToolResponse;
+export function toToolResponse(
+  result: CallToolResult,
+  mode: McpToolResponseMode = 'content',
+  tool?: { server: string; name: string }
 ): MultipartToolResponse {
-  if (typeof mode === 'function') return mode(result, tool);
+  if (typeof mode === 'function') {
+    return mode(result, tool ?? { server: '', name: '' });
+  }
   if (mode === 'raw') return { output: result };
 
   const mcp: Record<string, unknown> = {};

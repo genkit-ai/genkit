@@ -17,7 +17,13 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import * as assert from 'assert';
 import { genkit } from 'genkit';
-import { describe, it } from 'node:test';
+import { logger } from 'genkit/logging';
+import { describe, it, mock } from 'node:test';
+import {
+  GenkitMcpHost,
+  toToolResponse,
+  type McpHostOptions,
+} from '../src/index.js';
 import { registerAllTools } from '../src/util/tools.js';
 import { FakeTransport } from './fakes.js';
 
@@ -209,5 +215,43 @@ describe('registerAllTools', () => {
         },
       ],
     });
+  });
+
+  it('exports toToolResponse so custom mappers can delegate to built-in modes', () => {
+    const result = toToolResponse(
+      {
+        content: [{ type: 'text', text: '{"temp":72}' }],
+        structuredContent: { temp: 72 },
+      },
+      'structured'
+    );
+
+    assert.deepStrictEqual(result, {
+      output: { temp: 72 },
+      metadata: { mcp: { structuredContent: { temp: 72 } } },
+    });
+  });
+
+  it('warns when removed rawToolResponses or multipart options are passed', () => {
+    const warnMock = mock.method(logger, 'warn', () => {});
+    try {
+      new GenkitMcpHost({
+        name: 'legacy-host',
+        rawToolResponses: true,
+        multipart: true,
+      } as unknown as McpHostOptions);
+
+      assert.strictEqual(warnMock.mock.calls.length, 2);
+      assert.match(
+        String(warnMock.mock.calls[0].arguments[0]),
+        /rawToolResponses.*toolResponseMode/
+      );
+      assert.match(
+        String(warnMock.mock.calls[1].arguments[0]),
+        /multipart.*toolResponseMode/
+      );
+    } finally {
+      warnMock.mock.restore();
+    }
   });
 });

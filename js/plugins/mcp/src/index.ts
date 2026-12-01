@@ -28,7 +28,7 @@ import {
   McpHostOptionsWithCache,
 } from './client/index.js';
 import { GenkitMcpServer } from './server.js';
-export { type McpToolResponseMode } from './util/tools.js';
+export { toToolResponse, type McpToolResponseMode } from './util/tools.js';
 export {
   GenkitMcpClient,
   GenkitMcpHost,
