@@ -87,10 +87,18 @@ function getApiRequest(
 }
 
 /**
- * Extracts the request body of the single beta stream call from the mock
+ * Extracts the request body of the single stream call from the mock
+ * @param apiVersion - 'beta' or 'stable' to determine which stream stub to read
  */
-function getStreamRequest(mockClient: Anthropic) {
-  const stub = mockClient.beta.messages.stream as any;
+function getStreamRequest(
+  mockClient: Anthropic,
+  apiVersion: 'beta' | 'stable'
+) {
+  const stub = (
+    apiVersion === 'beta'
+      ? mockClient.beta.messages.stream
+      : mockClient.messages.stream
+  ) as any;
   assert.strictEqual(stub.mock.calls.length, 1);
   return stub.mock.calls[0]?.arguments[0];
 }
@@ -310,7 +318,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const requestBody = getStreamRequest(mockClient);
+    const requestBody = getStreamRequest(mockClient, 'beta');
 
     assert.strictEqual(requestBody.output_config?.effort, 'low');
     assert.strictEqual(requestBody.output_config.format?.type, 'json_schema');
@@ -436,7 +444,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const requestBody = getStreamRequest(mockClient);
+    const requestBody = getStreamRequest(mockClient, 'beta');
     assert.deepStrictEqual(requestBody.output_format, outputFormat);
     assert.strictEqual(requestBody.output_config, undefined);
     assert.ok(!requestBody.betas.includes('structured-outputs-2025-11-13'));
@@ -525,7 +533,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const requestBody = getStreamRequest(mockClient);
+    const requestBody = getStreamRequest(mockClient, 'beta');
 
     assert.strictEqual('output_format' in requestBody, false);
     assert.deepStrictEqual(requestBody.output_config, {
@@ -841,17 +849,21 @@ describe('Structured Output Tests', () => {
       ),
       'Prompt should carry the schema instructions'
     );
+    assert.strictEqual(
+      apiRequest.output_config,
+      undefined,
+      'Request should NOT have output_config for an unlisted model'
+    );
     assert.deepStrictEqual(response.output, { name: 'Alice' });
   });
 
-  test('should throw an error when using stable API with non-text output format', async () => {
+  test('should pass output_config.format to API when using stable API with constrained output', async () => {
     const mockClient = createMockAnthropicClient({
       messageResponse: createMockAnthropicMessage({
         text: '{"name":"Alice","age":30,"city":"New York"}',
       }),
     });
 
-    // Set up plugin with stable API (not beta)
     const plugin = createPlugin({
       apiVersion: 'stable',
       mockClient,
@@ -859,26 +871,237 @@ describe('Structured Output Tests', () => {
 
     const ai = createGenkitInstance(plugin);
 
-    // Call generate with constrained output (would work with beta API)
-    // Expect an error to be thrown since only text output is supported for stable API
-    await assert.rejects(
-      async () => {
-        await ai.generate({
-          model: SUPPORTING_MODEL,
-          prompt: 'Generate JSON',
-          output: {
-            format: 'json',
-            constrained: true,
-            schema: z.object({
-              name: z.string(),
-              age: z.number(),
-              city: z.string(),
-            }),
-          },
-        });
+    const response = await ai.generate({
+      model: SUPPORTING_MODEL,
+      prompt: 'Generate JSON',
+      output: {
+        format: 'json',
+        constrained: true,
+        schema: z.object({
+          name: z.string(),
+          age: z.number(),
+          city: z.string(),
+        }),
       },
-      /Only text output format is supported for Claude models currently/,
-      'Should throw an error for non-text output on stable API'
+    });
+
+    verifyApiCalled(mockClient, 'stable');
+
+    const apiRequest = getApiRequest(mockClient, 'stable');
+    assert.deepStrictEqual(apiRequest.output_config, {
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            age: { type: 'number' },
+            city: { type: 'string' },
+          },
+          required: ['name', 'age', 'city'],
+          additionalProperties: false,
+        },
+      },
+    });
+    assert.deepStrictEqual(response.output, {
+      name: 'Alice',
+      age: 30,
+      city: 'New York',
+    });
+  });
+
+  test('should merge user output_config with the schema format on the stable API', async () => {
+    const mockClient = createMockAnthropicClient({
+      messageResponse: createMockAnthropicMessage({
+        text: '{"name":"Alice"}',
+      }),
+    });
+
+    const plugin = createPlugin({
+      apiVersion: 'stable',
+      mockClient,
+    });
+
+    const ai = createGenkitInstance(plugin);
+
+    const response = await ai.generate({
+      model: SUPPORTING_MODEL,
+      prompt: 'Generate JSON',
+      config: { output_config: { effort: 'low' } },
+      output: {
+        format: 'json',
+        constrained: true,
+        schema: z.object({ name: z.string() }),
+      },
+    });
+
+    const apiRequest = getApiRequest(mockClient, 'stable');
+    assert.deepStrictEqual(apiRequest.output_config, {
+      effort: 'low',
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
+    });
+    assert.deepStrictEqual(response.output, { name: 'Alice' });
+  });
+
+  test('should prefer the request output schema over a user output_config.format on the stable API', async (t) => {
+    const warn = t.mock.method(logger, 'warn', () => {});
+    const mockClient = createMockAnthropicClient({
+      messageResponse: createMockAnthropicMessage({
+        text: '{"name":"Alice"}',
+      }),
+    });
+
+    const plugin = createPlugin({
+      apiVersion: 'stable',
+      mockClient,
+    });
+
+    const ai = createGenkitInstance(plugin);
+
+    await ai.generate({
+      model: SUPPORTING_MODEL,
+      prompt: 'Generate JSON',
+      config: {
+        output_config: {
+          format: {
+            type: 'json_schema',
+            schema: { type: 'object', properties: {} },
+          },
+        },
+      },
+      output: {
+        format: 'json',
+        constrained: true,
+        schema: z.object({ name: z.string() }),
+      },
+    });
+
+    const apiRequest = getApiRequest(mockClient, 'stable');
+    assert.deepStrictEqual(
+      Object.keys(apiRequest.output_config.format.schema.properties),
+      ['name']
+    );
+    const ignoredWarnings = warn.mock.calls.filter((call) =>
+      String(call.arguments[0]).includes('Ignoring Anthropic')
+    );
+    assert.strictEqual(ignoredWarnings.length, 1);
+    assert.ok(
+      String(ignoredWarnings[0].arguments[0]).includes(
+        'config.output_config.format'
+      )
+    );
+  });
+
+  test('should pass output_config.format in streaming requests on the stable API', async () => {
+    const mockClient = createMockAnthropicClient({
+      streamChunks: [mockTextChunk('{"name":"Alice"}')],
+      messageResponse: createMockAnthropicMessage({
+        text: '{"name":"Alice"}',
+      }),
+    });
+
+    const plugin = createPlugin({
+      apiVersion: 'stable',
+      mockClient,
+    });
+
+    const ai = createGenkitInstance(plugin);
+
+    const response = await ai.generate({
+      model: SUPPORTING_MODEL,
+      prompt: 'Generate JSON',
+      config: { output_config: { effort: 'low' } },
+      output: {
+        format: 'json',
+        constrained: true,
+        schema: z.object({ name: z.string() }),
+      },
+      streamingCallback: () => {},
+    });
+
+    const apiRequest = getStreamRequest(mockClient, 'stable');
+    assert.strictEqual(apiRequest.stream, true);
+    assert.strictEqual(apiRequest.output_config.effort, 'low');
+    assert.strictEqual(apiRequest.output_config.format.type, 'json_schema');
+    assert.strictEqual(
+      apiRequest.output_config.format.schema.additionalProperties,
+      false
+    );
+    assert.deepStrictEqual(response.output, { name: 'Alice' });
+  });
+
+  test('should NOT pass output_config.format when constrained is false on the stable API', async () => {
+    const mockClient = createMockAnthropicClient({
+      messageResponse: createMockAnthropicMessage({
+        text: '{"name":"Alice"}',
+      }),
+    });
+
+    const plugin = createPlugin({
+      apiVersion: 'stable',
+      mockClient,
+    });
+
+    const ai = createGenkitInstance(plugin);
+
+    await ai.generate({
+      model: SUPPORTING_MODEL,
+      prompt: 'Generate JSON',
+      output: {
+        format: 'json',
+        constrained: false,
+        schema: z.object({ name: z.string() }),
+      },
+    });
+
+    verifyApiCalled(mockClient, 'stable');
+
+    const apiRequest = getApiRequest(mockClient, 'stable');
+    assert.strictEqual(
+      apiRequest.output_config,
+      undefined,
+      'Request should NOT have output_config when constrained is false'
+    );
+  });
+
+  test('should NOT pass output_config.format when schema is not provided on the stable API', async () => {
+    const mockClient = createMockAnthropicClient({
+      messageResponse: createMockAnthropicMessage({
+        text: '{"anything": "goes"}',
+      }),
+    });
+
+    const plugin = createPlugin({
+      apiVersion: 'stable',
+      mockClient,
+    });
+
+    const ai = createGenkitInstance(plugin);
+
+    await ai.generate({
+      model: SUPPORTING_MODEL,
+      prompt: 'Generate JSON',
+      output: {
+        format: 'json',
+        constrained: true,
+      },
+    });
+
+    verifyApiCalled(mockClient, 'stable');
+
+    const apiRequest = getApiRequest(mockClient, 'stable');
+    assert.strictEqual(
+      apiRequest.output_config,
+      undefined,
+      'Request should NOT have output_config when schema is not provided'
     );
   });
 });
