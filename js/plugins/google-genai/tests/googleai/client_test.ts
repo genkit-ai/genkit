@@ -178,8 +178,8 @@ describe('Google AI Client', () => {
   describe('listModels', () => {
     it('should return a list of models', async () => {
       const mockModels: Model[] = [
-        { name: 'models/gemini-2.5-pro' } as Model,
-        { name: 'models/gemini-2.5-flash' } as Model,
+        { name: 'models/gemini-2.5-pro' },
+        { name: 'models/gemini-2.5-flash' },
       ];
       mockFetchResponse({ models: mockModels });
 
@@ -197,6 +197,54 @@ describe('Google AI Client', () => {
         },
         redirect: 'manual',
       });
+    });
+
+    it('keeps the fields it does not read, as the server sent them', async () => {
+      // As ListModels returns it (Dec 2026).
+      const geminiNeon = {
+        name: 'models/gemini-4-neon',
+        version: '3.0',
+        displayName: 'Gemini 4 Neon',
+        description: 'Gemini 4 Neon',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+        supportedGenerationMethods: [
+          'generateContent',
+          'countTokens',
+          'batchGenerateContent',
+        ],
+        temperature: 1,
+        topP: 0.95,
+        topK: 64,
+        maxTemperature: 2,
+        thinking: true,
+      };
+      mockFetchResponse({ models: [geminiNeon] });
+
+      assert.deepStrictEqual(await listModels(apiKey), [geminiNeon]);
+    });
+
+    it('skips an entry without a name and keeps the rest', async () => {
+      // genie-4 as ListModels returns it (no supportedGenerationMethods) is
+      // valid; only an entry the plugin can't name is dropped.
+      const genie4 = {
+        name: 'models/genie-4',
+        version: '001',
+        displayName: 'Genie 4',
+        description: 'Real-time audio-video generation model',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+      };
+      mockFetchResponse({
+        models: [{ displayName: 'No name' }, genie4, { name: 42 }],
+      });
+
+      assert.deepStrictEqual(await listModels(apiKey), [genie4]);
+    });
+
+    it('returns no models when the response has no models list', async () => {
+      mockFetchResponse({});
+      assert.deepStrictEqual(await listModels(apiKey), []);
     });
 
     it('should throw an error if fetch fails with JSON error', async () => {

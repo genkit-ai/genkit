@@ -19,8 +19,12 @@ import { GenerateRequest } from 'genkit/model';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
 import { GeminiInteraction } from '../../src/common/interaction-types.js';
-import { LyriaConfigSchema, defineModel } from '../../src/googleai/lyria.js';
-import { GoogleAIPluginOptions } from '../../src/googleai/types.js';
+import {
+  LyriaConfigSchema,
+  defineModel,
+  listActions,
+} from '../../src/googleai/lyria.js';
+import { GoogleAIPluginOptions, Model } from '../../src/googleai/types.js';
 
 describe('Lyria 3', () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -75,6 +79,42 @@ describe('Lyria 3', () => {
       },
     ],
   };
+
+  describe('listActions', () => {
+    it('lists only Lyria models that support generateContent', () => {
+      // As ListModels returns them (Dec 2026).
+      const models: Model[] = [
+        {
+          name: 'models/lyria-3-clip-preview',
+          version: 'lyria-3-clip-preview',
+          displayName: 'Lyria 3 Clip Preview',
+          description: 'Lyria 3 30s model Preview',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+          supportedGenerationMethods: ['generateContent', 'countTokens'],
+          temperature: 1,
+          topP: 0.95,
+          topK: 64,
+          maxTemperature: 2,
+        },
+        {
+          // Streaming only: not callable through this plugin.
+          name: 'models/lyria-realtime-exp',
+          version: 'lyria-realtime-exp',
+          displayName: 'Lyria Realtime Experimental',
+          description: 'Lyria Realtime Experimental',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+          supportedGenerationMethods: ['bidiGenerateMusic'],
+          modelStage: 'UNSTABLE_EXPERIMENTAL',
+        },
+      ];
+      assert.deepStrictEqual(
+        listActions(models).map((a) => a.name),
+        ['googleai/lyria-3-clip-preview']
+      );
+    });
+  });
 
   describe('defineModel', () => {
     it('asks for audio and text by default, as response_format entries', async () => {

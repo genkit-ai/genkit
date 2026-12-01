@@ -53,6 +53,7 @@ export { type EmbeddingConfig } from './embedder.js';
 export {
   type GeminiConfig,
   type GeminiImageConfig,
+  type GeminiTranscribeConfig,
   type GeminiTtsConfig,
   type GeminiVideoConfig,
 } from './gemini.js';
@@ -69,7 +70,7 @@ const VEO_SHUT_DOWN_ERROR = (name: string) =>
     status: 'NOT_FOUND',
     message:
       `Model '${name}' is not available: Veo models on the Gemini API have ` +
-      'been shut down. Use gemini-omni-1.1-flash instead.',
+      'been shut down. Use gemini-omni-1.2-flash instead.',
   });
 
 async function initializer(options?: GoogleAIPluginOptions) {
@@ -182,6 +183,10 @@ export type GoogleAIPlugin = {
     name: gemini.KnownTtsModels | (gemini.TTSModelName & {}),
     config: gemini.GeminiTtsConfig
   ): ModelReference<gemini.GeminiTtsConfigSchemaType>;
+  model(
+    name: gemini.KnownTranscribeModels | (gemini.TranscribeModelName & {}),
+    config?: gemini.GeminiTranscribeConfig
+  ): ModelReference<gemini.GeminiTranscribeConfigSchemaType>;
   model(
     name: gemini.KnownImageModels | (gemini.ImageModelName & {}),
     config: gemini.GeminiImageConfig

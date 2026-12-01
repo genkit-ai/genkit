@@ -941,14 +941,13 @@ export class RuntimeManager extends BaseRuntimeManager {
             runtimeInfo.id
           )
         ) {
-          if (
-            runtimeInfo.reflectionApiSpecVersion !==
-            GENKIT_REFLECTION_API_SPEC_VERSION
-          ) {
+          // Compared by value: Dart runtimes write the version as a string
+          // ("1"), which a strict comparison would report as a newer spec.
+          const specVersion = Number(runtimeInfo.reflectionApiSpecVersion);
+          if (specVersion !== GENKIT_REFLECTION_API_SPEC_VERSION) {
             if (
-              !runtimeInfo.reflectionApiSpecVersion ||
-              runtimeInfo.reflectionApiSpecVersion <
-                GENKIT_REFLECTION_API_SPEC_VERSION
+              !specVersion ||
+              specVersion < GENKIT_REFLECTION_API_SPEC_VERSION
             ) {
               logger.warn(
                 'Genkit CLI is newer than runtime library. Some feature may not be supported. ' +
