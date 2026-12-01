@@ -18,7 +18,7 @@
 
 /**
  * Built-in model middleware for use in a model's own pipeline
- * (`defineModel({ use })`): `augmentWithContext`, `validateSupport`,
+ * (`defineModel({ use })`): `validateSupport`,
  * `simulateSystemPrompt` and `downloadRequestMedia`.
  *
  * ```ts
@@ -32,11 +32,9 @@
  */
 
 export {
-  augmentWithContext,
   downloadRequestMedia,
   foldToolResponseContent,
   simulateSystemPrompt,
   validateSupport,
-  type AugmentWithContextOptions,
   type FoldToolResponseContentOptions,
 } from '@genkit-ai/ai/model/middleware';

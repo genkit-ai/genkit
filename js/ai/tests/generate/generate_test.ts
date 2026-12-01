@@ -123,7 +123,6 @@ describe('toGenerateRequest', () => {
           { role: 'user', content: [{ text: 'Tell a joke about dogs.' }] },
         ],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [],
         output: {},
@@ -142,7 +141,6 @@ describe('toGenerateRequest', () => {
           { role: 'user', content: [{ text: 'Tell a joke about dogs.' }] },
         ],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [
           {
@@ -175,7 +173,6 @@ describe('toGenerateRequest', () => {
       expectedOutput: {
         messages: [{ role: 'user', content: [{ text: 'Add 10 and 5.' }] }],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [
           {
@@ -213,7 +210,6 @@ describe('toGenerateRequest', () => {
           { role: 'user', content: [{ text: 'Tell a joke about dogs.' }] },
         ],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [
           {
@@ -246,7 +242,6 @@ describe('toGenerateRequest', () => {
       expectedOutput: {
         messages: [{ role: 'user', content: [{ text: 'Call DAP tool' }] }],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [
           {
@@ -298,7 +293,6 @@ describe('toGenerateRequest', () => {
           },
         ],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [],
         output: {},
@@ -321,25 +315,6 @@ describe('toGenerateRequest', () => {
           { role: 'user', content: [{ text: 'Tell a joke about dogs.' }] },
         ],
         config: undefined,
-        docs: undefined,
-        resources: [],
-        tools: [],
-        output: {},
-      },
-    },
-    {
-      should: 'pass context through to the model',
-      prompt: {
-        model: 'vertexai/gemini-1.0-pro',
-        prompt: 'Tell a joke with context.',
-        docs: [{ content: [{ text: 'context here' }] }],
-      },
-      expectedOutput: {
-        messages: [
-          { content: [{ text: 'Tell a joke with context.' }], role: 'user' },
-        ],
-        config: undefined,
-        docs: [{ content: [{ text: 'context here' }] }],
         resources: [],
         tools: [],
         output: {},
@@ -385,7 +360,6 @@ describe('toGenerateRequest', () => {
           { role: 'user', content: [{ text: 'Tell a joke about dogs.' }] },
         ],
         config: undefined,
-        docs: undefined,
         resources: [],
         tools: [],
         output: {

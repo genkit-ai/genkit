@@ -21,7 +21,6 @@ import {
   type GenkitSchema,
   type InferOutput,
 } from '@genkit-ai/core';
-import { DocumentDataSchema } from './document.js';
 import {
   PartSchema,
   ToolRequestPartSchema,
@@ -170,7 +169,6 @@ export const ModelRequestSchema = wireObject({
   tools: z.array(ToolDefinitionSchema).optional(),
   toolChoice: z.enum(['auto', 'required', 'none']).optional(),
   output: OutputConfigSchema.optional(),
-  docs: z.array(DocumentDataSchema).optional(),
 });
 /** ModelRequest represents the parameters that are passed to a model when generating content. */
 export interface ModelRequest<
@@ -369,8 +367,6 @@ export const GenerateActionOutputConfig = wireObject({
 export const GenerateActionOptionsSchema = wireObject({
   /** A model name (e.g. `vertexai/gemini-1.0-pro`). */
   model: z.string().optional(),
-  /** Retrieved documents to be used as context for this generation. */
-  docs: z.array(DocumentDataSchema).optional(),
   /** Conversation history for multi-turn prompting when supported by the underlying model. */
   messages: z.array(MessageSchema),
   /** List of registered tool names for this generation if supported by the underlying model. */

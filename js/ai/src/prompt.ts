@@ -38,7 +38,6 @@ import { Message as DpMessage, PromptFunction } from 'dotprompt';
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import type Handlebars from 'handlebars';
 import { basename, join, resolve } from 'path';
-import type { DocumentData } from './document.js';
 import {
   generate,
   generateStream,
@@ -121,7 +120,6 @@ export interface PromptConfig<
   system?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
   prompt?: string | Part | Part[] | PartsResolver<InferOutput<I>>;
   messages?: string | MessageData[] | MessagesResolver<InferOutput<I>>;
-  docs?: DocumentData[] | DocsResolver<InferOutput<I>>;
   output?: OutputOptions<O>;
   maxTurns?: number;
   returnToolRequests?: boolean;
@@ -206,14 +204,6 @@ export type MessagesResolver<I, S = any> = (
     context: ActionContext;
   }
 ) => MessageData[] | Promise<MessageData[]>;
-
-export type DocsResolver<I, S = any> = (
-  input: I,
-  options: {
-    context: ActionContext;
-    state?: S;
-  }
-) => DocumentData[] | Promise<DocumentData[]>;
 
 interface PromptCache {
   userPrompt?: PromptFunction;
@@ -306,22 +296,10 @@ function definePromptAsync<
           renderOptions
         );
 
-        let docs: DocumentData[] | undefined;
-        if (typeof resolvedOptions.docs === 'function') {
-          docs = await resolvedOptions.docs(input, {
-            state: session?.getCustom(),
-
-            context: renderOptions?.context || getContext() || {},
-          });
-        } else {
-          docs = resolvedOptions.docs;
-        }
-
         const opts: GenerateOptions = stripUndefinedProps({
           model: resolvedOptions.model,
           maxTurns: resolvedOptions.maxTurns,
           messages,
-          docs,
           tools: resolvedOptions.tools,
           returnToolRequests: resolvedOptions.returnToolRequests,
           toolChoice: resolvedOptions.toolChoice,

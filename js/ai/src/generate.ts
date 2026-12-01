@@ -31,7 +31,6 @@ import {
 import { Channel } from '@genkit-ai/core/async';
 import { Registry } from '@genkit-ai/core/registry';
 import { toJsonSchema } from '@genkit-ai/core/schema';
-import type { DocumentData } from './document.js';
 import {
   injectInstructions,
   resolveFormat,
@@ -134,8 +133,6 @@ export interface GenerateOptions<
   system?: string | Part | Part[];
   /** The prompt for which to generate a response. Can be a string for a simple text prompt or one or more parts for multi-modal prompts. */
   prompt?: string | Part | Part[];
-  /** Retrieved documents to be used as context for this generation. */
-  docs?: DocumentData[];
   /** Conversation messages (history) for multi-turn prompting when supported by the underlying model. */
   messages?: (MessageData & { content: Part[] | string | (string | Part)[] })[];
   /** List of registered tool names or actions to treat as a tool for this generation if supported by the underlying model. */
@@ -273,7 +270,6 @@ export async function toGenerateRequest(
       ? injectInstructions(messages, instructions)
       : messages,
     config: options.config,
-    docs: options.docs,
     tools: tools?.map(toToolDefinition) || [],
     resources: resources?.map((a) => a.__action) || [],
     output: {
@@ -794,7 +790,6 @@ export async function toGenerateActionOptions<
 
   const params: GenerateActionOptions = {
     model: resolvedModel?.modelAction.__action.name,
-    docs: options.docs,
     messages: messages,
     tools,
     resources,

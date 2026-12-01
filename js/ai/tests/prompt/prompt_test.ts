@@ -20,7 +20,6 @@ import { Registry } from '@genkit-ai/core/registry';
 import { toJsonSchema } from '@genkit-ai/core/schema';
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { Document } from '../../src/document.js';
 import type { GenerateOptions } from '../../src/index.js';
 import { defineModel } from '../../src/model.js';
 import {
@@ -682,73 +681,6 @@ describe('prompt', () => {
           { role: 'user', content: [{ text: 'hi bar' }] },
         ],
         model: 'echoModel',
-      },
-    },
-    {
-      name: 'includes docs',
-      prompt: {
-        model: 'echoModel',
-        name: 'prompt1',
-        config: { banana: 'ripe' },
-        input: { schema: z.object({ name: z.string() }) },
-        prompt: 'hello {{name}} ({{@state.name}})',
-        docs: [Document.fromText('doc a'), Document.fromText('doc b')],
-      },
-      input: { name: 'foo' },
-      state: { name: 'bar' },
-      inputOptions: { config: { temperature: 11 } },
-      wantTextOutput:
-        'Echo: hello foo (bar),\n' +
-        '\n' +
-        'Use the following information to complete your task:\n' +
-        '\n' +
-        '- [0]: doc a\n' +
-        '- [1]: doc b\n' +
-        '\n' +
-        '; config: {"banana":"ripe","temperature":11}',
-      wantRendered: {
-        config: {
-          banana: 'ripe',
-          temperature: 11,
-        },
-        messages: [{ content: [{ text: 'hello foo (bar)' }], role: 'user' }],
-        model: 'echoModel',
-        docs: [Document.fromText('doc a'), Document.fromText('doc b')],
-      },
-    },
-    {
-      name: 'includes docs from function',
-      prompt: {
-        model: 'echoModel',
-        name: 'prompt1',
-        config: { banana: 'ripe' },
-        input: { schema: z.object({ name: z.string() }) },
-        prompt: 'hello {{name}} ({{@state.name}})',
-        docs: async (input, { state }) => [
-          Document.fromText(`doc ${input.name}`),
-          Document.fromText(`doc ${state.name}`),
-        ],
-      },
-      input: { name: 'foo' },
-      state: { name: 'bar' },
-      inputOptions: { config: { temperature: 11 } },
-      wantTextOutput:
-        'Echo: hello foo (bar),\n' +
-        '\n' +
-        'Use the following information to complete your task:\n' +
-        '\n' +
-        '- [0]: doc foo\n' +
-        '- [1]: doc bar\n' +
-        '\n' +
-        '; config: {"banana":"ripe","temperature":11}',
-      wantRendered: {
-        config: {
-          banana: 'ripe',
-          temperature: 11,
-        },
-        messages: [{ content: [{ text: 'hello foo (bar)' }], role: 'user' }],
-        model: 'echoModel',
-        docs: [Document.fromText('doc foo'), Document.fromText('doc bar')],
       },
     },
     {

@@ -61,7 +61,7 @@ The `genkit` package also provides subpath imports for specific functionality:
 | `genkit`                  | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types |
 | `genkit/beta`             | Beta features including interrupts (`defineInterrupt`)                              |
 | `genkit/beta/client`      | Client-side helpers (`runFlow`, `streamFlow`)                                       |
-| `genkit/model/middleware` | Model middleware (`augmentWithContext`, `validateSupport`, etc.)                    |
+| `genkit/model/middleware` | Model middleware (`foldToolResponseContent`, `validateSupport`, etc.)               |
 | `genkit/plugin`           | Plugin authoring utilities (`model`, `embedder`, etc.)                              |
 | `genkit/model`            | Model types and helpers                                                             |
 | `genkit/embedder`         | Embedder types                                                                      |
