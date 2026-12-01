@@ -38,10 +38,10 @@ import (
 )
 
 var (
-	// Attribution header
-	xGoogApiClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
-	genkitClientHeader   = http.Header{
-		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", internal.Version)},
+	// Attribution header. The genai SDK appends its own gl-go token, so only
+	// the genkit-go token is set here.
+	genkitClientHeader = http.Header{
+		plugininternal.XGoogAPIClientHeader: {fmt.Sprintf("genkit-go/%s", internal.Version)},
 	}
 )
 

@@ -17,8 +17,6 @@
 package internal
 
 import (
-	"fmt"
-	"net/http"
 	"runtime"
 	"strings"
 
@@ -27,7 +25,11 @@ import (
 
 // XGoogAPIClientHeader is the canonical HTTP header name Google Cloud APIs
 // inspect for client library attribution.
-var XGoogAPIClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
+const XGoogAPIClientHeader = "X-Goog-Api-Client"
+
+// googleAPIClientHeader is computed once: neither the Genkit version nor the
+// Go runtime version changes while the process runs.
+var googleAPIClientHeader = "genkit-go/" + genkitinternal.Version + " gl-go/" + strings.TrimPrefix(runtime.Version(), "go")
 
 // GoogleAPIClientHeader returns the X-Goog-Api-Client header value for Genkit
 // Go requests sent to Google Cloud APIs (for example,
@@ -35,7 +37,7 @@ var XGoogAPIClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
 // language attribution works even when requests go through non-Google SDKs
 // (such as anthropic-sdk-go or openai-go) that do not append it themselves.
 func GoogleAPIClientHeader() string {
-	return fmt.Sprintf("genkit-go/%s gl-go/%s", genkitinternal.Version, strings.TrimPrefix(runtime.Version(), "go"))
+	return googleAPIClientHeader
 }
 
 // IsGoogleAPIHost reports whether host targets a Google Cloud API endpoint

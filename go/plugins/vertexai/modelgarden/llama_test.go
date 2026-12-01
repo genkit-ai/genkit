@@ -22,36 +22,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go"
-	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/firebase/genkit/go/plugins/internal"
 	"github.com/openai/openai-go"
 )
 
-func TestModelGardenClientAttributionHeader(t *testing.T) {
+// TestOpenAIClientOptionsAttributionHeader covers both compat_oai-backed
+// plugins that share openAIClientOptions: Llama sends straight to the OpenAPI
+// endpoint, Mistral goes through mistralVertexTransport, which rewrites the
+// URL and must keep the header.
+func TestOpenAIClientOptionsAttributionHeader(t *testing.T) {
 	want := internal.GoogleAPIClientHeader()
-
-	t.Run("Anthropic", func(t *testing.T) {
-		inner := &captureRoundTripper{}
-		authStub := anthropicoption.WithHTTPClient(&http.Client{Transport: inner})
-		opts := append(
-			anthropicClientOptions(authStub),
-			anthropicoption.WithBaseURL("https://aiplatform.googleapis.com/"),
-			anthropicoption.WithMaxRetries(0),
-		)
-		client := anthropic.NewClient(opts...)
-		_, _ = client.Messages.New(context.Background(), anthropic.MessageNewParams{
-			Model:     anthropic.Model("claude-haiku-4-5"),
-			MaxTokens: 16,
-			Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("hi"))},
-		})
-		if inner.last == nil {
-			t.Fatal("no outbound HTTP request captured")
-		}
-		if got := inner.last.Header.Get(internal.XGoogAPIClientHeader); got != want {
-			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
-		}
-	})
 
 	t.Run("Llama", func(t *testing.T) {
 		inner := &captureRoundTripper{}
@@ -91,7 +71,6 @@ func TestModelGardenClientAttributionHeader(t *testing.T) {
 		if got := inner.last.Header.Get(internal.XGoogAPIClientHeader); got != want {
 			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
 		}
-		// Ensure Mistral transport still rewrote the URL while preserving the header.
 		wantSuffix := "/publishers/mistralai/models/mistral-small-2503:rawPredict"
 		if !strings.HasSuffix(inner.last.URL.Path, wantSuffix) {
 			t.Errorf("URL path = %q, want suffix %q", inner.last.URL.Path, wantSuffix)

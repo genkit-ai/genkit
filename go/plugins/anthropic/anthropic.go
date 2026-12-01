@@ -173,7 +173,10 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 func googleAPIClientMiddleware(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 	if req.URL != nil && internal.IsGoogleAPIHost(req.URL.Hostname()) {
 		token := internal.GoogleAPIClientHeader()
-		if cur := req.Header.Get(internal.XGoogAPIClientHeader); cur == "" {
+		// Join every value so tokens a caller added with WithHeaderAdd survive
+		// the Set below.
+		cur := strings.Join(req.Header.Values(internal.XGoogAPIClientHeader), " ")
+		if cur == "" {
 			req.Header.Set(internal.XGoogAPIClientHeader, token)
 		} else if !strings.Contains(cur, "genkit-go/") {
 			req.Header.Set(internal.XGoogAPIClientHeader, cur+" "+token)

@@ -664,6 +664,24 @@ func TestGoogleAPIClientHeader(t *testing.T) {
 		}
 	})
 
+	t.Run("VertexAIHostKeepsEveryCallerValue", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://aiplatform.googleapis.com/"),
+			option.WithHeaderAdd(internal.XGoogAPIClientHeader, "app-a/1.0"),
+			option.WithHeaderAdd(internal.XGoogAPIClientHeader, "app-b/2.0"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		a.Init(context.Background())
+		_ = a.ListActions(context.Background())
+
+		got := strings.Join(gotHeader.Values(internal.XGoogAPIClientHeader), " ")
+		want := "app-a/1.0 app-b/2.0 " + internal.GoogleAPIClientHeader()
+		if got != want {
+			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		}
+	})
+
 	t.Run("DirectAnthropicHostOmitsHeader", func(t *testing.T) {
 		var gotHeader http.Header
 		a := &Anthropic{
@@ -676,6 +694,9 @@ func TestGoogleAPIClientHeader(t *testing.T) {
 		a.Init(context.Background())
 		_ = a.ListActions(context.Background())
 
+		if gotHeader == nil {
+			t.Fatal("no outbound HTTP request captured")
+		}
 		if got := gotHeader.Get(internal.XGoogAPIClientHeader); got != "" {
 			t.Errorf("%s = %q on api.anthropic.com, want empty", internal.XGoogAPIClientHeader, got)
 		}
