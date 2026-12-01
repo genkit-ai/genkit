@@ -2376,3 +2376,45 @@ describe('normalizeMiddleware', () => {
     );
   });
 });
+
+describe('generate options-only guard', () => {
+  it('rejects string and Part[] passed directly to generate()', async () => {
+    const registry = new Registry();
+    await assert.rejects(
+      () => generate(registry, 'hello' as unknown as GenerateOptions),
+      (err: unknown) =>
+        err instanceof GenkitError &&
+        err.status === 'INVALID_ARGUMENT' &&
+        err.message.includes('ai.generate({ prompt })')
+    );
+    await assert.rejects(
+      () =>
+        generate(registry, [{ text: 'hello' }] as unknown as GenerateOptions),
+      (err: unknown) =>
+        err instanceof GenkitError &&
+        err.status === 'INVALID_ARGUMENT' &&
+        err.message.includes('ai.generate({ prompt })')
+    );
+  });
+
+  it('rejects string and Part[] passed directly to generateStream()', () => {
+    const registry = new Registry();
+    assert.throws(
+      () => generateStream(registry, 'hello' as unknown as GenerateOptions),
+      (err: unknown) =>
+        err instanceof GenkitError &&
+        err.status === 'INVALID_ARGUMENT' &&
+        err.message.includes('ai.generateStream({ prompt })')
+    );
+    assert.throws(
+      () =>
+        generateStream(registry, [
+          { text: 'hello' },
+        ] as unknown as GenerateOptions),
+      (err: unknown) =>
+        err instanceof GenkitError &&
+        err.status === 'INVALID_ARGUMENT' &&
+        err.message.includes('ai.generateStream({ prompt })')
+    );
+  });
+});

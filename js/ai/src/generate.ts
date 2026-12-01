@@ -615,6 +615,18 @@ export async function normalizeMiddleware(
  * @param options The options for this generation request.
  * @returns The generated response based on the provided parameters.
  */
+function assertGenerateOptionsObject(
+  options: unknown,
+  fnName: 'generate' | 'generateStream'
+): void {
+  if (typeof options === 'string' || Array.isArray(options)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `${fnName}() takes an options object: use ai.${fnName}({ prompt }) instead of ai.${fnName}(prompt).`,
+    });
+  }
+}
+
 export async function generate<
   O extends GenkitSchema = GenkitSchema,
   CustomOptions extends GenkitSchema = GenkitSchema,
@@ -624,8 +636,10 @@ export async function generate<
     | GenerateOptions<O, CustomOptions>
     | PromiseLike<GenerateOptions<O, CustomOptions>>
 ): Promise<GenerateResponse<InferOutput<O>>> {
+  const rawOptions = await Promise.resolve(options);
+  assertGenerateOptionsObject(rawOptions, 'generate');
   const resolvedOptions: GenerateOptions<O, CustomOptions> = {
-    ...(await Promise.resolve(options)),
+    ...rawOptions,
   };
   const resolvedFormat = await resolveFormat(registry, resolvedOptions.output);
 
@@ -919,14 +933,16 @@ export function generateStream<
     | GenerateOptions<O, CustomOptions>
     | PromiseLike<GenerateOptions<O, CustomOptions>>
 ): GenerateStreamResponse<InferOutput<O>> {
+  assertGenerateOptionsObject(options, 'generateStream');
   const channel = new Channel<GenerateResponseChunk>();
 
-  const generated = Promise.resolve(options).then((resolvedOptions) =>
-    generate<O, CustomOptions>(registry, {
+  const generated = Promise.resolve(options).then((resolvedOptions) => {
+    assertGenerateOptionsObject(resolvedOptions, 'generateStream');
+    return generate<O, CustomOptions>(registry, {
       ...resolvedOptions,
       onChunk: (chunk) => channel.send(chunk),
-    })
-  );
+    });
+  });
   generated.then(
     () => channel.close(),
     (err) => channel.error(err)
