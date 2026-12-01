@@ -139,7 +139,9 @@ export const streamFlowVertex = ai.defineFlow(
     });
 
     for await (const chunk of stream) {
-      sendChunk(chunk.content[0].text!);
+      if (chunk.text) {
+        sendChunk(chunk.text);
+      }
     }
 
     return (await response).text;
@@ -159,7 +161,9 @@ export const streamFlowGemini = ai.defineFlow(
     });
 
     for await (const chunk of stream) {
-      sendChunk(chunk.content[0].text!);
+      if (chunk.text) {
+        sendChunk(chunk.text);
+      }
     }
 
     return (await response).text;
@@ -199,9 +203,11 @@ export const streamJsonFlow = ai.defineFlow(
 
     let buffer = '';
     for await (const chunk of stream) {
-      buffer += chunk.content[0].text!;
-      if (buffer.length > 10) {
-        sendChunk(parse(maybeStripMarkdown(buffer), Allow.ALL));
+      if (chunk.text) {
+        buffer += chunk.text;
+        if (buffer.length > 10) {
+          sendChunk(parse(maybeStripMarkdown(buffer), Allow.ALL));
+        }
       }
     }
 
