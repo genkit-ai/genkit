@@ -87,10 +87,18 @@ function getApiRequest(
 }
 
 /**
- * Extracts the request body of the single beta stream call from the mock
+ * Extracts the request body of the single stream call from the mock
+ * @param apiVersion - 'beta' or 'stable' to determine which stream stub to read
  */
-function getStreamRequest(mockClient: Anthropic) {
-  const stub = mockClient.beta.messages.stream as any;
+function getStreamRequest(
+  mockClient: Anthropic,
+  apiVersion: 'beta' | 'stable'
+) {
+  const stub = (
+    apiVersion === 'beta'
+      ? mockClient.beta.messages.stream
+      : mockClient.messages.stream
+  ) as any;
   assert.strictEqual(stub.mock.calls.length, 1);
   return stub.mock.calls[0]?.arguments[0];
 }
@@ -310,7 +318,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const requestBody = getStreamRequest(mockClient);
+    const requestBody = getStreamRequest(mockClient, 'beta');
 
     assert.strictEqual(requestBody.output_config?.effort, 'low');
     assert.strictEqual(requestBody.output_config.format?.type, 'json_schema');
@@ -436,7 +444,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const requestBody = getStreamRequest(mockClient);
+    const requestBody = getStreamRequest(mockClient, 'beta');
     assert.deepStrictEqual(requestBody.output_format, outputFormat);
     assert.strictEqual(requestBody.output_config, undefined);
     assert.ok(!requestBody.betas.includes('structured-outputs-2025-11-13'));
@@ -525,7 +533,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const requestBody = getStreamRequest(mockClient);
+    const requestBody = getStreamRequest(mockClient, 'beta');
 
     assert.strictEqual('output_format' in requestBody, false);
     assert.deepStrictEqual(requestBody.output_config, {
@@ -1019,9 +1027,7 @@ describe('Structured Output Tests', () => {
       streamingCallback: () => {},
     });
 
-    const streamStub = mockClient.messages.stream as any;
-    assert.strictEqual(streamStub.mock.calls.length, 1);
-    const apiRequest = streamStub.mock.calls[0].arguments[0];
+    const apiRequest = getStreamRequest(mockClient, 'stable');
     assert.strictEqual(apiRequest.stream, true);
     assert.strictEqual(apiRequest.output_config.effort, 'low');
     assert.strictEqual(apiRequest.output_config.format.type, 'json_schema');
