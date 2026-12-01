@@ -197,10 +197,9 @@ export function asTool<I extends GenkitSchema, O extends GenkitSchema>(
     return action as ToolAction<I, O>;
   }
 
-  const fn = (async (input) => {
-    setCustomMetadataAttributes({ subtype: 'tool' });
-    return { output: await action(input) };
-  }) as ToolAction<I, O>;
+  const fn = (async (input, options) => ({
+    output: await action(input, options),
+  })) as ToolAction<I, O>;
   fn.__action = {
     ...action.__action,
     metadata: { ...action.__action.metadata, type: 'tool.v2' },
@@ -250,8 +249,10 @@ export async function lookupToolByName(
     (await registry.lookupAction(`/tool.v2/${name}`)) ||
     (await registry.lookupAction(`/dynamic-action-provider/${name}`)) ||
     // Legacy: nothing in Genkit registers `tool` actions anymore, but other
-    // code might. They are adapted to return a tool response.
-    (await registry.lookupAction(`/tool/${name}`));
+    // code might. A plugin that only resolves `'tool'` may register the
+    // returned `tool()` under `/tool.v2/`, so re-check `/tool.v2/` after.
+    (await registry.lookupAction(`/tool/${name}`)) ||
+    (await registry.lookupAction(`/tool.v2/${name}`));
   if (!tool) {
     throw new Error(`Tool ${name} not found`);
   }

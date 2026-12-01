@@ -867,9 +867,13 @@ async function resolveFullToolNames(
     return [`/tool.v2/${name}`];
   }
   // Legacy: nothing in Genkit registers `tool` actions anymore, but other code
-  // might. They are adapted to return a tool response when resolved.
+  // might. A plugin that only resolves `'tool'` may register the returned
+  // `tool()` under `/tool.v2/`, so re-check `/tool.v2/` after.
   if (await registry.lookupAction(`/tool/${name}`)) {
     return [`/tool/${name}`];
+  }
+  if (await registry.lookupAction(`/tool.v2/${name}`)) {
+    return [`/tool.v2/${name}`];
   }
   throw new Error(`Unable to resolve tool: ${name}`);
 }
