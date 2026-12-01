@@ -26,10 +26,8 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/plugins/internal"
 	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
 )
@@ -189,54 +187,6 @@ func (a *Anthropic) ResolveAction(atype api.ActionType, id string) api.Action {
 		return nil
 	}
 	return newModel(a.client, id, a.modelOptions(id))
-}
-
-// DefineModel builds a Claude model and returns it, without registering it
-// with g.
-//
-// Deprecated: describe the model through [Anthropic.Models] instead. This
-// method builds the model and ignores g, so the result carries only the
-// model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (a *Anthropic) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (*ai.Model, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if !a.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "anthropic plugin not initialized")
-	}
-
-	// Trim before resolving, so a prefixed ID still hits supportedModels.
-	id = internal.TrimProvider(provider, id)
-
-	modelOpts := a.modelOptions(id)
-	if opts != nil {
-		modelOpts = *opts
-	}
-	return newModel(a.client, id, modelOpts), nil
-}
-
-// Model returns a previously registered model.
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("anthropic/claude-opus-4-5")
-// or, to carry config with it, [ModelRef]. Use [genkit.LookupModel] when the
-// action itself is what you need.
-func Model(g *genkit.Genkit, id string) *ai.Model {
-	return genkit.LookupModel(g, modelName(id))
-}
-
-// IsDefinedModel reports whether a model is already registered. The lookup
-// deliberately does not resolve dynamically: a resolving lookup would ask the
-// plugin to resolve the very model the caller is checking for, registering it
-// and answering true for any ID the Anthropic API can serve.
-//
-// Deprecated: this existed to guard a registration call that could panic on a
-// duplicate. Capabilities now come from [Anthropic.Models], which nothing has
-// to register and which no ordering can defeat, leaving this a question about
-// registry state that applications do not need to ask.
-func IsDefinedModel(g *genkit.Genkit, id string) bool {
-	return genkit.LookupAction(g, api.KeyFromName(api.ActionTypeModel, modelName(id))) != nil
 }
 
 // modelOptions returns the capabilities to describe a Claude model with. A

@@ -52,7 +52,7 @@ func main() {
 	}
 
 	resp, _ := genkit.Generate(ctx, g,
-		ai.WithModel(googlegenai.GoogleAIModel(g, "gemini-flash-latest")),
+		ai.WithModel(genkit.LookupModel(g, "googleai/gemini-flash-latest")),
 		ai.WithSystem("You help users. Render UI when it is clearer than prose."),
 		ai.WithPrompt("show me the weather in Tokyo"),
 		ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled 'basic' catalog

@@ -59,11 +59,6 @@ type BackgroundAction[In, Out any] struct {
 	cancel *Action[*Operation[Out], *Operation[Out], struct{}] // Sub-action that cancels a background operation.
 }
 
-// BackgroundActionDef is the previous name for [BackgroundAction].
-//
-// Deprecated: use [BackgroundAction].
-type BackgroundActionDef[In, Out any] = BackgroundAction[In, Out]
-
 // Start starts a background operation.
 func (b *BackgroundAction[In, Out]) Start(ctx context.Context, input In) (*Operation[Out], error) {
 	return b.Run(ctx, input, nil)

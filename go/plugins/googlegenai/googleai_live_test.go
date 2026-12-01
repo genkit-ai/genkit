@@ -19,6 +19,7 @@ package googlegenai_test
 import (
 	"testing"
 
+	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
 	"github.com/firebase/genkit/go/v2/plugins/internal/livetest"
@@ -32,8 +33,8 @@ func TestGoogleAILive(t *testing.T) {
 	const flash = "gemini-3.5-flash"
 	runGenAI(t, g, genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.GoogleAIModelRef(flash, nil),
-			ReasoningModel: googlegenai.GoogleAIModelRef(flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef("googleai/"+flash, nil),
+			ReasoningModel: googlegenai.ModelRef("googleai/"+flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			// Gemini thinks on every request but returns its thought
@@ -43,7 +44,9 @@ func TestGoogleAILive(t *testing.T) {
 			ToolResponseMedia: true,
 			BadKeyPlugin:      &googlegenai.GoogleAI{APIKey: "invalid"},
 		},
-		ref:         googlegenai.GoogleAIModelRef,
+		ref: func(id string, c *genai.GenerateContentConfig) ai.ModelRef {
+			return googlegenai.ModelRef("googleai/"+id, c)
+		},
 		flash:       flash,
 		imageModel:  "gemini-3.1-flash-image",
 		speechModel: "gemini-2.5-flash-preview-tts",
@@ -52,7 +55,7 @@ func TestGoogleAILive(t *testing.T) {
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   googlegenai.GoogleAIEmbedder(g, "gemini-embedding-001"),
+		Embedder:   genkit.LookupEmbedder(g, "googleai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})

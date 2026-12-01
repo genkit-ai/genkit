@@ -32,10 +32,7 @@ import (
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/internal/base"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // isDerivedFrom reports whether err only propagates causes, the errors that
@@ -78,98 +75,6 @@ func isDerivedFrom(err error, causes []error) bool {
 // isComparable reports whether err can be compared with == without panicking.
 func isComparable(err error) bool {
 	return reflect.TypeOf(err).Comparable()
-}
-
-var (
-	providerInitOnce sync.Once
-)
-
-// TracerProvider returns the global tracer provider, creating it if needed.
-//
-// Deprecated: Genkit no longer owns the global OpenTelemetry TracerProvider.
-// Configure OpenTelemetry yourself (otel.SetTracerProvider with your own
-// exporters, or the contrib autoexport package to honor OTEL_* env vars), or
-// use the Google Cloud / Firebase plugins. Retained for backwards compatibility
-// and removed in the next major version.
-func TracerProvider() *sdktrace.TracerProvider {
-	if tp := otel.GetTracerProvider(); tp != nil {
-		if sdkTP, ok := tp.(*sdktrace.TracerProvider); ok {
-			return sdkTP
-		}
-	}
-
-	// Lazily install a bare SDK provider for callers of this deprecated API
-	// that register span processors on it. It exports nothing by itself; the
-	// Dev UI is fed by the Direct instrumentation.
-	providerInitOnce.Do(func() {
-		otel.SetTracerProvider(sdktrace.NewTracerProvider())
-	})
-
-	return otel.GetTracerProvider().(*sdktrace.TracerProvider)
-}
-
-// Tracer returns a tracer from the global tracer provider.
-//
-// Deprecated: Genkit no longer manages the global TracerProvider. Get a tracer
-// from your own OpenTelemetry setup (otel.GetTracerProvider().Tracer(...)).
-// Removed in the next major version.
-func Tracer() trace.Tracer {
-	return TracerProvider().Tracer("genkit-tracer", trace.WithInstrumentationVersion("v1"))
-}
-
-// WriteTelemetryImmediate adds a telemetry server to the global tracer provider.
-// Traces are saved immediately as they are finished.
-// Use this for a gtrace.Store with a fast Save method,
-// such as one that writes to a file.
-//
-// Deprecated: registers a span processor on the Genkit-managed global
-// TracerProvider. To keep sending Genkit spans to client, export them
-// directly, listing OTelInstrumentation too if you also export through
-// OpenTelemetry:
-//
-//	tracing.SetInstrumentation(&tracing.OTelInstrumentation{},
-//		tracing.NewDirectTelemetryInstrumentation(client))
-//
-// Removed in the next major version.
-func WriteTelemetryImmediate(client TelemetryClient) {
-	e := newTelemetryServerExporter(client)
-	TracerProvider().RegisterSpanProcessor(sdktrace.NewSimpleSpanProcessor(e))
-}
-
-// WriteTelemetryBatch adds a telemetry server to the global tracer provider.
-// Traces are batched before being sent for processing.
-// Use this for a gtrace.Store with a potentially expensive Save method,
-// such as one that makes an RPC.
-//
-// Callers must invoke the returned function at the end of the program to flush the final batch
-// and perform other cleanup.
-//
-// Deprecated: registers a span processor on the Genkit-managed global
-// TracerProvider. Use [NewDirectTelemetryInstrumentation] as shown on
-// [WriteTelemetryImmediate]; it saves each span as it ends, without batching,
-// so wrap client in your own batching if Save is expensive. Removed in the
-// next major version.
-func WriteTelemetryBatch(client TelemetryClient) (shutdown func(context.Context) error) {
-	e := newTelemetryServerExporter(client)
-	TracerProvider().RegisterSpanProcessor(sdktrace.NewBatchSpanProcessor(e))
-	return TracerProvider().Shutdown
-}
-
-// WriteTelemetryRealtime adds a telemetry server to the global tracer provider
-// that writes each span both when it starts and when it ends, so a still-running
-// trace appears in the dev UI immediately rather than only once its root span
-// closes. This matters for agents, whose root span stays open for the lifetime
-// of a bidirectional connection. Use this for a fast Save method (such as one
-// that writes to a file or a local server); for an end-only export use
-// [WriteTelemetryImmediate].
-//
-// Deprecated: registers a span processor on the Genkit-managed global
-// TracerProvider. Use [NewDirectTelemetryInstrumentation] as shown on
-// [WriteTelemetryImmediate]; it also saves each span when it starts while
-// GENKIT_ENABLE_REALTIME_TELEMETRY=true (set by `genkit start`). Removed in
-// the next major version.
-func WriteTelemetryRealtime(client TelemetryClient) {
-	TracerProvider().RegisterSpanProcessor(newRealtimeSpanProcessor(client))
 }
 
 // realtimeTelemetryActive records whether the dev CLI asked runtimes to export

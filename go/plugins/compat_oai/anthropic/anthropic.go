@@ -24,7 +24,6 @@ import (
 	"os"
 	"strings"
 
-	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai"
@@ -317,28 +316,6 @@ func (a *Anthropic) modelOptions(id string) ai.ModelOptions {
 // id is the model ID, with or without the provider prefix.
 func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
-}
-
-// DefineModel builds a Claude model and returns it, without registering it.
-//
-// Deprecated: describe the model through [Anthropic.Models] instead. This
-// method builds the model and registers nothing, so the result carries only
-// the model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (a *Anthropic) DefineModel(id string, opts ai.ModelOptions) *ai.Model {
-	return a.newModel(id, opts)
-}
-
-// Model returns a previously registered model.
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass
-// ai.WithModelName("anthropic/claude-haiku-4-5-20251001") or, to carry config
-// with it, [ModelRef]. Use [genkit.LookupModel] when the action itself is what
-// you need.
-func (a *Anthropic) Model(g *genkit.Genkit, id string) *ai.Model {
-	return genkit.LookupModel(g, compat_oai.ActionName(provider, id))
 }
 
 // listClaudeModels pages through the models list. It is a native Anthropic

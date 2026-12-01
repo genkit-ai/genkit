@@ -16,20 +16,6 @@ func ModelRef(name string, config *genai.GenerateContentConfig) ai.ModelRef {
 	return ai.NewModelRef(name, config)
 }
 
-// GoogleAIModelRef creates a ModelRef for a Google AI Gemini model.
-//
-// Deprecated: Use ModelRef with full name instead.
-func GoogleAIModelRef(id string, config *genai.GenerateContentConfig) ai.ModelRef {
-	return ai.NewModelRef(googleAIProvider+"/"+id, config)
-}
-
-// VertexAIModelRef creates a ModelRef for a Vertex AI Gemini model.
-//
-// Deprecated: Use ModelRef with full name instead.
-func VertexAIModelRef(id string, config *genai.GenerateContentConfig) ai.ModelRef {
-	return ai.NewModelRef(vertexAIProvider+"/"+id, config)
-}
-
 // --- Image generation (Imagen) ---
 
 // ImageModelRef creates a ModelRef for an image generation model.

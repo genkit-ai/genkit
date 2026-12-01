@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strings"
 
-	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai"
@@ -452,27 +451,6 @@ func ModelRef(id string, config *openaiGo.ChatCompletionNewParams) ai.ModelRef {
 	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
-// DefineModel builds an OpenAI model and returns it, without registering it.
-//
-// Deprecated: describe the model through [OpenAI.Models] instead. This method
-// builds the model and registers nothing, so the result carries only the
-// model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (o *OpenAI) DefineModel(id string, opts ai.ModelOptions) *ai.Model {
-	return o.newModel(id, opts)
-}
-
-// Model returns a previously registered model.
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("openai/gpt-5.4") or, to
-// carry config with it, [ModelRef]. Use [genkit.LookupModel] when the action
-// itself is what you need.
-func (o *OpenAI) Model(g *genkit.Genkit, id string) *ai.Model {
-	return genkit.LookupModel(g, compat_oai.ActionName(provider, id))
-}
-
 // NewEmbedderRef names an OpenAI embedder and carries the config to embed
 // with, so the config is typed at the call site. A nil config leaves the
 // request's options unset.
@@ -484,44 +462,6 @@ func (o *OpenAI) Model(g *genkit.Genkit, id string) *ai.Model {
 // id is the embedder ID, with or without the provider prefix.
 func NewEmbedderRef(id string, config *TextEmbeddingConfig) ai.EmbedderRef {
 	return ai.NewEmbedderRef(compat_oai.ActionName(provider, id), config)
-}
-
-// EmbedderRef describes an embedding model.
-//
-// Deprecated: use [NewEmbedderRef], which builds an [ai.EmbedderRef] naming an
-// embedder and carrying its typed config, the form generation and embedding
-// calls accept.
-type EmbedderRef struct {
-	Name         string
-	ConfigSchema TextEmbeddingConfig // Represents the schema, can be used for default config
-	Label        string
-	Supports     *ai.EmbedderSupports
-	Dimensions   int
-}
-
-// DefineEmbedder builds an OpenAI embedder and returns it, without registering
-// it.
-//
-// Deprecated: describe the embedder through [OpenAI.Embedders] instead. Like
-// [OpenAI.DefineModel], the embedder this returns is not registered, so
-// embedding by that name serves the request with the options the plugin
-// resolves rather than the ones passed here.
-func (o *OpenAI) DefineEmbedder(id string, opts *ai.EmbedderOptions) *ai.Embedder {
-	var embedOpts ai.EmbedderOptions
-	if opts != nil {
-		embedOpts = *opts
-	}
-	return o.newEmbedder(id, embedOpts)
-}
-
-// Embedder returns a previously registered embedder.
-//
-// Deprecated: Embedding resolves an embedder from its name, so looking one up
-// first is rarely necessary: pass ai.WithEmbedderName("openai/text-embedding-3-small")
-// or, to carry config with it, [EmbedderRef]. Use [genkit.LookupEmbedder]
-// when the action itself is what you need.
-func (o *OpenAI) Embedder(g *genkit.Genkit, id string) *ai.Embedder {
-	return genkit.LookupEmbedder(g, compat_oai.ActionName(provider, id))
 }
 
 // ListActions lists the chat models the configured endpoint exposes,

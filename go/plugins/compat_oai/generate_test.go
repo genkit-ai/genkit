@@ -1460,52 +1460,6 @@ func TestWithTools_StrictDoesNotMutateCallerSchema(t *testing.T) {
 	}
 }
 
-// TestWithConfigDeprecatedPath pins the behavior the released generator has,
-// which plugins built on this package still call: a camelCase map is rewritten
-// to the SDK's wire names, keys the SDK does not model ride as extra fields,
-// and the generator's model survives the config.
-func TestWithConfigDeprecatedPath(t *testing.T) {
-	client := openai.NewClient()
-	gen := NewModelGenerator(&client, "test-model").WithConfig(map[string]any{
-		"topP":             0.4,
-		"frequencyPenalty": 0.25,
-		"maxOutputTokens":  512,
-		"enable_search":    true,
-	})
-
-	if gen.err != nil {
-		t.Fatalf("WithConfig() error = %v", gen.err)
-	}
-	if got := gen.request.Model; got != "test-model" {
-		t.Errorf("model = %q, want the generator's %q", got, "test-model")
-	}
-	if got := gen.request.TopP.Or(0); got != 0.4 {
-		t.Errorf("top_p = %v, want 0.4", got)
-	}
-	if got := gen.request.FrequencyPenalty.Or(0); got != 0.25 {
-		t.Errorf("frequency_penalty = %v, want 0.25", got)
-	}
-	// maxOutputTokens is dropped by this path, as it always has been.
-	if gen.request.MaxTokens.Valid() {
-		t.Errorf("max_tokens = %v, want the key dropped", gen.request.MaxTokens)
-	}
-	if got := gen.request.ExtraFields()["enable_search"]; got != true {
-		t.Errorf("enable_search extra field = %v, want true", got)
-	}
-
-	// A typed SDK config passes through, and an unusable one errors.
-	gen = NewModelGenerator(&client, "test-model").WithConfig(openai.ChatCompletionNewParams{Seed: openai.Int(7)})
-	if gen.err != nil {
-		t.Fatalf("WithConfig(params) error = %v", gen.err)
-	}
-	if got := gen.request.Seed.Or(0); got != 7 {
-		t.Errorf("seed = %v, want 7", got)
-	}
-	if gen := NewModelGenerator(&client, "test-model").WithConfig("nonsense"); gen.err == nil {
-		t.Error("WithConfig(string) error = nil, want an unexpected-config-type error")
-	}
-}
-
 // managedFieldParams is a config setting every request field Genkit owns,
 // including the deprecated function pair OpenAI used before tools.
 func managedFieldParams() openai.ChatCompletionNewParams {
@@ -1574,14 +1528,6 @@ func TestWithParamsClearsManagedFields(t *testing.T) {
 	if got := gen.request.Model; got != "test-model" {
 		t.Errorf("model = %q, want the generator's %q", got, "test-model")
 	}
-}
-
-// TestWithConfigClearsManagedFields is [TestWithParamsClearsManagedFields] for
-// the deprecated entry point, which is still exported and still reachable.
-func TestWithConfigClearsManagedFields(t *testing.T) {
-	client := openai.NewClient()
-	gen := NewModelGenerator(&client, "test-model").WithConfig(managedFieldParams())
-	assertManagedFieldsCleared(t, gen)
 }
 
 // TestGenerateOmitsManagedFieldsOnTheWire is the end-to-end form: a request

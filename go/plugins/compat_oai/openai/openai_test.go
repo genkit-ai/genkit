@@ -176,16 +176,6 @@ func TestNewEmbedderRef(t *testing.T) {
 	}
 }
 
-// TestDefineEmbedderNilOptions pins the nil EmbedderOptions path on the
-// released builder: it returns an embedder rather than failing.
-func TestDefineEmbedderNilOptions(t *testing.T) {
-	o, _ := initPlugin(t)
-
-	if e := o.DefineEmbedder("openai/custom-embedding", nil); e == nil {
-		t.Fatal("DefineEmbedder(nil opts) = nil, want the built embedder")
-	}
-}
-
 // TestEmbedderPerRequestAPIKey pins the embedder credential override: an
 // ref whose config carries an APIKey authenticates that request with
 // the override while the config's other fields reach the request body, and
@@ -341,33 +331,6 @@ func TestEmbedderBase64EncodingFormat(t *testing.T) {
 	got := resp.Embeddings[0].Embedding
 	if len(got) != 2 || got[0] != 1.0 || got[1] != 2.0 {
 		t.Fatalf("embedding = %v, want [1 2] decoded from base64", got)
-	}
-}
-
-// TestDeprecatedBuildersDoNotRegister pins the released entry points this
-// plugin keeps: they build a model or embedder and hand it back without
-// touching the registry, so the capabilities they carry never reach a request.
-// [OpenAI.Models] and [OpenAI.Embedders] are what describe one.
-func TestDeprecatedBuildersDoNotRegister(t *testing.T) {
-	t.Setenv("OPENAI_API_KEY", "test-key")
-
-	o := &OpenAI{}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
-
-	const model = "gpt-legacy-define"
-	if m := o.DefineModel(model, ai.ModelOptions{Label: "Legacy"}); m == nil {
-		t.Fatal("DefineModel() = nil, want the built model")
-	}
-	if genkit.LookupAction(g, "/model/openai/"+model) != nil {
-		t.Errorf("%q was registered by DefineModel(), want the deprecated builder to leave the registry alone", model)
-	}
-
-	const embedder = "text-embedding-legacy-define"
-	if e := o.DefineEmbedder(embedder, &ai.EmbedderOptions{Label: "Legacy"}); e == nil {
-		t.Fatal("DefineEmbedder() = nil, want the built embedder")
-	}
-	if genkit.LookupAction(g, "/embedder/openai/"+embedder) != nil {
-		t.Errorf("%q was registered by DefineEmbedder(), want the deprecated builder to leave the registry alone", embedder)
 	}
 }
 

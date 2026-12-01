@@ -24,7 +24,6 @@ import (
 	"slices"
 	"sync"
 
-	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
@@ -376,32 +375,6 @@ func (o *OpenAICompatible) NewModel(id string, opts ai.ModelOptions) *ai.Model {
 	return newSDKModel(o, id, opts)
 }
 
-// DefineModel creates an unregistered model that takes its config untyped:
-// the OpenAI SDK's request params, or a map of them whose unknown keys ride
-// to the wire as JSON extras. Nothing is validated before the model function
-// runs; a config the [ModelGenerator.WithConfig] type switch does not
-// recognize fails the request instead.
-//
-// Deprecated: use [OpenAICompatible.NewModel], which names what it does,
-// takes the provider from the plugin, and has the framework validate the
-// config against the SDK schema before the model function runs.
-func (o *OpenAICompatible) DefineModel(provider, id string, opts ai.ModelOptions) *ai.Model {
-	o.checkInitted()
-	return ai.NewModel(api.NewName(provider, id), &opts, func(
-		ctx context.Context,
-		input *ai.ModelRequest,
-		_ any,
-		cb ai.ModelStreamCallback,
-	) (*ai.ModelResponse, error) {
-		return o.newGenerator(o.client, id).
-			WithMessages(input.Messages).
-			WithConfig(input.Config).
-			WithTools(input.Tools).
-			WithToolChoice(input.ToolChoice).
-			Generate(ctx, input, cb)
-	})
-}
-
 // newSDKModel creates an unregistered model of o's provider whose config is
 // the OpenAI SDK's request params type. A nil ConfigSchema defaults to the
 // reflected SDK schema and an empty label is derived from the provider and
@@ -560,15 +533,6 @@ func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *ai.EmbedderOptions)
 	return o.newEmbedder(o.Provider, id, embedOpts)
 }
 
-// DefineEmbedder creates an unregistered embedder.
-//
-// Deprecated: use [OpenAICompatible.NewEmbedder], which names what it does and
-// takes the provider from the plugin. Define is the verb for a caller
-// supplying the implementation, which this is not.
-func (o *OpenAICompatible) DefineEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
-	return o.newEmbedder(provider, id, embedOpts)
-}
-
 // newEmbedder builds the embedder both entry points return.
 func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	return newConfigEmbedder[EmbeddingConfig](o, provider, id, embedOpts)
@@ -663,50 +627,6 @@ func embeddingFloats(emb openai.Embedding) ([]float32, error) {
 		embedding[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[i*4:]))
 	}
 	return embedding, nil
-}
-
-// IsDefinedEmbedder reports whether the named [Embedder] is defined by this
-// plugin. name is the full action name, provider prefix included.
-//
-// Deprecated: this existed to guard a registration call that panics on a
-// duplicate. Embedder options now come from a plugin's Embedders field, which
-// nothing has to register and no ordering can defeat, leaving this a question
-// about registry state that applications do not need to ask.
-func (o *OpenAICompatible) IsDefinedEmbedder(g *genkit.Genkit, name string) bool {
-	return genkit.LookupEmbedder(g, name) != nil
-}
-
-// Embedder returns the [ai.Embedder] with the given name, the full action name
-// with its provider prefix. It returns nil if the embedder was not defined.
-//
-// Deprecated: Embedding resolves an embedder from its name, so passing
-// [ai.WithEmbedderName] is usually enough; a plugin's EmbedderRef carries a
-// typed config with it. Use [genkit.LookupEmbedder] when the action itself is
-// what you need.
-func (o *OpenAICompatible) Embedder(g *genkit.Genkit, name string) *ai.Embedder {
-	return genkit.LookupEmbedder(g, name)
-}
-
-// Model returns the [ai.Model] with the given name, the full action name with
-// its provider prefix. It returns nil if the model was not defined.
-//
-// Deprecated: Generation resolves a model from its name, so passing
-// [ai.WithModelName] is usually enough; a plugin's ModelRef carries a typed
-// config with it. Use [genkit.LookupModel] when the action itself is what you
-// need.
-func (o *OpenAICompatible) Model(g *genkit.Genkit, name string) *ai.Model {
-	return genkit.LookupModel(g, name)
-}
-
-// IsDefinedModel reports whether the named [Model] is defined by this plugin.
-// name is the full action name, provider prefix included.
-//
-// Deprecated: this existed to guard a registration call that panics on a
-// duplicate. Capabilities now come from a plugin's Models field, which nothing
-// has to register and no ordering can defeat, leaving this a question about
-// registry state that applications do not need to ask.
-func (o *OpenAICompatible) IsDefinedModel(g *genkit.Genkit, name string) bool {
-	return genkit.LookupModel(g, name) != nil
 }
 
 // ListActions lists the models the provider's API reports, described with the

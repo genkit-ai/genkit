@@ -113,7 +113,7 @@ func (m *Mistral) Init(ctx context.Context) ([]api.Action, error) {
 	}
 
 	for name, opts := range MistralModels {
-		actions = append(actions, m.oai.DefineModel(provider, name, opts))
+		actions = append(actions, m.oai.NewModel(name, opts))
 	}
 
 	m.initted = true
@@ -142,5 +142,5 @@ func (m *Mistral) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, er
 		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
 	}
 	name = strings.TrimPrefix(name, mistralPublisher+"/")
-	return m.oai.DefineModel(provider, name, *opts), nil
+	return m.oai.NewModel(name, *opts), nil
 }

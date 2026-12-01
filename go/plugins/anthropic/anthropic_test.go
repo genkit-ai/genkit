@@ -452,8 +452,8 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	if IsDefinedModel(g, name) {
-		t.Fatalf("IsDefinedModel(%q) = true before anything resolved it", name)
+	if genkit.LookupAction(g, api.KeyFromName(api.ActionTypeModel, "anthropic/"+name)) != nil {
+		t.Fatalf("model %q registered before anything resolved it", name)
 	}
 
 	m := genkit.LookupModel(g, "anthropic/"+name)
@@ -520,90 +520,6 @@ func TestModelRef(t *testing.T) {
 	// the zero MessageNewParams, the same as googlegenai's refs.
 	if got := ModelRef("claude-opus-4-5", nil).Config(); got != (*anthropic.MessageNewParams)(nil) {
 		t.Errorf("Config() = %v for a nil config, want a typed nil", got)
-	}
-}
-
-// TestPrefixedNamesAreEquivalent pins that the exported entry points take a
-// model ID either bare or provider-prefixed. The prefix is applied by
-// concatenation, so an untrimmed name would double up and name a model that
-// resolves nowhere.
-func TestPrefixedNamesAreEquivalent(t *testing.T) {
-	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
-
-	for _, name := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
-		if Model(g, name) == nil {
-			t.Errorf("Model(%q) = nil, want the model resolved under either form", name)
-		}
-		if !IsDefinedModel(g, name) {
-			t.Errorf("IsDefinedModel(%q) = false, want the resolved model found under either form", name)
-		}
-	}
-
-	// Resolving by the prefixed name must find the curated capabilities, not
-	// the unknown-model defaults, which is why the trim precedes the lookup.
-	m := Model(g, "claude-opus-4-5")
-	model, ok := m.Desc().Metadata["model"].(map[string]any)
-	if !ok {
-		t.Fatalf("model metadata missing")
-	}
-	if want := anthropicLabelPrefix + " - Claude Opus 4.5"; model["label"] != want {
-		t.Errorf("label = %v, want %q", model["label"], want)
-	}
-}
-
-// TestIsDefinedModelDoesNotResolve pins that asking whether a model is defined
-// must not itself resolve and register one. The plugin resolves any name the
-// Anthropic API can serve, so a resolving lookup would answer true for every
-// name. The fake endpoint serves the models list to make resolution reachable,
-// which is exactly what this must not trigger.
-func TestIsDefinedModelDoesNotResolve(t *testing.T) {
-	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
-
-	if IsDefinedModel(g, "claude-opus-4-5") {
-		t.Fatal("IsDefinedModel() = true for a model nothing has resolved yet")
-	}
-	if genkit.LookupModel(g, "anthropic/claude-opus-4-5") == nil {
-		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
-	}
-	if !IsDefinedModel(g, "claude-opus-4-5") {
-		t.Error("IsDefinedModel() = false after the resolving lookup registered it")
-	}
-}
-
-// TestDefineModelDoesNotRegister pins the deprecated builder: it hands back a
-// model without touching the registry, which is why capabilities passed to it
-// never reach the model that serves a request.
-func TestDefineModelDoesNotRegister(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "test-key")
-
-	a := &Anthropic{}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
-
-	const name = "claude-opus-4-5"
-	m, err := a.DefineModel(g, name, nil)
-	if err != nil {
-		t.Fatalf("DefineModel() error = %v", err)
-	}
-	if m == nil {
-		t.Fatal("DefineModel() = nil, want the built model")
-	}
-	if IsDefinedModel(g, name) {
-		t.Errorf("IsDefinedModel(%q) = true after DefineModel(), want the deprecated builder to leave the registry alone", name)
-	}
-}
-
-// TestDefineModelRequiresInit pins the guard that was missing while
-// capabilities came from a registration call: an uninitialized plugin has no
-// client, so building a model from it would hand back one that fails much
-// later with an error pointing nowhere near the cause.
-func TestDefineModelRequiresInit(t *testing.T) {
-	a := &Anthropic{}
-	g := genkit.MustInit(context.Background())
-
-	if _, err := a.DefineModel(g, "claude-opus-4-5", nil); err == nil {
-		t.Error("DefineModel() error = nil on an uninitialized plugin, want it refused")
 	}
 }
 

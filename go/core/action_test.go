@@ -493,32 +493,6 @@ func TestResolveActionFor(t *testing.T) {
 	})
 }
 
-func TestLookupActionFor(t *testing.T) {
-	t.Run("finds registered action", func(t *testing.T) {
-		r := registry.New()
-		fn := func(ctx context.Context, input string) (string, error) {
-			return "found: " + input, nil
-		}
-		defineAction(r, "test/lookupable", api.ActionTypeCustom, nil, nil, fn)
-
-		found := LookupActionFor[string, string, struct{}](r, api.ActionTypeCustom, "test/lookupable")
-
-		if found == nil {
-			t.Fatal("LookupActionFor returned nil")
-		}
-	})
-
-	t.Run("returns nil for non-existent action", func(t *testing.T) {
-		r := registry.New()
-
-		found := LookupActionFor[string, string, struct{}](r, api.ActionTypeCustom, "test/missing")
-
-		if found != nil {
-			t.Errorf("LookupActionFor returned %v, want nil", found)
-		}
-	})
-}
-
 func TestRunJSON(t *testing.T) {
 	t.Run("returns telemetry info with result", func(t *testing.T) {
 		r := registry.New()

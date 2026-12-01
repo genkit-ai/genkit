@@ -107,24 +107,6 @@ func TestDefineFormats(t *testing.T) {
 		t.Errorf("output content type = %q, want %q", res.Request.Output.ContentType, "text/csv")
 	}
 
-	t.Run("deprecated DefineFormat registers under the given name", func(t *testing.T) {
-		DefineFormat(g, "csv2", csvTestFormatter{})
-		if !IsDefinedFormat(g, "csv2") {
-			t.Error("IsDefinedFormat() = false, want true")
-		}
-	})
-
-	t.Run("deprecated DefineFormat tolerates a prefixed name", func(t *testing.T) {
-		DefineFormat(g, "/format/csv3", csvTestFormatter{})
-		if !IsDefinedFormat(g, "csv3") {
-			t.Error("IsDefinedFormat() = false, want true")
-		}
-		// IsDefinedFormat has to accept whatever DefineFormat accepted.
-		if !IsDefinedFormat(g, "/format/csv3") {
-			t.Error("IsDefinedFormat() = false for the prefixed name, want true")
-		}
-	})
-
 	t.Run("DefineFormats panics on a built-in name", func(t *testing.T) {
 		defer func() {
 			if recover() == nil {

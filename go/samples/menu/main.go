@@ -62,7 +62,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	model := googlegenai.VertexAIModel(g, "gemini-flash-latest")
+	model := genkit.LookupModel(g, "vertexai/gemini-flash-latest")
 
 	if err := setup01(g, model); err != nil {
 		log.Fatal(err)

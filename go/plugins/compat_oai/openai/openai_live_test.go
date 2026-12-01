@@ -58,7 +58,7 @@ func TestPluginLive(t *testing.T) {
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   oai.Embedder(g, "text-embedding-3-small"),
+		Embedder:   genkit.LookupEmbedder(g, "openai/text-embedding-3-small"),
 		Dimensions: 1536,
 		Normalized: true,
 	})

@@ -57,11 +57,6 @@ type Action[In, Out, Stream any] struct {
 	registry api.Registry                   // Registry for schema resolution. Set when registered.
 }
 
-// ActionDef is the previous name for [Action].
-//
-// Deprecated: use [Action].
-type ActionDef[In, Out, Stream any] = Action[In, Out, Stream]
-
 // ActionOptions configures the optional attributes of an [Action]. A nil
 // options value is valid: schemas are inferred from the action's type
 // parameters and the descriptor carries no metadata.
@@ -403,21 +398,6 @@ func ResolveActionFor[In, Out, Stream any](r api.Registry, atype api.ActionType,
 	provider, id := api.ParseName(name)
 	key := api.NewKey(atype, provider, id)
 	a := r.ResolveAction(key)
-	if a == nil {
-		return nil
-	}
-	return a.(*Action[In, Out, Stream])
-}
-
-// LookupActionFor returns the action for the given key in the global registry,
-// or nil if there is none.
-// It panics if the action is of the wrong api.
-//
-// Deprecated: Use ResolveActionFor.
-func LookupActionFor[In, Out, Stream any](r api.Registry, atype api.ActionType, name string) *Action[In, Out, Stream] {
-	provider, id := api.ParseName(name)
-	key := api.NewKey(atype, provider, id)
-	a := r.LookupAction(key)
 	if a == nil {
 		return nil
 	}

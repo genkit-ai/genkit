@@ -20,13 +20,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/base"
 	pluginjsonschema "github.com/firebase/genkit/go/v2/plugins/internal/jsonschema"
 	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 	"github.com/openai/openai-go"
@@ -360,102 +358,6 @@ func fileName(contentType string) string {
 		return "file.html"
 	}
 	return "file"
-}
-
-// chatCompletionParamFields is the set of wire names the SDK's request params
-// model, used by the deprecated [ModelGenerator.WithConfig] to tell a
-// provider-specific key apart from one the SDK already carries.
-var chatCompletionParamFields = func() map[string]struct{} {
-	paramsType := reflect.TypeOf(openai.ChatCompletionNewParams{})
-	fields := make(map[string]struct{}, paramsType.NumField())
-	for i := range paramsType.NumField() {
-		name, _, _ := strings.Cut(paramsType.Field(i).Tag.Get("json"), ",")
-		if name != "" && name != "-" {
-			fields[name] = struct{}{}
-		}
-	}
-	return fields
-}()
-
-// WithConfig adds configuration parameters from the model request
-// see https://platform.openai.com/docs/api-reference/responses/create
-// for more details on openai's request fields
-//
-// Deprecated: use [ModelGenerator.WithParams], which takes the SDK request
-// params directly. A plugin with a config type of its own converts it once, in
-// its ApplyToChatCompletion, instead of leaving every request to a runtime
-// type switch that silently drops the keys it does not recognize.
-func (g *ModelGenerator) WithConfig(config any) *ModelGenerator {
-	// Return early if we already have an error
-	if g.err != nil {
-		return g
-	}
-
-	if config == nil {
-		return g
-	}
-
-	var openaiConfig openai.ChatCompletionNewParams
-	switch cfg := config.(type) {
-	case openai.ChatCompletionNewParams:
-		openaiConfig = cfg
-	case *openai.ChatCompletionNewParams:
-		if cfg == nil {
-			return g
-		}
-		openaiConfig = *cfg
-	case map[string]any:
-		normalizedConfig := make(map[string]any, len(cfg))
-		maps.Copy(normalizedConfig, cfg)
-		for source, target := range map[string]string{
-			"frequencyPenalty": "frequency_penalty",
-			"logProbs":         "logprobs",
-			"presencePenalty":  "presence_penalty",
-			"stopSequences":    "stop",
-			"topLogProbs":      "top_logprobs",
-			"topP":             "top_p",
-		} {
-			if value, ok := normalizedConfig[source]; ok {
-				normalizedConfig[target] = value
-				delete(normalizedConfig, source)
-			}
-		}
-		// These Genkit common fields are handled outside the provider request
-		// or are not supported by the chat-completions adapter.
-		for _, key := range []string{
-			"apiKey", "maxOutputTokens", "topK", "version", "visualDetailLevel",
-		} {
-			delete(normalizedConfig, key)
-		}
-
-		var err error
-		openaiConfig, err = base.MapToStruct[openai.ChatCompletionNewParams](normalizedConfig)
-		if err != nil {
-			g.err = status.Errorf(status.ErrInvalidArgument, "failed to convert config to openai.ChatCompletionNewParams: %w", err)
-			return g
-		}
-		// Match the JS compat-oai adapter's config passthrough behavior. The
-		// OpenAI SDK silently ignores provider-specific fields while
-		// unmarshaling, so retain them as JSON extras. Fields managed by Genkit
-		// are excluded to prevent config from overriding request construction.
-		extraFields := make(map[string]any, len(normalizedConfig))
-		for key, value := range normalizedConfig {
-			if _, standard := chatCompletionParamFields[key]; standard {
-				continue
-			}
-			extraFields[key] = value
-		}
-		openaiConfig.SetExtraFields(extraFields)
-	default:
-		g.err = status.Errorf(status.ErrInvalidArgument, "unexpected config type: %T", config)
-		return g
-	}
-
-	// keep the original model in the updated config structure
-	openaiConfig.Model = g.request.Model
-	clearManagedFields(&openaiConfig)
-	g.request = &openaiConfig
-	return g
 }
 
 // WithParams uses params as the base the request is built on, carrying the

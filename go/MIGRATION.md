@@ -651,3 +651,32 @@ for v, err := range flow.Stream(ctx, input) {
 	}
 }
 ```
+
+## Deprecated APIs are removed
+
+The deprecated functions, methods, and types are removed. Each row names
+the replacement that the deprecation notice gave.
+
+| Removed | Use |
+| --- | --- |
+| `genkit.DefineFormat(g, name, f)` | `genkit.DefineFormats(g, f)`, which takes the name from `f.Name()` |
+| `core.ActionDef`, `core.BackgroundActionDef` | `core.Action`, `core.BackgroundAction` |
+| `core.LookupActionFor` | `core.ResolveActionFor` |
+| `tracing.TracerProvider()`, `tracing.Tracer()` | Your own OpenTelemetry setup: `otel.SetTracerProvider`, `otel.GetTracerProvider().Tracer(...)` |
+| `tracing.WriteTelemetryImmediate`, `WriteTelemetryBatch`, `WriteTelemetryRealtime` | `tracing.SetInstrumentation(&tracing.OTelInstrumentation{}, tracing.NewDirectTelemetryInstrumentation(client))` |
+| `(*anthropic.Anthropic).DefineModel`, `(*compat_oai/anthropic.Anthropic).DefineModel`, `(*openai.OpenAI).DefineModel`, `(*googlegenai.GoogleAI).DefineModel`, `(*googlegenai.VertexAI).DefineModel` | An entry in the plugin's `Models` field |
+| `(*openai.OpenAI).DefineEmbedder`, `(*googlegenai.GoogleAI).DefineEmbedder`, `(*googlegenai.VertexAI).DefineEmbedder` | An entry in the plugin's `Embedders` field |
+| `anthropic.Model`, `(*compat_oai/anthropic.Anthropic).Model`, `(*openai.OpenAI).Model`, `(*compat_oai.OpenAICompatible).Model`, `googlegenai.GoogleAIModel`, `googlegenai.VertexAIModel` | `ai.WithModelName("provider/id")`, the plugin's `ModelRef`, or `genkit.LookupModel` |
+| `(*openai.OpenAI).Embedder`, `(*compat_oai.OpenAICompatible).Embedder`, `googlegenai.GoogleAIEmbedder`, `googlegenai.VertexAIEmbedder` | `ai.WithEmbedderName("provider/id")`, `openai.NewEmbedderRef`, or `genkit.LookupEmbedder` |
+| `anthropic.IsDefinedModel`, `(*compat_oai.OpenAICompatible).IsDefinedModel`, `IsDefinedEmbedder`, `(*googlegenai.GoogleAI).IsDefinedEmbedder`, `(*googlegenai.VertexAI).IsDefinedEmbedder` | Nothing. Configure capabilities through `Models` and `Embedders`. |
+| `googlegenai.GoogleAIModelRef(id, cfg)`, `googlegenai.VertexAIModelRef(id, cfg)` | `googlegenai.ModelRef("googleai/"+id, cfg)`, `googlegenai.ModelRef("vertexai/"+id, cfg)` |
+| `openai.EmbedderRef` (struct) | `openai.NewEmbedderRef(id, cfg)` |
+| `(*compat_oai.OpenAICompatible).DefineModel(provider, id, opts)` | `NewModel(id, opts)`, which takes the provider from the plugin |
+| `(*compat_oai.OpenAICompatible).DefineEmbedder(provider, id, opts)` | `NewEmbedder(id, opts)` |
+| `(*compat_oai.ModelGenerator).WithConfig(cfg)` | `WithParams(openai.ChatCompletionNewParams)` |
+
+The Mistral models of `plugins/vertexai/modelgarden` now come from
+`NewModel`, so the framework validates their config against
+`openai.ChatCompletionNewParams` before the request. The camelCase map keys
+that `WithConfig` renamed, such as `topP`, are not renamed. Use the SDK field
+names, such as `top_p`.

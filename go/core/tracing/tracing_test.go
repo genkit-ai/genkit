@@ -26,8 +26,10 @@ import (
 	"sync"
 	"testing"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
@@ -667,9 +669,9 @@ func TestIsFailureSourceOnlyOnOriginatingSpan(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("boom")
 	recorder := tracetest.NewSpanRecorder()
-	tp := TracerProvider()
-	tp.RegisterSpanProcessor(recorder)
-	t.Cleanup(func() { tp.UnregisterSpanProcessor(recorder) })
+	prevTP := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(prevTP) })
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
 
 	var outerSM, middleSM, innerSM *spanMetadata
 

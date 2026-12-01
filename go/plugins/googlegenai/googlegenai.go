@@ -40,12 +40,10 @@ import (
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
 	"cloud.google.com/go/auth/httptransport"
-	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
 
 	"google.golang.org/genai"
 )
@@ -64,17 +62,6 @@ func displayName(provider string) string {
 		return vertexAILabelPrefix
 	}
 	return googleAILabelPrefix
-}
-
-// rejectBackgroundModel refuses IDs whose modality is served by a background
-// action. They deserialize a different config type and speak a different API
-// method, so building one as a plain model yields an action that advertises
-// video fields and can only fail at the API.
-func rejectBackgroundModel(provider, id string) error {
-	if ClassifyModel(id).ActionType() == api.ActionTypeBackgroundModel {
-		return status.Errorf(status.ErrInvalidArgument, "%s: %q is a background model; generate with it directly instead of defining it as a model", provider, id)
-	}
-	return nil
 }
 
 // GoogleAI is a Genkit plugin for the Google AI (Gemini Developer API) service
@@ -479,186 +466,4 @@ func (v *VertexAI) Client() (*genai.Client, error) {
 		return nil, status.Errorf(status.ErrFailedPrecondition, "VertexAI plugin not initialized")
 	}
 	return v.gclient, nil
-}
-
-// DefineModel defines an unknown model with the given ID.
-// The second argument describes the capability of the model.
-//
-// Deprecated: describe the model through [GoogleAI.Models] instead. This
-// method builds the model and ignores g, so the result carries only the
-// model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (ga *GoogleAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (*ai.Model, error) {
-	ga.mu.Lock()
-	defer ga.mu.Unlock()
-	if !ga.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "GoogleAI plugin not initialized")
-	}
-	id = internal.TrimProvider(googleAIProvider, id)
-	if err := rejectBackgroundModel(googleAIProvider, id); err != nil {
-		return nil, err
-	}
-	if opts != nil {
-		return newModel(ga.gclient, id, *opts), nil
-	}
-
-	c := ga.catalog()
-	models, err := listModels(googleAIProvider)
-	if err != nil {
-		return nil, err
-	}
-	if _, known := models[id]; !known && !c.modelOverridden(id) {
-		return nil, status.Errorf(status.ErrInvalidArgument, "called with unknown model %q and nil ModelOptions", id)
-	}
-
-	return newModel(ga.gclient, id, c.modelOptions(id)), nil
-}
-
-// DefineModel defines an unknown model with the given ID.
-// The second argument describes the capability of the model.
-//
-// Tuned Gemini endpoints are accepted in either the short form `endpoints/ID`
-// or the full resource path
-// `projects/PROJECT/locations/LOCATION/endpoints/ID`, and take the default
-// Gemini capability set when opts is nil.
-//
-// Deprecated: describe the model through [VertexAI.Models] instead; see
-// [GoogleAI.DefineModel] for why the result of this method is not what serves
-// the request.
-func (v *VertexAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (*ai.Model, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "VertexAI plugin not initialized")
-	}
-	id = internal.TrimProvider(vertexAIProvider, id)
-	if err := rejectBackgroundModel(vertexAIProvider, id); err != nil {
-		return nil, err
-	}
-	if opts != nil {
-		return newModel(v.gclient, id, *opts), nil
-	}
-
-	c := v.catalog()
-	if !isTunedGeminiName(id) && !c.modelOverridden(id) {
-		models, err := listModels(vertexAIProvider)
-		if err != nil {
-			return nil, err
-		}
-		if _, known := models[id]; !known {
-			return nil, status.Errorf(status.ErrInvalidArgument, "called with unknown model %q and nil ModelOptions", id)
-		}
-	}
-
-	return newModel(v.gclient, id, c.modelOptions(id)), nil
-}
-
-// DefineEmbedder defines an embedder with a given ID.
-//
-// Deprecated: describe the embedder through [GoogleAI.Embedders] instead.
-// Like [GoogleAI.DefineModel], this method builds the embedder and ignores g,
-// so embedding by that name serves the request with the capabilities the
-// plugin resolves rather than the ones passed here.
-func (ga *GoogleAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (*ai.Embedder, error) {
-	ga.mu.Lock()
-	defer ga.mu.Unlock()
-	if !ga.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "GoogleAI plugin not initialized")
-	}
-	id = internal.TrimProvider(googleAIProvider, id)
-	if embedOpts == nil {
-		opts := ga.catalog().embedderOptions(id)
-		embedOpts = &opts
-	}
-	return newEmbedder(ga.gclient, id, embedOpts), nil
-}
-
-// DefineEmbedder defines an embedder with a given ID.
-//
-// Deprecated: describe the embedder through [VertexAI.Embedders] instead; see
-// [GoogleAI.DefineEmbedder].
-func (v *VertexAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (*ai.Embedder, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if !v.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "VertexAI plugin not initialized")
-	}
-	id = internal.TrimProvider(vertexAIProvider, id)
-	if embedOpts == nil {
-		opts := v.catalog().embedderOptions(id)
-		embedOpts = &opts
-	}
-	return newEmbedder(v.gclient, id, embedOpts), nil
-}
-
-// isDefined reports whether an action of atype is registered with g under the
-// provider-prefixed ID. The lookup deliberately does not resolve
-// dynamically: these plugins resolve actions on demand, so a resolving lookup
-// would register the very action the caller is checking for and answer true
-// for any ID.
-func isDefined(g *genkit.Genkit, atype api.ActionType, provider, id string) bool {
-	return genkit.LookupAction(g, api.NewKey(atype, provider, internal.TrimProvider(provider, id))) != nil
-}
-
-// IsDefinedEmbedder reports whether the [ai.Embedder] is defined by this plugin.
-//
-// Deprecated: this existed to guard a registration call that could panic on a
-// duplicate. Capabilities now come from [GoogleAI.Embedders], which nothing
-// has to register and which no ordering can defeat, leaving this a question
-// about registry state that applications do not need to ask.
-func (ga *GoogleAI) IsDefinedEmbedder(g *genkit.Genkit, id string) bool {
-	return isDefined(g, api.ActionTypeEmbedder, googleAIProvider, id)
-}
-
-// IsDefinedEmbedder reports whether the [ai.Embedder] is defined by this plugin.
-//
-// Deprecated: see [GoogleAI.IsDefinedEmbedder]; capabilities now come from
-// [VertexAI.Embedders].
-func (v *VertexAI) IsDefinedEmbedder(g *genkit.Genkit, id string) bool {
-	return isDefined(g, api.ActionTypeEmbedder, vertexAIProvider, id)
-}
-
-// GoogleAIModel resolves and returns the [ai.Model] with the given ID, or nil
-// if the model cannot be resolved (for example, the [GoogleAI] plugin is not
-// initialized or the ID names a Veo background model).
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("googleai/<id>") or
-// [ModelRef]. Use [genkit.LookupModel] when the action itself is what you need.
-func GoogleAIModel(g *genkit.Genkit, id string) *ai.Model {
-	return genkit.LookupModel(g, api.NewName(googleAIProvider, id))
-}
-
-// VertexAIModel resolves and returns the [ai.Model] with the given ID, or nil
-// if the model cannot be resolved (for example, the [VertexAI] plugin is not
-// initialized or the ID names a Veo background model).
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("vertexai/<id>") or
-// [ModelRef]. Use [genkit.LookupModel] when the action itself is what you need.
-func VertexAIModel(g *genkit.Genkit, id string) *ai.Model {
-	return genkit.LookupModel(g, api.NewName(vertexAIProvider, id))
-}
-
-// GoogleAIEmbedder resolves and returns the [ai.Embedder] with the given ID, or
-// nil if the [GoogleAI] plugin is not initialized.
-//
-// Deprecated: Embedding resolves an embedder from its name, so looking one up
-// first is rarely necessary: pass ai.WithEmbedderName("googleai/<id>") or
-// [EmbedderRef]. Use [genkit.LookupEmbedder] when the action itself is what you
-// need.
-func GoogleAIEmbedder(g *genkit.Genkit, id string) *ai.Embedder {
-	return genkit.LookupEmbedder(g, api.NewName(googleAIProvider, id))
-}
-
-// VertexAIEmbedder resolves and returns the [ai.Embedder] with the given ID, or
-// nil if the [VertexAI] plugin is not initialized.
-//
-// Deprecated: Embedding resolves an embedder from its name, so looking one up
-// first is rarely necessary: pass ai.WithEmbedderName("vertexai/<id>") or
-// [EmbedderRef]. Use [genkit.LookupEmbedder] when the action itself is what you
-// need.
-func VertexAIEmbedder(g *genkit.Genkit, id string) *ai.Embedder {
-	return genkit.LookupEmbedder(g, api.NewName(vertexAIProvider, id))
 }
