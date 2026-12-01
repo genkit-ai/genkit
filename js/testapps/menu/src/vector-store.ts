@@ -60,12 +60,11 @@ export function vectraStore<C extends GenkitSchema = GenkitSchema>({
   const index = new LocalIndex<ItemMetadata>(
     path.resolve('.vectra', indexName)
   );
+  // LocalIndex only allows one in-flight update at a time, so serialize writes.
+  let writeQueue: Promise<void> = Promise.resolve();
 
   return {
     async index(docs) {
-      if (!(await index.isIndexCreated())) {
-        await index.createIndex();
-      }
       const items = await Promise.all(
         docs.map(async (doc) => {
           const embeddings = await ai.embed({
@@ -86,11 +85,23 @@ export function vectraStore<C extends GenkitSchema = GenkitSchema>({
           });
         })
       );
-      await index.beginUpdate();
-      for (const item of items.flat()) {
-        await index.upsertItem(item);
-      }
-      await index.endUpdate();
+      const run = writeQueue.then(async () => {
+        if (!(await index.isIndexCreated())) {
+          await index.createIndex();
+        }
+        await index.beginUpdate();
+        try {
+          for (const item of items.flat()) {
+            await index.upsertItem(item);
+          }
+          await index.endUpdate();
+        } catch (err) {
+          index.cancelUpdate();
+          throw err;
+        }
+      });
+      writeQueue = run.catch(() => {});
+      await run;
     },
 
     async query(query, options) {

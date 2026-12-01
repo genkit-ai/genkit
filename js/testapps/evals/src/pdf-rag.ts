@@ -134,7 +134,7 @@ export const indexPdf = ai.defineFlow(
       return Document.fromText(text, { filePath });
     });
 
-    await pdfStore.index(documents);
+    await ai.run('index', () => pdfStore.index(documents));
   }
 );
 
