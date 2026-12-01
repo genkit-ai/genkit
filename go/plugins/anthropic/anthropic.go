@@ -18,8 +18,10 @@ package anthropic
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -152,6 +154,10 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
 
+	// When requests target a Google Cloud API (e.g. via vertex.WithGoogleAuth
+	// in Opts), attach Genkit's X-Goog-Api-Client attribution header.
+	opts = append(opts, option.WithMiddleware(googleAPIClientMiddleware))
+
 	// The caller's options come last so they win over the fields above.
 	opts = append(opts, a.Opts...)
 
@@ -159,6 +165,21 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 	a.initted = true
 
 	return []api.Action{}
+}
+
+// googleAPIClientMiddleware adds Genkit's X-Goog-Api-Client attribution header
+// when the outbound request targets a Google Cloud API host (such as Vertex AI
+// via anthropic-sdk-go/vertex). Requests to non-Google hosts are untouched.
+func googleAPIClientMiddleware(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	if req.URL != nil && internal.IsGoogleAPIHost(req.URL.Hostname()) {
+		token := internal.GoogleAPIClientHeader()
+		if cur := req.Header.Get(internal.XGoogAPIClientHeader); cur == "" {
+			req.Header.Set(internal.XGoogAPIClientHeader, token)
+		} else if !strings.Contains(cur, "genkit-go/") {
+			req.Header.Set(internal.XGoogAPIClientHeader, cur+" "+token)
+		}
+	}
+	return next(req)
 }
 
 // ListActions describes every model the API currently advertises. A discovery
