@@ -943,7 +943,8 @@ describe('Structured Output Tests', () => {
     assert.deepStrictEqual(response.output, { name: 'Alice' });
   });
 
-  test('should prefer the request output schema over a user output_config.format on the stable API', async () => {
+  test('should prefer the request output schema over a user output_config.format on the stable API', async (t) => {
+    const warn = t.mock.method(logger, 'warn', () => {});
     const mockClient = createMockAnthropicClient({
       messageResponse: createMockAnthropicMessage({
         text: '{"name":"Alice"}',
@@ -979,6 +980,15 @@ describe('Structured Output Tests', () => {
     assert.deepStrictEqual(
       Object.keys(apiRequest.output_config.format.schema.properties),
       ['name']
+    );
+    const ignoredWarnings = warn.mock.calls.filter((call) =>
+      String(call.arguments[0]).includes('Ignoring Anthropic')
+    );
+    assert.strictEqual(ignoredWarnings.length, 1);
+    assert.ok(
+      String(ignoredWarnings[0].arguments[0]).includes(
+        'config.output_config.format'
+      )
     );
   });
 

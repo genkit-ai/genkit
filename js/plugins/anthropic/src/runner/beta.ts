@@ -23,7 +23,6 @@ import type {
   MessageCreateParamsNonStreaming as BetaMessageCreateParamsNonStreaming,
   MessageCreateParamsStreaming as BetaMessageCreateParamsStreaming,
   BetaMessageParam,
-  BetaOutputConfig,
   BetaRawMessageStreamEvent,
   BetaRedactedThinkingBlockParam,
   BetaRequestDocumentBlock,
@@ -89,34 +88,6 @@ const BETA_APIS = [
   // 'advanced-tool-use-2025-11-20',
   'task-budgets-2026-03-13',
 ];
-
-/**
- * Transforms a JSON schema to be compatible with Anthropic's structured output requirements.
- * Anthropic requires `additionalProperties: false` on all object types.
- * @see https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations
- */
-export function toAnthropicSchema(
-  schema: Record<string, unknown>
-): Record<string, unknown> {
-  const out = structuredClone(schema);
-
-  // Remove $schema if present
-  delete out.$schema;
-
-  // Add additionalProperties: false to objects
-  if (out.type === 'object') {
-    out.additionalProperties = false;
-  }
-
-  // Recursively process nested objects
-  for (const key in out) {
-    if (typeof out[key] === 'object' && out[key] !== null) {
-      out[key] = toAnthropicSchema(out[key] as Record<string, unknown>);
-    }
-  }
-
-  return out;
-}
 
 interface BetaRunnerTypes extends RunnerTypes {
   Message: BetaMessage;
@@ -352,7 +323,10 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       output_format: this.isStructuredOutputEnabled(request)
         ? undefined
         : restConfig.output_format,
-      output_config: this.toAnthropicOutputConfig(request),
+      output_config: this.toAnthropicOutputConfig(
+        request,
+        restConfig.output_format !== undefined ? ['config.output_format'] : []
+      ),
     } as BetaMessageCreateParamsNonStreaming;
 
     return removeUndefinedProperties(body);
@@ -411,7 +385,10 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       output_format: this.isStructuredOutputEnabled(request)
         ? undefined
         : restConfig.output_format,
-      output_config: this.toAnthropicOutputConfig(request),
+      output_config: this.toAnthropicOutputConfig(
+        request,
+        restConfig.output_format !== undefined ? ['config.output_format'] : []
+      ),
     } as BetaMessageCreateParamsStreaming;
 
     return removeUndefinedProperties(body);
@@ -526,48 +503,5 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       default:
         return 'other';
     }
-  }
-
-  /**
-   * Builds `output_config`, merging the user's config (effort, task_budget,
-   * ...) with the JSON schema format when constrained output is requested.
-   *
-   * When constrained output is requested, the schema from `request.output`
-   * takes precedence over any `format` set in `config.output_config` and
-   * over `config.output_format`, which is then not sent.
-   */
-  private toAnthropicOutputConfig(
-    request: GenerateRequest<typeof AnthropicConfigSchema>
-  ): BetaOutputConfig | undefined {
-    const userOutputConfig = request.config?.output_config;
-    if (!this.isStructuredOutputEnabled(request)) {
-      return userOutputConfig;
-    }
-    const ignoredFields = [
-      userOutputConfig?.format !== undefined && 'config.output_config.format',
-      request.config?.output_format !== undefined && 'config.output_format',
-    ].filter(Boolean);
-    if (ignoredFields.length > 0) {
-      logger.warn(
-        `Ignoring Anthropic ${ignoredFields.join(' and ')} because the request output schema is used.`
-      );
-    }
-    return {
-      ...userOutputConfig,
-      format: {
-        type: 'json_schema',
-        schema: toAnthropicSchema(request.output!.schema!),
-      },
-    };
-  }
-
-  private isStructuredOutputEnabled(
-    request: GenerateRequest<typeof AnthropicConfigSchema>
-  ): boolean {
-    return !!(
-      request.output?.schema &&
-      request.output.constrained &&
-      request.output.format === 'json'
-    );
   }
 }

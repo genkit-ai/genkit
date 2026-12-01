@@ -28,9 +28,8 @@ organizations, aren't listed; you can still use them by ID.)
 
 All of them accept text and image input, tools, system prompts and multi-turn
 conversations, and support native structured (JSON) output on both the stable
-and beta API surfaces. On the stable surface, an output schema is sent as
-`output_config.format`, together with any other `output_config` fields you
-set, such as `effort`.
+and beta API surfaces. An output schema is sent as `output_config.format`,
+together with any other `output_config` fields you set, such as `effort`.
 
 Retired models (Claude Sonnet 4.5, Claude Opus 4.1, Claude Opus 4, Claude
 Sonnet 4 and older) are no longer listed. You can still pass any other model
