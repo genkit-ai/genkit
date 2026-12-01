@@ -224,7 +224,7 @@ func mcpSelfConnection() {
 }
 
 // runResourceDemo demonstrates referencing a resource from the MCP server in a model request.
-func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []ai.Resource) {
+func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []*ai.Resource) {
 	// Explain
 	logger.FromContext(ctx).Info("")
 	logger.FromContext(ctx).Info("Resource demo: Use a resource from our own MCP server")

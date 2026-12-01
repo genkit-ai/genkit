@@ -330,7 +330,7 @@ func (x *XAI) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // newModel creates a Grok model without registering it.
-func (x *XAI) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (x *XAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&x.openAICompatible, id, opts)
 }
 

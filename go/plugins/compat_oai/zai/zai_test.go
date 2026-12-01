@@ -27,7 +27,6 @@ import (
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai/zai"
@@ -152,7 +151,7 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 				t.Errorf("LookupModel(%q) = nil", modelName)
 				continue
 			}
-			modelMetadata := model.(api.Action).Desc().Metadata["model"].(map[string]any)
+			modelMetadata := model.Desc().Metadata["model"].(map[string]any)
 			supports := modelMetadata["supports"].(map[string]any)
 			if got := supports["media"]; got != group.wantMedia {
 				t.Errorf("%s media support = %v, want %v", modelName, got, group.wantMedia)
@@ -576,7 +575,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("glm-5 not registered by Init")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])

@@ -21,7 +21,7 @@ import (
 	"github.com/firebase/genkit/go/v2/ai"
 )
 
-func setup01(g *genkit.Genkit, m ai.Model) error {
+func setup01(g *genkit.Genkit, m *ai.Model) error {
 	genkit.DefinePrompt[any](g, "s01_vanillaPrompt",
 		ai.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer

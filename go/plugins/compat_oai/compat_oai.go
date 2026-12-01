@@ -371,7 +371,7 @@ func (o *OpenAICompatible) clientForKey(key string) *openai.Client {
 //
 // The model is not registered: return it from a plugin's Init for the
 // framework to register, or register it with [genkit.RegisterAction].
-func (o *OpenAICompatible) NewModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (o *OpenAICompatible) NewModel(id string, opts ai.ModelOptions) *ai.Model {
 	o.checkInitted()
 	return newSDKModel(o, id, opts)
 }
@@ -385,7 +385,7 @@ func (o *OpenAICompatible) NewModel(id string, opts ai.ModelOptions) *ai.ModelAc
 // Deprecated: use [OpenAICompatible.NewModel], which names what it does,
 // takes the provider from the plugin, and has the framework validate the
 // config against the SDK schema before the model function runs.
-func (o *OpenAICompatible) DefineModel(provider, id string, opts ai.ModelOptions) ai.Model {
+func (o *OpenAICompatible) DefineModel(provider, id string, opts ai.ModelOptions) *ai.Model {
 	o.checkInitted()
 	return ai.NewModel(api.NewName(provider, id), &opts, func(
 		ctx context.Context,
@@ -406,7 +406,7 @@ func (o *OpenAICompatible) DefineModel(provider, id string, opts ai.ModelOptions
 // the OpenAI SDK's request params type. A nil ConfigSchema defaults to the
 // reflected SDK schema and an empty label is derived from the provider and
 // the name.
-func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.ModelAction {
+func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model {
 	if opts.ConfigSchema == nil {
 		opts.ConfigSchema = sdkConfigSchema()
 	}
@@ -478,7 +478,7 @@ func rejectManagedConfig(config *openai.ChatCompletionNewParams) error {
 //
 // Return the model from the plugin's Init for the framework to register, or
 // register it with [genkit.RegisterAction].
-func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.ModelAction {
+func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model {
 	o.checkInitted()
 	if opts.Label == "" {
 		opts.Label = internal.ProviderLabel(o.Provider, id)
@@ -556,7 +556,7 @@ func forwardEmbeddingExtra(params *openai.EmbeddingNewParams, extra map[string]a
 // request-scoped client. The embedder is not registered: return it from a
 // plugin's Init for the framework to register, or register it with
 // [genkit.RegisterAction].
-func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	return o.newEmbedder(o.Provider, id, embedOpts)
 }
 
@@ -565,12 +565,12 @@ func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *ai.EmbedderOptions)
 // Deprecated: use [OpenAICompatible.NewEmbedder], which names what it does and
 // takes the provider from the plugin. Define is the verb for a caller
 // supplying the implementation, which this is not.
-func (o *OpenAICompatible) DefineEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) ai.Embedder {
+func (o *OpenAICompatible) DefineEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	return o.newEmbedder(provider, id, embedOpts)
 }
 
 // newEmbedder builds the embedder both entry points return.
-func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	return newConfigEmbedder[EmbeddingConfig](o, provider, id, embedOpts)
 }
 
@@ -587,7 +587,7 @@ func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.Embedd
 //
 // Return the embedder from the plugin's Init for the framework to register,
 // or register it with [genkit.RegisterAction].
-func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string, opts ai.EmbedderOptions) *ai.EmbedderAction {
+func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string, opts ai.EmbedderOptions) *ai.Embedder {
 	if opts.Label == "" {
 		opts.Label = internal.ProviderLabel(o.Provider, id)
 	}
@@ -595,7 +595,7 @@ func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string
 }
 
 // newConfigEmbedder builds an embedder of provider whose config is Config.
-func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	o.checkInitted()
 
 	return ai.NewEmbedder(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, config Config) (*ai.EmbedResponse, error) {
@@ -683,7 +683,7 @@ func (o *OpenAICompatible) IsDefinedEmbedder(g *genkit.Genkit, name string) bool
 // [ai.WithEmbedderName] is usually enough; a plugin's EmbedderRef carries a
 // typed config with it. Use [genkit.LookupEmbedder] when the action itself is
 // what you need.
-func (o *OpenAICompatible) Embedder(g *genkit.Genkit, name string) ai.Embedder {
+func (o *OpenAICompatible) Embedder(g *genkit.Genkit, name string) *ai.Embedder {
 	return genkit.LookupEmbedder(g, name)
 }
 
@@ -694,7 +694,7 @@ func (o *OpenAICompatible) Embedder(g *genkit.Genkit, name string) ai.Embedder {
 // [ai.WithModelName] is usually enough; a plugin's ModelRef carries a typed
 // config with it. Use [genkit.LookupModel] when the action itself is what you
 // need.
-func (o *OpenAICompatible) Model(g *genkit.Genkit, name string) ai.Model {
+func (o *OpenAICompatible) Model(g *genkit.Genkit, name string) *ai.Model {
 	return genkit.LookupModel(g, name)
 }
 

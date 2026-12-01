@@ -27,7 +27,7 @@ import (
 )
 
 // failingTool registers a tool that always fails with err.
-func failingTool(r api.Registry, name string, err error) ai.Tool {
+func failingTool(r api.Registry, name string, err error) ai.AnyTool {
 	return registerTestTool(r, name, "always fails",
 		func(ctx context.Context, input struct{}) (string, error) {
 			return "", err

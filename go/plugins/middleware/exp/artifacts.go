@@ -76,7 +76,7 @@ func (a Artifacts) Name() string { return provider + "/artifacts" }
 // New returns the hooks that register the artifact tools and inject the
 // artifact listing into the system prompt on each turn.
 func (a Artifacts) New(ctx context.Context) (*ai.Hooks, error) {
-	tools := []ai.Tool{newReadArtifactTool()}
+	tools := []ai.AnyTool{newReadArtifactTool()}
 	if !a.Readonly {
 		tools = append(tools, newWriteArtifactTool())
 	}
@@ -106,7 +106,7 @@ type readArtifactOutput struct {
 	Found   bool   `json:"found"`
 }
 
-func newReadArtifactTool() ai.Tool {
+func newReadArtifactTool() ai.AnyTool {
 	return ai.NewTool("read_artifact",
 		"Reads the content of a named artifact from the session. Use this to "+
 			"inspect artifacts produced by sub-agents or previously created artifacts.",
@@ -133,7 +133,7 @@ type writeArtifactOutput struct {
 	Status string `json:"status"`
 }
 
-func newWriteArtifactTool() ai.Tool {
+func newWriteArtifactTool() ai.AnyTool {
 	return ai.NewTool("write_artifact",
 		"Creates or updates a named artifact in the session. If an artifact with "+
 			"the same name already exists, it is replaced. Use this to produce "+

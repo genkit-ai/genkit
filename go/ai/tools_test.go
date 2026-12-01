@@ -352,7 +352,7 @@ func TestLookupTool(t *testing.T) {
 // Definition().Metadata["strict"] and LookupTool, for both registered and
 // dynamic tools.
 func TestWithStrictSchema(t *testing.T) {
-	type runOnTool func(*testing.T, Tool)
+	type runOnTool func(*testing.T, AnyTool)
 
 	t.Run("absent by default", func(t *testing.T) {
 		r := newTestRegistry(t)
@@ -366,7 +366,7 @@ func TestWithStrictSchema(t *testing.T) {
 	})
 
 	check := func(want bool) runOnTool {
-		return func(t *testing.T, tl Tool) {
+		return func(t *testing.T, tl AnyTool) {
 			t.Helper()
 			def := tl.Definition()
 			got, ok := def.Metadata["strict"]
@@ -1164,7 +1164,7 @@ func TestInterrupted_LiftsRawInterruptMetadata(t *testing.T) {
 }
 
 // TestInterruptedCall_Verbs pins the parts each verb of a claimed call builds,
-// on a ToolAction, whose resume type is a map.
+// on a Tool, whose resume type is a map.
 func TestInterruptedCall_Verbs(t *testing.T) {
 	type in struct {
 		Value int `json:"value"`

@@ -37,7 +37,7 @@ type InputOutput struct {
 	Text string `json:"text"`
 }
 
-func testTool(reg api.Registry, name string) Tool {
+func testTool(reg api.Registry, name string) AnyTool {
 	return defineTool(reg, name, "use when need to execute a test",
 		func(ctx context.Context, input struct {
 			Test string
@@ -151,7 +151,7 @@ type HelloPromptInput struct {
 	Name string
 }
 
-func definePromptModel(reg api.Registry) Model {
+func definePromptModel(reg api.Registry) *Model {
 	return defineModel(reg, "test/chat",
 		&ModelOptions{Supports: &ModelSupports{
 			Tools:      true,
@@ -230,7 +230,7 @@ func TestValidPrompt(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		model          Model
+		model          *Model
 		systemText     string
 		systemFn       func(context.Context, HelloPromptInput) (string, error)
 		promptText     string

@@ -23,7 +23,7 @@
 // Everything for building and wiring a tool (constructors and types) lives in
 // package [ai], and everything that acts on a value you already hold lives on
 // that value: to resolve an interrupted tool request, claim it with
-// [ai.ResumableToolAction.Interrupted] and use the verbs of the
+// [ai.ResumableTool.Interrupted] and use the verbs of the
 // [ai.InterruptedCall], or, holding only the part, use [ai.Part.ToToolRestart]
 // and [ai.Part.ToToolResponse]. Read the interrupt data itself with
 // [ai.InterruptAs].
@@ -40,7 +40,7 @@ import (
 // Interrupt returns the error a tool function returns to pause generation and
 // send data to the caller. The interrupted tool request surfaces in
 // [ai.ModelResponse.Interrupts]; the caller claims it with
-// [ai.ResumableToolAction.Interrupted], reads the data with
+// [ai.ResumableTool.Interrupted], reads the data with
 // [ai.InterruptAs], and restarts the tool with [ai.InterruptedCall.Restart] or
 // answers it with [ai.InterruptedCall.Respond]. Middleware returns it from a
 // WrapTool hook to hold a tool call without executing it.

@@ -171,7 +171,7 @@ type commonGenOptions struct {
 	MessagesFn         MessagesFn   // Function to generate messages. Used verbatim.
 	MessagesText       *string      // Template text for the conversation, rendered as a dotprompt template.
 	Tools              []ToolArg    // References to tools to use.
-	Resources          []Resource   // Resources to be temporarily available during generation.
+	Resources          []*Resource  // Resources to be temporarily available during generation.
 	ToolChoice         ToolChoice   // Whether tool calls are required, disabled, or optional.
 	MaxTurns           int          // Maximum number of tool call iterations.
 	ReturnToolRequests *bool        // Whether to return tool requests instead of making the tool calls and continuing the generation.
@@ -346,7 +346,7 @@ func WithToolChoice(toolChoice ToolChoice) CommonGenOption {
 // generation. Repeating this option appends. Resources are unregistered
 // resources that get attached to a temporary registry during the generation
 // request and cleaned up afterward.
-func WithResources(resources ...Resource) CommonGenOption {
+func WithResources(resources ...*Resource) CommonGenOption {
 	return &commonGenOptions{Resources: resources}
 }
 

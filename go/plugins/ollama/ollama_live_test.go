@@ -119,10 +119,7 @@ func TestPluginLive(t *testing.T) {
 		if m == nil {
 			t.Fatalf("Model(%q) = nil, want the model resolved", dynamic)
 		}
-		resolved, ok := m.(api.Action)
-		if !ok {
-			t.Fatalf("Model(%q) is a %T, not an action", dynamic, m)
-		}
+		resolved := m
 		assertLiveCapabilities(t, resolved.Desc(), capabilities, detected)
 
 		resp, err := genkit.Generate(t.Context(), g,

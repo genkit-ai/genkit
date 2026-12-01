@@ -40,7 +40,7 @@ import (
 // receives and echoes each one on its response, as model plugins do.
 type ccFixture struct {
 	g        *genkit.Genkit
-	model    ai.Model
+	model    *ai.Model
 	requests []*ai.ModelRequest
 }
 
@@ -65,7 +65,7 @@ func newCCFixture(t *testing.T, reply replyFunc) *ccFixture {
 }
 
 // defineModel defines a model that appends each request to *requests.
-func (f *ccFixture) defineModel(name string, reply replyFunc, requests *[]*ai.ModelRequest) ai.Model {
+func (f *ccFixture) defineModel(name string, reply replyFunc, requests *[]*ai.ModelRequest) *ai.Model {
 	var mu sync.Mutex
 	return genkit.DefineModel(f.g, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},

@@ -170,7 +170,7 @@ func TestPrepareToolArguments(t *testing.T) {
 
 // inProcessTools serves an MCP server in process and returns its tools as
 // Genkit tools, keyed by name, as GetActiveTools builds them.
-func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]ai.Tool {
+func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]ai.AnyTool {
 	t.Helper()
 	ctx := context.Background()
 	c, err := client.NewInProcessClient(srv)
@@ -192,7 +192,7 @@ func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]ai.Tool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName := make(map[string]ai.Tool, len(tools))
+	byName := make(map[string]ai.AnyTool, len(tools))
 	for _, tl := range tools {
 		byName[tl.Name()] = tl
 	}

@@ -611,7 +611,7 @@ func TestMiddlewareContributesTool(t *testing.T) {
 
 	injectTool := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			Tools: []Tool{NewTool("mw/tool", "injected",
+			Tools: []AnyTool{NewTool("mw/tool", "injected",
 				func(tc context.Context, in struct {
 					Value string `json:"value"`
 				}) (string, error) {
@@ -651,7 +651,7 @@ func TestMiddlewareToolSchemaNamesResolve(t *testing.T) {
 
 	inject := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			Tools: []Tool{NewTool("mw/schemaTool", "named schemas",
+			Tools: []AnyTool{NewTool("mw/schemaTool", "named schemas",
 				func(tc context.Context, in any) (any, error) { return "ok", nil },
 				WithInputSchemaName("Answer"), WithOutputSchemaName("Answer"))},
 		}, nil
@@ -698,7 +698,7 @@ func TestDuplicateMiddlewareToolRejected(t *testing.T) {
 	makeInjector := func() Middleware {
 		return MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 			return &Hooks{
-				Tools: []Tool{NewTool("dup/tool", "d",
+				Tools: []AnyTool{NewTool("dup/tool", "d",
 					func(tc context.Context, in struct{}) (string, error) { return "x", nil })},
 			}, nil
 		})
@@ -811,7 +811,7 @@ func TestWrapToolInterrupts(t *testing.T) {
 
 // defineCountingTool defines a tool that records how many times its function
 // body ran, so a test can tell a short-circuited call from a real one.
-func defineCountingTool(t *testing.T, r api.Registry, name string, calls *int32) Tool {
+func defineCountingTool(t *testing.T, r api.Registry, name string, calls *int32) AnyTool {
 	t.Helper()
 	return defineTool(r, name, "A test tool",
 		func(ctx context.Context, input struct {
@@ -1448,7 +1448,7 @@ func TestMiddlewareContributesResumableTool(t *testing.T) {
 			return a.Text, nil
 		})
 	inject := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-		return &Hooks{Tools: []Tool{askUser}}, nil
+		return &Hooks{Tools: []AnyTool{askUser}}, nil
 	})
 
 	resp, err := Generate(testCtx, r,

@@ -27,7 +27,6 @@ import (
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai/kimi"
 	"github.com/openai/openai-go/option"
 )
@@ -121,7 +120,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", model)
 			continue
 		}
-		supports := m.(api.Action).Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
+		supports := m.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
 		if got := supports["toolChoice"]; got != wantToolChoice {
 			t.Errorf("%s toolChoice support = %v, want %v", model, got, wantToolChoice)
 		}
@@ -133,14 +132,14 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		"kimi-k2.7-code",
 		"kimi-k2.7-code-highspeed",
 	} {
-		action := genkit.LookupModel(g, "kimi/"+model).(api.Action)
+		action := genkit.LookupModel(g, "kimi/"+model)
 		modelMetadata := action.Desc().Metadata["model"].(map[string]any)
 		supports := modelMetadata["supports"].(map[string]any)
 		if got := supports["media"]; got != true {
 			t.Errorf("%s media support = %v, want true", model, got)
 		}
 	}
-	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").(api.Action).
+	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").
 		Desc().Metadata["model"].(map[string]any)
 	if got := k25Metadata["stage"]; got != ai.ModelStageDeprecated {
 		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, ai.ModelStageDeprecated)
@@ -429,7 +428,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("kimi-k3 not registered by Init")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])

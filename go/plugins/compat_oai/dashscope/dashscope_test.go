@@ -184,7 +184,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 				t.Errorf("LookupModel(%q) = nil", modelID)
 				continue
 			}
-			desc := model.(api.Action).Desc()
+			desc := model.Desc()
 			if got, want := desc.Name, "dashscope/"+modelID; got != want {
 				t.Errorf("%s Desc().Name = %q, want %q", modelID, got, want)
 			}
@@ -572,7 +572,7 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
 	model := genkit.LookupModel(g, "dashscope/qwen-plus")
-	desc := model.(api.Action).Desc()
+	desc := model.Desc()
 	modelMetadata := desc.Metadata["model"].(map[string]any)
 	versions, _ := modelMetadata["versions"].([]string)
 	wantVersions := []string{"qwen-plus", "qwen-plus-2025-07-28", "qwen-plus-2025-09-11", "qwen-plus-2025-12-01"}
@@ -631,7 +631,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("qwen-plus not registered by Init")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])

@@ -368,7 +368,7 @@ func (s *SystemOne) initialized() *systemone.Client {
 }
 
 // newModel builds the model action for one ID.
-func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.ModelAction {
+func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.Model {
 	spec := s.models[id]
 	label := spec.Label
 	if label == "" {

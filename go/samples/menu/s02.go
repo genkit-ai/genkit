@@ -38,7 +38,7 @@ func menu(ctx context.Context, _ any) ([]*menuItem, error) {
 	return s, nil
 }
 
-func setup02(g *genkit.Genkit, m ai.Model) error {
+func setup02(g *genkit.Genkit, m *ai.Model) error {
 	menuTool := genkit.DefineTool(g, "todaysMenu", "Use this tool to retrieve all the items on today's menu", menu)
 
 	dataMenuPrompt := genkit.DefinePrompt[*menuQuestionInput](g, "s02_dataMenu",

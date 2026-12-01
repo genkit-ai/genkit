@@ -279,7 +279,7 @@ func (k *Kimi) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // newModel creates a Kimi model without registering it.
-func (k *Kimi) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (k *Kimi) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&k.openAICompatible, id, opts)
 }
 

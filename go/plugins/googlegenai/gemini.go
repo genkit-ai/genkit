@@ -70,7 +70,7 @@ func configToMap(config any) map[string]any {
 // request's config into that type before the model function runs, which
 // yields the request's own copy; the plugin passes that copy by pointer from
 // here down rather than copying the struct again at every hop.
-func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAction {
+func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	provider := googleAIProvider
 	if client.ClientConfig().Backend == genai.BackendVertexAI {
 		provider = vertexAIProvider

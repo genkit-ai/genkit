@@ -36,7 +36,7 @@ func newTestGenkit(t *testing.T) *genkit.Genkit {
 	return genkit.MustInit(context.Background())
 }
 
-func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) ai.Model {
+func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *ai.Model {
 	t.Helper()
 	return genkit.DefineModel(g, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},

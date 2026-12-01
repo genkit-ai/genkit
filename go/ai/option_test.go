@@ -117,7 +117,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 	})
 
 	t.Run("resources append", func(t *testing.T) {
-		res := func(name string) Resource {
+		res := func(name string) *Resource {
 			return NewResource(name, &ResourceOptions{URI: "res://" + name},
 				func(context.Context, *ResourceInput) (*ResourceOutput, error) { return nil, nil })
 		}

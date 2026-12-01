@@ -321,7 +321,7 @@ func (d *DashScope) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // newModel creates a Qwen model without registering it.
-func (d *DashScope) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (d *DashScope) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&d.openAICompatible, id, opts)
 }
 

@@ -65,7 +65,7 @@ func newToolTestRegistry(t *testing.T) *registry.Registry {
 
 // defineTestModel builds and registers a model, the two steps
 // genkit.DefineModel fuses for an application.
-func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) ai.Model {
+func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
 	m := ai.NewModel(name, opts, withAnyConfig(fn))
 	m.Register(reg)
 	return m
@@ -73,7 +73,7 @@ func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn un
 
 // defineTestTool builds and registers a tool, the two steps
 // genkit.DefineTool fuses for an application.
-func defineTestTool[In, Out any](reg api.Registry, name, description string, fn ai.ToolFunc[In, Out]) *ai.ToolAction[In, Out] {
+func defineTestTool[In, Out any](reg api.Registry, name, description string, fn ai.ToolFunc[In, Out]) *ai.Tool[In, Out] {
 	tl := ai.NewTool(name, description, fn)
 	tl.Register(reg)
 	return tl
@@ -81,7 +81,7 @@ func defineTestTool[In, Out any](reg api.Registry, name, description string, fn 
 
 // defineTestResumableTool builds and registers a resumable tool, the
 // two steps genkit.DefineResumableTool fuses for an application.
-func defineTestResumableTool[In, Out, Res any](reg api.Registry, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableToolAction[In, Out, Res] {
+func defineTestResumableTool[In, Out, Res any](reg api.Registry, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableTool[In, Out, Res] {
 	tl := ai.NewResumableTool(name, description, fn, opts...)
 	tl.Register(reg)
 	return tl
@@ -220,7 +220,7 @@ type confirmation struct {
 
 // approve builds the restart part that re-executes the interrupted call to
 // tl with {"approved": true} as its resume data.
-func approve[In, Out any](t *testing.T, tl *ai.ToolAction[In, Out], interrupt *ai.Part) *ai.Part {
+func approve[In, Out any](t *testing.T, tl *ai.Tool[In, Out], interrupt *ai.Part) *ai.Part {
 	t.Helper()
 	call, ok := tl.Interrupted(interrupt)
 	if !ok {
@@ -329,15 +329,15 @@ func TestInterruptAs_DecodesIntoAnyMatchingType(t *testing.T) {
 func TestInterrupt_NonObjectData_ReturnsClearError(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		define func(reg *registry.Registry) ai.Tool
+		define func(reg *registry.Registry) ai.AnyTool
 	}{
-		{"resumable", func(reg *registry.Registry) ai.Tool {
+		{"resumable", func(reg *registry.Registry) ai.AnyTool {
 			return defineTestResumableTool(reg, "bad", "interrupts with a scalar",
 				func(ctx context.Context, _ struct{}, _ *struct{}) (string, error) {
 					return "", tool.Interrupt(ctx, "not an object")
 				})
 		}},
-		{"plain", func(reg *registry.Registry) ai.Tool {
+		{"plain", func(reg *registry.Registry) ai.AnyTool {
 			return defineTestTool(reg, "bad", "interrupts with a scalar",
 				func(ctx context.Context, _ struct{}) (string, error) {
 					return "", tool.Interrupt(ctx, "not an object")
@@ -652,7 +652,7 @@ func TestToolCall_RetriedToolStageKeepsTheRestart(t *testing.T) {
 
 // pauseOnce defines "transfer", a tool that pauses on its first pass and,
 // when restarted, records the resume data it read and completes.
-func pauseOnce(t *testing.T, reg *registry.Registry) (*ai.ToolAction[transferIn, string], func() *confirmation) {
+func pauseOnce(t *testing.T, reg *registry.Registry) (*ai.Tool[transferIn, string], func() *confirmation) {
 	t.Helper()
 	var got *confirmation
 	tl := defineTestTool(reg, "transfer", "transfers money",
@@ -882,7 +882,7 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 // chain since holds the call, and so does the recorded gate once the restart
 // replaces the input.
 func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
-	setup := func(t *testing.T) (*registry.Registry, *ai.ToolAction[transferIn, string], ai.MiddlewareFunc, *[]string, *ai.ModelResponse, *ai.Part) {
+	setup := func(t *testing.T) (*registry.Registry, *ai.Tool[transferIn, string], ai.MiddlewareFunc, *[]string, *ai.ModelResponse, *ai.Part) {
 		t.Helper()
 		reg := newToolTestRegistry(t)
 		transfer, _ := pauseOnce(t, reg)
@@ -1042,7 +1042,7 @@ func TestResumableTool_ResumeSchemaAdvertised(t *testing.T) {
 	want["properties"].(map[string]any)["approved"] = map[string]any{"type": []any{"boolean", "null"}}
 	for _, tc := range []struct {
 		name string
-		tool ai.Tool
+		tool ai.AnyTool
 	}{
 		{"defined", transfer},
 		{"looked up", ai.LookupTool(reg, "transfer")},
@@ -1087,7 +1087,7 @@ type transferOut struct {
 // interruptOnce returns a resumable tool that pauses on its first pass and
 // records what it saw when it re-executes, plus accessors for those recordings.
 func interruptOnce(t *testing.T, reg *registry.Registry) (
-	*ai.ResumableToolAction[transferIn, transferOut, confirmation],
+	*ai.ResumableTool[transferIn, transferOut, confirmation],
 	func() (*confirmation, transferIn, any),
 ) {
 	t.Helper()
@@ -1156,7 +1156,7 @@ type bareConfirmation struct {
 // its resume type has no required field, where interruptOnce's has one and
 // the loop rejects a bare restart of it (see TestRestart_ResumeDataValidated).
 func interruptOnceBare(t *testing.T, reg *registry.Registry) (
-	*ai.ResumableToolAction[transferIn, transferOut, bareConfirmation],
+	*ai.ResumableTool[transferIn, transferOut, bareConfirmation],
 	func() *bareConfirmation,
 ) {
 	t.Helper()
@@ -1183,7 +1183,7 @@ func newTransferTestRegistry(t *testing.T) *registry.Registry {
 
 // claim is Interrupted with a failed claim fatal, for the tests that assert
 // what follows the claim.
-func claim[In, Out, Res any](t *testing.T, tl *ai.ResumableToolAction[In, Out, Res], part *ai.Part) *ai.InterruptedCall[In, Out, Res] {
+func claim[In, Out, Res any](t *testing.T, tl *ai.ResumableTool[In, Out, Res], part *ai.Part) *ai.InterruptedCall[In, Out, Res] {
 	t.Helper()
 	call, ok := tl.Interrupted(part)
 	if !ok {
@@ -1391,7 +1391,7 @@ type question struct {
 
 // newQuestionTool builds and registers the pure-question tool: it always
 // pauses, without data, and the answer is its output.
-func newQuestionTool(reg api.Registry) *ai.ResumableToolAction[question, string, struct{}] {
+func newQuestionTool(reg api.Registry) *ai.ResumableTool[question, string, struct{}] {
 	return defineTestResumableTool(reg, "askUser", "asks the user a question",
 		func(ctx context.Context, _ question, _ *struct{}) (string, error) {
 			return "", tool.Interrupt(ctx, nil)
@@ -1564,7 +1564,7 @@ func TestInterrupted_ClaimsOnlyOwnUnresolvedInterrupts(t *testing.T) {
 	if _, ok := mine.Interrupted(own); !ok {
 		t.Error("Interrupted did not claim the tool's own interrupt")
 	}
-	var nilTool *ai.ResumableToolAction[struct{}, string, confirmation]
+	var nilTool *ai.ResumableTool[struct{}, string, confirmation]
 	if _, ok := nilTool.Interrupted(own); ok {
 		t.Error("a nil tool claimed a part")
 	}
@@ -1680,7 +1680,7 @@ func TestResume_ReadByJSONShape(t *testing.T) {
 			// resumeOnce defines a tool with resume type Res that interrupts
 			// once, restarts it with the part restart builds, and returns
 			// the resume the tool saw.
-			resumeOnce := func(t *testing.T, define func(reg *registry.Registry, saw func(any)) ai.Tool, restart func(*ai.Part) *ai.Part) any {
+			resumeOnce := func(t *testing.T, define func(reg *registry.Registry, saw func(any)) ai.AnyTool, restart func(*ai.Part) *ai.Part) any {
 				t.Helper()
 				reg := newTransferTestRegistry(t)
 				var seen any
@@ -1703,7 +1703,7 @@ func TestResume_ReadByJSONShape(t *testing.T) {
 				}
 				return seen
 			}
-			defineAnswer := func(reg *registry.Registry, saw func(any)) ai.Tool {
+			defineAnswer := func(reg *registry.Registry, saw func(any)) ai.AnyTool {
 				return defineTestResumableTool(reg, "transfer", "transfers money",
 					func(ctx context.Context, _ transferIn, res *answer) (string, error) {
 						if res == nil {
@@ -1715,9 +1715,9 @@ func TestResume_ReadByJSONShape(t *testing.T) {
 			}
 
 			t.Run("a Res with nil fields", func(t *testing.T) {
-				var tl *ai.ResumableToolAction[transferIn, string, answer]
-				got := resumeOnce(t, func(reg *registry.Registry, saw func(any)) ai.Tool {
-					tl = defineAnswer(reg, saw).(*ai.ResumableToolAction[transferIn, string, answer])
+				var tl *ai.ResumableTool[transferIn, string, answer]
+				got := resumeOnce(t, func(reg *registry.Registry, saw func(any)) ai.AnyTool {
+					tl = defineAnswer(reg, saw).(*ai.ResumableTool[transferIn, string, answer])
 					return tl
 				}, func(p *ai.Part) *ai.Part {
 					return claim(t, tl, p).Restart(answer{Approved: true})
@@ -1745,8 +1745,8 @@ func TestResume_ReadByJSONShape(t *testing.T) {
 			})
 
 			t.Run("a named map", func(t *testing.T) {
-				var tl *ai.ResumableToolAction[transferIn, string, approval]
-				got := resumeOnce(t, func(reg *registry.Registry, saw func(any)) ai.Tool {
+				var tl *ai.ResumableTool[transferIn, string, approval]
+				got := resumeOnce(t, func(reg *registry.Registry, saw func(any)) ai.AnyTool {
 					tl = defineTestResumableTool(reg, "transfer", "transfers money",
 						func(ctx context.Context, _ transferIn, res *approval) (string, error) {
 							if res == nil {

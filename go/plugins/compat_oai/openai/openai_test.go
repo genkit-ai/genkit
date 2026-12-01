@@ -56,7 +56,7 @@ func TestInitAdvertisesSDKConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("gpt-4o not registered by Init")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -115,7 +115,7 @@ func TestPrefixedNamesAreEquivalent(t *testing.T) {
 		if m == nil {
 			t.Fatalf("Models key %q: custom-model did not resolve", key)
 		}
-		if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["label"]; got != "Custom" {
+		if got := m.Desc().Metadata["model"].(map[string]any)["label"]; got != "Custom" {
 			t.Errorf("Models key %q: label = %v, want the override's", key, got)
 		}
 	}
@@ -162,7 +162,7 @@ func TestNewEmbedderRef(t *testing.T) {
 	if e == nil {
 		t.Fatal("embedder not registered by Init")
 	}
-	embedder, ok := e.(*ai.EmbedderAction).Desc().Metadata["embedder"].(map[string]any)
+	embedder, ok := e.Desc().Metadata["embedder"].(map[string]any)
 	if !ok {
 		t.Fatalf("embedder metadata missing")
 	}
@@ -528,7 +528,7 @@ func TestSnapshotsTakeTheirModelsOptions(t *testing.T) {
 	if m == nil {
 		t.Fatal("gpt-5-2025-08-07 did not resolve")
 	}
-	if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageDeprecated {
+	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageDeprecated {
 		t.Errorf("resolved snapshot stage = %v, want %q", got, ai.ModelStageDeprecated)
 	}
 }
@@ -555,7 +555,7 @@ func TestFineTunesTakeDynamicDefaults(t *testing.T) {
 	if m == nil {
 		t.Fatal("fine-tune did not resolve")
 	}
-	if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageStable {
+	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageStable {
 		t.Errorf("resolved fine-tune stage = %v, want %q", got, ai.ModelStageStable)
 	}
 }
@@ -845,7 +845,7 @@ func TestModelsOverride(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	// Registered by Init, and carrying the override.
-	model := genkit.LookupModel(g, "openai/gpt-4o").(*ai.ModelAction).Desc().
+	model := genkit.LookupModel(g, "openai/gpt-4o").Desc().
 		Metadata["model"].(map[string]any)
 	if supports := model["supports"].(map[string]any); supports["media"] != false {
 		t.Errorf("gpt-4o media = %v, want the override's false", supports["media"])
@@ -873,7 +873,7 @@ func TestModelsOverride(t *testing.T) {
 	if embedder == nil {
 		t.Fatal("text-embedding-3-small not registered by Init")
 	}
-	info := embedder.(*ai.EmbedderAction).Desc().Metadata["info"].(map[string]any)
+	info := embedder.Desc().Metadata["info"].(map[string]any)
 	if got := info["dimensions"]; got != 64 {
 		t.Errorf("dimensions = %v (%T), want the override's 64", got, got)
 	}

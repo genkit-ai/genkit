@@ -425,7 +425,7 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 			r = r.NewChild()
 		}
 		for _, t := range newTools {
-			t.Register(r)
+			t.register(r)
 		}
 	}
 

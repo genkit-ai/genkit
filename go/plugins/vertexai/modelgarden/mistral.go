@@ -113,11 +113,7 @@ func (m *Mistral) Init(ctx context.Context) ([]api.Action, error) {
 	}
 
 	for name, opts := range MistralModels {
-		act, ok := m.oai.DefineModel(provider, name, opts).(api.Action)
-		if !ok {
-			return nil, fmt.Errorf("modelgarden: Mistral model %q does not implement api.Action", name)
-		}
-		actions = append(actions, act)
+		actions = append(actions, m.oai.DefineModel(provider, name, opts))
 	}
 
 	m.initted = true
@@ -128,7 +124,7 @@ func (m *Mistral) Init(ctx context.Context) ([]api.Action, error) {
 // or nil if it was not defined. Both bare ids ("mistral-small-2503") and
 // publisher-qualified ids ("mistralai/mistral-small-2503") resolve to the
 // same registered model.
-func MistralModel(g *genkit.Genkit, id string) ai.Model {
+func MistralModel(g *genkit.Genkit, id string) *ai.Model {
 	id = strings.TrimPrefix(id, mistralPublisher+"/")
 	return genkit.LookupModel(g, api.NewName(provider, id))
 }
@@ -136,7 +132,7 @@ func MistralModel(g *genkit.Genkit, id string) ai.Model {
 // DefineModel adds a Mistral model to the registry. The optional
 // "mistralai/" publisher prefix on name is stripped so registration stays in
 // the bare-id namespace.
-func (m *Mistral) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (m *Mistral) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.initted {

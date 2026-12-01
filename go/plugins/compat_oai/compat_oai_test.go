@@ -211,7 +211,7 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 		"ResolveModelAction": ResolveModelAction(o, api.ActionTypeModel, "m", func(string) ai.ModelOptions { return ai.ModelOptions{} }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp, err := m.(*ai.ModelAction).Generate(context.Background(), &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}, nil)
+			resp, err := m.(*ai.Model).Generate(context.Background(), &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}, nil)
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}

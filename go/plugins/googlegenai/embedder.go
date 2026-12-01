@@ -46,7 +46,7 @@ func embedBatchSize(backend genai.Backend, model string) int {
 // Requests with more inputs than the service accepts per call are split into
 // sequential batches transparently; the response carries one embedding per
 // input, in input order.
-func newEmbedder(client *genai.Client, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func newEmbedder(client *genai.Client, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	backend := client.ClientConfig().Backend
 	provider := googleAIProvider
 	if backend == genai.BackendVertexAI {

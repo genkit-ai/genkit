@@ -29,7 +29,6 @@ import (
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
@@ -790,7 +789,7 @@ func TestDefineModelKeepsConfigUntyped(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.DefineModel("testprovider", "legacy-model", ai.ModelOptions{}).(api.Action))
+	genkit.RegisterAction(g, o.DefineModel("testprovider", "legacy-model", ai.ModelOptions{}))
 	genkit.RegisterAction(g, o.NewModel("sdk-model", ai.ModelOptions{}))
 
 	config := map[string]any{"enable_thinking": true, "topP": 0.3}

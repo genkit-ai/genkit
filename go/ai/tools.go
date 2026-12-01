@@ -45,7 +45,7 @@ type ToolFunc[In, Out any] = func(ctx context.Context, input In) (Out, error)
 type ResumableToolFunc[In, Out, Res any] = func(ctx context.Context, input In, resume *Res) (Out, error)
 
 // ToolArg is the interface for tool arguments. It is either a tool value
-// ([Tool]) or a [ToolName] that is looked up in the registry.
+// ([AnyTool]) or a [ToolName] that is looked up in the registry.
 //
 // ToolArg is sealed: only the tools and names of this package satisfy it, so
 // passing a model or an embedder where a tool is expected fails to compile.
@@ -66,19 +66,19 @@ func (t ToolName) Name() string {
 	return (string)(t)
 }
 
-// ResumableToolAction is a tool backed by a registry action, the concrete
+// ResumableTool is a tool backed by a registry action, the concrete
 // type behind every tool constructor. In is the input the model fills in, Out
 // is what the tool returns, and Res is what the tool is restarted with after
-// it interrupts. [ToolAction] is the same type with Res fixed to a map, for
+// it interrupts. [Tool] is the same type with Res fixed to a map, for
 // tools that do not declare a resume type.
 //
-// It implements [Tool] and [api.Action], so it goes wherever either is
+// It implements [AnyTool] and [api.Action], so it goes wherever either is
 // accepted: [WithTools], [Hooks.Tools], or the action slice a plugin returns
 // from Init. Unlike the other primitives it holds its action in a named field
 // rather than embedding it, so its documented methods are its whole surface.
 //
 // An interrupt the tool raises comes back as a part in
-// [ModelResponse.Interrupts]. [ResumableToolAction.Interrupted] claims
+// [ModelResponse.Interrupts]. [ResumableTool.Interrupted] claims
 // the part for this tool and returns an [InterruptedCall], whose typed verbs
 // build the part that resumes generation through [WithResume]:
 //
@@ -88,34 +88,36 @@ func (t ToolName) Name() string {
 //			parts = append(parts, call.Restart(Confirmation{Approved: approved}))
 //		}
 //	}
-type ResumableToolAction[In, Out, Res any] struct {
+type ResumableTool[In, Out, Res any] struct {
 	action   api.Action   // The underlying action.
 	registry api.Registry // Registry for schema resolution. Set when registered.
 }
 
-// ToolAction is the tool type [NewTool] returns: a [ResumableToolAction]
+// Tool is the tool type [NewTool] returns: a [ResumableTool]
 // whose resume payload is an untyped map, which the tool reads with
 // [github.com/firebase/genkit/go/v2/ai/tool.ResumeData]. Every method of
-// [ResumableToolAction] is available on it, with [InterruptedCall.Restart]
+// [ResumableTool] is available on it, with [InterruptedCall.Restart]
 // taking a map[string]any.
-type ToolAction[In, Out any] = ResumableToolAction[In, Out, map[string]any]
+type Tool[In, Out any] = ResumableTool[In, Out, map[string]any]
 
 // Pinned here so that breaking either interface fails the build at the type
 // rather than at a call site.
 var (
-	_ Tool       = (*ResumableToolAction[any, any, any])(nil)
-	_ api.Action = (*ResumableToolAction[any, any, any])(nil)
+	_ AnyTool    = (*ResumableTool[any, any, any])(nil)
+	_ api.Action = (*ResumableTool[any, any, any])(nil)
 )
 
-// Tool is the type-erased view of a tool: what a model can call, what
+// AnyTool is the type-erased view of a tool: what a model can call, what
 // [Generate] accepts through [WithTools] and [Hooks.Tools], and what
-// [LookupTool] finds by name. The result of every constructor satisfies it.
+// [LookupTool] finds by name. [Tool] and [ResumableTool] are generic, so a
+// list of tools with different input and output types holds them as AnyTool.
+// The result of every constructor satisfies it.
 //
-// A Tool runs. An interrupt it raised is resolved on the part, with
+// An AnyTool runs. An interrupt it raised is resolved on the part, with
 // [Part.ToToolRestart] and [Part.ToToolResponse], or with the typed verbs of
 // the tool value when it is in scope (see
-// [ResumableToolAction.Interrupted]).
-type Tool interface {
+// [ResumableTool.Interrupted]).
+type AnyTool interface {
 	ToolArg
 	// Definition returns the definition for this tool to be passed to models.
 	Definition() *ToolDefinition
@@ -123,8 +125,10 @@ type Tool interface {
 	RunRaw(ctx context.Context, input any) (any, error)
 	// RunRawMultipart runs this tool and returns the full [MultipartToolResponse].
 	RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error)
-	// Register registers the tool with the given registry.
-	Register(r api.Registry)
+	// register registers the tool with the given registry. Generation uses it
+	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
+	// call; a tool from [LookupTool] is registered already.
+	register(r api.Registry)
 }
 
 // IsToolInterruptError reports whether err is an interrupt raised by a tool
@@ -179,7 +183,7 @@ const toolStrictKey = "strict"
 
 // toolResumeSchemaKey is the metadata key under metadata["tool"] that carries
 // the JSON schema of the tool's resume type, Res, and the key under which
-// [ToolAction.Definition] surfaces it on [ToolDefinition.Metadata]. A tool
+// [Tool.Definition] surfaces it on [ToolDefinition.Metadata]. A tool
 // made with [NewResumableTool] validates a resume payload that did not
 // arrive as its Res against it.
 const toolResumeSchemaKey = "resumeSchema"
@@ -228,7 +232,7 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 	}
 }
 
-// NewTool creates a new [ToolAction]. It can be passed directly to [Generate].
+// NewTool creates a new [Tool]. It can be passed directly to [Generate].
 // The options it accepts are listed on [ToolOption]. Inside the function,
 // [github.com/firebase/genkit/go/v2/ai/tool.AttachParts] adds content parts (e.g.
 // media) to the response and
@@ -237,11 +241,11 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 //
 // A tool that pauses generation to ask the caller something is made with
 // [NewResumableTool] instead, which hands it the caller's answer.
-func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *ToolAction[In, Out] {
+func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
 	return newTool[In, Out, map[string]any]("ai.NewTool", name, description, opts, fn)
 }
 
-// NewResumableTool creates a new unregistered [ResumableToolAction]: a
+// NewResumableTool creates a new unregistered [ResumableTool]: a
 // tool that can pause generation to ask the caller something and resume with
 // the caller's answer, typed as Res. It can be passed directly to [Generate],
 // which registers it for the duration of the call.
@@ -258,12 +262,12 @@ func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts .
 // handed to the function as is. Any other payload, a map that crossed the wire
 // or a value of another type, is read by its JSON shape: it is validated
 // against the schema inferred from Res, which
-// [ResumableToolAction.Definition] advertises as the "resumeSchema"
+// [ResumableTool.Definition] advertises as the "resumeSchema"
 // metadata, and then decoded into Res, so a missing or mistyped field fails
 // the resume with a clear error rather than arriving as a zero value. Res
 // follows In's rules, so a field the caller may leave unset needs an omitempty
 // tag.
-func NewResumableTool[In, Out, Res any](name, description string, fn ResumableToolFunc[In, Out, Res], opts ...ToolOption) *ResumableToolAction[In, Out, Res] {
+func NewResumableTool[In, Out, Res any](name, description string, fn ResumableToolFunc[In, Out, Res], opts ...ToolOption) *ResumableTool[In, Out, Res] {
 	const ctor = "ai.NewResumableTool"
 	requireObjectTypeParam[Res](ctor, name, "the resume type Res")
 	resumeSchema := resumeSchemaFor[Res]()
@@ -324,7 +328,7 @@ func decodeResume[Res any](v any, schema map[string]any) (Res, error) {
 // applies the options, records Out's schema as the output the tool
 // advertises, and wraps run in the multipart envelope every tool speaks
 // internally. ctor names the constructor in panic messages.
-func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption, run func(ctx context.Context, input In) (Out, error)) *ResumableToolAction[In, Out, Res] {
+func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption, run func(ctx context.Context, input In) (Out, error)) *ResumableTool[In, Out, Res] {
 	toolOpts := applyToolOptions[In](ctor, name, opts)
 	if toolOpts.OutputSchema != nil {
 		requireAnyTypeParam[Out](ctor, name, "WithOutputSchema and WithOutputSchemaName require Out")
@@ -348,7 +352,7 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 		})
 	}
 	action := core.NewAction(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
-	return &ResumableToolAction[In, Out, Res]{action: action}
+	return &ResumableTool[In, Out, Res]{action: action}
 }
 
 // applyToolOptions applies opts and checks that an explicit input schema comes
@@ -367,7 +371,7 @@ func applyToolOptions[In any](ctor, name string, opts []ToolOption) *toolOptions
 
 // toolMetadata builds the action metadata every tool constructor records. The
 // action's own output schema is the multipart envelope, so the schema the tool
-// advertises to models rides in originalOutputSchema, where [ToolAction.Definition]
+// advertises to models rides in originalOutputSchema, where [Tool.Definition]
 // reads it; nil leaves it unset. resumeSchema, the schema of the tool's resume
 // type, rides under the "tool" map with the per-tool flags. A Go tool attaches
 // content parts at run time rather than declaring them, so it is never
@@ -453,10 +457,13 @@ func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *Multip
 	return resp
 }
 
-func (*ResumableToolAction[In, Out, Res]) toolArg() {}
+func (*ResumableTool[In, Out, Res]) toolArg() {}
 
-// Name returns the name of the tool.
-func (t *ResumableToolAction[In, Out, Res]) Name() string {
+// Name returns the name of the tool, or "" for a nil tool.
+func (t *ResumableTool[In, Out, Res]) Name() string {
+	if t == nil {
+		return ""
+	}
 	return t.action.Name()
 }
 
@@ -465,7 +472,7 @@ func (t *ResumableToolAction[In, Out, Res]) Name() string {
 // and "resumeSchema", the JSON schema of the payload a restart delivers to the
 // tool, inferred from Res. The tool validates a payload that did not arrive
 // as its Res against it before it re-executes.
-func (t *ResumableToolAction[In, Out, Res]) Definition() *ToolDefinition {
+func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	desc := t.action.Desc()
 
 	// Resolve the input schema if it contains a $ref.
@@ -515,7 +522,7 @@ func (t *ResumableToolAction[In, Out, Res]) Definition() *ToolDefinition {
 }
 
 // Register registers the tool with the given registry.
-func (t *ResumableToolAction[In, Out, Res]) Register(r api.Registry) {
+func (t *ResumableTool[In, Out, Res]) Register(r api.Registry) {
 	t.registry = r
 	t.action.Register(r)
 	if !t.IsMultipart() {
@@ -525,11 +532,13 @@ func (t *ResumableToolAction[In, Out, Res]) Register(r api.Registry) {
 	}
 }
 
+func (t *ResumableTool[In, Out, Res]) register(r api.Registry) { t.Register(r) }
+
 // Desc returns the tool's action descriptor: its name, schemas, and metadata.
-func (t *ResumableToolAction[In, Out, Res]) Desc() api.ActionDesc { return t.action.Desc() }
+func (t *ResumableTool[In, Out, Res]) Desc() api.ActionDesc { return t.action.Desc() }
 
 // IsMultipart returns true if the tool is a multipart tool (tool.v2 only).
-func (t *ResumableToolAction[In, Out, Res]) IsMultipart() bool {
+func (t *ResumableTool[In, Out, Res]) IsMultipart() bool {
 	return toolMetaOf(t.action.Desc())["multipart"] == true
 }
 
@@ -549,10 +558,10 @@ func errNilTool(method string) error {
 
 // RunJSON runs the tool on JSON-encoded input and returns the JSON-encoded
 // multipart response envelope, which is what the registry serves for this
-// tool. Prefer [ResumableToolAction.RunRaw], which unwraps the envelope's
+// tool. Prefer [ResumableTool.RunRaw], which unwraps the envelope's
 // output for a regular tool.
 // The result also carries the run's trace and span IDs.
-func (t *ResumableToolAction[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
+func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	if t == nil {
 		return nil, errNilTool("RunJSON")
 	}
@@ -560,7 +569,7 @@ func (t *ResumableToolAction[In, Out, Res]) RunJSON(ctx context.Context, input j
 }
 
 // RunRaw runs this tool using the provided raw map format data (JSON parsed as map[string]any).
-func (t *ResumableToolAction[In, Out, Res]) RunRaw(ctx context.Context, input any) (any, error) {
+func (t *ResumableTool[In, Out, Res]) RunRaw(ctx context.Context, input any) (any, error) {
 	resp, err := t.RunRawMultipart(ctx, input)
 	if err != nil {
 		return nil, err
@@ -570,7 +579,7 @@ func (t *ResumableToolAction[In, Out, Res]) RunRaw(ctx context.Context, input an
 
 // RunRawMultipart runs this tool using the provided raw map format data (JSON parsed as map[string]any).
 // It returns the full multipart response.
-func (t *ResumableToolAction[In, Out, Res]) RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error) {
+func (t *ResumableTool[In, Out, Res]) RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error) {
 	if t == nil {
 		return nil, errNilTool("RunRawMultipart")
 	}
@@ -609,7 +618,7 @@ func (e *toolCallError) Unwrap() error { return e.err }
 // Since the types are not known at lookup time, it returns a type-erased tool;
 // an interrupt it raised is resolved on the part, with [Part.ToToolRestart] and
 // [Part.ToToolResponse].
-func LookupTool(r api.Registry, name string) Tool {
+func LookupTool(r api.Registry, name string) AnyTool {
 	if name == "" {
 		return nil
 	}
@@ -628,7 +637,7 @@ func LookupTool(r api.Registry, name string) Tool {
 	if action == nil {
 		return nil
 	}
-	return &ToolAction[any, any]{action: action, registry: r}
+	return &Tool[any, any]{action: action, registry: r}
 }
 
 // --- Resolving an interrupt ---
@@ -636,7 +645,7 @@ func LookupTool(r api.Registry, name string) Tool {
 // InterruptedCall is a typed view of an interrupted call to one tool: the part
 // as received, the input decoded to the tool's In type, and the verbs that
 // resolve the interrupt. Res is the type of the answer the stage that paused
-// the call reads. [ResumableToolAction.Interrupted] returns one for the tool's
+// the call reads. [ResumableTool.Interrupted] returns one for the tool's
 // own interrupt, where Res is the tool's resume type, and
 // [MiddlewareInterrupted] returns one for a hold, an interrupt a middleware's
 // WrapTool hook raised before the tool ran, where Res is the hook's answer
@@ -668,7 +677,7 @@ type InterruptedCall[In, Out, Res any] struct {
 //			parts = append(parts, call.Respond(&TransferOutput{Status: "declined"}))
 //		}
 //	}
-func (t *ResumableToolAction[In, Out, Res]) Interrupted(part *Part) (*InterruptedCall[In, Out, Res], bool) {
+func (t *ResumableTool[In, Out, Res]) Interrupted(part *Part) (*InterruptedCall[In, Out, Res], bool) {
 	if t == nil || !part.IsInterrupt() || part.ToolRequest.Name != t.Name() {
 		return nil, false
 	}
@@ -787,12 +796,12 @@ func (c *InterruptedCall[In, Out, Res]) Respond(output Out) *Part {
 // that re-executes the tool, for [WithResume]. It is the verb for code
 // that holds only the part, such as a handler resolving an interrupt raised by
 // a middleware's tool; with the tool value in scope,
-// [ResumableToolAction.Interrupted] gives the same verb typed.
+// [ResumableTool.Interrupted] gives the same verb typed.
 //
 // resume is delivered to the stage that raised the interrupt: the tool's resume
 // parameter, for the tool's own interrupt, where a tool with a resume type
 // reads it by its JSON shape, validated against its
-// resume schema (see [ResumableToolAction.Definition]), unless it is
+// resume schema (see [ResumableTool.Definition]), unless it is
 // already a value of that type; or the WrapTool hook that held the
 // call, which reads it with [github.com/firebase/genkit/go/v2/ai/tool.ResumeData],
 // after which the tool runs as a fresh call. It must serialize to a JSON object
@@ -839,7 +848,7 @@ func (p *Part) toToolRestart(fnName string, resume, newInput any, replace bool) 
 // [Part] that answers it with output, for [WithResume], without
 // re-executing the tool. The output is validated against the tool's output
 // schema when generation resumes. With the tool value in scope,
-// [ResumableToolAction.Interrupted] gives the same verb typed.
+// [ResumableTool.Interrupted] gives the same verb typed.
 func (p *Part) ToToolResponse(output any) (*Part, error) {
 	if !p.IsInterrupt() {
 		return nil, status.Errorf(ErrInvalidPart, "ai.Part.ToToolResponse: part is not an interrupted tool request")
@@ -905,7 +914,7 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 
 // resolveUniqueTools resolves the list of tool refs to a list of all tool names and new tools that must be registered.
 // Returns an error if there are tool refs with duplicate names.
-func resolveUniqueTools(r api.Registry, toolRefs []ToolArg) (toolNames []string, newTools []Tool, err error) {
+func resolveUniqueTools(r api.Registry, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
 	toolMap := make(map[string]bool)
 
 	for _, toolRef := range toolRefs {
@@ -918,7 +927,7 @@ func resolveUniqueTools(r api.Registry, toolRefs []ToolArg) (toolNames []string,
 		toolNames = append(toolNames, name)
 
 		if LookupTool(r, name) == nil {
-			if tool, ok := toolRef.(Tool); ok {
+			if tool, ok := toolRef.(AnyTool); ok {
 				newTools = append(newTools, tool)
 			}
 		}

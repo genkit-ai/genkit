@@ -374,17 +374,14 @@ so any model, embedder, or tool fit any of them: passing a model to
 `ai.WithTools` compiled and failed at generation time with a "not found"
 error. It is now a compile error.
 
-`ai.ToolRef` is renamed to `ai.ToolArg` to match the other two. The `Model`,
-`BackgroundModel`, `Embedder`, and `Tool` interfaces embed their argument
-interface, so they are sealed too: build them with the `ai` and `genkit`
-constructors instead of implementing the interfaces yourself.
+`ai.ToolRef` is renamed to `ai.ToolArg` to match the other two.
 
 ```go
 // v1: compiles, fails when generating
 genkit.Generate(ctx, g, ai.WithTools(myModel))
 
 // v2: does not compile
-// cannot use myModel (variable of type ai.Model) as ai.ToolArg value
+// cannot use myModel (variable of type *ai.Model) as ai.ToolArg value
 ```
 
 ## Prompts are one generic type
@@ -510,7 +507,7 @@ the claimed call, and `ai.WithResume` takes both kinds of part:
 Also removed: `genkit.DefineToolWithInputSchema` and
 `ai.NewToolWithInputSchema` (use `DefineTool` or `NewTool` with
 `ai.WithInputSchema` and `In = any`), `ai.MultipartToolFunc`, the `ai.ToolDef`
-alias (use `ai.ToolAction`), the `Respond` and `Restart` methods of the
+alias (use `ai.Tool`), the `Respond` and `Restart` methods of the v1
 `ai.Tool` interface, and the option types `ai.InterruptOptions`,
 `ai.RestartOptions`, `ai.RespondOptions`, `ai.RestartWithOption`,
 `ai.RespondWithOption`, `ai.WithNewInput`, `ai.WithResumedMetadata`, and
@@ -559,3 +556,40 @@ ai.WithMessages(ai.NewUserTextMessage(largeContent))
 
 The `cachedContent` field of `genai.GenerateContentConfig` is still rejected
 with `INVALID_ARGUMENT`.
+
+## Models, embedders, tools, and resources are concrete types
+
+The primitives are exported structs with the plain names, and the interfaces
+of the same names are removed. Constructors and lookups return the structs.
+Each one implements `api.Action`, so it goes to `genkit.RegisterAction` or a
+plugin's `Init` result without a type assertion.
+
+| v1 interface | v1 concrete type | v2 |
+| --- | --- | --- |
+| `ai.Model` | `*ai.ModelAction` | `*ai.Model` |
+| `ai.BackgroundModel` | `*ai.BackgroundModelAction` | `*ai.BackgroundModel` |
+| `ai.Embedder` | `*ai.EmbedderAction` | `*ai.Embedder` |
+| `ai.Resource` | (unexported) | `*ai.Resource` |
+| `ai.Tool` | `*ai.ToolAction[In, Out]` | `*ai.Tool[In, Out]` |
+| | `*ai.ResumableToolAction[In, Out, Res]` | `*ai.ResumableTool[In, Out, Res]` |
+
+`Tool` and `ResumableTool` are generic, so a list of tools with different
+types needs a view without type parameters. That view is the `ai.AnyTool`
+interface. `ai.LookupTool`, `genkit.LookupTool`, `genkit.ListTools`,
+`ai.Hooks.Tools`, and `ai.ToolParams.Tool` use it. `AnyTool` has no `Register`
+method. A tool from a lookup is registered already, and generation registers
+the tools passed to `ai.WithTools` and `ai.Hooks.Tools` itself.
+
+```go
+// v1
+var m ai.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
+action, ok := m.(api.Action)
+
+// v2
+var m *ai.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
+var action api.Action = m // no assertion needed
+```
+
+A lookup that finds nothing returns a nil pointer. Passing it to
+`ai.WithModel` or `ai.WithEmbedder` acts as if no model or embedder was set,
+the same as the nil interface did in v1.

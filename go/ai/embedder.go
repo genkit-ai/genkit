@@ -32,18 +32,6 @@ import (
 // options into it before calling the function (see [NewEmbedder]).
 type EmbedderFunc[Config any] = func(context.Context, *EmbedRequest, Config) (*EmbedResponse, error)
 
-// Embedder represents an embedder that can perform content embedding. It is
-// the type to accept as an argument and to look up by name; implementations
-// are created with [NewEmbedder], or [genkit.DefineEmbedder] in an
-// application.
-type Embedder interface {
-	EmbedderArg
-	// Embed embeds to content as part of the [EmbedRequest].
-	Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error)
-	// Register registers the embedder with the given registry.
-	Register(r api.Registry)
-}
-
 // EmbedderArg is the interface for embedder arguments. It is either an
 // embedder value ([Embedder]) or a reference such as [EmbedderRef] whose name
 // is looked up in the registry.
@@ -102,53 +90,55 @@ type EmbedderOptions struct {
 	Metadata map[string]any `json:"-"`
 }
 
-// EmbedderAction is an embedder backed by a registry action. It is the
-// concrete type returned by [NewEmbedder]; pass it to [WithEmbedder] to
-// use it for embedding, or return it from a plugin's Init for the framework
-// to register.
+// Embedder is an embedder backed by a registry action. Create one with
+// [NewEmbedder], or [genkit.DefineEmbedder] in an application, and find a
+// registered one with [LookupEmbedder]. Pass it to [WithEmbedder] to use it
+// for embedding, or return it from a plugin's Init for the framework to
+// register.
 //
-// It implements [Embedder] and [api.Action], so it can be passed anywhere
-// either is accepted. It also promotes [core.Action.Run], the typed
-// equivalent of [EmbedderAction.Embed].
-type EmbedderAction struct {
+// It implements [api.Action]. It also promotes [core.Action.Run], the typed
+// equivalent of [Embedder.Embed].
+type Embedder struct {
 	action[*EmbedRequest, *EmbedResponse, struct{}]
 }
 
-// Pinned here so that breaking either interface fails the build at the type
+// Pinned here so that breaking the interface fails the build at the type
 // rather than at a call site.
-var (
-	_ api.Action = (*EmbedderAction)(nil)
-	_ Embedder   = (*EmbedderAction)(nil)
-)
+var _ api.Action = (*Embedder)(nil)
 
-// Name returns the registry name of the embedder.
-func (e *EmbedderAction) Name() string { return e.action.Name() }
+// Name returns the registry name of the embedder, or "" for a nil embedder.
+func (e *Embedder) Name() string {
+	if e == nil {
+		return ""
+	}
+	return e.action.Name()
+}
 
-func (*EmbedderAction) embedderArg() {}
+func (*Embedder) embedderArg() {}
 
 // Register registers the embedder with r, making it available to lookups and
 // to the Dev UI. A plugin that returns the embedder from its Init does not
 // need to call this.
-func (e *EmbedderAction) Register(r api.Registry) { e.action.Register(r) }
+func (e *Embedder) Register(r api.Registry) { e.action.Register(r) }
 
 // Desc returns the embedder's action descriptor: its name, schemas, and
 // metadata.
-func (e *EmbedderAction) Desc() api.ActionDesc { return e.action.Desc() }
+func (e *Embedder) Desc() api.ActionDesc { return e.action.Desc() }
 
 // RunJSON runs the embedder on a JSON-encoded [EmbedRequest] and returns a
 // JSON-encoded [EmbedResponse]. The framework uses it to serve reflection and
-// registry-driven calls; prefer [EmbedderAction.Embed].
+// registry-driven calls; prefer [Embedder.Embed].
 // The result also carries the run's trace and span IDs.
-func (e *EmbedderAction) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
+func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	if e == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Embedder.RunJSON: embedder called on a nil embedder; check that all embedders are defined")
 	}
 	return e.action.RunJSON(ctx, input, cb)
 }
 
-// NewEmbedder creates an unregistered [EmbedderAction]: return it from a
+// NewEmbedder creates an unregistered [Embedder]: return it from a
 // plugin's Init for the framework to register, or call
-// [EmbedderAction.Register] directly. Applications should define embedders
+// [Embedder.Register] directly. Applications should define embedders
 // with [genkit.DefineEmbedder].
 //
 // Config is the embedder's typed configuration; it is usually inferred from
@@ -163,7 +153,7 @@ func NewEmbedder[Config any](
 	name string,
 	opts *EmbedderOptions,
 	fn EmbedderFunc[Config],
-) *EmbedderAction {
+) *Embedder {
 	if name == "" {
 		panic("ai.NewEmbedder: name is required")
 	}
@@ -191,7 +181,7 @@ func NewEmbedder[Config any](
 		"embedder": map[string]any{"customOptions": configSchema},
 	}, o.Metadata)
 
-	return &EmbedderAction{
+	return &Embedder{
 		action: *core.NewAction(api.ActionTypeEmbedder, name, &core.ActionOptions{
 			Metadata:    metadata,
 			InputSchema: inputSchema,
@@ -202,16 +192,16 @@ func NewEmbedder[Config any](
 // LookupEmbedder looks up a registered [Embedder] by name.
 // It will try to resolve the embedder dynamically if the embedder is not found.
 // It returns nil if the embedder was not resolved.
-func LookupEmbedder(r api.Registry, name string) Embedder {
+func LookupEmbedder(r api.Registry, name string) *Embedder {
 	action := core.ResolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](r, api.ActionTypeEmbedder, name)
 	if action == nil {
 		return nil
 	}
-	return &EmbedderAction{*action}
+	return &Embedder{*action}
 }
 
 // Embed runs the given [Embedder].
-func (e *EmbedderAction) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
+func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
 	if e == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Embedder.Embed: embedder called on a nil embedder; check that all embedders are defined")
 	}
@@ -226,10 +216,12 @@ func Embed(ctx context.Context, r api.Registry, opts ...EmbedderOption) (*EmbedR
 		opt.applyEmbedder(embedOpts)
 	}
 
-	if embedOpts.Embedder == nil {
+	// IsNil also catches a nil *Embedder, which a lookup that found nothing
+	// returns and which is not a nil EmbedderArg.
+	if base.IsNil(embedOpts.Embedder) {
 		return nil, fmt.Errorf("ai.Embed: embedder must be set")
 	}
-	e, ok := embedOpts.Embedder.(Embedder)
+	e, ok := embedOpts.Embedder.(*Embedder)
 	if !ok {
 		e = LookupEmbedder(r, embedOpts.Embedder.Name())
 	}

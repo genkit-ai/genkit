@@ -37,14 +37,14 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func defineToolModel(t *testing.T, r *registry.Registry, name string, fn untypedModelFunc) ai.Model {
+func defineToolModel(t *testing.T, r *registry.Registry, name string, fn untypedModelFunc) *ai.Model {
 	t.Helper()
 	return registerTestModel(r, name, &ai.ModelOptions{
 		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
 	}, fn)
 }
 
-func defineTool(t *testing.T, r api.Registry, name string) ai.Tool {
+func defineTool(t *testing.T, r api.Registry, name string) ai.AnyTool {
 	t.Helper()
 	return registerTestTool(r, name, "test tool",
 		func(ctx context.Context, input struct {

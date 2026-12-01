@@ -39,7 +39,7 @@ func newTestRegistry(t *testing.T) *registry.Registry {
 
 // echoModel returns a model that replies with the given text and records the
 // messages it received.
-func echoModel(t *testing.T, r *registry.Registry, name, reply string) (ai.Model, *[]*ai.Message) {
+func echoModel(t *testing.T, r *registry.Registry, name, reply string) (*ai.Model, *[]*ai.Message) {
 	t.Helper()
 	var captured []*ai.Message
 	m := ai.NewModel(name, &ai.ModelOptions{

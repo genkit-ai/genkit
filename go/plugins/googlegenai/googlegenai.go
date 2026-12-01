@@ -489,7 +489,7 @@ func (v *VertexAI) Client() (*genai.Client, error) {
 // model's name: generation resolves a model from that name and serves the
 // request with the capabilities the plugin resolves, not the ones passed
 // here. An entry in Models reaches both paths.
-func (ga *GoogleAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (ai.Model, error) {
+func (ga *GoogleAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (*ai.Model, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if !ga.initted {
@@ -526,7 +526,7 @@ func (ga *GoogleAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptio
 // Deprecated: describe the model through [VertexAI.Models] instead; see
 // [GoogleAI.DefineModel] for why the result of this method is not what serves
 // the request.
-func (v *VertexAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (ai.Model, error) {
+func (v *VertexAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (*ai.Model, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.initted {
@@ -560,7 +560,7 @@ func (v *VertexAI) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOption
 // Like [GoogleAI.DefineModel], this method builds the embedder and ignores g,
 // so embedding by that name serves the request with the capabilities the
 // plugin resolves rather than the ones passed here.
-func (ga *GoogleAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (ai.Embedder, error) {
+func (ga *GoogleAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (*ai.Embedder, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if !ga.initted {
@@ -578,7 +578,7 @@ func (ga *GoogleAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.Em
 //
 // Deprecated: describe the embedder through [VertexAI.Embedders] instead; see
 // [GoogleAI.DefineEmbedder].
-func (v *VertexAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (ai.Embedder, error) {
+func (v *VertexAI) DefineEmbedder(g *genkit.Genkit, id string, embedOpts *ai.EmbedderOptions) (*ai.Embedder, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.initted {
@@ -626,7 +626,7 @@ func (v *VertexAI) IsDefinedEmbedder(g *genkit.Genkit, id string) bool {
 // Deprecated: Generation resolves a model from its name, so looking one up
 // first is rarely necessary: pass ai.WithModelName("googleai/<id>") or
 // [ModelRef]. Use [genkit.LookupModel] when the action itself is what you need.
-func GoogleAIModel(g *genkit.Genkit, id string) ai.Model {
+func GoogleAIModel(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(googleAIProvider, id))
 }
 
@@ -637,7 +637,7 @@ func GoogleAIModel(g *genkit.Genkit, id string) ai.Model {
 // Deprecated: Generation resolves a model from its name, so looking one up
 // first is rarely necessary: pass ai.WithModelName("vertexai/<id>") or
 // [ModelRef]. Use [genkit.LookupModel] when the action itself is what you need.
-func VertexAIModel(g *genkit.Genkit, id string) ai.Model {
+func VertexAIModel(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(vertexAIProvider, id))
 }
 
@@ -648,7 +648,7 @@ func VertexAIModel(g *genkit.Genkit, id string) ai.Model {
 // first is rarely necessary: pass ai.WithEmbedderName("googleai/<id>") or
 // [EmbedderRef]. Use [genkit.LookupEmbedder] when the action itself is what you
 // need.
-func GoogleAIEmbedder(g *genkit.Genkit, id string) ai.Embedder {
+func GoogleAIEmbedder(g *genkit.Genkit, id string) *ai.Embedder {
 	return genkit.LookupEmbedder(g, api.NewName(googleAIProvider, id))
 }
 
@@ -659,6 +659,6 @@ func GoogleAIEmbedder(g *genkit.Genkit, id string) ai.Embedder {
 // first is rarely necessary: pass ai.WithEmbedderName("vertexai/<id>") or
 // [EmbedderRef]. Use [genkit.LookupEmbedder] when the action itself is what you
 // need.
-func VertexAIEmbedder(g *genkit.Genkit, id string) ai.Embedder {
+func VertexAIEmbedder(g *genkit.Genkit, id string) *ai.Embedder {
 	return genkit.LookupEmbedder(g, api.NewName(vertexAIProvider, id))
 }

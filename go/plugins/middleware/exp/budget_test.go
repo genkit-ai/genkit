@@ -38,7 +38,7 @@ import (
 // conversation holds `steps` tool responses, then answers "done". Each call
 // reports usage (10 input tokens when nil) and is counted in calls. It
 // returns the model and the tool.
-func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.Int32, usage *ai.GenerationUsage) (ai.Model, ai.Tool) {
+func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.Int32, usage *ai.GenerationUsage) (*ai.Model, ai.AnyTool) {
 	t.Helper()
 	if usage == nil {
 		usage = &ai.GenerationUsage{InputTokens: 10}

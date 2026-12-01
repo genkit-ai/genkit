@@ -384,7 +384,7 @@ func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
 
 // A plugin ships tools the same way it ships models: by returning them in its
 // action slice. This is the shape the core package documentation prescribes,
-// and it only compiles because *ai.ToolAction satisfies api.Action.
+// and it only compiles because *ai.Tool satisfies api.Action.
 func TestListTools(t *testing.T) {
 	g := MustInit(context.Background())
 	echo := func(ctx context.Context, in string) (string, error) { return in, nil }

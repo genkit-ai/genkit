@@ -842,7 +842,7 @@ func TestAgentsWaitBoundInSchema(t *testing.T) {
 		},
 		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
-	timeoutDescription := func(t *testing.T, mw *Agents) (string, ai.Tool) {
+	timeoutDescription := func(t *testing.T, mw *Agents) (string, ai.AnyTool) {
 		t.Helper()
 		hooks, err := mw.New(ctx)
 		if err != nil {
@@ -1610,7 +1610,7 @@ func TestBackgroundTaskToolsAcceptNoArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := mw.backgroundToolNames().all()
-	byName := map[string]ai.Tool{}
+	byName := map[string]ai.AnyTool{}
 	for _, tool := range hooks.Tools {
 		byName[tool.Name()] = tool
 	}

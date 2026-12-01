@@ -71,7 +71,7 @@ func defaultModelSupports() *ModelSupports {
 }
 
 // defineFakeModel creates a configurable fake model for testing.
-func defineFakeModel(t *testing.T, r api.Registry, cfg fakeModelConfig) Model {
+func defineFakeModel(t *testing.T, r api.Registry, cfg fakeModelConfig) *Model {
 	t.Helper()
 	if cfg.name == "" {
 		cfg.name = "test/fakeModel"
@@ -306,7 +306,7 @@ func assertNoPanic(t *testing.T, fn func()) {
 }
 
 // defineFakeTool creates a simple tool for testing.
-func defineFakeTool(t *testing.T, r api.Registry, name, description string) Tool {
+func defineFakeTool(t *testing.T, r api.Registry, name, description string) AnyTool {
 	t.Helper()
 	return defineTool(r, name, description,
 		func(ctx context.Context, input struct {
@@ -330,7 +330,7 @@ func assertSpanAttr(t *testing.T, span *tracing.SpanData, key, want string) {
 }
 
 // defineFakeEmbedder creates a simple embedder for testing.
-func defineFakeEmbedder(t *testing.T, r api.Registry, name string) Embedder {
+func defineFakeEmbedder(t *testing.T, r api.Registry, name string) *Embedder {
 	t.Helper()
 	return defineEmbedder(r, name, nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
 		embeddings := make([]*Embedding, len(req.Input))

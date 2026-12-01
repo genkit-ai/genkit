@@ -80,7 +80,7 @@ var accountBalance = 150.00
 // the interrupted call through it: Interrupted verifies that the part belongs
 // to this tool and decodes its input, and Restart on the claimed call checks
 // the resume payload against the tool's own resume type at compile time.
-var transferMoney *ai.ResumableToolAction[TransferInput, *TransferOutput, Confirmation]
+var transferMoney *ai.ResumableTool[TransferInput, *TransferOutput, Confirmation]
 
 // defineBankerAgent registers the transferMoney tool and a prompt-backed
 // agent that uses it, then returns the agent. Wire it into the CLI with

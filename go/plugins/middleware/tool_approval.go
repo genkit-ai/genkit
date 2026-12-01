@@ -51,7 +51,7 @@ import (
 // match the tool's output schema.
 //
 // The hold is the middleware's own interrupt, so a tool's
-// [ai.ResumableToolAction.Interrupted] declines it and the approval is
+// [ai.ResumableTool.Interrupted] declines it and the approval is
 // read here, never by the tool: once approved, the tool runs as a fresh call
 // and may interrupt with a question of its own, which the caller answers
 // through the tool as usual. That restart passes the gate, since the call

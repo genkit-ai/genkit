@@ -511,7 +511,7 @@ type WeatherInput struct {
     Location string `json:"location"`
 }
 
-// *ai.ToolAction[WeatherInput, string].
+// *ai.Tool[WeatherInput, string].
 // The model sees a JSON schema inferred from WeatherInput.
 weatherTool := genkit.DefineTool(g, "getWeather",
     "Gets the current weather for a location",
@@ -547,7 +547,7 @@ return pop, err // any other error stops the generation
 Pause a tool for a person's approval, then resume with their answer:
 
 ```go
-// *ai.ResumableToolAction[TransferInput, string, Approval].
+// *ai.ResumableTool[TransferInput, string, Approval].
 // The third type is the answer that the tool resumes with.
 transfer := genkit.DefineResumableTool(g, "transfer", "Transfers money.",
     func(ctx context.Context, input TransferInput, approval *Approval) (string, error) {

@@ -315,9 +315,9 @@ func maybeDetachRejection(agent *aix.AgentHandle, out *aix.AgentOutput[json.RawM
 // [Agents.Async] is set, one per control the orchestrator has over a launched
 // task, named per this configuration (see [Agents.backgroundToolNames]). st
 // carries the per-call cache of terminal reports.
-func (a *Agents) backgroundTaskTools(st *agentsState) []ai.Tool {
+func (a *Agents) backgroundTaskTools(st *agentsState) []ai.AnyTool {
 	names := a.backgroundToolNames()
-	return []ai.Tool{
+	return []ai.AnyTool{
 		ai.NewTool(names.check,
 			"Returns the current status of background sub-agent tasks without waiting, including results for tasks that finished.",
 			a.taskReportTool(st, readSnapshotOnce)),
@@ -335,7 +335,7 @@ func (a *Agents) backgroundTaskTools(st *agentsState) []ai.Tool {
 // ask for. The bound is configuration and a tool's inferred schema is static,
 // so that variant carries a schema of its own, the inferred one with the
 // description extended, and decodes its input itself.
-func (a *Agents) waitTool(name, description string, wait func(context.Context, waitBackgroundTasksInput) (backgroundTasksResult, error)) ai.Tool {
+func (a *Agents) waitTool(name, description string, wait func(context.Context, waitBackgroundTasksInput) (backgroundTasksResult, error)) ai.AnyTool {
 	if a.MaxWaitSeconds == 0 {
 		return ai.NewTool(name, description, wait)
 	}

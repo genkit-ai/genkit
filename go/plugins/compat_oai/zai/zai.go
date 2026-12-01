@@ -257,7 +257,7 @@ func (z *ZAI) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // newModel creates a GLM model without registering it.
-func (z *ZAI) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (z *ZAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&z.openAICompatible, id, opts)
 }
 

@@ -86,7 +86,7 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Gemini" {
+	if got := modelLabel(t, m); got != "Custom Gemini" {
 		t.Errorf("label = %q, want the entry's capabilities to describe the resolved model", got)
 	}
 }
@@ -106,9 +106,9 @@ func TestEmbeddersOverrideReachesResolution(t *testing.T) {
 		t.Fatal("LookupEmbedder() = nil, want the plugin to resolve the embedder")
 	}
 	// An embedder's label rides under "info", which is the shape JS settled on.
-	info, ok := e.(api.Action).Desc().Metadata["info"].(map[string]any)
+	info, ok := e.Desc().Metadata["info"].(map[string]any)
 	if !ok {
-		t.Fatalf("embedder info metadata missing: %v", e.(api.Action).Desc().Metadata)
+		t.Fatalf("embedder info metadata missing: %v", e.Desc().Metadata)
 	}
 	if info["label"] != "Custom Embedder" {
 		t.Errorf("label = %v, want the entry's label", info["label"])
@@ -133,7 +133,7 @@ func TestVeoOverrideReachesResolution(t *testing.T) {
 	if m == nil {
 		t.Fatal("LookupBackgroundModel() = nil, want the plugin to resolve the background model")
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Veo" {
+	if got := modelLabel(t, m); got != "Custom Veo" {
 		t.Errorf("label = %q, want the entry's label", got)
 	}
 }
@@ -156,7 +156,7 @@ func TestVertexAIOverrideReachesResolution(t *testing.T) {
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Vertex Gemini" {
+	if got := modelLabel(t, m); got != "Custom Vertex Gemini" {
 		t.Errorf("label = %q, want the entry's label", got)
 	}
 }
@@ -236,7 +236,7 @@ func TestDefineModelAcceptsOverriddenID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefineModel(%q, nil) error = %v with an entry describing it", id, err)
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Gemini" {
+	if got := modelLabel(t, m); got != "Custom Gemini" {
 		t.Errorf("label = %q, want the entry's label", got)
 	}
 }

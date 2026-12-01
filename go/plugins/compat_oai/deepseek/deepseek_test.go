@@ -177,7 +177,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", modelID)
 			continue
 		}
-		desc := model.(api.Action).Desc()
+		desc := model.Desc()
 		if got, want := desc.Name, "deepseek/"+modelID; got != want {
 			t.Errorf("%s Desc().Name = %q, want %q", modelID, got, want)
 		}
@@ -357,7 +357,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatalf("%s not registered by Init", "deepseek-v4-pro")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])

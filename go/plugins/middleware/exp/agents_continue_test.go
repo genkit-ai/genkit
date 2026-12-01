@@ -105,7 +105,7 @@ func (s *flakyStore) GetSnapshot(ctx context.Context, snapshotID string) (*aix.S
 // runs one delegation to commit a conversation, and plants a dead worker's
 // pending row on top of it. It returns the dead task's handle and the
 // committed (parent) snapshot ID.
-func seedDeadKeeperTask(t *testing.T, g *genkit.Genkit, store aix.SessionStore[any], keeperModel ai.Model) (deadTask, committedID string) {
+func seedDeadKeeperTask(t *testing.T, g *genkit.Genkit, store aix.SessionStore[any], keeperModel *ai.Model) (deadTask, committedID string) {
 	t.Helper()
 	genkitx.DefineAgent[any](g, "keeper",
 		aix.InlinePrompt{ai.WithModel(keeperModel)},
@@ -147,7 +147,7 @@ func lastDelegationOutput(msgs []*ai.Message, toolName string) (delegationResult
 
 // failNTimesModel returns a model that errors its first n calls and then
 // answers with successText, recording each request's messages in *seen.
-func failNTimesModel(t *testing.T, g *genkit.Genkit, name string, n int, successText string, seen *[][]*ai.Message) ai.Model {
+func failNTimesModel(t *testing.T, g *genkit.Genkit, name string, n int, successText string, seen *[][]*ai.Message) *ai.Model {
 	t.Helper()
 	calls := 0
 	return toolModel(t, g, name, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -166,7 +166,7 @@ func failNTimesModel(t *testing.T, g *genkit.Genkit, name string, n int, success
 // answers every failed delegation by resuming its taskId (with instructions
 // when given), and says "done" once a resume settles without a taskable
 // failure.
-func delegateThenResumeModel(t *testing.T, g *genkit.Genkit, name, delegateTool, resumeTool, task, instructions string) ai.Model {
+func delegateThenResumeModel(t *testing.T, g *genkit.Genkit, name, delegateTool, resumeTool, task, instructions string) *ai.Model {
 	t.Helper()
 	return toolModel(t, g, name, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		if res, ok := lastDelegationOutput(req.Messages, resumeTool); ok {

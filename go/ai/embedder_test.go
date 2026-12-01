@@ -19,6 +19,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -199,7 +200,7 @@ func TestEmbedderEmbed(t *testing.T) {
 	})
 
 	t.Run("returns error on nil embedder", func(t *testing.T) {
-		var e *EmbedderAction
+		var e *Embedder
 		_, err := e.Embed(context.Background(), &EmbedRequest{})
 		if err == nil {
 			t.Error("expected error for nil embedder")
@@ -261,6 +262,19 @@ func TestEmbedFunction(t *testing.T) {
 
 		if len(resp.Embeddings) != 1 {
 			t.Errorf("len(Embeddings) = %d, want 1", len(resp.Embeddings))
+		}
+	})
+
+	// A lookup that finds nothing returns a nil *Embedder, which WithEmbedder
+	// holds as a non-nil EmbedderArg.
+	t.Run("an embedder a lookup did not find is no embedder", func(t *testing.T) {
+		r := newTestRegistry(t)
+		_, err := Embed(context.Background(), r,
+			WithEmbedder(LookupEmbedder(r, "test/missing")),
+			WithTextDocs("test document"),
+		)
+		if err == nil || !strings.Contains(err.Error(), "embedder must be set") {
+			t.Errorf("err = %v, want the embedder reported as unset", err)
 		}
 	})
 

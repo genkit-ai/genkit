@@ -27,66 +27,52 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/registry"
 )
 
-// BackgroundModel represents a model that can run operations in the
-// background. It is the type to accept as an argument and to look up by name;
-// implementations are created with [NewBackgroundModel], or
-// [genkit.DefineBackgroundModel] in an application.
-type BackgroundModel interface {
-	ModelArg
-	// Register registers the model with the given registry.
-	Register(r api.Registry)
-	// Start starts a background operation.
-	Start(ctx context.Context, req *ModelRequest) (*ModelOperation, error)
-	// Check checks the status of a background operation.
-	Check(ctx context.Context, op *ModelOperation) (*ModelOperation, error)
-	// Cancel cancels a background operation.
-	Cancel(ctx context.Context, op *ModelOperation) (*ModelOperation, error)
-	// SupportsCancel returns whether the background action supports cancellation.
-	SupportsCancel() bool
-}
-
 // backgroundAction is an unexported alias of [core.BackgroundAction] used as
-// the embedded field in [BackgroundModelAction]; see the action alias in
+// the embedded field in [BackgroundModel]; see the action alias in
 // generate.go for why, including why the promoted methods are redeclared
 // below.
 type backgroundAction[In, Out any] = core.BackgroundAction[In, Out]
 
-// BackgroundModelAction is a background model backed by registry actions. It
-// is the concrete type returned by [NewBackgroundModel]; return it from
-// a plugin's Init for the framework to register.
+// BackgroundModel is a model that runs long operations in the background,
+// backed by registry actions. Create one with [NewBackgroundModel], or
+// [genkit.DefineBackgroundModel] in an application, and find a registered one
+// with [LookupBackgroundModel]. Return it from a plugin's Init for the
+// framework to register.
 //
-// It implements [BackgroundModel] and [api.Action], so it can be passed
-// anywhere either is accepted. The [api.Action] side is what lets a plugin
-// resolver return the whole model as the resolved action (googlegenai's
-// resolveAction does this), and the three component actions register
-// together through [BackgroundModelAction.Register].
-type BackgroundModelAction struct {
+// It implements [api.Action], which lets a plugin resolver return the whole
+// model as the resolved action (googlegenai's resolveAction does this), and
+// the three component actions register together through
+// [BackgroundModel.Register].
+type BackgroundModel struct {
 	backgroundAction[*ModelRequest, *ModelResponse]
 }
 
-// Pinned here so that breaking either interface fails the build at the type
+// Pinned here so that breaking the interface fails the build at the type
 // rather than during plugin resolution.
-var (
-	_ api.Action      = (*BackgroundModelAction)(nil)
-	_ BackgroundModel = (*BackgroundModelAction)(nil)
-)
+var _ api.Action = (*BackgroundModel)(nil)
 
-// Name returns the registry name of the background model.
-func (b *BackgroundModelAction) Name() string { return b.backgroundAction.Name() }
+// Name returns the registry name of the background model, or "" for a nil
+// background model.
+func (b *BackgroundModel) Name() string {
+	if b == nil {
+		return ""
+	}
+	return b.backgroundAction.Name()
+}
 
-func (*BackgroundModelAction) modelArg() {}
+func (*BackgroundModel) modelArg() {}
 
 // Register registers the model's start, check, and cancel actions with r. The
 // cancel action is registered only if the model supports cancellation. A
 // plugin that returns the model from its Init does not need to call this.
-func (b *BackgroundModelAction) Register(r api.Registry) { b.backgroundAction.Register(r) }
+func (b *BackgroundModel) Register(r api.Registry) { b.backgroundAction.Register(r) }
 
 // Desc returns the start action's descriptor: its name, schemas, and metadata.
-func (b *BackgroundModelAction) Desc() api.ActionDesc { return b.backgroundAction.Desc() }
+func (b *BackgroundModel) Desc() api.ActionDesc { return b.backgroundAction.Desc() }
 
 // Start starts a background operation and returns it without waiting for
-// completion. Poll it with [BackgroundModelAction.Check].
-func (b *BackgroundModelAction) Start(ctx context.Context, req *ModelRequest) (*ModelOperation, error) {
+// completion. Poll it with [BackgroundModel.Check].
+func (b *BackgroundModel) Start(ctx context.Context, req *ModelRequest) (*ModelOperation, error) {
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.Start: start called on a nil background model; check that all background models are defined")
 	}
@@ -94,7 +80,7 @@ func (b *BackgroundModelAction) Start(ctx context.Context, req *ModelRequest) (*
 }
 
 // Check returns the current state of a background operation.
-func (b *BackgroundModelAction) Check(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
+func (b *BackgroundModel) Check(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.Check: check called on a nil background model; check that all background models are defined")
 	}
@@ -103,8 +89,8 @@ func (b *BackgroundModelAction) Check(ctx context.Context, op *ModelOperation) (
 
 // Cancel cancels a running background operation. It fails with UNAVAILABLE if
 // the model does not support cancellation; see
-// [BackgroundModelAction.SupportsCancel].
-func (b *BackgroundModelAction) Cancel(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
+// [BackgroundModel.SupportsCancel].
+func (b *BackgroundModel) Cancel(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.Cancel: cancel called on a nil background model; check that all background models are defined")
 	}
@@ -113,13 +99,13 @@ func (b *BackgroundModelAction) Cancel(ctx context.Context, op *ModelOperation) 
 
 // SupportsCancel reports whether the model was defined with a cancel
 // function.
-func (b *BackgroundModelAction) SupportsCancel() bool { return b.backgroundAction.SupportsCancel() }
+func (b *BackgroundModel) SupportsCancel() bool { return b.backgroundAction.SupportsCancel() }
 
 // RunJSON starts an operation from a JSON-encoded [ModelRequest] and returns
 // the JSON-encoded operation. The framework uses it to serve reflection and
-// registry-driven calls; prefer [BackgroundModelAction.Start].
+// registry-driven calls; prefer [BackgroundModel.Start].
 // The result also carries the run's trace and span IDs.
-func (b *BackgroundModelAction) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
+func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.RunJSON: model called on a nil background model; check that all background models are defined")
 	}
@@ -160,18 +146,18 @@ type BackgroundModelOptions struct {
 
 // LookupBackgroundModel looks up a registered [BackgroundModel] by name.
 // It returns nil if the background model was not found.
-func LookupBackgroundModel(r api.Registry, name string) BackgroundModel {
+func LookupBackgroundModel(r api.Registry, name string) *BackgroundModel {
 	key := api.KeyFromName(api.ActionTypeBackgroundModel, name)
 	action := core.LookupBackgroundAction[*ModelRequest, *ModelResponse](r, key)
 	if action == nil {
 		return nil
 	}
-	return &BackgroundModelAction{*action}
+	return &BackgroundModel{*action}
 }
 
-// NewBackgroundModel creates an unregistered [BackgroundModelAction]:
+// NewBackgroundModel creates an unregistered [BackgroundModel]:
 // return it from a plugin's Init for the framework to register, or call
-// [BackgroundModelAction.Register] directly. Applications should define
+// [BackgroundModel.Register] directly. Applications should define
 // background models with [genkit.DefineBackgroundModel].
 //
 // Config is the model's typed configuration; it is usually inferred from
@@ -182,7 +168,7 @@ func NewBackgroundModel[Config any](
 	opts *BackgroundModelOptions,
 	startFn BackgroundModelFunc[Config],
 	checkFn CheckModelOpFunc,
-) *BackgroundModelAction {
+) *BackgroundModel {
 	if name == "" {
 		panic("ai.NewBackgroundModel: name is required")
 	}
@@ -250,7 +236,7 @@ func NewBackgroundModel[Config any](
 			description = ""
 		}
 	}
-	return &BackgroundModelAction{*core.NewBackgroundAction(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
+	return &BackgroundModel{*core.NewBackgroundAction(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
 		Description: description,
 		Metadata:    metadata,
 		InputSchema: inputSchema,

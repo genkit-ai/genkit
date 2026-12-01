@@ -121,40 +121,40 @@ func TestForwardersRejectNilReceivers(t *testing.T) {
 		name string
 		call func() error
 	}{
-		{"model RunJSON", func() error { var m *ModelAction; _, err := m.RunJSON(ctx, in, nil); return err }},
-		{"embedder RunJSON", func() error { var e *EmbedderAction; _, err := e.RunJSON(ctx, in, nil); return err }},
+		{"model RunJSON", func() error { var m *Model; _, err := m.RunJSON(ctx, in, nil); return err }},
+		{"embedder RunJSON", func() error { var e *Embedder; _, err := e.RunJSON(ctx, in, nil); return err }},
 		{"tool RunJSON", func() error {
-			var tl *ToolAction[any, any]
+			var tl *Tool[any, any]
 			_, err := tl.RunJSON(ctx, in, nil)
 			return err
 		}},
 		{"tool RunRawMultipart", func() error {
-			var tl *ToolAction[any, any]
+			var tl *Tool[any, any]
 			_, err := tl.RunRawMultipart(ctx, nil)
 			return err
 		}},
 		{"resumable tool RunRaw", func() error {
-			var tl *ResumableToolAction[any, any, struct{}]
+			var tl *ResumableTool[any, any, struct{}]
 			_, err := tl.RunRaw(ctx, nil)
 			return err
 		}},
 		{"background RunJSON", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.RunJSON(ctx, in, nil)
 			return err
 		}},
 		{"background Start", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.Start(ctx, &ModelRequest{})
 			return err
 		}},
 		{"background Check", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.Check(ctx, &ModelOperation{})
 			return err
 		}},
 		{"background Cancel", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.Cancel(ctx, &ModelOperation{})
 			return err
 		}},

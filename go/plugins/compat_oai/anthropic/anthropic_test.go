@@ -84,7 +84,7 @@ func TestModelConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("claude-haiku-4-5-20251001 not registered by Init")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -222,7 +222,7 @@ func TestUncuratedModelResolves(t *testing.T) {
 		if m == nil {
 			t.Fatalf("LookupModel(%q) = nil, want the model resolved on demand", name)
 		}
-		if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["label"]; got != "Something New" {
+		if got := m.Desc().Metadata["model"].(map[string]any)["label"]; got != "Something New" {
 			t.Errorf("%s label = %v, want the Models entry's", name, got)
 		}
 	}

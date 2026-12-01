@@ -732,12 +732,12 @@ func ListFlows(g *Genkit) []api.Action {
 	return flows
 }
 
-// ListTools returns a slice of all [ai.Tool] instances that are registered
+// ListTools returns a slice of all [ai.AnyTool] instances that are registered
 // with the Genkit instance `g`. This is useful for introspection and for
 // exposing tools to external systems like MCP servers. Each tool appears once,
 // sorted by name.
-func ListTools(g *Genkit) []ai.Tool {
-	tools := []ai.Tool{}
+func ListTools(g *Genkit) []ai.AnyTool {
+	tools := []ai.AnyTool{}
 	seen := map[string]bool{}
 	for _, desc := range listActions(g) {
 		// A non-multipart tool is registered under both the "tool.v2" and the
@@ -757,7 +757,7 @@ func ListTools(g *Genkit) []ai.Tool {
 }
 
 // DefineModel defines a custom model implementation, registers it as a
-// [core.Action] of type Model, and returns the concrete [ai.ModelAction].
+// [core.Action] of type Model, and returns the concrete [ai.Model].
 //
 // name identifies the model (e.g. "myProvider/myModel"), opts describes what it
 // supports, and fn implements generation, streaming chunks through its callback.
@@ -788,14 +788,14 @@ func DefineModel[Config any](
 	name string,
 	opts *ai.ModelOptions,
 	fn ai.ModelFunc[Config],
-) *ai.ModelAction {
+) *ai.Model {
 	m := ai.NewModel(name, opts, fn)
 	m.Register(g.reg)
 	return m
 }
 
 // DefineBackgroundModel defines a background model, registers it, and
-// returns the concrete [ai.BackgroundModelAction].
+// returns the concrete [ai.BackgroundModel].
 //
 // The `name` is the identifier the model uses to request the background model. The `opts`
 // are the options for the background model. The `startFn` is the function that starts the background model.
@@ -813,7 +813,7 @@ func DefineBackgroundModel[Config any](
 	opts *ai.BackgroundModelOptions,
 	startFn ai.BackgroundModelFunc[Config],
 	checkFn ai.CheckModelOpFunc,
-) *ai.BackgroundModelAction {
+) *ai.BackgroundModel {
 	m := ai.NewBackgroundModel(name, opts, startFn, checkFn)
 	m.Register(g.reg)
 	return m
@@ -825,20 +825,20 @@ func DefineBackgroundModel[Config any](
 // registered (e.g., via [DefineModel] or a plugin). It will try to
 // resolve the model dynamically by matching the provider prefix; this does not
 // necessarily mean the model ID is valid.
-func LookupModel(g *Genkit, name string) ai.Model {
+func LookupModel(g *Genkit, name string) *ai.Model {
 	return ai.LookupModel(g.reg, name)
 }
 
 // LookupBackgroundModel retrieves a registered background model by its provider and name.
 // It returns the background action instance if found, or `nil` if no background model with the
 // given identifier is registered.
-func LookupBackgroundModel(g *Genkit, name string) ai.BackgroundModel {
+func LookupBackgroundModel(g *Genkit, name string) *ai.BackgroundModel {
 	return ai.LookupBackgroundModel(g.reg, name)
 }
 
 // DefineTool defines a tool that can be used by models during generation,
 // registers it as a [core.Action] of type Tool, and returns the concrete
-// [ai.ToolAction].
+// [ai.Tool].
 // Tools allow models to interact with external systems or perform specific computations.
 //
 // The `name` is the identifier the model uses to request the tool. The `description`
@@ -895,7 +895,7 @@ func LookupBackgroundModel(g *Genkit, name string) ai.BackgroundModel {
 //	}
 //
 //	fmt.Println(resp.Text()) // Might output something like "The weather in Paris is Sunny, 25°C."
-func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.ToolAction[In, Out] {
+func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
 	t.Register(g.reg)
 	return t
@@ -904,7 +904,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 // DefineResumableTool defines a tool that can pause generation to ask the
 // caller something and resume with the caller's answer, typed as Res,
 // registers it as a [core.Action] of type Tool, and returns the concrete
-// [ai.ResumableToolAction].
+// [ai.ResumableTool].
 //
 // Unlike [DefineTool], the function receives a plain [context.Context] and a
 // third parameter for the resume payload: nil on the first call, and set to
@@ -919,7 +919,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 // re-executes, as the model's input is against In.
 //
 // The caller claims the interrupted part with
-// [ai.ResumableToolAction.Interrupted], which decodes the input to In,
+// [ai.ResumableTool.Interrupted], which decodes the input to In,
 // then re-executes the tool with [ai.InterruptedCall.Restart] or answers the
 // call outright with [ai.InterruptedCall.Respond], and resumes generation
 // with [ai.WithResume].
@@ -982,7 +982,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 //			ai.WithResume(parts...),
 //		)
 //	}
-func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableToolAction[In, Out, Res] {
+func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableTool[In, Out, Res] {
 	t := ai.NewResumableTool(name, description, fn, opts...)
 	t.Register(g.reg)
 	return t
@@ -995,7 +995,7 @@ func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, 
 // an interrupt it raised is resolved on the part, with [ai.Part.ToToolRestart]
 // and [ai.Part.ToToolResponse], and generation resumes with
 // [ai.WithResume].
-func LookupTool(g *Genkit, name string) ai.Tool {
+func LookupTool(g *Genkit, name string) ai.AnyTool {
 	return ai.LookupTool(g.reg, name)
 }
 
@@ -1642,7 +1642,7 @@ func Embed(ctx context.Context, g *Genkit, opts ...ai.EmbedderOption) (*ai.Embed
 
 // DefineEmbedder defines a custom text embedding implementation,
 // registers it as a [core.Action] of type Embedder, and returns the concrete
-// [ai.EmbedderAction]. Embedders convert text documents or queries into
+// [ai.Embedder]. Embedders convert text documents or queries into
 // numerical vector representations (embeddings).
 //
 // The `name` is the unique identifier for the embedder.
@@ -1660,7 +1660,7 @@ func DefineEmbedder[Config any](
 	name string,
 	opts *ai.EmbedderOptions,
 	fn ai.EmbedderFunc[Config],
-) *ai.EmbedderAction {
+) *ai.Embedder {
 	e := ai.NewEmbedder(name, opts, fn)
 	e.Register(g.reg)
 	return e
@@ -1670,7 +1670,7 @@ func DefineEmbedder[Config any](
 // It returns the embedder instance if found, or `nil` if no embedder with the
 // given identifier is registered (e.g., via [DefineEmbedder] or a plugin).
 // It will try to resolve the embedder dynamically if the embedder is not found.
-func LookupEmbedder(g *Genkit, name string) ai.Embedder {
+func LookupEmbedder(g *Genkit, name string) *ai.Embedder {
 	return ai.LookupEmbedder(g.reg, name)
 }
 
@@ -1949,14 +1949,14 @@ func (f renamedFormatter) Name() string { return f.name }
 //	    Content: []*ai.Part{ai.NewTextPart(string(content))},
 //	  }, nil
 //	})
-func DefineResource(g *Genkit, name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) ai.Resource {
+func DefineResource(g *Genkit, name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) *ai.Resource {
 	res := ai.NewResource(name, opts, fn)
 	res.Register(g.reg)
 	return res
 }
 
 // FindMatchingResource finds a resource that matches the given URI.
-func FindMatchingResource(g *Genkit, uri string) (ai.Resource, *ai.ResourceInput, error) {
+func FindMatchingResource(g *Genkit, uri string) (*ai.Resource, *ai.ResourceInput, error) {
 	return ai.FindMatchingResource(g.reg, uri)
 }
 
@@ -1981,14 +1981,14 @@ func FindMatchingResource(g *Genkit, uri string) (ai.Resource, *ai.ResourceInput
 //	  }),
 //	  ai.WithResources(resource),
 //	)
-func NewResource(name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) ai.Resource {
+func NewResource(name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) *ai.Resource {
 	return ai.NewResource(name, opts, fn)
 }
 
 // ListResources returns a slice of all resource actions
-func ListResources(g *Genkit) []ai.Resource {
+func ListResources(g *Genkit) []*ai.Resource {
 	acts := g.reg.ListActions()
-	resources := []ai.Resource{}
+	resources := []*ai.Resource{}
 	for _, action := range acts {
 		actionDesc := action.Desc()
 		if actionDesc.Type == api.ActionTypeResource {

@@ -351,7 +351,7 @@ func TestModelWithoutVersionsHidesVersionProperty(t *testing.T) {
 
 // advertisedConfigProps returns the properties of the config schema a model
 // advertises to the dev UI.
-func advertisedConfigProps(t *testing.T, m *ModelAction) map[string]any {
+func advertisedConfigProps(t *testing.T, m *Model) map[string]any {
 	t.Helper()
 	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
@@ -474,7 +474,7 @@ func TestModelConfigSchemaInference(t *testing.T) {
 		}
 	}
 
-	configSchemaOf := func(t *testing.T, m *ModelAction) any {
+	configSchemaOf := func(t *testing.T, m *Model) any {
 		t.Helper()
 		desc := m.Desc()
 		modelMeta, ok := desc.Metadata["model"].(map[string]any)

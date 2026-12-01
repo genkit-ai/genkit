@@ -455,12 +455,12 @@ func classifyError(err *openai.Error) status.Name {
 }
 
 // newModel creates a Mistral model without registering it.
-func (m *Mistral) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (m *Mistral) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&m.openAICompatible, id, opts)
 }
 
 // newEmbedder creates a Mistral embedder without registering it.
-func (m *Mistral) newEmbedder(id string, opts ai.EmbedderOptions) *ai.EmbedderAction {
+func (m *Mistral) newEmbedder(id string, opts ai.EmbedderOptions) *ai.Embedder {
 	return compat_oai.NewEmbedderWithConfig[EmbedConfig](&m.openAICompatible, id, opts)
 }
 

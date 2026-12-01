@@ -43,18 +43,6 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
 )
 
-// Model represents a model that can generate content based on a request. It
-// is the type to accept as an argument and to look up by name; implementations
-// are created with [NewModel], or [genkit.DefineModel] in an
-// application.
-type Model interface {
-	ModelArg
-	// Generate applies the [Model] to provided request, handling tool requests and handles streaming.
-	Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error)
-	// Register registers the model with the given registry.
-	Register(r api.Registry)
-}
-
 // ModelArg is the interface for model arguments. It is either a model value
 // ([Model] or [BackgroundModel]), which generation calls directly whether or not
 // it is registered, or a reference such as [ModelRef] whose name is looked up
@@ -96,7 +84,7 @@ type modelFunc = core.StreamingFunc[*ModelRequest, *ModelResponse, *ModelRespons
 // config from the request itself.
 type ModelFunc[Config any] = func(context.Context, *ModelRequest, Config, ModelStreamCallback) (*ModelResponse, error)
 
-// ModelStreamCallback is a stream callback of a ModelAction.
+// ModelStreamCallback is a stream callback of a Model.
 type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 
 // modelMiddleware wraps a [modelFunc]. Every model is built with a fixed chain
@@ -104,54 +92,56 @@ type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
 // action is an unexported alias of [core.Action] used as the embedded field
-// in the ai primitives (ModelAction, EmbedderAction).
+// in the ai primitives (Model, Embedder, Resource).
 // Embedding via the alias promotes Action's methods without exporting the
 // field itself, so the containment stays an internal detail of each primitive.
 //
-// Each primitive redeclares the promoted methods that satisfy its interfaces,
+// Each primitive redeclares the promoted methods that satisfy [api.Action],
 // forwarding to the embedded action. Promotion alone would compile, but godoc
 // cannot see through an alias into another package: a promoted method appears
 // in no documentation and no doc link to it resolves, so a reader would find
 // a model with one method that nonetheless claims to be an [api.Action].
 type action[In, Out, Stream any] = core.Action[In, Out, Stream]
 
-// ModelAction is a generative model backed by a registry action. It is the
-// concrete type returned by [NewModel]; pass it to [WithModel] to use it
-// for generation, or return it from a plugin's Init for the framework to
-// register.
+// Model is a generative model backed by a registry action. Create one with
+// [NewModel], or [genkit.DefineModel] in an application, and find a
+// registered one with [LookupModel]. Pass it to [WithModel] to use it for
+// generation, or return it from a plugin's Init for the framework to register.
 //
-// It implements [Model] and [api.Action], so it can be passed anywhere either
-// is accepted. It also promotes [core.Action.Run], the typed equivalent of
-// [ModelAction.Generate].
-type ModelAction struct {
+// It implements [api.Action]. It also promotes [core.Action.Run], the typed
+// equivalent of [Model.Generate].
+type Model struct {
 	action[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 }
 
-// Pinned here so that breaking either interface fails the build at the type
+// Pinned here so that breaking the interface fails the build at the type
 // rather than at a call site.
-var (
-	_ api.Action = (*ModelAction)(nil)
-	_ Model      = (*ModelAction)(nil)
-)
+var _ api.Action = (*Model)(nil)
 
-// Name returns the registry name of the model.
-func (m *ModelAction) Name() string { return m.action.Name() }
+// Name returns the registry name of the model, or "" for a nil model, so
+// that a model a lookup did not find reads as no model rather than panicking.
+func (m *Model) Name() string {
+	if m == nil {
+		return ""
+	}
+	return m.action.Name()
+}
 
-func (*ModelAction) modelArg() {}
+func (*Model) modelArg() {}
 
 // Register registers the model with r, making it available to lookups and to
 // the Dev UI. A plugin that returns the model from its Init does not need to
 // call this.
-func (m *ModelAction) Register(r api.Registry) { m.action.Register(r) }
+func (m *Model) Register(r api.Registry) { m.action.Register(r) }
 
 // Desc returns the model's action descriptor: its name, schemas, and metadata.
-func (m *ModelAction) Desc() api.ActionDesc { return m.action.Desc() }
+func (m *Model) Desc() api.ActionDesc { return m.action.Desc() }
 
 // RunJSON runs the model on a JSON-encoded [ModelRequest] and returns a
 // JSON-encoded [ModelResponse]. The framework uses it to serve reflection and
-// registry-driven calls; prefer [ModelAction.Generate].
+// registry-driven calls; prefer [Model.Generate].
 // The result also carries the run's trace and span IDs.
-func (m *ModelAction) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
+func (m *Model) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (*api.ActionRunResult[json.RawMessage], error) {
 	if m == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Model.RunJSON: model called on a nil model; check that all models are defined")
 	}
@@ -215,9 +205,9 @@ func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
 	return (*generateAction)(a)
 }
 
-// NewModel creates an unregistered [ModelAction]: return it from a
+// NewModel creates an unregistered [Model]: return it from a
 // plugin's Init for the framework to register, or call
-// [ModelAction.Register] directly. Applications should define models with
+// [Model.Register] directly. Applications should define models with
 // [genkit.DefineModel].
 //
 // Config is the model's typed configuration; it is usually inferred from fn's
@@ -238,7 +228,7 @@ func NewModel[Config any](
 	name string,
 	opts *ModelOptions,
 	fn ModelFunc[Config],
-) *ModelAction {
+) *Model {
 	if name == "" {
 		panic("ai.NewModel: name is required")
 	}
@@ -276,7 +266,7 @@ func NewModel[Config any](
 		addAutomaticTelemetry(),
 	)(typedFn)
 
-	return &ModelAction{*core.NewStreamingAction(api.ActionTypeModel, name, &core.ActionOptions{
+	return &Model{*core.NewStreamingAction(api.ActionTypeModel, name, &core.ActionOptions{
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 	}, rawFn)}
@@ -309,12 +299,12 @@ func modelActionMetadata(actionType api.ActionType, opts *ModelOptions, configSc
 // LookupModel looks up a registered [Model] by name.
 // It will try to resolve the model dynamically if the model is not found.
 // It returns nil if the model was not resolved.
-func LookupModel(r api.Registry, name string) Model {
+func LookupModel(r api.Registry, name string) *Model {
 	action := core.ResolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](r, api.ActionTypeModel, name)
 	if action == nil {
 		return nil
 	}
-	return &ModelAction{*action}
+	return &Model{*action}
 }
 
 // isAbnormal reports whether generation ended in a way known to carry no
@@ -515,7 +505,7 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 		toolNames[t] = true
 		toolDefs = append(toolDefs, tool.Definition())
 	}
-	var middlewareTools []Tool
+	var middlewareTools []AnyTool
 	for _, mw := range mws {
 		if mw.hooks == nil {
 			continue
@@ -536,7 +526,7 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 		// schema $refs (e.g. from WithOutputSchemaName) only once the tool has
 		// a registry.
 		for _, t := range middlewareTools {
-			t.Register(r)
+			t.register(r)
 			toolDefs = append(toolDefs, t.Definition())
 		}
 	}
@@ -567,7 +557,7 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 		// Native constrained output is enabled only when the user has
 		// requested it, the model supports it, and there's a JSON schema.
 		outputCfg.Constrained = opts.Output.JsonSchema != nil &&
-			opts.Output.Constrained && outputCfg.Constrained && supportsConstrained(m, len(toolDefs) > 0)
+			opts.Output.Constrained && outputCfg.Constrained && m.supportsConstrained(len(toolDefs) > 0)
 
 		// Add schema instructions to prompt when not using native constraints.
 		// Under a native constraint only the json format goes without its
@@ -1194,7 +1184,7 @@ func toolStageContext(ctx context.Context, toolName string, stages []toolStage, 
 func buildToolRunner(mws []namedHooks) toolRunnerFunc {
 	stages := toolStages(mws)
 	if len(stages) == 0 {
-		return func(ctx context.Context, tool Tool, req *ToolRequest) (*MultipartToolResponse, error) {
+		return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
 			resp, err := runToolRecovered(toolStageContext(ctx, tool.Name(), nil, 0), tool, req.Input)
 			return answerToolError(ctx, tool.Name(), resp, err, true)
 		}
@@ -1240,7 +1230,7 @@ func buildToolRunner(mws []namedHooks) toolRunnerFunc {
 			return resp, err
 		}
 	}
-	return func(ctx context.Context, tool Tool, req *ToolRequest) (*MultipartToolResponse, error) {
+	return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
 		var run toolRun
 		resp, err := chain(toolRunKey.NewContext(ctx, &run), &ToolParams{Request: req, Tool: tool})
 		if !run.ran {
@@ -1356,7 +1346,7 @@ func Generate(ctx context.Context, r api.Registry, opts ...GenerateOption) (*Mod
 			r = r.NewChild()
 		}
 		for _, t := range dynamicTools {
-			t.Register(r)
+			t.register(r)
 		}
 	}
 
@@ -1680,7 +1670,7 @@ func GenerateDataStream[Out any](ctx context.Context, r api.Registry, opts ...Ge
 }
 
 // Generate applies the [Action] to provided request.
-func (m *ModelAction) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+func (m *Model) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 	if m == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Model.Generate: generate called on a nil model; check that all models are defined")
 	}
@@ -1691,26 +1681,24 @@ func (m *ModelAction) Generate(ctx context.Context, req *ModelRequest, cb ModelS
 // resolveModel returns the model or background model that serves name. arg is
 // used as is when it is a model value, so a model made with [NewModel]
 // runs without being registered, and in preference to a registered model of
-// the same name; any other arg (a [ModelRef], or none) is resolved by name.
-func resolveModel(r api.Registry, name string, arg ModelArg) (Model, BackgroundModel) {
+// the same name; any other arg (a [ModelRef], a nil model value, or none) is
+// resolved by name.
+func resolveModel(r api.Registry, name string, arg ModelArg) (*Model, *BackgroundModel) {
 	switch v := arg.(type) {
-	case Model:
-		return v, nil
-	case BackgroundModel:
-		return nil, v
+	case *Model:
+		if v != nil {
+			return v, nil
+		}
+	case *BackgroundModel:
+		if v != nil {
+			return nil, v
+		}
 	}
 	return LookupModel(r, name), LookupBackgroundModel(r, name)
 }
 
-// supportsConstrained reports whether m supports constrained output. A [Model]
-// that is not a [ModelAction] has no descriptor to say so, and is taken not to.
-func supportsConstrained(m Model, hasTools bool) bool {
-	ma, ok := m.(*ModelAction)
-	return ok && ma.supportsConstrained(hasTools)
-}
-
 // supportsConstrained returns whether the model supports constrained output.
-func (m *ModelAction) supportsConstrained(hasTools bool) bool {
+func (m *Model) supportsConstrained(hasTools bool) bool {
 	if m == nil {
 		return false
 	}
@@ -1793,7 +1781,7 @@ func recoverToolPanic(ctx context.Context, name string, err *error) {
 // the tool panics, so the loop handles the panic as an error of the tool's
 // own: the WrapTool hooks see it, and SoftToolErrors can answer the call
 // with it.
-func runToolRecovered(ctx context.Context, tool Tool, input any) (resp *MultipartToolResponse, err error) {
+func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *MultipartToolResponse, err error) {
 	defer recoverToolPanic(ctx, tool.Name(), &err)
 	return tool.RunRawMultipart(ctx, input)
 }
@@ -1836,7 +1824,7 @@ func (s *toolStreamer) context(ctx context.Context) context.Context {
 // toolRunnerFunc runs a tool through the WrapTool hook chain and returns the
 // raw [MultipartToolResponse], or the response that answers the call with an
 // error the loop returns to the model. Returned by [buildToolRunner].
-type toolRunnerFunc = func(ctx context.Context, tool Tool, req *ToolRequest) (*MultipartToolResponse, error)
+type toolRunnerFunc = func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error)
 
 // answerToolError returns err's answer to the call from [toolErrorAnswer] in
 // place of err when there is one, and resp and err unchanged otherwise.
@@ -2539,10 +2527,10 @@ func (ModelRef) JSONSchema() *jsonschema.Schema {
 // resumeStep is how one pending tool request of a resume resolves, decided
 // by planResumedToolRequest before any tool runs.
 type resumeStep struct {
-	request *Part // The request in history.
-	tool    Tool  // Nil when a pending output is replayed.
-	respond *Part // The Respond directive that answers the request, if any.
-	restart *Part // The Restart directive that re-executes it, if any.
+	request *Part   // The request in history.
+	tool    AnyTool // Nil when a pending output is replayed.
+	respond *Part   // The Respond directive that answers the request, if any.
+	restart *Part   // The Restart directive that re-executes it, if any.
 }
 
 // planResumedToolRequest decides how tool request p resolves in a resume:
@@ -2751,7 +2739,7 @@ func resumePayload(rs *ToolRestart) (any, error) {
 // each reader converts it to what it returns, so a typed restart reaches the
 // tool's resume parameter without a conversion. A tool that interrupts again
 // returns the interrupted copy of p instead of a response.
-func restartedToolResponse(ctx context.Context, tool Tool, p, restartPart *Part, runTool toolRunnerFunc, stream *toolStreamer) (resp, interrupt *Part, err error) {
+func restartedToolResponse(ctx context.Context, tool AnyTool, p, restartPart *Part, runTool toolRunnerFunc, stream *toolStreamer) (resp, interrupt *Part, err error) {
 	name := restartPart.ToolRequest.Name
 	resumedCtx := stream.context(ctx)
 	var restart *base.ToolRestart

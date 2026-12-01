@@ -55,7 +55,7 @@ type Part struct {
 // ToolInterrupt is the interrupt state of a tool request [Part]. A non-nil
 // Interrupt on a tool request part means the tool paused execution and returned
 // control to the caller; the caller resolves it through the tool, with
-// [ResumableToolAction.Interrupted], or on the part, with
+// [ResumableTool.Interrupted], or on the part, with
 // [Part.ToToolRestart] and [Part.ToToolResponse].
 //
 // On the wire it is carried in the part's metadata map (under "interrupt", or
@@ -66,7 +66,7 @@ type Part struct {
 // set the field and leave the metadata map to user and plugin metadata, so
 // the key is not on Metadata in process. A part assembled with the key
 // instead of the field reads as the same state through [Part.IsInterrupt],
-// [InterruptAs] and [ResumableToolAction.Interrupted], while its field
+// [InterruptAs] and [ResumableTool.Interrupted], while its field
 // stays nil, so read the state through those rather than through the field.
 type ToolInterrupt struct {
 	// Data is the payload the tool interrupted with, e.g. the question it
@@ -82,7 +82,7 @@ type ToolInterrupt struct {
 	// is empty when the tool itself did. A restart answers the stage named
 	// here: the hook reads the payload with
 	// [github.com/firebase/genkit/go/v2/ai/tool.ResumeData] and the tool then runs
-	// as a fresh call, while [ResumableToolAction.Interrupted] claims only
+	// as a fresh call, while [ResumableTool.Interrupted] claims only
 	// the tool's own interrupts. Carried on the wire as "interruptedBy".
 	RaisedBy string
 	// ReleasedBy names, in chain order, the WrapTool hooks that let the call
@@ -108,7 +108,7 @@ type ToolRestart struct {
 	// serialize to a JSON object (a struct or a map); nil means a bare restart,
 	// i.e. restarting is itself the approval. A tool with a resume type takes
 	// a value of that type as is and validates anything else against its
-	// resume schema (see [ResumableToolAction.Definition]) before it
+	// resume schema (see [ResumableTool.Definition]) before it
 	// re-executes.
 	Resume any
 	// OriginalInput preserves the tool's original input when the caller

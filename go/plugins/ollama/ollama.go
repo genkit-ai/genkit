@@ -200,7 +200,7 @@ func (o *Ollama) listLocalModels(ctx context.Context) ([]ollamaLocalModel, error
 // DefineModel registers an Ollama model with g. A nil opts takes the
 // capabilities discovery has already found for the model, or the static
 // fallback when it has not been asked about.
-func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.ModelOptions) ai.Model {
+func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.ModelOptions) *ai.Model {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.initted {
@@ -250,7 +250,7 @@ func IsDefinedModel(g *genkit.Genkit, name string) bool {
 
 // Model returns the [ai.Model] with the given name.
 // It returns nil if the model was not configured.
-func Model(g *genkit.Genkit, name string) ai.Model {
+func Model(g *genkit.Genkit, name string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(provider, name))
 }
 
@@ -563,7 +563,7 @@ func normalizeModelName(name string) string {
 
 // newModel creates an Ollama model without registering it in the Genkit registry.
 // It is used by ListActions (to generate ActionDesc) and ResolveAction (to return an Action).
-func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
+func (o *Ollama) newModel(name string, opts ai.ModelOptions) *ai.Model {
 	meta := &ai.ModelOptions{
 		Label:        internal.ProviderLabel("Ollama", name),
 		Supports:     opts.Supports,
@@ -639,10 +639,7 @@ scheduleQueries:
 
 	actions := make([]api.ActionDesc, 0, len(filtered))
 	for i, m := range filtered {
-		model := o.newModel(m.Name, ai.ModelOptions{Supports: supports[i]})
-		if action, ok := model.(api.Action); ok {
-			actions = append(actions, action.Desc())
-		}
+		actions = append(actions, o.newModel(m.Name, ai.ModelOptions{Supports: supports[i]}).Desc())
 	}
 	return actions, nil
 }
@@ -656,11 +653,7 @@ func (o *Ollama) ResolveAction(atype api.ActionType, id string) api.Action {
 	if cached, ok := o.cachedModelCapabilities(id, ""); ok {
 		supports = cached.supportsCopy()
 	}
-	model := o.newModel(id, ai.ModelOptions{Supports: supports})
-	if action, ok := model.(api.Action); ok {
-		return action
-	}
-	return nil
+	return o.newModel(id, ai.ModelOptions{Supports: supports})
 }
 
 // Ptr returns a pointer to the given value.

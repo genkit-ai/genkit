@@ -454,10 +454,7 @@ func TestDynamicPlugin(t *testing.T) {
 
 			g := genkit.MustInit(t.Context())
 			defined := o.DefineModel(g, ModelDefinition{Name: "moondream", Type: "chat"}, nil)
-			definedAction, ok := defined.(api.Action)
-			if !ok {
-				t.Fatal("defined model does not implement api.Action")
-			}
+			definedAction := defined
 			definedSupports := modelSupportsMetadata(t, definedAction.Desc())
 			if definedSupports["tools"] != false || definedSupports["media"] != true {
 				t.Errorf("defined supports = %v, want detected tools=false and media=true", definedSupports)
@@ -721,10 +718,7 @@ func TestDynamicPlugin(t *testing.T) {
 		if model == nil {
 			t.Fatal("newModel() returned nil")
 		}
-		action, ok := model.(api.Action)
-		if !ok {
-			t.Fatal("newModel() result does not implement api.Action")
-		}
+		action := model
 		desc := action.Desc()
 		if desc.Name != "ollama/test-model" {
 			t.Errorf("newModel() name = %q, want %q", desc.Name, "ollama/test-model")
@@ -1105,10 +1099,7 @@ func TestDefineModelNonChatDoesNotSupportTools(t *testing.T) {
 	o := newTestOllama(server.URL)
 	g := genkit.MustInit(context.Background())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "generate"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != false {
 		t.Errorf("non-chat model supports tools: %v", supports)
@@ -1125,10 +1116,7 @@ func TestDefineModelPreservesStaticFallback(t *testing.T) {
 	o.cacheModelSupports("qwen2.5", "digest-1", &defaultOllamaSupports, false)
 	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "chat"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != true {
 		t.Errorf("defined model supports = %v, want static tools fallback", supports)
@@ -1164,10 +1152,7 @@ func TestDefineModelReusesDiscoveredCapabilities(t *testing.T) {
 	}
 	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "brand-new-model", Type: "chat"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != true {
 		t.Errorf("defined model supports = %v, want discovered tools capability", supports)

@@ -189,7 +189,7 @@ func TestPluginRegistersModelsAndEmbedders(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", modelID)
 			continue
 		}
-		meta := model.(api.Action).Desc().Metadata["model"].(map[string]any)
+		meta := model.Desc().Metadata["model"].(map[string]any)
 		supports := meta["supports"].(map[string]any)
 		for field, want := range map[string]bool{"media": media, "tools": true, "toolChoice": true, "multiturn": true, "systemRole": true} {
 			if got := supports[field]; got != want {
@@ -223,7 +223,7 @@ func TestPluginRegistersModelsAndEmbedders(t *testing.T) {
 			t.Errorf("LookupEmbedder(%q) = nil", id)
 			continue
 		}
-		info, _ := e.(api.Action).Desc().Metadata["info"].(map[string]any)
+		info, _ := e.Desc().Metadata["info"].(map[string]any)
 		if got := info["dimensions"]; got != dims {
 			t.Errorf("%s dimensions = %v, want %d", id, got, dims)
 		}
@@ -768,7 +768,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("mistral-small-latest not registered by Init")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, _ := model["customOptions"].(map[string]any)
 	props, _ := schema["properties"].(map[string]any)
 	for _, key := range []string{"temperature", "topP", "maxOutputTokens", "stopSequences", "frequencyPenalty",
@@ -813,7 +813,7 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	if e == nil {
 		t.Fatal("codestral-embed not registered by Init")
 	}
-	embedder, _ := e.(api.Action).Desc().Metadata["embedder"].(map[string]any)
+	embedder, _ := e.Desc().Metadata["embedder"].(map[string]any)
 	embedSchema, _ := embedder["customOptions"].(map[string]any)
 	embedProps, _ := embedSchema["properties"].(map[string]any)
 	for _, key := range []string{"dimensions", "encodingFormat", "extra"} {
@@ -991,7 +991,7 @@ func TestStalledListingDoesNotBlockResolution(t *testing.T) {
 	defer close(release)
 
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(newPlugin(server)))
-	done := make(chan ai.Model, 1)
+	done := make(chan *ai.Model, 1)
 	go func() { done <- genkit.LookupModel(g, "mistral/some-new-model") }()
 	select {
 	case model := <-done:

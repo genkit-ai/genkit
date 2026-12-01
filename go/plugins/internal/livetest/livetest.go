@@ -443,11 +443,7 @@ func supportsOf(t *testing.T, g *genkit.Genkit, m ai.ModelArg) ai.ModelSupports 
 	if model == nil {
 		t.Fatalf("livetest: model %q does not resolve", m.Name())
 	}
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatalf("livetest: model %q is a %T, not an action", m.Name(), model)
-	}
-	meta, _ := action.Desc().Metadata["model"].(map[string]any)
+	meta, _ := model.Desc().Metadata["model"].(map[string]any)
 	b, err := json.Marshal(meta["supports"])
 	if err != nil {
 		t.Fatalf("livetest: model %q supports: %v", m.Name(), err)

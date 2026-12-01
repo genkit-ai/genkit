@@ -57,7 +57,7 @@ func (ch *chatHistoryStore) Retrieve(sessionID string) chatHistory {
 	return ch.preamble
 }
 
-func setup03(g *genkit.Genkit, m ai.Model) error {
+func setup03(g *genkit.Genkit, m *ai.Model) error {
 	chatPreamblePrompt := genkit.DefinePrompt[any](g, "s03_chatPreamble",
 		// The turns are a template, so the menu listing is rendered from the
 		// input. Values passed to WithMessages would be used verbatim.

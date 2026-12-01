@@ -85,7 +85,7 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 
 // AnthropicModel returns the [ai.Model] with the given id.
 // It returns nil if the model was not defined
-func AnthropicModel(g *genkit.Genkit, id string) ai.Model {
+func AnthropicModel(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(provider, id))
 }
 
@@ -94,7 +94,7 @@ func AnthropicModel(g *genkit.Genkit, id string) ai.Model {
 // the result to ai.WithModel contributes only that name and serves the request
 // with a model resolved from it instead. Pass the result to
 // [genkit.RegisterAction] to make these capabilities the ones used.
-func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.initted {

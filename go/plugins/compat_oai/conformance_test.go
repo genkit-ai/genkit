@@ -209,7 +209,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 			if m == nil {
 				t.Fatalf("%s not registered by Init", name)
 			}
-			model, ok := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+			model, ok := m.Desc().Metadata["model"].(map[string]any)
 			if !ok {
 				t.Fatalf("model metadata missing for %s", name)
 			}

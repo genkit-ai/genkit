@@ -83,7 +83,7 @@ func client() {
 	}
 }
 
-func getToolNames(tools []ai.Tool) []string {
+func getToolNames(tools []ai.AnyTool) []string {
 	var names []string
 	for _, tool := range tools {
 		names = append(names, tool.Name())

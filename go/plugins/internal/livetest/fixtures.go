@@ -79,22 +79,22 @@ const orderCarrier = "Quokka Express"
 // fixtures holds the tools the cases share and the switches that steer the
 // stateful ones.
 type fixtures struct {
-	gablorken *ai.ToolAction[gablorkenInput, float64]
+	gablorken *ai.Tool[gablorkenInput, float64]
 	// transfer interrupts for approval. Restarted with "approved" set in its
 	// resumed metadata, it completes with [transferCode].
-	transfer *ai.ToolAction[transferInput, transferResult]
+	transfer *ai.Tool[transferInput, transferResult]
 	// lookupOrder fails while failLookups is above zero, decrementing it on
 	// each failure.
-	lookupOrder *ai.ToolAction[orderInput, orderResult]
+	lookupOrder *ai.Tool[orderInput, orderResult]
 	failLookups atomic.Int32
 	// diagnostics blocks until its context ends, after signaling started,
 	// while holdDiagnostics is set, and reports at once otherwise: a model
 	// may run it again on a later turn, which must not stall.
-	diagnostics     *ai.ToolAction[diagnosticsInput, string]
+	diagnostics     *ai.Tool[diagnosticsInput, string]
 	started         chan struct{}
 	holdDiagnostics atomic.Bool
 	// swatch returns a red image inside its tool response.
-	swatch *ai.ToolAction[swatchInput, map[string]any]
+	swatch *ai.Tool[swatchInput, map[string]any]
 }
 
 // errLookupDown is the failure lookupOrder reports while failing.

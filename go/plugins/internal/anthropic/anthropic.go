@@ -103,7 +103,7 @@ func toAnthropicMediaBlock(p *ai.Part, kind string) (anthropic.ContentBlockParam
 // from the provider and the name. The framework validates the request's config
 // against that schema and deserializes it into [anthropic.MessageNewParams]
 // before the model function runs.
-func NewModel(client anthropic.Client, provider, name string, opts ai.ModelOptions) *ai.ModelAction {
+func NewModel(client anthropic.Client, provider, name string, opts ai.ModelOptions) *ai.Model {
 	if opts.ConfigSchema == nil {
 		opts.ConfigSchema = defaultConfigSchema
 	}

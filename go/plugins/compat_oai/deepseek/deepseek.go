@@ -252,7 +252,7 @@ func (d *DeepSeek) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // newModel creates a DeepSeek model without registering it.
-func (d *DeepSeek) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (d *DeepSeek) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&d.openAICompatible, id, opts)
 }
 

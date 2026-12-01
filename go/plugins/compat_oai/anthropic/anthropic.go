@@ -291,7 +291,7 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // newModel creates a Claude model without registering it.
-func (a *Anthropic) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (a *Anthropic) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&a.openAICompatible, id, opts)
 }
 
@@ -326,7 +326,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 // the model's name: generation resolves a model from that name and serves the
 // request with the capabilities the plugin resolves, not the ones passed
 // here. An entry in Models reaches both paths.
-func (a *Anthropic) DefineModel(id string, opts ai.ModelOptions) ai.Model {
+func (a *Anthropic) DefineModel(id string, opts ai.ModelOptions) *ai.Model {
 	return a.newModel(id, opts)
 }
 
@@ -337,7 +337,7 @@ func (a *Anthropic) DefineModel(id string, opts ai.ModelOptions) ai.Model {
 // ai.WithModelName("anthropic/claude-haiku-4-5-20251001") or, to carry config
 // with it, [ModelRef]. Use [genkit.LookupModel] when the action itself is what
 // you need.
-func (a *Anthropic) Model(g *genkit.Genkit, id string) ai.Model {
+func (a *Anthropic) Model(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, compat_oai.ActionName(provider, id))
 }
 

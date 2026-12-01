@@ -305,7 +305,7 @@ func (a Agents) New(ctx context.Context) (*ai.Hooks, error) {
 		return nil
 	}
 
-	tools := make([]ai.Tool, 0, len(a.Agents)+3)
+	tools := make([]ai.AnyTool, 0, len(a.Agents)+3)
 	for _, ref := range a.Agents {
 		desc := ref.Description
 		if desc == "" {

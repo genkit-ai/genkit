@@ -284,7 +284,7 @@ func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
 	loadable := loadableNames(info, preload)
 	catalog := s.buildSkillsPrompt(info, loadable)
 
-	var tools []ai.Tool
+	var tools []ai.AnyTool
 	if len(loadable) > 0 {
 		tools = append(tools, s.newUseSkillTool(info, act, available))
 	}
@@ -392,7 +392,7 @@ func (s *Skills) resolvePreload(ctx context.Context, info map[string]skillInfo) 
 // A response that carries a skill's instructions is stamped with the
 // activation metadata; the stubs for an unknown or already loaded skill are
 // not.
-func (s *Skills) newUseSkillTool(info map[string]skillInfo, act *activationSet, available string) ai.Tool {
+func (s *Skills) newUseSkillTool(info map[string]skillInfo, act *activationSet, available string) ai.AnyTool {
 	return ai.NewTool(
 		s.toolName(SkillToolName),
 		"Load a skill's instructions by name.",
@@ -537,7 +537,7 @@ type readSkillFileInput struct {
 
 // newReadSkillFileTool builds the tier-3 resource reader. Each read is confined
 // to the one skill's directory; see [skillStore.readResource].
-func (s *Skills) newReadSkillFileTool(info map[string]skillInfo, available string) ai.Tool {
+func (s *Skills) newReadSkillFileTool(info map[string]skillInfo, available string) ai.AnyTool {
 	return ai.NewTool(
 		s.toolName(SkillResourceToolName),
 		"Read a file bundled inside a skill directory, such as a reference document or a script.",

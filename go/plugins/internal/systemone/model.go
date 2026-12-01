@@ -55,7 +55,7 @@ type Config struct {
 // schema untouched, and claims the system role and context so the loop
 // does not rewrite either into instruction text that would land in the
 // state.
-func NewModel(c *Client, name, id string, spec Spec) *ai.ModelAction {
+func NewModel(c *Client, name, id string, spec Spec) *ai.Model {
 	m := &model{client: c, id: id, reads: spec.Reads}
 	return ai.NewModel(name, &ai.ModelOptions{
 		Label: spec.Label,

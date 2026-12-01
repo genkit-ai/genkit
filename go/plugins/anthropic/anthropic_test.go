@@ -460,7 +460,7 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -543,7 +543,7 @@ func TestPrefixedNamesAreEquivalent(t *testing.T) {
 	// Resolving by the prefixed name must find the curated capabilities, not
 	// the unknown-model defaults, which is why the trim precedes the lookup.
 	m := Model(g, "claude-opus-4-5")
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}

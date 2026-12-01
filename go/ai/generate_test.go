@@ -870,7 +870,7 @@ func TestGenerateKeepsToolOrder(t *testing.T) {
 		tools = append(tools, NewTool(n, n, noop))
 	}
 	mw := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-		return &Hooks{Tools: []Tool{NewTool("mw", "mw", noop)}}, nil
+		return &Hooks{Tools: []AnyTool{NewTool("mw", "mw", noop)}}, nil
 	})
 	want := append(slices.Clone(names), "mw")
 
@@ -993,7 +993,7 @@ func TestLookupModel(t *testing.T) {
 func TestGenerateUnregisteredModel(t *testing.T) {
 	t.Parallel()
 
-	scripted := func(text string) *ModelAction {
+	scripted := func(text string) *Model {
 		return NewModel("test/scripted", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{
 				Request: req,
@@ -1002,6 +1002,16 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 			}, nil
 		})
 	}
+
+	// A lookup that finds nothing returns a nil *Model, which WithModel holds
+	// as a non-nil ModelArg. It must read as no model, not be called.
+	t.Run("a model a lookup did not find is no model", func(t *testing.T) {
+		r := newTestRegistry(t)
+		_, err := Generate(testCtx, r, WithModel(LookupModel(r, "test/missing")), WithPrompt("hi"))
+		if !errors.Is(err, status.ErrInvalidArgument) {
+			t.Errorf("err = %v, want INVALID_ARGUMENT for a missing model", err)
+		}
+	})
 
 	t.Run("runs through middleware and reports usage", func(t *testing.T) {
 		r := newTestRegistry(t)
@@ -3536,7 +3546,7 @@ func TestToolLoopLeavesEarlierRequestsAlone(t *testing.T) {
 // interruptedForResume runs a generate that stops on a tool interrupt and
 // returns the registry, the tool, and the interrupted response, ready for a
 // resuming call.
-func interruptedForResume(t *testing.T) (api.Registry, Tool, *ModelResponse) {
+func interruptedForResume(t *testing.T) (api.Registry, AnyTool, *ModelResponse) {
 	t.Helper()
 	r := childRegistry(t)
 	tool := defineTool(r, "conditional", "A tool that interrupts on request",
@@ -5477,9 +5487,9 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 func TestResumeBareTrueInMemory(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		restart func(confirm *ToolAction[map[string]any, string], interrupt *Part) *Part
+		restart func(confirm *Tool[map[string]any, string], interrupt *Part) *Part
 	}{
-		{"typed field", func(_ *ToolAction[map[string]any, string], interrupt *Part) *Part {
+		{"typed field", func(_ *Tool[map[string]any, string], interrupt *Part) *Part {
 			p := interrupt.typedClone()
 			p.Restart = &ToolRestart{Resume: true}
 			return p
@@ -5605,7 +5615,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 	})
 
 	// backup defines a second model that reports 100 input tokens per call.
-	backup := func(t *testing.T, r api.Registry) Model {
+	backup := func(t *testing.T, r api.Registry) *Model {
 		t.Helper()
 		return defineFakeModel(t, r, fakeModelConfig{
 			name: "test/backup",
@@ -5851,12 +5861,12 @@ func TestArgContractsAreDisjoint(t *testing.T) {
 		v                       any
 		model, embedder, isTool bool
 	}{
-		{"ModelAction", model, true, false, false},
-		{"BackgroundModelAction", bg, true, false, false},
+		{"Model", model, true, false, false},
+		{"BackgroundModel", bg, true, false, false},
 		{"ModelRef", NewModelRef("test/m", nil), true, false, false},
-		{"EmbedderAction", embedder, false, true, false},
+		{"Embedder", embedder, false, true, false},
 		{"EmbedderRef", NewEmbedderRef("test/e", nil), false, true, false},
-		{"ToolAction", tool, false, false, true},
+		{"Tool", tool, false, false, true},
 		{"ToolName", ToolName("test/t"), false, false, true},
 	} {
 		_, isModel := tt.v.(ModelArg)

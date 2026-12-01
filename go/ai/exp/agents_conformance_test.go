@@ -1272,13 +1272,13 @@ func toFloat(v any) float64 {
 
 // defineTestModel and defineTestTool register actions in one call, mirroring
 // the removed registry-taking ai.Define* helpers.
-func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) ai.Model {
+func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
 	m := ai.NewModel(name, opts, withAnyConfig(fn))
 	m.Register(r)
 	return m
 }
 
-func defineTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.ToolAction[In, Out] {
+func defineTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
 	t.Register(r)
 	return t

@@ -199,7 +199,7 @@ func (a *Anthropic) ResolveAction(atype api.ActionType, id string) api.Action {
 // model's name: generation resolves a model from that name and serves the
 // request with the capabilities the plugin resolves, not the ones passed
 // here. An entry in Models reaches both paths.
-func (a *Anthropic) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (ai.Model, error) {
+func (a *Anthropic) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (*ai.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.initted {
@@ -222,7 +222,7 @@ func (a *Anthropic) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptio
 // first is rarely necessary: pass ai.WithModelName("anthropic/claude-opus-4-5")
 // or, to carry config with it, [ModelRef]. Use [genkit.LookupModel] when the
 // action itself is what you need.
-func Model(g *genkit.Genkit, id string) ai.Model {
+func Model(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, modelName(id))
 }
 
@@ -282,7 +282,7 @@ func (a *Anthropic) discoveredModels(ctx context.Context) ([]string, error) {
 // newModel builds a model action without registering it. Anthropic resolves an
 // alias like claude-opus-4-5 to its current dated release itself, so the action
 // name is also the model ID requests are sent to.
-func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.ModelAction {
+func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.Model {
 	return ant.NewModel(client, provider, name, opts)
 }
 

@@ -35,7 +35,7 @@ type Hooks struct {
 	// so a middleware can contribute one that interrupts; the application,
 	// which holds only the part, resolves the interrupt with
 	// [Part.ToToolRestart] and [Part.ToToolResponse].
-	Tools []Tool
+	Tools []AnyTool
 	// WrapGenerate wraps each iteration of the tool loop. It sees the
 	// accumulated request, the iteration index, and the streaming callback.
 	// A single Generate() with N tool-call turns invokes this hook N+1 times.
@@ -110,7 +110,7 @@ type ToolParams struct {
 	// Request is the tool request about to be executed.
 	Request *ToolRequest
 	// Tool is the resolved tool being called.
-	Tool Tool
+	Tool AnyTool
 }
 
 // GenerateNext is the next function in the WrapGenerate hook chain.

@@ -26,7 +26,7 @@ import (
 // Test-local define helpers: New* + Register in one call, mirroring the
 // removed registry-taking Define functions so tests stay concise.
 
-func defineModel(r api.Registry, name string, opts *ModelOptions, fn modelFunc) Model {
+func defineModel(r api.Registry, name string, opts *ModelOptions, fn modelFunc) *Model {
 	m := NewModel(name, opts, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return fn(ctx, req, cb)
 	})
@@ -34,7 +34,7 @@ func defineModel(r api.Registry, name string, opts *ModelOptions, fn modelFunc) 
 	return m
 }
 
-func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) Embedder {
+func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) *Embedder {
 	e := NewEmbedder(name, opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 		return fn(ctx, req)
 	})
@@ -42,14 +42,14 @@ func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn func(
 	return e
 }
 
-func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *ToolAction[In, Out] {
+func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
 	t := NewTool(name, description, fn, opts...)
 	t.Register(r)
 	return t
 }
 
 // defineMultipartTool registers a tool made by [newMultipartTool].
-func defineMultipartTool[In any](r api.Registry, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *ToolAction[In, any] {
+func defineMultipartTool[In any](r api.Registry, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
 	t := newMultipartTool(name, description, fn, opts...)
 	t.Register(r)
 	return t
@@ -58,7 +58,7 @@ func defineMultipartTool[In any](r api.Registry, name, description string, fn fu
 // newMultipartTool makes a tool that builds its whole response envelope,
 // splitting it the way a tool does through the ai/tool verbs: the output is
 // returned, and the content and metadata are attached to the call.
-func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *ToolAction[In, any] {
+func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
 	return NewTool(name, description, func(ctx context.Context, in In) (any, error) {
 		resp, err := fn(ctx, in)
 		if err != nil || resp == nil {
@@ -74,7 +74,7 @@ func newMultipartTool[In any](name, description string, fn func(context.Context,
 	}, opts...)
 }
 
-func defineResource(r api.Registry, name string, opts *ResourceOptions, fn ResourceFunc) Resource {
+func defineResource(r api.Registry, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
 	res := NewResource(name, opts, fn)
 	res.Register(r)
 	return res
