@@ -209,11 +209,6 @@ describe('fromMistralResponse', () => {
           inputTokens: 123,
           outputTokens: 234,
         },
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          created: undefined,
-        },
         raw: {
           id: 'abcd1234',
           object: 'chat.completion',
@@ -294,11 +289,6 @@ describe('fromMistralResponse', () => {
         usage: {
           inputTokens: 123,
           outputTokens: 234,
-        },
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          created: undefined,
         },
         raw: {
           id: 'abcd1234',

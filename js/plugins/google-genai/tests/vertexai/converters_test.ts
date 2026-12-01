@@ -347,7 +347,7 @@ describe('Vertex AI Converters', () => {
           ],
         },
       });
-      assert.strictEqual(result.custom, response);
+      assert.strictEqual(result.raw, response);
       assert.ok(result.usage);
     });
   });
@@ -411,7 +411,7 @@ describe('Vertex AI Converters', () => {
           ],
         },
       });
-      assert.strictEqual(result.custom, response);
+      assert.strictEqual(result.raw, response);
       assert.ok(result.usage);
     });
   });

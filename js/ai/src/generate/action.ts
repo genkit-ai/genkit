@@ -965,9 +965,9 @@ function publicMessageOf(cause: unknown, aborted: boolean): string | undefined {
  * again.
  *
  * `base`, when given, is the failing turn's own model response, whose
- * accounting (usage and custom data) the partial keeps; a model call that
- * failed has none. Nothing is aggregated across turns, so a partial's usage
- * means what a final response's does.
+ * accounting (usage, raw provider data and metadata) the partial keeps; a
+ * model call that failed has none. Nothing is aggregated across turns, so a
+ * partial's usage means what a final response's does.
  */
 function failurePartial(
   request: GenerateRequest,
@@ -986,7 +986,8 @@ function failurePartial(
       finishMessage: error.message,
       error,
       usage: opts.base?.usage,
-      custom: opts.base?.custom,
+      raw: opts.base?.raw,
+      metadata: opts.base?.metadata,
     },
     { request, parser: opts.parser }
   );

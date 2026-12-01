@@ -31,7 +31,7 @@ describe('GenerateResponse', () => {
   describe('#toJSON()', () => {
     const testCases = [
       {
-        should: 'serialize correctly when custom is undefined',
+        should: 'serialize correctly when raw is undefined',
         responseData: {
           message: {
             role: 'model',
@@ -40,13 +40,42 @@ describe('GenerateResponse', () => {
           finishReason: 'stop',
           finishMessage: '',
           usage: {},
-          // No 'custom' property
+          // No 'raw' property
         },
         expectedOutput: {
           message: { content: [{ text: '{"name": "Bob"}' }], role: 'model' },
           finishReason: 'stop',
           usage: {},
-          custom: {},
+        },
+      },
+      {
+        should: 'keep the raw provider response',
+        responseData: {
+          message: { role: 'model', content: [{ text: 'hi' }] },
+          finishReason: 'stop',
+          usage: {},
+          raw: { id: 'resp-1', candidates: [{ index: 0 }] },
+        },
+        expectedOutput: {
+          message: { content: [{ text: 'hi' }], role: 'model' },
+          finishReason: 'stop',
+          usage: {},
+          raw: { id: 'resp-1', candidates: [{ index: 0 }] },
+        },
+      },
+      {
+        should: 'keep the response metadata',
+        responseData: {
+          message: { role: 'model', content: [{ text: 'hi' }] },
+          finishReason: 'stop',
+          usage: {},
+          metadata: { myMiddlewareStats: { calls: 2 } },
+        },
+        expectedOutput: {
+          message: { content: [{ text: 'hi' }], role: 'model' },
+          finishReason: 'stop',
+          usage: {},
+          metadata: { myMiddlewareStats: { calls: 2 } },
         },
       },
     ];

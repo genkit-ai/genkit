@@ -174,7 +174,7 @@ describe('Vertex AI Lyria', () => {
         expectedResponse.candidates
       );
       assert.deepStrictEqual(result.result.usage, expectedResponse.usage);
-      assert.deepStrictEqual(result.result.custom, expectedResponse.custom);
+      assert.deepStrictEqual(result.result.raw, mockPrediction);
       assert.strictEqual(result.result.candidates?.length, 2);
       assert.strictEqual(
         result.result.candidates[0].message.content[0].media?.url,
