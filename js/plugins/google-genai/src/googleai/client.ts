@@ -217,7 +217,9 @@ export async function listModels(
   return models.flatMap((m: unknown) => {
     const parsed = ModelSchema.safeParse(m);
     if (!parsed.success) {
-      logger.debug('Skipping a ListModels entry without a valid name.');
+      logger.debug(
+        `Skipping an invalid ListModels entry: ${parsed.error.message}`
+      );
       return [];
     }
     return [parsed.data];
