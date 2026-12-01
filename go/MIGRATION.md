@@ -596,3 +596,39 @@ var action api.Action = m // no assertion needed
 A lookup that finds nothing returns a nil pointer. Passing it to
 `ai.WithModel` or `ai.WithEmbedder` acts as if no model or embedder was set,
 the same as the nil interface did in v1.
+
+## Flow steps take a context, and `FlowStreamValue` replaces `StreamingFlowValue`
+
+`genkit.Run` and `core.Run` pass the step's context to the function, and
+`RunWithContext`, which did that before, is removed. Work started with that
+context nests under the step in the trace.
+
+```go
+// v1
+out, err := genkit.Run(ctx, "clean", func() (string, error) { ... })
+file, err := genkit.RunWithContext(ctx, "upload", func(ctx context.Context) (*File, error) { ... })
+
+// v2
+out, err := genkit.Run(ctx, "clean", func(ctx context.Context) (string, error) { ... })
+file, err := genkit.Run(ctx, "upload", func(ctx context.Context) (*File, error) { ... })
+```
+
+`core.StreamingFlowValue` is renamed `core.FlowStreamValue`, to match
+`ai.ModelStreamValue`, and its `Stream` field is renamed `Chunk`, to match
+`ai.StreamValue`:
+
+```go
+// v1
+for v, err := range flow.Stream(ctx, input) {
+	if !v.Done {
+		fmt.Print(v.Stream)
+	}
+}
+
+// v2
+for v, err := range flow.Stream(ctx, input) {
+	if !v.Done {
+		fmt.Print(v.Chunk)
+	}
+}
+```

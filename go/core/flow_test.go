@@ -31,7 +31,7 @@ import (
 func TestRunInFlow(t *testing.T) {
 	r := registry.New()
 	n := 0
-	stepf := func() (int, error) {
+	stepf := func(context.Context) (int, error) {
 		n++
 		return n, nil
 	}
@@ -94,19 +94,6 @@ func TestFlowNameFromContext(t *testing.T) {
 	}
 }
 
-func TestRunOutsideFlow(t *testing.T) {
-	t.Run("returns error when called outside flow", func(t *testing.T) {
-		ctx := context.Background()
-		_, err := Run(ctx, "step", func() (int, error) {
-			return 42, nil
-		})
-
-		if err == nil {
-			t.Error("expected error when Run called outside flow, got nil")
-		}
-	})
-}
-
 func TestFlowStream(t *testing.T) {
 	t.Run("streams values correctly", func(t *testing.T) {
 		r := registry.New()
@@ -131,7 +118,7 @@ func TestFlowStream(t *testing.T) {
 				finalDone = true
 				finalOutput = v.Output
 			} else {
-				streamedValues = append(streamedValues, v.Stream)
+				streamedValues = append(streamedValues, v.Chunk)
 			}
 		}
 
@@ -259,64 +246,40 @@ func TestFlowNameFromContextOutsideFlow(t *testing.T) {
 	})
 }
 
-// TestRunWithContextNesting is the reason RunWithContext exists: work started
-// with the context it hands over belongs to the step, while work started with
-// the enclosing context escapes to the flow.
-func TestRunWithContextNesting(t *testing.T) {
+// TestRunNesting pins that work started with the context Run hands to fn
+// belongs to the step in the trace.
+func TestRunNesting(t *testing.T) {
 	r := registry.New()
 	c := tracingtest.Capture(t)
 
 	flow := defineFlow(r, "nesting", func(ctx context.Context, _ any) (int, error) {
-		// The step's own context reaches the callee, so its span nests.
-		if _, err := RunWithContext(ctx, "with-context", func(stepCtx context.Context) (int, error) {
-			return tracing.RunInNewSpan(stepCtx, &tracing.SpanMetadata{Name: "inner-nested"}, nil,
+		return Run(ctx, "step", func(ctx context.Context) (int, error) {
+			return tracing.RunInNewSpan(ctx, &tracing.SpanMetadata{Name: "inner"}, nil,
 				func(context.Context, any) (int, error) { return 1, nil })
-		}); err != nil {
-			return 0, err
-		}
-
-		// Run cannot pass the step context on, so a callee handed the flow's
-		// context reports against the flow instead.
-		if _, err := Run(ctx, "without-context", func() (int, error) {
-			return tracing.RunInNewSpan(ctx, &tracing.SpanMetadata{Name: "inner-escaped"}, nil,
-				func(context.Context, any) (int, error) { return 2, nil })
-		}); err != nil {
-			return 0, err
-		}
-		return 3, nil
+		})
 	})
 
 	if _, err := flow.Run(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 
-	step := c.First("with-context")
-	nested := c.First("inner-nested")
-	escaped := c.First("inner-escaped")
-	for name, s := range map[string]*tracing.SpanData{
-		"with-context": step, "inner-nested": nested, "inner-escaped": escaped,
-	} {
-		if s == nil {
-			t.Fatalf("span %q was not recorded", name)
-		}
+	step, inner := c.First("step"), c.First("inner")
+	if step == nil || inner == nil {
+		t.Fatalf("spans step = %v, inner = %v, want both recorded", step, inner)
 	}
-
-	if got, want := nested.ParentSpanID, step.SpanID; got != want {
-		t.Errorf("inner-nested parent = %s, want the with-context step %s", got, want)
-	}
-	if got := escaped.ParentSpanID; got == c.First("without-context").SpanID {
-		t.Errorf("inner-escaped nested under its step, so Run now propagates context and this test is stale")
+	if got, want := inner.ParentSpanID, step.SpanID; got != want {
+		t.Errorf("inner parent = %s, want the step %s", got, want)
 	}
 }
 
-func TestRunWithContextOutsideFlow(t *testing.T) {
-	_, err := RunWithContext(context.Background(), "step", func(context.Context) (int, error) {
+func TestRunOutsideFlow(t *testing.T) {
+	_, err := Run(context.Background(), "step", func(context.Context) (int, error) {
 		return 42, nil
 	})
 	if err == nil {
 		t.Fatal("expected an error when called outside a flow")
 	}
-	if !strings.Contains(err.Error(), "flow.RunWithContext") {
+	if !strings.Contains(err.Error(), "flow.Run") {
 		t.Errorf("error %q should name the function that was called", err)
 	}
 }

@@ -35,7 +35,7 @@ func TestStreamFlow(t *testing.T) {
 	f := DefineStreamingFlow(g, "count", count)
 	iter := f.Stream(context.Background(), 2)
 	want := 0
-	iter(func(val *core.StreamingFlowValue[int, int], err error) bool {
+	iter(func(val *core.FlowStreamValue[int, int], err error) bool {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestStreamFlow(t *testing.T) {
 		if val.Done {
 			got = val.Output
 		} else {
-			got = val.Stream
+			got = val.Chunk
 		}
 		if got != want {
 			t.Errorf("got %d, want %d", got, want)

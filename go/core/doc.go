@@ -68,7 +68,7 @@ primary way application developers define business logic in Genkit:
 	flow := core.NewFlow("myFlow",
 		func(ctx context.Context, input string) (string, error) {
 			// Use Run to create traced sub-steps
-			result, err := core.Run(ctx, "step1", func() (string, error) {
+			result, err := core.Run(ctx, "step1", func(ctx context.Context) (string, error) {
 				return process(input), nil
 			})
 			if err != nil {
@@ -99,11 +99,11 @@ Streaming flows can send intermediate results to callers:
 Use [Run] within flows to create traced sub-operations. Each Run call creates
 a span in the trace that's visible in the Genkit Developer UI:
 
-	result, err := core.Run(ctx, "fetchData", func() (Data, error) {
+	result, err := core.Run(ctx, "fetchData", func(ctx context.Context) (Data, error) {
 		return fetchFromAPI()
 	})
 
-	processed, err := core.Run(ctx, "processData", func() (Result, error) {
+	processed, err := core.Run(ctx, "processData", func(ctx context.Context) (Result, error) {
 		return process(result)
 	})
 

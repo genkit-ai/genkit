@@ -105,7 +105,7 @@ Use [Run] within flows to create traced sub-steps for observability:
 
 	genkit.DefineFlow(g, "pipeline",
 		func(ctx context.Context, input string) (string, error) {
-			result, err := genkit.Run(ctx, "processStep", func() (string, error) {
+			result, err := genkit.Run(ctx, "processStep", func(ctx context.Context) (string, error) {
 				return process(input), nil
 			})
 			return result, err

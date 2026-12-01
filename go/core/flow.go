@@ -32,11 +32,12 @@ type Flow[In, Out, Stream any] struct {
 	*Action[In, Out, Stream]
 }
 
-// StreamingFlowValue is either a streamed value or a final output of a flow.
-type StreamingFlowValue[Out, Stream any] struct {
+// FlowStreamValue is either a streamed chunk or the final output of a flow,
+// the flow counterpart of [github.com/firebase/genkit/go/v2/ai.StreamValue].
+type FlowStreamValue[Out, Stream any] struct {
 	Done   bool
+	Chunk  Stream // valid if Done is false
 	Output Out    // valid if Done is true
-	Stream Stream // valid if Done is false
 }
 
 // flowContextKey is a context key that indicates whether the current context is a flow context.
@@ -72,47 +73,25 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingFunc[In, Out
 	})}
 }
 
-// Run runs the function f in the context of the current flow
-// and returns what f returns.
-// It returns an error if no flow is active.
+// Run runs fn as a step of the current flow and returns what fn returns. It
+// returns an error if no flow is active.
 //
-// Each call to Run results in a new step in the flow.
-// A step has its own span in the trace, and its result is cached so that if the flow
-// is restarted, f will not be called a second time.
+// Each call to Run is a new step in the flow, with its own span in the trace.
+// fn receives the step's context, so work it starts with that context, such as
+// an HTTP or database call that traces itself, nests under the step instead of
+// under the flow:
 //
-// The step's context is not available to fn, so anything inside it that takes a
-// context and traces its own work, such as an HTTP client or a database call,
-// reports against the enclosing flow rather than against this step. Use
-// [RunWithContext] for those; keep Run for pure work that traces nothing.
-func Run[Out any](ctx context.Context, name string, fn func() (Out, error)) (Out, error) {
-	return runStep(ctx, "flow.Run", name, func(context.Context) (Out, error) { return fn() })
-}
-
-// RunWithContext is [Run] with the step's own context passed to fn.
-//
-// Work that fn starts with that context nests under the step in the trace
-// instead of under the flow, which is what makes a step's span cover the calls
-// it is timing:
-//
-//	file, err := core.RunWithContext(ctx, "upload-image", func(ctx context.Context) (*File, error) {
+//	file, err := core.Run(ctx, "upload-image", func(ctx context.Context) (*File, error) {
 //		return client.Files.Upload(ctx, path) // its spans nest under "upload-image"
 //	})
 //
-// Passing the enclosing context instead of the one supplied here is the whole
-// difference, and it is silent: the step still records the right duration while
-// the calls it made appear beside it rather than beneath it.
-func RunWithContext[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {
-	return runStep(ctx, "flow.RunWithContext", name, fn)
-}
-
-// runStep is the body shared by [Run] and [RunWithContext]. The caller name is
-// passed in so the "must be called from a flow" error names the function the
-// user actually called.
-func runStep[Out any](ctx context.Context, caller, name string, fn func(context.Context) (Out, error)) (Out, error) {
-	fc := flowContextKey.FromContext(ctx)
-	if fc == nil {
+// Passing the enclosing context instead of the one supplied to fn is silent: the
+// step still records the right duration while the calls it made appear beside
+// it rather than beneath it.
+func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {
+	if flowContextKey.FromContext(ctx) == nil {
 		var z Out
-		return z, fmt.Errorf("%s(%q): must be called from a flow", caller, name)
+		return z, fmt.Errorf("flow.Run(%q): must be called from a flow", name)
 	}
 	spanMetadata := &tracing.SpanMetadata{
 		Name:    name,
@@ -140,13 +119,13 @@ func (f *Flow[In, Out, Stream]) Run(ctx context.Context, input In) (Out, error) 
 // If the yield function is passed a non-nil error, the flow has failed with that
 // error; the yield function will not be called again.
 //
-// If the yield function's [StreamingFlowValue] argument has Done == true, the value's
+// If the yield function's [FlowStreamValue] argument has Done == true, the value's
 // Output field contains the final output; the yield function will not be called
 // again.
 //
-// Otherwise the Stream field of the passed [StreamingFlowValue] holds a streamed result.
-func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(*StreamingFlowValue[Out, Stream], error) bool) {
-	return func(yield func(*StreamingFlowValue[Out, Stream], error) bool) {
+// Otherwise the Stream field of the passed [FlowStreamValue] holds a streamed result.
+func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(*FlowStreamValue[Out, Stream], error) bool) {
+	return func(yield func(*FlowStreamValue[Out, Stream], error) bool) {
 		done := false
 		cb := func(ctx context.Context, s Stream) error {
 			if done {
@@ -155,7 +134,7 @@ func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if !yield(&StreamingFlowValue[Out, Stream]{Stream: s}, nil) {
+			if !yield(&FlowStreamValue[Out, Stream]{Chunk: s}, nil) {
 				done = true
 				return errStop
 			}
@@ -169,7 +148,7 @@ func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(
 		if err != nil {
 			yield(nil, err)
 		} else {
-			yield(&StreamingFlowValue[Out, Stream]{Done: true, Output: output}, nil)
+			yield(&FlowStreamValue[Out, Stream]{Done: true, Output: output}, nil)
 		}
 	}
 }

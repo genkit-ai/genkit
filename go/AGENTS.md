@@ -47,7 +47,7 @@ type OrderOutput struct {
 var GetOrderStatusFlow = genkit.DefineFlow(g, "getOrderStatus",
 	func(ctx context.Context, input *OrderInput) (*OrderOutput, error) {
 		// Use genkit.Run to create a trace span for a specific step
-		status, err := genkit.Run(ctx, "lookup-db", func() (string, error) {
+		status, err := genkit.Run(ctx, "lookup-db", func(ctx context.Context) (string, error) {
 			return "Shipped", nil 
 		})
 		if err != nil {

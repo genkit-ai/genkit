@@ -92,14 +92,14 @@ func ExampleDefineStreamingFlow() {
 
 	// Stream results using the iterator
 	iter := countdownFlow.Stream(ctx, 3)
-	iter(func(val *core.StreamingFlowValue[string, int], err error) bool {
+	iter(func(val *core.FlowStreamValue[string, int], err error) bool {
 		if err != nil {
 			log.Fatal(err)
 		}
 		if val.Done {
 			fmt.Println("Final:", val.Output)
 		} else {
-			fmt.Println("Count:", val.Stream)
+			fmt.Println("Count:", val.Chunk)
 		}
 		return true
 	})
@@ -120,14 +120,14 @@ func ExampleRun() {
 	pipelineFlow := genkit.DefineFlow(g, "pipeline",
 		func(ctx context.Context, input string) (string, error) {
 			// Each Run call creates a traced step visible in the Dev UI
-			upper, err := genkit.Run(ctx, "uppercase", func() (string, error) {
+			upper, err := genkit.Run(ctx, "uppercase", func(ctx context.Context) (string, error) {
 				return strings.ToUpper(input), nil
 			})
 			if err != nil {
 				return "", err
 			}
 
-			result, err := genkit.Run(ctx, "addPrefix", func() (string, error) {
+			result, err := genkit.Run(ctx, "addPrefix", func(ctx context.Context) (string, error) {
 				return "Processed: " + upper, nil
 			})
 			return result, err

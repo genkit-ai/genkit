@@ -650,56 +650,20 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn core.StreamingFunc[In
 	return core.NewStreamingFlow(name, fn)
 }
 
-// Run executes the given function `fn` within the context of the current flow run,
-// creating a distinct trace span for this step. It's used to add observability
-// to specific sub-operations within a flow defined by [DefineFlow] or [DefineStreamingFlow].
-// The `name` parameter provides a label for the trace span.
-// It returns the output of `fn` and any error it produces.
+// Run runs fn as a step of the current flow, creating a distinct trace span
+// for it. It's used to add observability to specific sub-operations within a
+// flow defined by [DefineFlow] or [DefineStreamingFlow]. The name labels the
+// span. It returns the output of fn and any error it produces, and an error if
+// no flow is active.
 //
-// Example (within a DefineFlow function):
-//
-//	complexFlow := genkit.DefineFlow(g, "complexTask",
-//		func(ctx context.Context, input string) (string, error) {
-//			// Step 1: Process input (traced as "process-input")
-//			processedInput, err := genkit.Run(ctx, "process-input", func() (string, error) {
-//				// ... some processing ...
-//				return strings.ToUpper(input), nil
-//			})
-//			if err != nil {
-//				return "", err
-//			}
-//
-//			// Step 2: Generate response (traced as "generate-response")
-//			response, err := genkit.Run(ctx, "generate-response", func() (string, error) {
-//				// ... call an AI model or another service ...
-//				return "Response for " + processedInput, nil
-//			})
-//			if err != nil {
-//				return "", err
-//			}
-//
-//			return response, nil
-//		},
-//	)
-//
-// The step's context is not available to `fn`, so anything inside it that takes
-// a context and traces its own work, such as an HTTP client or a database call,
-// reports against the enclosing flow rather than against this step. Use
-// [RunWithContext] for those; keep Run for pure work that traces nothing.
-func Run[Out any](ctx context.Context, name string, fn func() (Out, error)) (Out, error) {
-	return core.Run(ctx, name, fn)
-}
-
-// RunWithContext is [Run] with the step's own context passed to `fn`.
-//
-// Work that `fn` starts with that context nests under the step in the trace
-// instead of under the flow, which is what makes a step's span cover the calls
-// it is timing:
+// fn receives the step's context. Work that fn starts with that context nests
+// under the step in the trace instead of under the flow, which is what makes a
+// step's span cover the calls it is timing:
 //
 //	genkit.DefineFlow(g, "describe",
 //		func(ctx context.Context, path string) (string, error) {
 //			// The upload's own HTTP spans nest under "upload-image".
-//			file, err := genkit.RunWithContext(ctx, "upload-image",
+//			file, err := genkit.Run(ctx, "upload-image",
 //				func(ctx context.Context) (*genai.File, error) {
 //					return client.Files.UploadFromPath(ctx, path, nil)
 //				})
@@ -710,11 +674,11 @@ func Run[Out any](ctx context.Context, name string, fn func() (Out, error)) (Out
 //		},
 //	)
 //
-// Passing the enclosing context instead of the one supplied here is the whole
-// difference, and it is silent: the step still records the right duration while
-// the calls it made appear beside it rather than beneath it.
-func RunWithContext[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {
-	return core.RunWithContext(ctx, name, fn)
+// Passing the enclosing context instead of the one supplied to fn is silent:
+// the step still records the right duration while the calls it made appear
+// beside it rather than beneath it.
+func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {
+	return core.Run(ctx, name, fn)
 }
 
 // ListFlows returns a slice of all [api.Action] instances that represent

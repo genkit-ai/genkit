@@ -68,7 +68,7 @@ func ExampleNewStreamingFlow() {
 
 	// Use Stream() iterator to receive chunks
 	iter := flow.Stream(context.Background(), 3)
-	iter(func(val *core.StreamingFlowValue[string, int], err error) bool {
+	iter(func(val *core.FlowStreamValue[string, int], err error) bool {
 		if err != nil {
 			fmt.Println("Error:", err)
 			return false
@@ -76,7 +76,7 @@ func ExampleNewStreamingFlow() {
 		if val.Done {
 			fmt.Println("Result:", val.Output)
 		} else {
-			fmt.Println("Count:", val.Stream)
+			fmt.Println("Count:", val.Chunk)
 		}
 		return true
 	})
@@ -95,14 +95,14 @@ func ExampleRun() {
 	flow := core.NewFlow("pipeline",
 		func(ctx context.Context, input string) (string, error) {
 			// Each Run creates a traced step visible in the Dev UI
-			upper, err := core.Run(ctx, "toUpper", func() (string, error) {
+			upper, err := core.Run(ctx, "toUpper", func(ctx context.Context) (string, error) {
 				return strings.ToUpper(input), nil
 			})
 			if err != nil {
 				return "", err
 			}
 
-			result, err := core.Run(ctx, "addPrefix", func() (string, error) {
+			result, err := core.Run(ctx, "addPrefix", func(ctx context.Context) (string, error) {
 				return "RESULT: " + upper, nil
 			})
 			return result, err

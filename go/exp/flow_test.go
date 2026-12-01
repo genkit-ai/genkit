@@ -53,7 +53,7 @@ func TestDefineStreamingFlow(t *testing.T) {
 			if v.Done {
 				finalOutput = v.Output
 			} else {
-				streamedValues = append(streamedValues, v.Stream)
+				streamedValues = append(streamedValues, v.Chunk)
 			}
 		}
 
@@ -155,7 +155,7 @@ func TestDefineStreamingFlow(t *testing.T) {
 			if v.Done {
 				finalOutput = v.Output
 			} else {
-				streamedValues = append(streamedValues, v.Stream)
+				streamedValues = append(streamedValues, v.Chunk)
 			}
 		}
 
@@ -193,7 +193,7 @@ func TestDefineStreamingFlow(t *testing.T) {
 					return
 				}
 				if !v.Done {
-					received = append(received, v.Stream)
+					received = append(received, v.Chunk)
 					if len(received) >= 3 {
 						break // Stop early
 					}

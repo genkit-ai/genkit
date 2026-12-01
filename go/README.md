@@ -752,7 +752,7 @@ genkit.DefineFlow(g, "summarize",
         logger.Info(ctx, "summarizing", "bytes", len(doc))
 
         // A traced step. Its output type comes from the function, so clean is a string.
-        clean, err := genkit.Run(ctx, "clean", func() (string, error) {
+        clean, err := genkit.Run(ctx, "clean", func(ctx context.Context) (string, error) {
             return strings.TrimSpace(doc), nil
         })
         return genkit.GenerateText(ctx, g,
