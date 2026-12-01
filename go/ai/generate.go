@@ -1760,25 +1760,6 @@ func ensureToolRequestRefs(msg *Message) {
 	}
 }
 
-// clone creates a deep copy of the provided object using JSON marshaling and unmarshaling.
-func clone[T any](obj *T) *T {
-	if obj == nil {
-		return nil
-	}
-
-	bytes, err := json.Marshal(obj)
-	if err != nil {
-		panic(fmt.Sprintf("clone: failed to marshal object: %v", err))
-	}
-
-	var newObj T
-	if err := json.Unmarshal(bytes, &newObj); err != nil {
-		panic(fmt.Sprintf("clone: failed to unmarshal object: %v", err))
-	}
-
-	return &newObj
-}
-
 // toolFailureError classifies a tool's error for the loop. A tool that failed
 // on its own terms is [ErrToolFailed], which the loop reports as a failed
 // generation. A tool that stopped because the call's context ended is not a
@@ -1988,7 +1969,10 @@ func handleToolRequests(ctx context.Context, r api.Registry, req *ModelRequest, 
 
 	resultChan := make(chan result[*MultipartToolResponse], len(toolRequests))
 	toolMsg := &Message{Role: RoleTool}
-	revisedMsg := clone(resp.Message)
+	// Answers replace elements of revisedMsg and never write to the parts
+	// themselves, so a copy with its own Content slice keeps resp.Message
+	// intact.
+	revisedMsg := resp.Message.Clone()
 
 	stream := &toolStreamer{cb: cb}
 
@@ -2011,9 +1995,9 @@ func handleToolRequests(ctx context.Context, r api.Registry, req *ModelRequest, 
 			}()
 			defer recoverToolPanic(ctx, toolReq.Name, &panicErr)
 			respond := func(resp *MultipartToolResponse) {
-				// p is already private to this call (revisedMsg is a deep
-				// clone of the model message), and the stamp writes only its
-				// metadata, so a shallow copy with its own map is enough.
+				// p is shared with the model message, and the stamp writes
+				// only its metadata, so a shallow copy with its own map is
+				// enough.
 				newPart := p.typedClone()
 				stampPendingToolOutcome(newPart, resp)
 				revisedMsg.Content[idx] = newPart
