@@ -18,6 +18,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/url"
@@ -116,10 +117,9 @@ type ResourceFunc = func(context.Context, *ResourceInput) (*ResourceOutput, erro
 // [FindMatchingResource]. Pass it to [WithResources] to make it available
 // during generation.
 //
-// It implements [api.Action]. It also promotes [core.Action.Run], the typed
-// equivalent of [Resource.Execute].
+// It implements [api.Action].
 type Resource struct {
-	action[*ResourceInput, *ResourceOutput, struct{}]
+	action *core.Action[*ResourceInput, *ResourceOutput, struct{}] // named, not embedded; see Model
 }
 
 // Pinned here so that breaking the interface fails the build at the type
@@ -142,12 +142,19 @@ func (r *Resource) Register(reg api.Registry) { r.action.Register(reg) }
 // metadata.
 func (r *Resource) Desc() api.ActionDesc { return r.action.Desc() }
 
+// RunJSON runs the resource with a JSON-encoded [ResourceInput] and returns the
+// JSON-encoded [ResourceOutput]. The framework calls it to serve the resource;
+// application code calls [Resource.Execute].
+func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+	return r.action.RunJSON(ctx, input, cb)
+}
+
 // NewResource creates a resource but does not register it in the registry.
 // It can be registered later via the Register method.
 func NewResource(name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
 	metadata := resourceMetadata(name, opts)
 	metadata["dynamic"] = true
-	return &Resource{action: *core.NewAction(api.ActionTypeResource, name, &core.ActionOptions{Metadata: metadata}, fn)}
+	return &Resource{action: core.NewAction(api.ActionTypeResource, name, &core.ActionOptions{Metadata: metadata}, fn)}
 }
 
 // resourceMetadata creates the metadata common to both DefineResource and NewResource.
@@ -234,14 +241,14 @@ func (r *Resource) Execute(ctx context.Context, input *ResourceInput) (*Resource
 	if r == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Resource.Execute: resource called on a nil resource; check that all resources are defined")
 	}
-	return r.Run(ctx, input, nil)
+	return r.action.Run(ctx, input, nil)
 }
 
 // FindMatchingResource finds a resource that matches the given URI.
 func FindMatchingResource(r api.Registry, uri string) (*Resource, *ResourceInput, error) {
 	for _, a := range r.ListActions() {
 		if action, ok := a.(*core.Action[*ResourceInput, *ResourceOutput, struct{}]); ok {
-			res := &Resource{action: *action}
+			res := &Resource{action: action}
 			if res.Matches(uri) {
 				variables, err := res.ExtractVariables(uri)
 				if err != nil {
@@ -261,5 +268,5 @@ func LookupResource(r api.Registry, name string) *Resource {
 	if action == nil {
 		return nil
 	}
-	return &Resource{action: *action}
+	return &Resource{action: action}
 }

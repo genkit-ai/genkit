@@ -18,6 +18,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/firebase/genkit/go/v2/core"
@@ -95,10 +96,9 @@ type EmbedderOptions struct {
 // for embedding, or return it from a plugin's Init for the framework to
 // register.
 //
-// It implements [api.Action]. It also promotes [core.Action.Run], the typed
-// equivalent of [Embedder.Embed].
+// It implements [api.Action].
 type Embedder struct {
-	action[*EmbedRequest, *EmbedResponse, struct{}]
+	action *core.Action[*EmbedRequest, *EmbedResponse, struct{}] // named, not embedded; see Model
 }
 
 // Pinned here so that breaking the interface fails the build at the type
@@ -123,6 +123,13 @@ func (e *Embedder) Register(r api.Registry) { e.action.Register(r) }
 // Desc returns the embedder's action descriptor: its name, schemas, and
 // metadata.
 func (e *Embedder) Desc() api.ActionDesc { return e.action.Desc() }
+
+// RunJSON runs the embedder with a JSON-encoded [EmbedRequest] and returns the
+// JSON-encoded [EmbedResponse]. The framework calls it to serve the embedder;
+// application code calls [Embedder.Embed].
+func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+	return e.action.RunJSON(ctx, input, cb)
+}
 
 // NewEmbedder creates an unregistered [Embedder]: return it from a
 // plugin's Init for the framework to register, or call
@@ -170,7 +177,7 @@ func NewEmbedder[Config any](
 	}, o.Metadata)
 
 	return &Embedder{
-		action: *core.NewAction(api.ActionTypeEmbedder, name, &core.ActionOptions{
+		action: core.NewAction(api.ActionTypeEmbedder, name, &core.ActionOptions{
 			Metadata:    metadata,
 			InputSchema: inputSchema,
 		}, typedConfigFn(func(r *EmbedRequest) *any { return &r.Options }, fn)),
@@ -185,7 +192,7 @@ func LookupEmbedder(r api.Registry, name string) *Embedder {
 	if action == nil {
 		return nil
 	}
-	return &Embedder{*action}
+	return &Embedder{action}
 }
 
 // Embed runs the given [Embedder].
@@ -194,7 +201,7 @@ func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse
 		return nil, status.Errorf(status.ErrInvalidArgument, "Embedder.Embed: embedder called on a nil embedder; check that all embedders are defined")
 	}
 
-	return e.Run(ctx, req, nil)
+	return e.action.Run(ctx, req, nil)
 }
 
 // Embed invokes the embedder with provided options.

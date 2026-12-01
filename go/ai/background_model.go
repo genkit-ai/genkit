@@ -18,6 +18,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/firebase/genkit/go/v2/core"
@@ -25,12 +26,6 @@ import (
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/internal/registry"
 )
-
-// backgroundAction is an unexported alias of [core.BackgroundAction] used as
-// the embedded field in [BackgroundModel]; see the action alias in
-// generate.go for why, including why the promoted methods are redeclared
-// below.
-type backgroundAction[In, Out any] = core.BackgroundAction[In, Out]
 
 // BackgroundModel is a model that runs long operations in the background,
 // backed by registry actions. Create one with [NewBackgroundModel], or
@@ -43,7 +38,7 @@ type backgroundAction[In, Out any] = core.BackgroundAction[In, Out]
 // the three component actions register together through
 // [BackgroundModel.Register].
 type BackgroundModel struct {
-	backgroundAction[*ModelRequest, *ModelResponse]
+	action *core.BackgroundAction[*ModelRequest, *ModelResponse] // named, not embedded; see Model
 }
 
 // Pinned here so that breaking the interface fails the build at the type
@@ -56,7 +51,7 @@ func (b *BackgroundModel) Name() string {
 	if b == nil {
 		return ""
 	}
-	return b.backgroundAction.Name()
+	return b.action.Name()
 }
 
 func (*BackgroundModel) modelArg() {}
@@ -64,10 +59,17 @@ func (*BackgroundModel) modelArg() {}
 // Register registers the model's start, check, and cancel actions with r. The
 // cancel action is registered only if the model supports cancellation. A
 // plugin that returns the model from its Init does not need to call this.
-func (b *BackgroundModel) Register(r api.Registry) { b.backgroundAction.Register(r) }
+func (b *BackgroundModel) Register(r api.Registry) { b.action.Register(r) }
 
 // Desc returns the start action's descriptor: its name, schemas, and metadata.
-func (b *BackgroundModel) Desc() api.ActionDesc { return b.backgroundAction.Desc() }
+func (b *BackgroundModel) Desc() api.ActionDesc { return b.action.Desc() }
+
+// RunJSON starts an operation from a JSON-encoded [ModelRequest] and returns
+// the JSON-encoded [ModelOperation]. The framework calls it to serve the
+// model; application code calls [BackgroundModel.Start].
+func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+	return b.action.RunJSON(ctx, input, cb)
+}
 
 // Start starts a background operation and returns it without waiting for
 // completion. Poll it with [BackgroundModel.Check].
@@ -75,7 +77,7 @@ func (b *BackgroundModel) Start(ctx context.Context, req *ModelRequest) (*ModelO
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.Start: start called on a nil background model; check that all background models are defined")
 	}
-	return b.backgroundAction.Start(ctx, req)
+	return b.action.Start(ctx, req)
 }
 
 // Check returns the current state of a background operation.
@@ -83,7 +85,7 @@ func (b *BackgroundModel) Check(ctx context.Context, op *ModelOperation) (*Model
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.Check: check called on a nil background model; check that all background models are defined")
 	}
-	return b.backgroundAction.Check(ctx, op)
+	return b.action.Check(ctx, op)
 }
 
 // Cancel cancels a running background operation. It fails with UNAVAILABLE if
@@ -93,12 +95,12 @@ func (b *BackgroundModel) Cancel(ctx context.Context, op *ModelOperation) (*Mode
 	if b == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "BackgroundModel.Cancel: cancel called on a nil background model; check that all background models are defined")
 	}
-	return b.backgroundAction.Cancel(ctx, op)
+	return b.action.Cancel(ctx, op)
 }
 
 // SupportsCancel reports whether the model was defined with a cancel
 // function.
-func (b *BackgroundModel) SupportsCancel() bool { return b.backgroundAction.SupportsCancel() }
+func (b *BackgroundModel) SupportsCancel() bool { return b.action.SupportsCancel() }
 
 // ModelOperation is a background operation for a model.
 type ModelOperation = core.Operation[*ModelResponse]
@@ -140,7 +142,7 @@ func LookupBackgroundModel(r api.Registry, name string) *BackgroundModel {
 	if action == nil {
 		return nil
 	}
-	return &BackgroundModel{*action}
+	return &BackgroundModel{action}
 }
 
 // NewBackgroundModel creates an unregistered [BackgroundModel]:
@@ -224,7 +226,7 @@ func NewBackgroundModel[Config any](
 			description = ""
 		}
 	}
-	return &BackgroundModel{*core.NewBackgroundAction(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
+	return &BackgroundModel{core.NewBackgroundAction(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
 		Description: description,
 		Metadata:    metadata,
 		InputSchema: inputSchema,

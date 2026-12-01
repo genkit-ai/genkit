@@ -18,6 +18,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -29,7 +30,10 @@ import (
 // A Flow is a user-defined Action. A Flow[In, Out, Stream] represents a function from In to Out.
 // The Stream parameter is for flows that support streaming: providing their results incrementally.
 type Flow[In, Out, Stream any] struct {
-	*Action[In, Out, Stream]
+	// action is a named field rather than an embedded one: callers cannot
+	// replace it, nothing is promoted, and the methods declared on Flow, all
+	// of which godoc shows, are its whole surface.
+	action *Action[In, Out, Stream]
 }
 
 // FlowStreamValue is either a streamed chunk or the final output of a flow,
@@ -107,9 +111,31 @@ func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Ou
 	})
 }
 
+// Name returns the registry name of the flow, or "" for a nil flow.
+func (f *Flow[In, Out, Stream]) Name() string {
+	if f == nil {
+		return ""
+	}
+	return f.action.Name()
+}
+
+// Desc returns the flow's action descriptor: its name, schemas, and metadata.
+func (f *Flow[In, Out, Stream]) Desc() api.ActionDesc { return f.action.Desc() }
+
+// Register registers the flow with r, making it available to lookups and to
+// the Dev UI.
+func (f *Flow[In, Out, Stream]) Register(r api.Registry) { f.action.Register(r) }
+
+// RunJSON runs the flow with JSON-encoded input and returns the JSON-encoded
+// output. The framework calls it to serve the flow; application code calls
+// [Flow.Run] or [Flow.Stream].
+func (f *Flow[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (api.RunResult, error) {
+	return f.action.RunJSON(ctx, input, cb)
+}
+
 // Run runs the flow in the context of another flow.
 func (f *Flow[In, Out, Stream]) Run(ctx context.Context, input In) (Out, error) {
-	return f.Action.Run(ctx, input, nil)
+	return f.action.Run(ctx, input, nil)
 }
 
 // Stream runs the flow in the context of another flow and streams the output.
@@ -140,7 +166,7 @@ func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(
 			}
 			return nil
 		}
-		output, err := f.Action.Run(ctx, input, cb)
+		output, err := f.action.Run(ctx, input, cb)
 		if done || errors.Is(err, errStop) {
 			// Consumer broke out of the loop; don't yield again.
 			return

@@ -74,8 +74,7 @@ func (t ToolName) Name() string {
 //
 // It implements [AnyTool] and [api.Action], so it goes wherever either is
 // accepted: [WithTools], [Hooks.Tools], or the action slice a plugin returns
-// from Init. Unlike the other primitives it holds its action in a named field
-// rather than embedding it, so its documented methods are its whole surface.
+// from Init.
 //
 // An interrupt the tool raises comes back as a part in
 // [ModelResponse.Interrupts]. [ResumableTool.Interrupted] claims
@@ -89,7 +88,11 @@ func (t ToolName) Name() string {
 //		}
 //	}
 type ResumableTool[In, Out, Res any] struct {
-	action   api.Action   // The underlying action.
+	// action is named, not embedded; see Model. Unlike the other primitives it
+	// is an api.Action rather than a typed core.Action: LookupTool wraps a
+	// registered tool as a Tool[any, any] without knowing its input type, so
+	// the field cannot carry the type parameters.
+	action   api.Action
 	registry api.Registry // Registry for schema resolution. Set when registered.
 }
 

@@ -27,15 +27,12 @@ import (
 	"github.com/firebase/genkit/go/v2/internal/registry"
 )
 
-// The concrete primitives redeclare the methods promoted from their embedded
-// core action so that those methods, and the interfaces they satisfy, appear
-// in the package documentation. A redeclared method shadows the promoted one,
-// so a forwarder that calls itself instead of the embedded action recurses
-// until the stack overflows. Exercise every forwarder: Generate and Embed
-// are covered elsewhere, but RunJSON and RunJSON are not called
-// anywhere else in the suite, which is exactly where such a mistake would
-// survive.
-func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
+// The concrete primitives hold their core action in a named field and forward
+// the api.Action methods to it. A forwarder that calls itself instead of the
+// field recurses until the stack overflows. Exercise every forwarder: Generate
+// and Embed are covered elsewhere, but RunJSON is not called anywhere else in
+// the suite, which is exactly where such a mistake would survive.
+func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 	modelFn := func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 	}
@@ -67,6 +64,14 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 			}),
 			atype: api.ActionTypeToolV2,
 			input: `"hi"`,
+		},
+		{
+			name: "resource",
+			action: NewResource("test/resource", &ResourceOptions{URI: "test://doc"}, func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+				return &ResourceOutput{Content: []*Part{NewTextPart("doc")}}, nil
+			}),
+			atype: api.ActionTypeResource,
+			input: `{"uri":"test://doc"}`,
 		},
 		{
 			name: "background model",
@@ -215,4 +220,20 @@ func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
 			t.Error("Cancel() Done = false, want true")
 		}
 	})
+}
+
+// Prompt is not in the table above because it has no Register method: a
+// prompt is registered when it is defined. Its RunJSON forwarder needs the
+// same check.
+func TestPromptRunJSONForwardsToAction(t *testing.T) {
+	r := registry.New()
+	p := DefinePrompt[any](r, "test/prompt", WithPrompt("hi"))
+
+	res, err := p.RunJSON(context.Background(), json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatalf("RunJSON() error: %v", err)
+	}
+	if len(res.Output) == 0 {
+		t.Error("RunJSON() returned no result")
+	}
 }

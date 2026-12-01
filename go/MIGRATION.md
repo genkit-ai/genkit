@@ -597,6 +597,25 @@ A lookup that finds nothing returns a nil pointer. Passing it to
 `ai.WithModel` or `ai.WithEmbedder` acts as if no model or embedder was set,
 the same as the nil interface did in v1.
 
+## The primitives do not expose their core action
+
+A model, background model, embedder, resource, prompt, or flow holds its
+`core.Action` in an unexported field. The methods that each type declares are
+its full API, and the package documentation shows all of them. These changes
+follow:
+
+- `core.Flow` has no `Action` field. Use `Run` or `Stream` on the flow, and
+  `Name`, `Desc`, `Register`, or `RunJSON` where the flow is an `api.Action`.
+- The three-argument `Run(ctx, input, cb)` is removed from the model,
+  background model, and embedder types. Use the method of the type:
+
+| v1 | v2 |
+| --- | --- |
+| `(*ai.ModelAction).Run(ctx, req, cb)` | `(*ai.Model).Generate(ctx, req, cb)` |
+| `(*ai.EmbedderAction).Run(ctx, req, nil)` | `(*ai.Embedder).Embed(ctx, req)` |
+| `(*ai.BackgroundModelAction).Run(ctx, req, nil)` | `(*ai.BackgroundModel).Start(ctx, req)` |
+| `flow.Action.Run(ctx, input, cb)` | `flow.Stream(ctx, input)` |
+
 ## Flow steps take a context, and `FlowStreamValue` replaces `StreamingFlowValue`
 
 `genkit.Run` and `core.Run` pass the step's context to the function, and

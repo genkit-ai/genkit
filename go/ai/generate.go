@@ -91,28 +91,18 @@ type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 // of them (see [NewModel]); callers add behavior with [Middleware].
 type modelMiddleware = core.Middleware[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
-// action is an unexported alias of [core.Action] used as the embedded field
-// in the ai primitives (Model, Embedder, Resource).
-// Embedding via the alias promotes Action's methods without exporting the
-// field itself, so the containment stays an internal detail of each primitive.
-//
-// Each primitive redeclares the promoted methods that callers use (Name,
-// Register, Desc), forwarding to the embedded action: godoc cannot see through
-// an alias into another package, so a promoted method appears in no
-// documentation and no doc link to it resolves. RunJSON, which the framework
-// calls, is left promoted. Name also answers for a nil primitive, which a
-// lookup that found nothing returns.
-type action[In, Out, Stream any] = core.Action[In, Out, Stream]
-
 // Model is a generative model backed by a registry action. Create one with
 // [NewModel], or [genkit.DefineModel] in an application, and find a
 // registered one with [LookupModel]. Pass it to [WithModel] to use it for
 // generation, or return it from a plugin's Init for the framework to register.
 //
-// It implements [api.Action]. It also promotes [core.Action.Run], the typed
-// equivalent of [Model.Generate].
+// It implements [api.Action].
 type Model struct {
-	action[*ModelRequest, *ModelResponse, *ModelResponseChunk]
+	// action is a named field rather than an embedded one, as in every
+	// primitive: callers cannot replace it, nothing is promoted, and the
+	// methods declared on the type, all of which godoc shows, are its whole
+	// surface.
+	action *core.Action[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 }
 
 // Pinned here so that breaking the interface fails the build at the type
@@ -137,6 +127,13 @@ func (m *Model) Register(r api.Registry) { m.action.Register(r) }
 
 // Desc returns the model's action descriptor: its name, schemas, and metadata.
 func (m *Model) Desc() api.ActionDesc { return m.action.Desc() }
+
+// RunJSON runs the model with a JSON-encoded [ModelRequest] and returns the
+// JSON-encoded [ModelResponse]. The framework calls it to serve the model;
+// application code calls [Model.Generate].
+func (m *Model) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+	return m.action.RunJSON(ctx, input, cb)
+}
 
 // generateAction is the type for a utility model generation action that takes in a GenerateActionOptions instead of a ModelRequest.
 type generateAction = core.Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk]
@@ -256,7 +253,7 @@ func NewModel[Config any](
 		addAutomaticTelemetry(),
 	)(typedFn)
 
-	return &Model{*core.NewStreamingAction(api.ActionTypeModel, name, &core.ActionOptions{
+	return &Model{core.NewStreamingAction(api.ActionTypeModel, name, &core.ActionOptions{
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 	}, rawFn)}
@@ -294,7 +291,7 @@ func LookupModel(r api.Registry, name string) *Model {
 	if action == nil {
 		return nil
 	}
-	return &Model{*action}
+	return &Model{action}
 }
 
 // isAbnormal reports whether generation ended in a way known to carry no
@@ -1665,7 +1662,7 @@ func (m *Model) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamC
 		return nil, status.Errorf(status.ErrInvalidArgument, "Model.Generate: generate called on a nil model; check that all models are defined")
 	}
 
-	return m.Run(ctx, req, cb)
+	return m.action.Run(ctx, req, cb)
 }
 
 // resolveModel returns the model or background model that serves name. arg is

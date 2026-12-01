@@ -49,7 +49,7 @@ import (
 // parsed into Out. A prompt whose In is an interface type, such as the
 // *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
 type Prompt[In, Out, Stream any] struct {
-	core.Action[any, *GenerateActionOptions, struct{}]
+	action *core.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
 	promptOptions
 	registry api.Registry
 }
@@ -176,7 +176,7 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 
 	a := core.NewAction(api.ActionTypeExecutablePrompt, name, &core.ActionOptions{Description: p.Description, Metadata: metadata, InputSchema: p.InputSchema}, p.buildRequest)
 	a.Register(r)
-	p.Action = *a
+	p.action = a
 
 	return p
 }
@@ -239,7 +239,7 @@ func LookupPrompt(r api.Registry, name string) *TextPrompt[any] {
 		}
 	}
 	return &TextPrompt[any]{
-		Action:   *action,
+		action:   action,
 		registry: r,
 	}
 }
@@ -530,12 +530,27 @@ func (p *Prompt[In, Out, Stream]) Render(ctx context.Context, input In) (*Genera
 		in = p.Desc().Metadata["prompt"].(map[string]any)["defaultInput"]
 	}
 
-	return p.Run(ctx, in, nil)
+	return p.action.Run(ctx, in, nil)
+}
+
+// Name returns the registry name of the prompt, or "" for a nil prompt.
+func (p *Prompt[In, Out, Stream]) Name() string {
+	if p == nil {
+		return ""
+	}
+	return p.action.Name()
+}
+
+// RunJSON renders the prompt from JSON-encoded input and returns the
+// JSON-encoded [GenerateActionOptions]. The framework calls it to serve the
+// prompt; application code calls [Prompt.Execute] or [Prompt.Render].
+func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+	return p.action.RunJSON(ctx, input, cb)
 }
 
 // Desc returns a descriptor of the prompt with resolved schema references.
 func (p *Prompt[In, Out, Stream]) Desc() api.ActionDesc {
-	desc := p.Action.Desc()
+	desc := p.action.Desc()
 	descMeta := maps.Clone(desc.Metadata)
 	if promptMeta, ok := descMeta["prompt"].(map[string]any); ok {
 		promptMeta = maps.Clone(promptMeta)
