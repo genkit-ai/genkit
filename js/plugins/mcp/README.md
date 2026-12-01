@@ -180,7 +180,6 @@ const mcpHost = defineMcpHost(ai, {
 // Reading structured data in the default 'content' mode:
 const { metadata } = await someMcpTool(input);
 metadata?.mcp?.structuredContent;
->>>>>>> a7ecff634 (feat(js/plugins/mcp)!: replace multipart and rawToolResponses with toolResponseMode)
 ```
 
 ### Using MCP Actions (Tools, Prompts)
@@ -192,15 +191,6 @@ MCP prompts can be fetched using `mcpHost.getPrompt(ai, serverName, promptName)`
 All MCP actions (tools, prompts, resources) are namespaced.
 - For `defineMcpHost`, the namespace is the key you provide for that server in the `mcpServers` configuration (e.g., `localFs/read_file`).
 - For `defineMcpClient`, the namespace is the `serverName` option, or the name the server advertises if not set (e.g., `<serverName>/read_file`).
-
-### Tool Responses
-
-MCP tools return a `content` array as opposed to a structured response like most Genkit tools. The Genkit MCP plugin attempts to parse and coerce returned content:
-
-1. If the content is text and valid JSON, it is parsed and returned as a JSON object.
-2. If the content is text but not valid JSON, the raw text is returned.
-3. If the content contains a single non-text part (e.g., an image), that part is returned directly.
-4. If the content contains multiple or mixed parts (e.g., text and an image), the full content response array is returned.
 
 ## MCP Server
 
