@@ -480,6 +480,112 @@ describe('toOpenAiMessages', () => {
       expect(actualOutput).toStrictEqual(test.expectedOutput);
     });
   }
+
+  it('orders parallel tool messages before a single trailing user message for media', () => {
+    const actualOutput = toOpenAIMessages([
+      {
+        role: 'tool',
+        content: [
+          {
+            toolResponse: {
+              ref: 'call_1',
+              name: 'firstShot',
+              output: { ok: true },
+              content: [
+                {
+                  media: {
+                    url: 'data:image/png;base64,AAA',
+                    contentType: 'image/png',
+                  },
+                },
+              ],
+            },
+          },
+          {
+            toolResponse: {
+              ref: 'call_2',
+              name: 'secondShot',
+              output: { ok: true },
+              content: [
+                {
+                  media: {
+                    url: 'data:image/jpeg;base64,BBB',
+                    contentType: 'image/jpeg',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(actualOutput).toStrictEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content: '{"ok":true}\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'tool',
+        tool_call_id: 'call_2',
+        content: '{"ok":true}\n\n[1 media part(s) follow in the next message]',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Media returned by tool "firstShot":' },
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/png;base64,AAA', detail: 'auto' },
+          },
+          { type: 'text', text: 'Media returned by tool "secondShot":' },
+          {
+            type: 'image_url',
+            image_url: { url: 'data:image/jpeg;base64,BBB', detail: 'auto' },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('degrades tool response images to notes when media is disabled', () => {
+    const actualOutput = toOpenAIMessages(
+      [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                ref: 'call_1',
+                name: 'screenshot',
+                output: { ok: true },
+                content: [
+                  {
+                    media: {
+                      url: 'data:image/png;base64,AAA',
+                      contentType: 'image/png',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      'auto',
+      { media: false }
+    );
+
+    expect(actualOutput).toStrictEqual([
+      {
+        role: 'tool',
+        tool_call_id: 'call_1',
+        content:
+          '{"ok":true}\n\n[image/png content omitted: not supported by the model]',
+      },
+    ]);
+  });
 });
 
 describe('fromOpenAiToolCall', () => {

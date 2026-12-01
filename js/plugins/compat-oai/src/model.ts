@@ -375,8 +375,8 @@ export function toOpenAIMessages(
       }
       case 'tool': {
         // Tool messages only carry text: text content is appended to the
-        // output, media is sent in a user message right after the tool
-        // messages (the plugin declares `supports.toolResponseContent`).
+        // output, and media is sent in a user message right after the tool
+        // messages.
         const media: ChatCompletionContentPart[] = [];
         for (const part of msg.toolResponseParts()) {
           const { name, ref, output, content = [] } = part.toolResponse;
@@ -912,8 +912,6 @@ export function defineCompatOpenAIModel<
     {
       name: actionName,
       ...modelRef?.info,
-      // Tool response content is handled by toOpenAIMessages.
-      supports: { toolResponseContent: true, ...modelRef?.info?.supports },
       configSchema: modelRef?.configSchema,
     },
     openAIModelRunner(

@@ -75,7 +75,6 @@ const GENERIC_MODEL_INFO = {
     multiturn: true,
     media: true,
     tools: true,
-    toolResponseContent: true,
     toolChoice: true,
     systemRole: true,
     constrained: 'all',
@@ -234,7 +233,6 @@ function defineOllamaModel(
         multiturn: !model.type || model.type === 'chat',
         systemRole: true,
         tools: model.supports?.tools,
-        toolResponseContent: true,
       },
     },
     async (input, { streamingRequested, sendChunk }) => {
