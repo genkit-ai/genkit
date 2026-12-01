@@ -1951,14 +1951,63 @@ describe('Interaction Converters', () => {
           name: 'filesTool',
           call_id: 'call-1',
           result: [
-            { type: 'document', mime_type: 'application/pdf', data: 'ABC' },
-            { type: 'audio', mime_type: 'audio/wav', data: 'UklG' },
-            { type: 'text', text: 'the password is KIWI9' },
             {
               type: 'text',
-              text: '[application/gzip content omitted: not supported by the model]',
+              text: [
+                'the password is KIWI9',
+                '[application/gzip content omitted: not supported by the model]',
+                'Resource: demo://resource/1',
+              ].join('\n\n'),
             },
-            { type: 'text', text: 'Resource: demo://resource/1' },
+            { type: 'document', mime_type: 'application/pdf', data: 'ABC' },
+            { type: 'audio', mime_type: 'audio/wav', data: 'UklG' },
+          ],
+        },
+      ]);
+    });
+
+    it('coalesces structured output and content text ahead of media', () => {
+      const messages: MessageData[] = [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'paperTool',
+                ref: 'call-2',
+                output: { docId: 'paper-1' },
+                content: [
+                  {
+                    media: {
+                      url: 'data:application/pdf;base64,ABC',
+                      contentType: 'application/pdf',
+                    },
+                  },
+                  {
+                    media: {
+                      url: 'data:text/plain,PASSCODE-KIWI9',
+                      contentType: 'text/plain',
+                    },
+                  },
+                  { resource: { uri: 'demo://doc/alpha' } },
+                ],
+              },
+            },
+          ],
+        },
+      ];
+      const steps = toInteractionSteps(messages);
+      assert.deepStrictEqual(steps, [
+        {
+          type: 'function_result',
+          name: 'paperTool',
+          call_id: 'call-2',
+          result: [
+            {
+              type: 'text',
+              text: '{"docId":"paper-1"}\n\nPASSCODE-KIWI9\n\nResource: demo://doc/alpha',
+            },
+            { type: 'document', mime_type: 'application/pdf', data: 'ABC' },
           ],
         },
       ]);

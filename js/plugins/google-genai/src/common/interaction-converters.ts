@@ -1161,15 +1161,28 @@ export function toInteractionSteps(messages: MessageData[]): Step[] {
         let result: unknown = part.toolResponse.output;
 
         if (part.toolResponse.content && part.toolResponse.content.length > 0) {
-          const contentParts: FunctionResultSubcontent[] = [];
+          // Vertex AI Interactions parses a JSON-shaped text block as the whole
+          // function response and drops subsequent text blocks in the array, so
+          // coalesce all text parts into one block ahead of the media parts.
+          const texts: string[] = [];
+          const mediaParts: FunctionResultSubcontent[] = [];
           if (result !== undefined) {
-            const outputText =
-              typeof result === 'string' ? result : JSON.stringify(result);
-            contentParts.push({ type: 'text', text: outputText });
+            texts.push(
+              typeof result === 'string' ? result : JSON.stringify(result)
+            );
           }
           for (const p of part.toolResponse.content) {
-            contentParts.push(toInteractionToolResultContent(p));
+            const converted = toInteractionToolResultContent(p);
+            if (converted.type === 'text') {
+              if (converted.text !== undefined) texts.push(converted.text);
+            } else mediaParts.push(converted);
           }
+          const contentParts: FunctionResultSubcontent[] = [
+            ...(texts.length
+              ? [{ type: 'text' as const, text: texts.join('\n\n') }]
+              : []),
+            ...mediaParts,
+          ];
           result = contentParts;
         } else if (
           (typeof result !== 'object' && typeof result !== 'string') ||
