@@ -314,8 +314,7 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
   /**
    * Converts a tool response content part to a `tool_result` block. Parts
    * Anthropic doesn't accept in tool results (audio, video, other files,
-   * resources) are degraded to text notes instead of failing the request (the
-   * plugin declares `supports.toolResponseContent`).
+   * resources) are degraded to text notes instead of failing the request.
    */
   protected toAnthropicToolResultContentPart(
     part: Part
@@ -330,10 +329,14 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
     const inline = this.extractDataFromBase64Url(url);
     const contentType = part.media.contentType || inline?.contentType || '';
     if (contentType === 'application/pdf') {
-      return {
-        type: 'document',
-        source: this.toPdfDocumentSource({ url, contentType }),
-      } as RunnerToolResponseContent<ApiTypes>;
+      try {
+        return {
+          type: 'document',
+          source: this.toPdfDocumentSource({ url, contentType }),
+        } as RunnerToolResponseContent<ApiTypes>;
+      } catch {
+        // Malformed PDF source: fall through to the note below.
+      }
     }
     if (this.isMediaType(contentType)) {
       return {
@@ -341,6 +344,12 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
         source: inline
           ? { type: 'base64', data: inline.data, media_type: contentType }
           : { type: 'url', url },
+      } as RunnerToolResponseContent<ApiTypes>;
+    }
+    if (!contentType && !url.startsWith('data:')) {
+      return {
+        type: 'image',
+        source: { type: 'url', url },
       } as RunnerToolResponseContent<ApiTypes>;
     }
     if (contentType.startsWith('text/') && inline) {

@@ -220,6 +220,38 @@ describe('BetaRunner.toAnthropicMessageContent', () => {
     ]);
   });
 
+  it('handles untyped remote URLs and malformed PDF data URLs in tool response content', () => {
+    const runner = createRunner();
+    const part: Part = {
+      toolResponse: {
+        name: 'files',
+        ref: 'tool-edge',
+        content: [
+          { media: { url: 'https://example.com/photo.jpg' } },
+          {
+            media: {
+              url: 'data:application/pdf,not-base64',
+              contentType: 'application/pdf',
+            },
+          },
+        ],
+      },
+    };
+
+    const result = (runner as any).toAnthropicMessageContent(part);
+
+    assert.deepStrictEqual(result.content, [
+      {
+        type: 'image',
+        source: { type: 'url', url: 'https://example.com/photo.jpg' },
+      },
+      {
+        type: 'text',
+        text: '[application/pdf content omitted: not supported by the model]',
+      },
+    ]);
+  });
+
   it('should handle WEBP image data URLs', () => {
     const runner = createRunner();
     const part: Part = {
