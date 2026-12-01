@@ -8,6 +8,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/firebase/genkit/go/core/status"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/genai"
 )
@@ -221,6 +222,16 @@ func TestToGeminiSchemaRecursiveRefs(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "self-reference under legacy definitions",
+			schema:  `{"type":"object","properties":{"next":{"$ref":"#/definitions/Node"}},"definitions":{"Node":{"type":"object","properties":{"next":{"$ref":"#/definitions/Node"}}}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "cycle mixing $defs and definitions spellings",
+			schema:  `{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"}},"$defs":{"Node":{"type":"object","properties":{"next":{"$ref":"#/definitions/Node"}}}},"definitions":{"Node":{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"}}}}}`,
+			wantErr: true,
+		},
+		{
 			name:   "same definition used twice",
 			schema: `{"type":"object","properties":{"from":{"$ref":"#/$defs/Point"},"to":{"$ref":"#/$defs/Point"},"path":{"type":"array","items":{"$ref":"#/$defs/Point"}}},"$defs":{"Point":{"type":"object","properties":{"x":{"type":"number"}}}}}`,
 		},
@@ -237,8 +248,8 @@ func TestToGeminiSchemaRecursiveRefs(t *testing.T) {
 			}
 			got, err := toGeminiSchema(schema, schema)
 			if tt.wantErr {
-				if !errors.Is(err, errRecursiveRef) {
-					t.Fatalf("toGeminiSchema() = %v, %v; want an error wrapping errRecursiveRef", got, err)
+				if !errors.Is(err, errRecursiveRef) || !errors.Is(err, status.ErrInvalidArgument) {
+					t.Fatalf("toGeminiSchema() = %v, %v; want an INVALID_ARGUMENT error wrapping errRecursiveRef", got, err)
 				}
 				return
 			}
@@ -249,5 +260,26 @@ func TestToGeminiSchemaRecursiveRefs(t *testing.T) {
 				t.Errorf("toGeminiSchema() = %+v, want an object with properties", got)
 			}
 		})
+	}
+}
+
+// TestToGeminiSchemaRecursiveRefInGoBuiltAnyOf covers an anyOf built in Go as
+// []map[string]any rather than decoded from JSON.
+func TestToGeminiSchemaRecursiveRefInGoBuiltAnyOf(t *testing.T) {
+	node := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"next": map[string]any{
+				"anyOf": []map[string]any{{"$ref": "#/$defs/Node"}, {"type": "null"}},
+			},
+		},
+	}
+	schema := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"next": map[string]any{"$ref": "#/$defs/Node"}},
+		"$defs":      map[string]any{"Node": node},
+	}
+	if got, err := toGeminiSchema(schema, schema); !errors.Is(err, errRecursiveRef) {
+		t.Fatalf("toGeminiSchema() = %v, %v; want an error wrapping errRecursiveRef", got, err)
 	}
 }
