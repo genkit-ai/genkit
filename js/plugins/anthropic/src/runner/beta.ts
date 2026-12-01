@@ -412,7 +412,6 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
       },
-      custom: message,
       raw: message,
     };
   }

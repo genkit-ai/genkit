@@ -1988,7 +1988,6 @@ function fromFailedInteraction(
         content: [],
         ...interactionMessageMetadata(interaction),
       },
-      custom: interaction,
       raw: interaction,
       ...(interaction.usage
         ? { usage: fromInteractionUsage(interaction.usage) }
@@ -2070,7 +2069,6 @@ export function fromInteractionSync(
           }
         : {}),
     },
-    custom: interaction,
     raw: interaction,
     ...(interaction.usage
       ? { usage: fromInteractionUsage(interaction.usage) }
@@ -2323,7 +2321,6 @@ export function fromInteraction(
               }
             : {}),
         },
-        custom: interaction,
         raw: interaction,
         ...(interaction.usage
           ? { usage: fromInteractionUsage(interaction.usage) }

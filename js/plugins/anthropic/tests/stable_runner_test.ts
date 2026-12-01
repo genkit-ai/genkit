@@ -923,7 +923,7 @@ describe('fromAnthropicResponse', () => {
   const testCases: {
     should: string;
     message: Message;
-    expectedOutput: Omit<GenerateResponseData, 'custom'>;
+    expectedOutput: Pick<GenerateResponseData, 'candidates' | 'usage'>;
   }[] = [
     {
       should: 'should work with text content',
@@ -1103,9 +1103,8 @@ describe('fromAnthropicResponse', () => {
   for (const test of testCases) {
     it(test.should, () => {
       const actualOutput = testRunner.fromAnthropicResponse(test.message);
-      // Check custom field exists and is the message
-      assert.ok(actualOutput.custom);
-      assert.strictEqual(actualOutput.custom, test.message);
+      // The provider message is returned unchanged as `raw`.
+      assert.strictEqual(actualOutput.raw, test.message);
       // Check the rest
       assert.deepStrictEqual(
         {

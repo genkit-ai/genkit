@@ -59,10 +59,14 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   error?: RuntimeError;
   /** Usage information. */
   usage: GenerationUsage;
-  /** Provider-specific response data. */
-  custom: unknown;
-  /** Provider-specific response data. */
+  /** The provider's response, as received, for data Genkit doesn't convert. */
   raw: unknown;
+  /**
+   * Information about this response that doesn't come from the provider,
+   * such as a report from a generate middleware, keyed by the component that
+   * sets it.
+   */
+  metadata?: Record<string, unknown>;
   /** The request that generated this response. */
   request?: GenerateRequest;
   /** Model generation long running operation. */
@@ -107,8 +111,8 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       response.finishMessage || response.candidates?.[0]?.finishMessage;
     this.error = response.error;
     this.usage = response.usage || {};
-    this.custom = response.custom || {};
-    this.raw = response.raw || this.custom;
+    this.raw = response.raw;
+    this.metadata = response.metadata;
     this.request = options?.request;
     this.operation = response?.operation;
   }
@@ -240,12 +244,15 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       finishMessage: this.finishMessage,
       error: this.error,
       usage: this.usage,
-      custom: (this.custom as { toJSON?: () => any }).toJSON?.() || this.custom,
+      raw: this.raw,
+      metadata: this.metadata,
       request: this.request,
       operation: this.operation,
     };
     if (!out.finishMessage) delete out.finishMessage;
     if (!out.error) delete out.error;
+    if (out.raw === undefined) delete out.raw;
+    if (!out.metadata) delete out.metadata;
     if (!out.request) delete out.request;
     if (!out.operation) delete out.operation;
     return out;

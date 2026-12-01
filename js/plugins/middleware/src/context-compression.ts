@@ -2036,9 +2036,9 @@ export const contextCompression: GenerateMiddleware<
           if (isTopLevel && latestCompressionMeta) {
             return {
               ...response,
-              custom: {
-                ...((response.custom as Record<string, unknown>) ?? {}),
-                contextCompression: latestCompressionMeta,
+              metadata: {
+                ...response.metadata,
+                contextCompressionStats: latestCompressionMeta,
               },
             };
           }
@@ -2411,9 +2411,9 @@ export const contextCompression: GenerateMiddleware<
         if (isTopLevel && latestCompressionMeta) {
           return {
             ...response,
-            custom: {
-              ...((response.custom as Record<string, unknown>) ?? {}),
-              contextCompression: latestCompressionMeta,
+            metadata: {
+              ...response.metadata,
+              contextCompressionStats: latestCompressionMeta,
             },
           };
         }

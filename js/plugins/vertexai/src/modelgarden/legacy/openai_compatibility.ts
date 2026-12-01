@@ -285,7 +285,6 @@ export function fromOpenAiChoice(
               : { text: choice.message.content! },
           ],
     },
-    custom: {},
   };
 }
 
@@ -310,7 +309,6 @@ export function fromOpenAiChunkChoice(
               : { text: choice.delta.content! },
           ],
     },
-    custom: {},
   };
 }
 
@@ -420,7 +418,7 @@ export function openaiCompatibleModel<C extends typeof OpenAIConfigSchema>(
           outputTokens: response.usage?.completion_tokens,
           totalTokens: response.usage?.total_tokens,
         },
-        custom: response,
+        raw: response,
       };
     }
   );

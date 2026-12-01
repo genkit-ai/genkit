@@ -365,9 +365,15 @@ export const ModelResponseSchema = wireObject({
    * instead, and a resumed run counts only its own calls.
    */
   totalUsage: GenerationUsageSchema.optional(),
-  /** @deprecated use `raw` instead */
-  custom: z.unknown().optional(),
+  /** The provider's response, as received, for data Genkit doesn't convert. */
   raw: z.unknown().optional(),
+  /**
+   * Information about this response that doesn't come from the provider,
+   * such as a report from a generate middleware (e.g. the
+   * `contextCompressionStats` of `contextCompression()`), keyed by the
+   * component that sets it.
+   */
+  metadata: z.record(z.string(), z.unknown()).optional(),
   request: GenerateRequestSchema.optional(),
   operation: OperationSchema.optional(),
 });

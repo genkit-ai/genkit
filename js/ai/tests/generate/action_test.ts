@@ -98,6 +98,12 @@ describe('spec', () => {
             key: `/tool/${t.name}`,
           }));
       }
+      // The shared spec still expects the deprecated response `custom`, which
+      // the JS response no longer has. Drop it here until all languages have
+      // removed it and the yaml file can be updated.
+      if (test.expectResponse) {
+        Reflect.deleteProperty(test.expectResponse, 'custom');
+      }
 
       if (test.stream) {
         const { output, stream } = action.stream(test.input);

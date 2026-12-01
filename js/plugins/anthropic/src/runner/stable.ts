@@ -479,7 +479,6 @@ export class Runner extends BaseRunner<RunnerTypes> {
             response.usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
         },
       },
-      custom: response,
       raw: response,
     };
   }

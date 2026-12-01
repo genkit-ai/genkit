@@ -479,6 +479,25 @@ describe('generate', () => {
     );
   });
 
+  it("returns the model's raw response", async () => {
+    // The provider's response must survive generate(): the action
+    // serializes the model response (toJSON) on the way.
+    const providerResponse = { id: 'resp-1', candidates: [{ index: 0 }] };
+    const rawModel = defineModel(registry, { name: 'rawModel' }, async () => ({
+      message: { role: 'model', content: [{ text: 'hi' }] },
+      finishReason: 'stop',
+      raw: providerResponse,
+    }));
+
+    const response = await generate(registry, {
+      prompt: 'hello',
+      model: rawModel,
+    });
+
+    assert.deepStrictEqual(response.raw, providerResponse);
+    assert.deepStrictEqual(response.toJSON().raw, providerResponse);
+  });
+
   it('applies middleware', async () => {
     const wrapRequest: ModelMiddleware = async (req, next) => {
       return next({

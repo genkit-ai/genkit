@@ -432,7 +432,7 @@ export function defineImagenModel(
           ...getBasicUsageStats(request.messages, candidates),
           custom: { generations: candidates.length },
         },
-        custom: response,
+        raw: response,
       };
     }
   );

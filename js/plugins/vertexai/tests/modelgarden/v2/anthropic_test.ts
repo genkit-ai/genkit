@@ -264,11 +264,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -335,11 +330,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -433,11 +423,6 @@ describe('fromAnthropicResponse', () => {
         },
       },
       expectedOutput: {
-        custom: {
-          id: 'msg_vrtx_123',
-          model: 'claude-opus-4-7',
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',
@@ -541,11 +526,6 @@ describe('fromAnthropicResponse', () => {
         ],
       },
       expectedOutput: {
-        custom: {
-          id: 'abcd1234',
-          model: MODEL_ID,
-          type: 'message',
-        },
         finishReason: 'stop',
         message: {
           role: 'model',

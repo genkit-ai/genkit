@@ -264,7 +264,7 @@ export function fromImagenResponse(
       ...getBasicUsageStats(request.messages, candidates),
       custom: { generations: candidates.length },
     },
-    custom: response,
+    raw: response,
   };
 }
 
@@ -330,7 +330,7 @@ export function fromLyriaResponse(
       ...getBasicUsageStats(request.messages, candidates),
       custom: { generations: candidates.length },
     },
-    custom: response,
+    raw: response,
   };
 }
 

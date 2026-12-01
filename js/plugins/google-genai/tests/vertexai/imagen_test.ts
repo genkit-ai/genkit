@@ -237,7 +237,7 @@ describe('Vertex AI Imagen', () => {
           ...getBasicUsageStats(request.messages, expectedCandidates as any),
           custom: { generations: 2 },
         });
-        assert.deepStrictEqual(result.result.custom, mockResponse);
+        assert.deepStrictEqual(result.result.raw, mockResponse);
       });
 
       it(`should throw an error if model returns no predictions for ${clientOptions.kind}`, async () => {

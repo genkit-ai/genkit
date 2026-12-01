@@ -342,11 +342,6 @@ export function fromMistralResponse(
       inputTokens: response.usage.promptTokens,
       outputTokens: response.usage.completionTokens,
     },
-    custom: {
-      id: response.id,
-      model: response.model,
-      created: response.created,
-    },
     raw: response, // Include the raw response for debugging or additional context
   };
 }
