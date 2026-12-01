@@ -568,6 +568,18 @@ export async function normalizeMiddleware(
   return refs;
 }
 
+function assertGenerateOptionsObject(
+  options: unknown,
+  fnName: 'generate' | 'generateStream'
+): void {
+  if (typeof options === 'string' || Array.isArray(options)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `${fnName}() takes an options object: use ai.${fnName}({ prompt }) instead of ai.${fnName}(prompt).`,
+    });
+  }
+}
+
 /**
  * Generate calls a generative model based on the provided prompt and configuration. If
  * `history` is provided, the generation will include a conversation history in its
@@ -615,18 +627,6 @@ export async function normalizeMiddleware(
  * @param options The options for this generation request.
  * @returns The generated response based on the provided parameters.
  */
-function assertGenerateOptionsObject(
-  options: unknown,
-  fnName: 'generate' | 'generateStream'
-): void {
-  if (typeof options === 'string' || Array.isArray(options)) {
-    throw new GenkitError({
-      status: 'INVALID_ARGUMENT',
-      message: `${fnName}() takes an options object: use ai.${fnName}({ prompt }) instead of ai.${fnName}(prompt).`,
-    });
-  }
-}
-
 export async function generate<
   O extends GenkitSchema = GenkitSchema,
   CustomOptions extends GenkitSchema = GenkitSchema,
