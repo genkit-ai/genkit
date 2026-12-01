@@ -1113,6 +1113,89 @@ ai.defineFlow(
   }
 );
 
+// Speech-to-text with gemini-3.5-transcribe. The audio is made on the fly
+// with a TTS model (two voices, so diarization has something to label), then
+// transcribed. Word timestamps and speaker labels come back as word_info
+// annotations in the text part's metadata.
+async function makeSpeechForTranscription(): Promise<{
+  url: string;
+  contentType: string;
+}> {
+  const { media } = await ai.generate({
+    model: googleAI.model('gemini-3.8-flash-tts'),
+    config: {
+      speechConfig: {
+        multiSpeakerVoiceConfig: {
+          speakerVoiceConfigs: [
+            {
+              speaker: 'Ana',
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } },
+            },
+            {
+              speaker: 'Ben',
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } },
+            },
+          ],
+        },
+      },
+    },
+    prompt: [
+      {
+        text: 'Did you deploy the Genkit flow to Cloud Run yet?',
+        metadata: { speechMetadata: { speaker: 'Ana' } },
+      },
+      {
+        text: 'Yes, this morning. The BigQuery export works too.',
+        metadata: { speechMetadata: { speaker: 'Ben' } },
+      },
+    ],
+  });
+  if (!media) {
+    throw new Error('no audio returned by the TTS model');
+  }
+  return { url: media.url, contentType: media.contentType ?? 'audio/wav' };
+}
+
+// Known server issue (Dec 2026): with customVocabulary set, the server returns
+// only the first speaker's line (Ana's). The request is correct, so the flow
+// keeps sending it; without the vocabulary both lines come back.
+ai.defineFlow('transcribe-speech', async () => {
+  const audio = await makeSpeechForTranscription();
+  const { text } = await ai.generate({
+    model: googleAI.model('gemini-3.5-transcribe'),
+    prompt: [{ media: audio }],
+    config: {
+      transcriptionConfig: {
+        languageCodes: ['en-US'],
+        customVocabulary: ['Genkit', 'BigQuery', 'Cloud Run'],
+      },
+    },
+  });
+  return { audio: audio.url, transcript: text };
+});
+
+ai.defineFlow('transcribe-speakers-and-timestamps', async () => {
+  const audio = await makeSpeechForTranscription();
+  const { text, message } = await ai.generate({
+    model: googleAI.model('gemini-3.5-transcribe'),
+    prompt: [{ media: audio }],
+    config: {
+      transcriptionConfig: {
+        mode: {
+          type: 'verbatim',
+          timestampGranularities: ['word'],
+          diarizationMode: 'speaker',
+        },
+      },
+    },
+  });
+  const annotations = message?.content.flatMap((p) => {
+    const value = p.metadata?.annotations;
+    return Array.isArray(value) ? value : [];
+  });
+  return { audio: audio.url, transcript: text, words: annotations };
+});
+
 // Expressive TTS with the 3.8 models: the text is read verbatim, so delivery
 // goes in speechMetadata.style (not in the text), point-in-time vocal events
 // are inline angle-bracket tags (<laugh>, <short pause>, ...), and CAPITALS
@@ -1299,11 +1382,12 @@ ai.defineFlow(
 // see videoFormat for other sizes.
 ai.defineFlow('omni-text-to-video', async () => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt:
       'A paper boat floating down a rain-filled gutter, continuous shot, with the sound of rain.',
     config: {
-      videoFormat: { aspectRatio: '9:16', resolution: '360p' },
+      // duration: whole seconds, 3s to 15s (10s by default).
+      videoFormat: { aspectRatio: '9:16', resolution: '360p', duration: '4s' },
     },
   });
   if (!media) {
@@ -1322,7 +1406,7 @@ ai.defineFlow('omni-image-to-video', async () => {
   // A living room with a grey sofa in front of sheer white curtains.
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         media: {
@@ -1352,7 +1436,7 @@ ai.defineFlow('omni-image-to-video', async () => {
 ai.defineFlow('omni-edit-video', async () => {
   const config = { store: true, videoFormat: { resolution: '360p' } };
   const original = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt: 'A woman playing violin outdoors.',
     config,
   });
@@ -1361,7 +1445,7 @@ ai.defineFlow('omni-edit-video', async () => {
   }
 
   const edited = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     messages: [
       ...original.messages,
       {
@@ -1385,7 +1469,7 @@ ai.defineFlow('omni-edit-video', async () => {
 // become ACTIVE, and downloading it needs the API key.
 ai.defineFlow('omni-uri-delivery', async () => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt: 'A beautiful sunset over a calm ocean, with gentle waves.',
     config: {
       store: true,
@@ -1499,16 +1583,17 @@ ai.defineFlow('external-image-url', async () => {
   return text;
 });
 
-// Gemini 4 thinkingLevel config
+// Gemini 4 thinkingLevel config. gemini-4-neon (like gemini-4-hydrogen)
+// supports XHIGH as well; Gemini 4 models don't support MINIMAL.
 ai.defineFlow(
   {
     name: 'thinking-level',
-    inputSchema: z.enum(['LOW', 'MEDIUM', 'HIGH']),
+    inputSchema: z.enum(['LOW', 'MEDIUM', 'HIGH', 'XHIGH']).default('XHIGH'),
     outputSchema: z.any(),
   },
   async (level) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-4-argon'),
+      model: googleAI.model('gemini-4-neon'),
       prompt: [
         'Alice, Bob, and Carol each live in a different house on the ',
         'same street: red, green, and blue. The person who lives in the red house ',

@@ -350,11 +350,13 @@ export const GeminiConfigSchema = z.looseObject({
         )
         .optional(),
       thinkingLevel: z
-        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'])
+        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
         .describe(
-          'For Gemini 3.0 - Indicates the thinking level. A higher level ' +
-            'is associated with more detailed thinking, which is needed for solving ' +
-            'more complex tasks.'
+          'For Gemini 3.0 and later - Indicates the thinking level. A higher ' +
+            'level is associated with more detailed thinking, which is needed ' +
+            'for solving more complex tasks. Supported levels depend on the ' +
+            'model (e.g. XHIGH on gemini-4-neon and gemini-4-hydrogen; no ' +
+            'MINIMAL on Gemini 4 models).'
         )
         .optional(),
     })
@@ -422,6 +424,87 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
 export type GeminiTtsConfigSchemaType = typeof GeminiTtsConfigSchema;
 export type GeminiTtsConfig = InferOutput<GeminiTtsConfigSchemaType>;
 
+/**
+ * Config for speech-to-text models such as gemini-3.5-transcribe.
+ * See https://ai.google.dev/gemini-api/docs/transcribe
+ */
+export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
+  transcriptionConfig: z
+    .object({
+      languageCodes: z
+        .array(z.string())
+        .describe(
+          'BCP-47 language codes of the audio (e.g. ["en-US"]). If not set ' +
+            'or empty, the language is detected automatically.'
+        )
+        .optional(),
+      customVocabulary: z
+        .array(z.string())
+        .describe(
+          'Terms, acronyms or names to bias recognition toward (up to ' +
+            '1,000). Not combinable with speaker diarization or word ' +
+            'timestamps.'
+        )
+        .optional(),
+      mode: z
+        .union([
+          z.enum(['smart', 'verbatim']),
+          z
+            .object({
+              type: z.literal('smart'),
+              sourceText: z
+                .string()
+                .describe(
+                  'Existing text (up to 64 KiB) to edit or rewrite with ' +
+                    'spoken instructions.'
+                )
+                .optional(),
+            })
+            .passthrough(),
+          z
+            .object({
+              type: z.literal('verbatim'),
+              timestampGranularities: z
+                .array(
+                  z.union([
+                    z.enum(['word']),
+                    z.custom<string & {}>((val) => typeof val === 'string'),
+                  ])
+                )
+                .describe(
+                  'Timestamps to return: ["word"] adds word start and end ' +
+                    'offsets (word_info annotations).'
+                )
+                .optional(),
+              diarizationMode: z
+                .union([
+                  z.enum(['speaker']),
+                  z.custom<string & {}>((val) => typeof val === 'string'),
+                ])
+                .describe(
+                  '"speaker" labels each word with its speaker (word_info ' +
+                    'annotations).'
+                )
+                .optional(),
+            })
+            .passthrough(),
+          z.custom<string & {}>((val) => typeof val === 'string'),
+        ])
+        .describe(
+          'Transcription mode. Verbatim (the default) or "smart" (removes ' +
+            'disfluencies, applies formatting and voice editing). Use the ' +
+            'object form for mode options.'
+        )
+        .optional(),
+    })
+    .describe('Speech recognition settings.')
+    .passthrough()
+    .optional(),
+}).passthrough();
+export type GeminiTranscribeConfigSchemaType =
+  typeof GeminiTranscribeConfigSchema;
+export type GeminiTranscribeConfig = z.infer<GeminiTranscribeConfigSchemaType>;
+
 export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
   imageConfig: z
     .object({
@@ -478,7 +561,7 @@ export type GeminiImageConfigSchemaType = typeof GeminiImageConfigSchema;
 export type GeminiImageConfig = InferOutput<GeminiImageConfigSchemaType>;
 
 /**
- * Config for video generation models such as gemini-omni-1.1-flash.
+ * Config for video generation models such as gemini-omni-1.2-flash.
  * See https://ai.google.dev/gemini-api/docs/omni
  */
 export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
@@ -514,6 +597,15 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
           'How the video is returned. By default it is returned inline. ' +
             '"uri" returns a Files API URI instead, which is recommended ' +
             'for large videos (requires store: true).'
+        )
+        .optional(),
+      duration: z
+        .string()
+        .describe(
+          'Length of the generated video in whole seconds, e.g. "8s". ' +
+            'Defaults to 10s. Supported range depends on the model ' +
+            '(gemini-omni-1.2-flash: 3s to 15s, 3s to 10s for first and last ' +
+            'frame interpolation and extension).'
         )
         .optional(),
     })
@@ -566,6 +658,7 @@ export type GemmaConfig = InferOutput<GemmaConfigSchemaType>;
 type ConfigSchemaType =
   | GeminiConfigSchemaType
   | GeminiTtsConfigSchemaType
+  | GeminiTranscribeConfigSchemaType
   | GeminiImageConfigSchemaType
   | GeminiVideoConfigSchemaType
   | GemmaConfigSchemaType;
@@ -615,6 +708,24 @@ const GENERIC_TTS_MODEL = commonRef(
   },
   GeminiTtsConfigSchema
 );
+// Speech-to-text: audio in, the transcript out as text (with word_info
+// annotations when word timestamps or diarization are on). No tools,
+// thinking or structured output (per the model page).
+const GENERIC_TRANSCRIBE_MODEL = commonRef(
+  'gemini-transcribe',
+  {
+    supports: {
+      multiturn: true,
+      media: true,
+      tools: false,
+      toolChoice: false,
+      systemRole: true,
+      constrained: 'none',
+      output: ['text'],
+    },
+  },
+  GeminiTranscribeConfigSchema
+);
 const GENERIC_IMAGE_MODEL = commonRef(
   'gemini-image',
   {
@@ -658,6 +769,9 @@ const KNOWN_GEMINI_MODELS = {
   'gemini-pro-latest': commonRef('gemini-pro-latest'),
   'gemini-flash-latest': commonRef('gemini-flash-latest'),
   'gemini-flash-lite-latest': commonRef('gemini-flash-lite-latest'),
+  'gemini-4-carbon': commonRef('gemini-4-carbon'),
+  'gemini-4-neon': commonRef('gemini-4-neon'),
+  'gemini-4-hydrogen': commonRef('gemini-4-hydrogen'),
   'gemini-4-argon': commonRef('gemini-4-argon'),
   'gemini-3.8-flash': commonRef('gemini-3.8-flash'),
   'gemini-3.6-flash': commonRef('gemini-3.6-flash'),
@@ -694,6 +808,7 @@ export function isGeminiModelName(value: string): value is GeminiModelName {
   return (
     value.startsWith('gemini-') &&
     !isTTSModelName(value) &&
+    !isTranscribeModelName(value) &&
     !isImageModelName(value) &&
     !isVideoModelName(value)
   );
@@ -715,6 +830,21 @@ export type KnownTtsModels = keyof typeof KNOWN_TTS_MODELS;
 export type TTSModelName = `gemini-${string}-tts${string}`;
 export function isTTSModelName(value: string): value is TTSModelName {
   return value.startsWith('gemini-') && value.includes('-tts');
+}
+
+const KNOWN_TRANSCRIBE_MODELS = {
+  'gemini-3.5-transcribe': commonRef(
+    'gemini-3.5-transcribe',
+    { ...GENERIC_TRANSCRIBE_MODEL.info },
+    GeminiTranscribeConfigSchema
+  ),
+} as const;
+export type KnownTranscribeModels = keyof typeof KNOWN_TRANSCRIBE_MODELS;
+export type TranscribeModelName = `gemini-${string}-transcribe${string}`;
+export function isTranscribeModelName(
+  value: string
+): value is TranscribeModelName {
+  return value.startsWith('gemini-') && value.includes('-transcribe');
 }
 
 const KNOWN_IMAGE_MODELS = {
@@ -740,6 +870,12 @@ const KNOWN_IMAGE_MODELS = {
     GeminiImageConfigSchema,
     false
   ),
+  'gemini-3.1-flash-image': commonRef(
+    'gemini-3.1-flash-image',
+    { ...GENERIC_IMAGE_MODEL.info },
+    GeminiImageConfigSchema,
+    false
+  ),
 } as const;
 export type KnownImageModels = keyof typeof KNOWN_IMAGE_MODELS;
 export type ImageModelName =
@@ -753,8 +889,8 @@ export function isImageModelName(value: string): value is ImageModelName {
 }
 
 const KNOWN_VIDEO_MODELS = {
-  'gemini-omni-1.1-flash': commonRef(
-    'gemini-omni-1.1-flash',
+  'gemini-omni-1.2-flash': commonRef(
+    'gemini-omni-1.2-flash',
     { ...GENERIC_VIDEO_MODEL.info },
     GeminiVideoConfigSchema
   ),
@@ -789,23 +925,30 @@ export function isGemmaModelName(value: string): value is GemmaModelName {
 // are still registered as actions, but aren't in the Known*Models types, so
 // they don't show up in autocomplete. Set `stage` on each one (keeping the
 // default `supports`):
-// - 'deprecated': deprecated by Google, or < 1 month from shutdown.
+// - 'deprecated': < 30 days from its shutdown date, or the server already
+//   routes it to another model. (A recommended replacement without a
+//   shutdown date doesn't hide a model.)
 // - 'legacy': not deprecated, but no longer offered to new projects.
 const HIDDEN_MODELS = {
-  // Gemini 2.5: Google limits access to accounts that used it before; new
-  // projects should use newer models.
+  // Deprecated: from Dec 1 2026 the server routes requests for these to
+  // gemini-3.8-flash (2.5 Pro) and gemini-3.5-flash-lite (2.5 Flash). Still
+  // sent through generateContent, as before: the routing happens on the
+  // server.
   'gemini-2.5-pro': commonRef(
     'gemini-2.5-pro',
-    { ...GENERIC_MODEL.info, stage: 'legacy' },
+    { ...GENERIC_MODEL.info, stage: 'deprecated' },
     GeminiConfigSchema,
     false
   ),
   'gemini-2.5-flash': commonRef(
     'gemini-2.5-flash',
-    { ...GENERIC_MODEL.info, stage: 'legacy' },
+    { ...GENERIC_MODEL.info, stage: 'deprecated' },
     GeminiConfigSchema,
     false
   ),
+
+  // Gemini 2.5: Google limits access to accounts that used it before; new
+  // projects should use newer models.
   'gemini-2.5-flash-lite': commonRef(
     'gemini-2.5-flash-lite',
     { ...GENERIC_MODEL.info, stage: 'legacy' },
@@ -819,7 +962,8 @@ const HIDDEN_MODELS = {
     false
   ),
 
-  // Shut down on Nov 17 2026.
+  // Deprecated; shutdown date Dec 18 2026 (deprecations page, Nov 30 2026).
+  // Still answered on Nov 30 2026. Remove once the server returns 404.
   'gemini-2.5-flash-preview-tts': commonRef(
     'gemini-2.5-flash-preview-tts',
     { ...GENERIC_TTS_MODEL.info, stage: 'deprecated' },
@@ -848,19 +992,12 @@ const HIDDEN_MODELS = {
     GeminiConfigSchema,
     false
   ),
-
-  // Deprecated (no shutdown date yet); replaced by gemini-nano-banana-2.1.
-  'gemini-3.1-flash-image': commonRef(
-    'gemini-3.1-flash-image',
-    { ...GENERIC_IMAGE_MODEL.info, stage: 'deprecated' },
-    GeminiImageConfigSchema,
-    false
-  ),
 } as const;
 
 const KNOWN_MODELS = {
   ...KNOWN_GEMINI_MODELS,
   ...KNOWN_TTS_MODELS,
+  ...KNOWN_TRANSCRIBE_MODELS,
   ...KNOWN_IMAGE_MODELS,
   ...KNOWN_VIDEO_MODELS,
   ...KNOWN_GEMMA_MODELS,
@@ -894,6 +1031,15 @@ export function model(
       config,
       configSchema: GeminiTtsConfigSchema,
       info: { ...GENERIC_TTS_MODEL.info },
+    });
+  }
+
+  if (isTranscribeModelName(name)) {
+    return modelRef({
+      name: `googleai/${name}`,
+      config,
+      configSchema: GeminiTranscribeConfigSchema,
+      info: { ...GENERIC_TRANSCRIBE_MODEL.info },
     });
   }
 
@@ -940,7 +1086,8 @@ export function listActions(
 ): ActionMetadata[] {
   return (
     models
-      .filter((m) => m.supportedGenerationMethods.includes('generateContent'))
+      // Models without the list (e.g. genie-4) don't support generateContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
       // Filter out deprecated
       .filter((m) => !m.description || !m.description.includes('deprecated'))
       .map((m) => {

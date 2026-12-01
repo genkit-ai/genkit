@@ -244,7 +244,7 @@ ai.defineFlow(
 // flows use 360p to keep them fast; see videoFormat for other sizes.
 ai.defineFlow('omni-text-to-video', async () => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     prompt:
       'A paper boat floating down a rain-filled gutter, continuous shot, with the sound of rain.',
     config: {
@@ -262,7 +262,7 @@ ai.defineFlow('omni-image-to-video', async () => {
   // A living room with a grey sofa in front of sheer white curtains.
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         media: {
@@ -292,7 +292,7 @@ ai.defineFlow('omni-image-to-video', async () => {
 ai.defineFlow('omni-edit-video', async () => {
   const config = { store: true, videoFormat: { resolution: '360p' } };
   const original = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     prompt: 'A woman playing violin outdoors.',
     config,
   });
@@ -301,7 +301,7 @@ ai.defineFlow('omni-edit-video', async () => {
   }
 
   const edited = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     messages: [
       ...original.messages,
       {
@@ -320,8 +320,8 @@ ai.defineFlow('omni-edit-video', async () => {
   return { original: original.media, edited: edited.media };
 });
 
-// The other Omni model: fast, conversational video generation. It only
-// supports 720p (the default); other resolutions return a 400.
+// An older Omni model, still served (no shutdown date). It only supports
+// 720p (the default); other resolutions return a 400.
 ai.defineFlow('omni-flash', async () => {
   const { media } = await ai.generate({
     model: vertexAI.model('gemini-omni-flash-preview'),
@@ -464,16 +464,17 @@ ai.defineFlow('paygo', async () => {
   return response;
 });
 
-// thinkingLevel config
+// Gemini 4 thinkingLevel config. gemini-4-hydrogen (like gemini-4-neon)
+// supports XHIGH as well; Gemini 4 models don't support MINIMAL.
 ai.defineFlow(
   {
     name: 'thinking-level',
-    inputSchema: z.enum(['LOW', 'MEDIUM', 'HIGH']).default('LOW'),
+    inputSchema: z.enum(['LOW', 'MEDIUM', 'HIGH', 'XHIGH']).default('XHIGH'),
     outputSchema: z.any(),
   },
   async (level) => {
     const { text } = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: vertexAI.model('gemini-4-hydrogen'),
       prompt: [
         'Alice, Bob, and Carol each live in a different house on the ',
         'same street: red, green, and blue. The person who lives in the red house ',

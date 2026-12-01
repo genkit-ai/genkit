@@ -22,9 +22,10 @@ import { GeminiInteraction } from '../../src/common/interaction-types.js';
 import {
   AntigravityConfigSchema,
   defineModel,
+  listActions,
   model,
 } from '../../src/googleai/antigravity.js';
-import { GoogleAIPluginOptions } from '../../src/googleai/types.js';
+import { GoogleAIPluginOptions, Model } from '../../src/googleai/types.js';
 
 describe('Antigravity', () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -107,6 +108,31 @@ describe('Antigravity', () => {
       await antigravity.run(minimalRequest);
       const body = JSON.parse(fetchStub.lastCall.args[1].body);
       assert.strictEqual(body.agent, 'antigravity-preview-09-2026');
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists only Antigravity models that support generateContent', () => {
+      // antigravity-preview-latest as ListModels returns it (Dec 2026).
+      const latest: Model = {
+        name: 'models/antigravity-preview-latest',
+        version: 'Antigravity Agent Preview Latest',
+        displayName: 'Antigravity Agent Preview Latest',
+        description: 'Latest preview release of Antigravity Agent',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+        supportedGenerationMethods: ['generateContent', 'countTokens'],
+      };
+      // Not seen live: the same model with only a streaming method.
+      const streamingOnly: Model = {
+        ...latest,
+        name: 'models/antigravity-preview-streaming',
+        supportedGenerationMethods: ['bidiGenerateContent'],
+      };
+      assert.deepStrictEqual(
+        listActions([latest, streamingOnly]).map((a) => a.name),
+        ['googleai/antigravity-preview-latest']
+      );
     });
   });
 

@@ -644,7 +644,7 @@ export declare interface ImageConfig {
 }
 
 /**
- * The configuration for video generation (e.g. gemini-omni-1.1-flash).
+ * The configuration for video generation (e.g. gemini-omni-1.2-flash).
  */
 export declare interface VideoConfig {
   /** The kind of generation. Inferred from the prompt if not set. */
@@ -672,7 +672,7 @@ export declare interface ModelGenerationConfig {
   /** The tool choice for the interaction. */
   tool_choice?: string | InteractionToolChoiceConfig;
   /** The level of thought tokens that the model should generate. */
-  thinking_level?: 'minimal' | 'low' | 'medium' | 'high';
+  thinking_level?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   /** Whether to include thought summaries in the response. */
   thinking_summaries?: 'auto' | 'none';
   /** The maximum number of tokens to include in the response. */

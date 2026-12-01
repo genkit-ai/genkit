@@ -22,9 +22,10 @@ import { GeminiInteraction } from '../../src/common/interaction-types.js';
 import {
   LyriaConfigSchema,
   defineModel,
+  listActions,
   model,
 } from '../../src/googleai/lyria.js';
-import { GoogleAIPluginOptions } from '../../src/googleai/types.js';
+import { GoogleAIPluginOptions, Model } from '../../src/googleai/types.js';
 
 describe('Lyria 3', () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -105,6 +106,42 @@ describe('Lyria 3', () => {
       await lyria.run(minimalRequest);
       const body = JSON.parse(fetchStub.lastCall.args[1].body);
       assert.strictEqual(body.model, 'lyria-3.5');
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists only Lyria models that support generateContent', () => {
+      // As ListModels returns them (Dec 2026).
+      const models: Model[] = [
+        {
+          name: 'models/lyria-3-clip-preview',
+          version: 'lyria-3-clip-preview',
+          displayName: 'Lyria 3 Clip Preview',
+          description: 'Lyria 3 30s model Preview',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+          supportedGenerationMethods: ['generateContent', 'countTokens'],
+          temperature: 1,
+          topP: 0.95,
+          topK: 64,
+          maxTemperature: 2,
+        },
+        {
+          // Streaming only: not callable through this plugin.
+          name: 'models/lyria-realtime-exp',
+          version: 'lyria-realtime-exp',
+          displayName: 'Lyria Realtime Experimental',
+          description: 'Lyria Realtime Experimental',
+          inputTokenLimit: 1048576,
+          outputTokenLimit: 65536,
+          supportedGenerationMethods: ['bidiGenerateMusic'],
+          modelStage: 'UNSTABLE_EXPERIMENTAL',
+        },
+      ];
+      assert.deepStrictEqual(
+        listActions(models).map((a) => a.name),
+        ['googleai/lyria-3-clip-preview']
+      );
     });
   });
 

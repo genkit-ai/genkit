@@ -412,11 +412,13 @@ export const GeminiConfigSchema = z.looseObject({
         )
         .optional(),
       thinkingLevel: z
-        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'])
+        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
         .describe(
-          'For Gemini 3.0 - Indicates the thinking level. A higher level ' +
-            'is associated with more detailed thinking, which is needed for solving ' +
-            'more complex tasks.'
+          'For Gemini 3.0 and later - Indicates the thinking level. A higher ' +
+            'level is associated with more detailed thinking, which is needed ' +
+            'for solving more complex tasks. Supported levels depend on the ' +
+            'model (e.g. XHIGH on gemini-4-neon and gemini-4-hydrogen; no ' +
+            'MINIMAL on Gemini 4 models).'
         )
         .optional(),
     })
@@ -634,6 +636,15 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
             'delivery is "uri".'
         )
         .optional(),
+      duration: z
+        .string()
+        .describe(
+          'Length of the generated video in whole seconds, e.g. "8s". ' +
+            'Defaults to 10s. Supported range depends on the model ' +
+            '(gemini-omni-1.2-flash: 3s to 15s, 3s to 10s for first and last ' +
+            'frame interpolation and extension).'
+        )
+        .optional(),
     })
     .passthrough()
     .describe('Format of the generated video.')
@@ -745,6 +756,15 @@ const GENERIC_VIDEO_MODEL = commonRef(
 // googleAI plugin) and models whose docs page says the Interactions API isn't
 // supported.
 export const KNOWN_GEMINI_MODELS = {
+  'gemini-4-carbon': commonRef('gemini-4-carbon'),
+  // Allowlist only.
+  'gemini-4-carbon-cyber-permissive': commonRef(
+    'gemini-4-carbon-cyber-permissive'
+  ),
+  'gemini-4-neon': commonRef('gemini-4-neon'),
+  // Allowlist only.
+  'gemini-4-neon-cyber-permissive': commonRef('gemini-4-neon-cyber-permissive'),
+  'gemini-4-hydrogen': commonRef('gemini-4-hydrogen'),
   'gemini-4-argon': commonRef('gemini-4-argon'),
   // Allowlist only.
   'gemini-4-argon-cyber-permissive': commonRef(
@@ -872,6 +892,11 @@ export function isTTSModelName(value?: string): value is TTSModelName {
 
 // Omni video models use the Interactions API.
 export const KNOWN_VIDEO_MODELS = {
+  'gemini-omni-1.2-flash': commonRef(
+    'gemini-omni-1.2-flash',
+    { ...GENERIC_VIDEO_MODEL.info },
+    GeminiVideoConfigSchema
+  ),
   'gemini-omni-1.1-flash-preview': commonRef(
     'gemini-omni-1.1-flash-preview',
     { ...GENERIC_VIDEO_MODEL.info },
@@ -905,7 +930,8 @@ export type KnownModels = keyof typeof KNOWN_MODELS;
 // - 'legacy': not deprecated, but no longer offered to new projects.
 // Remove a model once the server returns 404 for it.
 const HIDDEN_MODELS = {
-  // Retirement date Oct 20 2026; kept until the server stops serving them.
+  // Retirement date Oct 20 2026, but still answering on Nov 30 2026; kept
+  // until the server stops serving them.
   // They aren't on the Interactions API, so they must stay listed (`false`):
   // unlisted names would be sent to the Interactions API.
   'gemini-2.5-pro': commonRef(

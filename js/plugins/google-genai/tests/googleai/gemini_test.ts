@@ -23,6 +23,7 @@ import { CreateInteractionRequest } from '../../src/common/interaction-types.js'
 import {
   GeminiConfigSchema,
   GeminiImageConfigSchema,
+  GeminiTranscribeConfigSchema,
   GeminiTtsConfigSchema,
   GeminiVideoConfigSchema,
   GemmaConfigSchema,
@@ -30,6 +31,7 @@ import {
   defineModel,
   isGeminiModelName,
   isImageModelName,
+  isTranscribeModelName,
   isVideoModelName,
   model,
 } from '../../src/googleai/gemini.js';
@@ -914,6 +916,27 @@ describe('Google AI Gemini', () => {
         );
       });
 
+      it('accepts thinkingLevel XHIGH and sends it as xhigh (Interactions API)', async () => {
+        const model = defineModel('gemini-4-neon', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        await model
+          .run({
+            ...minimalRequest,
+            config: GeminiConfigSchema.parse({
+              thinkingConfig: { thinkingLevel: 'XHIGH' },
+            }),
+          })
+          .catch(() => undefined);
+
+        const apiRequest: CreateInteractionRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.strictEqual(
+          apiRequest.generation_config?.thinking_level,
+          'xhigh'
+        );
+      });
+
       it('never sends thinkingBudget (Interactions API)', async () => {
         const model = defineModel('gemini-flash-latest', defaultPluginOptions);
         mockFetchResponse(defaultApiResponse);
@@ -1379,6 +1402,9 @@ describe('Google AI Gemini', () => {
         'gemini-3.8-flash',
         'gemini-3.8-flash-tts',
         'gemini-3.8-flash-lite-tts',
+        'gemini-omni-1.2-flash',
+        // No longer listed (routed to 1.2 by the server from Dec 3 2026);
+        // unlisted Omni names still go to the Interactions API.
         'gemini-omni-1.1-flash',
       ]) {
         it(`routes ${name} to the Interactions API`, async () => {
@@ -1747,7 +1773,7 @@ describe('Google AI Gemini', () => {
 
       it('sends videoFormat as a video response_format (Interactions API)', async () => {
         const model = defineModel(
-          'gemini-omni-1.1-flash',
+          'gemini-omni-1.2-flash',
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
@@ -1760,6 +1786,7 @@ describe('Google AI Gemini', () => {
                 aspectRatio: '9:16',
                 resolution: '1080p',
                 delivery: 'uri',
+                duration: '8s',
               },
             },
           })
@@ -1773,13 +1800,14 @@ describe('Google AI Gemini', () => {
           aspect_ratio: '9:16',
           resolution: '1080p',
           delivery: 'uri',
+          duration: '8s',
         });
         assert.ok(!('video_format' in (apiRequest.generation_config ?? {})));
       });
 
       it('sends videoConfig as generation_config.video_config (Interactions API)', async () => {
         const model = defineModel(
-          'gemini-omni-1.1-flash',
+          'gemini-omni-1.2-flash',
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
@@ -1798,9 +1826,65 @@ describe('Google AI Gemini', () => {
         });
       });
 
+      describe('transcriptionConfig (Interactions API)', () => {
+        async function sentTranscriptionConfig(
+          transcriptionConfig: unknown
+        ): Promise<unknown> {
+          const model = defineModel(
+            'gemini-3.5-transcribe',
+            defaultPluginOptions
+          );
+          mockFetchResponse(defaultApiResponse);
+          await model
+            .run({ ...minimalRequest, config: { transcriptionConfig } })
+            .catch(() => undefined);
+          const apiRequest: CreateInteractionRequest = JSON.parse(
+            fetchStub.lastCall.args[1].body
+          );
+          assert.match(fetchStub.lastCall.args[0], /\/interactions/);
+          return apiRequest.generation_config?.['transcription_config'];
+        }
+
+        it('sends camelCase fields in snake_case, nested mode fields too', async () => {
+          assert.deepStrictEqual(
+            await sentTranscriptionConfig({
+              languageCodes: ['en-US'],
+              mode: {
+                type: 'verbatim',
+                timestampGranularities: ['word'],
+                diarizationMode: 'speaker',
+              },
+            }),
+            {
+              language_codes: ['en-US'],
+              mode: {
+                type: 'verbatim',
+                timestamp_granularities: ['word'],
+                diarization_mode: 'speaker',
+              },
+            }
+          );
+        });
+
+        it('sends snake_case input unchanged', async () => {
+          const config = {
+            custom_vocabulary: ['Genkit', 'BigQuery'],
+            mode: { type: 'smart', source_text: 'Meet at 2 PM.' },
+          };
+          assert.deepStrictEqual(await sentTranscriptionConfig(config), config);
+        });
+
+        it("sends mode 'smart' as a string", async () => {
+          assert.deepStrictEqual(
+            await sentTranscriptionConfig({ mode: 'smart' }),
+            { mode: 'smart' }
+          );
+        });
+      });
+
       it('sends no response_format for a video model without videoFormat (server defaults apply)', async () => {
         const model = defineModel(
-          'gemini-omni-1.1-flash',
+          'gemini-omni-1.2-flash',
           defaultPluginOptions
         );
         mockFetchResponse(defaultApiResponse);
@@ -2747,6 +2831,26 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiTtsConfigSchema);
     });
 
+    for (const name of ['gemini-3.5-transcribe', 'gemini-9.9-transcribe']) {
+      it(`returns a transcribe ModelReference for ${name}`, () => {
+        const modelRef = model(name);
+        assert.strictEqual(modelRef.name, `googleai/${name}`);
+        assert.strictEqual(modelRef.configSchema, GeminiTranscribeConfigSchema);
+        const supports = modelRef.info?.supports;
+        assert.strictEqual(supports?.media, true);
+        assert.strictEqual(supports?.tools, false);
+        assert.strictEqual(supports?.toolChoice, false);
+        assert.strictEqual(supports?.constrained, 'none');
+        assert.deepStrictEqual(supports?.output, ['text']);
+      });
+    }
+
+    it('treats -transcribe names as transcribe models, not Gemini models', () => {
+      assert.strictEqual(isTranscribeModelName('gemini-3.5-transcribe'), true);
+      assert.strictEqual(isGeminiModelName('gemini-3.5-transcribe'), false);
+      assert.strictEqual(isTranscribeModelName('gemini-3.8-flash'), false);
+    });
+
     it('returns a ModelReference for an image type model string', () => {
       const name = 'gemini-2.5-flash-image';
       const modelRef = model(name);
@@ -2755,8 +2859,8 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiImageConfigSchema);
     });
 
-    it('returns a ModelReference for gemini-omni-1.1-flash (video)', () => {
-      const name = 'gemini-omni-1.1-flash';
+    it('returns a ModelReference for gemini-omni-1.2-flash (video)', () => {
+      const name = 'gemini-omni-1.2-flash';
       const modelRef = model(name);
       assert.strictEqual(modelRef.name, `googleai/${name}`);
       assert.strictEqual(modelRef.configSchema, GeminiVideoConfigSchema);
@@ -2776,13 +2880,13 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(modelRef.configSchema, GeminiVideoConfigSchema);
       assert.deepStrictEqual(
         modelRef.info?.supports,
-        model('gemini-omni-1.1-flash').info?.supports
+        model('gemini-omni-1.2-flash').info?.supports
       );
     });
 
     it('treats gemini-omni-* names as video models, not Gemini models', () => {
-      assert.strictEqual(isVideoModelName('gemini-omni-1.1-flash'), true);
-      assert.strictEqual(isGeminiModelName('gemini-omni-1.1-flash'), false);
+      assert.strictEqual(isVideoModelName('gemini-omni-1.2-flash'), true);
+      assert.strictEqual(isGeminiModelName('gemini-omni-1.2-flash'), false);
       assert.strictEqual(isVideoModelName('gemini-3.8-flash'), false);
     });
 
@@ -2818,9 +2922,15 @@ describe('Google AI Gemini', () => {
 
     it('keeps the default capabilities on hidden models', () => {
       // Passing `info` replaces the defaults, so a hidden model must copy them.
-      assert.strictEqual(model('gemini-2.5-flash').info?.stage, 'legacy');
+      assert.strictEqual(model('gemini-2.5-flash').info?.stage, 'deprecated');
       assert.deepStrictEqual(
         model('gemini-2.5-flash').info?.supports,
+        model('gemini-42.0-flash').info?.supports
+      );
+
+      assert.strictEqual(model('gemini-2.5-flash-lite').info?.stage, 'legacy');
+      assert.deepStrictEqual(
+        model('gemini-2.5-flash-lite').info?.supports,
         model('gemini-42.0-flash').info?.supports
       );
 
@@ -2831,15 +2941,6 @@ describe('Google AI Gemini', () => {
       assert.deepStrictEqual(
         model('gemini-2.5-flash-preview-tts').info?.supports,
         model('gemini-9.9-flash-tts').info?.supports
-      );
-
-      assert.strictEqual(
-        model('gemini-3.1-flash-image').info?.stage,
-        'deprecated'
-      );
-      assert.deepStrictEqual(
-        model('gemini-3.1-flash-image').info?.supports,
-        model('gemini-9.9-flash-image').info?.supports
       );
 
       assert.strictEqual(model('gemini-3.5-flash').info?.stage, 'deprecated');
@@ -2853,6 +2954,15 @@ describe('Google AI Gemini', () => {
       for (const name of Object.keys(TEST_ONLY.KNOWN_MODELS)) {
         assert.strictEqual(model(name).info?.stage, undefined, name);
       }
+    });
+
+    it('lists gemini-3.1-flash-image as a known model (no shutdown date)', () => {
+      assert.ok(
+        Object.keys(TEST_ONLY.KNOWN_MODELS).includes('gemini-3.1-flash-image')
+      );
+      assert.ok(
+        !Object.keys(TEST_ONLY.HIDDEN_MODELS).includes('gemini-3.1-flash-image')
+      );
     });
 
     it('describes gemini-nano-banana-2.1: tools, but no structured output', () => {
