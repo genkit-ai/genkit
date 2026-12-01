@@ -5,18 +5,12 @@ package googlegenai
 
 import (
 	"encoding/json"
-	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/firebase/genkit/go/core/status"
 	"google.golang.org/genai"
 )
-
-// errRecursiveRef reports a $ref that points back into a definition it is
-// already inside. [genai.Schema] has no references, so a recursive schema
-// would have to be expanded forever.
-var errRecursiveRef = errors.New("recursive schema references are not supported")
 
 // toGeminiSchema translates a map representing a standard JSON schema to a more
 // limited [genai.Schema].
@@ -25,7 +19,10 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 }
 
 // convertSchema is [toGeminiSchema]; resolving holds the $refs being expanded
-// on the current path.
+// on the current path. [genai.Schema] has no references, so each $ref is
+// inlined, and one that points back into a definition it is already inside is
+// cut to an open object rather than expanded forever. That is the schema
+// genkit used to infer for a recursive Go type.
 func convertSchema(originalSchema map[string]any, genkitSchema map[string]any, resolving map[string]bool) (*genai.Schema, error) {
 	// this covers genkitSchema == nil and {}
 	// genkitSchema will be {} if it's any
@@ -38,7 +35,7 @@ func convertSchema(originalSchema map[string]any, genkitSchema map[string]any, r
 			return nil, status.Errorf(status.ErrInvalidSchema, "invalid $ref value: not a string")
 		}
 		if resolving[ref] {
-			return nil, status.Errorf(status.ErrInvalidSchema, "schema reference %q: %w", ref, errRecursiveRef)
+			return &genai.Schema{Type: genai.TypeObject}, nil
 		}
 		s, err := resolveRef(originalSchema, ref)
 		if err != nil {
@@ -74,9 +71,6 @@ func convertSchema(originalSchema map[string]any, genkitSchema map[string]any, r
 				subSchema["description"] = description
 			}
 			res, err := convertSchema(originalSchema, subSchema, resolving)
-			if errors.Is(err, errRecursiveRef) {
-				return nil, err
-			}
 			if err == nil && res != nil && res.Type != "" {
 				return res, nil
 			}
