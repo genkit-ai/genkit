@@ -92,6 +92,7 @@ export {
   type ModelReference,
   type ModelRequest,
   type ModelResponseData,
+  type MultipartToolResponse,
   type Part,
   type Role,
   type ToolRequestPart,
@@ -130,6 +131,7 @@ export {
   defineInterrupt,
   defineTool,
   interrupt,
+  isToolAction,
   respondTool,
   restartTool,
   type InterruptConfig,
@@ -137,4 +139,6 @@ export {
   type ToolAction,
   type ToolArgument,
   type ToolConfig,
+  type ToolRespondOptions,
+  type ToolResponseSchema,
 } from './tool.js';
