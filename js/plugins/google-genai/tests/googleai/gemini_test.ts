@@ -1646,13 +1646,20 @@ describe('Google AI Gemini', () => {
           );
           mockFetchResponse(defaultApiResponse);
           await model
-            .run({ ...minimalRequest, config: { transcriptionConfig } })
+            .run({
+              ...minimalRequest,
+              // Through the schema, so its union and passthrough branches
+              // must accept the input too.
+              config: GeminiTranscribeConfigSchema.parse({
+                transcriptionConfig,
+              }),
+            })
             .catch(() => undefined);
           const apiRequest: CreateInteractionRequest = JSON.parse(
             fetchStub.lastCall.args[1].body
           );
           assert.match(fetchStub.lastCall.args[0], /\/interactions/);
-          return apiRequest.generation_config?.['transcription_config'];
+          return apiRequest.generation_config?.transcription_config;
         }
 
         it('sends camelCase fields in snake_case, nested mode fields too', async () => {

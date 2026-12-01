@@ -647,6 +647,27 @@ export declare interface VideoConfig {
 }
 
 /**
+ * The configuration for speech-to-text (e.g. gemini-3.5-transcribe).
+ */
+export declare interface TranscriptionConfig {
+  /** BCP-47 language codes; detected automatically when not set. */
+  language_codes?: string[];
+  /** Terms to bias recognition toward. */
+  custom_vocabulary?: string[];
+  /** Verbatim (the default) or smart transcription, with its options. */
+  mode?:
+    | 'smart'
+    | 'verbatim'
+    | { type: 'smart'; source_text?: string }
+    | {
+        type: 'verbatim';
+        timestamp_granularities?: ('word' | (string & {}))[];
+        diarization_mode?: 'speaker' | (string & {});
+      }
+    | (string & {});
+}
+
+/**
  * Configuration parameters for model interactions.
  */
 export declare interface ModelGenerationConfig {
@@ -678,6 +699,8 @@ export declare interface ModelGenerationConfig {
   image_config?: ImageConfig;
   /** Configuration for video generation. */
   video_config?: VideoConfig;
+  /** Configuration for speech-to-text. */
+  transcription_config?: TranscriptionConfig;
 }
 
 /**
