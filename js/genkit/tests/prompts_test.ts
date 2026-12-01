@@ -18,12 +18,7 @@ import { modelRef } from '@genkit-ai/ai/model';
 import { stripUndefinedProps } from '@genkit-ai/core';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import {
-  generateMiddleware,
-  genkit,
-  z,
-  type GenkitBeta,
-} from '../src/beta.js';
+import { generateMiddleware, genkit, z, type GenkitBeta } from '../src/beta.js';
 import type { PromptAction } from '../src/index.js';
 import {
   defineEchoModel,

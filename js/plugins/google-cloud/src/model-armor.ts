@@ -381,6 +381,13 @@ export const modelArmor: GenerateMiddleware<
     configSchema: ModelArmorOptionsSchema,
   },
   ({ config, pluginConfig }) => {
+    if (config && ('clientOptions' in config || 'client' in config)) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message:
+          "modelArmor() no longer accepts 'clientOptions' or 'client' per call; pass them via 'modelArmor.plugin({ clientOptions, client })' in genkit({ plugins: [...] }).",
+      });
+    }
     if (!config?.templateName) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',

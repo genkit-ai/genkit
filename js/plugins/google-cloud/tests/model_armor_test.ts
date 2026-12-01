@@ -365,4 +365,41 @@ describe('modelArmor', () => {
       ai.generate({ model: 'echoModel', prompt: 'hi', use: [modelArmor()] })
     ).rejects.toThrow(expect.objectContaining({ status: 'INVALID_ARGUMENT' }));
   });
+
+  it('rejects per-call clientOptions and client with a migration error', async () => {
+    await expect(
+      ai.generate({
+        model: 'echoModel',
+        prompt: 'hi',
+        use: [
+          modelArmor({
+            templateName: 'test',
+            clientOptions: { apiEndpoint: 'example.com' },
+          } as unknown as Parameters<typeof modelArmor>[0]),
+        ],
+      })
+    ).rejects.toThrow(
+      expect.objectContaining({
+        status: 'INVALID_ARGUMENT',
+        message: expect.stringMatching(/modelArmor\.plugin/),
+      })
+    );
+    await expect(
+      ai.generate({
+        model: 'echoModel',
+        prompt: 'hi',
+        use: [
+          modelArmor({
+            templateName: 'test',
+            client: mockClient,
+          } as unknown as Parameters<typeof modelArmor>[0]),
+        ],
+      })
+    ).rejects.toThrow(
+      expect.objectContaining({
+        status: 'INVALID_ARGUMENT',
+        message: expect.stringMatching(/modelArmor\.plugin/),
+      })
+    );
+  });
 });
