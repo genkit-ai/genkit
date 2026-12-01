@@ -103,37 +103,3 @@ func NewTextMessage(role Role, text string) *Message {
 		Content: []*Part{NewTextPart(text)},
 	}
 }
-
-// WithCacheTTL adds cache TTL configuration for the desired message
-func (m *Message) WithCacheTTL(ttlSeconds int) *Message {
-	return m.withCacheMetadata("ttlSeconds", ttlSeconds)
-}
-
-// WithCacheName adds cache name to use in the generate request
-func (m *Message) WithCacheName(n string) *Message {
-	return m.withCacheMetadata("name", n)
-}
-
-// withCacheMetadata sets one key of the message's "cache" metadata and leaves
-// the rest of that map alone, so a message can carry both the ttl that builds
-// a cache and the name of the one an earlier turn already built. Replacing the
-// whole map instead would make the two setters cancel each other out.
-func (m *Message) withCacheMetadata(key string, value any) *Message {
-	metadata := make(map[string]any)
-	if m.Metadata != nil {
-		metadata = m.Metadata
-	}
-
-	cache, _ := metadata["cache"].(map[string]any)
-	if cache == nil {
-		cache = make(map[string]any)
-	}
-	cache[key] = value
-	metadata["cache"] = cache
-
-	return &Message{
-		Content:  m.Content,
-		Role:     m.Role,
-		Metadata: metadata,
-	}
-}

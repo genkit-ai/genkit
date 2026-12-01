@@ -139,36 +139,17 @@ func generate(
 	}
 	model = resolveVertexModelName(client, model)
 
-	cache, inline, err := handleCache(ctx, client, input, model)
+	gcc, err := toGeminiRequest(input, config, model)
 	if err != nil {
 		return nil, err
 	}
 
-	gcc, err := toGeminiRequest(input, config, cache, model)
-	if err != nil {
-		return nil, err
-	}
-
-	contents, err := toGeminiContents(inline)
+	contents, err := toGeminiContents(input.Messages)
 	if err != nil {
 		return nil, err
 	}
 	if len(contents) == 0 {
-		if cache == nil {
-			return nil, status.Errorf(status.ErrInvalidArgument, "at least one message is required in generate request")
-		}
-		// The cache boundary covers every message, e.g. a single message that
-		// carries both the document and the question. The prefix still reaches
-		// the model through the CachedContent resource, but the API rejects a
-		// request with no contents at all, so carry it with a minimal turn
-		// rather than failing a request that worked before the prefix stopped
-		// being sent inline. The Python plugin pads the same way; the JS one
-		// cannot reach this state, since its cached span is sliced out of the
-		// chat history, which excludes the current prompt.
-		contents = []*genai.Content{{
-			Role:  toGeminiRole(ai.RoleUser),
-			Parts: []*genai.Part{genai.NewPartFromText(" ")},
-		}}
+		return nil, status.Errorf(status.ErrInvalidArgument, "at least one message is required in generate request")
 	}
 
 	// Send out the actual request.
@@ -183,9 +164,6 @@ func generate(
 		}
 
 		r.Request = input
-		if cache != nil {
-			r.Message.Metadata = cacheMetadata(r.Message.Metadata, cache)
-		}
 		return r, nil
 	}
 
@@ -281,9 +259,6 @@ func generate(
 	}
 	r.Message.Content = plugininternal.MergeAdjacentText(chunks)
 	r.Request = input
-	if cache != nil {
-		r.Message.Metadata = cacheMetadata(r.Message.Metadata, cache)
-	}
 
 	return r, nil
 }
@@ -328,13 +303,6 @@ func mergeCandidateMetadata(dst, src *genai.Candidate) {
 // toGeminiContents converts non-system messages to a slice of
 // [*genai.Content]. System messages are handled separately via the request's
 // system instruction.
-//
-// It takes the messages rather than the request so that a caller using context
-// caching can hand it just the span it wants encoded. [handleCache] returns the
-// messages left after the cache boundary, and the cached prefix is encoded by
-// [messagesToCache] through this same function, so both halves of the
-// conversation agree on roles and on contentless turns, and the prefix is never
-// sent inline as well as by reference (#6137).
 func toGeminiContents(msgs []*ai.Message) ([]*genai.Content, error) {
 	contents := make([]*genai.Content, 0, len(msgs))
 	for _, m := range msgs {
@@ -378,12 +346,12 @@ func toGeminiRole(role ai.Role) string {
 
 // toGeminiRequest folds an [*ai.ModelRequest] into the config the framework
 // deserialized for the request, and returns the result to send to the API.
-// The Genkit primitives (system prompt, tools, cache, output schema) own the
+// The Genkit primitives (system prompt, tools, output schema) own the
 // equivalent config fields, so setting those directly is rejected. config is
 // the request's own copy and is amended in place; that copy is shallow, so
 // nested pointers and slices are still shared with the caller and must be
 // cloned before being amended.
-func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig, cache *genai.CachedContent, modelName ...string) (*genai.GenerateContentConfig, error) {
+func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig, modelName ...string) (*genai.GenerateContentConfig, error) {
 	gcc := config
 
 	var name string
@@ -425,7 +393,7 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 	}
 
 	// Genkit primitive fields must be used instead of go-genai fields
-	// i.e.: system prompt, tools, cached content, response schema, etc
+	// i.e.: system prompt, tools, response schema, etc
 	//
 	// Classified ErrInvalidArgument: the request is the caller's to fix, so
 	// these reach the dev UI and any HTTP transport as a 400 rather than a
@@ -441,7 +409,7 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 		return nil, status.Errorf(status.ErrInvalidArgument, "system instruction must be set using Genkit feature: ai.WithSystem()")
 	}
 	if gcc.CachedContent != "" {
-		return nil, status.Errorf(status.ErrInvalidArgument, "cached content must be set using Genkit feature: (*ai.Message).WithCacheTTL() or (*ai.Message).WithCacheName()")
+		return nil, status.Errorf(status.ErrInvalidArgument, "cached content is not supported; Gemini caches repeated prompt prefixes implicitly")
 	}
 	if gcc.ResponseSchema != nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "response schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
@@ -514,10 +482,6 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 			Parts: systemParts,
 			Role:  string(ai.RoleSystem),
 		}
-	}
-
-	if cache != nil {
-		gcc.CachedContent = cache.Name
 	}
 
 	return gcc, nil

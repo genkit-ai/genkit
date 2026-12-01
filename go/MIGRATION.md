@@ -537,3 +537,25 @@ out := res.Result
 When `RunJSON` returns an error, `res` can be nil. When it is not nil, it
 holds the trace and span IDs and, if the action returned output together
 with its error, that output.
+
+## Explicit context caching is removed
+
+`(*ai.Message).WithCacheTTL` and `(*ai.Message).WithCacheName` are removed,
+and so is the `googlegenai` code that created, reused, and named Gemini cache
+resources for them. Responses no longer carry `"cache"` message metadata.
+
+Gemini 2.5 and newer models cache repeated prompt prefixes on their own
+(implicit caching), with no code and no storage charge. Keep the stable content
+at the front of the prompt and read the hit from
+`resp.Usage.CachedContentTokens`. Delete the calls:
+
+```go
+// v1
+ai.WithMessages(ai.NewUserTextMessage(largeContent).WithCacheTTL(300))
+
+// v2
+ai.WithMessages(ai.NewUserTextMessage(largeContent))
+```
+
+The `cachedContent` field of `genai.GenerateContentConfig` is still rejected
+with `INVALID_ARGUMENT`.

@@ -305,32 +305,6 @@ func TestRequestShapingErrorsAreNotRetryable(t *testing.T) {
 				return err
 			},
 		},
-		{
-			name: "cache metadata not a map",
-			call: func() error {
-				_, err := findCacheMarker(&ai.ModelRequest{Messages: []*ai.Message{
-					{Role: ai.RoleUser, Metadata: map[string]any{"cache": "not a map"}},
-				}})
-				return err
-			},
-		},
-		{
-			name: "cache ttl not a number",
-			call: func() error {
-				_, err := findCacheMarker(&ai.ModelRequest{Messages: []*ai.Message{
-					{Role: ai.RoleUser, Metadata: map[string]any{"cache": map[string]any{"ttlSeconds": "soon"}}},
-				}})
-				return err
-			},
-		},
-		{
-			name: "tools with context caching",
-			call: func() error {
-				return validateContextCacheRequest(&ai.ModelRequest{
-					Tools: []*ai.ToolDefinition{{Name: "someTool"}},
-				}, "gemini-flash-latest")
-			},
-		},
 	}
 
 	for _, tt := range tests {

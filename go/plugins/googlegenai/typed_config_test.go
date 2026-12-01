@@ -159,7 +159,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 		wantErr string
 	}{
 		{"systemInstruction", map[string]any{"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": "talk like a pirate"}}}}, "ai.WithSystem()"},
-		{"cachedContent", map[string]any{"cachedContent": "some cache uuid"}, "(*ai.Message).WithCacheTTL()"},
+		{"cachedContent", map[string]any{"cachedContent": "some cache uuid"}, "cached content is not supported"},
 		{"responseSchema", map[string]any{"responseSchema": map[string]any{"type": "object"}}, "response schema must be set using Genkit feature"},
 		{"responseMimeType", map[string]any{"responseMimeType": "image/png"}, "response MIME type must be set using Genkit feature"},
 		{"responseJsonSchema", map[string]any{"responseJsonSchema": map[string]any{"type": "object"}}, "ai.WithOutputSchema()"},
@@ -173,7 +173,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 				t.Fatalf("rejected at the action boundary, so the plugin's error is unreachable: %v", err)
 			}
 			req := &ai.ModelRequest{Config: tt.config}
-			_, err := toGeminiRequestFromRaw(req, nil)
+			_, err := toGeminiRequestFromRaw(req)
 			if err == nil {
 				t.Fatalf("toGeminiRequest accepted %v, want an error naming the primitive to use", tt.config)
 			}
@@ -196,7 +196,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 	if err := validateConfig(t, inputSchema, map[string]any{"candidateCount": 1}); err != nil {
 		t.Fatalf("candidateCount 1 rejected at the action boundary: %v", err)
 	}
-	if _, err := toGeminiRequestFromRaw(&ai.ModelRequest{Config: map[string]any{"candidateCount": 1}}, nil); err != nil {
+	if _, err := toGeminiRequestFromRaw(&ai.ModelRequest{Config: map[string]any{"candidateCount": 1}}); err != nil {
 		t.Errorf("candidateCount 1 should be accepted, got %v", err)
 	}
 }

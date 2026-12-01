@@ -98,7 +98,7 @@ var gccOverrides = internal.SchemaOverrides{
 	Hidden: []string{
 		// Managed by Genkit primitives; the plugin rejects these when set.
 		"systemInstruction",            // ai.WithSystem
-		"cachedContent",                // (*ai.Message).WithCacheTTL / WithCacheName
+		"cachedContent",                // unsupported; Gemini caches implicitly
 		"responseSchema",               // ai.WithOutputType / ai.WithOutputSchema
 		"responseMimeType",             // ai.WithOutputFormat / ai.WithOutputType / ai.WithOutputSchema / ai.WithOutputSchemaName
 		"responseJsonSchema",           // ai.WithOutputType / ai.WithOutputSchema
