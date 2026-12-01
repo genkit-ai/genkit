@@ -3,7 +3,7 @@
   "version": "1.46.0",
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.22.0"
   },
   "scripts": {
     "compile": "pnpm genversion && tsc",
