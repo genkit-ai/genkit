@@ -316,6 +316,36 @@ func (fr FinishReason) isAbnormal() bool {
 	}
 }
 
+// checkOutput checks that a final response holds output that parses in the
+// requested format, as JS's assertValidSchema does. It reads the message and
+// never rewrites it. A response that finished abnormally passes unchecked, so
+// the caller reads the finish reason rather than a schema error. A failed
+// check returns an [ErrInvalidOutput] error and records it on resp.
+func checkOutput(ctx context.Context, model string, h FormatHandler, resp *ModelResponse, req *ModelRequest) error {
+	if resp.FinishReason.isAbnormal() {
+		logger.Warn(ctx, "model finished abnormally, skipping output parsing",
+			"model", model,
+			"finishReason", resp.FinishReason,
+			"finishMessage", resp.FinishMessage)
+		return nil
+	}
+	if _, perr := h.ParseMessage(resp.Message); perr != nil {
+		logger.Debug(ctx, "model output does not match the expected schema", "model", model, "error", perr)
+		// The response rides back with its original message and finish
+		// reason, not marked aborted: the model finished, post-processing did
+		// not, and the raw output is often exactly what the caller needs to
+		// see. A background model's response is the one that leaves Request
+		// unset.
+		if resp.Request == nil {
+			resp.Request = req
+		}
+		err := status.Errorf(status.ErrInvalidOutput, "model failed to generate output matching expected schema: %w", perr)
+		resp.Error = responseError(err)
+		return err
+	}
+	return nil
+}
+
 // blockedError reports a refusal as [ErrGenerationBlocked], carrying the
 // provider's explanation when there is one. Only the typed helpers call it:
 // they promise a value that a refusal cannot produce, whereas [Generate]
@@ -618,25 +648,18 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 	// iteration rather than rebuilt each turn.
 	fn = buildModelChain(mws, fn)
 
-	// Share one streaming format handler across middleware- and model-emitted
-	// chunks so its per-index accumulation (e.g. accumulatedText) spans both.
-	var streamingHandler StreamingFormatHandler
-	if sfh, ok := formatHandler.(StreamingFormatHandler); ok {
-		streamingHandler = sfh
-	}
-
 	// middlewareCb is the callback given to WrapGenerate hooks. It attaches the
-	// shared streamingHandler so middleware-emitted chunks can be parsed and
-	// contribute to accumulation, while preserving any Index/Role the middleware
-	// set explicitly (the model path in wrappedCb assigns those from role-based
-	// state).
+	// format handler, which middleware- and model-emitted chunks share so that
+	// its per-index accumulation spans both, while preserving any Index/Role the
+	// middleware set explicitly (the model path in wrappedCb assigns those from
+	// role-based state).
 	var middlewareCb ModelStreamCallback
 	if cb != nil {
 		middlewareCb = func(ctx context.Context, chunk *ModelResponseChunk) error {
 			if chunk.Role == "" {
 				chunk.Role = RoleModel
 			}
-			chunk.formatHandler = streamingHandler
+			chunk.formatHandler = formatHandler
 			return cb(ctx, chunk)
 		}
 	}
@@ -672,7 +695,7 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 				if chunk.Role == "" {
 					chunk.Role = RoleModel
 				}
-				chunk.formatHandler = streamingHandler
+				chunk.formatHandler = formatHandler
 				return cb(ctx, chunk)
 			}
 		}
@@ -763,38 +786,17 @@ func generateWithRequest(ctx context.Context, r api.Registry, opts *GenerateActi
 			return resp, nil
 		}
 
-		if formatHandler != nil {
-			resp.formatHandler = streamingHandler
-			if resp.FinishReason.isAbnormal() {
-				// The response passes through as-is so the caller reads the
-				// finish reason rather than a schema error. See
-				// [FinishReason.isAbnormal].
-				logger.Warn(ctx, "model finished abnormally, skipping output parsing",
-					"model", opts.Model,
-					"finishReason", resp.FinishReason,
-					"finishMessage", resp.FinishMessage)
-			} else {
-				// This is legacy behavior. New format handlers should implement ParseMessage as a passthrough.
-				parsed, perr := formatHandler.ParseMessage(resp.Message)
-				if perr != nil {
-					logger.Debug(ctx, "model output does not match the expected schema", "model", opts.Model, "error", perr)
-					// The response rides back with its original message and
-					// finish reason, not marked aborted: the model finished,
-					// post-processing did not, and the raw output is often
-					// exactly what the caller needs to see. A background
-					// model's response is the one that leaves Request unset.
-					if resp.Request == nil {
-						resp.Request = req
-					}
-					err := status.Errorf(status.ErrInvalidOutput, "model failed to generate output matching expected schema: %w", perr)
-					resp.Error = responseError(err)
+		resp.formatHandler = formatHandler
+
+		hasToolRequests := len(resp.ToolRequests()) > 0
+		if !hasToolRequests || opts.ReturnToolRequests {
+			// As in JS, only a final message is checked, and only against a
+			// schema. Parsing reads the message and never rewrites it.
+			if !hasToolRequests && formatHandler != nil && opts.Output.JsonSchema != nil {
+				if err := checkOutput(ctx, opts.Model, formatHandler, resp, req); err != nil {
 					return resp, err
 				}
-				resp.Message = parsed
 			}
-		}
-
-		if len(resp.ToolRequests()) == 0 || opts.ReturnToolRequests {
 			return resp, nil
 		}
 
@@ -2151,7 +2153,7 @@ func (mr *ModelResponse) Reasoning() string {
 }
 
 // Output parses the structured output from the response and unmarshals it into v.
-// If a format handler is set, it uses the handler's ParseOutput method.
+// If a format handler is set, it uses the handler's ParseMessage method.
 // Otherwise, it falls back to parsing the response text as JSON.
 func (mr *ModelResponse) Output(v any) error {
 	if mr == nil || mr.Message == nil || len(mr.Message.Content) == 0 {
@@ -2163,7 +2165,7 @@ func (mr *ModelResponse) Output(v any) error {
 		return json.Unmarshal([]byte(base.ExtractJSONFromMarkdown(mr.Message.Text())), v)
 	}
 
-	output, err := mr.formatHandler.ParseOutput(mr.Message)
+	output, err := mr.formatHandler.ParseMessage(mr.Message)
 	if err != nil {
 		return err
 	}

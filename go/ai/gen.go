@@ -391,7 +391,7 @@ type ModelResponse struct {
 	// Usage describes how many resources the model call that produced this
 	// response used.
 	Usage         *GenerationUsage `json:"usage,omitempty"`
-	formatHandler StreamingFormatHandler
+	formatHandler FormatHandler
 }
 
 // A ModelResponseChunk is the portion of the ModelResponse
@@ -408,7 +408,7 @@ type ModelResponseChunk struct {
 	Index int `json:"index"`
 	// Role indicates the entity that generated this chunk.
 	Role          Role `json:"role,omitempty"`
-	formatHandler StreamingFormatHandler
+	formatHandler FormatHandler
 }
 
 // MultipartToolResponse represents a tool response with both structured output and content parts.

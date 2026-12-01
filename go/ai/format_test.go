@@ -39,27 +39,27 @@ func TestTextFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseOutput returns text content", func(t *testing.T) {
+	t.Run("ParseMessage returns text content", func(t *testing.T) {
 		handler, _ := textFormatter{}.Handler(nil)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart("Hello, world!")},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 		if got != "Hello, world!" {
-			t.Errorf("ParseOutput() = %v, want %q", got, "Hello, world!")
+			t.Errorf("ParseMessage() = %v, want %q", got, "Hello, world!")
 		}
 	})
 
 	t.Run("ParseChunk accumulates text across chunks", func(t *testing.T) {
 		handler, _ := textFormatter{}.Handler(nil)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		chunks := []string{"Hello", ", ", "world!"}
 		var lastResult any
@@ -83,7 +83,7 @@ func TestTextFormatter(t *testing.T) {
 
 	t.Run("ParseChunk resets on index change", func(t *testing.T) {
 		handler, _ := textFormatter{}.Handler(nil)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart("first turn")},
@@ -151,64 +151,64 @@ func TestJSONFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseOutput extracts and validates JSON", func(t *testing.T) {
+	t.Run("ParseMessage extracts and validates JSON", func(t *testing.T) {
 		handler, _ := jsonFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart(`{"name": "Alice", "age": 30}`)},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 
 		want := map[string]any{"name": "Alice", "age": float64(30)}
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("ParseOutput() mismatch (-want +got):\n%s", diff)
+			t.Errorf("ParseMessage() mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("ParseOutput extracts JSON from markdown", func(t *testing.T) {
+	t.Run("ParseMessage extracts JSON from markdown", func(t *testing.T) {
 		handler, _ := jsonFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart("Here is the result:\n\n```json\n{\"name\": \"Bob\", \"age\": 25}\n```")},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 
 		want := map[string]any{"name": "Bob", "age": float64(25)}
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("ParseOutput() mismatch (-want +got):\n%s", diff)
+			t.Errorf("ParseMessage() mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("ParseOutput validates against schema", func(t *testing.T) {
+	t.Run("ParseMessage validates against schema", func(t *testing.T) {
 		handler, _ := jsonFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart(`{"name": "Alice", "unknown_field": "bad"}`)},
 		}
 
-		_, err := sfh.ParseOutput(msg)
+		_, err := sfh.ParseMessage(msg)
 		if err == nil {
-			t.Error("ParseOutput() should fail validation for unknown field")
+			t.Error("ParseMessage() should fail validation for unknown field")
 		}
 	})
 
 	t.Run("ParseChunk handles partial JSON", func(t *testing.T) {
 		handler, _ := jsonFormatter{}.Handler(nil)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got, err := sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart(`{"name": "Jo`)},
@@ -229,7 +229,7 @@ func TestJSONFormatter(t *testing.T) {
 
 	t.Run("ParseChunk accumulates across chunks", func(t *testing.T) {
 		handler, _ := jsonFormatter{}.Handler(nil)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart(`{"name"`)},
@@ -255,7 +255,7 @@ func TestJSONFormatter(t *testing.T) {
 		// `[{"name": "Jo` into `[{"name": "Jo"]}`, which failed to parse and
 		// left every chunk of an array of objects empty until the array closed.
 		handler, _ := jsonFormatter{}.Handler(nil)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		chunks := []string{`[{"name": "Jo`, `hn"}, {"nam`, `e": "Jane"}]`}
 		want := []any{
@@ -277,72 +277,6 @@ func TestJSONFormatter(t *testing.T) {
 			if diff := cmp.Diff(want[i], got); diff != "" {
 				t.Errorf("ParseChunk(%q) mismatch (-want +got):\n%s", chunk, diff)
 			}
-		}
-	})
-
-	t.Run("ParseMessage validates JSON and creates JSON part", func(t *testing.T) {
-		handler, _ := jsonFormatter{}.Handler(schema)
-
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewTextPart(`{"name": "Alice", "age": 30}`)},
-		}
-
-		got, err := handler.ParseMessage(msg)
-		if err != nil {
-			t.Fatalf("ParseMessage() error = %v", err)
-		}
-
-		if len(got.Content) != 1 {
-			t.Fatalf("ParseMessage() returned %d parts, want 1", len(got.Content))
-		}
-		if got.Content[0].ContentType != "application/json" {
-			t.Errorf("Part ContentType = %q, want %q", got.Content[0].ContentType, "application/json")
-		}
-	})
-
-	t.Run("ParseMessage fails on invalid JSON", func(t *testing.T) {
-		handler, _ := jsonFormatter{}.Handler(nil)
-
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewTextPart("not valid json")},
-		}
-
-		_, err := handler.ParseMessage(msg)
-		if err == nil {
-			t.Error("ParseMessage() should fail for invalid JSON")
-		}
-	})
-
-	t.Run("ParseMessage fails on empty text rather than emptying content", func(t *testing.T) {
-		handler, _ := jsonFormatter{}.Handler(nil)
-
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewTextPart("")},
-		}
-
-		got, err := handler.ParseMessage(msg)
-		if err == nil {
-			t.Fatalf("ParseMessage() should fail for content with no text, got %+v", got)
-		}
-	})
-
-	t.Run("ParseMessage keeps non-text parts when there is no text", func(t *testing.T) {
-		handler, _ := jsonFormatter{}.Handler(nil)
-
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewMediaPart("image/png", "data:image/png;base64,abc")},
-		}
-
-		got, err := handler.ParseMessage(msg)
-		if err != nil {
-			t.Fatalf("ParseMessage() error = %v", err)
-		}
-		if len(got.Content) != 1 || !got.Content[0].IsMedia() {
-			t.Errorf("ParseMessage() should preserve the media part, got %+v", got.Content)
 		}
 	})
 }
@@ -391,18 +325,18 @@ func TestJSONLFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseOutput parses multiple lines", func(t *testing.T) {
+	t.Run("ParseMessage parses multiple lines", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart("{\"id\": 1, \"name\": \"Alice\"}\n{\"id\": 2, \"name\": \"Bob\"}")},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 
 		want := []any{
@@ -410,13 +344,13 @@ func TestJSONLFormatter(t *testing.T) {
 			map[string]any{"id": float64(2), "name": "Bob"},
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("ParseOutput() mismatch (-want +got):\n%s", diff)
+			t.Errorf("ParseMessage() mismatch (-want +got):\n%s", diff)
 		}
 	})
 
 	t.Run("ParseChunk handles streaming JSONL", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got1, _ := sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart("{\"id\": 1}\n")},
@@ -441,7 +375,7 @@ func TestJSONLFormatter(t *testing.T) {
 
 	t.Run("ParseChunk does not re-emit an object whose newline arrives late", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		// The object completes before its terminating newline, which is the
 		// common case when a model streams one token at a time.
@@ -471,7 +405,7 @@ func TestJSONLFormatter(t *testing.T) {
 
 	t.Run("ParseChunk holds a partial trailing line back until it parses", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got1, _ := sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart(`{"id": 1}` + "\n" + `{"id":`)},
@@ -499,7 +433,7 @@ func TestJSONLFormatter(t *testing.T) {
 	// common shape of a stream, and the object it closes must arrive once.
 	t.Run("ParseChunk hands over an item once when its closing brace arrives alone", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got := streamItems(t, sfh, 0, `{"name":"Pip"`, `}`, "\n"+`{"name":"Silas"`, `}`)
 		want := []string{`{"name":"Pip"}`, `{"name":"Silas"}`}
@@ -512,7 +446,7 @@ func TestJSONLFormatter(t *testing.T) {
 	// finished line is no longer the trailing one.
 	t.Run("ParseChunk hands over an item once when it finishes alongside the next line", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got := streamItems(t, sfh, 0, `{"name":"Pip"`, "}\n"+`{"name":"Silas"}`)
 		want := []string{`{"name":"Pip"}`, `{"name":"Silas"}`}
@@ -525,7 +459,7 @@ func TestJSONLFormatter(t *testing.T) {
 	// a time is handed over once, whole, and never as the fragments it grew from.
 	t.Run("ParseChunk hands over nothing while a line is still being written", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got := streamItems(t, sfh, 0, `{"name":"Pi`, `p the Pu`, `ffin"}`)
 		want := []string{`{"name":"Pip the Puffin"}`}
@@ -538,7 +472,7 @@ func TestJSONLFormatter(t *testing.T) {
 	// finished is dropped rather than joined to the new turn's first line.
 	t.Run("ParseChunk starts a new turn from a clean cursor", func(t *testing.T) {
 		handler, _ := jsonlFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		if got := streamItems(t, sfh, 0, `{"name":"Pi`); len(got) != 0 {
 			t.Fatalf("unfinished line should hand over nothing, got %v", got)
@@ -554,7 +488,7 @@ func TestJSONLFormatter(t *testing.T) {
 // streamItems feeds text to a handler one chunk at a time and returns the JSON
 // of every item handed over, in order, so a test can assert on what a consumer
 // of the stream would actually see.
-func streamItems(t *testing.T, sfh StreamingFormatHandler, index int, chunks ...string) []string {
+func streamItems(t *testing.T, sfh FormatHandler, index int, chunks ...string) []string {
 	t.Helper()
 
 	var got []string
@@ -627,18 +561,18 @@ func TestArrayFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseOutput extracts array items", func(t *testing.T) {
+	t.Run("ParseMessage extracts array items", func(t *testing.T) {
 		handler, _ := arrayFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart(`[{"id": 1}, {"id": 2}]`)},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 
 		want := []any{
@@ -646,13 +580,13 @@ func TestArrayFormatter(t *testing.T) {
 			map[string]any{"id": float64(2)},
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
-			t.Errorf("ParseOutput() mismatch (-want +got):\n%s", diff)
+			t.Errorf("ParseMessage() mismatch (-want +got):\n%s", diff)
 		}
 	})
 
 	t.Run("ParseChunk handles streaming array", func(t *testing.T) {
 		handler, _ := arrayFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart(`[{"id": 1},`)},
@@ -677,7 +611,7 @@ func TestArrayFormatter(t *testing.T) {
 	// it parses, so nothing is handed over incomplete or handed over twice.
 	t.Run("ParseChunk hands over each element once and never partially", func(t *testing.T) {
 		handler, _ := arrayFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got := streamItems(t, sfh, 0, `[{"id"`, `: 1`, `}`, `,`, `{"id": 2}`, `]`)
 		want := []string{`{"id":1}`, `{"id":2}`}
@@ -750,60 +684,60 @@ func TestEnumFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseOutput validates enum value", func(t *testing.T) {
+	t.Run("ParseMessage validates enum value", func(t *testing.T) {
 		handler, _ := enumFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart("green")},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 		if got != "green" {
-			t.Errorf("ParseOutput() = %v, want %q", got, "green")
+			t.Errorf("ParseMessage() = %v, want %q", got, "green")
 		}
 	})
 
-	t.Run("ParseOutput strips quotes and whitespace", func(t *testing.T) {
+	t.Run("ParseMessage strips quotes and whitespace", func(t *testing.T) {
 		handler, _ := enumFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart("  \"blue\"  \n")},
 		}
 
-		got, err := sfh.ParseOutput(msg)
+		got, err := sfh.ParseMessage(msg)
 		if err != nil {
-			t.Fatalf("ParseOutput() error = %v", err)
+			t.Fatalf("ParseMessage() error = %v", err)
 		}
 		if got != "blue" {
-			t.Errorf("ParseOutput() = %v, want %q", got, "blue")
+			t.Errorf("ParseMessage() = %v, want %q", got, "blue")
 		}
 	})
 
-	t.Run("ParseOutput fails on invalid enum", func(t *testing.T) {
+	t.Run("ParseMessage fails on invalid enum", func(t *testing.T) {
 		handler, _ := enumFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		msg := &Message{
 			Role:    RoleModel,
 			Content: []*Part{NewTextPart("yellow")},
 		}
 
-		_, err := sfh.ParseOutput(msg)
+		_, err := sfh.ParseMessage(msg)
 		if err == nil {
-			t.Error("ParseOutput() should fail for invalid enum value")
+			t.Error("ParseMessage() should fail for invalid enum value")
 		}
 	})
 
 	t.Run("ParseChunk returns valid enum or empty", func(t *testing.T) {
 		handler, _ := enumFormatter{}.Handler(schema)
-		sfh := handler.(StreamingFormatHandler)
+		sfh := handler
 
 		got1, err := sfh.ParseChunk(&ModelResponseChunk{
 			Content: []*Part{NewTextPart("re")},
@@ -828,7 +762,7 @@ func TestEnumFormatter(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseMessage validates and cleans enum", func(t *testing.T) {
+	t.Run("ParseMessage cleans the enum value", func(t *testing.T) {
 		handler, _ := enumFormatter{}.Handler(schema)
 
 		msg := &Message{
@@ -841,27 +775,8 @@ func TestEnumFormatter(t *testing.T) {
 			t.Fatalf("ParseMessage() error = %v", err)
 		}
 
-		if got.Content[0].Text != "green" {
-			t.Errorf("ParseMessage() text = %q, want %q", got.Content[0].Text, "green")
-		}
-	})
-
-	t.Run("ParseMessage preserves non-text parts", func(t *testing.T) {
-		handler, _ := enumFormatter{}.Handler(schema)
-
-		toolPart := NewToolRequestPart(&ToolRequest{Name: "test"})
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewTextPart("red"), toolPart},
-		}
-
-		got, err := handler.ParseMessage(msg)
-		if err != nil {
-			t.Fatalf("ParseMessage() error = %v", err)
-		}
-
-		if len(got.Content) != 2 {
-			t.Fatalf("ParseMessage() returned %d parts, want 2", len(got.Content))
+		if got != "green" {
+			t.Errorf("ParseMessage() = %v, want %q", got, "green")
 		}
 	})
 }
@@ -916,7 +831,9 @@ func (bananaFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 
 type bananaHandler struct{}
 
-func (bananaHandler) ParseMessage(m *Message) (*Message, error) { return m, nil }
+func (bananaHandler) ParseMessage(m *Message) (any, error) { return m.Text(), nil }
+
+func (bananaHandler) ParseChunk(*ModelResponseChunk) (any, error) { return nil, nil }
 
 func (bananaHandler) Instructions() string { return "Respond with bananas." }
 
@@ -1121,46 +1038,6 @@ func TestObjectEnums(t *testing.T) {
 	})
 }
 
-func TestStreamingFormatHandlerInterface(t *testing.T) {
-	formatters := []Formatter{
-		textFormatter{},
-		jsonFormatter{},
-		jsonlFormatter{},
-		arrayFormatter{},
-		enumFormatter{},
-	}
-
-	arraySchema := map[string]any{
-		"type":  "array",
-		"items": map[string]any{"type": "object"},
-	}
-	enumSchema := map[string]any{
-		"type": "string",
-		"enum": []any{"a", "b"},
-	}
-
-	for _, f := range formatters {
-		t.Run(f.Name()+" implements StreamingFormatHandler", func(t *testing.T) {
-			var schema map[string]any
-			switch f.Name() {
-			case OutputFormatJSONL, OutputFormatArray:
-				schema = arraySchema
-			case OutputFormatEnum:
-				schema = enumSchema
-			}
-
-			handler, err := f.Handler(schema)
-			if err != nil {
-				t.Fatalf("Handler() error = %v", err)
-			}
-
-			if _, ok := handler.(StreamingFormatHandler); !ok {
-				t.Errorf("%s handler does not implement StreamingFormatHandler", f.Name())
-			}
-		})
-	}
-}
-
 func TestConstrainedGenerateWithFormats(t *testing.T) {
 	r := childRegistry(t)
 
@@ -1311,7 +1188,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 		}
 	})
 
-	t.Run("text response is extracted from markdown", func(t *testing.T) {
+	t.Run("the message keeps the model's text", func(t *testing.T) {
 		res, err := Generate(context.Background(), r,
 			WithModel(formatModel),
 			WithPrompt("generate json"),
@@ -1321,9 +1198,10 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		text := res.Text()
-		if text != JSON {
-			t.Errorf("Text() = %q, want %q", text, JSON)
+		// Parsing reads the message and never rewrites it, so the markdown
+		// fence the model wrote stays in the text.
+		if want := "```json" + JSON + "```"; res.Text() != want {
+			t.Errorf("Text() = %q, want %q", res.Text(), want)
 		}
 	})
 }
@@ -1348,73 +1226,4 @@ func TestDefaultFormats(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestArrayFormatterParseMessage(t *testing.T) {
-	schema := map[string]any{
-		"type": "array",
-		"items": map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"id": map[string]any{"type": "integer"},
-			},
-		},
-	}
-
-	t.Run("returns message unchanged", func(t *testing.T) {
-		handler, err := arrayFormatter{}.Handler(schema)
-		if err != nil {
-			t.Fatalf("Handler() error = %v", err)
-		}
-
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewTextPart(`[{"id": 1}, {"id": 2}]`)},
-		}
-
-		got, err := handler.ParseMessage(msg)
-		if err != nil {
-			t.Fatalf("ParseMessage() error = %v", err)
-		}
-
-		// Array formatter's ParseMessage returns the message unchanged
-		if got != msg {
-			t.Error("ParseMessage() should return the same message object")
-		}
-	})
-}
-
-func TestJSONLFormatterParseMessage(t *testing.T) {
-	schema := map[string]any{
-		"type": "array",
-		"items": map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"id":   map[string]any{"type": "integer"},
-				"name": map[string]any{"type": "string"},
-			},
-		},
-	}
-
-	t.Run("returns message unchanged", func(t *testing.T) {
-		handler, err := jsonlFormatter{}.Handler(schema)
-		if err != nil {
-			t.Fatalf("Handler() error = %v", err)
-		}
-
-		msg := &Message{
-			Role:    RoleModel,
-			Content: []*Part{NewTextPart("{\"id\": 1, \"name\": \"Alice\"}\n{\"id\": 2, \"name\": \"Bob\"}")},
-		}
-
-		got, err := handler.ParseMessage(msg)
-		if err != nil {
-			t.Fatalf("ParseMessage() error = %v", err)
-		}
-
-		// JSONL formatter's ParseMessage returns the message unchanged
-		if got != msg {
-			t.Error("ParseMessage() should return the same message object")
-		}
-	})
 }

@@ -68,7 +68,9 @@ func (jsonNameFormatter) Name() string { return "json" }
 
 type csvTestHandler struct{}
 
-func (csvTestHandler) ParseMessage(m *ai.Message) (*ai.Message, error) { return m, nil }
+func (csvTestHandler) ParseMessage(m *ai.Message) (any, error) { return m.Text(), nil }
+
+func (csvTestHandler) ParseChunk(*ai.ModelResponseChunk) (any, error) { return nil, nil }
 
 func (csvTestHandler) Instructions() string { return "Respond with CSV." }
 

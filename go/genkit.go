@@ -1828,8 +1828,8 @@ func DefineHelper(g *Genkit, name string, fn any) {
 // Formatters control how model responses are structured and parsed.
 //
 // Formatters can be used with [ai.WithOutputFormat] to inject specific formatting
-// instructions into prompts and automatically format the model response according
-// to the desired output structure.
+// instructions into prompts and to parse the model response into the desired
+// output. Parsing reads the response and never changes it.
 //
 // Built-in formatters include:
 //   - "text": Plain text output (default if no format specified)

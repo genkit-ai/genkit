@@ -269,13 +269,12 @@ func TestValidMessage(t *testing.T) {
 				},
 			},
 		}
-		message, err := validTestMessage(message, outputSchema)
+		out, err := validTestMessage(message, outputSchema)
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := message.Text()
-		if strings.TrimSpace(text) != strings.TrimSpace(json) {
-			t.Fatalf("got %q, want %q", json, text)
+		if name := out.(map[string]any)["name"]; name != "John" {
+			t.Errorf("output name = %v, want %q", name, "John")
 		}
 	})
 
@@ -299,35 +298,15 @@ func TestValidMessage(t *testing.T) {
 		errorContains(t, err, "data did not match expected schema")
 	})
 
-	t.Run("Message with invalid JSON", func(t *testing.T) {
-		message := &Message{
-			Content: []*Part{
-				NewTextPart(JSONMarkdown(`{"name": "John", "age": 30`)), // Missing trailing }.
-			},
-		}
-		outputSchema := &ModelOutputConfig{
-			Format: OutputFormatJSON,
-		}
-		_, err := validTestMessage(message, outputSchema)
-		t.Log(err)
-		errorContains(t, err, "not a valid JSON")
-	})
-
-	t.Run("No message", func(t *testing.T) {
-		outputSchema := &ModelOutputConfig{
-			Format: OutputFormatJSON,
-		}
-		_, err := validTestMessage(nil, outputSchema)
-		errorContains(t, err, "message is empty")
-	})
-
-	t.Run("Empty message", func(t *testing.T) {
+	t.Run("Empty message fails a schema", func(t *testing.T) {
 		message := &Message{}
 		outputSchema := &ModelOutputConfig{
 			Format: OutputFormatJSON,
+			Schema: map[string]any{"type": "object"},
 		}
-		_, err := validTestMessage(message, outputSchema)
-		errorContains(t, err, "message has no content")
+		if _, err := validTestMessage(message, outputSchema); err == nil {
+			t.Error("got nil, want an error for a message with no output")
+		}
 	})
 
 	t.Run("Candidate contains unexpected field", func(t *testing.T) {
@@ -387,7 +366,7 @@ func TestGenerate(t *testing.T) {
 	})
 
 	t.Run("constructs request", func(t *testing.T) {
-		wantText := JSON
+		wantText := JSONmd
 		wantStreamText := "stream!"
 		wantRequest := &ModelRequest{
 			Messages: []*Message{
@@ -1070,7 +1049,7 @@ func errorContains(t *testing.T, err error, want string) {
 	}
 }
 
-func validTestMessage(m *Message, output *ModelOutputConfig) (*Message, error) {
+func validTestMessage(m *Message, output *ModelOutputConfig) (any, error) {
 	resolvedFormat, err := resolveFormat(r, output.Schema, output.Format)
 	if err != nil {
 		return nil, err
@@ -1562,7 +1541,7 @@ func TestModelResponseOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Handler() error = %v", err)
 		}
-		streamingHandler := handler.(StreamingFormatHandler)
+		streamingHandler := handler
 
 		mr := &ModelResponse{
 			Message: &Message{
@@ -1601,7 +1580,7 @@ func TestModelResponseOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Handler() error = %v", err)
 		}
-		streamingHandler := handler.(StreamingFormatHandler)
+		streamingHandler := handler
 
 		mr := &ModelResponse{
 			Message: &Message{
@@ -1637,7 +1616,7 @@ func TestModelResponseOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Handler() error = %v", err)
 		}
-		streamingHandler := handler.(StreamingFormatHandler)
+		streamingHandler := handler
 
 		mr := &ModelResponse{
 			Message: &Message{

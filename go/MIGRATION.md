@@ -680,3 +680,42 @@ The Mistral models of `plugins/vertexai/modelgarden` now come from
 `openai.ChatCompletionNewParams` before the request. The camelCase map keys
 that `WithConfig` renamed, such as `topP`, are not renamed. Use the SDK field
 names, such as `top_p`.
+
+## Format handlers are one interface, and generation does not rewrite output
+
+`ai.FormatHandler` and `ai.StreamingFormatHandler` are merged into one
+interface. The old `ParseMessage`, which returned a rewritten message, is
+removed, and `ParseOutput` is renamed `ParseMessage`, to match `ParseChunk`:
+
+```go
+// v1
+type FormatHandler interface {
+	ParseMessage(message *Message) (*Message, error)
+	Instructions() string
+	Config() ModelOutputConfig
+}
+type StreamingFormatHandler interface {
+	ParseOutput(message *Message) (any, error)
+	ParseChunk(chunk *ModelResponseChunk) (any, error)
+}
+
+// v2
+type FormatHandler interface {
+	Instructions() string
+	Config() ModelOutputConfig
+	ParseMessage(message *Message) (any, error)
+	ParseChunk(chunk *ModelResponseChunk) (any, error)
+}
+```
+
+A custom handler renames `ParseOutput` to `ParseMessage` and deletes its old
+`ParseMessage`.
+
+Generation no longer changes the model's message. In v1 the `json` format
+replaced the text with one JSON part with the markdown fence removed, and the
+`enum` format replaced it with the clean enum value. In v2 `resp.Text()` is the
+text the model wrote, and `resp.Output` parses it as before. As in JS, the
+output is checked only on the final turn and only when the request has an
+output schema: a `ParseMessage` error then fails generation with
+`ErrInvalidOutput`. The `json` format with no schema no longer rejects text that
+is not valid JSON.
