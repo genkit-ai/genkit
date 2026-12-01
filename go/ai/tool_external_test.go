@@ -14,9 +14,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Tests for tools.go, the resumable tool surface included, that drive tools
+// Tests for tool.go, the resumable tool surface included, that drive tools
 // the way callers do, through the ai/tool runtime verbs. They live in package
-// ai_test rather than in tools_test.go because ai/tool imports ai: an internal
+// ai_test rather than in tool_test.go because ai/tool imports ai: an internal
 // test file importing it would close an import cycle, so the external test
 // package is the escape hatch.
 package ai_test
@@ -1060,7 +1060,7 @@ func TestResumableTool_ResumeSchemaAdvertised(t *testing.T) {
 }
 
 // TestResumableTool_OutputSchemaOptions pins that NewResumableTool
-// runs the output schema check NewTool runs (tools_test.go covers the option
+// runs the output schema check NewTool runs (tool_test.go covers the option
 // itself; both constructors share newTool): with a concrete Out the
 // constructor panics, naming itself, rather than advertising a schema that
 // disagrees with the type.

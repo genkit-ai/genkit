@@ -834,7 +834,7 @@ func (s *reflectionServerV2) sendRunActionError(id string, err error, traceID st
 	// The reflection API serves the Dev UI, so it reports the real message and
 	// stack. Suppressing them here would only hide the failure from the
 	// developer causing it; the redaction that matters is at the flow HTTP
-	// boundary (see clientError in servers.go).
+	// boundary (see clientError in server.go).
 	e := status.Convert(err)
 	if e == nil {
 		// err was a non-nil interface holding a nil *status.Error, which
