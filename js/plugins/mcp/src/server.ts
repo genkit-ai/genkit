@@ -483,9 +483,7 @@ function toMcpContentBlock(
     const payload = match?.[3] ?? '';
     const data = match?.[2].includes(';base64')
       ? payload
-      : btoa(
-          String.fromCharCode(...new TextEncoder().encode(safeDecode(payload)))
-        );
+      : bytesToBase64(new TextEncoder().encode(safeDecode(payload)));
     if (mimeType.startsWith('image/')) return { type: 'image', mimeType, data };
     if (mimeType.startsWith('audio/')) return { type: 'audio', mimeType, data };
     // Other inline media (pdf, video, ...) has no dedicated MCP block type.
@@ -516,6 +514,14 @@ function safeDecode(payload: string): string {
   } catch {
     return payload;
   }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }
 
 /**
