@@ -4,6 +4,8 @@
 package googlegenai
 
 import (
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -185,6 +187,66 @@ func TestToGeminiSchema(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("toGeminiSchema() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestToGeminiSchemaRecursiveRefs pins that a recursive $ref is rejected with
+// an error rather than expanded until the stack overflows, and that a
+// definition referenced more than once without recursion still converts.
+func TestToGeminiSchemaRecursiveRefs(t *testing.T) {
+	tests := []struct {
+		name, schema string
+		wantErr      bool
+	}{
+		{
+			name:    "self-reference in array items",
+			schema:  `{"type":"object","properties":{"children":{"type":"array","items":{"$ref":"#/$defs/Node"}}},"$defs":{"Node":{"type":"object","properties":{"children":{"type":"array","items":{"$ref":"#/$defs/Node"}}}}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "root is a recursive reference",
+			schema:  `{"$ref":"#/$defs/Node","$defs":{"Node":{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"}}}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "mutual recursion",
+			schema:  `{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}},"$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"}}},"B":{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}}}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "recursion through a nullable anyOf",
+			schema:  `{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"}},"$defs":{"Node":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/$defs/Node"},{"type":"null"}]}}}}}`,
+			wantErr: true,
+		},
+		{
+			name:   "same definition used twice",
+			schema: `{"type":"object","properties":{"from":{"$ref":"#/$defs/Point"},"to":{"$ref":"#/$defs/Point"},"path":{"type":"array","items":{"$ref":"#/$defs/Point"}}},"$defs":{"Point":{"type":"object","properties":{"x":{"type":"number"}}}}}`,
+		},
+		{
+			name:   "nested definitions without a cycle",
+			schema: `{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}},"$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"},"c":{"$ref":"#/$defs/B"}}},"B":{"type":"object","properties":{"x":{"type":"string"}}}}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var schema map[string]any
+			if err := json.Unmarshal([]byte(tt.schema), &schema); err != nil {
+				t.Fatal(err)
+			}
+			got, err := toGeminiSchema(schema, schema)
+			if tt.wantErr {
+				if !errors.Is(err, errRecursiveRef) {
+					t.Fatalf("toGeminiSchema() = %v, %v; want an error wrapping errRecursiveRef", got, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("toGeminiSchema() error = %v", err)
+			}
+			if got.Type != genai.TypeObject || len(got.Properties) == 0 {
+				t.Errorf("toGeminiSchema() = %+v, want an object with properties", got)
 			}
 		})
 	}
