@@ -14,8 +14,13 @@
  * limitations under the License.
  */
 
+import { z } from '@genkit-ai/core';
 import { Document } from '../document.js';
 import { injectInstructions } from '../formats/index.js';
+import {
+  generateMiddleware,
+  type GenerateMiddleware,
+} from '../generate/middleware.js';
 import type {
   MediaPart,
   MessageData,
@@ -169,85 +174,103 @@ export function simulateSystemPrompt(options?: {
   };
 }
 
+/** Config schema for the {@link foldToolResponseContent} middleware. */
+export const FoldToolResponseContentOptionsSchema = z.object({
+  media: z
+    .boolean()
+    .describe(
+      'Whether the model accepts media in user messages. When true, media parts ' +
+        'from tool responses are sent in a user message right after the tool ' +
+        'message; otherwise they are replaced with a text note. Defaults to true.'
+    )
+    .optional(),
+});
+
 /** Options for the {@link foldToolResponseContent} middleware. */
-export interface FoldToolResponseContentOptions {
-  /**
-   * Whether the model accepts media in user messages. When true, media parts
-   * from tool responses are sent in a user message right after the tool
-   * message; otherwise they're replaced with a text note. Defaults to true.
-   */
-  media?: boolean;
-}
+export type FoldToolResponseContentOptions = z.infer<
+  typeof FoldToolResponseContentOptionsSchema
+>;
 
 /**
- * Folds `toolResponse.content` into what models without native support for
- * multipart tool responses can consume (see `supports.toolResponseContent`):
+ * Generate middleware that folds `toolResponse.content` into what models
+ * without native support for multipart tool responses can consume:
  *
  * - text parts (and resource parts, as a line with their URI) are appended to
  *   the tool response `output`;
  * - media parts are sent in a user message right after the tool message, or
  *   replaced with a text note when `media` is false.
  *
- * Applied automatically to models that don't declare
- * `supports.toolResponseContent`.
+ * Opt-in workaround for model providers that don't handle multipart tool
+ * responses themselves: pass `use: [foldToolResponseContent()]` to `generate()`.
  */
-export function foldToolResponseContent(
-  options?: FoldToolResponseContentOptions
-): ModelMiddleware {
-  const mediaSupported = options?.media ?? true;
-  return (req, next) => {
-    if (
-      !req.messages.some((m) =>
-        m.content.some((p) => p.toolResponse?.content !== undefined)
-      )
-    ) {
-      return next(req);
-    }
-    const messages: MessageData[] = [];
-    for (const message of req.messages) {
-      const media: Part[] = [];
-      const content = message.content.map((part): Part => {
-        if (!part.toolResponse || part.toolResponse.content === undefined) {
-          return part;
+export const foldToolResponseContent: GenerateMiddleware<
+  typeof FoldToolResponseContentOptionsSchema
+> = generateMiddleware(
+  {
+    name: 'foldToolResponseContent',
+    description:
+      'Folds toolResponse.content into tool output text and trailing user media messages for models without native multipart tool response support.',
+    configSchema: FoldToolResponseContentOptionsSchema,
+  },
+  ({ config }) => {
+    const mediaSupported = config?.media ?? true;
+    return {
+      model: (req, ctx, next) => {
+        if (
+          !req.messages.some((m) =>
+            m.content.some((p) => p.toolResponse?.content !== undefined)
+          )
+        ) {
+          return next(req, ctx);
         }
-        // `content` is always removed: providers without native support may
-        // reject the field even when it's empty.
-        const { content: toolContent, ...toolResponse } = part.toolResponse;
-        const notes: string[] = [];
-        const toolMedia: MediaPart[] = [];
-        for (const p of toolContent) {
-          if (p.text !== undefined) notes.push(p.text);
-          else if (p.resource) notes.push(`Resource: ${p.resource.uri}`);
-          else if (p.media && mediaSupported) toolMedia.push(p as MediaPart);
-          else if (p.media) {
-            notes.push(
-              `[${p.media.contentType || 'media'} omitted: the model does not accept media]`
-            );
-          } else notes.push(JSON.stringify(p.data ?? p));
+        const messages: MessageData[] = [];
+        for (const message of req.messages) {
+          const media: Part[] = [];
+          const content = message.content.map((part): Part => {
+            if (!part.toolResponse || part.toolResponse.content === undefined) {
+              return part;
+            }
+            // `content` is always removed: providers without native support may
+            // reject the field even when it's empty.
+            const { content: toolContent, ...toolResponse } = part.toolResponse;
+            const notes: string[] = [];
+            const toolMedia: MediaPart[] = [];
+            for (const p of toolContent) {
+              if (p.text !== undefined) notes.push(p.text);
+              else if (p.resource) notes.push(`Resource: ${p.resource.uri}`);
+              else if (p.media && mediaSupported)
+                toolMedia.push(p as MediaPart);
+              else if (p.media) {
+                notes.push(
+                  `[${p.media.contentType || 'media'} omitted: the model does not accept media]`
+                );
+              } else notes.push(JSON.stringify(p.data ?? p));
+            }
+            if (toolMedia.length) {
+              media.push(
+                { text: `Media returned by tool "${toolResponse.name}":` },
+                ...toolMedia
+              );
+              notes.push(
+                `[${toolMedia.length} media part(s) follow in the next message]`
+              );
+            }
+            return {
+              ...part,
+              toolResponse: {
+                ...toolResponse,
+                output: foldText(toolResponse.output, notes.join('\n')),
+              },
+            };
+          });
+          messages.push({ ...message, content });
+          if (media.length) messages.push({ role: 'user', content: media });
         }
-        if (toolMedia.length) {
-          media.push(
-            { text: `Media returned by tool "${toolResponse.name}":` },
-            ...toolMedia
-          );
-          notes.push(
-            `[${toolMedia.length} media part(s) follow in the next message]`
-          );
-        }
-        return {
-          ...part,
-          toolResponse: {
-            ...toolResponse,
-            output: foldText(toolResponse.output, notes.join('\n')),
-          },
-        };
-      });
-      messages.push({ ...message, content });
-      if (media.length) messages.push({ role: 'user', content: media });
-    }
-    return next({ ...req, messages });
-  };
-}
+        return next({ ...req, messages }, ctx);
+      },
+    };
+  }
+);
 
 /**
  * Appends text to a tool output. Strings are concatenated; any other output is

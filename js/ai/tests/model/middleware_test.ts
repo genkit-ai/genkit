@@ -628,10 +628,17 @@ describe('foldToolResponseContent', () => {
     req: GenerateRequest,
     options?: Parameters<typeof foldToolResponseContent>[0]
   ): Promise<MessageData[]> => {
+    const registry = new Registry();
+    configureFormats(registry);
     let seen: GenerateRequest | undefined;
-    await foldToolResponseContent(options)(req, async (r) => {
+    defineModel(registry, { name: 'spy' }, async (r) => {
       seen = r;
-      return {};
+      return { message: { role: 'model', content: [{ text: 'done' }] } };
+    });
+    await generate(registry, {
+      model: 'spy',
+      messages: req.messages,
+      use: [foldToolResponseContent(options)],
     });
     return seen!.messages;
   };
@@ -734,21 +741,14 @@ describe('foldToolResponseContent', () => {
     });
   });
 
-  it('is applied to models that do not declare toolResponseContent', async () => {
+  it('leaves toolResponse.content untouched unless installed via use', async () => {
     const registry = new Registry();
     configureFormats(registry);
     const seen: GenerateRequest[] = [];
-    const define = (name: string, toolResponseContent: boolean) =>
-      defineModel(
-        registry,
-        { name, supports: { toolResponseContent } },
-        async (req) => {
-          seen.push(req);
-          return { message: { role: 'model', content: [{ text: 'done' }] } };
-        }
-      );
-    define('folding', false);
-    define('native', true);
+    defineModel(registry, { name: 'spy' }, async (req) => {
+      seen.push(req);
+      return { message: { role: 'model', content: [{ text: 'done' }] } };
+    });
     const messages = request([
       {
         toolResponse: {
@@ -758,17 +758,21 @@ describe('foldToolResponseContent', () => {
         },
       },
     ]).messages;
-    await generate(registry, { model: 'folding', messages });
-    await generate(registry, { model: 'native', messages });
+    await generate(registry, { model: 'spy', messages });
+    await generate(registry, {
+      model: 'spy',
+      messages,
+      use: [foldToolResponseContent()],
+    });
     assert.deepStrictEqual(seen[0].messages[2].content[0].toolResponse, {
       name: 'shot',
       ref: '1',
-      output: 'caption',
+      content: [{ text: 'caption' }],
     });
     assert.deepStrictEqual(seen[1].messages[2].content[0].toolResponse, {
       name: 'shot',
       ref: '1',
-      content: [{ text: 'caption' }],
+      output: 'caption',
     });
   });
 });
