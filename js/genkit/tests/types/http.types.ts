@@ -22,8 +22,10 @@ import { InMemoryStreamManager } from '../../src/beta.js';
 import { apiKey, type ContextProvider } from '../../src/context.js';
 import {
   actionHandler,
+  genkitRouter,
   type Access,
   type FetchHandler,
+  type GenkitRouter,
 } from '../../src/http.js';
 import { genkit, z } from '../../src/index.js';
 
@@ -81,3 +83,64 @@ export function providerInputIsTyped() {
 
 // `Access` is usable on its own, e.g. for wrapper helpers.
 export const publicAccess: Access = { public: true };
+
+// A router without a default provider needs an access choice on every route.
+export function routerWithoutDefault() {
+  const api = genkitRouter({ basePath: '/api' });
+  const typed: GenkitRouter<false> = api;
+  // @ts-expect-error options are required.
+  api.add(helloFlow);
+  // @ts-expect-error one of contextProvider or public is required.
+  api.add(helloFlow, {});
+  // @ts-expect-error a path is not an access choice.
+  api.add(helloFlow, { path: '/hi' });
+  // @ts-expect-error contextProvider and public are exclusive.
+  api.add(helloFlow, { contextProvider: bearerAuth, public: true });
+  // @ts-expect-error public must be `true`.
+  api.add(helloFlow, { public: false });
+  const chained = typed
+    .add(helloFlow, { public: true })
+    .add(helloFlow, { contextProvider: bearerAuth, path: '/secure' })
+    .add(helloFlow, {
+      public: true,
+      path: '/durable',
+      streamManager: new InMemoryStreamManager(),
+    });
+  // @ts-expect-error still no default after chaining.
+  chained.add(helloFlow);
+  return chained;
+}
+
+// With a default provider, route options are optional.
+export function routerWithDefault(): GenkitRouter<true> {
+  const api = genkitRouter({ contextProvider: bearerAuth, cors: true });
+  // @ts-expect-error contextProvider and public are exclusive.
+  api.add(helloFlow, { contextProvider: bearerAuth, public: true });
+  return api
+    .add(helloFlow)
+    .add(helloFlow, { path: '/b' })
+    .add(helloFlow, { path: '/c', public: true })
+    .add(helloFlow, { path: '/d', contextProvider: apiKey('secret') });
+}
+
+// Route providers see the action's input type, like `actionHandler`.
+export function routeProviderInputIsTyped() {
+  genkitRouter().add(helloFlow, {
+    contextProvider: ({ input }) => ({ auth: { name: input.name } }),
+  });
+  genkitRouter({ contextProvider: bearerAuth }).add(helloFlow, {
+    contextProvider: ({ input }) => ({ auth: { name: input.name } }),
+  });
+}
+
+export function routerOptions() {
+  genkitRouter({ cors: { allowedOrigins: ['https://myapp.dev'] } });
+  genkitRouter({ cors: { allowedOrigins: (o) => o.endsWith('.myapp.dev') } });
+  // @ts-expect-error origins are strings.
+  genkitRouter({ cors: { allowedOrigins: [42] } });
+  const api = genkitRouter();
+  const fetch: FetchHandler = api.fetch;
+  const handle: (req: Request) => Promise<Response | undefined> = api.handle;
+  const paths: string[] = api.routes.filter((r) => r.public).map((r) => r.path);
+  return { fetch, handle, paths };
+}
