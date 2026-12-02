@@ -162,6 +162,15 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		}
 	})
 
+	// A lookup that finds nothing returns a nil *Model, which must not replace
+	// an earlier model by boxing into a non-nil ModelArg.
+	t.Run("model: a nil *Model sets no model", func(t *testing.T) {
+		g := applyGen(WithModelName("first/model"), WithModel((*Model)(nil)))
+		if g.Model == nil || g.Model.Name() != "first/model" {
+			t.Errorf("Model = %v, want name first/model", g.Model)
+		}
+	})
+
 	t.Run("config: last wins", func(t *testing.T) {
 		last := &GenerationCommonConfig{Temperature: 0.9}
 		g := applyGen(WithConfig(&GenerationCommonConfig{Temperature: 0.1}), WithConfig(last))

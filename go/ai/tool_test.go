@@ -439,6 +439,33 @@ func TestWithStrictSchema(t *testing.T) {
 	})
 }
 
+func TestToolRun(t *testing.T) {
+	type in struct{ N int }
+	type out struct{ Double int }
+	double := NewTool("double", "doubles N", func(ctx context.Context, i in) (out, error) {
+		if i.N < 0 {
+			return out{}, errors.New("negative")
+		}
+		return out{Double: 2 * i.N}, nil
+	})
+
+	t.Run("returns the typed output", func(t *testing.T) {
+		got, err := double.Run(context.Background(), in{N: 21})
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if got != (out{Double: 42}) {
+			t.Errorf("Run() = %+v, want {Double:42}", got)
+		}
+	})
+
+	t.Run("returns the tool's error", func(t *testing.T) {
+		if _, err := double.Run(context.Background(), in{N: -1}); err == nil || !strings.Contains(err.Error(), "negative") {
+			t.Errorf("Run() error = %v, want the tool's error", err)
+		}
+	})
+}
+
 func TestToolRunRaw(t *testing.T) {
 	t.Run("returns output from regular tool", func(t *testing.T) {
 		r := newTestRegistry(t)

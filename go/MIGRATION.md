@@ -888,3 +888,20 @@ A background model sets the error with `status.Errorf`:
 ```go
 op.Error = status.Errorf(status.ErrUnavailable, "render failed: %s", msg)
 ```
+
+## Smaller changes
+
+- **`api.Registry` is sealed.** Only Genkit implements it, so Genkit can add
+  a method to it in a minor release. A test that needs a registry calls
+  `genkit.Init`.
+- **`WithPlugins` and `WithContextProviders` accumulate.** A second option
+  adds to the first instead of making `genkit.Init` return an error or
+  `genkit.Handler` panic, so a helper can extend a base option list.
+- **A nil model or embedder sets nothing.** `ai.WithModel` and
+  `ai.WithEmbedder` ignore the nil `*ai.Model`, `*ai.BackgroundModel`, or
+  `*ai.Embedder` of a lookup that found nothing. It no longer replaces a model
+  set by an earlier option.
+- **Tools have a typed `Run`.** `(*ai.Tool[In, Out]).Run(ctx, in)` returns an
+  `Out`. `RunRaw` stays for a tool looked up by name.
+- **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
+  always returned false.

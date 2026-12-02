@@ -530,22 +530,16 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 func (t *ResumableTool[In, Out, Res]) Register(r api.Registry) {
 	t.registry = r
 	t.action.Register(r)
-	if !t.IsMultipart() {
-		// Also register under the "tool" key for backward compatibility.
-		provider, id := api.ParseName(t.action.Name())
-		r.RegisterAction(api.NewKey(api.ActionTypeTool, provider, id), t.action)
-	}
+	// Also register under the "tool" key, where the Dev UI and the other
+	// runtimes look for a tool that is not multipart, which no Go tool is.
+	provider, id := api.ParseName(t.action.Name())
+	r.RegisterAction(api.NewKey(api.ActionTypeTool, provider, id), t.action)
 }
 
 func (t *ResumableTool[In, Out, Res]) register(r api.Registry) { t.Register(r) }
 
 // Desc returns the tool's action descriptor: its name, schemas, and metadata.
 func (t *ResumableTool[In, Out, Res]) Desc() api.ActionDesc { return t.action.Desc() }
-
-// IsMultipart returns true if the tool is a multipart tool (tool.v2 only).
-func (t *ResumableTool[In, Out, Res]) IsMultipart() bool {
-	return toolMetaOf(t.action.Desc())["multipart"] == true
-}
 
 // toolMetaOf returns the "tool" map of an action's metadata, where
 // [toolMetadata] records the per-tool flags; nil when absent, so lookups on
@@ -567,6 +561,39 @@ func errNilTool(method string) error {
 // which unwraps the envelope's output for a regular tool.
 func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (api.RunResult, error) {
 	return t.action.RunJSON(ctx, input, cb)
+}
+
+// Run runs the tool on input and returns its output, as calling the tool's
+// function through the framework does: with its tracing span and schema
+// checks. A tool raising an interrupt returns the interrupt as the error. A
+// tool looked up by name, typed [AnyTool], has an untyped input and output;
+// call [ResumableTool.RunRaw] on it instead.
+//
+//	weather, err := weatherTool.Run(ctx, WeatherInput{City: "Paris"})
+func (t *ResumableTool[In, Out, Res]) Run(ctx context.Context, input In) (Out, error) {
+	if t == nil {
+		return base.Zero[Out](), errNilTool("Run")
+	}
+	var resp *MultipartToolResponse
+	if a, ok := t.action.(*core.Action[In, *MultipartToolResponse, struct{}]); ok {
+		r, err := a.Run(ctx, input, nil)
+		if err != nil {
+			return base.Zero[Out](), &toolCallError{name: t.Name(), err: err}
+		}
+		resp = r
+	} else {
+		// A tool wrapped from a registered action of another input type.
+		r, err := t.RunRawMultipart(ctx, input)
+		if err != nil {
+			return base.Zero[Out](), err
+		}
+		resp = r
+	}
+	out, err := base.ConvertToExact[Out](resp.Output)
+	if err != nil {
+		return base.Zero[Out](), status.Errorf(status.ErrInvalidOutput, "output of tool %q: %w", t.Name(), err)
+	}
+	return out, nil
 }
 
 // RunRaw runs this tool using the provided raw map format data (JSON parsed as map[string]any).

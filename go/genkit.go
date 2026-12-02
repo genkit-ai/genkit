@@ -149,12 +149,8 @@ func (o *genkitOptions) apply(gOpts *genkitOptions) error {
 		gOpts.PromptFS = o.PromptFS
 	}
 
-	if len(o.Plugins) > 0 {
-		if gOpts.Plugins != nil {
-			return errors.New("cannot set plugins more than once (WithPlugins)")
-		}
-		gOpts.Plugins = o.Plugins
-	}
+	// Plugins accumulate, so a helper can add to a base option list.
+	gOpts.Plugins = append(gOpts.Plugins, o.Plugins...)
 
 	// Experimental is a pure opt-in toggle, so applying it more than once is
 	// harmless and idempotent rather than an error.
@@ -174,7 +170,7 @@ func (o *genkitOptions) apply(gOpts *genkitOptions) error {
 
 // WithPlugins provides a list of plugins to initialize when creating the Genkit instance.
 // Each plugin's [api.Plugin.Init] method will be called sequentially during [Init].
-// This option can only be applied once.
+// Plugins from repeated WithPlugins options are added in order.
 func WithPlugins(plugins ...api.Plugin) GenkitOption {
 	return &genkitOptions{Plugins: plugins}
 }

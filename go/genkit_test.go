@@ -407,6 +407,24 @@ func TestPluginCanReturnTools(t *testing.T) {
 	}
 }
 
+type namedPlugin string
+
+func (p namedPlugin) Name() string                             { return string(p) }
+func (namedPlugin) Init(context.Context) ([]api.Action, error) { return nil, nil }
+
+// Repeated WithPlugins options add up, so a helper can extend a base list.
+func TestWithPluginsAccumulates(t *testing.T) {
+	g, err := Init(context.Background(), WithPlugins(namedPlugin("a")), WithPlugins(namedPlugin("b")))
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	for _, name := range []string{"a", "b"} {
+		if LookupPlugin(g, name) == nil {
+			t.Errorf("LookupPlugin(%q) = nil, want the plugin", name)
+		}
+	}
+}
+
 type failingPlugin struct{}
 
 func (failingPlugin) Name() string { return "failing" }

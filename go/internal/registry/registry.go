@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
 )
@@ -34,6 +35,7 @@ import (
 // Registry holds all registered actions and associated types,
 // and provides methods to register, query, and look up actions.
 type Registry struct {
+	base.RegistrySeal
 	mu        sync.RWMutex
 	resolveMu sync.RWMutex
 	parent    api.Registry

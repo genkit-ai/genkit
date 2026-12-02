@@ -292,8 +292,19 @@ func WithTools(tools ...ToolArg) CommonGenOption {
 // WithModel sets either a [Model] or a [ModelRef] that may contain a config.
 // Passing [WithConfig] will take precedence over the config in WithModel.
 // Repeating this option, or mixing it with [WithModelName], takes the last
-// model set.
+// model set. A nil model, such as the nil *Model of a lookup that found
+// nothing, sets no model, so it does not replace an earlier one.
 func WithModel(model ModelArg) CommonGenOption {
+	switch m := model.(type) {
+	case *Model:
+		if m == nil {
+			model = nil
+		}
+	case *BackgroundModel:
+		if m == nil {
+			model = nil
+		}
+	}
 	return &commonGenOptions{Model: model}
 }
 
@@ -910,7 +921,12 @@ func (o *embedderOptions) applyEmbedder(embedOpts *embedderOptions) {
 
 // WithEmbedder sets either a [Embedder] or a [EmbedderRef] that may contain a config.
 // Passing [WithConfig] will take precedence over the config in WithEmbedder.
+// A nil *Embedder, such as that of a lookup that found nothing, sets no
+// embedder, so it does not replace an earlier one.
 func WithEmbedder(embedder EmbedderArg) EmbedderOption {
+	if e, ok := embedder.(*Embedder); ok && e == nil {
+		embedder = nil
+	}
 	return &embedderOptions{Embedder: embedder}
 }
 

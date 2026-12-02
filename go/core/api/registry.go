@@ -16,11 +16,16 @@
 
 package api
 
+import "github.com/genkit-ai/genkit-go/v2/internal/base"
+
 // Registry holds all registered actions and associated types,
 // and provides methods to register, query, and look up actions.
 //
-// For internal use only. API may change without notice.
+// Only Genkit implements Registry, so methods may be added to it in a minor
+// release. Applications hold a *genkit.Genkit instead.
 type Registry interface {
+	base.RegistrySealed
+
 	// NewChild creates a new child registry that inherits from this registry.
 	// Child registries are cheap to create and will fall back to the parent
 	// for lookups if a value is not found in the child.

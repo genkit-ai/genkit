@@ -51,12 +51,8 @@ type handlerOptions struct {
 }
 
 func (o *handlerOptions) applyHandler(opts *handlerOptions) error {
-	if o.ContextProviders != nil {
-		if opts.ContextProviders != nil {
-			return errors.New("cannot set ContextProviders more than once (WithContextProviders)")
-		}
-		opts.ContextProviders = o.ContextProviders
-	}
+	// Context providers accumulate, as plugins do.
+	opts.ContextProviders = append(opts.ContextProviders, o.ContextProviders...)
 
 	if o.StreamManager != nil {
 		if opts.StreamManager != nil {
