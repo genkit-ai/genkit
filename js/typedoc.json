@@ -7,12 +7,9 @@
     "plugins/vertexai",
     "plugins/anthropic",
     "plugins/firebase",
-    "plugins/express",
     "plugins/fastify",
-    "plugins/fetch",
     "plugins/google-cloud",
     "plugins/middleware",
-    "plugins/next",
     "plugins/mcp",
     "plugins/ollama"
   ],
