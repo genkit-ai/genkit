@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { GenkitError } from '@genkit-ai/core';
 import JSON5 from 'json5';
+import { GenkitError } from '../../core/index.js';
 import { extractJson } from '../extract.js';
 import type { Formatter } from './types.js';
 

@@ -16,11 +16,11 @@
 
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { defineFlow, run } from '../src/flow.js';
-import { defineAction, getContext, z } from '../src/index.js';
-import { initNodeFeatures } from '../src/node.js';
-import { Registry } from '../src/registry.js';
-import { configureInstrumentation } from '../src/tracing.js';
+import { defineFlow, run } from '../../src/core/flow.js';
+import { defineAction, getContext, z } from '../../src/core/index.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
+import { configureInstrumentation } from '../../src/core/tracing.js';
 import { TestInstrumentation } from './utils.js';
 
 initNodeFeatures();

@@ -22,8 +22,8 @@ import {
   type GenkitSchema,
   type InferOutput,
   type Operation,
-} from '@genkit-ai/core';
-import { type Registry } from '@genkit-ai/core/registry';
+} from '../core/index.js';
+import { type Registry } from '../core/registry.js';
 import { cancelOperation } from './cancel-operation.js';
 import { checkOperation } from './check-operation.js';
 import { type DocumentData } from './document.js';

@@ -14,16 +14,6 @@
  * limitations under the License.
  */
 
-import {
-  GenkitError,
-  defineDynamicActionProvider,
-  z,
-  type PluginProvider,
-  type SpanFailureMarks,
-} from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
-import { ValidationError } from '@genkit-ai/core/schema';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import {
@@ -37,20 +27,30 @@ import {
   toGenerateActionOptions,
   toGenerateRequest,
   type GenerateOptions,
-} from '../../src/generate.js';
-import { defineGenerateAction } from '../../src/generate/action.js';
+} from '../../../src/ai/generate.js';
+import { defineGenerateAction } from '../../../src/ai/generate/action.js';
 import {
   generateMiddleware,
   resolveMiddleware,
   type GenerateMiddlewareArgument,
-} from '../../src/generate/middleware.js';
+} from '../../../src/ai/generate/middleware.js';
 import {
   defineModel,
   type GenerateResponseData,
   type ModelAction,
-} from '../../src/model.js';
-import { defineResource } from '../../src/resource.js';
-import { ToolInterruptError, defineTool, tool } from '../../src/tool.js';
+} from '../../../src/ai/model.js';
+import { defineResource } from '../../../src/ai/resource.js';
+import { ToolInterruptError, defineTool, tool } from '../../../src/ai/tool.js';
+import {
+  GenkitError,
+  defineDynamicActionProvider,
+  z,
+  type PluginProvider,
+  type SpanFailureMarks,
+} from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
+import { ValidationError } from '../../../src/core/schema.js';
 
 initNodeFeatures();
 

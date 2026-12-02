@@ -20,7 +20,7 @@ import {
   StatusCodes,
   httpStatusCode,
   statusNameToCode,
-} from '../src/statusTypes.js';
+} from '../../src/core/statusTypes.js';
 
 describe('statusTypes', () => {
   describe('statusNameToCode', () => {

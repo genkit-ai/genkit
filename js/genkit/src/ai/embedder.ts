@@ -25,9 +25,9 @@ import {
   type ActionParams,
   type GenkitSchema,
   type InferOutput,
-} from '@genkit-ai/core';
-import type { Registry } from '@genkit-ai/core/registry';
-import { toJsonSchema } from '@genkit-ai/core/schema';
+} from '../core/index.js';
+import type { Registry } from '../core/registry.js';
+import { toJsonSchema } from '../core/schema.js';
 import { Document, DocumentDataSchema, type DocumentData } from './document.js';
 
 /**

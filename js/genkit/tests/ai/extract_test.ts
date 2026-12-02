@@ -16,7 +16,11 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { extractItems, extractJson, parsePartialJson } from '../src/extract.js';
+import {
+  extractItems,
+  extractJson,
+  parsePartialJson,
+} from '../../src/ai/extract.js';
 
 describe('extract', () => {
   describe('extractItems', () => {

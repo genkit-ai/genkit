@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { getAsyncContext, type ActionContext } from '@genkit-ai/core';
+import { getAsyncContext, type ActionContext } from '../core/index.js';
 
-import { EventEmitter } from '@genkit-ai/core/async';
-import type { Registry } from '@genkit-ai/core/registry';
+import { EventEmitter } from '../core/async.js';
+import type { Registry } from '../core/registry.js';
 import {
   type Artifact,
   type SessionSnapshot,

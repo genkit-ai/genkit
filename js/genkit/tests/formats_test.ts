@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { stripUndefinedProps } from '@genkit-ai/core';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import { genkit, type GenkitBeta } from '../src/beta.js';
+import { stripUndefinedProps } from '../src/core/index.js';
 import { defineEchoModel } from './helpers.js';
 
 describe('formats', () => {

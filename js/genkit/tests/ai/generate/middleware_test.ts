@@ -14,24 +14,24 @@
  * limitations under the License.
  */
 
-import { GenkitError, z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import {
   GenerateResponseChunk,
   generate,
   generateStream,
-} from '../../src/generate.js';
+} from '../../../src/ai/generate.js';
 import {
   GenerateMiddlewareDef,
   generateMiddleware,
   type GenerateMiddlewareArgument,
-} from '../../src/generate/middleware.js';
-import { resolveRestartedTools } from '../../src/generate/resolve-tool-requests.js';
-import { defineModel } from '../../src/model.js';
-import { ToolInterruptError, defineTool, tool } from '../../src/tool.js';
+} from '../../../src/ai/generate/middleware.js';
+import { resolveRestartedTools } from '../../../src/ai/generate/resolve-tool-requests.js';
+import { defineModel } from '../../../src/ai/model.js';
+import { ToolInterruptError, defineTool, tool } from '../../../src/ai/tool.js';
+import { GenkitError, z } from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
 
 initNodeFeatures();
 

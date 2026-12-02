@@ -42,4 +42,4 @@ export {
   type ProvidedSchema,
   type ValidationErrorDetail,
   type ValidationResponse,
-} from '@genkit-ai/core/schema';
+} from './core/schema.js';

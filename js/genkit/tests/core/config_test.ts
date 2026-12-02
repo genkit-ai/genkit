@@ -20,7 +20,7 @@ import {
   getGenkitRuntimeConfig,
   resetGenkitRuntimeConfig,
   setGenkitRuntimeConfig,
-} from '../src/config.js';
+} from '../../src/core/config.js';
 
 describe('config', () => {
   afterEach(() => {

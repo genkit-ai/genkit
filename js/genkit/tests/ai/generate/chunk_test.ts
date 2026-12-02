@@ -16,7 +16,7 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { GenerateResponseChunk } from '../../src/generate.js';
+import { GenerateResponseChunk } from '../../../src/ai/generate.js';
 
 describe('GenerateResponseChunk', () => {
   describe('text accumulation', () => {

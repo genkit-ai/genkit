@@ -20,7 +20,7 @@ import {
   GenkitError,
   getCallableJSON,
   type SpanFailureMarks,
-} from '../src/error.js';
+} from '../../src/core/error.js';
 
 describe('GenkitError', () => {
   it('exposes the wrapped error as cause', () => {

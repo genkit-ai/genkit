@@ -17,9 +17,9 @@
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import { z } from 'zod';
-import { defineBidiAction } from '../src/action.js';
-import { initNodeFeatures } from '../src/node.js';
-import { Registry } from '../src/registry.js';
+import { defineBidiAction } from '../../src/core/action.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
 
 initNodeFeatures();
 

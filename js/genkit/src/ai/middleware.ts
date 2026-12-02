@@ -19,8 +19,8 @@ import {
   StatusNameSchema,
   z,
   type StatusName,
-} from '@genkit-ai/core';
-import { logger } from '@genkit-ai/core/logging';
+} from '../core/index.js';
+import { logger } from '../core/logging.js';
 import { injectInstructions } from './formats/index.js';
 import {
   generateMiddleware,

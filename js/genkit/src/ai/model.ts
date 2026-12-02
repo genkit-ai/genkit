@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { performance } from 'node:perf_hooks';
 import {
   ActionFnArg,
   BackgroundAction,
@@ -31,11 +32,10 @@ import {
   type ActionParams,
   type GenkitSchema,
   type InferOutput,
-} from '@genkit-ai/core';
-import { logger } from '@genkit-ai/core/logging';
-import type { Registry } from '@genkit-ai/core/registry';
-import { toJsonSchema } from '@genkit-ai/core/schema';
-import { performance } from 'node:perf_hooks';
+} from '../core/index.js';
+import { logger } from '../core/logging.js';
+import type { Registry } from '../core/registry.js';
+import { toJsonSchema } from '../core/schema.js';
 import {
   CandidateData,
   GenerateRequest,

@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-import { z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
 import {
@@ -24,12 +21,15 @@ import {
   resolveRestartedTools,
   resolveResumeOption,
   resolveToolRequests,
-} from '../../src/generate/resolve-tool-requests.js';
+} from '../../../src/ai/generate/resolve-tool-requests.js';
 import {
   ToolInterruptError,
   defineTool,
   type ToolAction,
-} from '../../src/tool.js';
+} from '../../../src/ai/tool.js';
+import { z } from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
 
 initNodeFeatures();
 

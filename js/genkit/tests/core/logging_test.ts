@@ -16,7 +16,7 @@
 
 import * as assert from 'assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { logger } from '../src/logging.js';
+import { logger } from '../../src/core/logging.js';
 
 describe('logging consolidated api', () => {
   let loggedArgs: any[][] = [];

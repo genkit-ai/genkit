@@ -30,7 +30,7 @@ import {
   wireObject,
   z,
   type GenkitSchema,
-} from '../src/schema.js';
+} from '../../src/core/schema.js';
 
 describe('validate()', () => {
   const tests = [

@@ -20,7 +20,7 @@ import {
   z,
   type GenkitSchema,
   type InferOutput,
-} from '@genkit-ai/core';
+} from '../core/index.js';
 import {
   PartSchema,
   ToolRequestPartSchema,

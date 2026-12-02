@@ -16,13 +16,13 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { jsonlFormatter } from '../../src/formats/jsonl.js';
-import { GenerateResponseChunk } from '../../src/generate.js';
-import { Message } from '../../src/message.js';
+import { jsonlFormatter } from '../../../src/ai/formats/jsonl.js';
+import { GenerateResponseChunk } from '../../../src/ai/generate.js';
+import { Message } from '../../../src/ai/message.js';
 import type {
   GenerateResponseChunkData,
   MessageData,
-} from '../../src/model.js';
+} from '../../../src/ai/model.js';
 
 describe('jsonlFormat', () => {
   const streamingTests = [

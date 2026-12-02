@@ -19,9 +19,9 @@ import {
   GenkitError,
   getErrorMessage,
   stripUndefinedProps,
-} from '@genkit-ai/core';
-import { logger } from '@genkit-ai/core/logging';
-import type { Registry } from '@genkit-ai/core/registry';
+} from '../../core/index.js';
+import { logger } from '../../core/logging.js';
+import type { Registry } from '../../core/registry.js';
 import type {
   GenerateActionOptions,
   GenerateResponseData,

@@ -45,4 +45,4 @@ export {
   type MiddlewareFnOptions,
   type RetryOptions,
   type SimulateConstrainedGenerationOptions,
-} from '@genkit-ai/ai/middleware';
+} from './ai/middleware.js';

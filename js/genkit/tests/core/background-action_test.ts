@@ -16,10 +16,10 @@
 
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { backgroundAction } from '../src/background-action.js';
-import { initNodeFeatures } from '../src/node.js';
-import { ActionType } from '../src/registry.js';
-import { configureInstrumentation } from '../src/tracing.js';
+import { backgroundAction } from '../../src/core/background-action.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { ActionType } from '../../src/core/registry.js';
+import { configureInstrumentation } from '../../src/core/tracing.js';
 import { TestInstrumentation } from './utils.js';
 
 initNodeFeatures();

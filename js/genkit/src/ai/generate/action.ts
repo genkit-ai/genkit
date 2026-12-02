@@ -26,10 +26,10 @@ import {
   type Action,
   type StatusName,
   type z,
-} from '@genkit-ai/core';
-import { logger } from '@genkit-ai/core/logging';
-import { Registry } from '@genkit-ai/core/registry';
-import { SPAN_TYPE_ATTR, runInNewSpan } from '@genkit-ai/core/tracing';
+} from '../../core/index.js';
+import { logger } from '../../core/logging.js';
+import { Registry } from '../../core/registry.js';
+import { SPAN_TYPE_ATTR, runInNewSpan } from '../../core/tracing.js';
 import {
   injectInstructions,
   resolveFormat,
@@ -43,7 +43,6 @@ import {
   maybeRegisterDynamicMiddlewareTools,
   normalizeMiddleware,
 } from '../generate.js';
-import { GenerateResponseChunk } from '../generate/chunk.js';
 import type { MessageParser } from '../message.js';
 import {
   GenerateActionOptionsSchema,
@@ -70,6 +69,7 @@ import {
   type ResourceAction,
 } from '../resource.js';
 import { resolveTools, toToolDefinition, type ToolAction } from '../tool.js';
+import { GenerateResponseChunk } from './chunk.js';
 import { GenerateMiddlewareDef, resolveMiddleware } from './middleware.js';
 import {
   ToolFailureError,

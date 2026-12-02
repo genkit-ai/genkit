@@ -23,11 +23,11 @@ import {
   action,
   defineAction,
   defineActionAsync,
-} from '../src/action.js';
-import { GenkitError } from '../src/error.js';
-import { initNodeFeatures } from '../src/node.js';
-import { Registry } from '../src/registry.js';
-import { configureInstrumentation } from '../src/tracing.js';
+} from '../../src/core/action.js';
+import { GenkitError } from '../../src/core/error.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
+import { configureInstrumentation } from '../../src/core/tracing.js';
 import { TestInstrumentation } from './utils.js';
 
 initNodeFeatures();

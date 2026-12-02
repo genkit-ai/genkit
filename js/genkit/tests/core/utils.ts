@@ -14,12 +14,8 @@
  * limitations under the License.
  */
 
-// ai tests import this file, which pulls core sources into their compilation;
-// those sources rely on core's global declarations.
-/// <reference path="../typings.d.ts" />
-
 import { randomBytes } from 'node:crypto';
-import { getAsyncContext } from '../src/async-context.js';
+import { getAsyncContext } from '../../src/core/async-context.js';
 import {
   metadataToAttributes,
   toSpanAttributes,
@@ -28,7 +24,7 @@ import {
   type InstrumentationNext,
   type InstrumentationSpanInfo,
   type SpanAttributes,
-} from '../src/tracing/instrumentation-api.js';
+} from '../../src/core/tracing/instrumentation-api.js';
 
 export interface RecordedSpan {
   traceId: string;

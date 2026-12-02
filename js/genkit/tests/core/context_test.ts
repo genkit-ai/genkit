@@ -20,8 +20,8 @@ import {
   apiKey,
   type ApiKeyContext,
   type RequestData,
-} from '../src/context.js';
-import { UserFacingError } from '../src/index.js';
+} from '../../src/core/context.js';
+import { UserFacingError } from '../../src/core/index.js';
 
 function request(key?: string): RequestData {
   let headers: Record<string, string> = {};

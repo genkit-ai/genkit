@@ -37,8 +37,6 @@ SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 COMMIT_MSG="chore: JS version bump$NEWLINE$NEWLINE"
 
 # core packages
-bump_version js/core @genkit-ai/core core-v
-bump_version js/ai @genkit-ai/ai ai-v
 bump_version js/genkit genkit
 
 # plugins

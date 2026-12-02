@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-import { ActionFnArg, sentinelNoopStreamingCallback } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import assert from 'assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
@@ -26,7 +23,13 @@ import {
   GenerateResponseData,
   defineModel,
   model,
-} from '../../src/model.js';
+} from '../../../src/ai/model.js';
+import {
+  ActionFnArg,
+  sentinelNoopStreamingCallback,
+} from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
 
 initNodeFeatures();
 

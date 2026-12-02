@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { wireObject, z } from '@genkit-ai/core';
+import { wireObject, z } from '../core/index.js';
 
 const EmptyPartSchema = wireObject({
   text: z.never().optional(),

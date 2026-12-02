@@ -19,12 +19,12 @@
 // signature, so typos are still caught. Never executed: type-checked by
 // `tsconfig.types-test.json` (part of `pnpm check`).
 
-import type { DocumentData } from '../../src/document.js';
+import type { DocumentData } from '../../../src/ai/document.js';
 import type {
   GenerateResponseData,
   MessageData,
-} from '../../src/model-types.js';
-import type { Part } from '../../src/parts.js';
+} from '../../../src/ai/model-types.js';
+import type { Part } from '../../../src/ai/parts.js';
 
 // @ts-expect-error unknown keys are not part of `Part`.
 export const part: Part = { text: 'hi', extra: 1 };

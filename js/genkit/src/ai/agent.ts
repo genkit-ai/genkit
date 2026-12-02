@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { Channel } from '../core/async.js';
 import {
   GenkitError,
   StatusNameSchema,
@@ -32,10 +33,9 @@ import {
   type GenkitSchema,
   type InferInput,
   type SpanFailureMarks,
-} from '@genkit-ai/core';
-import { Channel } from '@genkit-ai/core/async';
-import { logger } from '@genkit-ai/core/logging';
-import type { Registry } from '@genkit-ai/core/registry';
+} from '../core/index.js';
+import { logger } from '../core/logging.js';
+import type { Registry } from '../core/registry.js';
 import {
   createAgentAPI,
   type AgentAPI,
@@ -44,11 +44,11 @@ import {
   type WaitForSnapshotOptions,
 } from './agent-core.js';
 
-import { parseSchema, toJsonSchema } from '@genkit-ai/core/schema';
+import { parseSchema, toJsonSchema } from '../core/schema.js';
 import {
   setCustomMetadataAttribute,
   setCustomMetadataAttributes,
-} from '@genkit-ai/core/tracing';
+} from '../core/tracing.js';
 import {
   AgentAbortRequestSchema,
   AgentAbortResponseSchema,

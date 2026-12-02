@@ -14,16 +14,19 @@
  * limitations under the License.
  */
 
-import { BackgroundActionRunOptions, Operation } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
-import { configureInstrumentation } from '@genkit-ai/core/tracing';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { TestInstrumentation } from '../../../core/tests/utils.js';
-import { GenkitAI } from '../../src/genkit-ai.js';
-import { GenerateResponseData } from '../../src/model-types.js';
-import { defineBackgroundModel } from '../../src/model.js';
+import { GenkitAI } from '../../../src/ai/genkit-ai.js';
+import { GenerateResponseData } from '../../../src/ai/model-types.js';
+import { defineBackgroundModel } from '../../../src/ai/model.js';
+import {
+  BackgroundActionRunOptions,
+  Operation,
+} from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
+import { configureInstrumentation } from '../../../src/core/tracing.js';
+import { TestInstrumentation } from '../../core/utils.js';
 
 initNodeFeatures();
 const spanRecorder = new TestInstrumentation();

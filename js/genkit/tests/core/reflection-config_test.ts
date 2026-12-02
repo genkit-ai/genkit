@@ -22,7 +22,7 @@ import {
   resolveReflectionConfig,
   resolveReflectionPort,
   secretsEqual,
-} from '../src/reflection-config.js';
+} from '../../src/core/reflection-config.js';
 
 describe('resolveReflectionConfig', () => {
   it('is off when nothing is set', () => {

@@ -18,7 +18,7 @@
  * Transport-agnostic agent client core.
  *
  * This module is browser-safe: it has **no** runtime dependency on the rest of
- * `@genkit-ai/ai` (it only imports types, which are erased at compile time) and
+ * `src/ai` (it only imports types, which are erased at compile time) and
  * no Node-specific APIs. Both the in-process server agent (`ai.defineAgent`)
  * and the HTTP `remoteAgent` client compose the same {@link AgentChatImpl} /
  * {@link createAgentAPI} core over a transport that implements

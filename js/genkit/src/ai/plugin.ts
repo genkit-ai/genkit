@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import type { ActionMetadata, ResolvableAction } from '@genkit-ai/core';
-import type { ActionType } from '@genkit-ai/core/registry';
+import type { ActionMetadata, ResolvableAction } from '../core/index.js';
+import type { ActionType } from '../core/registry.js';
 import type { GenerateMiddleware } from './generate/middleware.js';
 import type { ModelAction } from './model.js';
 

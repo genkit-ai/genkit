@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { JSONSchema } from '@genkit-ai/core';
+import type { JSONSchema } from '../../core/index.js';
 import type { GenerateResponseChunk } from '../generate/chunk.js';
 import type { Message } from '../message.js';
 import type { ModelRequest } from '../model.js';

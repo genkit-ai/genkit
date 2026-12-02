@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { BackgroundActionRunOptions } from '@genkit-ai/core';
+import type { BackgroundActionRunOptions } from '../core/index.js';
 
 /**
  * The reserved context key under which per-call `config` overrides are carried

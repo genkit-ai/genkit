@@ -193,7 +193,7 @@ cd js && pnpm build && pnpm typedoc-html && open api-refs-js/index.html
 
     Examples:
 
-    - `feat(js/ai): add support for custom tool output handlers`
+    - `feat(js/genkit): add support for custom tool output handlers`
     - `fix(go/plugins/googlegenai): default ResponseModalities for image models`
     - `chore(global): update root formatting configuration`
 

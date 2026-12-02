@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { GenkitError } from '@genkit-ai/core';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
+import { GenkitError } from '../core/index.js';
 import {
   assertValidSessionId,
   type GetSnapshotOptions,

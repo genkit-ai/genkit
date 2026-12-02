@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import uriTemplate from 'uri-templates';
 import {
   action,
   Action,
@@ -22,9 +23,8 @@ import {
   isAction,
   wireObject,
   z,
-} from '@genkit-ai/core';
-import { Registry } from '@genkit-ai/core/registry';
-import uriTemplate from 'uri-templates';
+} from '../core/index.js';
+import { Registry } from '../core/registry.js';
 import { PartSchema } from './model-types.js';
 
 /**

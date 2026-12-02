@@ -16,7 +16,7 @@
 
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { applyPatch, diff, type JsonPatch } from '../src/json-patch.js';
+import { applyPatch, diff, type JsonPatch } from '../../src/ai/json-patch.js';
 
 /** Asserts that applying `diff(a, b)` to `a` yields `b`. */
 function assertRoundTrip(a: unknown, b: unknown) {

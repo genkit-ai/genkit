@@ -23,22 +23,26 @@
  * harness requirements.
  */
 
-import { GenkitError, stripUndefinedProps, z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { readFileSync } from 'fs';
 import { beforeEach, describe, it } from 'node:test';
 import { parse } from 'yaml';
+import { GenkitError, stripUndefinedProps, z } from '../../src/core/index.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
 
 import {
   defineAgent,
   defineCustomAgent,
   type Agent,
   type AgentStreamChunk,
-} from '../src/agent.js';
-import { InMemorySessionStore } from '../src/session-stores.js';
-import { ToolInterruptError, defineTool, interrupt } from '../src/tool.js';
+} from '../../src/ai/agent.js';
+import { InMemorySessionStore } from '../../src/ai/session-stores.js';
+import {
+  ToolInterruptError,
+  defineTool,
+  interrupt,
+} from '../../src/ai/tool.js';
 import { defineProgrammableModel, type ProgrammableModel } from './helpers.js';
 
 initNodeFeatures();

@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { Operation } from '@genkit-ai/core';
-import { parseSchema } from '@genkit-ai/core/schema';
+import { Operation } from '../../core/index.js';
+import { parseSchema } from '../../core/schema.js';
 import {
   GenerationBlockedError,
   GenerationResponseError,

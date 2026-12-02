@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { HasRegistry, Registry } from '@genkit-ai/core/registry';
+import type { HasRegistry, Registry } from '../../core/registry.js';
 import { Message } from '../message.js';
 import {
   defineModel,

@@ -16,8 +16,8 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { z } from '../src/schema.js';
-import { deepEqual, stripUndefinedProps } from '../src/utils.js';
+import { z } from '../../src/core/schema.js';
+import { deepEqual, stripUndefinedProps } from '../../src/core/utils.js';
 
 describe('deepEqual', () => {
   // ── Primitives ──────────────────────────────────────────────────────

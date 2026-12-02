@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+import { Message as DpMessage, PromptFunction } from 'dotprompt';
+import { existsSync, readFileSync, readdirSync } from 'fs';
+import type Handlebars from 'handlebars';
+import { basename, join, resolve } from 'path';
+import { lazy } from '../core/async.js';
 import {
   GenkitError,
   defineActionAsync,
@@ -28,16 +33,11 @@ import {
   type InferOutput,
   type JSONSchema7,
   type z,
-} from '@genkit-ai/core';
-import { lazy } from '@genkit-ai/core/async';
-import { logger } from '@genkit-ai/core/logging';
-import type { Registry } from '@genkit-ai/core/registry';
-import { parseSchemaAsync, toJsonSchema } from '@genkit-ai/core/schema';
-import { SPAN_TYPE_ATTR, runInNewSpan } from '@genkit-ai/core/tracing';
-import { Message as DpMessage, PromptFunction } from 'dotprompt';
-import { existsSync, readFileSync, readdirSync } from 'fs';
-import type Handlebars from 'handlebars';
-import { basename, join, resolve } from 'path';
+} from '../core/index.js';
+import { logger } from '../core/logging.js';
+import type { Registry } from '../core/registry.js';
+import { parseSchemaAsync, toJsonSchema } from '../core/schema.js';
+import { SPAN_TYPE_ATTR, runInNewSpan } from '../core/tracing.js';
 import {
   assertNoDocsOption,
   generate,
@@ -181,7 +181,7 @@ export interface ExecutablePrompt<
    * Renders the prompt template based on user input.
    *
    * @param opt Options for the prompt template, including user input variables and custom model configuration options.
-   * @returns a `GenerateOptions` object to be used with the `generate()` function from @genkit-ai/ai.
+   * @returns a `GenerateOptions` object to be used with `generate()`.
    */
   render(
     input?: I,

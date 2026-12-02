@@ -18,13 +18,13 @@
 // by `tsconfig.test.json` (part of `pnpm check`), since the runtime test
 // runner strips types without checking them.
 
-import type { ActionContext } from '@genkit-ai/core';
 import {
   createAgentAPI,
   type AgentAPI,
   type AgentTransport,
-} from '../../src/agent-core.js';
-import type { Agent, LocalAgentOptions } from '../../src/agent.js';
+} from '../../../src/ai/agent-core.js';
+import type { Agent, LocalAgentOptions } from '../../../src/ai/agent.js';
+import type { ActionContext } from '../../../src/core/index.js';
 
 declare const alice: ActionContext;
 declare const signal: AbortSignal;

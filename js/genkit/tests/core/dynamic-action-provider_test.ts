@@ -18,13 +18,13 @@ import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import { setTimeout } from 'timers/promises';
 import { z } from 'zod';
-import { Action, defineAction } from '../src/action.js';
+import { Action, defineAction } from '../../src/core/action.js';
 import {
   defineDynamicActionProvider,
   isDynamicActionProvider,
-} from '../src/dynamic-action-provider.js';
-import { initNodeFeatures } from '../src/node.js';
-import { Registry } from '../src/registry.js';
+} from '../../src/core/dynamic-action-provider.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
 
 initNodeFeatures();
 

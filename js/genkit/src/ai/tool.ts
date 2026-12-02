@@ -29,14 +29,10 @@ import {
   type InferInput,
   type InferOutput,
   type JSONSchema7,
-} from '@genkit-ai/core';
-import type { Registry } from '@genkit-ai/core/registry';
-import {
-  parseSchema,
-  parseSchemaAsync,
-  toJsonSchema,
-} from '@genkit-ai/core/schema';
-import { setCustomMetadataAttributes } from '@genkit-ai/core/tracing';
+} from '../core/index.js';
+import type { Registry } from '../core/registry.js';
+import { parseSchema, parseSchemaAsync, toJsonSchema } from '../core/schema.js';
+import { setCustomMetadataAttributes } from '../core/tracing.js';
 import {
   type Part,
   type ToolDefinition,

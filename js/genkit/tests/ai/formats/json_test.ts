@@ -14,19 +14,22 @@
  * limitations under the License.
  */
 
-import { z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { configureFormats } from '../../src/formats/index.js';
-import { jsonFormatter } from '../../src/formats/json.js';
-import { GenerateResponseChunk, generateStream } from '../../src/generate.js';
-import { Message } from '../../src/message.js';
+import { configureFormats } from '../../../src/ai/formats/index.js';
+import { jsonFormatter } from '../../../src/ai/formats/json.js';
+import {
+  GenerateResponseChunk,
+  generateStream,
+} from '../../../src/ai/generate.js';
+import { Message } from '../../../src/ai/message.js';
 import type {
   GenerateResponseChunkData,
   MessageData,
-} from '../../src/model.js';
+} from '../../../src/ai/model.js';
+import { z } from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
 import { defineProgrammableModel, runAsync } from '../helpers.js';
 
 initNodeFeatures();

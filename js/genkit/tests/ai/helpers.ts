@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import type { StreamingCallback } from '@genkit-ai/core';
-import type { Registry } from '@genkit-ai/core/registry';
 import {
   defineModel,
   type GenerateRequest,
@@ -23,7 +21,9 @@ import {
   type GenerateResponseData,
   type ModelAction,
   type ModelInfo,
-} from '../src/model.js';
+} from '../../src/ai/model.js';
+import type { StreamingCallback } from '../../src/core/index.js';
+import type { Registry } from '../../src/core/registry.js';
 
 export async function runAsync<O>(fn: () => O): Promise<O> {
   return new Promise((resolve) => {

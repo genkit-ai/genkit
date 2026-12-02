@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { Channel } from '../core/async.js';
 import {
   GenkitError,
   Operation,
@@ -27,10 +28,9 @@ import {
   type HttpErrorWireFormat,
   type InferOutput,
   type StreamingCallback,
-} from '@genkit-ai/core';
-import { Channel } from '@genkit-ai/core/async';
-import { Registry } from '@genkit-ai/core/registry';
-import { toJsonSchema } from '@genkit-ai/core/schema';
+} from '../core/index.js';
+import { Registry } from '../core/registry.js';
+import { toJsonSchema } from '../core/schema.js';
 import {
   injectInstructions,
   resolveFormat,

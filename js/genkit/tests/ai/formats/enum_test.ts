@@ -16,9 +16,9 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { enumFormatter } from '../../src/formats/enum.js';
-import { Message } from '../../src/message.js';
-import type { MessageData } from '../../src/model.js';
+import { enumFormatter } from '../../../src/ai/formats/enum.js';
+import { Message } from '../../../src/ai/message.js';
+import type { MessageData } from '../../../src/ai/model.js';
 
 describe('enumFormat', () => {
   const messageTests = [

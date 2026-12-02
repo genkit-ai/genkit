@@ -14,26 +14,26 @@
  * limitations under the License.
  */
 
+import assert from 'node:assert';
+import { beforeEach, describe, it } from 'node:test';
+import type { GenerateOptions } from '../../../src/ai/index.js';
+import { defineModel } from '../../../src/ai/model.js';
+import {
+  definePrompt,
+  type PromptConfig,
+  type PromptGenerateOptions,
+} from '../../../src/ai/prompt.js';
+import { Session } from '../../../src/ai/session.js';
+import { defineTool } from '../../../src/ai/tool.js';
 import {
   GenkitError,
   runWithContext,
   z,
   type ActionContext,
-} from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
-import { toJsonSchema } from '@genkit-ai/core/schema';
-import assert from 'node:assert';
-import { beforeEach, describe, it } from 'node:test';
-import type { GenerateOptions } from '../../src/index.js';
-import { defineModel } from '../../src/model.js';
-import {
-  definePrompt,
-  type PromptConfig,
-  type PromptGenerateOptions,
-} from '../../src/prompt.js';
-import { Session } from '../../src/session.js';
-import { defineTool } from '../../src/tool.js';
+} from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
+import { toJsonSchema } from '../../../src/core/schema.js';
 import { defineEchoModel } from '../helpers.js';
 
 initNodeFeatures();

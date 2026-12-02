@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import type { JSONSchema } from '@genkit-ai/core';
-import type { Registry } from '@genkit-ai/core/registry';
+import type { JSONSchema } from '../../core/index.js';
+import type { Registry } from '../../core/registry.js';
 import type { OutputOptions } from '../generate.js';
 import type { MessageData, TextPart } from '../model.js';
 import { arrayFormatter } from './array.js';

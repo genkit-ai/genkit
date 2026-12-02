@@ -15,6 +15,12 @@
  */
 
 import {
+  defineEmbedder,
+  type EmbedderAction,
+  type EmbedderFn,
+} from './ai/embedder.js';
+import { configureFormats } from './ai/formats/index.js';
+import {
   GenkitAI,
   defineHelper,
   definePartial,
@@ -36,13 +42,7 @@ import {
   type PromptGenerateOptions,
   type ToolAction,
   type ToolConfig,
-} from '@genkit-ai/ai';
-import {
-  defineEmbedder,
-  type EmbedderAction,
-  type EmbedderFn,
-} from '@genkit-ai/ai/embedder';
-import { configureFormats } from '@genkit-ai/ai/formats';
+} from './ai/index.js';
 import {
   defineBackgroundModel,
   defineGenerateAction,
@@ -52,8 +52,9 @@ import {
   type DefineModelOptions,
   type ModelAction,
   type ModelFn,
-} from '@genkit-ai/ai/model';
-import { type MultipartToolFn, type ToolFn } from '@genkit-ai/ai/tool';
+} from './ai/model.js';
+import { type MultipartToolFn, type ToolFn } from './ai/tool.js';
+import { Channel } from './core/async.js';
 import {
   GenkitError,
   ReflectionServer,
@@ -77,9 +78,8 @@ import {
   type InferInput,
   type InferOutput,
   type JSONSchema,
-} from '@genkit-ai/core';
-import { Channel } from '@genkit-ai/core/async';
-import type { HasRegistry } from '@genkit-ai/core/registry';
+} from './core/index.js';
+import type { HasRegistry } from './core/registry.js';
 import { logger } from './logging.js';
 import type { GenkitPlugin, ResolvableAction } from './plugin.js';
 import { Registry, type ActionType } from './registry.js';

@@ -56,7 +56,7 @@ export type EvalExtractorFn = (t: TraceData) => any;
 
 export const EVALUATOR_ACTION_PREFIX = '/evaluator';
 
-// Update js/ai/src/evaluators.ts if you change this value
+// Update js/genkit/src/ai/evaluator.ts if you change this value
 export const EVALUATOR_METADATA_KEY_DISPLAY_NAME = 'evaluatorDisplayName';
 export const EVALUATOR_METADATA_KEY_DEFINITION = 'evaluatorDefinition';
 export const EVALUATOR_METADATA_KEY_IS_BILLED = 'evaluatorIsBilled';

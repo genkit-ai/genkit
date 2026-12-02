@@ -16,7 +16,7 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { AsyncTaskQueue, Channel, LazyPromise } from '../src/async.js';
+import { AsyncTaskQueue, Channel, LazyPromise } from '../../src/core/async.js';
 import { sleep } from './utils.js';
 
 describe('AsyncTaskQueue', () => {

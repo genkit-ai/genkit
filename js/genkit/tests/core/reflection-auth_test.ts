@@ -18,10 +18,10 @@ import * as assert from 'assert';
 import getPort from 'get-port';
 import * as http from 'http';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { initNodeFeatures } from '../src/node.js';
-import { REFLECTION_SECRET_HEADER } from '../src/reflection-config.js';
-import { ReflectionServer } from '../src/reflection.js';
-import { Registry } from '../src/registry.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { REFLECTION_SECRET_HEADER } from '../../src/core/reflection-config.js';
+import { ReflectionServer } from '../../src/core/reflection.js';
+import { Registry } from '../../src/core/registry.js';
 
 initNodeFeatures();
 

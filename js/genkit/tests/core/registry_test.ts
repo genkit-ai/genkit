@@ -20,10 +20,10 @@ import {
   action,
   defineAction,
   runInActionRuntimeContext,
-} from '../src/action.js';
-import { defineDynamicActionProvider } from '../src/dynamic-action-provider.js';
-import { initNodeFeatures } from '../src/node.js';
-import { Registry } from '../src/registry.js';
+} from '../../src/core/action.js';
+import { defineDynamicActionProvider } from '../../src/core/dynamic-action-provider.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
 
 initNodeFeatures();
 

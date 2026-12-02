@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-import { stripUndefinedProps, z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { readFileSync } from 'fs';
 import { beforeEach, describe, it } from 'node:test';
@@ -24,15 +21,18 @@ import { parse } from 'yaml';
 import {
   defineGenerateAction,
   type GenerateAction,
-} from '../../src/generate/action.js';
-import { generateMiddleware } from '../../src/generate/middleware.js';
+} from '../../../src/ai/generate/action.js';
+import { generateMiddleware } from '../../../src/ai/generate/middleware.js';
 import {
   GenerateActionOptionsSchema,
   GenerateResponseChunkSchema,
   GenerateResponseSchema,
   type GenerateResponseChunkData,
-} from '../../src/model.js';
-import { defineTool, tool } from '../../src/tool.js';
+} from '../../../src/ai/model.js';
+import { defineTool, tool } from '../../../src/ai/tool.js';
+import { stripUndefinedProps, z } from '../../../src/core/index.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
 import { defineProgrammableModel, type ProgrammableModel } from '../helpers.js';
 
 initNodeFeatures();

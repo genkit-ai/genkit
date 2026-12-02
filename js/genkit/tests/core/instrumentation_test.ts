@@ -18,8 +18,8 @@ import * as assert from 'assert';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { logger } from '../src/logging.js';
-import { initNodeFeatures } from '../src/node.js';
+import { logger } from '../../src/core/logging.js';
+import { initNodeFeatures } from '../../src/core/node.js';
 import {
   configureInstrumentation,
   flushTracing,
@@ -32,7 +32,7 @@ import {
   type InstrumentationNext,
   type InstrumentationSpanInfo,
   type LogRecordingInstrumentation,
-} from '../src/tracing.js';
+} from '../../src/core/tracing.js';
 import { sleep } from './utils.js';
 
 initNodeFeatures();

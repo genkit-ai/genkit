@@ -14,11 +14,14 @@
  * limitations under the License.
  */
 
-import { z } from '@genkit-ai/core';
-import { Registry } from '@genkit-ai/core/registry';
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { configureFormats, resolveFormat } from '../../src/formats/index.js';
+import {
+  configureFormats,
+  resolveFormat,
+} from '../../../src/ai/formats/index.js';
+import { z } from '../../../src/core/index.js';
+import { Registry } from '../../../src/core/registry.js';
 
 describe('formats', () => {
   let registry: Registry;

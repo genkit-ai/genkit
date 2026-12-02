@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import {
@@ -24,7 +22,9 @@ import {
   findMatchingResource,
   isDynamicResourceAction,
   resource,
-} from '../../src/resource.js';
+} from '../../../src/ai/resource.js';
+import { initNodeFeatures } from '../../../src/core/node.js';
+import { Registry } from '../../../src/core/registry.js';
 import { defineEchoModel } from '../helpers.js';
 
 initNodeFeatures();

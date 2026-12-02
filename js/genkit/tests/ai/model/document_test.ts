@@ -16,8 +16,8 @@
 
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
-import { Document, checkUniqueDocuments } from '../../src/document.js';
-import type { Embedding } from '../../src/embedder.js';
+import { Document, checkUniqueDocuments } from '../../../src/ai/document.js';
+import type { Embedding } from '../../../src/ai/embedder.js';
 
 describe('document', () => {
   describe('constructor', () => {

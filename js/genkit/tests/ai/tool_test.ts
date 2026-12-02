@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-import { action, z, type GenkitSchema } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { afterEach, describe, it } from 'node:test';
 import {
@@ -31,7 +28,10 @@ import {
   toToolDefinition,
   tool,
   type MultipartToolFn,
-} from '../src/tool.js';
+} from '../../src/ai/tool.js';
+import { action, z, type GenkitSchema } from '../../src/core/index.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
 
 initNodeFeatures();
 

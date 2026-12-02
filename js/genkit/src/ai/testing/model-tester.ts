@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { z } from '@genkit-ai/core';
-import type { Registry } from '@genkit-ai/core/registry';
-import { runInNewSpan } from '@genkit-ai/core/tracing';
 import * as assert from 'assert';
+import { z } from '../../core/index.js';
+import type { Registry } from '../../core/registry.js';
+import { runInNewSpan } from '../../core/tracing.js';
 import { generate } from '../generate.js';
 import type { ModelAction } from '../model.js';
 import { defineTool } from '../tool.js';

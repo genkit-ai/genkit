@@ -14,25 +14,17 @@
  * limitations under the License.
  */
 
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
-import { configureInstrumentation } from '@genkit-ai/core/tracing';
 import * as assert from 'assert';
 import { describe, it, mock } from 'node:test';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
+import { configureInstrumentation } from '../../src/core/tracing.js';
 
-import {
-  GenkitError,
-  getContext,
-  runWithContext,
-  z,
-  type ActionContext,
-} from '@genkit-ai/core';
-import { TestInstrumentation } from '../../core/tests/utils.js';
 import {
   AgentError,
   createAgentAPI,
   type AgentTransport,
-} from '../src/agent-core.js';
+} from '../../src/ai/agent-core.js';
 import {
   AgentStreamChunk,
   CommittedTurnError,
@@ -41,10 +33,10 @@ import {
   defineCustomAgent,
   definePromptAgent,
   type Agent,
-} from '../src/agent.js';
-import { GenerationResponseError, generate } from '../src/generate.js';
-import { definePrompt } from '../src/prompt.js';
-import { InMemorySessionStore } from '../src/session-stores.js';
+} from '../../src/ai/agent.js';
+import { GenerationResponseError, generate } from '../../src/ai/generate.js';
+import { definePrompt } from '../../src/ai/prompt.js';
+import { InMemorySessionStore } from '../../src/ai/session-stores.js';
 import {
   Session,
   reserveSnapshotId,
@@ -53,8 +45,20 @@ import {
   type SessionStore,
   type SessionStoreOptions,
   type SnapshotMutator,
-} from '../src/session.js';
-import { ToolInterruptError, defineTool, interrupt } from '../src/tool.js';
+} from '../../src/ai/session.js';
+import {
+  ToolInterruptError,
+  defineTool,
+  interrupt,
+} from '../../src/ai/tool.js';
+import {
+  GenkitError,
+  getContext,
+  runWithContext,
+  z,
+  type ActionContext,
+} from '../../src/core/index.js';
+import { TestInstrumentation } from '../core/utils.js';
 import {
   defineEchoModel,
   defineProgrammableModel,

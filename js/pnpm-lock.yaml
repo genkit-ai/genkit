@@ -36,116 +36,6 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
-  ai:
-    dependencies:
-      '@genkit-ai/core':
-        specifier: workspace:*
-        version: link:../core
-      '@types/node':
-        specifier: ^22.15.3
-        version: 22.15.32
-      colorette:
-        specifier: ^2.0.20
-        version: 2.0.20
-      dotprompt:
-        specifier: ^1.1.1
-        version: 1.1.2
-      handlebars:
-        specifier: ^4.7.8
-        version: 4.7.8
-      json5:
-        specifier: ^2.2.3
-        version: 2.2.3
-      partial-json:
-        specifier: ^0.1.7
-        version: 0.1.7
-      uri-templates:
-        specifier: ^0.2.0
-        version: 0.2.0
-      uuid:
-        specifier: ^10.0.0
-        version: 10.0.0
-    devDependencies:
-      '@types/uri-templates':
-        specifier: ^0.1.34
-        version: 0.1.34
-      '@types/uuid':
-        specifier: ^9.0.6
-        version: 9.0.8
-      rimraf:
-        specifier: ^6.0.1
-        version: 6.1.3
-      tsx:
-        specifier: ^4.19.2
-        version: 4.20.3
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      yaml:
-        specifier: ^2.7.0
-        version: 2.8.0
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-
-  core:
-    dependencies:
-      '@cfworker/json-schema':
-        specifier: ^4.1.1
-        version: 4.1.1
-      '@standard-schema/spec':
-        specifier: ^1.1.0
-        version: 1.1.0
-      '@types/json-schema':
-        specifier: ^7.0.15
-        version: 7.0.15
-      async-mutex:
-        specifier: ^0.5.0
-        version: 0.5.0
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
-      dotprompt:
-        specifier: ^1.1.1
-        version: 1.1.2
-      express:
-        specifier: ^4.21.0
-        version: 4.22.1
-      get-port:
-        specifier: ^5.1.0
-        version: 5.1.1
-      json-schema:
-        specifier: ^0.4.0
-        version: 0.4.0
-      ws:
-        specifier: ^8.18.0
-        version: 8.19.0
-    devDependencies:
-      '@types/express':
-        specifier: ^4.17.21
-        version: 4.17.25
-      '@types/node':
-        specifier: ^22.15.3
-        version: 22.15.32
-      '@types/ws':
-        specifier: ^8.5.10
-        version: 8.18.1
-      genversion:
-        specifier: ^3.2.0
-        version: 3.2.0
-      rimraf:
-        specifier: ^6.0.1
-        version: 6.1.3
-      tsx:
-        specifier: ^4.19.2
-        version: 4.20.3
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-
   doc-snippets:
     dependencies:
       '@genkit-ai/express':
@@ -176,15 +66,57 @@ importers:
 
   genkit:
     dependencies:
-      '@genkit-ai/ai':
-        specifier: workspace:*
-        version: link:../ai
-      '@genkit-ai/core':
-        specifier: workspace:*
-        version: link:../core
+      '@cfworker/json-schema':
+        specifier: ^4.1.1
+        version: 4.1.1
+      '@standard-schema/spec':
+        specifier: ^1.1.0
+        version: 1.1.0
+      '@types/json-schema':
+        specifier: ^7.0.15
+        version: 7.0.15
+      '@types/node':
+        specifier: ^22.15.3
+        version: 22.15.32
+      async-mutex:
+        specifier: ^0.5.0
+        version: 0.5.0
+      colorette:
+        specifier: ^2.0.20
+        version: 2.0.20
+      cors:
+        specifier: ^2.8.5
+        version: 2.8.6
+      dotprompt:
+        specifier: ^1.1.1
+        version: 1.1.2
+      express:
+        specifier: ^4.21.0
+        version: 4.22.1
+      get-port:
+        specifier: ^5.1.0
+        version: 5.1.1
+      handlebars:
+        specifier: ^4.7.8
+        version: 4.7.8
+      json-schema:
+        specifier: ^0.4.0
+        version: 0.4.0
+      json5:
+        specifier: ^2.2.3
+        version: 2.2.3
+      partial-json:
+        specifier: ^0.1.7
+        version: 0.1.7
+      uri-templates:
+        specifier: ^0.2.0
+        version: 0.2.0
       uuid:
         specifier: ^10.0.0
         version: 10.0.0
+      ws:
+        specifier: ^8.18.0
+        version: 8.20.1
     devDependencies:
       '@types/body-parser':
         specifier: ^1.19.5
@@ -192,18 +124,24 @@ importers:
       '@types/express':
         specifier: ^4.17.21
         version: 4.17.25
-      '@types/node':
-        specifier: ^22.15.3
-        version: 22.15.32
+      '@types/uri-templates':
+        specifier: ^0.1.34
+        version: 0.1.34
       '@types/uuid':
         specifier: ^9.0.6
         version: 9.0.8
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.1
       '@valibot/to-json-schema':
         specifier: ^1.8.0
         version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       arktype:
         specifier: ^2.2.9
         version: 2.2.9
+      genversion:
+        specifier: ^3.2.0
+        version: 3.2.0
       rimraf:
         specifier: ^6.0.1
         version: 6.1.3
@@ -216,6 +154,9 @@ importers:
       valibot:
         specifier: ^1.5.0
         version: 1.5.0(typescript@7.0.2)
+      yaml:
+        specifier: ^2.7.0
+        version: 2.9.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -12112,18 +12053,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.19.0:
-    resolution: {integrity: sha512-blAT2mjOEIi0ZzruJfIhb3nps74PRWTCz1IjglWEEpQl5XS/UNama6u2/rjFkDDouqr4L67ry+1aGIALViWjDg==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.20.1:
     resolution: {integrity: sha512-It4dO0K5v//JtTXuPkfEOaI3uUN87iYPnqo/ZzqCoG3g8uhA66QUMs/SrM0YK7/NAu+r4LMh/9dq2A7k+rHs+w==}
     engines: {node: '>=10.0.0'}
@@ -12165,11 +12094,6 @@ packages:
   yallist@5.0.0:
     resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
     engines: {node: '>=18'}
-
-  yaml@2.8.0:
-    resolution: {integrity: sha512-4lLa/EcQCB0cJkyts+FpIRx5G/llPxfP6VQU5KByHEhLxY3IJCH0f0Hy1MHI8sClTvsIb8qwRJ6R/ZdlDJ/leQ==}
-    engines: {node: '>= 14.6'}
-    hasBin: true
 
   yaml@2.8.2:
     resolution: {integrity: sha512-mplynKqc1C2hTVYxd0PU2xQAc22TI1vShAYGksCCfxbn/dFwnHTNi1bvYsBTkhdUNtGIf5xNOg938rrSSYvS9A==}
@@ -18111,7 +18035,7 @@ snapshots:
   dotprompt@1.1.2:
     dependencies:
       handlebars: 4.7.8
-      yaml: 2.8.0
+      yaml: 2.9.1
 
   dunder-proto@1.0.1:
     dependencies:
@@ -18319,7 +18243,7 @@ snapshots:
       es-errors: 1.3.0
       get-intrinsic: 1.3.0
       has-tostringtag: 1.0.2
-      hasown: 2.0.2
+      hasown: 2.0.4
 
   es-shim-unscopables@1.1.0:
     dependencies:
@@ -19125,7 +19049,7 @@ snapshots:
       winston: 3.19.0
       winston-transport: 4.9.0
       ws: 7.5.10
-      yaml: 2.8.0
+      yaml: 2.9.1
     transitivePeerDependencies:
       - '@types/node'
       - bare-abort-controller
@@ -19198,7 +19122,7 @@ snapshots:
       asynckit: 0.4.0
       combined-stream: 1.0.8
       es-set-tostringtag: 2.1.0
-      hasown: 2.0.2
+      hasown: 2.0.4
       mime-types: 2.1.35
       safe-buffer: 5.2.1
 
@@ -19336,7 +19260,7 @@ snapshots:
       get-proto: 1.0.1
       gopd: 1.2.0
       has-symbols: 1.1.0
-      hasown: 2.0.2
+      hasown: 2.0.4
       math-intrinsics: 1.1.0
 
   get-nonce@1.0.1: {}
@@ -21706,7 +21630,7 @@ snapshots:
 
   openapi3-ts@3.2.0:
     dependencies:
-      yaml: 2.8.0
+      yaml: 2.9.1
 
   optionator@0.9.4:
     dependencies:
@@ -24362,8 +24286,6 @@ snapshots:
 
   ws@7.5.10: {}
 
-  ws@8.19.0: {}
-
   ws@8.20.1: {}
 
   wsl-utils@0.3.1:
@@ -24384,8 +24306,6 @@ snapshots:
   yallist@4.0.0: {}
 
   yallist@5.0.0: {}
-
-  yaml@2.8.0: {}
 
   yaml@2.8.2: {}
 

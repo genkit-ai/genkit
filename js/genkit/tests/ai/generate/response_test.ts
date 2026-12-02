@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import { GenkitError, z } from '@genkit-ai/core';
-import { toJsonSchema } from '@genkit-ai/core/schema';
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
 import {
@@ -23,9 +21,14 @@ import {
   GenerationAbortedError,
   GenerationBlockedError,
   GenerationResponseError,
-} from '../../src/generate.js';
-import { Message } from '../../src/message.js';
-import type { GenerateRequest, GenerateResponseData } from '../../src/model.js';
+} from '../../../src/ai/generate.js';
+import { Message } from '../../../src/ai/message.js';
+import type {
+  GenerateRequest,
+  GenerateResponseData,
+} from '../../../src/ai/model.js';
+import { GenkitError, z } from '../../../src/core/index.js';
+import { toJsonSchema } from '../../../src/core/schema.js';
 
 describe('GenerateResponse', () => {
   describe('#toJSON()', () => {

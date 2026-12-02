@@ -33,7 +33,7 @@
 //      re-exported here.
 //
 
-import { wireObject, z } from '@genkit-ai/core';
+import { wireObject, z } from '../core/index.js';
 import {
   GenerationUsageSchema,
   MessageSchema,

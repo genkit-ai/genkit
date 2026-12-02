@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { GenkitError, Operation } from '@genkit-ai/core';
-import { Registry } from '@genkit-ai/core/registry';
+import { GenkitError, Operation } from '../core/index.js';
+import { Registry } from '../core/registry.js';
 import { toRunOptions, type OperationOptions } from './operation.js';
 
 export async function checkOperation<T = unknown>(

@@ -17,12 +17,12 @@
 import * as assert from 'assert';
 import * as http from 'http';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { action } from '../src/action.js';
-import { GenkitError } from '../src/error.js';
-import { initNodeFeatures } from '../src/node.js';
-import { ReflectionServer } from '../src/reflection.js';
-import { Registry } from '../src/registry.js';
-import { configureInstrumentation } from '../src/tracing.js';
+import { action } from '../../src/core/action.js';
+import { GenkitError } from '../../src/core/error.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { ReflectionServer } from '../../src/core/reflection.js';
+import { Registry } from '../../src/core/registry.js';
+import { configureInstrumentation } from '../../src/core/tracing.js';
 import { TestInstrumentation } from './utils.js';
 
 initNodeFeatures();

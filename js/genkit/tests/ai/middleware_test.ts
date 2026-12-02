@@ -14,24 +14,24 @@
  * limitations under the License.
  */
 
-import { GenkitError, z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
-import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { configureFormats } from '../src/formats/index.js';
-import { generate } from '../src/generate.js';
+import { configureFormats } from '../../src/ai/formats/index.js';
+import { generate } from '../../src/ai/generate.js';
 import {
   TEST_ONLY,
   foldToolResponseContent,
   retry,
   simulateConstrainedGeneration,
-} from '../src/middleware.js';
+} from '../../src/ai/middleware.js';
 import {
   defineModel,
   type GenerateRequest,
   type MessageData,
-} from '../src/model.js';
+} from '../../src/ai/model.js';
+import { GenkitError, z } from '../../src/core/index.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { Registry } from '../../src/core/registry.js';
 import { defineProgrammableModel } from './helpers.js';
 
 initNodeFeatures();

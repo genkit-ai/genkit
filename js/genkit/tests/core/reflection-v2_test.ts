@@ -18,12 +18,12 @@ import * as assert from 'assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import { action, bidiAction } from '../src/action.js';
-import { GenkitError } from '../src/error.js';
-import { initNodeFeatures } from '../src/node.js';
-import { ReflectionServerV2 } from '../src/reflection-v2.js';
-import { Registry } from '../src/registry.js';
-import { configureInstrumentation } from '../src/tracing.js';
+import { action, bidiAction } from '../../src/core/action.js';
+import { GenkitError } from '../../src/core/error.js';
+import { initNodeFeatures } from '../../src/core/node.js';
+import { ReflectionServerV2 } from '../../src/core/reflection-v2.js';
+import { Registry } from '../../src/core/registry.js';
+import { configureInstrumentation } from '../../src/core/tracing.js';
 import { TestInstrumentation } from './utils.js';
 
 initNodeFeatures();

@@ -14,18 +14,21 @@
  * limitations under the License.
  */
 
-import { initNodeFeatures } from '@genkit-ai/core/node';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import { describe, it } from 'node:test';
 import * as os from 'os';
 import * as path from 'path';
+import { initNodeFeatures } from '../../src/core/node.js';
 
 import {
   FileSessionStore,
   InMemorySessionStore,
-} from '../src/session-stores.js';
-import { reserveSnapshotId, type SessionSnapshot } from '../src/session.js';
+} from '../../src/ai/session-stores.js';
+import {
+  reserveSnapshotId,
+  type SessionSnapshot,
+} from '../../src/ai/session.js';
 
 initNodeFeatures();
 
