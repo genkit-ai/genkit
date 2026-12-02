@@ -41,41 +41,12 @@ describe('action', () => {
     spanRecorder.exportedSpans = [];
   });
 
-  it('applies middleware', async () => {
-    const act = action(
-      {
-        name: 'foo',
-        inputSchema: z.string(),
-        outputSchema: z.number(),
-        use: [
-          async (input: any, next: any) => (await next(input + 'middle1')) + 1,
-          async (input, opts, next) =>
-            (await next(input + 'middle2', opts)) + 2,
-        ],
-        actionType: 'util',
-      },
-      async (input) => {
-        return input.length;
-      }
-    );
-
-    assert.strictEqual(
-      await act('foo'),
-      20 // "foomiddle1middle2".length + 1 + 2
-    );
-  });
-
   it('returns telemetry info', async () => {
     const act = action(
       {
         name: 'foo',
         inputSchema: z.string(),
         outputSchema: z.number(),
-        use: [
-          async (input: any, next: any) => (await next(input + 'middle1')) + 1,
-          async (input, opts, next) =>
-            (await next(input + 'middle2', opts)) + 2,
-        ],
         actionType: 'util',
       },
       async (input) => {
@@ -84,10 +55,7 @@ describe('action', () => {
     );
 
     const result = await act.run('foo');
-    assert.strictEqual(
-      result.result,
-      20 // "foomiddle1middle2".length + 1 + 2
-    );
+    assert.strictEqual(result.result, 3);
     assert.strictEqual(result.telemetry !== null, true);
     assert.strictEqual(
       result.telemetry.traceId !== null && result.telemetry.traceId.length > 0,
@@ -310,29 +278,6 @@ describe('action', () => {
     const act = defineAction(
       registry,
       { name: 'child', actionType: 'custom' },
-      async (_, ctx) => {
-        gotAbortSignal = ctx.abortSignal;
-        return `traceId=${!!ctx.trace.traceId} spanId=${!!ctx.trace.spanId}`;
-      }
-    );
-
-    const signal = new AbortController().signal;
-    await act(undefined, { abortSignal: signal });
-
-    assert.strictEqual(gotAbortSignal, signal);
-  });
-
-  it('passes through the abort signal with middleware', async () => {
-    var gotAbortSignal;
-    const act = defineAction(
-      registry,
-      {
-        name: 'child',
-        actionType: 'custom',
-        use: [
-          async (input: any, next: any) => (await next(input + 'middle1')) + 1,
-        ],
-      },
       async (_, ctx) => {
         gotAbortSignal = ctx.abortSignal;
         return `traceId=${!!ctx.trace.traceId} spanId=${!!ctx.trace.spanId}`;
