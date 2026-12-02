@@ -993,6 +993,24 @@ describe('Google AI Gemini', () => {
         assert.strictEqual(apiRequest.generationConfig?.topK, 40);
       });
 
+      it("sends includeServerSideToolInvocations in snake_case without changing the caller's config", async () => {
+        const model = defineModel('gemini-2.5-flash', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        const toolConfig = { includeServerSideToolInvocations: true };
+        await model.run({ ...minimalRequest, config: { toolConfig } });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.toolConfig, {
+          include_server_side_tool_invocations: true,
+        });
+        // The caller's object is left as it was (it may be reused).
+        assert.deepStrictEqual(toolConfig, {
+          includeServerSideToolInvocations: true,
+        });
+      });
+
       it('handles every config schema field explicitly (Interactions API)', () => {
         // The Interactions API rejects unknown `generation_config` fields with
         // a 400, so every field in the plugin's config schemas must be either

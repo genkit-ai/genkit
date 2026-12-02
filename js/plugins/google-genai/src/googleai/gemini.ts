@@ -1277,20 +1277,23 @@ export function defineModel(
       }
 
       if (isObject(toolConfigConfig)) {
+        // A copy: toolConfigConfig is the caller's own object (request.config
+        // is only copied one level deep), and the key is renamed below.
+        const userToolConfig = { ...toolConfigConfig };
         // We need it in snake case or it doesn't work
         if (
           Object.hasOwnProperty.call(
-            toolConfigConfig,
+            userToolConfig,
             'includeServerSideToolInvocations'
           )
         ) {
-          toolConfigConfig['include_server_side_tool_invocations'] =
-            toolConfigConfig['includeServerSideToolInvocations'];
-          delete toolConfigConfig['includeServerSideToolInvocations'];
+          userToolConfig['include_server_side_tool_invocations'] =
+            userToolConfig['includeServerSideToolInvocations'];
+          delete userToolConfig['includeServerSideToolInvocations'];
         }
         toolConfig = {
           ...toolConfig,
-          ...toolConfigConfig,
+          ...userToolConfig,
         };
       }
 
