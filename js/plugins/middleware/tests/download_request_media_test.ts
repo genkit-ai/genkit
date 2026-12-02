@@ -1,0 +1,157 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import * as assert from 'assert';
+import { GenkitError, genkit } from 'genkit';
+import type { GenerateRequest } from 'genkit/model';
+import { describe, it, mock } from 'node:test';
+import { downloadRequestMedia } from '../src/download-request-media.js';
+
+describe('downloadRequestMedia', () => {
+  it('downloads HTTP(S) media URLs and inlines them as data URIs', async () => {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => {
+      return new Response(Buffer.from('png-bytes'), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+    });
+
+    try {
+      const ai = genkit({});
+      let seen: GenerateRequest | undefined;
+      const pm = ai.defineModel({ name: 'spyModel' }, async (req) => {
+        seen = req;
+        return { message: { role: 'model', content: [{ text: 'ok' }] } };
+      });
+
+      await ai.generate({
+        model: pm,
+        prompt: [
+          { text: 'describe' },
+          { media: { url: 'https://example.com/cat.png' } },
+          {
+            media: {
+              url: 'data:image/jpeg;base64,AAA',
+              contentType: 'image/jpeg',
+            },
+          },
+        ],
+        use: [downloadRequestMedia()],
+      });
+
+      assert.strictEqual(fetchMock.mock.calls.length, 1);
+      assert.deepStrictEqual(seen?.messages[0].content, [
+        { text: 'describe' },
+        {
+          media: {
+            contentType: 'image/png',
+            url: `data:image/png;base64,${Buffer.from('png-bytes').toString('base64')}`,
+          },
+        },
+        {
+          media: {
+            url: 'data:image/jpeg;base64,AAA',
+            contentType: 'image/jpeg',
+          },
+        },
+      ]);
+    } finally {
+      fetchMock.mock.restore();
+    }
+  });
+
+  it('skips URLs matching skipHosts', async () => {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => {
+      throw new Error('should not fetch skipped host');
+    });
+
+    try {
+      const ai = genkit({});
+      let seen: GenerateRequest | undefined;
+      const pm = ai.defineModel({ name: 'spyModel' }, async (req) => {
+        seen = req;
+        return { message: { role: 'model', content: [{ text: 'ok' }] } };
+      });
+
+      await ai.generate({
+        model: pm,
+        prompt: [{ media: { url: 'https://www.youtube.com/watch?v=123' } }],
+        use: [downloadRequestMedia({ skipHosts: ['www.youtube.com'] })],
+      });
+
+      assert.strictEqual(fetchMock.mock.calls.length, 0);
+      assert.deepStrictEqual(seen?.messages[0].content, [
+        { media: { url: 'https://www.youtube.com/watch?v=123' } },
+      ]);
+    } finally {
+      fetchMock.mock.restore();
+    }
+  });
+
+  it('enforces maxBytes on content-length and streamed body', async () => {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => {
+      return new Response(Buffer.from('0123456789'), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+    });
+
+    try {
+      const ai = genkit({});
+      const pm = ai.defineModel({ name: 'spyModel' }, async () => ({
+        message: { role: 'model', content: [{ text: 'ok' }] },
+      }));
+
+      await assert.rejects(
+        ai.generate({
+          model: pm,
+          prompt: [{ media: { url: 'https://example.com/big.png' } }],
+          use: [downloadRequestMedia({ maxBytes: 5 })],
+        }),
+        (err: unknown) =>
+          err instanceof GenkitError &&
+          err.status === 'INVALID_ARGUMENT' &&
+          err.message.includes('exceeds maxBytes limit')
+      );
+    } finally {
+      fetchMock.mock.restore();
+    }
+  });
+
+  it('throws on non-2xx HTTP status', async () => {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => {
+      return new Response('not found', { status: 404 });
+    });
+
+    try {
+      const ai = genkit({});
+      const pm = ai.defineModel({ name: 'spyModel' }, async () => ({
+        message: { role: 'model', content: [{ text: 'ok' }] },
+      }));
+
+      await assert.rejects(
+        ai.generate({
+          model: pm,
+          prompt: [{ media: { url: 'https://example.com/missing.png' } }],
+          use: [downloadRequestMedia()],
+        }),
+        /HTTP error downloading media/
+      );
+    } finally {
+      fetchMock.mock.restore();
+    }
+  });
+});

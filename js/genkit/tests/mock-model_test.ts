@@ -21,6 +21,7 @@ import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
 import { genkit as genkitBeta, type GenkitBeta } from '../src/beta.js';
 import { genkit, type Genkit } from '../src/genkit.js';
+import { simulateConstrainedGeneration } from '../src/middleware.js';
 
 initNodeFeatures();
 
@@ -336,10 +337,9 @@ describe('mockModel', () => {
     );
   });
 
-  it('simulates constrained output when supports.constrained is none', async () => {
+  it('simulates constrained output when simulateConstrainedGeneration middleware is installed', async () => {
     let seenSchema: unknown = 'unset';
     const model = mockModel(ai, {
-      info: { supports: { constrained: 'none' } },
       respond: (req) => {
         seenSchema = req.output?.schema;
         return { text: JSON.stringify({ x: 'ok' }) };
@@ -350,6 +350,7 @@ describe('mockModel', () => {
       model,
       prompt: 'hello',
       output: { schema: z.object({ x: z.string() }) },
+      use: [simulateConstrainedGeneration()],
     });
 
     // Simulated path strips the schema from what the model sees...
