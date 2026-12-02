@@ -38,7 +38,7 @@ import (
 func recordingModel(t *testing.T, r api.Registry, name string, replies ...string) *[]*ai.ModelRequest {
 	t.Helper()
 	ai.ConfigureFormats(r)
-	ai.DefineGenerateAction(context.Background(), r)
+	ai.DefineGenerateAction(r)
 	var requests []*ai.ModelRequest
 	turn := 0
 	defineTestModel(r, name, &ai.ModelOptions{
@@ -307,7 +307,7 @@ func TestPromptAgent_HistoryTagStrippedBeforeModel(t *testing.T) {
 func TestPromptAgent_StateReachesContentFunction(t *testing.T) {
 	reg := newTestRegistry(t)
 	ai.ConfigureFormats(reg)
-	ai.DefineGenerateAction(context.Background(), reg)
+	ai.DefineGenerateAction(reg)
 
 	// A tool is the write side: it reaches the live session from its context
 	// and updates the custom state, which the next turn's render sees.

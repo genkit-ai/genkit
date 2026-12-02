@@ -94,7 +94,7 @@ func (d *DirectTelemetryInstrumentation) retarget(url string) {
 	if cur := d.client.Load(); cur != nil && cur.url == url {
 		return
 	}
-	d.client.Store(&clientBox{c: NewHTTPTelemetryClient(url), url: url})
+	d.client.Store(&clientBox{c: newHTTPTelemetryClient(url), url: url})
 }
 
 // currentClient returns the client to export to, or nil when exporting is off.

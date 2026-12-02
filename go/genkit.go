@@ -390,7 +390,7 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	}
 
 	ai.ConfigureFormats(r)
-	ai.DefineGenerateAction(ctx, r)
+	ai.DefineGenerateAction(r)
 	if gOpts.PromptFS != nil {
 		dir := gOpts.PromptDir
 		if dir == "" {

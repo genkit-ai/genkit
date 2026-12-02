@@ -127,8 +127,8 @@ type httpTelemetryClient struct {
 	client *http.Client
 }
 
-// NewHTTPTelemetryClient creates a new telemetry client that sends traces to a telemetry server at the given URL.
-func NewHTTPTelemetryClient(url string) *httpTelemetryClient {
+// newHTTPTelemetryClient creates a telemetry client that sends traces to a telemetry server at the given URL.
+func newHTTPTelemetryClient(url string) *httpTelemetryClient {
 	return &httpTelemetryClient{url: url, client: &http.Client{Timeout: telemetryRequestTimeout}}
 }
 

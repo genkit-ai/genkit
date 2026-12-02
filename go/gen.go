@@ -22,46 +22,46 @@ import (
 	"encoding/json"
 )
 
-// ReflectionCancelActionParams is the payload for the "cancelAction" request
+// reflectionCancelActionParams is the payload for the "cancelAction" request
 // sent by the CLI manager to cancel a running action.
-type ReflectionCancelActionParams struct {
+type reflectionCancelActionParams struct {
 	// Trace ID of the action to cancel.
 	TraceID string `json:"traceId,omitempty"`
 }
 
-// ReflectionCancelActionResponse is the result of a successful "cancelAction" request.
-type ReflectionCancelActionResponse struct {
+// reflectionCancelActionResponse is the result of a successful "cancelAction" request.
+type reflectionCancelActionResponse struct {
 	Message string `json:"message,omitempty"`
 }
 
-// ReflectionConfigureParams is the payload for the "configure" notification
+// reflectionConfigureParams is the payload for the "configure" notification
 // sent by the CLI manager to push configuration to the runtime.
-type ReflectionConfigureParams struct {
+type reflectionConfigureParams struct {
 	// URL of the telemetry server to send traces to (optional).
 	TelemetryServerURL string `json:"telemetryServerUrl,omitempty"`
 }
 
-// ReflectionEndInputStreamParams is the payload for the "endInputStream"
+// reflectionEndInputStreamParams is the payload for the "endInputStream"
 // notification (bidirectional streaming, not yet implemented).
-type ReflectionEndInputStreamParams struct {
+type reflectionEndInputStreamParams struct {
 	RequestID string `json:"requestId,omitempty"`
 }
 
-// ReflectionListValuesParams is the payload for the "listValues" request.
-type ReflectionListValuesParams struct {
+// reflectionListValuesParams is the payload for the "listValues" request.
+type reflectionListValuesParams struct {
 	// The type of values to list (e.g. "model", "prompt", "schema").
 	Type string `json:"type,omitempty"`
 }
 
-// ReflectionListValuesResponse is the result of a "listValues" request,
+// reflectionListValuesResponse is the result of a "listValues" request,
 // mapping value names to their definitions.
-type ReflectionListValuesResponse struct {
+type reflectionListValuesResponse struct {
 	Values map[string]any `json:"values,omitempty"`
 }
 
-// ReflectionRegisterParams is the payload for the "register" request
+// reflectionRegisterParams is the payload for the "register" request
 // sent by the runtime to the CLI manager on connection.
-type ReflectionRegisterParams struct {
+type reflectionRegisterParams struct {
 	// Configured environments (e.g. "dev").
 	Envs []string `json:"envs,omitempty"`
 	// Genkit library version, e.g. "go/1.4.0".
@@ -80,9 +80,9 @@ type ReflectionRegisterParams struct {
 	Secret string `json:"secret,omitempty"`
 }
 
-// ReflectionRunActionParams is the payload for the "runAction" request
+// reflectionRunActionParams is the payload for the "runAction" request
 // sent by the CLI manager to execute an action on the runtime.
-type ReflectionRunActionParams struct {
+type reflectionRunActionParams struct {
 	// Additional runtime context data (ex. auth context data).
 	Context json.RawMessage `json:"context,omitempty"`
 	// Initialization parameters to establish long running session states.
@@ -101,33 +101,33 @@ type ReflectionRunActionParams struct {
 	TelemetryLabels json.RawMessage `json:"telemetryLabels,omitempty"`
 }
 
-// ReflectionRunActionStateParams is the payload for the "runActionState"
+// reflectionRunActionStateParams is the payload for the "runActionState"
 // notification sent by the runtime to provide early status updates
 // (e.g. trace ID) before the action result is ready.
-type ReflectionRunActionStateParams struct {
+type reflectionRunActionStateParams struct {
 	// ID of the JSON-RPC request this notification relates to.
 	RequestID string                               `json:"requestId,omitempty"`
-	State     *ReflectionRunActionStateParamsState `json:"state,omitempty"`
+	State     *reflectionRunActionStateParamsState `json:"state,omitempty"`
 }
 
-// ReflectionRunActionStateParamsState holds the state data in a
+// reflectionRunActionStateParamsState holds the state data in a
 // runActionState notification.
-type ReflectionRunActionStateParamsState struct {
+type reflectionRunActionStateParamsState struct {
 	// Trace ID for the action execution.
 	TraceID string `json:"traceId,omitempty"`
 }
 
-// ReflectionSendInputStreamChunkParams is the payload for the
+// reflectionSendInputStreamChunkParams is the payload for the
 // "sendInputStreamChunk" notification used to deliver one inbound chunk
 // to a running bidirectional action.
-type ReflectionSendInputStreamChunkParams struct {
+type reflectionSendInputStreamChunkParams struct {
 	Chunk     json.RawMessage `json:"chunk,omitempty"`
 	RequestID string          `json:"requestId,omitempty"`
 }
 
-// ReflectionStreamChunkParams is the payload for the "streamChunk"
+// reflectionStreamChunkParams is the payload for the "streamChunk"
 // notification sent by the runtime during a streaming runAction request.
-type ReflectionStreamChunkParams struct {
+type reflectionStreamChunkParams struct {
 	// The streamed data chunk.
 	Chunk json.RawMessage `json:"chunk,omitempty"`
 	// ID of the JSON-RPC request this chunk belongs to.

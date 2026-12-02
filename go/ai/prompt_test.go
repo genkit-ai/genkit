@@ -1907,7 +1907,7 @@ func TestWithOutputSchemaName_DefinePrompt_Missing(t *testing.T) {
 func TestDataPromptExecute(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	type GreetingInput struct {
 		Name string `json:"name"`
@@ -2072,7 +2072,7 @@ func TestDataPromptExecute(t *testing.T) {
 func TestDataPromptAbnormalFinish(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	type Query struct {
 		Topic string `json:"topic"`
@@ -2285,7 +2285,7 @@ func TestDataPromptAbnormalFinish(t *testing.T) {
 func TestDataPromptNoTextOutput(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	type Query struct {
 		Topic string `json:"topic"`
@@ -2372,7 +2372,7 @@ func TestDataPromptNoTextOutput(t *testing.T) {
 func TestDataPromptExecuteStream(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	type StreamInput struct {
 		Topic string `json:"topic"`
@@ -2619,7 +2619,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 func TestPromptExecuteStream(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	t.Run("yields chunks then final response", func(t *testing.T) {
 		chunkTexts := []string{"A", "B", "C"}

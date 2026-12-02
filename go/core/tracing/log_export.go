@@ -104,7 +104,7 @@ func EnableLogExport(url string) {
 	if url == "" || logExportDisabled() {
 		return
 	}
-	exporter.client.Store(NewHTTPTelemetryClient(url))
+	exporter.client.Store(newHTTPTelemetryClient(url))
 	exporter.start.Do(func() { go exporter.run() })
 }
 

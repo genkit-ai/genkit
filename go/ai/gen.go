@@ -22,21 +22,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
-type ActionMetadata struct {
-	ActionType  string `json:"actionType,omitempty"`
-	Description string `json:"description,omitempty"`
-	// A JSON Schema Draft 7 (http://json-schema.org/draft-07/schema) object.
-	InputJsonSchema any            `json:"inputJsonSchema,omitempty"`
-	InputSchema     any            `json:"inputSchema,omitempty"`
-	Key             string         `json:"key,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
-	Name            string         `json:"name,omitempty"`
-	// A JSON Schema Draft 7 (http://json-schema.org/draft-07/schema) object.
-	OutputJsonSchema any `json:"outputJsonSchema,omitempty"`
-	OutputSchema     any `json:"outputSchema,omitempty"`
-	StreamSchema     any `json:"streamSchema,omitempty"`
-}
-
 type customPart struct {
 	// Custom contains custom key-value data specific to this part.
 	Custom map[string]any `json:"custom,omitempty"`
@@ -274,23 +259,6 @@ type MiddlewareRef struct {
 	Name string `json:"name,omitempty"`
 }
 
-// ModelInfo contains metadata about a model's capabilities and characteristics.
-type ModelInfo struct {
-	// ConfigSchema defines the model-specific configuration schema.
-	ConfigSchema map[string]any `json:"configSchema,omitempty"`
-	// Label is a friendly display name for this model (e.g., "Google AI - Gemini Pro").
-	Label string `json:"label,omitempty"`
-	// Stage indicates the development stage of this model.
-	// Featured models are recommended for general use, stable models are well-tested,
-	// unstable models are experimental, legacy models are not recommended for new projects,
-	// and deprecated models may be removed in future versions.
-	Stage ModelStage `json:"stage,omitempty"`
-	// Supports describes the capabilities that this model supports.
-	Supports *ModelSupports `json:"supports,omitempty"`
-	// Versions lists acceptable names for this model (e.g., different versions).
-	Versions []string `json:"versions,omitempty"`
-}
-
 // ModelStage indicates the development stage of a model.
 type ModelStage string
 
@@ -334,11 +302,6 @@ const (
 	ConstrainedSupportAll     ConstrainedSupport = "all"
 	ConstrainedSupportNoTools ConstrainedSupport = "no-tools"
 )
-
-type ModelReference struct {
-	Config any    `json:"config,omitempty"`
-	Name   string `json:"name,omitempty"`
-}
 
 // A ModelRequest is a request to generate completions from a model.
 type ModelRequest struct {
@@ -456,18 +419,6 @@ type ModelOutputConfig struct {
 	Schema map[string]any `json:"schema,omitempty"`
 }
 
-// PathMetadata contains metadata about a single execution path in a trace.
-type PathMetadata struct {
-	// Error contains error information if the path failed.
-	Error string `json:"error,omitempty"`
-	// Latency is the execution time for this path in milliseconds.
-	Latency float64 `json:"latency,omitempty"`
-	// Path is the identifier for this execution path.
-	Path string `json:"path,omitempty"`
-	// Status indicates the outcome of this path.
-	Status string `json:"status,omitempty"`
-}
-
 type reasoningPart struct {
 	// Metadata contains arbitrary key-value data for this part.
 	Metadata map[string]any `json:"metadata,omitempty"`
@@ -566,14 +517,4 @@ type toolResponsePart struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 	// ToolResponse is a provided response to a tool call.
 	ToolResponse *ToolResponse `json:"toolResponse,omitempty"`
-}
-
-// TraceMetadata contains metadata about a trace execution.
-type TraceMetadata struct {
-	// FeatureName identifies the feature being traced.
-	FeatureName string `json:"featureName,omitempty"`
-	// Paths contains metadata for each path executed during the trace.
-	Paths []*PathMetadata `json:"paths,omitempty"`
-	// Timestamp is when the trace was created.
-	Timestamp float64 `json:"timestamp,omitempty"`
 }

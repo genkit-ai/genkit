@@ -49,7 +49,7 @@ func init() {
 	// Set up default formats
 	ConfigureFormats(r)
 	// Register the generate action that Generate() function expects
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 }
 
 // echoModel attributes
@@ -1698,7 +1698,7 @@ func TestMultipartTools(t *testing.T) {
 	t.Run("multipart tool returns metadata and content in response", func(t *testing.T) {
 		r := registry.New()
 		ConfigureFormats(r)
-		DefineGenerateAction(context.Background(), r)
+		DefineGenerateAction(r)
 
 		multipartTool := defineMultipartTool(r, "imageGenerator", "generates images",
 			func(ctx context.Context, input struct{ Prompt string }) (*MultipartToolResponse, error) {
@@ -1832,7 +1832,7 @@ type streamingTestData struct {
 func TestGenerateStream(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	t.Run("yields chunks then final response", func(t *testing.T) {
 		chunkTexts := []string{"Hello", " ", "World"}
@@ -2034,7 +2034,7 @@ func TestGenerateStream(t *testing.T) {
 func TestGenerateDataStream(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	t.Run("yields typed chunks and final output", func(t *testing.T) {
 		streamModel := defineModel(r, "test/typedStreamModel", &ModelOptions{
@@ -2744,7 +2744,7 @@ func TestModelResponseMedia(t *testing.T) {
 	})
 }
 
-func TestOutputFrom(t *testing.T) {
+func TestOutputAs(t *testing.T) {
 	type TestData struct {
 		Name  string `json:"name"`
 		Count int    `json:"count"`
@@ -2755,13 +2755,21 @@ func TestOutputFrom(t *testing.T) {
 			Message: NewModelTextMessage(`{"name": "test", "count": 5}`),
 		}
 
-		output := OutputFrom[TestData](resp)
-
-		if output.Name != "test" {
-			t.Errorf("output.Name = %q, want %q", output.Name, "test")
+		output, err := OutputAs[TestData](resp)
+		if err != nil {
+			t.Fatalf("OutputAs() error = %v", err)
 		}
-		if output.Count != 5 {
-			t.Errorf("output.Count = %d, want 5", output.Count)
+		if want := (TestData{Name: "test", Count: 5}); output != want {
+			t.Errorf("OutputAs() = %+v, want %+v", output, want)
+		}
+	})
+
+	t.Run("returns the parse error", func(t *testing.T) {
+		resp := &ModelResponse{Message: NewModelTextMessage("not json")}
+
+		output, err := OutputAs[TestData](resp)
+		if err == nil {
+			t.Fatalf("OutputAs() = %+v, want an error", output)
 		}
 	})
 }
@@ -2769,7 +2777,7 @@ func TestOutputFrom(t *testing.T) {
 func TestGenerateWithMarkdownJSON(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(context.Background(), r)
+	DefineGenerateAction(r)
 
 	// A model that returns JSON wrapped in markdown
 	markdownModel := defineModel(r, "test/markdownJson", &ModelOptions{
@@ -3228,7 +3236,7 @@ func checkResponse(t *testing.T, got, want *ModelResponse) {
 func TestGenerateNoGoroutineLeak(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
-	DefineGenerateAction(t.Context(), r)
+	DefineGenerateAction(r)
 
 	done := make(chan struct{})
 
@@ -3490,7 +3498,7 @@ func TestGenerateSpanRecordsAccumulatedMessages(t *testing.T) {
 
 	t.Run("through the generate action", func(t *testing.T) {
 		r, spans := setup(t)
-		action := DefineGenerateAction(testCtx, r)
+		action := DefineGenerateAction(r)
 
 		_, err := action.Run(testCtx, &GenerateActionOptions{
 			Model:    "test/loopModel",

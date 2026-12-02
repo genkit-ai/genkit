@@ -180,7 +180,7 @@ func setupHarness(t *testing.T) *harness {
 	defineTestModel(reg, "programmableModel",
 		&ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true}},
 		pm.generate)
-	ai.DefineGenerateAction(context.Background(), reg)
+	ai.DefineGenerateAction(reg)
 
 	// --- Tools ---
 

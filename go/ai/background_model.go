@@ -24,7 +24,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // BackgroundModel is a model that runs long operations in the background,
@@ -236,7 +235,7 @@ func NewBackgroundModel[Config any](
 }
 
 // GenerateOperation generates a model response as a long-running operation based on the provided options.
-func GenerateOperation(ctx context.Context, r *registry.Registry, opts ...GenerateOption) (*ModelOperation, error) {
+func GenerateOperation(ctx context.Context, r api.Registry, opts ...GenerateOption) (*ModelOperation, error) {
 	resp, err := Generate(ctx, r, opts...)
 	if err != nil {
 		return nil, err

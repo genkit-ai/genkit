@@ -60,7 +60,7 @@ func newToolTestRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
 	ai.ConfigureFormats(reg)
-	ai.DefineGenerateAction(context.Background(), reg)
+	ai.DefineGenerateAction(reg)
 	return reg
 }
 

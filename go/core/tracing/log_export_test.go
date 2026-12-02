@@ -64,7 +64,7 @@ func startLogCollector(t *testing.T) (*logExporter, func() []otlpLogRecord) {
 	t.Cleanup(srv.Close)
 
 	e := &logExporter{queue: make(chan otlpLogRecord, logQueueSize)}
-	e.client.Store(NewHTTPTelemetryClient(srv.URL))
+	e.client.Store(newHTTPTelemetryClient(srv.URL))
 	go e.run()
 
 	return e, func() []otlpLogRecord {
@@ -352,7 +352,7 @@ func TestLogExportOverflowDoesNotDeadlock(t *testing.T) {
 	// diag existed, slog.Warn inside warnDropped.Do re-entered enqueue on
 	// the same goroutine and recursed into the sync.Once, deadlocking.
 	e := &logExporter{queue: make(chan otlpLogRecord, 1)}
-	e.client.Store(NewHTTPTelemetryClient("http://127.0.0.1:1"))
+	e.client.Store(newHTTPTelemetryClient("http://127.0.0.1:1"))
 	l := slog.New(&logExportHandler{exporter: e})
 	// The re-entry only happens when the warning's logger routes back into
 	// the export handler, i.e. when it is part of the process default.

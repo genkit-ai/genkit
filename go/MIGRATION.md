@@ -830,3 +830,27 @@ pointer. Check `resp.FinishReason`, `resp.ToolRequests()`, or
 
 A streamed struct output no longer yields a zero-value chunk for a chunk that
 has nothing to parse yet, such as an opening code fence.
+
+## Internal wire types and helpers are not exported
+
+These were exported by accident: they named an internal or unexported type,
+or carried a wire format only Genkit's own tools read.
+
+| v1 | v2 |
+| --- | --- |
+| `genkit.Reflection*Params`, `genkit.Reflection*Response` | Unexported. They are the reflection API's wire format. |
+| `ai.ActionMetadata`, `ai.ModelInfo`, `ai.ModelReference`, `ai.PathMetadata`, `ai.TraceMetadata` | Removed. Nothing in Go built or read them. |
+| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | Takes an `api.Registry`. Applications call `genkit.GenerateOperation`. |
+| `ai.DefineGenerateAction(ctx, r)` | `ai.DefineGenerateAction(r)`, returning the concrete `*core.Action`. `genkit.Init` calls it. |
+| `tracing.NewHTTPTelemetryClient(url)` | Unexported. |
+| `ai.OutputFrom[Out](resp) Out` | `ai.OutputAs[Out](resp) (Out, error)` |
+
+`OutputFrom` returned the zero value when the output did not parse.
+`OutputAs` returns the parse error:
+
+```go
+// v1
+joke := ai.OutputFrom[Joke](resp)
+// v2
+joke, err := ai.OutputAs[Joke](resp)
+```

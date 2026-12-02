@@ -136,9 +136,6 @@ func (m *Model) RunJSON(ctx context.Context, input json.RawMessage, cb func(cont
 	return m.action.RunJSON(ctx, input, cb)
 }
 
-// generateAction is the type for a utility model generation action that takes in a GenerateActionOptions instead of a ModelRequest.
-type generateAction = core.Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk]
-
 // result is a generic struct for parallel operation results with index, value, and error.
 type result[T any] struct {
 	index int
@@ -180,8 +177,10 @@ type ModelOptions struct {
 	Metadata map[string]any
 }
 
-// DefineGenerateAction defines a utility generate action.
-func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
+// DefineGenerateAction defines and registers the "generate" utility action,
+// which runs a [GenerateActionOptions] request through the generate loop.
+// [genkit.Init] defines it.
+func DefineGenerateAction(r api.Registry) *core.Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk] {
 	a := core.NewStreamingAction(api.ActionTypeUtil, "generate", nil,
 		func(ctx context.Context, actionOpts *GenerateActionOptions, cb ModelStreamCallback) (resp *ModelResponse, err error) {
 			// The action's own span records the request and response, and
@@ -190,7 +189,7 @@ func DefineGenerateAction(ctx context.Context, r api.Registry) *generateAction {
 			return generateWithRequest(ctx, r, actionOpts, nil, cb, false /* spanTurnZero */)
 		})
 	a.Register(r)
-	return (*generateAction)(a)
+	return a
 }
 
 // NewModel creates an unregistered [Model]: return it from a
@@ -2367,16 +2366,14 @@ type outputer interface {
 	Output(value any) error
 }
 
-// OutputFrom is a convenience function that parses structured output from a
-// [ModelResponse] or [ModelResponseChunk] and returns it as a typed value.
-// This is equivalent to calling Output() but returns the value directly instead
-// of requiring a pointer argument. If you need to handle the error, use Output() instead.
-func OutputFrom[Out any](src outputer) Out {
-	output, err := extractTypedOutput[Out](src)
-	if err != nil {
-		return base.Zero[Out]()
-	}
-	return output
+// OutputAs parses the structured output of a [ModelResponse] or
+// [ModelResponseChunk] into a value of type Out and returns it. A string Out
+// takes the text as it is. It is [ModelResponse.Output] that returns the value
+// instead of filling a pointer:
+//
+//	joke, err := ai.OutputAs[Joke](resp)
+func OutputAs[Out any, S *ModelResponse | *ModelResponseChunk](src S) (Out, error) {
+	return extractTypedOutput[Out](any(src).(outputer))
 }
 
 // extractTypedOutput extracts the typed output from a model response.

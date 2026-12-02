@@ -122,7 +122,7 @@ func TestGenerateAction(t *testing.T) {
 				}
 			}
 
-			genAction := DefineGenerateAction(ctx, r)
+			genAction := DefineGenerateAction(r)
 
 			if tc.Stream {
 				chunks := []*ModelResponseChunk{}

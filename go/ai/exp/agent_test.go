@@ -1931,7 +1931,6 @@ func TestAgent_CustomPatchWholeDocumentReplace(t *testing.T) {
 func setupPromptTestRegistry(t *testing.T) *registry.Registry {
 	t.Helper()
 	reg := registry.New()
-	ctx := context.Background()
 
 	ai.ConfigureFormats(reg)
 	defineTestModel(reg, "test/echo", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true}},
@@ -1964,7 +1963,7 @@ func setupPromptTestRegistry(t *testing.T) *registry.Registry {
 			return resp, nil
 		},
 	)
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 	return reg
 }
 
@@ -1996,7 +1995,7 @@ func TestPromptAgent_NamedPromptSharedAcrossAgents(t *testing.T) {
 			return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("ok")}, nil
 		},
 	)
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 
 	// One shared prompt with a personality variable, registered under a name
 	// that matches no agent.
@@ -2060,7 +2059,7 @@ func TestDefinePromptAgent_DefaultAndNamed(t *testing.T) {
 			return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("ok")}, nil
 		},
 	)
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 
 	// A same-named prompt for the default lookup, and a shared parameterized
 	// prompt for the WithNamedPrompt override.
@@ -2405,7 +2404,7 @@ func TestPromptAgent_ToolLoopMessages(t *testing.T) {
 			}
 		},
 	)
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 
 	ai.DefinePrompt[any](reg, "toolPrompt",
 		ai.WithModelName("test/toolmodel"),
@@ -3039,7 +3038,7 @@ func TestPromptAgent_RejectsResumeForUnrequestedTool(t *testing.T) {
 			modelCalls.Add(1)
 			return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("hello")}, nil
 		})
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 	ai.DefinePrompt[any](reg, "plainPrompt", ai.WithModelName("test/plain"))
 
 	af := DefinePromptAgent[testState](reg, "plainPrompt")
@@ -7059,7 +7058,7 @@ func TestPromptAgent_ForwardsFinishReason(t *testing.T) {
 			}, nil
 		},
 	)
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 	ai.DefinePrompt[any](reg, "lengthPrompt", ai.WithModelName("test/length"))
 
 	af := DefinePromptAgent[testState](reg, "lengthPrompt")
@@ -7457,7 +7456,7 @@ func TestPromptAgent_ForwardsInterruptedFinishReason(t *testing.T) {
 				},
 			}, nil
 		})
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 	ai.DefinePrompt[any](reg, "interruptPrompt",
 		ai.WithModelName("test/interrupt"),
 		ai.WithTools(interruptTool),
@@ -7532,7 +7531,7 @@ func TestPromptAgent_RestartInterruptsAgain_CommitsAsInterrupted(t *testing.T) {
 				},
 			}, nil
 		})
-	ai.DefineGenerateAction(ctx, reg)
+	ai.DefineGenerateAction(reg)
 	ai.DefinePrompt[any](reg, "interruptPrompt",
 		ai.WithModelName("test/interrupt"),
 		ai.WithTools(interruptTool),
@@ -9079,7 +9078,7 @@ func TestPromptAgent_RejectedCompletionCommitsTheSeam(t *testing.T) {
 					resp.Request = req
 					return &resp, nil
 				})
-			ai.DefineGenerateAction(ctx, reg)
+			ai.DefineGenerateAction(reg)
 
 			store := newTestInMemStore[testState]()
 			af := DefineAgent[testState](reg, "rejectedAgent", InlinePrompt{

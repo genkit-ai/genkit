@@ -259,7 +259,7 @@ func (s *reflectionServerV2) register(ctx context.Context) {
 	if name == "" {
 		name = s.runtimeID
 	}
-	params := &ReflectionRegisterParams{
+	params := &reflectionRegisterParams{
 		ID:                       s.runtimeID,
 		PID:                      os.Getpid(),
 		Name:                     name,
@@ -419,7 +419,7 @@ func (s *reflectionServerV2) handleListValues(req *jsonRPCMessage) {
 	if req.ID == "" {
 		return
 	}
-	var params ReflectionListValuesParams
+	var params reflectionListValuesParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid params: "+err.Error(), nil)
 		return
@@ -429,7 +429,7 @@ func (s *reflectionServerV2) handleListValues(req *jsonRPCMessage) {
 			fmt.Sprintf("'type' %s is not supported. Only 'defaultModel' and 'middleware' are supported", params.Type), nil)
 		return
 	}
-	s.sendResponse(req.ID, &ReflectionListValuesResponse{Values: s.g.reg.ListValues()})
+	s.sendResponse(req.ID, &reflectionListValuesResponse{Values: s.g.reg.ListValues()})
 }
 
 // handleRunAction executes an action and sends the result (with optional streaming).
@@ -445,7 +445,7 @@ func (s *reflectionServerV2) handleRunAction(ctx context.Context, req *jsonRPCMe
 	session := s.lookupBidiSession(req.ID)
 	defer s.unregisterBidiSession(req.ID, session)
 
-	var params ReflectionRunActionParams
+	var params reflectionRunActionParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid params: "+err.Error(), nil)
 		return
@@ -531,9 +531,9 @@ func (rt *runActionTelemetry) callback(tid, _ string) {
 	})
 	rt.mu.Unlock()
 
-	rt.s.sendNotification("runActionState", &ReflectionRunActionStateParams{
+	rt.s.sendNotification("runActionState", &reflectionRunActionStateParams{
 		RequestID: rt.reqID,
-		State:     &ReflectionRunActionStateParamsState{TraceID: tid},
+		State:     &reflectionRunActionStateParamsState{TraceID: tid},
 	})
 }
 
@@ -553,7 +553,7 @@ func (rt *runActionTelemetry) finish() string {
 // sendStreamChunk forwards one output chunk to the client as a streamChunk
 // notification.
 func (s *reflectionServerV2) sendStreamChunk(requestID string, chunk json.RawMessage) error {
-	return s.sendNotification("streamChunk", &ReflectionStreamChunkParams{
+	return s.sendNotification("streamChunk", &reflectionStreamChunkParams{
 		RequestID: requestID,
 		Chunk:     chunk,
 	})
@@ -563,7 +563,7 @@ func (s *reflectionServerV2) sendStreamChunk(requestID string, chunk json.RawMes
 // It resolves the action as a bidi action, wires its input/output streams to
 // the JSON-RPC connection, and waits for the final result. The session has
 // already been pre-registered by readLoop.
-func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonRPCMessage, params *ReflectionRunActionParams, session *bidiSession) {
+func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonRPCMessage, params *reflectionRunActionParams, session *bidiSession) {
 	if session == nil {
 		// readLoop pre-registers a session for every streamInput run, so a
 		// missing one means it was already torn down (e.g. a reused request
@@ -651,7 +651,7 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 // identified by RequestID. If the session has not yet attached its underlying
 // connection, the chunk is buffered and replayed when it does.
 func (s *reflectionServerV2) handleSendInputStreamChunk(req *jsonRPCMessage) {
-	var params ReflectionSendInputStreamChunkParams
+	var params reflectionSendInputStreamChunkParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		slog.Debug("reflection V2: invalid sendInputStreamChunk params", "error", err)
 		return
@@ -668,7 +668,7 @@ func (s *reflectionServerV2) handleSendInputStreamChunk(req *jsonRPCMessage) {
 // by RequestID. If the session has not yet attached its connection, the end
 // signal is buffered.
 func (s *reflectionServerV2) handleEndInputStream(req *jsonRPCMessage) {
-	var params ReflectionEndInputStreamParams
+	var params reflectionEndInputStreamParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		slog.Debug("reflection V2: invalid endInputStream params", "error", err)
 		return
@@ -877,7 +877,7 @@ func (s *reflectionServerV2) sendRunActionError(id string, err error, traceID st
 
 // handleConfigure processes a configuration notification from the manager.
 func (s *reflectionServerV2) handleConfigure(req *jsonRPCMessage) {
-	var params ReflectionConfigureParams
+	var params reflectionConfigureParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		slog.Error("reflection V2: invalid configure params", "error", err)
 		return
@@ -890,7 +890,7 @@ func (s *reflectionServerV2) handleCancelAction(req *jsonRPCMessage) {
 	if req.ID == "" {
 		return
 	}
-	var params ReflectionCancelActionParams
+	var params reflectionCancelActionParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid params: "+err.Error(), nil)
 		return
@@ -908,7 +908,7 @@ func (s *reflectionServerV2) handleCancelAction(req *jsonRPCMessage) {
 
 	action.cancel()
 	s.activeActions.Delete(params.TraceID)
-	s.sendResponse(req.ID, &ReflectionCancelActionResponse{Message: "Action cancelled"})
+	s.sendResponse(req.ID, &reflectionCancelActionResponse{Message: "Action cancelled"})
 }
 
 // sendResponse sends a JSON-RPC success response. Send errors are logged:
