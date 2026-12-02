@@ -308,10 +308,18 @@ export const recipeFlow = ai.defineFlow(
 Serve flows as an API:
 
 ```ts
-import { startFlowServer } from '@genkit-ai/express'; // npm i @genkit-ai/express
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
-startFlowServer({ flows: [recipeFlow] });
+// Every route needs a contextProvider (for auth) or an explicit public: true.
+const api = genkitRouter().add(recipeFlow, { public: true });
+
+await serve(api); // 0.0.0.0:$PORT, falls back to 3400
 ```
+
+The handlers are fetch-native (`Request` in, `Response` out), so they also plug
+into Next.js route handlers, Hono, Bun, Deno and Workers as is
+(`export const POST = api.fetch`), and into Express via `toNodeHandler(api)`.
 
 Access from the client:
 
@@ -319,7 +327,7 @@ Access from the client:
 import { streamFlow } from 'genkit/beta/client';
 
 const { stream } = streamFlow({
-  url: 'http://localhost:3500/recipeFlow',
+  url: 'http://localhost:3400/recipeFlow',
   input: { ingredient: 'avocado' },
 });
 
@@ -403,15 +411,14 @@ const res = await chat.send('Weather in Tokyo?');
 console.log(res.text);
 ```
 
-On the server, mount the agent at `url` and its companion actions under it, so `remoteAgent` can read, wait for, and stop background tasks:
+On the server, `addAgent` mounts the agent at `url` along with the companion routes its session store supports, so `remoteAgent` can read, wait for, and stop background tasks:
 
 ```ts
-import { expressHandler } from '@genkit-ai/express';
+import { genkitRouter } from 'genkit/http';
 
-app.post('/api/weatherAgent', expressHandler(weatherAgent));
-app.post('/api/weatherAgent/getSnapshot', expressHandler(weatherAgent.getSnapshotDataAction));
-app.post('/api/weatherAgent/waitForSnapshot', expressHandler(weatherAgent.waitForSnapshotAction));
-app.post('/api/weatherAgent/abort', expressHandler(weatherAgent.abortAgentAction));
+// One context provider covers the turn and all companion routes.
+const api = genkitRouter({ basePath: '/api', contextProvider: auth }).addAgent(weatherAgent);
+// POST /api/weatherAgent, /api/weatherAgent/getSnapshot, /waitForSnapshot, /abort
 ```
 
 Without the `waitForSnapshot` route, `remoteAgent` polls `getSnapshot` instead.
@@ -467,7 +474,7 @@ Genkit supports a growing ecosystem of plugins for model providers, vector store
 | Category | Plugins |
 |---|---|
 | **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai`, `@genkit-ai/compat-oai`, `genkitx-anthropic`, `genkitx-ollama` |
-| **Deployment** | `@genkit-ai/express`, `@genkit-ai/fetch`, `@genkit-ai/firebase`, `@genkit-ai/cloud-run` |
+| **Deployment** | `@genkit-ai/fastify`, `@genkit-ai/firebase`, `@genkit-ai/cloud-run` |
 | **Monitoring** | `@genkit-ai/google-cloud` |
 
 Browse all plugins: [npmjs.com/search?q=keywords:genkit-plugin](https://www.npmjs.com/search?q=keywords:genkit-plugin)

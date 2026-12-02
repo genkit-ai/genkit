@@ -4,9 +4,9 @@ A runnable demo of [`@genkit-ai/a2ui`](../../plugins/a2ui): a Genkit agent that
 streams generative **A2UI** surfaces, rendered live in the browser with the
 [`@a2ui/lit`](https://www.npmjs.com/package/@a2ui/lit) renderer.
 
-- **Backend** (`src/index.ts`) — an `ai.defineAgent({ use: [a2ui()], store })`
-  agent with a `getWeather` tool, served over HTTP with `expressHandler` at
-  `/api/uiAgent`.
+- **Backend** (`src/index.ts`): an `ai.defineAgent({ use: [a2ui()], store })`
+  agent with a `getWeather` tool, served over HTTP with
+  `genkitRouter().addAgent()` (from `genkit/http`) at `/api/uiAgent`.
 - **Frontend** (`web/`) — a tiny Vite + Lit chat UI that talks to the agent with
   `remoteAgent` from `genkit/beta/client` and renders each surface via
   `@a2ui/web_core`'s `MessageProcessor`.

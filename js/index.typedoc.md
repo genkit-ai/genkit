@@ -61,6 +61,8 @@ The `genkit` package also provides subpath imports for specific functionality:
 | `genkit`             | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types                             |
 | `genkit/beta`        | Beta features including interrupts (`defineInterrupt`)                                                          |
 | `genkit/beta/client` | Client-side helpers (`runFlow`, `streamFlow`)                                                                   |
+| `genkit/http`        | Serve actions and agents over HTTP, fetch-native (`actionHandler`, `genkitRouter`)                              |
+| `genkit/http/node`   | Node bridge for `genkit/http` (`serve`, `toNodeHandler`)                                                        |
 | `genkit/middleware`  | Generate middleware (`retry`, `foldToolResponseContent`, `simulateConstrainedGeneration`, `generateMiddleware`) |
 | `genkit/plugin`      | Plugin authoring utilities (`model`, `embedder`, etc.)                                                          |
 | `genkit/model`       | Model types and helpers                                                                                         |
@@ -281,10 +283,18 @@ export const recipeFlow = ai.defineFlow(
 Serve flows as an API:
 
 ```ts
-import { startFlowServer } from '@genkit-ai/express'; // npm i @genkit-ai/express
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
-startFlowServer({ flows: [recipeFlow] });
+// Every route needs a contextProvider (for auth) or an explicit public: true.
+const api = genkitRouter().add(recipeFlow, { public: true });
+
+await serve(api); // 0.0.0.0:$PORT, falls back to 3400
 ```
+
+The handlers are fetch-native (`Request` in, `Response` out), so they also plug
+into Next.js route handlers, Hono, Bun, Deno and Workers as is
+(`export const POST = api.fetch`), and into Express via `toNodeHandler(api)`.
 
 Access from the client:
 
@@ -292,7 +302,7 @@ Access from the client:
 import { streamFlow } from 'genkit/beta/client';
 
 const { stream } = streamFlow({
-  url: 'http://localhost:3500/recipeFlow',
+  url: 'http://localhost:3400/recipeFlow',
   input: { ingredient: 'avocado' },
 });
 

@@ -18,7 +18,6 @@ import { openAICompatible } from '@genkit-ai/compat-oai';
 import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 import { xAI } from '@genkit-ai/compat-oai/xai';
-import { expressHandler } from '@genkit-ai/express';
 import { firebaseContext } from '@genkit-ai/firebase/context';
 import { modelArmor } from '@genkit-ai/google-cloud';
 import {
@@ -31,10 +30,11 @@ import {
   defineMcpClient,
   defineMcpHost,
 } from '@genkit-ai/mcp';
-import { appRoute } from '@genkit-ai/next';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 import { Session } from 'genkit/beta';
+import { actionHandler, genkitRouter } from 'genkit/http';
+import { serve, toNodeHandler } from 'genkit/http/node';
 import {
   foldToolResponseContent,
   retry,
@@ -81,5 +81,6 @@ export const ai = genkit({
   ],
 });
 const hello = ai.defineFlow('hello', () => 'hello');
-expressHandler(hello);
-appRoute(hello);
+actionHandler(hello, { public: true });
+toNodeHandler(genkitRouter().add(hello, { public: true }));
+serve;
