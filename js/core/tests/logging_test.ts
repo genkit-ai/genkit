@@ -15,8 +15,134 @@
  */
 
 import * as assert from 'assert';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { ModuleKind, transpileModule } from 'typescript';
 import { logger } from '../src/logging.js';
+
+// node:test launches each file in its own process, with its path in argv[1].
+const testRequire = createRequire(resolve(process.argv[1]));
+const loggingSourcePath = testRequire.resolve('../src/logging.ts');
+const tsxLoader = pathToFileURL(testRequire.resolve('tsx')).href;
+
+describe('logger initialization without a Node process global', () => {
+  for (const processValue of [undefined, {}]) {
+    it(`defaults to info when process is ${String(processValue)}`, () => {
+      // Evaluate the actual module with real dependencies and an isolated
+      // global scope. This checks initialization, not an entire edge runtime.
+      const compiled = transpileModule(
+        readFileSync(loggingSourcePath, 'utf8'),
+        {
+          compilerOptions: { module: ModuleKind.CommonJS },
+          fileName: loggingSourcePath,
+        }
+      ).outputText;
+      const loaded = { exports: {} as { logger: typeof logger } };
+      const evaluate = runInNewContext(
+        `(function(exports, require, module, __filename, __dirname) { ${compiled}\n})`,
+        { console, global: {}, process: processValue }
+      );
+      evaluate(
+        loaded.exports,
+        createRequire(loggingSourcePath),
+        loaded,
+        loggingSourcePath,
+        dirname(loggingSourcePath)
+      );
+      assert.strictEqual(loaded.exports.logger.defaultLogger.level, 'info');
+    });
+  }
+});
+
+describe('initial log level', () => {
+  // A fresh process exercises module initialization without reusing the global
+  // logger or module cache from another test.
+  function logInFreshProcess(value?: string, setup = '') {
+    const env = { ...process.env };
+    delete env.GENKIT_LOG_LEVEL;
+    if (value !== undefined) env.GENKIT_LOG_LEVEL = value;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--import',
+        tsxLoader,
+        '--eval',
+        `
+          const { logger } = require(${JSON.stringify(loggingSourcePath)});
+          ${setup}
+          logger.debug('debug message');
+          logger.info('info message');
+          logger.warn('warn message');
+          logger.error('error message');
+        `,
+      ],
+      { env, encoding: 'utf8', timeout: 15000 }
+    );
+    assert.ifError(result.error);
+    assert.strictEqual(result.status, 0, result.stderr);
+    return { stdout: result.stdout, stderr: result.stderr };
+  }
+
+  for (const [value, stdout, stderr] of [
+    ['debug', 'debug message\ninfo message\n', 'warn message\nerror message\n'],
+    ['info', 'info message\n', 'warn message\nerror message\n'],
+    ['warn', '', 'warn message\nerror message\n'],
+    ['error', '', 'error message\n'],
+    ['WaRn', '', 'warn message\nerror message\n'],
+    [undefined, 'info message\n', 'warn message\nerror message\n'],
+    ['', 'info message\n', 'warn message\nerror message\n'],
+  ]) {
+    it(`uses the expected threshold for GENKIT_LOG_LEVEL=${String(value)}`, () => {
+      assert.deepStrictEqual(logInFreshProcess(value), { stdout, stderr });
+    });
+  }
+
+  it('warns on an invalid value and falls back to info', () => {
+    const { stdout, stderr } = logInFreshProcess('verbose');
+    assert.strictEqual(stdout, 'info message\n');
+    assert.match(stderr, /ignoring invalid GENKIT_LOG_LEVEL.*verbose/i);
+    assert.ok(stderr.endsWith('warn message\nerror message\n'));
+  });
+
+  it('lets setLogLevel override the environment in both directions', () => {
+    assert.deepStrictEqual(
+      logInFreshProcess('error', "logger.setLogLevel('debug');"),
+      {
+        stdout: 'debug message\ninfo message\n',
+        stderr: 'warn message\nerror message\n',
+      }
+    );
+    assert.deepStrictEqual(
+      logInFreshProcess('debug', "logger.setLogLevel('error');"),
+      { stdout: '', stderr: 'error message\n' }
+    );
+  });
+
+  it('preserves the level and implementation of a custom logger', () => {
+    assert.deepStrictEqual(
+      logInFreshProcess(
+        'error',
+        `logger.init({
+          level: 'debug',
+          debug: (msg) => console.log('custom ' + msg),
+          info: (msg) => console.log('custom ' + msg),
+          warn: (msg) => console.log('custom ' + msg),
+          error: (msg) => console.log('custom ' + msg),
+        });`
+      ),
+      {
+        stdout:
+          'custom debug message\ncustom info message\ncustom warn message\ncustom error message\n',
+        stderr: '',
+      }
+    );
+  });
+});
 
 describe('logging consolidated api', () => {
   let loggedArgs: any[][] = [];
