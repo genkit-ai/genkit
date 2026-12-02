@@ -2330,4 +2330,16 @@ func TestDecisionModelRefused(t *testing.T) {
 			t.Errorf("%s: error = %v, want INVALID_ARGUMENT naming googleai-decisions/gemini-decision-1", id, err)
 		}
 	}
+	// Vertex AI serves no decisions, so its error names no plugin.
+	vertex, err := genai.NewClient(t.Context(), &genai.ClientConfig{
+		Backend: genai.BackendVertexAI, APIKey: "test-api-key",
+		HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(vertex, "gemini-decision-1", GetModelOptions("gemini-decision-1", vertexAIProvider))
+	if _, err := m.Generate(t.Context(), req, nil); !errors.Is(err, status.ErrInvalidArgument) || strings.Contains(err.Error(), "systemonex") {
+		t.Errorf("vertexai: error = %v, want INVALID_ARGUMENT that names no plugin", err)
+	}
 }

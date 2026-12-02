@@ -113,10 +113,15 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.ModelAc
 
 	return ai.NewModelAction(api.NewName(provider, id), &opts,
 		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-			// A decision model fails before the media is downloaded.
+			// A decision model fails before the media is downloaded. Only
+			// the Gemini API serves decisions, so only its models are
+			// pointed at the plugin that reaches them.
 			if name := modelID(id); isDecisionModel(name) {
-				return nil, status.Errorf(status.ErrInvalidArgument,
-					"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from github.com/firebase/genkit/go/plugins/systemone/exp and use googleai-decisions/%s", id, name)
+				if provider == googleAIProvider {
+					return nil, status.Errorf(status.ErrInvalidArgument,
+						"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from github.com/firebase/genkit/go/plugins/systemone/exp and use googleai-decisions/%s", id, name)
+				}
+				return nil, status.Errorf(status.ErrInvalidArgument, "%s is a decision model, which generateContent does not serve", id)
 			}
 			// The middleware wraps per call because it must run over the
 			// request while generate needs the per-request typed config.
