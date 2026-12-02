@@ -96,16 +96,13 @@ describe('Anthropic Plugin', () => {
     assert.ok(plugin.resolve, 'Plugin should have resolve method');
 
     // Test resolving a valid model
-    const validModel = plugin.resolve!('model', 'anthropic/claude-haiku-4-5');
+    const validModel = plugin.resolve!('model', 'claude-haiku-4-5');
     assert.ok(validModel, 'Should resolve valid model');
     assert.strictEqual(typeof validModel, 'function');
 
     // Test resolving an unknown model name - should return a model action
     // (following Google GenAI pattern: accept any model name, let API validate)
-    const unknownModel = plugin.resolve!(
-      'model',
-      'anthropic/unknown-model-xyz'
-    );
+    const unknownModel = plugin.resolve!('model', 'unknown-model-xyz');
     assert.ok(unknownModel, 'Should resolve unknown model name');
     assert.strictEqual(
       typeof unknownModel,
@@ -114,10 +111,7 @@ describe('Anthropic Plugin', () => {
     );
 
     // Test resolving with invalid action type (using 'tool' as invalid for this context)
-    const invalidActionType = plugin.resolve!(
-      'tool',
-      'anthropic/claude-haiku-4-5'
-    );
+    const invalidActionType = plugin.resolve!('tool', 'claude-haiku-4-5');
     assert.strictEqual(
       invalidActionType,
       undefined,
@@ -307,7 +301,7 @@ describe('Anthropic resolve helpers', () => {
       [__testClient]: mockClient,
     } as PluginOptions);
 
-    const action = plugin.resolve?.('model', 'anthropic/claude-haiku-4-5');
+    const action = plugin.resolve?.('model', 'claude-haiku-4-5');
     assert.ok(action, 'Action should be resolved');
 
     const abortSignal = new AbortController().signal;

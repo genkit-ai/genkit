@@ -157,9 +157,6 @@ importers:
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../plugins/google-genai
-      '@genkit-ai/vertexai':
-        specifier: workspace:*
-        version: link:../plugins/vertexai
       data-urls:
         specifier: ^5.0.0
         version: 5.0.0
@@ -653,12 +650,6 @@ importers:
       '@anthropic-ai/vertex-sdk':
         specifier: ^0.16.0
         version: 0.16.0(encoding@0.1.13)(zod@3.25.76)
-      '@google-cloud/aiplatform':
-        specifier: ^3.23.0
-        version: 3.35.0(encoding@0.1.13)
-      '@google-cloud/vertexai':
-        specifier: ^1.9.3
-        version: 1.10.0(encoding@0.1.13)
       '@mistralai/mistralai-gcp':
         specifier: ^1.3.5
         version: 1.7.0(encoding@0.1.13)
@@ -668,9 +659,6 @@ importers:
       google-auth-library:
         specifier: ^9.14.2
         version: 9.15.1(encoding@0.1.13)
-      node-fetch:
-        specifier: ^3.3.2
-        version: 3.3.2
       openai:
         specifier: ^4.52.7
         version: 4.104.0(encoding@0.1.13)(ws@8.20.1)(zod@3.25.76)
@@ -678,9 +666,6 @@ importers:
       '@types/node':
         specifier: ^22.15.3
         version: 22.15.32
-      google-gax:
-        specifier: ^4.4.1
-        version: 4.6.1(encoding@0.1.13)
       rimraf:
         specifier: ^6.0.1
         version: 6.1.3
@@ -3043,10 +3028,6 @@ packages:
   '@gerrit0/mini-shiki@3.23.0':
     resolution: {integrity: sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg==}
 
-  '@google-cloud/aiplatform@3.35.0':
-    resolution: {integrity: sha512-Eo+ckr1KbTxAOew9P+MeeR0aQXeW5PeOzrSM1JyGny/SGKejwX/RcGWSFpeapnlegTfI9N9xJeUeo3M+XBOeFg==}
-    engines: {node: '>=14.0.0'}
-
   '@google-cloud/cloud-sql-connector@1.7.1':
     resolution: {integrity: sha512-J20TbMWTCkFKaW8lihXktZzGh4sxDsVTCKLr9sryVZY/eRj5i3pWRcMSb1crTsgNUCmlbGfkWB0ZqJI60vdVYQ==}
     engines: {node: '>=18'}
@@ -3082,10 +3063,6 @@ packages:
   '@google-cloud/storage@7.19.0':
     resolution: {integrity: sha512-n2FjE7NAOYyshogdc7KQOl/VZb4sneqPjWouSyia9CMDdMhRX5+RIbqalNmC7LOLzuLAN89VlF2HvG8na9G+zQ==}
     engines: {node: '>=14'}
-
-  '@google-cloud/vertexai@1.10.0':
-    resolution: {integrity: sha512-HqYqoivNtkq59po8m7KI0n+lWKdz4kabENncYQXZCX/hBWJfXtKAfR/2nUQsP+TwSfHKoA7zDL2RrJYIv/j3VQ==}
-    engines: {node: '>=18.0.0'}
 
   '@google/genai@1.44.0':
     resolution: {integrity: sha512-kRt9ZtuXmz+tLlcNntN/VV4LRdpl6ZOu5B1KbfNgfR65db15O6sUQcwnwLka8sT/V6qysD93fWrgJHF2L7dA9A==}
@@ -9347,10 +9324,6 @@ packages:
     resolution: {integrity: sha512-TFYA4jnP7PVbmlBIfhlSe+WKxs9dklXMTEGcBCIvLhE/Tn3H6Gk1norupVW7m5Cnd4bLcr08AytbyV/xj7f/kQ==}
     engines: {node: '>= 12.0.0'}
 
-  long@1.1.5:
-    resolution: {integrity: sha512-TU6nAF5SdasnTr28c7e74P4Crbn9o3/zwo1pM22Wvg2i2vlZ4Eelxwu4QT7j21z0sDBlJDEnEZjXTZg2J8WJrg==}
-    engines: {node: '>=0.6'}
-
   long@5.3.2:
     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
 
@@ -10477,9 +10450,6 @@ packages:
   proto3-json-serializer@3.0.4:
     resolution: {integrity: sha512-E1sbAYg3aEbXrq0n1ojJkRHQJGE1kaE/O6GLA94y8rnJBfgvOPTOd1b9hOceQK1FFZI9qMh1vBERCyO2ifubcw==}
     engines: {node: '>=18'}
-
-  protobuf.js@1.1.2:
-    resolution: {integrity: sha512-USO7Xus/pzPw549M1TguiyoOrKEhm9VMXv+CkDufcjMC8Rd7EPbxeRQPEjCV8ua1tm0k7z9xHkogcxovZogWdA==}
 
   protobufjs@7.5.4:
     resolution: {integrity: sha512-CvexbZtbov6jW2eXAvLukXjXUW1TzFaivC46BpWc/3BpcCysb5Vffu+B3XHMm8lVEuy2Mm4XGex8hBSg1yapPg==}
@@ -13699,14 +13669,6 @@ snapshots:
       '@shikijs/types': 3.23.0
       '@shikijs/vscode-textmate': 10.0.2
 
-  '@google-cloud/aiplatform@3.35.0(encoding@0.1.13)':
-    dependencies:
-      google-gax: 4.6.1(encoding@0.1.13)
-      protobuf.js: 1.1.2
-    transitivePeerDependencies:
-      - encoding
-      - supports-color
-
   '@google-cloud/cloud-sql-connector@1.7.1(encoding@0.1.13)':
     dependencies:
       '@googleapis/sqladmin': 27.0.0(encoding@0.1.13)
@@ -13786,13 +13748,6 @@ snapshots:
       - encoding
       - supports-color
     optional: true
-
-  '@google-cloud/vertexai@1.10.0(encoding@0.1.13)':
-    dependencies:
-      google-auth-library: 9.15.1(encoding@0.1.13)
-    transitivePeerDependencies:
-      - encoding
-      - supports-color
 
   '@google/genai@1.44.0(@modelcontextprotocol/sdk@1.32.1(@cfworker/json-schema@4.1.1)(zod@4.6.7))':
     dependencies:
@@ -20669,8 +20624,6 @@ snapshots:
       safe-stable-stringify: 2.5.0
       triple-beam: 1.4.1
 
-  long@1.1.5: {}
-
   long@5.3.2: {}
 
   longest-streak@3.1.0: {}
@@ -22154,10 +22107,6 @@ snapshots:
   proto3-json-serializer@3.0.4:
     dependencies:
       protobufjs: 7.5.4
-
-  protobuf.js@1.1.2:
-    dependencies:
-      long: 1.1.5
 
   protobufjs@7.5.4:
     dependencies:

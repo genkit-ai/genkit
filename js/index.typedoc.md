@@ -41,7 +41,7 @@ This reference documents the following packages:
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | **[genkit](modules/genkit.html)**                                   | Core framework — generation, flows, tools, prompts, streaming, and more. |
 | **[@genkit-ai/google-genai](modules/_genkit-ai_google-genai.html)** | Google AI (Gemini) model plugin.                                         |
-| **[@genkit-ai/vertexai](modules/_genkit-ai_vertexai.html)**         | Vertex AI model plugin.                                                  |
+| **[@genkit-ai/vertexai](modules/_genkit-ai_vertexai.html)**         | Vertex AI Model Garden plugin.                                           |
 | **[@genkit-ai/firebase](modules/_genkit-ai_firebase.html)**         | Firebase integration (auth, Firestore, Cloud Functions).                 |
 | **[@genkit-ai/express](modules/_genkit-ai_express.html)**           | Serve flows as Express endpoints.                                        |
 | **[@genkit-ai/google-cloud](modules/_genkit-ai_google-cloud.html)** | Google Cloud monitoring and telemetry.                                   |

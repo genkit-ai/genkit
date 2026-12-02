@@ -13,7 +13,7 @@ plugin and core module to ensure there are no CommonJS/ESM interop issues.
 | `genkit` | Core library |
 | `@genkit-ai/google-genai` | Google AI + Vertex AI |
 | `@genkit-ai/googleai` | Legacy Google AI |
-| `@genkit-ai/vertexai` | Legacy Vertex AI (model garden) |
+| `@genkit-ai/vertexai` | Vertex AI Model Garden |
 | `@genkit-ai/firebase` | Firebase context |
 | `@genkit-ai/google-cloud` | Google Cloud telemetry |
 | `@genkit-ai/express` | Express handler |
