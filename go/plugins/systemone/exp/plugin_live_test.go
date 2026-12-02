@@ -191,9 +191,11 @@ func TestOpenRouterLive(t *testing.T) {
 	})
 
 	t.Run("another vendor's model", func(t *testing.T) {
-		// The same decision type, through the same plugin, to Liquid AI's d1.
+		// The same decision type, through the same plugin, to Liquid AI's
+		// d1 line. The alias follows the current d1 version, so the test does
+		// not depend on one pinned version staying routable.
 		out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("openrouter-decisions/liquid/d1"),
+			ai.WithModelName("openrouter-decisions/~liquid/d1-latest"),
 			ai.WithPrompt("I was charged twice for one order and I need the duplicate refunded today."))
 		if err != nil {
 			t.Fatal(err)
