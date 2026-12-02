@@ -1,6 +1,6 @@
 {
   "name": "@genkit-ai/fastify",
-  "description": "Genkit AI framework plugin for Fastify server",
+  "description": "Serve Genkit flows, models and agents from Fastify",
   "keywords": [
     "genkit",
     "genkit-plugin",
@@ -32,10 +32,9 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "genkit": "workspace:^",
-    "fastify": "^4.0.0 || ^5.0.0"
+    "fastify": "^4.26.0 || ^5.0.0"
   },
   "devDependencies": {
-    "get-port": "^5.1.0",
     "fastify": "^5.0.0",
     "@types/node": "^22.15.3",
     "genkit": "workspace:*",

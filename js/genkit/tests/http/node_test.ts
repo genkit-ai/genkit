@@ -33,9 +33,12 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { GenkitError, runFlow, streamFlow } from '../../src/client/index.js';
 import {
+  sendWebResponse,
   serve,
   toNodeHandler,
+  toWebRequest,
   type GenkitServer,
+  type ParsedBody,
 } from '../../src/http-node.js';
 import {
   actionHandler,
@@ -651,6 +654,73 @@ describe('genkit/http/node', () => {
       const res = await post(url, '{}');
       assert.strictEqual(res.status, 418);
       assert.strictEqual(await res.text(), 'boom');
+    });
+  });
+
+  describe('toWebRequest and sendWebResponse', () => {
+    /** A hand-written adapter, the way a framework plugin would use them. */
+    async function startCustom(
+      handler: FetchHandler,
+      body?: (req: IncomingMessage) => Promise<ParsedBody>
+    ): Promise<string> {
+      const server = createServer(async (req, res) => {
+        const request = toWebRequest(req, {
+          body: body ? await body(req) : undefined,
+        });
+        await sendWebResponse(res, await handler(request));
+      });
+      cleanup.push(
+        () =>
+          new Promise((resolve) => {
+            server.closeAllConnections();
+            server.close(resolve);
+          })
+      );
+      return listen(server);
+    }
+
+    it('streams the request body when none was parsed', async () => {
+      const url = await startCustom(
+        actionHandler(defineEcho(), { public: true })
+      );
+      assert.strictEqual(await runFlow({ url, input: 'hi' }), 'echo: hi');
+    });
+
+    it('uses an already parsed body', async () => {
+      // Reads the body up front, like a framework's body parser would.
+      const url = await startCustom(
+        actionHandler(defineEcho(), { public: true }),
+        async (req) => {
+          let raw = '';
+          for await (const chunk of req) raw += chunk;
+          const parsed: { data: string } = JSON.parse(raw);
+          return { data: `${parsed.data} (parsed)` };
+        }
+      );
+      const { stream, output } = streamFlow<string, string>({
+        url,
+        input: 'hi',
+      });
+      const chunks: string[] = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      assert.deepStrictEqual(chunks, ['hi (parsed)']);
+      assert.strictEqual(await output, 'echo: hi (parsed)');
+    });
+
+    it('sends status, headers and body', async () => {
+      const url = await startCustom(async (request) => {
+        const headers = new Headers({
+          'x-path': new URL(request.url).pathname,
+        });
+        headers.append('set-cookie', 'a=1');
+        headers.append('set-cookie', 'b=2');
+        return new Response(await request.text(), { status: 201, headers });
+      });
+      const res = await post(`${url}/some/path?q=1`, 'raw body', 'text/plain');
+      assert.strictEqual(res.status, 201);
+      assert.strictEqual(res.headers.get('x-path'), '/some/path');
+      assert.deepStrictEqual(res.headers.getSetCookie(), ['a=1', 'b=2']);
+      assert.strictEqual(await res.text(), 'raw body');
     });
   });
 });

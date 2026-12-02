@@ -262,9 +262,6 @@ importers:
       genkit:
         specifier: workspace:*
         version: link:../../genkit
-      get-port:
-        specifier: ^5.1.0
-        version: 5.1.1
       rimraf:
         specifier: ^6.0.1
         version: 6.1.3

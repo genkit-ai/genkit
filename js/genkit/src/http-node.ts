@@ -29,10 +29,19 @@
  * app.use('/api', toNodeHandler(api));
  * ```
  *
+ * `toWebRequest` and `sendWebResponse` are the building blocks underneath,
+ * for adapting other Node frameworks.
+ *
  * @module http/node
  */
 
 export { toNodeHandler, type NodeHandler } from './http/node/handler.js';
+export {
+  toWebRequest,
+  type ParsedBody,
+  type WebRequestOptions,
+} from './http/node/request.js';
+export { sendWebResponse } from './http/node/response.js';
 export {
   serve,
   type GenkitServer,

@@ -34,6 +34,21 @@ export interface WebRequestOptions {
  * Builds a Fetch API `Request` from a Node request. The URL comes from
  * `req.url`, so a framework that strips its mount path (Express `app.use`)
  * is respected.
+ *
+ * With {@link sendWebResponse}, this bridges `genkit/http` handlers to Node
+ * frameworks that `toNodeHandler` doesn't fit, e.g. Koa:
+ *
+ * ```ts
+ * import { sendWebResponse, toWebRequest } from 'genkit/http/node';
+ *
+ * app.use(async (ctx, next) => {
+ *   // Without a body parser in front, the body is streamed from ctx.req.
+ *   const response = await api.handle(toWebRequest(ctx.req));
+ *   if (!response) return next();
+ *   ctx.respond = false; // we write the response ourselves
+ *   await sendWebResponse(ctx.res, response);
+ * });
+ * ```
  */
 export function toWebRequest(
   req: IncomingMessage,
