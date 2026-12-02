@@ -23,8 +23,8 @@ import {
 } from 'genkit';
 import { logger } from 'genkit/logging';
 import {
-  genkitPluginV2,
-  type GenkitPluginV2,
+  genkitPlugin,
+  type GenkitPluginInstance,
   type ResolvableAction,
 } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
@@ -157,9 +157,9 @@ async function listActions(
  */
 export function googleAIPlugin(
   options?: GoogleAIPluginOptions
-): GenkitPluginV2 {
+): GenkitPluginInstance {
   let listActionsCache: ActionMetadata[];
-  return genkitPluginV2({
+  return genkitPlugin({
     name: 'googleai',
     init: async () => await initializer(options),
     resolve: async (actionType: ActionType, actionName: string) =>
@@ -173,7 +173,7 @@ export function googleAIPlugin(
 }
 
 export type GoogleAIPlugin = {
-  (pluginOptions?: GoogleAIPluginOptions): GenkitPluginV2;
+  (pluginOptions?: GoogleAIPluginOptions): GenkitPluginInstance;
   model(
     name: gemini.KnownGemmaModels | (gemini.GemmaModelName & {}),
     config: gemini.GemmaConfig

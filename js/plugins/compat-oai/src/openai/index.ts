@@ -25,7 +25,10 @@ import {
   z,
   type GenkitSchema,
 } from 'genkit';
-import { type GenkitPluginV2, type ResolvableAction } from 'genkit/plugin';
+import {
+  type GenkitPluginInstance,
+  type ResolvableAction,
+} from 'genkit/plugin';
 import { type ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import {
@@ -217,7 +220,9 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
   );
 };
 
-export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
+export function openAIPlugin(
+  options?: OpenAIPluginOptions
+): GenkitPluginInstance {
   // objectSchemaRoot is internal: it reaches the models below through
   // pluginOptions but is not a public option.
   const pluginOptions = {
@@ -300,7 +305,7 @@ export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
 }
 
 export type OpenAIPlugin = {
-  (params?: OpenAIPluginOptions): GenkitPluginV2;
+  (params?: OpenAIPluginOptions): GenkitPluginInstance;
   model(
     name:
       | keyof typeof SUPPORTED_IMAGE_MODELS

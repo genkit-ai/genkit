@@ -25,7 +25,7 @@ import {
   z,
 } from 'genkit';
 import type { ModelInfo } from 'genkit/model';
-import { type GenkitPluginV2 } from 'genkit/plugin';
+import { type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import { defineCompatOpenAIEmbedder } from '../embedder.js';
@@ -244,7 +244,9 @@ function createModelCatalog(canList: boolean) {
   return { list, lookupModelInfo };
 }
 
-export function mistralPlugin(options?: MistralPluginOptions): GenkitPluginV2 {
+export function mistralPlugin(
+  options?: MistralPluginOptions
+): GenkitPluginInstance {
   const apiKey = options?.apiKey ?? process.env.MISTRAL_API_KEY;
   // `apiKey: false` means no default key: every request brings its own.
   if (apiKey == null || apiKey === '') {
@@ -284,7 +286,7 @@ export function mistralPlugin(options?: MistralPluginOptions): GenkitPluginV2 {
 }
 
 export type MistralPlugin = {
-  (params?: MistralPluginOptions): GenkitPluginV2;
+  (params?: MistralPluginOptions): GenkitPluginInstance;
   model(
     name: keyof typeof SUPPORTED_MISTRAL_MODELS,
     config?: z.infer<typeof MistralChatCompletionConfigSchema>

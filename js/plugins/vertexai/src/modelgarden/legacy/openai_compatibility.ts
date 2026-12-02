@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Message, z, type Genkit } from 'genkit';
+import { Message, z } from 'genkit';
 import {
   type CandidateData,
   type GenerateRequest,
@@ -27,6 +27,7 @@ import {
   type ToolDefinition,
   type ToolRequestPart,
 } from 'genkit/model';
+import { model as createModel } from 'genkit/plugin';
 import type OpenAI from 'openai';
 import type {
   ChatCompletion,
@@ -401,14 +402,13 @@ export function toRequestBody(
 
 /** @deprecated */
 export function openaiCompatibleModel<C extends typeof OpenAIConfigSchema>(
-  ai: Genkit,
   model: ModelReference<any>,
   clientFactory: (request: GenerateRequest<C>) => Promise<OpenAI>
 ): ModelAction<C> {
   const modelId = model.name;
   if (!model) throw new Error(`Unsupported model: ${name}`);
 
-  return ai.defineModel(
+  return createModel(
     {
       name: modelId,
       ...model.info,

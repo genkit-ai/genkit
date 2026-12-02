@@ -20,22 +20,46 @@ import type { GenerateMiddleware } from './generate/middleware.js';
 import type { ModelAction } from './model.js';
 
 /**
- * The v2 plugin interface for Genkit. Plugins implement this interface to provide
- * models, tools, middleware, and other actions to the Genkit framework.
+ * A Genkit plugin. Plugins return actions (models, embedders, tools, ...)
+ * and Genkit registers them, namespaced with the plugin name: a
+ * model named `fast` from plugin `my` is registered as `my/fast`.
+ *
+ * Usually created with `genkitPlugin({...})` from `genkit/plugin`.
  */
-export interface GenkitPluginV2 {
-  version: 'v2';
+export interface GenkitPlugin {
   name: string;
+  /**
+   * Returns actions to register eagerly. Called once, lazily, on the first
+   * lookup that needs this plugin.
+   */
   init?: () => ResolvableAction[] | Promise<ResolvableAction[]>;
+  /**
+   * Returns an action that wasn't returned by `init`, or `undefined` if the
+   * plugin doesn't provide it. `name` is never namespaced: for `my/fast` the
+   * plugin gets `fast`.
+   */
   resolve?: (
     actionType: ActionType,
     name: string
   ) => ResolvableAction | undefined | Promise<ResolvableAction | undefined>;
+  /**
+   * Lists actions this plugin can resolve, for developer tooling. Names may
+   * be returned with or without the plugin namespace.
+   */
   list?: () => ActionMetadata[] | Promise<ActionMetadata[]>;
-
-  // A shortcut for resolving a model.
-  model(name: string): Promise<ModelAction>;
-
-  // Returns a list of generate middleware to be used in `generate({use: [...])`.
+  /** Generate middleware usable in `generate({ use: [...] })`. */
   middleware?: () => GenerateMiddleware<any, any>[];
+}
+
+/**
+ * What first-party plugin factories (and `genkitPlugin()`) return. Adds
+ * helpers for using the plugin's actions directly, without a Genkit instance.
+ */
+export interface GenkitPluginInstance extends GenkitPlugin {
+  /**
+   * Resolves a model by its un-namespaced name (`fast`, not `my/fast`) via
+   * `resolve('model', name)`. Throws NOT_FOUND if the plugin doesn't provide
+   * it.
+   */
+  model(name: string): Promise<ModelAction>;
 }
