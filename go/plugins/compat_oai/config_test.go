@@ -27,9 +27,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
+	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -179,7 +182,7 @@ func TestSDKConfigSchema(t *testing.T) {
 // SDK: an entry whose path no longer resolves stopped describing or hiding
 // anything when the SDK renamed the field, and applying it is a silent no-op.
 func TestSDKSchemaOverridePathsResolve(t *testing.T) {
-	if stale := sdkSchemaOverrides.UnresolvedPaths(sdkConfigSchema()); len(stale) > 0 {
+	if stale := sdkSchemaOverrides.Unresolved(sdkConfigSchema()); len(stale) > 0 {
 		t.Errorf("override paths do not resolve against the reflected SDK schema: %v", stale)
 	}
 }
@@ -279,10 +282,10 @@ func TestEmbeddingConfigReleasedLayout(t *testing.T) {
 // embedder schema is not walked by the chat conformance test, so the help
 // text on every field is checked here too.
 func TestEmbeddingConfigSchema(t *testing.T) {
-	schema := base.SchemaAsMap(base.InferJSONSchema(EmbeddingConfig{}))
-	props, ok := schema["properties"].(map[string]any)
+	s := schema.Infer(EmbeddingConfig{})
+	props, ok := s["properties"].(map[string]any)
 	if !ok {
-		t.Fatalf("schema has no properties: %v", schema)
+		t.Fatalf("schema has no properties: %v", s)
 	}
 
 	encoding, _ := props["encodingFormat"].(map[string]any)
@@ -403,10 +406,10 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 	}
 
 	sdkSchema := newSDKModel(o, "sdk-model", ai.ModelOptions{}).Desc().InputSchema
-	if err := base.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
+	if err := plugintest.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
 		t.Errorf("partial typed SDK config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": "lots"}), sdkSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": "lots"}), sdkSchema); err == nil {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 
@@ -416,19 +419,19 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 		MaxOutputTokens: 5,
 		EnableSearch:    openai.Ptr(true),
 	}
-	if err := base.ValidateValue(req(typed), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(typed), chatSchema); err != nil {
 		t.Errorf("typed provider config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"temperature": 0.2, "enableSearch": true, "version": "v"}), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"temperature": 0.2, "enableSearch": true, "version": "v"}), chatSchema); err != nil {
 		t.Errorf("camelCase map config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"enable_search": true}), chatSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"enable_search": true}), chatSchema); err == nil {
 		t.Error("wire-name map config accepted, want the camelCase contract enforced")
 	}
-	if err := base.ValidateValue(req(map[string]any{"extra": map[string]any{"safe_mode": true, "beta_features": []any{"x"}}}), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"extra": map[string]any{"safe_mode": true, "beta_features": []any{"x"}}}), chatSchema); err != nil {
 		t.Errorf("extra passthrough config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"extra": "safe_mode"}), chatSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"extra": "safe_mode"}), chatSchema); err == nil {
 		t.Error("non-object extra accepted, want the passthrough constrained to an object")
 	}
 }

@@ -26,12 +26,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
@@ -195,10 +196,10 @@ func TestModelConfigIsValidated(t *testing.T) {
 		}
 	}
 
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": 100, "temperature": 0.4}), inputSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": 100, "temperature": 0.4}), inputSchema); err != nil {
 		t.Errorf("config rejected at the action boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": "lots"}), inputSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": "lots"}), inputSchema); err == nil {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 }

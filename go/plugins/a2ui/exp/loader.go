@@ -17,12 +17,13 @@
 package exp
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"reflect"
 
 	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // LoadCatalog registers an A2UI catalog in the Genkit registry under the key
@@ -96,11 +97,14 @@ func RegisterBasicCatalog(g *genkit.Genkit) error {
 }
 
 // readCatalogFile reads and parses a catalog from a JSON file (without
-// registering it). base.ReadJSONFile handles the read-plus-decode; only the
-// a2ui-specific error wrapping and the components check live here.
+// registering it).
 func readCatalogFile(path string) (*Catalog, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("a2ui: failed to read catalog file %q: %w", path, err)
+	}
 	var catalog Catalog
-	if err := base.ReadJSONFile(path, &catalog); err != nil {
+	if err := json.Unmarshal(b, &catalog); err != nil {
 		return nil, fmt.Errorf("a2ui: failed to read catalog file %q: %w", path, err)
 	}
 	if catalog.Components == nil {

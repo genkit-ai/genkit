@@ -30,7 +30,6 @@ import (
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -503,7 +502,7 @@ func (m *Mistral) dynamicSupports(id string) *ai.ModelSupports {
 // no curated entry and takes the caller's alone.
 func (m *Mistral) embedderOptions(id string) ai.EmbedderOptions {
 	opts := supportedEmbedders[id]
-	if override, ok := internal.LookupOverride(m.Embedders, provider, id); ok {
+	if override, ok := lookupOverride(m.Embedders, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts

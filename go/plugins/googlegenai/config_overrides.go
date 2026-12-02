@@ -4,18 +4,18 @@
 package googlegenai
 
 import (
-	"github.com/firebase/genkit/go/v2/plugins/internal"
+	"github.com/firebase/genkit/go/v2/core/schema"
 	"google.golang.org/genai"
 )
 
 // The presentation layered onto each reflected genai config schema before it
 // reaches the dev UI: the SDK structs carry no schema descriptions, and a few
 // of their fields are owned by a Genkit option and rejected when supplied
-// directly. See [internal.SchemaOverrides] for the path notation; a stale entry is
+// directly. See [schema.Overrides] for the path notation; a stale entry is
 // a no-op, which TestConfigOverridePathsResolve catches.
 
 // gccOverrides controls dev UI presentation of [genai.GenerateContentConfig].
-var gccOverrides = internal.SchemaOverrides{
+var gccOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		// Top-level fields.
 		"temperature":                "Controls the degree of randomness in token selection. Lower values produce more deterministic responses; higher values produce more diverse or creative ones.",
@@ -109,7 +109,7 @@ var gccOverrides = internal.SchemaOverrides{
 }
 
 // gicOverrides controls dev UI presentation of [genai.GenerateImagesConfig].
-var gicOverrides = internal.SchemaOverrides{
+var gicOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		"numberOfImages":           "Number of images to generate. Defaults to 4 when unset.",
 		"aspectRatio":              "Aspect ratio of the generated images. Supported values: 1:1, 3:4, 4:3, 9:16, 16:9.",
@@ -141,7 +141,7 @@ var gicOverrides = internal.SchemaOverrides{
 }
 
 // gvcOverrides controls dev UI presentation of [genai.GenerateVideosConfig].
-var gvcOverrides = internal.SchemaOverrides{
+var gvcOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		"numberOfVideos":     "Number of videos to generate per request.",
 		"fps":                "Frames per second for the generated video.",
@@ -170,7 +170,7 @@ var gvcOverrides = internal.SchemaOverrides{
 
 // overridesFor returns the overrides matching a config struct value, or a zero
 // (no-op) value for unknown types.
-func overridesFor(config any) internal.SchemaOverrides {
+func overridesFor(config any) schema.Overrides {
 	switch config.(type) {
 	case genai.GenerateContentConfig, *genai.GenerateContentConfig:
 		return gccOverrides
@@ -179,5 +179,5 @@ func overridesFor(config any) internal.SchemaOverrides {
 	case genai.GenerateVideosConfig, *genai.GenerateVideosConfig:
 		return gvcOverrides
 	}
-	return internal.SchemaOverrides{}
+	return schema.Overrides{}
 }

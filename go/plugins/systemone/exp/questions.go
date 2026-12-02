@@ -71,14 +71,14 @@ package exp
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"strconv"
 
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone"
+	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
 	"github.com/invopop/jsonschema"
 )
 
@@ -441,12 +441,20 @@ func Schema(questions map[string]Question) map[string]any {
 			props.Set(id, &jsonschema.Schema{})
 		}
 	}
-	return base.SchemaAsMap(&jsonschema.Schema{
+	b, err := json.Marshal(&jsonschema.Schema{
 		Type:                 "object",
 		Properties:           props,
 		Required:             ids,
 		AdditionalProperties: jsonschema.FalseSchema,
 	})
+	if err != nil {
+		panic(fmt.Sprintf("marshaling a question schema: %v", err))
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(fmt.Sprintf("unmarshaling a question schema: %v", err))
+	}
+	return m
 }
 
 // Answer is the answer to a question of a [Schema], with the fields of its
@@ -560,6 +568,23 @@ func ResponseInfo(resp *ai.ModelResponse) Info {
 	if resp == nil {
 		return Info{}
 	}
-	info, _ := base.ConvertTo[Info](resp.Raw)
-	return info
+	switch raw := resp.Raw.(type) {
+	case Info:
+		return raw
+	case *Info:
+		if raw != nil {
+			return *raw
+		}
+	case map[string]any:
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return Info{}
+		}
+		var info Info
+		if err := json.Unmarshal(b, &info); err != nil {
+			return Info{}
+		}
+		return info
+	}
+	return Info{}
 }

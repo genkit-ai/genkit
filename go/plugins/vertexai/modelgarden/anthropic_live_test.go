@@ -21,7 +21,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/internal/anthropic/anthropiclive"
+	"github.com/firebase/genkit/go/v2/plugins/internal/anthropiclive"
 	"github.com/firebase/genkit/go/v2/plugins/internal/livetest"
 	"github.com/firebase/genkit/go/v2/plugins/vertexai/modelgarden"
 )

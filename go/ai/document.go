@@ -17,8 +17,12 @@
 package ai
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
+	neturl "net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -307,8 +311,7 @@ func (p *Part) IsData() bool {
 
 // DataString returns a data part's payload as a string: the string as-is if
 // Data already holds one (e.g. a "data:" URI), otherwise its JSON encoding.
-// This is the single place provider converters and [github.com/firebase/genkit/go/v2/plugins/internal/uri.Data]
-// should read a data part's payload from, so a structured Data value (a
+// Provider converters read a data part's payload through it, so a structured Data value (a
 // map/slice, as [NewDataPart] and the A2UI middleware now produce) yields the
 // same answer everywhere instead of failing one converter and silently
 // dropping in another. Returns "" for a nil Part or nil Data.
@@ -911,4 +914,79 @@ func IsVideoContentType(contentType string) bool {
 // IsAudioContentType checks if the content type represents an audio file.
 func IsAudioContentType(contentType string) bool {
 	return strings.HasPrefix(contentType, "audio/") || strings.HasPrefix(contentType, "data:audio/")
+}
+
+// ParseDataURL decodes a "data:" URL (RFC 2397), the form a media part
+// carries inline content in. It returns the URL's media type, with any
+// parameters (as in "text/plain;charset=utf-8"), and the decoded bytes. The
+// media type is empty when the URL names none. A URL of another scheme, such
+// as http or gs, is an error: the content is not in it.
+//
+//	contentType, data, err := ai.ParseDataURL(part.Text)
+func ParseDataURL(url string) (contentType string, data []byte, err error) {
+	rest, ok := strings.CutPrefix(url, "data:")
+	if !ok {
+		return "", nil, errors.New("not a data URL")
+	}
+	meta, payload, ok := strings.Cut(rest, ",")
+	if !ok {
+		return "", nil, errors.New("malformed data URL: no comma")
+	}
+	if mediaType, isBase64 := strings.CutSuffix(meta, ";base64"); isBase64 {
+		data, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			return "", nil, fmt.Errorf("malformed data URL: %w", err)
+		}
+		return mediaType, data, nil
+	}
+	text, err := neturl.PathUnescape(payload)
+	if err != nil {
+		return "", nil, fmt.Errorf("malformed data URL: %w", err)
+	}
+	return meta, []byte(text), nil
+}
+
+// MergeAdjacentText merges each run of adjacent text parts, and each run of
+// adjacent reasoning parts, into one part. Plugins call it when they fold a
+// stream back into the final message: a stream arrives one delta at a time,
+// and a message with one part per delta splits the answer mid-sentence for
+// any reader of a single part.
+//
+// Only bare parts merge. A part that carries metadata or custom data is a
+// boundary and stays as it is, so a per-part provider payload never joins or
+// moves to another part. Gemini, for one, ends a streamed text reply with an
+// empty text part that carries the thought signature; it stays a separate
+// part, which a middleware that rewrites text passes through untouched. Part
+// order is kept. The input parts are not modified, because the stream
+// callback has already handed them out.
+func MergeAdjacentText(parts []*Part) []*Part {
+	out := make([]*Part, 0, len(parts))
+	var b strings.Builder
+	for i := 0; i < len(parts); {
+		p := parts[i]
+		j := i + 1
+		if mergeable(p) {
+			for j < len(parts) && mergeable(parts[j]) && parts[j].Kind == p.Kind {
+				j++
+			}
+		}
+		if j == i+1 {
+			out = append(out, p)
+			i = j
+			continue
+		}
+		b.Reset()
+		for _, q := range parts[i:j] {
+			b.WriteString(q.Text)
+		}
+		out = append(out, &Part{Kind: p.Kind, ContentType: p.ContentType, Text: b.String()})
+		i = j
+	}
+	return out
+}
+
+// mergeable reports whether p is a text or reasoning part with nothing on it
+// but its text.
+func mergeable(p *Part) bool {
+	return (p.IsText() || p.IsReasoning()) && len(p.Metadata) == 0 && p.Custom == nil
 }

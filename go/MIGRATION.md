@@ -98,7 +98,7 @@ and tool calls (`WrapTool`).
 | `ai.WithMiddleware(mw)` | `ai.WithUse(mw)` |
 | `ai.GenerateWithRequest(ctx, r, opts, mw, cb)` | `ai.GenerateWithRequest(ctx, r, opts, cb)`, with middleware in `opts.Use` |
 | `genkit.GenerateWithRequest(ctx, g, opts, mw, cb)` | `genkit.GenerateWithRequest(ctx, g, opts, cb)` |
-| `ai.DownloadRequestMedia(&ai.DownloadMediaOptions{...})` | `&middleware.DownloadRequestMedia{...}` from `plugins/middleware` |
+| `ai.DownloadRequestMedia(&ai.DownloadMediaOptions{...})` | `&middleware.DownloadRequestMedia{...}` from `middleware` |
 | `ai.AugmentWithContextOptions` | removed; models add context documents to the prompt when they do not support them natively |
 
 For a one-off middleware, adapt a function:
@@ -719,3 +719,50 @@ output is checked only on the final turn and only when the request has an
 output schema: a `ParseMessage` error then fails generation with
 `ErrInvalidOutput`. The `json` format with no schema no longer rejects text that
 is not valid JSON.
+
+## Schema helpers are in `core/schema`, and `middleware` is a root package
+
+The schema functions of `core` move to the new `core/schema` package. The
+package also has the config-schema helpers that the first-party plugins use,
+so a third-party plugin can curate a reflected SDK schema the same way.
+
+| v1 | v2 |
+| --- | --- |
+| `core.InferSchemaMap(v)` | `schema.Infer(v)` |
+| `core.SchemaRef(name)` | `schema.Ref(name)` |
+| `core.ResolveSchema(r, s)` | Removed. It took a registry, which only Genkit holds. |
+
+```go
+// New in core/schema
+type Overrides struct {
+	Descriptions map[string]string // path -> dev UI help text
+	Hidden       []string          // paths a Genkit option owns
+}
+func (o Overrides) Apply(s map[string]any)
+func (o Overrides) Unresolved(s map[string]any) []string
+func At(s map[string]any, path string) any
+func Walk(s map[string]any, visit func(map[string]any) map[string]any)
+func Strict(s map[string]any) map[string]any
+```
+
+The stock middleware is framework code, not a provider integration, so it
+moves out of `plugins`:
+
+```go
+// v1
+import "github.com/firebase/genkit/go/plugins/middleware"
+// v2
+import "github.com/firebase/genkit/go/v2/middleware"
+```
+
+These are also new:
+
+- `ai.ParseDataURL(url)` decodes a `data:` URL into its media type and bytes.
+  Plugins that send inline media no longer accept an `http` or `gs` URL in its
+  place: the anthropic and ollama plugins now return an error for one.
+- `ai.MergeAdjacentText(parts)` merges runs of plain text and reasoning parts,
+  for a plugin that folds a stream into its final message.
+- `core.Version()` returns the Genkit version that the program was built
+  with.
+- `anthropic.NewModel(client, provider, name, opts)` builds a Claude model on
+  any Anthropic SDK client. `plugins/vertexai/modelgarden` uses it.

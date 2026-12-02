@@ -55,8 +55,8 @@ import (
 	aix "github.com/firebase/genkit/go/v2/ai/exp"
 	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
 	genkitx "github.com/firebase/genkit/go/v2/exp"
+	middlewarex "github.com/firebase/genkit/go/v2/middleware/exp"
 	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
-	middlewarex "github.com/firebase/genkit/go/v2/plugins/middleware/exp"
 	"github.com/firebase/genkit/go/v2/plugins/server"
 )
 

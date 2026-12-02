@@ -86,7 +86,7 @@ func Interrupt(ctx context.Context, data any) error {
 // Use it for errors the model can act on, such as invalid input or a missing
 // record. A WrapTool hook may also return it. To return every error of a
 // tool you do not own to the model, use the SoftToolErrors middleware in
-// plugins/middleware instead. [ai.IsToolFailError] reports whether an error
+// middleware instead. [ai.IsToolFailError] reports whether an error
 // was made with Fail.
 //
 // ctx is the context the tool function or hook received, as for [Interrupt].

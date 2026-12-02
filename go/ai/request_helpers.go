@@ -17,7 +17,7 @@
 package ai
 
 import (
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/schema"
 )
 
 // requestInputSchema infers the JSON schema for a request type and, when a
@@ -25,7 +25,7 @@ import (
 // key names the request type's wire field for per-request configuration:
 // "config" for [ModelRequest], "options" for the other request types.
 func requestInputSchema(req any, key string, configSchema map[string]any) map[string]any {
-	inputSchema := core.InferSchemaMap(req)
+	inputSchema := schema.Infer(req)
 	if inputSchema != nil && configSchema != nil {
 		if props, ok := inputSchema["properties"].(map[string]any); ok {
 			props[key] = configSchema

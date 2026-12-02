@@ -24,7 +24,7 @@ import (
 
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone/systemonetest"
+	"github.com/firebase/genkit/go/v2/plugins/systemone/internal/systemonetest"
 )
 
 func TestOllama(t *testing.T) {

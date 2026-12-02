@@ -504,7 +504,7 @@ a reference with a config is needed, such as a fallback list, the plugin's
 
 ## Tests
 
-`go test ./plugins/systemone/... ./plugins/internal/systemone/...` runs against
+`go test ./plugins/systemone/...` runs against
 a fake endpoint. With `OPENROUTER_API_KEY` set, `TestOpenRouterLive` runs the
 decision, guidance, enum, history, runtime-question, document, listing, and
 model-version paths against jev and d1 through OpenRouter. With

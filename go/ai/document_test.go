@@ -1203,3 +1203,110 @@ func TestPartValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeAdjacentText(t *testing.T) {
+	signed := func(p *Part) *Part {
+		p.Metadata = map[string]any{"signature": []byte("sig")}
+		return p
+	}
+	tool := NewToolRequestPart(&ToolRequest{Name: "lookup"})
+
+	tests := []struct {
+		name string
+		in   []*Part
+		want []*Part
+	}{
+		{
+			name: "streamed text becomes one part",
+			in:   []*Part{NewTextPart("In Go"), NewTextPart(", type parameters use []."), NewTextPart("")},
+			want: []*Part{NewTextPart("In Go, type parameters use [].")},
+		},
+		{
+			name: "reasoning and text merge separately, in order",
+			in: []*Part{
+				NewReasoningPart("think", nil), NewReasoningPart("ing", nil),
+				NewTextPart("ans"), NewTextPart("wer"),
+			},
+			want: []*Part{NewReasoningPart("thinking", nil), NewTextPart("answer")},
+		},
+		{
+			name: "a signed part keeps its signature and joins nothing",
+			in: []*Part{
+				NewTextPart("In Go"), NewTextPart(", type parameters use []."),
+				signed(NewTextPart("")),
+				NewTextPart("d"), NewTextPart("e"),
+				NewReasoningPart("r", []byte("sig")), NewReasoningPart("s", nil),
+			},
+			want: []*Part{
+				NewTextPart("In Go, type parameters use []."),
+				signed(NewTextPart("")),
+				NewTextPart("de"),
+				NewReasoningPart("r", []byte("sig")), NewReasoningPart("s", nil),
+			},
+		},
+		{
+			name: "a tool request is a boundary",
+			in:   []*Part{NewTextPart("a"), tool, NewTextPart("b"), NewTextPart("c")},
+			want: []*Part{NewTextPart("a"), tool, NewTextPart("bc")},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := cloneParts(tt.in)
+			got := MergeAdjacentText(tt.in)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("MergeAdjacentText() mismatch (-want +got):\n%s", diff)
+			}
+			// The stream callback has already handed the input parts out.
+			if diff := cmp.Diff(before, tt.in); diff != "" {
+				t.Errorf("MergeAdjacentText() modified its input (-before +after):\n%s", diff)
+			}
+		})
+	}
+}
+
+func cloneParts(parts []*Part) []*Part {
+	out := make([]*Part, len(parts))
+	for i, p := range parts {
+		c := *p
+		out[i] = &c
+	}
+	return out
+}
+
+func TestParseDataURL(t *testing.T) {
+	tests := []struct {
+		url      string
+		wantType string
+		wantData string
+		wantErr  bool
+	}{
+		{url: "data:text/plain,a", wantType: "text/plain", wantData: "a"},
+		{url: "data:,b", wantType: "", wantData: "b"},
+		{url: "data:text/plain;charset=utf-8,a%20b", wantType: "text/plain;charset=utf-8", wantData: "a b"},
+		{url: "data:text/plain;base64,ZA==", wantType: "text/plain", wantData: "d"},
+		{url: "data:image/png;base64,aGVsbG8=", wantType: "image/png", wantData: "hello"},
+		{url: "data:text/plain;base64,bad", wantErr: true},
+		{url: "data:text/plain", wantErr: true},
+		{url: "data:,%zz", wantErr: true},
+		{url: "gs://bucket/object", wantErr: true},
+		{url: "https://example.com/cat.png", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			gotType, gotData, err := ParseDataURL(tt.url)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ParseDataURL() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if gotType != tt.wantType {
+				t.Errorf("contentType = %q, want %q", gotType, tt.wantType)
+			}
+			if string(gotData) != tt.wantData {
+				t.Errorf("data = %q, want %q", gotData, tt.wantData)
+			}
+		})
+	}
+}

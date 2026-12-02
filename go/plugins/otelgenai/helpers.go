@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -29,7 +30,6 @@ import (
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/firebase/genkit/go/v2/plugins/otelgenai/internal/genai"
 )
 
@@ -195,7 +195,7 @@ func (g *Instrumentation) maybeWarnNotRecording(ctx context.Context, ownIDs bool
 // nil values, including typed nils (a failed action's zero output), which
 // would otherwise encode as "null".
 func setJSONAttribute(span oteltrace.Span, key string, value any) {
-	if base.IsNil(value) {
+	if isNil(value) {
 		return
 	}
 	span.SetAttributes(attribute.String(key, jsonString(value)))
@@ -208,4 +208,17 @@ func jsonString(value any) string {
 		return fmt.Sprintf("Unable to encode: %v", err)
 	}
 	return string(b)
+}
+
+// isNil reports whether v is nil or a nil pointer, interface, map, slice,
+// channel, or function.
+func isNil(v any) bool {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return true
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func:
+		return rv.IsNil()
+	}
+	return false
 }

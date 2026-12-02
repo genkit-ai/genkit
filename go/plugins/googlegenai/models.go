@@ -11,7 +11,6 @@ import (
 
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
 	"google.golang.org/genai"
 )
 
@@ -481,7 +480,7 @@ func GetModelOptions(name, provider string) ai.ModelOptions {
 	if opts.Label == "" {
 		opts.Label = name
 	}
-	opts.Label = internal.ProviderLabel(displayName(provider), opts.Label)
+	opts.Label = providerLabel(displayName(provider), opts.Label)
 
 	return opts
 }
@@ -496,7 +495,7 @@ func GetEmbedderOptions(name, provider string) ai.EmbedderOptions {
 	if opts.Label == "" {
 		opts.Label = name
 	}
-	opts.Label = internal.ProviderLabel(displayName(provider), opts.Label)
+	opts.Label = providerLabel(displayName(provider), opts.Label)
 
 	return opts
 }

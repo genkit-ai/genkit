@@ -8,14 +8,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal"
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"google.golang.org/genai"
 )
 
 // curated pairs each reflected config schema with the overrides written for it.
 type curated struct {
 	schema    map[string]any
-	overrides internal.SchemaOverrides
+	overrides schema.Overrides
 }
 
 func curatedConfigs() map[string]curated {
@@ -31,7 +32,7 @@ func curatedConfigs() map[string]curated {
 // entry left behind by a renamed field would quietly stop describing anything.
 func TestConfigOverridePathsResolve(t *testing.T) {
 	for name, c := range curatedConfigs() {
-		if stale := c.overrides.UnresolvedPaths(c.schema); len(stale) > 0 {
+		if stale := c.overrides.Unresolved(c.schema); len(stale) > 0 {
 			t.Errorf("%s: override paths no longer in the SDK schema: %v", name, stale)
 		}
 	}
@@ -42,7 +43,7 @@ func TestConfigOverridePathsResolve(t *testing.T) {
 func TestConfigDescriptionsApplied(t *testing.T) {
 	for name, c := range curatedConfigs() {
 		for path, want := range c.overrides.Descriptions {
-			target, ok := internal.SchemaAt(c.schema, path).(map[string]any)
+			target, ok := schema.At(c.schema, path).(map[string]any)
 			if !ok {
 				continue // reported by TestConfigOverridePathsResolve
 			}
@@ -58,16 +59,16 @@ func TestConfigDescriptionsApplied(t *testing.T) {
 // still survives input validation and reaches the plugin check that names the
 // Genkit option to use instead.
 func TestManagedFieldsHiddenButAccepted(t *testing.T) {
-	schema := configToMap(genai.GenerateContentConfig{})
+	s := configToMap(genai.GenerateContentConfig{})
 	for _, path := range gccOverrides.Hidden {
-		if got := internal.SchemaAt(schema, path); got != true {
+		if got := schema.At(s, path); got != true {
 			t.Errorf("%q = %v, want true (typeless, so the dev UI skips it)", path, got)
 		}
 	}
 
 	// Built-in API tools stay visible so the dev UI can offer them; only the
 	// function declarations Genkit owns are hidden from tools[].
-	item, _ := internal.SchemaAt(schema, "tools[]").(map[string]any)
+	item, _ := schema.At(s, "tools[]").(map[string]any)
 	itemProps, _ := item["properties"].(map[string]any)
 	for _, want := range []string{"googleSearch", "retrieval", "codeExecution"} {
 		if _, ok := itemProps[want]; !ok {
@@ -86,9 +87,9 @@ func TestHidingKeepsObjectsClosed(t *testing.T) {
 			t.Errorf("%s root additionalProperties = %v, want false", name, c.schema["additionalProperties"])
 		}
 	}
-	schema := configToMap(genai.GenerateContentConfig{})
+	s := configToMap(genai.GenerateContentConfig{})
 	for _, path := range []string{"tools[]", "thinkingConfig"} {
-		obj, ok := internal.SchemaAt(schema, path).(map[string]any)
+		obj, ok := schema.At(s, path).(map[string]any)
 		if ok && obj["additionalProperties"] != false {
 			t.Errorf("%s additionalProperties = %v, want false", path, obj["additionalProperties"])
 		}
@@ -98,11 +99,11 @@ func TestHidingKeepsObjectsClosed(t *testing.T) {
 // TestConfigToMapPointerVariant covers the &Config{} call sites (e.g.
 // model_type.DefaultConfig), where overrides must apply just the same.
 func TestConfigToMapPointerVariant(t *testing.T) {
-	schema := configToMap(&genai.GenerateContentConfig{})
-	if got := internal.SchemaAt(schema, "systemInstruction"); got != true {
+	s := configToMap(&genai.GenerateContentConfig{})
+	if got := schema.At(s, "systemInstruction"); got != true {
 		t.Errorf("systemInstruction = %v, want true (hidden) for a pointer config too", got)
 	}
-	prop, ok := internal.SchemaAt(schema, "temperature").(map[string]any)
+	prop, ok := schema.At(s, "temperature").(map[string]any)
 	if !ok || prop["description"] == "" {
 		t.Errorf("temperature should carry a description for a pointer config too: %#v", prop)
 	}
@@ -111,9 +112,9 @@ func TestConfigToMapPointerVariant(t *testing.T) {
 // TestModelSupportsNativeConstraints keeps the constrained-output claim honest:
 // only models whose schema advertises responseJsonSchema handling may set it.
 func TestGeminiHidesResponseSchemaFields(t *testing.T) {
-	schema := configToMap(genai.GenerateContentConfig{})
+	s := configToMap(genai.GenerateContentConfig{})
 	for _, path := range []string{"responseSchema", "responseMimeType", "responseJsonSchema"} {
-		if got := internal.SchemaAt(schema, path); got != true {
+		if got := schema.At(s, path); got != true {
 			t.Errorf("%s = %v, want true; ai.WithOutputType owns it", path, got)
 		}
 	}

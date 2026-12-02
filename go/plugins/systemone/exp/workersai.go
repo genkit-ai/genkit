@@ -23,7 +23,7 @@ import (
 	"strings"
 
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone"
+	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
 )
 
 // WorkersAI is Cloudflare Workers AI for one account. It serves

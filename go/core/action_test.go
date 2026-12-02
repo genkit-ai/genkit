@@ -24,6 +24,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/core/tracing"
@@ -406,10 +408,10 @@ func TestActionDesc(t *testing.T) {
 		r.RegisterSchema("AgentResponse", outputSchema)
 
 		fn := func(ctx context.Context, input any) (any, error) { return nil, nil }
-		a := NewAction(api.ActionTypeCustom, "test/refs", &ActionOptions{InputSchema: SchemaRef("AgentRequest")}, fn)
+		a := NewAction(api.ActionTypeCustom, "test/refs", &ActionOptions{InputSchema: schema.Ref("AgentRequest")}, fn)
 		// Override the inferred output schema with a $ref so we can test resolution
 		// of OutputSchema as well.
-		a.desc.OutputSchema = SchemaRef("AgentResponse")
+		a.desc.OutputSchema = schema.Ref("AgentResponse")
 		a.Register(r)
 
 		desc := a.Desc()
@@ -432,7 +434,7 @@ func TestActionDesc(t *testing.T) {
 		r := registry.New()
 
 		fn := func(ctx context.Context, input any) (any, error) { return nil, nil }
-		a := defineAction(r, "test/unresolved", api.ActionTypeCustom, nil, SchemaRef("Missing"), fn)
+		a := defineAction(r, "test/unresolved", api.ActionTypeCustom, nil, schema.Ref("Missing"), fn)
 
 		desc := a.Desc()
 

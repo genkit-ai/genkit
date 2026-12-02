@@ -25,7 +25,6 @@ import (
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -213,9 +212,12 @@ func partToMCP(p *ai.Part) (mcp.Content, error) {
 		if !strings.HasPrefix(p.Text, "data:") {
 			return nil, fmt.Errorf("media given by URL is not supported")
 		}
-		contentType, data, err := uri.Data(p)
+		contentType, data, err := ai.ParseDataURL(p.Text)
 		if err != nil {
 			return nil, err
+		}
+		if p.ContentType != "" {
+			contentType = p.ContentType
 		}
 		encoded := base64.StdEncoding.EncodeToString(data)
 		switch {

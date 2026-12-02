@@ -23,23 +23,22 @@ import (
 	"strings"
 	"testing"
 
+	genkit "github.com/firebase/genkit/go/v2"
+
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/registry"
-	"github.com/firebase/genkit/go/v2/internal/schematest"
+	"github.com/firebase/genkit/go/v2/plugins/internal/schematest"
 )
 
 var ctx = context.Background()
 
-func newTestRegistry(t *testing.T) *registry.Registry {
+func newTestRegistry(t *testing.T) *genkit.Genkit {
 	t.Helper()
-	r := registry.New()
-	ai.ConfigureFormats(r)
-	return r
+	return genkit.MustInit(t.Context())
 }
 
 // echoModel returns a model that replies with the given text and records the
 // messages it received.
-func echoModel(t *testing.T, r *registry.Registry, name, reply string) (*ai.Model, *[]*ai.Message) {
+func echoModel(t *testing.T, r *genkit.Genkit, name, reply string) (*ai.Model, *[]*ai.Message) {
 	t.Helper()
 	var captured []*ai.Message
 	m := ai.NewModel(name, &ai.ModelOptions{
@@ -48,7 +47,7 @@ func echoModel(t *testing.T, r *registry.Registry, name, reply string) (*ai.Mode
 		captured = req.Messages
 		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage(reply)}, nil
 	})
-	m.Register(r)
+	genkit.RegisterAction(r, m)
 	return m, &captured
 }
 
@@ -57,7 +56,7 @@ func TestMiddlewareInjectsInstructions(t *testing.T) {
 	m, captured := echoModel(t, r, "test/echo", "ok")
 
 	cfg := &Surfaces{}
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hi"), ai.WithUse(cfg)); err != nil {
+	if _, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hi"), ai.WithUse(cfg)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,7 +87,7 @@ func TestMiddlewareInstructionsNone(t *testing.T) {
 	m, captured := echoModel(t, r, "test/echo-none", "ok")
 
 	cfg := &Surfaces{Instructions: InstructionsNone}
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hi"), ai.WithUse(cfg)); err != nil {
+	if _, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hi"), ai.WithUse(cfg)); err != nil {
 		t.Fatal(err)
 	}
 	for _, msg := range *captured {
@@ -110,7 +109,7 @@ func TestMiddlewareRewritesFinalMessage(t *testing.T) {
 	m, _ := echoModel(t, r, "test/rewrite", reply)
 
 	cfg := &Surfaces{SurfaceID: "fixed-surface", Validate: ValidateStrict}
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("card please"), ai.WithUse(cfg))
+	resp, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("card please"), ai.WithUse(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,10 +167,10 @@ func TestMiddlewareRewritesFinalMessageSplitAcrossParts(t *testing.T) {
 	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return &ai.ModelResponse{Request: req, Message: ai.NewMessage(ai.RoleModel, nil, parts...)}, nil
 	})
-	m.Register(r)
+	genkit.RegisterAction(r, m)
 
 	cfg := &Surfaces{SurfaceID: "fixed-surface", Validate: ValidateStrict}
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("card please"), ai.WithUse(cfg))
+	resp, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("card please"), ai.WithUse(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +239,7 @@ func TestMiddlewareTransformsStream(t *testing.T) {
 		}
 		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage(full)}, nil
 	})
-	m.Register(r)
+	genkit.RegisterAction(r, m)
 
 	var streamedEnvelopes []Envelope
 	var streamedProse strings.Builder
@@ -255,7 +254,7 @@ func TestMiddlewareTransformsStream(t *testing.T) {
 	}
 
 	cfg := &Surfaces{SurfaceID: "fixed", Validate: ValidateStrict}
-	resp, err := ai.Generate(ctx, r,
+	resp, err := genkit.Generate(ctx, r,
 		ai.WithModel(m),
 		ai.WithPrompt("card please"),
 		ai.WithUse(cfg),
@@ -309,7 +308,7 @@ func TestMiddlewareSanitizesInboundA2UI(t *testing.T) {
 	userMsg := ai.NewMessage(ai.RoleUser, nil, ai.NewTextPart("submit"), actionPart)
 
 	cfg := &Surfaces{Instructions: InstructionsNone}
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(userMsg), ai.WithUse(cfg)); err != nil {
+	if _, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(userMsg), ai.WithUse(cfg)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -347,10 +346,10 @@ func TestMiddlewarePreservesTextPartMetadata(t *testing.T) {
 		part.Metadata = map[string]any{"signature": sig}
 		return &ai.ModelResponse{Request: req, Message: ai.NewMessage(ai.RoleModel, nil, part)}, nil
 	})
-	m.Register(r)
+	genkit.RegisterAction(r, m)
 
 	cfg := &Surfaces{Instructions: InstructionsNone, Validate: ValidateStrict}
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hi"), ai.WithUse(cfg))
+	resp, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hi"), ai.WithUse(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +421,7 @@ func TestMiddlewareSkipsParseOnAbnormalFinish(t *testing.T) {
 			FinishMessage: "blocked by safety settings",
 		}, nil
 	})
-	m.Register(r)
+	genkit.RegisterAction(r, m)
 
 	cfg := &Surfaces{Instructions: InstructionsNone, Validate: ValidateStrict}
 	// Generate itself surfaces a blocked finish as an error, but the middleware
@@ -467,7 +466,7 @@ func TestMiddlewareReplaysPriorSurfaceAsBlock(t *testing.T) {
 	userMsg := ai.NewUserTextMessage("thanks")
 
 	cfg := &Surfaces{Instructions: InstructionsNone}
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(modelMsg, userMsg), ai.WithUse(cfg)); err != nil {
+	if _, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(modelMsg, userMsg), ai.WithUse(cfg)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -519,7 +518,7 @@ func TestMiddlewareDropsEmptiedMessage(t *testing.T) {
 	userMsg := ai.NewUserTextMessage("hi")
 
 	cfg := &Surfaces{Instructions: InstructionsNone}
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(modelMsg, userMsg), ai.WithUse(cfg)); err != nil {
+	if _, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(modelMsg, userMsg), ai.WithUse(cfg)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -569,7 +568,7 @@ func TestMiddlewareNewRenderNeverReusesHistoryID(t *testing.T) {
 	userMsg := ai.NewMessage(ai.RoleUser, nil, actionPart)
 
 	cfg := &Surfaces{SurfaceID: "sfc-new"}
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(modelMsg, userMsg), ai.WithUse(cfg))
+	resp, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(modelMsg, userMsg), ai.WithUse(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +634,7 @@ func TestMiddlewareGroupsSurfacesSplitsAroundAction(t *testing.T) {
 	userMsg := ai.NewMessage(ai.RoleUser, nil, part)
 
 	cfg := &Surfaces{Instructions: InstructionsNone}
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(userMsg), ai.WithUse(cfg)); err != nil {
+	if _, err := genkit.Generate(ctx, r, ai.WithModel(m), ai.WithMessages(userMsg), ai.WithUse(cfg)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -728,11 +727,11 @@ func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	descs[0].Register(r)
+	genkit.RegisterAction(r, descs[0])
 
 	injectedSystem := func(config map[string]any) bool {
 		t.Helper()
-		_, err := ai.GenerateWithRequest(t.Context(), r, &ai.GenerateActionOptions{
+		_, err := genkit.GenerateWithRequest(t.Context(), r, &ai.GenerateActionOptions{
 			Model:    m.Name(),
 			Messages: []*ai.Message{ai.NewUserTextMessage("hi")},
 			Use:      []*ai.MiddlewareRef{{Name: provider, Config: config}},

@@ -29,7 +29,6 @@ import (
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 )
 
 // newVeoModel creates a new Veo background model for video generation using
@@ -154,7 +153,7 @@ func extractVeoImageFromRequest(request *ai.ModelRequest) *genai.Image {
 	for _, message := range request.Messages {
 		for _, part := range message.Content {
 			if part.IsMedia() && !part.IsVideo() {
-				_, data, err := uri.Data(part)
+				_, data, err := inlineData(part)
 				if err != nil {
 					return nil
 				}
@@ -181,7 +180,7 @@ func extractVeoVideoFromRequest(request *ai.ModelRequest) *genai.Video {
 				continue
 			}
 			if strings.HasPrefix(part.Text, "data:") {
-				contentType, data, err := uri.Data(part)
+				contentType, data, err := inlineData(part)
 				if err != nil {
 					return nil
 				}

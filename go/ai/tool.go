@@ -25,6 +25,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/firebase/genkit/go/v2/internal/registry"
+
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
@@ -481,7 +483,7 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	// Resolve the input schema if it contains a $ref.
 	inputSchema := desc.InputSchema
 	if t.registry != nil {
-		if resolved, err := core.ResolveSchema(t.registry, inputSchema); err == nil {
+		if resolved, err := registry.ResolveSchema(t.registry, inputSchema); err == nil {
 			inputSchema = resolved
 		}
 	}
@@ -499,7 +501,7 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 
 	// Resolve the output schema if it contains a $ref.
 	if t.registry != nil && outputSchema != nil {
-		if resolved, err := core.ResolveSchema(t.registry, outputSchema); err == nil {
+		if resolved, err := registry.ResolveSchema(t.registry, outputSchema); err == nil {
 			outputSchema = resolved
 		}
 	}
@@ -808,7 +810,7 @@ func (c *InterruptedCall[In, Out, Res]) Respond(output Out) *Part {
 // own interrupt, restarting is itself the approval when the tool keys on the
 // presence of a resume, while a tool whose resume type has required fields
 // needs them filled in. A hook's hold needs the payload that hook names, such
-// as {"toolApproved": true} for [github.com/firebase/genkit/go/v2/plugins/middleware.ToolApproval],
+// as {"toolApproved": true} for [github.com/firebase/genkit/go/v2/middleware.ToolApproval],
 // which refuses the call on any other restart, a bare one included.
 //
 //	for _, part := range resp.Interrupts() {

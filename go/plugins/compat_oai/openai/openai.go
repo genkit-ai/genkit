@@ -27,7 +27,6 @@ import (
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/plugins/compat_oai"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -429,7 +428,7 @@ var curatedModels = func() map[string]ai.ModelOptions {
 // curated entry and takes the caller's alone.
 func (o *OpenAI) embedderOptions(id string) ai.EmbedderOptions {
 	opts := supportedEmbeddingModels[id]
-	if override, ok := internal.LookupOverride(o.Embedders, provider, id); ok {
+	if override, ok := lookupOverride(o.Embedders, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts

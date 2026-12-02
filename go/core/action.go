@@ -23,6 +23,8 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/internal/registry"
+
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
 	"github.com/firebase/genkit/go/v2/core/status"
@@ -216,7 +218,7 @@ func (a *Action[In, Out, Stream]) run(ctx context.Context, input In, cb StreamCa
 			defer func() { recordActionMetrics(ctx, a.desc.Name, start, err) }()
 
 			var inputSchema map[string]any
-			inputSchema, err = ResolveSchema(a.registry, a.desc.InputSchema)
+			inputSchema, err = registry.ResolveSchema(a.registry, a.desc.InputSchema)
 			if err != nil {
 				return base.Zero[Out](), status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", a.desc.Key, err)
 			}
@@ -271,7 +273,7 @@ func recordActionMetrics(ctx context.Context, name string, start time.Time, err 
 // resolveOutputSchema resolves the action's OutputSchema $refs through the
 // registry.
 func (a *Action[In, Out, Stream]) resolveOutputSchema() (map[string]any, error) {
-	schema, err := ResolveSchema(a.registry, a.desc.OutputSchema)
+	schema, err := registry.ResolveSchema(a.registry, a.desc.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid output schema for action %q: %w", a.desc.Key, err)
 	}
@@ -344,7 +346,7 @@ func (a *Action[In, Out, Stream]) Desc() api.ActionDesc {
 		return desc
 	}
 	for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
-		if resolved, err := ResolveSchema(a.registry, *p); err == nil {
+		if resolved, err := registry.ResolveSchema(a.registry, *p); err == nil {
 			*p = resolved
 		}
 	}

@@ -33,6 +33,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/google/uuid"
 
 	"github.com/firebase/genkit/go/v2/ai"
@@ -1340,7 +1342,7 @@ func stateSchemaFor[State any]() map[string]any {
 	if reflect.ValueOf(&zero).Elem().Kind() == reflect.Interface {
 		return nil
 	}
-	return core.InferSchemaMap(zero)
+	return schema.Infer(zero)
 }
 
 // --- agentRuntime ---

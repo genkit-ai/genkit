@@ -32,9 +32,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/ai/tool"
-	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/internal/registry"
@@ -1038,7 +1039,7 @@ func TestResumableTool_ResumeSchemaAdvertised(t *testing.T) {
 	reg := newTransferTestRegistry(t)
 	transfer, _ := interruptOnce(t, reg)
 
-	want := core.InferSchemaMap(confirmation{})
+	want := schema.Infer(confirmation{})
 	want["properties"].(map[string]any)["approved"] = map[string]any{"type": []any{"boolean", "null"}}
 	for _, tc := range []struct {
 		name string

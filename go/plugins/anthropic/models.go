@@ -21,8 +21,6 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
-	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
 )
 
 // Capability sets shared by the entries below. claudeSupports is what every
@@ -59,7 +57,7 @@ var (
 // is shared by every entry, so it lives here rather than in each one.
 func structuredModel(label string) ai.ModelOptions {
 	return ai.ModelOptions{
-		Label:    internal.ProviderLabel(anthropicLabelPrefix, label),
+		Label:    providerLabel(anthropicLabelPrefix, label),
 		Supports: &structuredClaudeSupports,
 		Versions: []string{},
 		Stage:    ai.ModelStageStable,
@@ -116,7 +114,7 @@ func listModels(ctx context.Context, client *anthropic.Client) ([]string, error)
 	}
 
 	if err := iter.Err(); err != nil {
-		return nil, ant.WrapAPIError(err)
+		return nil, wrapAPIError(err)
 	}
 
 	return models, nil

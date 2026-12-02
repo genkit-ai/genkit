@@ -31,6 +31,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/internal/registry"
+
 	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 
@@ -1292,7 +1294,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //
 // A tool error the model can act on does not stop the loop: an error made
 // with [github.com/firebase/genkit/go/v2/ai/tool.Fail], or one that the
-// SoftToolErrors middleware (plugins/middleware) covers, answers the call
+// SoftToolErrors middleware (middleware) covers, answers the call
 // with a response for which [Part.IsToolError] is true, and the loop
 // continues.
 //
@@ -1310,7 +1312,7 @@ func Generate(ctx context.Context, r api.Registry, opts ...GenerateOption) (*Mod
 	}
 
 	if genOpts.OutputSchema != nil {
-		resolved, err := core.ResolveSchema(r, genOpts.OutputSchema)
+		resolved, err := registry.ResolveSchema(r, genOpts.OutputSchema)
 		if err != nil {
 			return nil, status.Errorf(status.ErrInvalidArgument, "ai.Generate: invalid output schema: %w", err)
 		}
@@ -2377,7 +2379,7 @@ func extractTypedOutput[Out any](o outputer) (Out, error) {
 // [Message.MediaParts] and ToolRequests instead.
 //
 // A data part is deliberately not text: it holds a blob, which the plugins
-// send as bytes and [plugins/internal/uri.Data] decodes as a data: URI, so
+// send as bytes and [ParseDataURL] decodes from a data: URI, so
 // concatenating one here would splice base64 into prose.
 // If you want to get reasoning from the message, use Reasoning() instead.
 func (m *Message) Text() string {

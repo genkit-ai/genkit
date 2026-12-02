@@ -26,7 +26,7 @@ import (
 	"google.golang.org/api/oauth2/v2"
 	"google.golang.org/api/option"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal/pgengine"
+	"github.com/firebase/genkit/go/v2/plugins/postgresql/internal/pgengine"
 )
 
 // IpType type of IP address, public or private

@@ -28,8 +28,7 @@ import (
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal"
-	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
+	anthropicplugin "github.com/firebase/genkit/go/v2/plugins/anthropic"
 )
 
 const pluginName = "vertex-model-garden-anthropic"
@@ -76,8 +75,8 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 		// The catalog stores bare display names ("Claude Opus 4.6"). Prefix
 		// the provider so these sit alongside the other Vertex AI models in a
 		// picker instead of looking like they came from somewhere else.
-		opts.Label = internal.ProviderLabel(ant.DisplayName(provider), opts.Label)
-		actions = append(actions, ant.NewModel(a.client, provider, name, opts))
+		opts.Label = providerLabel(vertexLabel, opts.Label)
+		actions = append(actions, anthropicplugin.NewModel(a.client, provider, name, opts))
 	}
 
 	return actions, nil
@@ -103,5 +102,5 @@ func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, 
 	if opts == nil {
 		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
 	}
-	return ant.NewModel(a.client, provider, name, *opts), nil
+	return anthropicplugin.NewModel(a.client, provider, name, *opts), nil
 }

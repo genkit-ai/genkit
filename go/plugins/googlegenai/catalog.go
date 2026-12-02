@@ -4,8 +4,9 @@
 package googlegenai
 
 import (
+	"strings"
+
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
 )
 
 // catalog is what one plugin instance knows about the models and embedders it
@@ -35,7 +36,7 @@ func (v *VertexAI) catalog() catalog {
 // entry works the same for each.
 func (c catalog) modelOptions(id string) ai.ModelOptions {
 	base := GetModelOptions(id, c.provider)
-	if override, ok := internal.LookupOverride(c.models, c.provider, id); ok {
+	if override, ok := lookupOverride(c.models, c.provider, id); ok {
 		return base.Overlay(override)
 	}
 	return base
@@ -44,7 +45,7 @@ func (c catalog) modelOptions(id string) ai.ModelOptions {
 // modelOverridden reports whether the caller described this model ID, which
 // makes an ID the plugin does not ship a known one.
 func (c catalog) modelOverridden(id string) bool {
-	_, ok := internal.LookupOverride(c.models, c.provider, id)
+	_, ok := lookupOverride(c.models, c.provider, id)
 	return ok
 }
 
@@ -53,8 +54,29 @@ func (c catalog) modelOverridden(id string) bool {
 // when there is one.
 func (c catalog) embedderOptions(id string) ai.EmbedderOptions {
 	base := GetEmbedderOptions(id, c.provider)
-	if override, ok := internal.LookupOverride(c.embedders, c.provider, id); ok {
+	if override, ok := lookupOverride(c.embedders, c.provider, id); ok {
 		return base.Overlay(override)
 	}
 	return base
+}
+
+// lookupOverride returns the caller's entry for id in a plugin's override map,
+// accepting the key bare or provider-prefixed since both name the same model
+// everywhere else. id may itself carry the prefix.
+func lookupOverride[T any](overrides map[string]T, provider, id string) (T, bool) {
+	id = strings.TrimPrefix(id, provider+"/")
+	if o, ok := overrides[id]; ok {
+		return o, true
+	}
+	o, ok := overrides[provider+"/"+id]
+	return o, ok
+}
+
+// providerLabel joins a provider's display name and a model's into the label
+// the dev UI lists a model under, e.g. "Anthropic - Claude Opus 5".
+func providerLabel(provider, name string) string {
+	if provider == "" {
+		return name
+	}
+	return provider + " - " + name
 }

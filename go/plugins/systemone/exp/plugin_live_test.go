@@ -30,10 +30,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/base"
 )
 
 // The live checks run jev through OpenRouter, the gateway an ordinary key
@@ -56,8 +57,8 @@ func TestOpenRouterLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("answers: %s", base.JSONString(out))
-		t.Logf("info: %s, usage: %s", base.JSONString(ResponseInfo(resp)), base.JSONString(resp.Usage))
+		t.Logf("answers: %s", plugintest.JSONString(out))
+		t.Logf("info: %s, usage: %s", plugintest.JSONString(ResponseInfo(resp)), plugintest.JSONString(resp.Usage))
 
 		if _, ok := out.Department.Choice.Criteria()[out.Department.Choice]; !ok {
 			t.Errorf("choice %q is outside the criteria", out.Department.Choice)
@@ -102,7 +103,7 @@ func TestOpenRouterLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("answers with preamble: %s", base.JSONString(out))
+		t.Logf("answers with preamble: %s", plugintest.JSONString(out))
 		if out.Department.Choice != "billing" || out.IsUrgent.Probability < 0.5 {
 			t.Errorf("with a preamble: department = %q, is_urgent = %v", out.Department.Choice, out.IsUrgent.Probability)
 		}
@@ -119,8 +120,8 @@ func TestOpenRouterLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("answers: %s", base.JSONString(out))
-		t.Logf("info: %s, usage: %s", base.JSONString(ResponseInfo(resp)), base.JSONString(resp.Usage))
+		t.Logf("answers: %s", plugintest.JSONString(out))
+		t.Logf("info: %s, usage: %s", plugintest.JSONString(ResponseInfo(resp)), plugintest.JSONString(resp.Usage))
 		if out.Department.Choice != "billing" {
 			t.Errorf("department = %q, want billing", out.Department.Choice)
 		}
@@ -138,7 +139,7 @@ func TestOpenRouterLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("enum: %q info: %s", resp.Text(), base.JSONString(ResponseInfo(resp)))
+		t.Logf("enum: %q info: %s", resp.Text(), plugintest.JSONString(ResponseInfo(resp)))
 		if resp.Text() != "technical" {
 			t.Errorf("text = %q, want technical", resp.Text())
 		}
@@ -198,7 +199,7 @@ func TestOpenRouterLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("answers: %s, info: %s", base.JSONString(out), base.JSONString(ResponseInfo(resp)))
+		t.Logf("answers: %s, info: %s", plugintest.JSONString(out), plugintest.JSONString(ResponseInfo(resp)))
 		if out.Department.Choice != "billing" {
 			t.Errorf("department = %q, want billing for a double charge", out.Department.Choice)
 		}
@@ -257,7 +258,7 @@ func TestOpenRouterLive(t *testing.T) {
 		if err := resp.Output(&answers); err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("answers: %s", base.JSONString(answers))
+		t.Logf("answers: %s", plugintest.JSONString(answers))
 		if a := answers["tool"]; a.Choice != "calendar" {
 			t.Errorf("tool = %+v, want calendar", a)
 		}

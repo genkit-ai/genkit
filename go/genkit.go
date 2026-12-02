@@ -33,6 +33,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
@@ -1224,7 +1226,7 @@ func defineSchemasFor(g *Genkit, fnName string, values ...any) {
 		case t == nil || t.Name() == "":
 			panic(fnName + ": value must be of a named type; use DefineSchema(name, schema) to name it explicitly")
 		}
-		g.reg.RegisterSchema(t.Name(), core.InferSchemaMap(v))
+		g.reg.RegisterSchema(t.Name(), schema.Infer(v))
 	}
 }
 

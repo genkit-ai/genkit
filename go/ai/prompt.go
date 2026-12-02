@@ -31,6 +31,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/firebase/genkit/go/v2/internal/registry"
+
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
 
@@ -107,10 +110,10 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 	// explicit schema always wins. The zero value is not a useful default
 	// input, so none is registered.
 	if pOpts.InputSchema == nil && !isInterfaceType[In]() {
-		pOpts.InputSchema = core.InferSchemaMap(base.Zero[In]())
+		pOpts.InputSchema = schema.Infer(base.Zero[In]())
 	}
 	if pOpts.OutputSchema == nil && !isInterfaceType[Out]() && reflect.TypeFor[Out]() != reflect.TypeFor[string]() {
-		pOpts.OutputSchema = core.InferSchemaMap(base.Zero[Out]())
+		pOpts.OutputSchema = schema.Infer(base.Zero[Out]())
 		if pOpts.OutputFormat == "" {
 			pOpts.OutputFormat = OutputFormatJSON
 		}
@@ -557,7 +560,7 @@ func (p *Prompt[In, Out, Stream]) Desc() api.ActionDesc {
 		if inputMeta, ok := promptMeta["input"].(map[string]any); ok {
 			inputMeta = maps.Clone(inputMeta)
 			if inputSchema, ok := inputMeta["schema"].(map[string]any); ok {
-				if resolved, err := core.ResolveSchema(p.registry, inputSchema); err == nil {
+				if resolved, err := registry.ResolveSchema(p.registry, inputSchema); err == nil {
 					inputMeta["schema"] = resolved
 				}
 			}
@@ -566,7 +569,7 @@ func (p *Prompt[In, Out, Stream]) Desc() api.ActionDesc {
 		if outputMeta, ok := promptMeta["output"].(map[string]any); ok {
 			outputMeta = maps.Clone(outputMeta)
 			if outputSchema, ok := outputMeta["schema"].(map[string]any); ok {
-				if resolved, err := core.ResolveSchema(p.registry, outputSchema); err == nil {
+				if resolved, err := registry.ResolveSchema(p.registry, outputSchema); err == nil {
 					outputMeta["schema"] = resolved
 				}
 			}
@@ -687,7 +690,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		modelName = p.Model.Name()
 	}
 
-	outputSchema, err := core.ResolveSchema(p.registry, p.OutputSchema)
+	outputSchema, err := registry.ResolveSchema(p.registry, p.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "invalid output schema for prompt %q: %w", p.Name(), err)
 	}
@@ -1206,7 +1209,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*Text
 
 	if inputSchema, ok := metadata.Input.Schema.(*jsonschema.Schema); ok {
 		if inputSchema.Ref != "" {
-			opts.InputSchema = core.SchemaRef(inputSchema.Ref)
+			opts.InputSchema = schema.Ref(inputSchema.Ref)
 		} else {
 			opts.InputSchema = base.SchemaAsMap(inputSchema)
 		}
@@ -1214,7 +1217,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*Text
 
 	if inputSchema, ok := metadata.Input.Schema.(map[string]any); ok {
 		if ref, ok := inputSchema["$ref"].(string); ok {
-			opts.InputSchema = core.SchemaRef(ref)
+			opts.InputSchema = schema.Ref(ref)
 		} else {
 			opts.InputSchema = inputSchema
 		}
@@ -1226,7 +1229,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*Text
 
 	if outputSchema, ok := metadata.Output.Schema.(*jsonschema.Schema); ok {
 		if outputSchema.Ref != "" {
-			opts.OutputSchema = core.SchemaRef(outputSchema.Ref)
+			opts.OutputSchema = schema.Ref(outputSchema.Ref)
 		} else {
 			opts.OutputSchema = base.SchemaAsMap(outputSchema)
 		}
@@ -1237,7 +1240,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*Text
 
 	if outputSchema, ok := metadata.Output.Schema.(map[string]any); ok {
 		if ref, ok := outputSchema["$ref"].(string); ok {
-			opts.OutputSchema = core.SchemaRef(ref)
+			opts.OutputSchema = schema.Ref(ref)
 		} else {
 			opts.OutputSchema = outputSchema
 		}

@@ -31,8 +31,7 @@ import (
 
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone"
+	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
 )
 
 // listingTimeout bounds a model listing, which serves the Dev UI and must
@@ -240,7 +239,7 @@ func (s *SystemOne) Init(ctx context.Context) ([]api.Action, error) {
 	s.media = [3]MediaSupport{s.Images, s.Audio, s.Video}
 	s.models = make(map[string]ModelSpec, len(s.Models))
 	for key, spec := range s.Models {
-		id := internal.TrimProvider(s.Provider, key)
+		id := trimProvider(s.Provider, key)
 		if _, ok := s.models[id]; ok {
 			return nil, errors.New(s.Provider + ": Models names " + id + " twice, by its ID and by its full name")
 		}
@@ -344,7 +343,7 @@ func (s *SystemOne) ResolveAction(atype api.ActionType, id string) api.Action {
 // the full name is the usual way to pick the model.
 func (s *SystemOne) ModelRef(id string, config *Config) ai.ModelRef {
 	provider := s.provider()
-	name := api.NewName(provider, internal.TrimProvider(provider, id))
+	name := api.NewName(provider, trimProvider(provider, id))
 	if config == nil {
 		return ai.NewModelRef(name, nil)
 	}
@@ -372,7 +371,7 @@ func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.Model {
 	spec := s.models[id]
 	label := spec.Label
 	if label == "" {
-		label = internal.ProviderLabel(cmp.Or(s.preset.label, c.Endpoint.Name), id)
+		label = providerLabel(cmp.Or(s.preset.label, c.Endpoint.Name), id)
 	}
 	reads := func(plugin, model MediaSupport) bool {
 		return cmp.Or(model, plugin) == MediaSupported

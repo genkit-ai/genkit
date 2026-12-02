@@ -21,7 +21,8 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 )
@@ -180,7 +181,7 @@ func NewMiddleware[M Middleware](description string, prototype M) *MiddlewareDes
 	return &MiddlewareDesc{
 		Name:         name,
 		Description:  description,
-		ConfigSchema: core.InferSchemaMap(prototype),
+		ConfigSchema: schema.Infer(prototype),
 		buildFromJSON: func(ctx context.Context, configJSON []byte) (*Hooks, error) {
 			cfg := isolate(prototype)
 			if len(configJSON) > 0 {

@@ -19,11 +19,14 @@ package googlegenai
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/firebase/genkit/go/v2/core"
 
 	"github.com/invopop/jsonschema"
 	"google.golang.org/genai"
@@ -31,18 +34,13 @@ import (
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	plugininternal "github.com/firebase/genkit/go/v2/plugins/internal"
-	"github.com/firebase/genkit/go/v2/plugins/internal/media"
-	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 )
 
 var (
 	// Attribution header
 	xGoogApiClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
 	genkitClientHeader   = http.Header{
-		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", internal.Version)},
+		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", core.Version())},
 	}
 )
 
@@ -58,9 +56,34 @@ func configToMap(config any) map[string]any {
 		},
 	}
 
-	schema := base.SchemaAsMap(r.Reflect(config))
-	plugininternal.ApplySchemaOverrides(schema, overridesFor(config))
-	return schema
+	b, err := json.Marshal(r.Reflect(config))
+	if err != nil {
+		panic(fmt.Sprintf("marshaling a reflected schema: %v", err))
+	}
+	var s map[string]any
+	if err := json.Unmarshal(b, &s); err != nil {
+		panic(fmt.Sprintf("unmarshaling a reflected schema: %v", err))
+	}
+	overridesFor(config).Apply(s)
+	return s
+}
+
+// inlineData returns the content type and bytes of a media or data part whose
+// content is inline as a data URL. The part's own content type, when set,
+// takes precedence over the URL's.
+func inlineData(p *ai.Part) (contentType string, data []byte, err error) {
+	src := p.Text
+	if p.IsData() {
+		src = p.DataString()
+	}
+	contentType, data, err = ai.ParseDataURL(src)
+	if err != nil {
+		return "", nil, err
+	}
+	if p.ContentType != "" {
+		contentType = p.ContentType
+	}
+	return contentType, data, nil
 }
 
 // newModel creates a model without registering it. The model's config type
@@ -96,7 +119,7 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	return ai.NewModel(api.NewName(provider, id), &opts,
 		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			if download {
-				if err := media.Download(ctx, input, maxDownloadBytes, needsDownload); err != nil {
+				if err := downloadMedia(ctx, input, maxDownloadBytes, needsDownload); err != nil {
 					return nil, err
 				}
 			}
@@ -257,7 +280,7 @@ func generate(
 	if err != nil {
 		return nil, err
 	}
-	r.Message.Content = plugininternal.MergeAdjacentText(chunks)
+	r.Message.Content = ai.MergeAdjacentText(chunks)
 	r.Request = input
 
 	return r, nil
@@ -726,7 +749,7 @@ func toGeminiPart(p *ai.Part) (*genai.Part, error) {
 		gp = genai.NewPartFromText(p.Text)
 	case p.IsMedia():
 		if strings.HasPrefix(p.Text, "data:") {
-			contentType, data, err := uri.Data(p)
+			contentType, data, err := inlineData(p)
 			if err != nil {
 				return nil, err
 			}
@@ -735,7 +758,7 @@ func toGeminiPart(p *ai.Part) (*genai.Part, error) {
 			gp = genai.NewPartFromURI(p.Text, p.ContentType)
 		}
 	case p.IsData():
-		contentType, data, err := uri.Data(p)
+		contentType, data, err := inlineData(p)
 		if err != nil {
 			return nil, err
 		}

@@ -23,10 +23,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	pluginjsonschema "github.com/firebase/genkit/go/v2/plugins/internal/jsonschema"
-	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/packages/param"
 	"github.com/openai/openai-go/shared"
@@ -269,7 +269,7 @@ func (g *ModelGenerator) mediaContentPart(p *ai.Part) (openai.ChatCompletionCont
 		return none, status.Errorf(status.ErrInvalidArgument,
 			"%s media must be a data URI: chat completions take audio and files inline, and the plugin does not fetch URLs", contentType)
 	}
-	_, data, err := uri.Data(p)
+	_, data, err := ai.ParseDataURL(p.Text)
 	if err != nil {
 		return none, status.Errorf(status.ErrInvalidArgument, "%s media: %w", contentType, err)
 	}
@@ -469,7 +469,7 @@ func (g *ModelGenerator) WithTools(tools []*ai.ToolDefinition) *ModelGenerator {
 		}
 		var params openai.FunctionParameters
 		if strict {
-			params = openai.FunctionParameters(pluginjsonschema.EnforceStrict(tool.InputSchema))
+			params = openai.FunctionParameters(schema.Strict(tool.InputSchema))
 		} else {
 			params = openai.FunctionParameters(tool.InputSchema)
 		}

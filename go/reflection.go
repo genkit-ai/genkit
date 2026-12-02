@@ -32,6 +32,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/internal/registry"
+
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
@@ -802,10 +804,10 @@ func logListFailure(ctx context.Context, g *Genkit, plugin string, err error) {
 // the descriptor's InputSchema and OutputSchema. Unresolvable references are
 // left as-is.
 func resolveDescSchemas(r api.Registry, desc *api.ActionDesc) {
-	if resolved, err := core.ResolveSchema(r, desc.InputSchema); err == nil {
+	if resolved, err := registry.ResolveSchema(r, desc.InputSchema); err == nil {
 		desc.InputSchema = resolved
 	}
-	if resolved, err := core.ResolveSchema(r, desc.OutputSchema); err == nil {
+	if resolved, err := registry.ResolveSchema(r, desc.OutputSchema); err == nil {
 		desc.OutputSchema = resolved
 	}
 }

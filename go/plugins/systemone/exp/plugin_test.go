@@ -26,12 +26,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone/systemonetest"
+	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
+	"github.com/firebase/genkit/go/v2/plugins/systemone/internal/systemonetest"
 )
 
 // newGenkit starts a fake endpoint and a Genkit with the TypeSafe plugin
@@ -72,11 +73,11 @@ func TestGenerateData(t *testing.T) {
 		t.Errorf("state = %v: a single text part is the string state, nothing added", body["state"])
 	}
 	var questions map[string]systemone.Question
-	if err := json.Unmarshal([]byte(base.JSONString(body["questions"])), &questions); err != nil {
+	if err := json.Unmarshal([]byte(plugintest.JSONString(body["questions"])), &questions); err != nil {
 		t.Fatal(err)
 	}
 	// Compared as JSON: the round trip turns a []string into []any.
-	if got, want := base.JSONString(questions), base.JSONString(triageQuestions); got != want {
+	if got, want := plugintest.JSONString(questions), plugintest.JSONString(triageQuestions); got != want {
 		t.Errorf("questions on the wire:\n got %s\nwant %s", got, want)
 	}
 
@@ -105,7 +106,7 @@ func TestGenerateData(t *testing.T) {
 	// A response that travelled as JSON, as a flow's output or a trace
 	// does, keeps the same info.
 	var decoded ai.ModelResponse
-	if err := json.Unmarshal([]byte(base.JSONString(resp)), &decoded); err != nil {
+	if err := json.Unmarshal([]byte(plugintest.JSONString(resp)), &decoded); err != nil {
 		t.Fatal(err)
 	}
 	if info := ResponseInfo(&decoded); info.Model != "jev-1.13.0" || info.Answers["department"]["choice"] != "billing" {
@@ -173,7 +174,7 @@ func TestStateShapes(t *testing.T) {
 			t.Errorf("state = %v, want the plumbing left out", state)
 		}
 		_, body := fake.Last(t)
-		if got := base.JSONString(body["questions"]); strings.Contains(got, "JSON format") {
+		if got := plugintest.JSONString(body["questions"]); strings.Contains(got, "JSON format") {
 			t.Errorf("the plumbing reached the questions: %s", got)
 		}
 	})
@@ -194,7 +195,7 @@ func TestStateShapes(t *testing.T) {
 			},
 		}
 		if !reflect.DeepEqual(state, want) {
-			t.Errorf("state = %s, want %s", base.JSONString(state), base.JSONString(want))
+			t.Errorf("state = %s, want %s", plugintest.JSONString(state), plugintest.JSONString(want))
 		}
 	})
 	t.Run("document with media", func(t *testing.T) {
@@ -382,7 +383,7 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 	}
 	_, body := fake.Last(t)
 	tool, _ := body["questions"].(map[string]any)["tool"].(map[string]any)
-	if got := base.JSONString(tool["criteria"]); got != `{"calendar":"Read or change the user's calendar","search":"Look something up on the web"}` {
+	if got := plugintest.JSONString(tool["criteria"]); got != `{"calendar":"Read or change the user's calendar","search":"Look something up on the web"}` {
 		t.Errorf("tool criteria on the wire = %s", got)
 	}
 	// The fake picks the first option by name.
@@ -449,7 +450,7 @@ func TestListActions(t *testing.T) {
 			t.Errorf("ModelRef after a rename = %q, want the name Init read", ref.Name())
 		}
 		gotDescs, _ := p.ListActions(t.Context()) // the server's listing fails
-		if desc := gotDescs[0]; !strings.Contains(base.JSONString(desc.Metadata), `"label":"Pinned"`) {
+		if desc := gotDescs[0]; !strings.Contains(plugintest.JSONString(desc.Metadata), `"label":"Pinned"`) {
 			t.Errorf("the label from the prefixed key was not used")
 		}
 	})

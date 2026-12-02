@@ -51,8 +51,8 @@ import (
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/middleware"
 	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
-	"github.com/firebase/genkit/go/v2/plugins/middleware"
 	"github.com/firebase/genkit/go/v2/plugins/server"
 	"google.golang.org/genai"
 )

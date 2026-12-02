@@ -21,7 +21,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/internal/base"
 )
@@ -403,7 +404,7 @@ func WithInputType(input any) InputSchemaOption {
 	}
 
 	return &inputOptions{
-		InputSchema:  core.InferSchemaMap(input),
+		InputSchema:  schema.Infer(input),
 		DefaultInput: defaultInput,
 	}
 }
@@ -417,7 +418,7 @@ func WithInputSchema(schema map[string]any) InputSchemaOption {
 // The schema is resolved from the registry at execution time; register it with
 // [github.com/firebase/genkit/go/v2.DefineSchema].
 func WithInputSchemaName(name string) InputSchemaOption {
-	return &inputOptions{InputSchema: core.SchemaRef(name)}
+	return &inputOptions{InputSchema: schema.Ref(name)}
 }
 
 // promptOptions are options for defining a prompt.
@@ -694,7 +695,7 @@ func (o *outputOptions) applyTool(tOpts *toolOptions) {
 // WithOutputType sets the output format to JSON and the schema derived from the given value.
 func WithOutputType(output any) OutputOption {
 	return &outputOptions{
-		OutputSchema: core.InferSchemaMap(output),
+		OutputSchema: schema.Infer(output),
 		OutputFormat: OutputFormatJSON,
 	}
 }
@@ -711,7 +712,7 @@ func WithOutputSchema(schema map[string]any) OutputSchemaOption {
 // Register the schema with [github.com/firebase/genkit/go/v2.DefineSchema].
 func WithOutputSchemaName(name string) OutputSchemaOption {
 	return &outputOptions{
-		OutputSchema: core.SchemaRef(name),
+		OutputSchema: schema.Ref(name),
 		OutputFormat: OutputFormatJSON,
 	}
 }

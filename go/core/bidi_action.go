@@ -25,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/internal/registry"
+
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/core/tracing"
@@ -253,7 +255,7 @@ func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opt
 	if err := b.validateInit(init); err != nil {
 		return nil, err
 	}
-	inputSchema, err := ResolveSchema(b.registry, b.desc.InputSchema)
+	inputSchema, err := registry.ResolveSchema(b.registry, b.desc.InputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
 	}
@@ -298,7 +300,7 @@ func (b *BidiAction[In, Out, Stream, Init]) decodeInit(opts *api.BidiJSONOptions
 	if opts == nil || !base.HasJSONValue(opts.Init) {
 		return init, false, nil
 	}
-	schema, err := ResolveSchema(b.registry, b.desc.InitSchema)
+	schema, err := registry.ResolveSchema(b.registry, b.desc.InitSchema)
 	if err != nil {
 		return init, false, status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -325,7 +327,7 @@ func (b *BidiAction[In, Out, Stream, Init]) validateInit(init Init) error {
 	if isNilValue(init) {
 		return nil
 	}
-	schema, err := ResolveSchema(b.registry, b.desc.InitSchema)
+	schema, err := registry.ResolveSchema(b.registry, b.desc.InitSchema)
 	if err != nil {
 		return status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}

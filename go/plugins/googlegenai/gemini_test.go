@@ -26,8 +26,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/base"
 	"google.golang.org/genai"
 )
 
@@ -37,7 +38,7 @@ import (
 // [ai.ModelRequest.Config] the way callers do, so going through both keeps
 // them honest about what the model function actually receives.
 func toGeminiRequestFromRaw(input *ai.ModelRequest, modelName ...string) (*genai.GenerateContentConfig, error) {
-	config, err := base.ConvertToExact[genai.GenerateContentConfig](input.Config)
+	config, err := plugintest.DecodeConfig[genai.GenerateContentConfig](input.Config)
 	if err != nil {
 		return nil, err
 	}

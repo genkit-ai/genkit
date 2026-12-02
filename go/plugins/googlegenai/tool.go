@@ -10,7 +10,6 @@ import (
 
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 	"google.golang.org/genai"
 )
 
@@ -55,14 +54,14 @@ func toGeminiFunctionResponsePart(parts []*ai.Part) ([]*genai.FunctionResponsePa
 	for _, p := range parts {
 		switch {
 		case p.IsData():
-			contentType, data, err := uri.Data(p)
+			contentType, data, err := inlineData(p)
 			if err != nil {
 				return nil, err
 			}
 			frp = append(frp, genai.NewFunctionResponsePartFromBytes(data, contentType))
 		case p.IsMedia():
 			if strings.HasPrefix(p.Text, "data:") {
-				contentType, data, err := uri.Data(p)
+				contentType, data, err := inlineData(p)
 				if err != nil {
 					return nil, err
 				}

@@ -18,10 +18,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/base"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -229,8 +229,7 @@ func TestToolErrorsAnswerTheCall(t *testing.T) {
 			if err == nil {
 				t.Fatal("got no error")
 			}
-			var fail *base.ToolFailError
-			marked := errors.As(err, &fail)
+			marked := ai.IsToolFailError(err)
 			if tt.wantFail == "" {
 				if marked {
 					t.Errorf("err = %v is marked for the model, want it to stop the loop", err)
@@ -240,8 +239,8 @@ func TestToolErrorsAnswerTheCall(t *testing.T) {
 			if !marked {
 				t.Fatalf("err = %v is not marked for the model", err)
 			}
-			if fail.Error() != tt.wantFail {
-				t.Errorf("model reads %q, want %q", fail.Error(), tt.wantFail)
+			if !strings.Contains(err.Error(), tt.wantFail) {
+				t.Errorf("err = %q, want the model to read %q", err, tt.wantFail)
 			}
 		})
 	}

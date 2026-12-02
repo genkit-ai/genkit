@@ -33,13 +33,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
-	"github.com/firebase/genkit/go/v2/plugins/internal/uri"
 	"github.com/invopop/jsonschema"
 )
 
@@ -228,10 +227,10 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 	}
 
 	meta := &ai.ModelOptions{
-		Label:        internal.ProviderLabel("Ollama", model.Name),
+		Label:        providerLabel("Ollama", model.Name),
 		Supports:     modelOpts.Supports,
 		Versions:     []string{},
-		ConfigSchema: core.InferSchemaMap(GenerateContentConfig{}),
+		ConfigSchema: schema.Infer(GenerateContentConfig{}),
 	}
 	gen := &generator{
 		model:         model,
@@ -565,10 +564,10 @@ func normalizeModelName(name string) string {
 // It is used by ListActions (to generate ActionDesc) and ResolveAction (to return an Action).
 func (o *Ollama) newModel(name string, opts ai.ModelOptions) *ai.Model {
 	meta := &ai.ModelOptions{
-		Label:        internal.ProviderLabel("Ollama", name),
+		Label:        providerLabel("Ollama", name),
 		Supports:     opts.Supports,
 		Versions:     []string{},
-		ConfigSchema: core.InferSchemaMap(GenerateContentConfig{}),
+		ConfigSchema: schema.Infer(GenerateContentConfig{}),
 	}
 	gen := &generator{
 		model:         ModelDefinition{Name: name, Type: "chat"},
@@ -819,7 +818,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 		for _, chunk := range chunks {
 			content = append(content, chunk.Content...)
 		}
-		finalResponse.Message.Content = internal.MergeAdjacentText(content)
+		finalResponse.Message.Content = ai.MergeAdjacentText(content)
 		return finalResponse, nil // Return the final merged response
 
 	}
@@ -852,7 +851,7 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 		if part.IsText() {
 			contentBuilder.WriteString(part.Text)
 		} else if part.IsMedia() {
-			_, data, err := uri.Data(part)
+			_, data, err := inlineData(part)
 			if err != nil {
 				return nil, fmt.Errorf("failed to extract media data: %v", err)
 			}
@@ -1056,7 +1055,7 @@ func concatImages(input *ai.ModelRequest, roleFilter []ai.Role) ([]string, error
 				}
 
 				// Get the media type and data
-				mediaType, data, err := uri.Data(part)
+				mediaType, data, err := inlineData(part)
 				if err != nil {
 					return nil, fmt.Errorf("failed to extract image data: %v", err)
 				}
@@ -1088,4 +1087,19 @@ func parseThinking(content string) (string, string) {
 
 	rest := thinkingRegex.ReplaceAllString(content, "")
 	return strings.Join(thinkingParts, "\n\n"), strings.TrimSpace(rest)
+}
+
+// inlineData returns the content type and bytes of a media part whose content
+// is inline as a data URL. The part's own content type, when set, takes
+// precedence over the URL's. Ollama cannot fetch a URL, so any other media
+// part is an error.
+func inlineData(p *ai.Part) (contentType string, data []byte, err error) {
+	contentType, data, err = ai.ParseDataURL(p.Text)
+	if err != nil {
+		return "", nil, err
+	}
+	if p.ContentType != "" {
+		contentType = p.ContentType
+	}
+	return contentType, data, nil
 }

@@ -119,23 +119,6 @@ func ExampleRun() {
 	// Output: RESULT: HELLO
 }
 
-// This example demonstrates registering a schema inferred from a Go type.
-func ExampleInferSchemaMap() {
-	r := registry.New()
-
-	// Define a struct type
-	type Person struct {
-		Name string `json:"name"`
-		Age  int    `json:"age"`
-	}
-
-	// Register the inferred schema; it can then be referenced in .prompt files
-	r.RegisterSchema("Person", core.InferSchemaMap(Person{}))
-
-	fmt.Println("Schema registered")
-	// Output: Schema registered
-}
-
 // This example demonstrates registering a schema from a map.
 func Example_registerSchema() {
 	r := registry.New()

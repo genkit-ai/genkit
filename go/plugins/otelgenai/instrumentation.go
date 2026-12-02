@@ -54,6 +54,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/firebase/genkit/go/v2/core"
+
 	"go.opentelemetry.io/otel"
 	otellog "go.opentelemetry.io/otel/log"
 	otellogglobal "go.opentelemetry.io/otel/log/global"
@@ -62,7 +64,6 @@ import (
 
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/tracing"
-	"github.com/firebase/genkit/go/v2/internal"
 	"github.com/firebase/genkit/go/v2/plugins/otelgenai/internal/genai"
 )
 
@@ -193,10 +194,10 @@ func New(opts *Options) *Instrumentation {
 		captureActionIO: opts.CaptureActionIO,
 		emitToolSpans:   opts.EmitToolSpans,
 		tracer: tp.Tracer(scope,
-			oteltrace.WithInstrumentationVersion(internal.Version),
+			oteltrace.WithInstrumentationVersion(core.Version()),
 			oteltrace.WithSchemaURL(genai.SchemaURL)),
 		logger: lp.Logger(scope,
-			otellog.WithInstrumentationVersion(internal.Version),
+			otellog.WithInstrumentationVersion(core.Version()),
 			otellog.WithSchemaURL(genai.SchemaURL)),
 	}
 	if !opts.DisableMetrics {
@@ -205,7 +206,7 @@ func New(opts *Options) *Instrumentation {
 			mp = otel.GetMeterProvider()
 		}
 		meter := mp.Meter(scope,
-			metric.WithInstrumentationVersion(internal.Version),
+			metric.WithInstrumentationVersion(core.Version()),
 			metric.WithSchemaURL(genai.SchemaURL))
 		m, err := genai.NewMetrics(meter)
 		if err != nil {

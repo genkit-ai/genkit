@@ -27,7 +27,6 @@ import (
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
 )
 
 type EmbedOptions struct {
@@ -148,7 +147,7 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 	}
 
 	if meta.Label == "" {
-		meta.Label = internal.ProviderLabel("Ollama Embedding", model)
+		meta.Label = providerLabel("Ollama Embedding", model)
 	}
 	if meta.Supports == nil {
 		meta.Supports = &ai.EmbedderSupports{}

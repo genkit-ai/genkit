@@ -58,9 +58,9 @@ import (
 	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
 	"github.com/firebase/genkit/go/v2/core/api"
 	genkitx "github.com/firebase/genkit/go/v2/exp"
+	"github.com/firebase/genkit/go/v2/middleware"
 	a2uix "github.com/firebase/genkit/go/v2/plugins/a2ui/exp"
 	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
-	"github.com/firebase/genkit/go/v2/plugins/middleware"
 	"github.com/firebase/genkit/go/v2/plugins/server"
 )
 

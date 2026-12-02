@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/base"
 	"google.golang.org/genai"
 )
 
@@ -70,7 +71,7 @@ func testClient(t *testing.T) *genai.Client {
 // every call.
 func validateConfig(t *testing.T, inputSchema map[string]any, config any) error {
 	t.Helper()
-	return base.ValidateValue(&ai.ModelRequest{
+	return plugintest.ValidateValue(&ai.ModelRequest{
 		Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))},
 		Config:   config,
 	}, inputSchema)
@@ -234,12 +235,12 @@ func TestEmbedderConfigSchema(t *testing.T) {
 		map[string]any{"taskType": "RETRIEVAL_QUERY"},
 		nil,
 	} {
-		if err := base.ValidateValue(&ai.EmbedRequest{Options: options}, desc.InputSchema); err != nil {
+		if err := plugintest.ValidateValue(&ai.EmbedRequest{Options: options}, desc.InputSchema); err != nil {
 			t.Errorf("embedder options %#v rejected at the action boundary: %v", options, err)
 		}
 	}
 
-	if err := base.ValidateValue(&ai.EmbedRequest{
+	if err := plugintest.ValidateValue(&ai.EmbedRequest{
 		Options: map[string]any{"taskType": 42},
 	}, desc.InputSchema); err == nil {
 		t.Error("expected a mistyped taskType to be rejected")

@@ -20,16 +20,17 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
+
+	"github.com/firebase/genkit/go/v2/core/schema"
 
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
-	pluginjsonschema "github.com/firebase/genkit/go/v2/plugins/internal/jsonschema"
 	"github.com/invopop/jsonschema"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -75,10 +76,10 @@ var managedRequestFields = []string{
 // [openai.ChatCompletionNewParams] schema before it is advertised: the SDK
 // structs carry no schema descriptions, and the fields a Genkit option owns
 // are hidden from the dev UI, with [rejectManagedConfig] telling a caller who
-// sets one anyway which option to use. See [internal.SchemaOverrides] for the
+// sets one anyway which option to use. See [schema.Overrides] for the
 // path notation; a stale entry is a no-op, which
 // TestSDKSchemaOverridePathsResolve catches.
-var sdkSchemaOverrides = internal.SchemaOverrides{
+var sdkSchemaOverrides = schema.Overrides{
 	Descriptions: map[string]string{
 		"audio":                        "Audio output settings, required when modalities includes \"audio\": the voice to answer with and the format the audio comes back in.",
 		"audio.format":                 "Output audio format, e.g. wav, mp3, flac, opus, or pcm16.",
@@ -129,15 +130,15 @@ var sdkSchemaOverrides = internal.SchemaOverrides{
 // know, so it is mapped here; the result is then curated by
 // [sdkSchemaOverrides].
 var sdkConfigSchema = sync.OnceValue(func() map[string]any {
-	schema := pluginjsonschema.ReflectConfigSchema(openai.ChatCompletionNewParams{}, map[string]*jsonschema.Schema{
+	s := reflectConfigSchema(openai.ChatCompletionNewParams{}, map[string]*jsonschema.Schema{
 		"ChatCompletionNewParamsStopUnion": {AnyOf: []*jsonschema.Schema{
 			{Type: "string"},
 			{Type: "array", Items: &jsonschema.Schema{Type: "string"}},
 		}},
 	})
-	stripParamObjArtifact(schema)
-	internal.ApplySchemaOverrides(schema, sdkSchemaOverrides)
-	return schema
+	stripParamObjArtifact(s)
+	sdkSchemaOverrides.Apply(s)
+	return s
 })
 
 // stripParamObjArtifact removes the "any" property the SDK's embedded
@@ -145,15 +146,15 @@ var sdkConfigSchema = sync.OnceValue(func() map[string]any {
 // reflects into every object in the schema. It is machinery rather than a
 // request field, and it appears at every depth, so the dev UI would render a
 // junk field on each object.
-func stripParamObjArtifact(schema map[string]any) {
-	drop := func(s map[string]any) map[string]any {
-		if props, ok := s["properties"].(map[string]any); ok {
+func stripParamObjArtifact(s map[string]any) {
+	drop := func(sub map[string]any) map[string]any {
+		if props, ok := sub["properties"].(map[string]any); ok {
 			delete(props, "any")
 		}
-		return s
+		return sub
 	}
-	drop(schema)
-	base.WalkSubschemas(schema, drop)
+	drop(s)
+	schema.Walk(s, drop)
 }
 
 // OpenAICompatible is a plugin that provides compatibility with OpenAI's Compatible APIs.
@@ -384,7 +385,7 @@ func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model
 		opts.ConfigSchema = sdkConfigSchema()
 	}
 	if opts.Label == "" {
-		opts.Label = internal.ProviderLabel(o.Provider, id)
+		opts.Label = providerLabel(o.Provider, id)
 	}
 
 	return ai.NewModel(api.NewName(o.Provider, id), &opts, func(
@@ -454,7 +455,7 @@ func rejectManagedConfig(config *openai.ChatCompletionNewParams) error {
 func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model {
 	o.checkInitted()
 	if opts.Label == "" {
-		opts.Label = internal.ProviderLabel(o.Provider, id)
+		opts.Label = providerLabel(o.Provider, id)
 	}
 
 	return ai.NewModel(api.NewName(o.Provider, id), &opts, func(
@@ -553,7 +554,7 @@ func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *ai.Embedd
 // or register it with [genkit.RegisterAction].
 func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string, opts ai.EmbedderOptions) *ai.Embedder {
 	if opts.Label == "" {
-		opts.Label = internal.ProviderLabel(o.Provider, id)
+		opts.Label = providerLabel(o.Provider, id)
 	}
 	return newConfigEmbedder[Config](o, o.Provider, id, &opts)
 }
@@ -653,7 +654,7 @@ func (o *OpenAICompatible) ResolveAction(atype api.ActionType, id string) api.Ac
 // constructors would otherwise derive.
 func sdkModelOptions(provider, id string) ai.ModelOptions {
 	opts := DefaultModelOptions()
-	opts.Label = internal.ProviderLabel(provider, id)
+	opts.Label = providerLabel(provider, id)
 	return opts
 }
 
@@ -676,7 +677,7 @@ func DefaultModelOptions() ai.ModelOptions {
 // already-prefixed name would double up and name an action that resolves
 // nowhere.
 func ActionName(provider, id string) string {
-	return api.NewName(provider, internal.TrimProvider(provider, id))
+	return api.NewName(provider, trimProvider(provider, id))
 }
 
 // ModelOptionsFor resolves the options a plugin describes a model with:
@@ -691,13 +692,13 @@ func ActionName(provider, id string) string {
 // to the models Init registers, which nothing can re-register afterwards.
 //
 // id is the bare model ID; models is keyed either bare or provider-prefixed
-// (see [internal.LookupOverride]).
+// (see [lookupOverride]).
 func ModelOptionsFor(provider, id string, curated map[string]ai.ModelOptions, dynamic ai.ModelOptions, models map[string]ai.ModelOptions) ai.ModelOptions {
 	opts, ok := curated[id]
 	if !ok {
 		opts = dynamic
 	}
-	if override, ok := internal.LookupOverride(models, provider, id); ok {
+	if override, ok := lookupOverride(models, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts
@@ -785,4 +786,44 @@ func listOpenAIModels(ctx context.Context, client *openai.Client) ([]string, err
 	}
 
 	return models, nil
+}
+
+// reflectConfigSchema reflects an SDK request-params struct into the JSON
+// schema map a model advertises as its config. The provider SDKs wrap
+// optional primitives in generic Opt types that marshal as bare values but
+// reflect as objects, so those are mapped to their wire shapes; overrides
+// adds SDK-specific mappings by type name (e.g. inline unions) that take
+// precedence.
+func reflectConfigSchema(config any, overrides map[string]*jsonschema.Schema) map[string]any {
+	r := jsonschema.Reflector{
+		DoNotReference:             true, // Prevent $ref usage
+		AllowAdditionalProperties:  false,
+		ExpandedStruct:             true,
+		RequiredFromJSONSchemaTags: true,
+	}
+	r.Mapper = func(t reflect.Type) *jsonschema.Schema {
+		if s, ok := overrides[t.Name()]; ok {
+			return s
+		}
+		switch t.Name() {
+		case "Opt[float64]":
+			return &jsonschema.Schema{Type: "number"}
+		case "Opt[int64]":
+			return &jsonschema.Schema{Type: "integer"}
+		case "Opt[string]":
+			return &jsonschema.Schema{Type: "string"}
+		case "Opt[bool]":
+			return &jsonschema.Schema{Type: "boolean"}
+		}
+		return nil
+	}
+	b, err := json.Marshal(r.Reflect(config))
+	if err != nil {
+		panic(fmt.Sprintf("marshaling a reflected schema: %v", err))
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic(fmt.Sprintf("unmarshaling a reflected schema: %v", err))
+	}
+	return m
 }

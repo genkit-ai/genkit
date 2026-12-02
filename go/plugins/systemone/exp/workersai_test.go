@@ -26,7 +26,7 @@ import (
 	genkit "github.com/firebase/genkit/go/v2"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/internal/systemone/systemonetest"
+	"github.com/firebase/genkit/go/v2/plugins/systemone/internal/systemonetest"
 )
 
 // newWorkersAI starts a fake endpoint that answers in the Workers AI

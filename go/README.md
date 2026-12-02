@@ -261,7 +261,7 @@ snap, err := chatAgent.WaitForSnapshot(ctx, out.SnapshotID)
 
 ### Delegate to Sub-Agents
 
-The `Agents` middleware (`plugins/middleware/exp`) gives an agent one `delegate_to_<name>` tool per sub-agent:
+The `Agents` middleware (`middleware/exp`) gives an agent one `delegate_to_<name>` tool per sub-agent:
 
 ```go
 researcher := genkitx.DefineAgent(g, "researcher",
@@ -614,8 +614,8 @@ resp, err := genkit.Generate(ctx, g,
 
 Also built in:
 
-- [`ToolApproval`](plugins/middleware/tool_approval.go): pauses tool calls not on an allow list until a person or a judge model decides.
-- [`SoftToolErrors`](plugins/middleware/soft_tool_errors.go): sends tool errors back to the model so it can correct itself.
+- [`ToolApproval`](middleware/tool_approval.go): pauses tool calls not on an allow list until a person or a judge model decides.
+- [`SoftToolErrors`](middleware/soft_tool_errors.go): sends tool errors back to the model so it can correct itself.
 - [`Filesystem`](samples/basic-middleware/filesystem): gives the model file tools confined to one directory.
 - [`Skills`](samples/basic-middleware/skills): loads [Agent Skills](https://agentskills.io) `SKILL.md` files on demand.
 

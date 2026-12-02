@@ -29,6 +29,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/status"
 	"github.com/firebase/genkit/go/v2/internal/registry"
@@ -1537,7 +1539,7 @@ func TestBidiSessionWrapperPanicNotMislabeled(t *testing.T) {
 	// inside the session wrapper.
 	action := NewBidiAction(
 		api.ActionTypeCustom, "ref-output",
-		&BidiActionOptions{OutputSchema: SchemaRef("missing")},
+		&BidiActionOptions{OutputSchema: schema.Ref("missing")},
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}

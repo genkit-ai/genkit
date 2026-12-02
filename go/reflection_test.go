@@ -33,6 +33,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/firebase/genkit/go/v2/core/schema"
+
 	"github.com/firebase/genkit/go/v2/core"
 	"github.com/firebase/genkit/go/v2/core/api"
 	"github.com/firebase/genkit/go/v2/core/logger"
@@ -315,7 +317,7 @@ func TestServeMux(t *testing.T) {
 			},
 		})
 		defineTestAction(g.reg, "test/withRef", api.ActionTypeCustom, nil,
-			core.SchemaRef("AgentRequest"),
+			schema.Ref("AgentRequest"),
 			func(ctx context.Context, in any) (any, error) { return nil, nil })
 
 		res, err := http.Get(ts.URL + "/api/actions")

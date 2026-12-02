@@ -28,8 +28,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/firebase/genkit/go/v2/ai"
 	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/plugins/internal"
-	ant "github.com/firebase/genkit/go/v2/plugins/internal/anthropic"
 )
 
 // provider prefixes the action name of every model this plugin serves.
@@ -38,7 +36,7 @@ const provider = "anthropic"
 // anthropicLabelPrefix opens the dev UI label of every model this plugin
 // describes. It comes from [ant.DisplayName] so the curated labels cannot
 // drift from the ones NewModel defaults.
-var anthropicLabelPrefix = ant.DisplayName(provider)
+var anthropicLabelPrefix = displayName(provider)
 
 // modelCacheTTL is how long a discovered model list is reused before the API
 // is asked again. Anthropic's catalog changes on the order of weeks, so this
@@ -202,7 +200,7 @@ func (a *Anthropic) modelOptions(id string) ai.ModelOptions {
 	if !ok {
 		opts = dynamicModelOptions
 	}
-	if override, ok := internal.LookupOverride(a.Models, provider, id); ok {
+	if override, ok := lookupOverride(a.Models, provider, id); ok {
 		opts = opts.Overlay(override)
 	}
 	return opts
@@ -233,7 +231,7 @@ func (a *Anthropic) discoveredModels(ctx context.Context) ([]string, error) {
 // alias like claude-opus-4-5 to its current dated release itself, so the action
 // name is also the model ID requests are sent to.
 func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.Model {
-	return ant.NewModel(client, provider, name, opts)
+	return NewModel(client, provider, name, opts)
 }
 
 // modelName builds the action name for a Claude model ID, taking the ID either
@@ -241,7 +239,7 @@ func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.Mo
 // so without the trim an already-prefixed ID would double up and name a model
 // that resolves nowhere.
 func modelName(id string) string {
-	return api.NewName(provider, internal.TrimProvider(provider, id))
+	return api.NewName(provider, trimProvider(provider, id))
 }
 
 // baseModelName strips the release date off a dated model ID, mapping it onto

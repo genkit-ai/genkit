@@ -141,7 +141,7 @@ Register JSON schemas for use in prompts and validation:
 	})
 
 	// Register a schema inferred from a Go type (recommended)
-	registry.RegisterSchema("Person", core.InferSchemaMap(Person{}))
+	registry.RegisterSchema("Person", schema.Infer(Person{}))
 
 Schemas can be referenced in .prompt files by name.
 
