@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^7.3.4",
-    "@inquirer/prompts": "^8.7.5",
-    "@trpc/server": "^11.24.0",
+    "@inquirer/prompts": "^8.8.0",
+    "@trpc/server": "^11.28.0",
     "adm-zip": "^0.6.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
@@ -31,7 +31,7 @@
     "json-2-csv": "^5.6.0",
     "json-schema": "catalog:",
     "terminate": "^2.8.0",
-    "ws": "^8.22.1",
+    "ws": "^8.22.2",
     "yaml": "catalog:",
     "zod": "catalog:",
     "zod-to-json-schema": "catalog:"
