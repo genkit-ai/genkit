@@ -52,8 +52,8 @@ import (
 // parsed into Out. A prompt whose In is an interface type, such as the
 // *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
 type Prompt[In, Out, Stream any] struct {
-	action *core.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
-	promptOptions
+	action   *core.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
+	opts     promptOptions                                       // what the prompt was defined with
 	registry api.Registry
 }
 
@@ -120,8 +120,8 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 	}
 
 	p := &Prompt[In, Out, Stream]{
-		registry:      r,
-		promptOptions: *pOpts,
+		registry: r,
+		opts:     *pOpts,
 	}
 
 	var modelName string
@@ -140,7 +140,7 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 		tools = append(tools, value.Name())
 	}
 
-	metadata := p.Metadata
+	metadata := p.opts.Metadata
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
@@ -155,15 +155,15 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 
 	promptMetadata := map[string]any{
 		"name":         baseName,
-		"description":  p.Description,
+		"description":  p.opts.Description,
 		"model":        modelName,
-		"config":       p.Config,
-		"input":        map[string]any{"schema": p.InputSchema},
-		"output":       map[string]any{"schema": p.OutputSchema},
-		"defaultInput": p.DefaultInput,
+		"config":       p.opts.Config,
+		"input":        map[string]any{"schema": p.opts.InputSchema},
+		"output":       map[string]any{"schema": p.opts.OutputSchema},
+		"defaultInput": p.opts.DefaultInput,
 		"tools":        tools,
 		"toolChoice":   pOpts.ToolChoice,
-		"maxTurns":     p.MaxTurns,
+		"maxTurns":     p.opts.MaxTurns,
 	}
 	if len(use) > 0 {
 		promptMetadata["use"] = use
@@ -177,7 +177,7 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 		metadata["prompt"] = promptMetadata
 	}
 
-	a := core.NewAction(api.ActionTypeExecutablePrompt, name, &core.ActionOptions{Description: p.Description, Metadata: metadata, InputSchema: p.InputSchema}, p.buildRequest)
+	a := core.NewAction(api.ActionTypeExecutablePrompt, name, &core.ActionOptions{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
 	a.Register(r)
 	p.action = a
 
@@ -292,8 +292,10 @@ func LookupDataPrompt[In, Out any](r api.Registry, name string) *DataPrompt[In, 
 //   - [WithConfig]: Replace the generation config
 //   - [WithDocs], [WithTextDocs]: Replace the context documents, skipping any [WithDocsFn]
 //   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests]: Change tool behavior
-//   - [WithUse]: Add middleware for this execution
 //   - [WithStreaming]: Receive streamed chunks
+//
+// [WithUse] adds middleware for this execution. It runs inside the
+// prompt's own middleware, which still applies.
 func (p *Prompt[In, Out, Stream]) Execute(ctx context.Context, input In, opts ...PromptExecuteOption) (Out, *ModelResponse, error) {
 	resp, err := p.execute(ctx, input, opts)
 	if err != nil {
@@ -436,9 +438,9 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 	if err != nil {
 		return nil, fmt.Errorf("Prompt.Execute: %w", err)
 	}
-	if len(refs) > 0 {
-		actionOpts.Use = refs
-	}
+	// Execution middleware adds to the prompt's own and runs inside it, so a
+	// prompt's guard, such as a tool approval, still wraps every call.
+	actionOpts.Use = append(slices.Clone(actionOpts.Use), refs...)
 
 	return generateWithRequest(ctx, r, actionOpts, execOpts.Model, execOpts.Stream, true /* spanTurnZero */)
 }
@@ -613,7 +615,7 @@ func buildVariables(variables any) (map[string]any, error) {
 	}
 	vt := v.Type()
 
-	// TODO: Verify the struct with p.Config.InputSchema.
+	// TODO: Verify the struct with p.opts.Config.InputSchema.
 
 	m := make(map[string]any)
 
@@ -657,7 +659,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 	// the raw input.
 	var m map[string]any
 	var err error
-	if p.SystemText != nil || p.PromptText != nil || p.MessagesText != nil {
+	if p.opts.SystemText != nil || p.opts.PromptText != nil || p.opts.MessagesText != nil {
 		m, err = buildVariables(input)
 		if err != nil {
 			return nil, err
@@ -667,53 +669,53 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 	dp := registry.Dotprompt(p.registry)
 
 	messages := []*Message{}
-	messages, err = renderSystemPrompt(ctx, p.promptOptions, messages, m, input, dp)
+	messages, err = renderSystemPrompt(ctx, p.opts, messages, m, input, dp)
 	if err != nil {
 		return nil, err
 	}
-	messages, err = renderMessages(ctx, p.promptOptions, messages, m, input, dp)
+	messages, err = renderMessages(ctx, p.opts, messages, m, input, dp)
 	if err != nil {
 		return nil, err
 	}
-	messages, err = renderUserPrompt(ctx, p.promptOptions, messages, m, input, dp)
+	messages, err = renderUserPrompt(ctx, p.opts, messages, m, input, dp)
 	if err != nil {
 		return nil, err
 	}
 
 	var tools []string
-	for _, t := range p.Tools {
+	for _, t := range p.opts.Tools {
 		tools = append(tools, t.Name())
 	}
 
-	config := p.Config
-	if modelRef, ok := p.Model.(ModelRef); ok && config == nil {
+	config := p.opts.Config
+	if modelRef, ok := p.opts.Model.(ModelRef); ok && config == nil {
 		config = modelRef.Config()
 	}
 
 	var modelName string
-	if p.Model != nil {
-		modelName = p.Model.Name()
+	if p.opts.Model != nil {
+		modelName = p.opts.Model.Name()
 	}
 
-	outputSchema, err := registry.ResolveSchema(p.registry, p.OutputSchema)
+	outputSchema, err := registry.ResolveSchema(p.registry, p.opts.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "invalid output schema for prompt %q: %w", p.Name(), err)
 	}
 
-	useRefs, err := configsToRefs(p.Use)
+	useRefs, err := configsToRefs(p.opts.Use)
 	if err != nil {
 		return nil, fmt.Errorf("prompt %q: %w", p.Name(), err)
 	}
 
-	docs := p.Documents
+	docs := p.opts.Documents
 	// Skipped when the execution supplies its own documents, which replace
 	// these: running a retrieval query for a discarded result is waste.
-	if p.DocsFn != nil && !promptDocsOverridden(ctx) {
-		computed, err := p.DocsFn(ctx, input)
+	if p.opts.DocsFn != nil && !promptDocsOverridden(ctx) {
+		computed, err := p.opts.DocsFn(ctx, input)
 		if err != nil {
 			return nil, fmt.Errorf("prompt %q: resolving docs: %w", p.Name(), err)
 		}
-		// Concat rather than append: p.Documents is reused by every execution,
+		// Concat rather than append: p.opts.Documents is reused by every execution,
 		// so appending would write into the spare capacity behind it.
 		docs = slices.Concat(docs, computed)
 	}
@@ -721,18 +723,18 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 	return &GenerateActionOptions{
 		Model:              modelName,
 		Config:             config,
-		ToolChoice:         p.ToolChoice,
-		MaxTurns:           p.MaxTurns,
-		ReturnToolRequests: p.ReturnToolRequests != nil && *p.ReturnToolRequests,
+		ToolChoice:         p.opts.ToolChoice,
+		MaxTurns:           p.opts.MaxTurns,
+		ReturnToolRequests: p.opts.ReturnToolRequests != nil && *p.opts.ReturnToolRequests,
 		Messages:           messages,
 		Docs:               docs,
 		Tools:              tools,
 		Use:                useRefs,
 		Output: &GenerateActionOutputConfig{
-			Format:       p.OutputFormat,
+			Format:       p.opts.OutputFormat,
 			JsonSchema:   outputSchema,
-			Instructions: p.OutputInstructions,
-			Constrained:  !p.CustomConstrained,
+			Instructions: p.opts.OutputInstructions,
+			Constrained:  !p.opts.CustomConstrained,
 		},
 	}, nil
 }

@@ -451,6 +451,12 @@ Behavior that changes:
 - **A data prompt keeps the `GenerateData` rules**: a blocked response is an
   error, and a response with no text yields the zero value. A text prompt
   returns the response text as `GenerateText` does.
+- **`WithUse` on `Execute` adds middleware.** It runs inside the middleware
+  the prompt was defined with, which still applies. In v1 it replaced the
+  prompt's middleware, so a caller could drop a guard such as a tool approval.
+- **The definition options are not fields.** v1's `*ai.DataPrompt` exposed
+  them as promoted fields, such as `p.Model` and `p.Tools`. Read a prompt's
+  definition with `p.Desc()`.
 
 ## Tools take a `context.Context`, and `ToolContext` is removed
 

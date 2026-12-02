@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -1151,6 +1152,33 @@ func TestDefinePrompt_WithMiddlewareFunc(t *testing.T) {
 	}
 	if want := `[{"config":null,"name":"inline"}]`; string(got) != want {
 		t.Errorf("prompt metadata use = %s, want %s", got, want)
+	}
+}
+
+// Middleware passed to Execute adds to the prompt's own and runs inside it,
+// so a guard defined on the prompt cannot be dropped by a caller.
+func TestPromptExecute_WithUseAddsToPromptMiddleware(t *testing.T) {
+	reg := newTestRegistry(t)
+	m := defineFakeModel(t, reg, fakeModelConfig{})
+
+	var order []string
+	record := func(name string) Middleware {
+		return MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+			return &Hooks{
+				WrapGenerate: func(ctx context.Context, p *GenerateParams, next GenerateNext) (*ModelResponse, error) {
+					order = append(order, name)
+					return next(ctx, p)
+				},
+			}, nil
+		})
+	}
+	p := DefinePrompt[any](reg, "test-mw-order", WithModel(m), WithPrompt("hello"), WithUse(record("prompt")))
+
+	if _, _, err := p.Execute(testCtx, nil, WithUse(record("execute"))); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if want := []string{"prompt", "execute"}; !slices.Equal(order, want) {
+		t.Errorf("middleware order = %v, want %v", order, want)
 	}
 }
 
