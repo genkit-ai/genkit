@@ -497,7 +497,7 @@ function toOllamaRequest(
       } else {
         messages.push({
           role: role,
-          content: toolRequests.length > 0 ? '' : messageText,
+          content: messageText,
           images: images.length > 0 ? images : undefined,
           tool_calls:
             toolRequests.length > 0
