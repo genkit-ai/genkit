@@ -1,6 +1,6 @@
 # Genkit Fastify Plugin
 
-This plugin provides utilities for conveniently exposing Genkit flows and actions via a [Fastify](https://fastify.dev/) HTTP server as REST APIs.
+Serves Genkit flows, models and agents from a [Fastify](https://fastify.dev/) app. It's a thin adapter over `genkit/http`: the protocol (body parsing, context providers, streaming, durable streams, errors) is implemented once in `genkit`, and this package bridges Fastify's `request` / `reply` to it.
 
 > **Building with a coding agent? Install the Genkit JS skill first.**
 >
@@ -12,8 +12,6 @@ This plugin provides utilities for conveniently exposing Genkit flows and action
 > Source, manual install and skills for other languages:
 > [genkit-ai/skills](https://github.com/genkit-ai/skills).
 
-Fastify is not Web Fetch native and has no built-in Genkit integration, so wiring a flow into Fastify by hand requires bridging Fastify's `request`/`reply` to the Genkit action protocol (including Server-Sent Events for streaming). This plugin does that bridging for you, so a flow mounts in one line, just like [`@genkit-ai/express`](https://www.npmjs.com/package/@genkit-ai/express) does for Express.
-
 See the [official documentation](https://genkit.dev/docs/frameworks/) for more.
 
 ## Installation
@@ -24,66 +22,107 @@ npm i @genkit-ai/fastify
 
 ## Usage
 
-Mount a single flow with `fastifyHandler`:
-
 ```ts
-import Fastify from 'fastify';
 import { fastifyHandler } from '@genkit-ai/fastify';
+import { googleAI } from '@genkit-ai/google-genai';
+import Fastify from 'fastify';
+import { genkit, z } from 'genkit';
+import { genkitRouter } from 'genkit/http';
 
-const simpleFlow = ai.defineFlow('simpleFlow', async (input, { sendChunk }) => {
-  const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
-    prompt: input,
-    onChunk: (c) => sendChunk(c.text),
-  });
-  return text;
-});
+const ai = genkit({ plugins: [googleAI()] });
+
+const storyFlow = ai.defineFlow(
+  { name: 'story', inputSchema: z.string(), streamSchema: z.string() },
+  async (topic, { sendChunk }) => {
+    const { stream, response } = ai.generateStream({
+      model: googleAI.model('gemini-flash-latest'),
+      prompt: `Write a short story about ${topic}`,
+    });
+    for await (const chunk of stream) sendChunk(chunk.text);
+    return (await response).text;
+  }
+);
 
 const app = Fastify();
 
-app.post('/simpleFlow', fastifyHandler(simpleFlow));
+// A single action on its own route.
+app.post('/story', fastifyHandler(storyFlow, { public: true }));
 
 await app.listen({ port: 8080 });
 ```
 
-The handler reads `{ data }` from the JSON body, runs the flow, and streams chunks back as Server-Sent Events when the caller sends `Accept: text/event-stream` (or `?stream=true`) — exactly what the `runFlow` and `streamFlow` clients in `genkit/beta/client` expect.
+Every route has to say who may call it: pass a `contextProvider`, or opt out explicitly with `public: true`. Leaving both out is a type error (and a throw for plain JS callers).
 
-### Expose multiple flows with the plugin
-
-Register `genkitFastify` to mount several flows at once. Each flow is exposed at `/<flowName>` (override with `withFlowOptions`):
+Call it with the Genkit client:
 
 ```ts
-import Fastify from 'fastify';
-import { genkitFastify, withFlowOptions } from '@genkit-ai/fastify';
+import { streamFlow } from 'genkit/beta/client';
 
-const app = Fastify();
-
-await app.register(genkitFastify, {
-  pathPrefix: '/api',
-  flows: [
-    simpleFlow,
-    withFlowOptions(secureFlow, { contextProvider }),
-  ],
+const { stream, output } = streamFlow<string, string>({
+  url: 'http://localhost:8080/story',
+  input: 'a lighthouse',
 });
-
-await app.listen({ port: 8080 });
+for await (const chunk of stream) process.stdout.write(chunk);
+console.log(await output);
 ```
 
-### Handle auth with context providers
+### Auth with context providers
 
 ```ts
 import { UserFacingError } from 'genkit';
-import { ContextProvider, RequestData } from 'genkit/context';
+import type { ContextProvider } from 'genkit/context';
 
-const contextProvider: ContextProvider<Context> = (req: RequestData) => {
-  if (req.headers['authorization'] !== 'open sesame') {
-    throw new UserFacingError('PERMISSION_DENIED', 'not authorized');
-  }
-  return { auth: { user: 'Ali Baba' } };
+const bearerAuth: ContextProvider<{ auth: { userId: string } }> = async ({
+  headers,
+}) => {
+  const userId = await verifyToken(headers['authorization']);
+  if (!userId) throw new UserFacingError('UNAUTHENTICATED', 'Sign in first'); // 401
+  return { auth: { userId } };
 };
 
-app.post('/secureFlow', fastifyHandler(secureFlow, { contextProvider }));
+app.post('/story', fastifyHandler(storyFlow, { contextProvider: bearerAuth }));
 ```
+
+The returned context is available to the flow as `context.auth`.
+
+### Many actions and agents with a router
+
+Build a `genkitRouter` and mount it on a wildcard route. Fastify keeps the full URL, so give the router a `basePath` that matches the route prefix:
+
+```ts
+import { genkitRouter } from 'genkit/http';
+
+const api = genkitRouter({ basePath: '/api', contextProvider: bearerAuth })
+  .add(helloFlow, { public: true }) // POST /api/hello
+  .add(storyFlow) // POST /api/story (bearerAuth)
+  .addAgent(weatherAgent); // /api/weatherAgent and its companion routes
+
+app.all('/api/*', fastifyHandler(api));
+```
+
+Paths the router doesn't serve go to Fastify's not-found handler.
+
+### Durable streams
+
+Pass a `StreamManager` so clients can reconnect to an in-flight stream with `x-genkit-stream-id`:
+
+```ts
+import { InMemoryStreamManager } from 'genkit/beta';
+
+app.post(
+  '/story',
+  fastifyHandler(storyFlow, {
+    contextProvider: bearerAuth,
+    streamManager: new InMemoryStreamManager(),
+  })
+);
+```
+
+### Notes
+
+- Headers set by hooks (for example `@fastify/cors`) are kept on both regular and streaming responses.
+- Streaming responses take over the socket (`reply.hijack()`) so headers reach the client before the first chunk; `onSend` / `onResponse` hooks don't run for them.
+- A client disconnect aborts the action.
 
 The sources for this package are in the main [Genkit](https://github.com/genkit-ai/genkit) repo. Please file issues and pull requests against that repo.
 
