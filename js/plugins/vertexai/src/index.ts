@@ -32,7 +32,7 @@ import {
 } from 'genkit';
 import {
   genkitPlugin,
-  type GenkitPlugin,
+  type GenkitPluginInstance,
   type ResolvableAction,
 } from 'genkit/plugin';
 import type { ActionType } from 'genkit/registry';
@@ -290,7 +290,7 @@ async function listActions(options?: PluginOptions) {
 /**
  * Add Google Cloud Vertex AI to Genkit. Includes Gemini and Imagen models and text embedder.
  */
-function vertexAIPlugin(options?: PluginOptions): GenkitPlugin {
+function vertexAIPlugin(options?: PluginOptions): GenkitPluginInstance {
   let listActionsCache: ActionMetadata[] | undefined;
   return genkitPlugin({
     name: 'vertexai',
@@ -309,7 +309,7 @@ function vertexAIPlugin(options?: PluginOptions): GenkitPlugin {
  * @deprecated
  */
 export type VertexAIPlugin = {
-  (params?: PluginOptions): GenkitPlugin;
+  (params?: PluginOptions): GenkitPluginInstance;
   model(
     name: keyof typeof SUPPORTED_GEMINI_MODELS | (`gemini-${string}` & {}),
     config?: z.infer<typeof GeminiConfigSchema>

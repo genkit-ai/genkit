@@ -23,7 +23,7 @@ import {
   type GenkitSchema,
 } from 'genkit';
 import { logger } from 'genkit/logging';
-import { ResolvableAction, type GenkitPlugin } from 'genkit/plugin';
+import { ResolvableAction, type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import {
@@ -89,7 +89,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
   );
 };
 
-export function xAIPlugin(options?: XAIPluginOptions): GenkitPlugin {
+export function xAIPlugin(options?: XAIPluginOptions): GenkitPluginInstance {
   const apiKey = options?.apiKey ?? process.env.XAI_API_KEY;
   if (!apiKey) {
     throw new GenkitError({
@@ -135,7 +135,7 @@ export function xAIPlugin(options?: XAIPluginOptions): GenkitPlugin {
 }
 
 export type XAIPlugin = {
-  (params?: XAIPluginOptions): GenkitPlugin;
+  (params?: XAIPluginOptions): GenkitPluginInstance;
   model(
     name: keyof typeof SUPPORTED_LANGUAGE_MODELS,
     config?: z.infer<typeof XaiChatCompletionConfigSchema>

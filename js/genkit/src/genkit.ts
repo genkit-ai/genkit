@@ -81,11 +81,7 @@ import {
 import { Channel } from '@genkit-ai/core/async';
 import type { HasRegistry } from '@genkit-ai/core/registry';
 import { logger } from './logging.js';
-import type {
-  GenkitPlugin,
-  PluginContext,
-  ResolvableAction,
-} from './plugin.js';
+import type { GenkitPlugin, ResolvableAction } from './plugin.js';
 import { Registry, type ActionType } from './registry.js';
 import { SPAN_TYPE_ATTR, runInNewSpan } from './tracing.js';
 
@@ -473,21 +469,19 @@ export class Genkit extends GenkitAI implements HasRegistry {
       plugin.middleware?.()?.forEach((middleware) => {
         activeRegistry.registerValue('middleware', middleware.name, middleware);
       });
-      // A separate GenkitAI rather than `this`, so plugins can't reach define*.
-      const ctx: PluginContext = { ai: new GenkitAI(activeRegistry) };
       activeRegistry.registerPluginProvider(plugin.name, {
         name: plugin.name,
         async initializer() {
           logger.debug(`Initializing plugin ${plugin.name}:`);
           if (!plugin.init) return;
-          const resolvedActions = await plugin.init(ctx);
+          const resolvedActions = await plugin.init();
           resolvedActions?.forEach((resolvedAction) => {
             registerPluginAction(activeRegistry, resolvedAction, plugin);
           });
         },
         async resolver(action: ActionType, target: string) {
           if (!plugin.resolve) return;
-          const resolvedAction = await plugin.resolve(action, target, ctx);
+          const resolvedAction = await plugin.resolve(action, target);
           if (resolvedAction) {
             registerPluginAction(activeRegistry, resolvedAction, plugin);
           }

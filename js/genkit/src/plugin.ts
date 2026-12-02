@@ -35,10 +35,10 @@
 
 import type {
   GenerateMiddleware,
-  GenkitAI,
   GenkitPlugin,
-  PluginContext,
+  GenkitPluginInstance,
 } from '@genkit-ai/ai';
+import type { ModelAction } from '@genkit-ai/ai/model';
 import { GenkitError, type ResolvableAction } from '@genkit-ai/core';
 
 export { embedder, embedderActionMetadata } from '@genkit-ai/ai/embedder';
@@ -49,9 +49,8 @@ export {
 } from '@genkit-ai/ai/model';
 export type {
   GenerateMiddleware,
-  GenkitAI,
   GenkitPlugin,
-  PluginContext,
+  GenkitPluginInstance,
   ResolvableAction,
 };
 
@@ -60,24 +59,26 @@ export type {
  * registered by Genkit under the plugin's namespace (`<name>/<action>`).
  *
  * ```ts
- * export function myPlugin(opts: MyOptions): GenkitPlugin {
+ * export function myPlugin(opts: MyOptions): GenkitPluginInstance {
  *   return genkitPlugin({
  *     name: 'my',
- *     init: ({ ai }) => [
- *       model({ name: 'fast' }, runFast),
- *       evaluator({ name: 'judge', ... }, async (dataPoint) => {
- *         const { text } = await ai.generate({ model: opts.judge, prompt: ... });
- *         return toScore(dataPoint, text);
- *       }),
- *     ],
+ *     init: () => [model({ name: 'fast' }, runFast)],
  *     resolve: (actionType, name) =>
  *       actionType === 'model' ? model({ name }, runAny(name)) : undefined,
  *     list: () => [modelActionMetadata({ name: 'fast' })],
  *   });
  * }
+ *
+ * // Installed in Genkit:
+ * const ai = genkit({ plugins: [myPlugin(opts)] });
+ * await ai.generate({ model: 'my/fast', prompt: 'hi' });
+ *
+ * // Or used directly, without a Genkit instance:
+ * const fast = await myPlugin(opts).model('fast');
+ * const response = await fast({ messages: [...] });
  * ```
  */
-export function genkitPlugin(options: GenkitPlugin): GenkitPlugin {
+export function genkitPlugin(options: GenkitPlugin): GenkitPluginInstance {
   // Typed callers get a compile error for the removed v1 call shape
   // `genkitPlugin(name, initFn, ...)`; this catches plain JS callers.
   const arg: unknown = options;
@@ -95,5 +96,19 @@ export function genkitPlugin(options: GenkitPlugin): GenkitPlugin {
       message: 'genkitPlugin() expects an options object with a `name`.',
     });
   }
-  return options;
+  return {
+    ...options,
+    // Only consults `resolve`, not `init`: plugins that register models
+    // eagerly should also resolve them by name for direct use to work.
+    async model(name: string): Promise<ModelAction> {
+      const action = await options.resolve?.('model', name);
+      if (!action) {
+        throw new GenkitError({
+          status: 'NOT_FOUND',
+          message: `Failed to resolve model ${name} for plugin ${options.name}`,
+        });
+      }
+      return action as ModelAction;
+    },
+  };
 }

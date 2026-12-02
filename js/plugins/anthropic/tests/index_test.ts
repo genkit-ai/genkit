@@ -23,7 +23,6 @@ import { TEST_ONLY } from '../src/models.js';
 import { PluginOptions, __testClient } from '../src/types.js';
 
 import { createMockAnthropicClient } from './mocks/anthropic-client.js';
-import { pluginContext } from './mocks/plugin-context.js';
 
 const { KNOWN_MODELS } = TEST_ONLY;
 
@@ -97,21 +96,13 @@ describe('Anthropic Plugin', () => {
     assert.ok(plugin.resolve, 'Plugin should have resolve method');
 
     // Test resolving a valid model
-    const validModel = plugin.resolve!(
-      'model',
-      'claude-haiku-4-5',
-      pluginContext
-    );
+    const validModel = plugin.resolve!('model', 'claude-haiku-4-5');
     assert.ok(validModel, 'Should resolve valid model');
     assert.strictEqual(typeof validModel, 'function');
 
     // Test resolving an unknown model name - should return a model action
     // (following Google GenAI pattern: accept any model name, let API validate)
-    const unknownModel = plugin.resolve!(
-      'model',
-      'unknown-model-xyz',
-      pluginContext
-    );
+    const unknownModel = plugin.resolve!('model', 'unknown-model-xyz');
     assert.ok(unknownModel, 'Should resolve unknown model name');
     assert.strictEqual(
       typeof unknownModel,
@@ -120,11 +111,7 @@ describe('Anthropic Plugin', () => {
     );
 
     // Test resolving with invalid action type (using 'tool' as invalid for this context)
-    const invalidActionType = plugin.resolve!(
-      'tool',
-      'claude-haiku-4-5',
-      pluginContext
-    );
+    const invalidActionType = plugin.resolve!('tool', 'claude-haiku-4-5');
     assert.strictEqual(
       invalidActionType,
       undefined,
@@ -263,11 +250,7 @@ describe('Per-request API key support', () => {
 
     try {
       const plugin = anthropic({ apiKey: false });
-      const modelAction = plugin.resolve!(
-        'model',
-        'claude-3-5-haiku',
-        pluginContext
-      ) as any;
+      const modelAction = plugin.resolve!('model', 'claude-3-5-haiku') as any;
 
       await assert.rejects(
         async () => {
@@ -296,7 +279,7 @@ describe('Anthropic resolve helpers', () => {
     const mockClient = createMockAnthropicClient();
     const plugin = anthropic({ [__testClient]: mockClient } as PluginOptions);
 
-    const action = plugin.resolve?.('model', 'claude-haiku-4-5', pluginContext);
+    const action = plugin.resolve?.('model', 'claude-haiku-4-5');
     assert.ok(action, 'Should resolve model without prefix');
     assert.strictEqual(typeof action, 'function');
   });
@@ -318,7 +301,7 @@ describe('Anthropic resolve helpers', () => {
       [__testClient]: mockClient,
     } as PluginOptions);
 
-    const action = plugin.resolve?.('model', 'claude-haiku-4-5', pluginContext);
+    const action = plugin.resolve?.('model', 'claude-haiku-4-5');
     assert.ok(action, 'Action should be resolved');
 
     const abortSignal = new AbortController().signal;

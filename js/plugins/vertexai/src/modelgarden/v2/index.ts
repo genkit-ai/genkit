@@ -20,7 +20,7 @@ import {
   type ActionMetadata,
   type GenkitSchema,
 } from 'genkit';
-import { genkitPlugin, type GenkitPlugin } from 'genkit/plugin';
+import { genkitPlugin, type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import { getDerivedParams } from '../../common/index.js';
 import * as anthropic from './anthropic.js';
@@ -75,7 +75,9 @@ async function listActions(options?: PluginOptions) {
 /**
  * Add Google Cloud Vertex AI Model Garden to Genkit.
  */
-export function vertexModelGardenPlugin(options: PluginOptions): GenkitPlugin {
+export function vertexModelGardenPlugin(
+  options: PluginOptions
+): GenkitPluginInstance {
   let listActionsCache: ActionMetadata[] | undefined;
   return genkitPlugin({
     name: 'vertex-model-garden',
@@ -91,7 +93,7 @@ export function vertexModelGardenPlugin(options: PluginOptions): GenkitPlugin {
 }
 
 export type VertexModelGardenPlugin = {
-  (pluginOptions?: PluginOptions): GenkitPlugin;
+  (pluginOptions?: PluginOptions): GenkitPluginInstance;
   model(
     name: anthropic.KnownModels | (anthropic.AnthropicModelName & {}),
     config?: anthropic.AnthropicConfig

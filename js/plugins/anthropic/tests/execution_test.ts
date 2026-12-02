@@ -24,7 +24,6 @@ import {
   createMockAnthropicClient,
   createMockAnthropicMessage,
 } from './mocks/anthropic-client.js';
-import { pluginContext } from './mocks/plugin-context.js';
 
 describe('Model Execution Integration Tests', () => {
   test('should resolve and execute a model via plugin', async () => {
@@ -45,8 +44,7 @@ describe('Model Execution Integration Tests', () => {
     // Resolve the model action via plugin
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
 
     assert.strictEqual(
@@ -102,8 +100,7 @@ describe('Model Execution Integration Tests', () => {
 
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
 
     const request: GenerateRequest = {
@@ -157,8 +154,7 @@ describe('Model Execution Integration Tests', () => {
 
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
 
     // Claude can return a thinking block with an empty `thinking` string and
@@ -210,8 +206,7 @@ describe('Model Execution Integration Tests', () => {
 
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
 
     const request: GenerateRequest = {
@@ -276,8 +271,7 @@ describe('Model Execution Integration Tests', () => {
 
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
 
     const response = await modelAction(
@@ -314,8 +308,7 @@ describe('Model Execution Integration Tests', () => {
 
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
 
     const response = await modelAction(
@@ -352,8 +345,7 @@ describe('Model Execution Integration Tests', () => {
     // Resolve without prefix
     const modelAction = plugin.resolve(
       'model',
-      'claude-3-5-haiku-20241022',
-      pluginContext
+      'claude-3-5-haiku-20241022'
     ) as ModelAction;
     assert.ok(modelAction, 'Model should be resolved without prefix');
 
@@ -389,8 +381,7 @@ describe('Model Execution Integration Tests', () => {
     // Resolve unknown model (passes through to API)
     const modelAction = plugin.resolve(
       'model',
-      'claude-99-experimental-12345',
-      pluginContext
+      'claude-99-experimental-12345'
     ) as ModelAction;
     assert.ok(modelAction, 'Unknown model should still be resolved');
 

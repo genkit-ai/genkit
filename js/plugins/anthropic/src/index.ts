@@ -16,7 +16,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk';
-import { genkitPlugin, type GenkitPlugin } from 'genkit/plugin';
+import { genkitPlugin, type GenkitPluginInstance } from 'genkit/plugin';
 
 import {
   type ActionMetadata,
@@ -111,7 +111,7 @@ function validateApiKey(options?: PluginOptions): void {
  * const model = anthropic.model('claude-sonnet-4');
  * ```
  */
-function anthropicPlugin(options?: PluginOptions): GenkitPlugin {
+function anthropicPlugin(options?: PluginOptions): GenkitPluginInstance {
   // Validate API key at plugin init (unless deferred with apiKey: false)
   validateApiKey(options);
 
@@ -160,7 +160,7 @@ function anthropicPlugin(options?: PluginOptions): GenkitPlugin {
 }
 
 export type AnthropicPlugin = {
-  (pluginOptions?: PluginOptions): GenkitPlugin;
+  (pluginOptions?: PluginOptions): GenkitPluginInstance;
   model(
     name: KnownClaudeModels | (ClaudeModelName & {}),
     config?: ClaudeConfig

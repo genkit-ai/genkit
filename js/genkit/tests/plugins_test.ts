@@ -23,7 +23,6 @@ import { tool } from '../src/index.js';
 import {
   backgroundModel,
   embedderActionMetadata,
-  evaluator,
   genkitPlugin,
   model,
   modelActionMetadata,
@@ -165,7 +164,7 @@ describe('plugins', () => {
   });
 });
 
-describe('plugin context', () => {
+describe('plugin resolve', () => {
   it('passes un-namespaced names to resolve', async () => {
     const names: string[] = [];
     const plugin = genkitPlugin({
@@ -181,58 +180,42 @@ describe('plugin context', () => {
     assert.ok(await ai.registry.lookupAction('/model/ns/foo'));
     assert.deepStrictEqual(names, ['foo']);
   });
+});
 
-  it('gives actions an ai bound to the registry', async () => {
-    const judge = genkitPlugin({
-      name: 'judge',
-      init: ({ ai }) => [
-        evaluator(
-          {
-            name: 'echo',
-            displayName: 'echo',
-            definition: 'Scores with whatever the model says.',
-          },
-          async (dataPoint) => {
-            const { text } = await ai.generate({
-              model: 'echoModel',
-              prompt: String(dataPoint.output),
-            });
-            return {
-              testCaseId: dataPoint.testCaseId,
-              evaluation: { score: text },
-            };
-          }
-        ),
-      ],
+describe('plugin.model()', () => {
+  it('resolves models without a Genkit instance', async () => {
+    const echo = genkitPlugin({
+      name: 'echo',
+      resolve: (actionType, name) =>
+        actionType === 'model'
+          ? model({ name }, async (req) => ({
+              message: {
+                role: 'model',
+                content: [
+                  { text: `${name}: ${req.messages[0].content[0].text}` },
+                ],
+              },
+            }))
+          : undefined,
     });
-    const ai = genkit({ plugins: [judge] });
-    defineEchoModel(ai);
-    const [response] = await ai.evaluate({
-      evaluator: 'judge/echo',
-      dataset: [{ testCaseId: 't1', input: 'q', output: 'hello' }],
+    const act = await echo.model('loud');
+    assert.strictEqual(act.__action.name, 'loud');
+    assert.strictEqual(act.__action.actionType, 'model');
+    const response = await act({
+      messages: [{ role: 'user', content: [{ text: 'hi' }] }],
     });
-    const evaluation = response.evaluation;
-    assert.ok(!Array.isArray(evaluation));
-    assert.match(String(evaluation.score), /^Echo: hello/);
+    assert.strictEqual(response.message?.content[0].text, 'loud: hi');
   });
 
-  it('does not expose define* on ctx.ai', async () => {
-    let ctxAi: unknown;
-    const plugin = genkitPlugin({
-      name: 'peek',
-      init: ({ ai }) => {
-        ctxAi = ai;
-        return [];
-      },
+  it('throws NOT_FOUND when the plugin does not resolve the model', async () => {
+    await assert.rejects(myPlugin.model('not-found'), {
+      name: 'GenkitError',
+      status: 'NOT_FOUND',
     });
-    const ai = genkit({ plugins: [plugin] });
-    await ai.registry.initializeAllPlugins();
-    assert.ok(ctxAi);
-    assert.notStrictEqual(ctxAi, ai);
-    assert.strictEqual(
-      (ctxAi as Record<string, unknown>)['defineModel'],
-      undefined
-    );
+    await assert.rejects(genkitPlugin({ name: 'noResolve' }).model('foo'), {
+      name: 'GenkitError',
+      status: 'NOT_FOUND',
+    });
   });
 });
 

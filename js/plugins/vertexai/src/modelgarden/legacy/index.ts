@@ -16,7 +16,7 @@
 
 import {
   genkitPlugin,
-  type GenkitPlugin,
+  type GenkitPluginInstance,
   type ResolvableAction,
 } from 'genkit/plugin';
 import { getDerivedParams } from '../../common/index.js';
@@ -32,7 +32,9 @@ import type { PluginOptions } from './types.js';
  * Add Google Cloud Vertex AI Model Garden models to Genkit.
  * @deprecated Please use vertexModelGarden
  */
-export function vertexAIModelGarden(options: PluginOptions): GenkitPlugin {
+export function vertexAIModelGarden(
+  options: PluginOptions
+): GenkitPluginInstance {
   return genkitPlugin({
     name: 'vertexAIModelGarden',
     init: async () => {

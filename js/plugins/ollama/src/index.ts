@@ -40,7 +40,7 @@ import {
   // Aliased: `model` is the ModelDefinition parameter name in ollamaModel().
   model as createModel,
   genkitPlugin,
-  type GenkitPlugin,
+  type GenkitPluginInstance,
 } from 'genkit/plugin';
 import type { ActionType } from 'genkit/registry';
 import { ollamaEmbedder } from './embeddings.js';
@@ -59,7 +59,7 @@ import type {
 export type { OllamaPluginParams };
 
 export type OllamaPlugin = {
-  (params?: OllamaPluginParams): GenkitPlugin;
+  (params?: OllamaPluginParams): GenkitPluginInstance;
 
   model(
     name: string,
@@ -138,7 +138,7 @@ async function listActions(
   );
 }
 
-function ollamaPlugin(params?: OllamaPluginParams): GenkitPlugin {
+function ollamaPlugin(params?: OllamaPluginParams): GenkitPluginInstance {
   if (!params) {
     params = {};
   }

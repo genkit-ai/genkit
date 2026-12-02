@@ -17,28 +17,11 @@
 import type { ActionMetadata, ResolvableAction } from '@genkit-ai/core';
 import type { ActionType } from '@genkit-ai/core/registry';
 import type { GenerateMiddleware } from './generate/middleware.js';
-import type { GenkitAI } from './genkit-ai.js';
+import type { ModelAction } from './model.js';
 
 /**
- * Passed to {@link GenkitPlugin.init} and {@link GenkitPlugin.resolve}.
- */
-export interface PluginContext {
-  /**
-   * Bound to the registry the plugin is installed in. Lets plugin actions call
-   * `generate`, `embed` etc. (e.g. a judge model inside an evaluator), but not
-   * register anything.
-   *
-   * Use it inside the actions the plugin returns, not while `init` or
-   * `resolve` themselves run: plugin init is cached as a single in-flight
-   * promise, so calling one of the plugin's own actions during `init` waits on
-   * itself and never resolves.
-   */
-  ai: GenkitAI;
-}
-
-/**
- * A Genkit plugin. Plugins return actions (models, embedders, evaluators,
- * tools, ...) and Genkit registers them, namespaced with the plugin name: a
+ * A Genkit plugin. Plugins return actions (models, embedders, tools, ...)
+ * and Genkit registers them, namespaced with the plugin name: a
  * model named `fast` from plugin `my` is registered as `my/fast`.
  *
  * Usually created with `genkitPlugin({...})` from `genkit/plugin`.
@@ -49,9 +32,7 @@ export interface GenkitPlugin {
    * Returns actions to register eagerly. Called once, lazily, on the first
    * lookup that needs this plugin.
    */
-  init?: (
-    ctx: PluginContext
-  ) => ResolvableAction[] | Promise<ResolvableAction[]>;
+  init?: () => ResolvableAction[] | Promise<ResolvableAction[]>;
   /**
    * Returns an action that wasn't returned by `init`, or `undefined` if the
    * plugin doesn't provide it. `name` is never namespaced: for `my/fast` the
@@ -59,8 +40,7 @@ export interface GenkitPlugin {
    */
   resolve?: (
     actionType: ActionType,
-    name: string,
-    ctx: PluginContext
+    name: string
   ) => ResolvableAction | undefined | Promise<ResolvableAction | undefined>;
   /**
    * Lists actions this plugin can resolve, for developer tooling. Names may
@@ -69,4 +49,17 @@ export interface GenkitPlugin {
   list?: () => ActionMetadata[] | Promise<ActionMetadata[]>;
   /** Generate middleware usable in `generate({ use: [...] })`. */
   middleware?: () => GenerateMiddleware<any, any>[];
+}
+
+/**
+ * What first-party plugin factories (and `genkitPlugin()`) return. Adds
+ * helpers for using the plugin's actions directly, without a Genkit instance.
+ */
+export interface GenkitPluginInstance extends GenkitPlugin {
+  /**
+   * Resolves a model by its un-namespaced name (`fast`, not `my/fast`) via
+   * `resolve('model', name)`. Throws NOT_FOUND if the plugin doesn't provide
+   * it.
+   */
+  model(name: string): Promise<ModelAction>;
 }
