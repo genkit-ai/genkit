@@ -42,8 +42,13 @@ const ai = genkit({
 export const jokeFlow = ai.defineFlow(
   { name: 'jokeFlow', inputSchema: z.string(), outputSchema: z.string() },
   async (subject, { context, sendChunk }) => {
-    if (context!.auth!.username != 'Ali Baba') {
-      throw new UserFacingError('PERMISSION_DENIED', context!.auth!.username!);
+    // Also runs from the Dev UI, where there is no auth context.
+    const username = context?.auth?.username;
+    if (username !== 'Ali Baba') {
+      throw new UserFacingError(
+        'PERMISSION_DENIED',
+        `${username ?? 'anonymous'} is not allowed`
+      );
     }
     return await ai.run('call-llm', async () => {
       const llmResponse = await ai.generate({

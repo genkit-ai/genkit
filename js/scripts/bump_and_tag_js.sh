@@ -42,15 +42,12 @@ bump_version js/genkit genkit
 # plugins
 bump_version js/plugins/firebase @genkit-ai/firebase firebase-v
 bump_version js/plugins/google-cloud @genkit-ai/google-cloud google-cloud-v
-bump_version js/plugins/next @genkit-ai/next next-v
 bump_version js/plugins/ollama genkitx-ollama
 bump_version js/plugins/vertexai @genkit-ai/vertexai vertexai-v
 bump_version js/plugins/mcp @genkit-ai/mcp mcp-v
-bump_version js/plugins/express @genkit-ai/express express-v
 bump_version js/plugins/compat-oai @genkit-ai/compat-oai compat-oai-v
 bump_version js/plugins/google-genai @genkit-ai/google-genai google-genai-v
 bump_version js/plugins/middleware @genkit-ai/middleware middleware-v
-bump_version js/plugins/fetch @genkit-ai/fetch fetch-v
 bump_version js/plugins/fastify @genkit-ai/fastify fastify-v
 bump_version js/plugins/vercel-ai @genkit-ai/vercel-ai vercel-ai-v
 bump_version js/plugins/anthropic @genkit-ai/anthropic anthropic-v
