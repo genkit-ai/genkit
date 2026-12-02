@@ -42,10 +42,10 @@ npm install @genkit-ai/vercel-ai
 ### 1. Define a Genkit agent (server)
 
 ```ts
-// app/api/chat/weather/route.ts  (Next.js App Router example)
-import { appRoute } from '@genkit-ai/next';
-import { genkit } from 'genkit/beta';
+// app/api/chat/[...genkit]/route.ts  (Next.js App Router example)
 import { googleAI } from '@genkit-ai/google-genai';
+import { genkit } from 'genkit/beta';
+import { genkitRouter } from 'genkit/http';
 
 const ai = genkit({ plugins: [googleAI()] });
 
@@ -55,17 +55,31 @@ const weatherAgent = ai.defineAgent({
   tools: [/* your tools here */],
 });
 
-export const POST = appRoute(weatherAgent);
+// Serves POST /api/chat/weather, plus the agent's snapshot/abort routes when
+// it has a session store. Swap `public: true` for a `contextProvider` to
+// require auth.
+const api = genkitRouter({ basePath: '/api/chat' }).addAgent(weatherAgent, {
+  path: '/weather',
+  public: true,
+});
+
+export const POST = api.fetch;
 ```
 
 Or with Express:
 
 ```ts
-import { expressHandler } from '@genkit-ai/express';
 import express from 'express';
+import { genkitRouter } from 'genkit/http';
+import { toNodeHandler } from 'genkit/http/node';
+
+const api = genkitRouter().addAgent(weatherAgent, {
+  path: '/weather',
+  public: true,
+});
 
 const app = express();
-app.post('/api/chat/weather', expressHandler(weatherAgent));
+app.use('/api/chat', toNodeHandler(api)); // Express strips '/api/chat'
 app.listen(3000);
 ```
 

@@ -16,8 +16,7 @@ plugin and core module to ensure there are no CommonJS/ESM interop issues.
 | `@genkit-ai/vertexai` | Vertex AI Model Garden |
 | `@genkit-ai/firebase` | Firebase context |
 | `@genkit-ai/google-cloud` | Google Cloud telemetry |
-| `@genkit-ai/express` | Express handler |
-| `@genkit-ai/next` | Next.js integration |
+| `genkit/http`, `genkit/http/node` | HTTP handlers, router, Node server |
 | `@genkit-ai/mcp` | MCP client/server/host |
 | `@genkit-ai/compat-oai` | OpenAI-compatible (OpenAI, DeepSeek, xAI) |
 | `genkitx-ollama` | Ollama |
@@ -51,4 +50,4 @@ ESM import fails, the process will exit with an error.
 
 - All imports resolve without errors
 - A simple `hello` flow is defined and can be invoked
-- `expressHandler` and `appRoute` wrappers work with the flow
+- `actionHandler`, `genkitRouter` and `toNodeHandler` accept the flow

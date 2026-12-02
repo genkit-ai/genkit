@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 
-import { expressHandler } from '@genkit-ai/express';
 import type { UIMessage } from 'ai';
 import * as assert from 'assert';
 import express from 'express';
 import { z } from 'genkit';
 import { genkit, InMemorySessionStore } from 'genkit/beta';
+import { genkitRouter } from 'genkit/http';
+import { toNodeHandler } from 'genkit/http/node';
 import type {
   GenerateRequest,
   GenerateResponseChunkData,
@@ -175,7 +176,7 @@ describe('GenkitChatTransport e2e', () => {
       next();
     });
     port = await getPort();
-    app.post('/testAgent', expressHandler(agent as any));
+    app.use(toNodeHandler(genkitRouter().addAgent(agent, { public: true })));
     server = app.listen(port);
   });
 

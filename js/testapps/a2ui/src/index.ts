@@ -17,15 +17,14 @@
 /**
  * A2UI testapp backend.
  *
- * Defines a "generative UI" agent with `ai.defineAgent` — the whole A2UI
+ * Defines a "generative UI" agent with `ai.defineAgent`; the whole A2UI
  * integration is the `a2ui()` middleware in `use`. The agent is served over
- * HTTP with `expressHandler`, and the browser talks to it with `remoteAgent`
- * from `genkit/beta/client`. Session state (history) is server-managed by the
- * agent's `InMemorySessionStore`.
+ * HTTP with `genkitRouter().addAgent()` from `genkit/http`, and the browser
+ * talks to it with `remoteAgent` from `genkit/beta/client`. Session state
+ * (history) is server-managed by the agent's `InMemorySessionStore`.
  */
 
 import { a2ui } from '@genkit-ai/a2ui';
-import { expressHandler } from '@genkit-ai/express';
 import { googleAI } from '@genkit-ai/google-genai';
 import { retry } from '@genkit-ai/middleware';
 import cors from 'cors';
@@ -33,6 +32,8 @@ import express from 'express';
 import { existsSync } from 'fs';
 import { z } from 'genkit';
 import { InMemorySessionStore, genkit } from 'genkit/beta';
+import { genkitRouter } from 'genkit/http';
+import { toNodeHandler } from 'genkit/http/node';
 import { logger } from 'genkit/logging';
 import { join } from 'path';
 
@@ -99,9 +100,13 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// The agent is a bidi action; `expressHandler` serves it directly. `remoteAgent`
-// in the browser hits this endpoint (proxied at /api/uiAgent by Vite in dev).
-app.post('/api/uiAgent', expressHandler(uiAgent));
+// `addAgent` mounts the turn route plus the snapshot/abort routes the session
+// store supports, which is the layout `remoteAgent` expects. The browser hits
+// /api/uiAgent (proxied by Vite in dev). Public because this demo has no
+// sign-in; a real app would pass a contextProvider here.
+const api = genkitRouter().addAgent(uiAgent, { public: true });
+// Express strips '/api' from req.url, so the router needs no basePath.
+app.use('/api', toNodeHandler(api));
 
 // Serve the Vite build output if present (production / `pnpm start`).
 // Resolved from the process CWD (the testapp dir when run via pnpm scripts).

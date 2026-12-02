@@ -1,7 +1,7 @@
 {
   "name": "js-hono",
   "version": "1.0.0",
-  "description": "Genkit with Hono and @genkit-ai/fetch",
+  "description": "Genkit with Hono and genkit/http",
   "main": "lib/index.js",
   "type": "module",
   "scripts": {
@@ -15,7 +15,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@genkit-ai/fetch": "workspace:*",
     "@genkit-ai/google-genai": "workspace:*",
     "@hono/node-server": "^1.13.0",
     "genkit": "workspace:*",

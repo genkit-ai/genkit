@@ -20,9 +20,9 @@ It demonstrates everything the transport supports end-to-end:
 
 ```
 Browser (useChat + GenkitChatTransport)
-        │  POST  (Genkit streamFlow protocol, NDJSON)
+        │  POST  (Genkit streamFlow protocol, SSE)
         ▼
-Next.js Route Handler  (appRoute from @genkit-ai/next)
+Next.js catch-all Route Handler  (genkitRouter().addAgent from genkit/http)
         │
         ▼
 Genkit Agent  (defineAgent, tools, interrupts, InMemorySessionStore)
@@ -35,8 +35,7 @@ Gemini  (@genkit-ai/google-genai)
 | ---- | ----------- |
 | `lib/genkit.ts` | Genkit instance configured with the Google GenAI plugin. |
 | `lib/agents.ts` | `weatherAgent` (tool calling) and `bankingAgent` (interrupt). |
-| `app/api/chat/weather/route.ts` | Exposes `weatherAgent` via `appRoute`. |
-| `app/api/chat/banking/route.ts` | Exposes `bankingAgent` via `appRoute`. |
+| `app/api/chat/[...genkit]/route.ts` | Serves both agents (and their snapshot/abort routes) from one `genkitRouter`. |
 | `app/page.tsx` | The chat UI: agent selector, message rendering, interrupt approval. |
 | `components/ai-elements/*` | AI Elements components (from the shadcn registry). |
 
@@ -49,7 +48,7 @@ Gemini  (@genkit-ai/google-genai)
 ## Setup
 
 From the repository root, build the workspace packages this app depends on
-(`genkit`, `@genkit-ai/next`, `@genkit-ai/vercel-ai`, `@genkit-ai/google-genai`):
+(`genkit`, `@genkit-ai/vercel-ai`, `@genkit-ai/google-genai`):
 
 ```bash
 cd js
@@ -97,14 +96,24 @@ const transport = useMemo(
 const { messages, status, sendMessage } = useChat({ transport });
 ```
 
-The server side is just a Genkit agent exposed with `appRoute`:
+The server side is one catch-all route that serves the Genkit agents with
+`genkitRouter` from `genkit/http`:
 
 ```ts
-import { appRoute } from '@genkit-ai/next';
-import { weatherAgent } from '@/lib/agents';
+// app/api/chat/[...genkit]/route.ts
+import { genkitRouter } from 'genkit/http';
+import { bankingAgent, weatherAgent } from '@/lib/agents';
 
-export const POST = appRoute(weatherAgent);
+const api = genkitRouter({ basePath: '/api/chat' })
+  .addAgent(weatherAgent, { path: '/weather', public: true })
+  .addAgent(bankingAgent, { path: '/banking', public: true });
+
+export const POST = api.fetch;
 ```
+
+`addAgent` also mounts the agent's `getSnapshot`, `waitForSnapshot` and `abort`
+routes. The demo has no sign-in, so the agents are `public: true`; a real app
+would pass a `contextProvider` instead.
 
 No `ChatSessionStore` is needed on the client — the transport tracks the
 `chatId → snapshotId` mapping for you so multi-turn history and interrupt

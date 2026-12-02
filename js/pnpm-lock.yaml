@@ -38,9 +38,6 @@ importers:
 
   doc-snippets:
     dependencies:
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../plugins/express
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../plugins/google-genai
@@ -534,9 +531,6 @@ importers:
       '@ai-sdk/react':
         specifier: ^3.0.0
         version: 3.0.194(react@19.2.4)(zod@4.6.7)
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../express
       '@types/express':
         specifier: ^4.17.21
         version: 4.17.25
@@ -601,9 +595,6 @@ importers:
       '@genkit-ai/a2ui':
         specifier: workspace:*
         version: link:../../plugins/a2ui
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
@@ -770,9 +761,6 @@ importers:
       '@angular/ssr':
         specifier: ^21.2.27
         version: 21.2.27(da6d4da7c1177d9db8a8bc54634eee10)
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
@@ -869,9 +857,6 @@ importers:
       '@genkit-ai/compat-oai':
         specifier: workspace:*
         version: link:../../plugins/compat-oai
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/firebase':
         specifier: workspace:*
         version: link:../../plugins/firebase
@@ -884,9 +869,6 @@ importers:
       '@genkit-ai/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
-      '@genkit-ai/next':
-        specifier: workspace:*
-        version: link:../../plugins/next
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -915,9 +897,6 @@ importers:
       '@genkit-ai/compat-oai':
         specifier: workspace:*
         version: link:../../plugins/compat-oai
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       dotenv:
         specifier: ^18.0.8
         version: 18.0.8
@@ -980,15 +959,9 @@ importers:
 
   testapps/docs-menu-basic:
     dependencies:
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
-      express:
-        specifier: ^4.21.1
-        version: 4.22.1
       genkit:
         specifier: workspace:*
         version: link:../../genkit
@@ -1030,15 +1003,9 @@ importers:
 
   testapps/durable-streaming:
     dependencies:
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/firebase':
         specifier: workspace:*
         version: link:../../plugins/firebase
-      express:
-        specifier: ^5.1.0
-        version: 5.2.1
       firebase-admin:
         specifier: ^13.8.0
         version: 13.8.0(encoding@0.1.13)
@@ -1046,9 +1013,6 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
     devDependencies:
-      '@types/express':
-        specifier: ^4.17.21
-        version: 4.17.25
       rimraf:
         specifier: ^6.0.1
         version: 6.1.3
@@ -1061,9 +1025,6 @@ importers:
       '@genkit-ai/compat-oai':
         specifier: workspace:*
         version: link:../../plugins/compat-oai
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/firebase':
         specifier: workspace:*
         version: link:../../plugins/firebase
@@ -1076,9 +1037,6 @@ importers:
       '@genkit-ai/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
-      '@genkit-ai/next':
-        specifier: workspace:*
-        version: link:../../plugins/next
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -1104,9 +1062,6 @@ importers:
 
   testapps/express:
     dependencies:
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
@@ -1207,9 +1162,6 @@ importers:
 
   testapps/hono:
     dependencies:
-      '@genkit-ai/fetch':
-        specifier: workspace:*
-        version: link:../../plugins/fetch
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
@@ -1421,9 +1373,6 @@ importers:
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
-      '@genkit-ai/next':
-        specifier: workspace:*
-        version: link:../../plugins/next
       genkit:
         specifier: workspace:*
         version: link:../../genkit
@@ -1568,9 +1517,6 @@ importers:
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
-      '@genkit-ai/next':
-        specifier: workspace:*
-        version: link:../../plugins/next
       '@genkit-ai/vercel-ai':
         specifier: workspace:*
         version: link:../../plugins/vercel-ai
