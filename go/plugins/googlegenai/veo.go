@@ -153,7 +153,7 @@ func extractVeoImageFromRequest(request *ai.ModelRequest) *genai.Image {
 	for _, message := range request.Messages {
 		for _, part := range message.Content {
 			if part.IsMedia() && !part.IsVideo() {
-				_, data, err := inlineData(part)
+				_, data, err := part.InlineData()
 				if err != nil {
 					return nil
 				}
@@ -180,7 +180,7 @@ func extractVeoVideoFromRequest(request *ai.ModelRequest) *genai.Video {
 				continue
 			}
 			if strings.HasPrefix(part.Text, "data:") {
-				contentType, data, err := inlineData(part)
+				contentType, data, err := part.InlineData()
 				if err != nil {
 					return nil
 				}

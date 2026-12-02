@@ -1310,3 +1310,34 @@ func TestParseDataURL(t *testing.T) {
 		})
 	}
 }
+
+func TestPartInlineData(t *testing.T) {
+	tests := []struct {
+		name     string
+		part     *Part
+		wantType string
+		wantData string
+		wantErr  bool
+	}{
+		{name: "media takes the URL's type", part: NewMediaPart("", "data:image/png;base64,aGVsbG8="), wantType: "image/png", wantData: "hello"},
+		{name: "part type wins", part: NewMediaPart("image/jpeg", "data:image/png;base64,aGVsbG8="), wantType: "image/jpeg", wantData: "hello"},
+		{name: "data part reads Data", part: NewDataPart("data:text/plain;base64,ZA=="), wantType: "text/plain", wantData: "d"},
+		{name: "remote URL", part: NewMediaPart("image/png", "https://example.com/cat.png"), wantErr: true},
+		{name: "text part", part: NewTextPart("hi"), wantErr: true},
+		{name: "nil part", part: nil, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotType, gotData, err := tt.part.InlineData()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("InlineData() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if gotType != tt.wantType || string(gotData) != tt.wantData {
+				t.Errorf("InlineData() = %q, %q; want %q, %q", gotType, gotData, tt.wantType, tt.wantData)
+			}
+		})
+	}
+}

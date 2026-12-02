@@ -212,12 +212,9 @@ func partToMCP(p *ai.Part) (mcp.Content, error) {
 		if !strings.HasPrefix(p.Text, "data:") {
 			return nil, fmt.Errorf("media given by URL is not supported")
 		}
-		contentType, data, err := ai.ParseDataURL(p.Text)
+		contentType, data, err := p.InlineData()
 		if err != nil {
 			return nil, err
-		}
-		if p.ContentType != "" {
-			contentType = p.ContentType
 		}
 		encoded := base64.StdEncoding.EncodeToString(data)
 		switch {

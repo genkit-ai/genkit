@@ -851,7 +851,7 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 		if part.IsText() {
 			contentBuilder.WriteString(part.Text)
 		} else if part.IsMedia() {
-			_, data, err := inlineData(part)
+			_, data, err := part.InlineData()
 			if err != nil {
 				return nil, fmt.Errorf("failed to extract media data: %v", err)
 			}
@@ -1055,7 +1055,7 @@ func concatImages(input *ai.ModelRequest, roleFilter []ai.Role) ([]string, error
 				}
 
 				// Get the media type and data
-				mediaType, data, err := inlineData(part)
+				mediaType, data, err := part.InlineData()
 				if err != nil {
 					return nil, fmt.Errorf("failed to extract image data: %v", err)
 				}
@@ -1087,19 +1087,4 @@ func parseThinking(content string) (string, string) {
 
 	rest := thinkingRegex.ReplaceAllString(content, "")
 	return strings.Join(thinkingParts, "\n\n"), strings.TrimSpace(rest)
-}
-
-// inlineData returns the content type and bytes of a media part whose content
-// is inline as a data URL. The part's own content type, when set, takes
-// precedence over the URL's. Ollama cannot fetch a URL, so any other media
-// part is an error.
-func inlineData(p *ai.Part) (contentType string, data []byte, err error) {
-	contentType, data, err = ai.ParseDataURL(p.Text)
-	if err != nil {
-		return "", nil, err
-	}
-	if p.ContentType != "" {
-		contentType = p.ContentType
-	}
-	return contentType, data, nil
 }

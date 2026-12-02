@@ -68,24 +68,6 @@ func configToMap(config any) map[string]any {
 	return s
 }
 
-// inlineData returns the content type and bytes of a media or data part whose
-// content is inline as a data URL. The part's own content type, when set,
-// takes precedence over the URL's.
-func inlineData(p *ai.Part) (contentType string, data []byte, err error) {
-	src := p.Text
-	if p.IsData() {
-		src = p.DataString()
-	}
-	contentType, data, err = ai.ParseDataURL(src)
-	if err != nil {
-		return "", nil, err
-	}
-	if p.ContentType != "" {
-		contentType = p.ContentType
-	}
-	return contentType, data, nil
-}
-
 // newModel creates a model without registering it. The model's config type
 // follows its modality: image models take a [genai.GenerateImagesConfig],
 // everything else speaks generateContent and takes a
@@ -749,7 +731,7 @@ func toGeminiPart(p *ai.Part) (*genai.Part, error) {
 		gp = genai.NewPartFromText(p.Text)
 	case p.IsMedia():
 		if strings.HasPrefix(p.Text, "data:") {
-			contentType, data, err := inlineData(p)
+			contentType, data, err := p.InlineData()
 			if err != nil {
 				return nil, err
 			}
@@ -758,7 +740,7 @@ func toGeminiPart(p *ai.Part) (*genai.Part, error) {
 			gp = genai.NewPartFromURI(p.Text, p.ContentType)
 		}
 	case p.IsData():
-		contentType, data, err := inlineData(p)
+		contentType, data, err := p.InlineData()
 		if err != nil {
 			return nil, err
 		}

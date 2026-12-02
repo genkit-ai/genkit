@@ -54,14 +54,14 @@ func toGeminiFunctionResponsePart(parts []*ai.Part) ([]*genai.FunctionResponsePa
 	for _, p := range parts {
 		switch {
 		case p.IsData():
-			contentType, data, err := inlineData(p)
+			contentType, data, err := p.InlineData()
 			if err != nil {
 				return nil, err
 			}
 			frp = append(frp, genai.NewFunctionResponsePartFromBytes(data, contentType))
 		case p.IsMedia():
 			if strings.HasPrefix(p.Text, "data:") {
-				contentType, data, err := inlineData(p)
+				contentType, data, err := p.InlineData()
 				if err != nil {
 					return nil, err
 				}

@@ -74,14 +74,7 @@ func metadataSignature(metadata map[string]any) []byte {
 // its media type calls for. Anthropic only accepts images in an image block;
 // PDFs and plain text must be sent as document blocks.
 func toAnthropicMediaBlock(p *ai.Part, kind string) (anthropic.ContentBlockParamUnion, error) {
-	src := p.Text
-	if p.IsData() {
-		src = p.DataString()
-	}
-	contentType, data, err := ai.ParseDataURL(src)
-	if p.ContentType != "" {
-		contentType = p.ContentType
-	}
+	contentType, data, err := p.InlineData()
 	if err != nil {
 		return anthropic.ContentBlockParamUnion{}, status.Errorf(ai.ErrInvalidPart, "unable to parse %s part: %w", kind, err)
 	}

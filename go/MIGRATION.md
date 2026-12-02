@@ -766,7 +766,9 @@ import "github.com/genkit-ai/genkit-go/v2/middleware"
 
 These are also new:
 
-- `ai.ParseDataURL(url)` decodes a `data:` URL into its media type and bytes.
+- `(*ai.Part).InlineData()` returns the content type and bytes of a media or
+  data part whose content is an inline `data:` URL, with the part's own
+  content type first. `ai.ParseDataURL(url)` decodes a `data:` URL string.
   Plugins that send inline media no longer accept an `http` or `gs` URL in its
   place: the anthropic and ollama plugins now return an error for one.
 - `ai.MergeAdjacentText(parts)` merges runs of plain text and reasoning parts,

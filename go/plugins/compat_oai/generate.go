@@ -269,7 +269,7 @@ func (g *ModelGenerator) mediaContentPart(p *ai.Part) (openai.ChatCompletionCont
 		return none, status.Errorf(status.ErrInvalidArgument,
 			"%s media must be a data URI: chat completions take audio and files inline, and the plugin does not fetch URLs", contentType)
 	}
-	_, data, err := ai.ParseDataURL(p.Text)
+	_, data, err := p.InlineData()
 	if err != nil {
 		return none, status.Errorf(status.ErrInvalidArgument, "%s media: %w", contentType, err)
 	}

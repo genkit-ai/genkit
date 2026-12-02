@@ -946,6 +946,36 @@ func ParseDataURL(url string) (contentType string, data []byte, err error) {
 	return meta, []byte(text), nil
 }
 
+// InlineData returns the content type and bytes of a media or data part
+// whose content is inline as a "data:" URL. The part's ContentType, when
+// set, takes precedence over the URL's media type. A part of another kind, or
+// one whose content is at a URL such as http or gs, is an error: a plugin
+// that can send such a URL checks for it first.
+//
+//	if strings.HasPrefix(p.Text, "data:") {
+//		contentType, data, err := p.InlineData()
+//		...
+//	}
+func (p *Part) InlineData() (contentType string, data []byte, err error) {
+	var src string
+	switch {
+	case p.IsMedia():
+		src = p.Text
+	case p.IsData():
+		src = p.DataString()
+	default:
+		return "", nil, errors.New("not a media or data part")
+	}
+	contentType, data, err = ParseDataURL(src)
+	if err != nil {
+		return "", nil, err
+	}
+	if p.ContentType != "" {
+		contentType = p.ContentType
+	}
+	return contentType, data, nil
+}
+
 // MergeAdjacentText merges each run of adjacent text parts, and each run of
 // adjacent reasoning parts, into one part. Plugins call it when they fold a
 // stream back into the final message: a stream arrives one delta at a time,
