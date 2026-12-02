@@ -106,7 +106,9 @@ type SystemOne struct {
 
 	// HTTPClient sends the requests. It is the escape hatch to transport
 	// settings: timeouts, proxies, and client middleware. When nil, a
-	// client with a 30-second timeout is used.
+	// client with a 30-second timeout is used, except for a server reached
+	// through its own SDK, such as [GoogleAI], which gets the SDK's default
+	// client and leaves deadlines to the context and the SDK's retries.
 	HTTPClient *http.Client
 
 	// Headers are sent on every request, after the authorization header.
@@ -266,8 +268,15 @@ func (s *SystemOne) Init(ctx context.Context) []api.Action {
 	for key, values := range s.Headers {
 		headers[http.CanonicalHeaderKey(key)] = slices.Clone(values)
 	}
+	// A server reached through its own SDK takes the caller's client as it
+	// is, so a fixed timeout does not cap each of the SDK's attempts,
+	// including the time the server spends fetching media by URL.
+	httpClient := s.HTTPClient
+	if httpClient == nil && s.preset.transport == nil {
+		httpClient = &http.Client{Timeout: systemone.RequestTimeout}
+	}
 	client := &systemone.Client{
-		HTTP:    cmp.Or(s.HTTPClient, &http.Client{Timeout: systemone.RequestTimeout}),
+		HTTP:    httpClient,
 		BaseURL: strings.TrimSuffix(baseURL, "/"),
 		APIKey:  apiKey,
 		Headers: headers,

@@ -402,7 +402,8 @@ whole request and retries it on its own policy, so `Config.Extra` is refused,
 and `Path`, `ModelsPath`, `Route`, and `Unwrap` do not apply. `BaseURL` can
 point at a proxy that forwards the Gemini API; when it is empty,
 `GOOGLE_GEMINI_BASE_URL` does, as it does for the `googlegenai` plugin.
-`HTTPClient` and `Headers` reach the SDK's transport.
+`HTTPClient` and `Headers` reach the SDK's transport. With no `HTTPClient`, the
+SDK's default client applies, with no timeout beyond the context's.
 
 ### Cloudflare Workers AI
 

@@ -47,7 +47,8 @@ import (
 // can point at a proxy that forwards the Gemini API; when it is empty, the
 // SDK's default applies, which GOOGLE_GEMINI_BASE_URL overrides as it does
 // for the googlegenai plugin. HTTPClient and Headers reach the SDK's
-// transport.
+// transport; with no HTTPClient, the SDK's default client applies, with no
+// timeout beyond the context's.
 func GoogleAI() *SystemOne {
 	return &SystemOne{
 		Provider: "googleai-decisions",
