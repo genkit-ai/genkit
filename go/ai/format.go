@@ -665,7 +665,8 @@ func (e *enumHandler) parseEnum(text string) (string, error) {
 
 // itemSchema returns the items schema of the array schema for the model's
 // instructions, with the array's definitions beside it, so that a $ref in an
-// item, which a recursive item type has, still resolves.
+// item, which a recursive item type has, still resolves. Definitions the items
+// schema has itself are kept, and win over the array's on a name clash.
 func itemSchema(schema map[string]any) any {
 	items, ok := schema["items"].(map[string]any)
 	if !ok {
@@ -673,10 +674,20 @@ func itemSchema(schema map[string]any) any {
 	}
 	var out map[string]any
 	for _, key := range []string{"$defs", "definitions"} {
-		if defs, ok := schema[key]; ok {
-			if out == nil {
-				out = maps.Clone(items)
-			}
+		defs, ok := schema[key]
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(items)
+		}
+		arrayDefs, arrayOK := defs.(map[string]any)
+		itemDefs, itemOK := items[key].(map[string]any)
+		if arrayOK && itemOK {
+			merged := maps.Clone(arrayDefs)
+			maps.Copy(merged, itemDefs)
+			out[key] = merged
+		} else if !itemOK {
 			out[key] = defs
 		}
 	}

@@ -1448,3 +1448,29 @@ func TestArrayFormatsCarryDefinitions(t *testing.T) {
 		t.Error("Handler() modified the items schema")
 	}
 }
+
+func TestItemSchemaMergesDefinitions(t *testing.T) {
+	itemDefs := map[string]any{"Leaf": map[string]any{"type": "string"}, "Shared": map[string]any{"type": "integer"}}
+	schema := map[string]any{
+		"type":  "array",
+		"items": map[string]any{"$ref": "#/$defs/Node", "$defs": itemDefs},
+		"$defs": map[string]any{"Node": map[string]any{"type": "object"}, "Shared": map[string]any{"type": "boolean"}},
+	}
+	got := itemSchema(schema).(map[string]any)
+	want := map[string]any{
+		"Node":   map[string]any{"type": "object"},
+		"Leaf":   map[string]any{"type": "string"},
+		"Shared": map[string]any{"type": "integer"},
+	}
+	if diff := cmp.Diff(want, got["$defs"]); diff != "" {
+		t.Errorf("itemSchema() $defs mismatch (-want +got):\n%s", diff)
+	}
+	if len(itemDefs) != 2 {
+		t.Errorf("itemSchema() modified the items' $defs: %v", itemDefs)
+	}
+
+	plain := map[string]any{"type": "object"}
+	if got := itemSchema(map[string]any{"type": "array", "items": plain}); !cmp.Equal(got, any(plain)) {
+		t.Errorf("itemSchema() without definitions = %v, want the items schema unchanged", got)
+	}
+}
