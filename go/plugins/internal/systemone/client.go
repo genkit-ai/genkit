@@ -117,7 +117,7 @@ type Request struct {
 	// videos.
 	Extra map[string]any
 	// MediaResolution is the resolution images and video are read at, for
-	// a wire that takes one.
+	// a server that takes one.
 	MediaResolution string
 }
 
@@ -178,7 +178,8 @@ func (m ModelInfo) Model() string {
 
 // Client posts questions to one endpoint.
 type Client struct {
-	// HTTP sends the requests.
+	// HTTP sends the requests. It is unused, and may be nil, when the
+	// endpoint has a Transport.
 	HTTP *http.Client
 	// BaseURL is the origin the endpoint's paths are joined to.
 	BaseURL string
