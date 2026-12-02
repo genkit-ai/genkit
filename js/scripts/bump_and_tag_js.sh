@@ -42,13 +42,11 @@ bump_version js/ai @genkit-ai/ai ai-v
 bump_version js/genkit genkit
 
 # plugins
-bump_version js/plugins/evaluators @genkit-ai/evaluator evaluator-v
 bump_version js/plugins/firebase @genkit-ai/firebase firebase-v
 bump_version js/plugins/google-cloud @genkit-ai/google-cloud google-cloud-v
 bump_version js/plugins/next @genkit-ai/next next-v
 bump_version js/plugins/ollama genkitx-ollama
 bump_version js/plugins/vertexai @genkit-ai/vertexai vertexai-v
-bump_version js/plugins/checks @genkit-ai/checks checks-v
 bump_version js/plugins/mcp @genkit-ai/mcp mcp-v
 bump_version js/plugins/express @genkit-ai/express express-v
 bump_version js/plugins/compat-oai @genkit-ai/compat-oai compat-oai-v

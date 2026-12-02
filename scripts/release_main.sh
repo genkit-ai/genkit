@@ -48,8 +48,6 @@ JS_PACKAGES=(
   js/plugins/google-cloud
   js/plugins/ollama
   js/plugins/vertexai
-  js/plugins/evaluators
-  js/plugins/checks
   js/plugins/mcp
   js/plugins/express
   js/plugins/next

@@ -13,7 +13,6 @@
     "plugins/google-cloud",
     "plugins/middleware",
     "plugins/next",
-    "plugins/evaluators",
     "plugins/mcp",
     "plugins/ollama"
   ],

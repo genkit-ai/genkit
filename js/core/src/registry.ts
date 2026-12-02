@@ -40,7 +40,6 @@ const ACTION_TYPES = [
   'custom',
   'dynamic-action-provider',
   'embedder',
-  'evaluator',
   'executable-prompt',
   'flow',
   'model',

@@ -29,7 +29,7 @@ export const pdfStore = vectraStore({
   embedder: googleAI.embedder('gemini-embedding-001'),
 });
 
-// Define a simple RAG flow, we will evaluate this flow
+// Define a simple RAG flow
 export const pdfQA = ai.defineFlow(
   {
     name: 'pdfQA',

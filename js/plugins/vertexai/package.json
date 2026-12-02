@@ -64,10 +64,6 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
-    "./evaluation": {
-      "types": "./lib/evaluation/index.d.ts",
-      "default": "./lib/evaluation/index.js"
-    },
     "./modelgarden": {
       "types": "./lib/modelgarden/index.d.ts",
       "default": "./lib/modelgarden/index.js"
@@ -75,9 +71,6 @@
   },
   "typesVersions": {
     "*": {
-      "evaluation": [
-        "lib/evaluation/index.d.ts"
-      ],
       "modelgarden": [
         "lib/modelgarden/index.d.ts"
       ]

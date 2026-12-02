@@ -2,7 +2,7 @@
 
 Comprehensive test app that exercises nearly every Genkit feature: generation,
 streaming, structured output, tool calling, Dotprompt, RAG, multimodal,
-evaluators, TTS, and custom model middleware. Uses Google AI (Gemini) with
+TTS, and custom model middleware. Uses Google AI (Gemini) with
 Google Cloud telemetry.
 
 ## Features Demonstrated
@@ -19,7 +19,6 @@ Google Cloud telemetry.
 | Tool Calling | `toolTester` | Generate joke using a tool |
 | Math Tool | `gablorkenFlow` | Custom gablorken calculator tool |
 | TTS | `tts-flow` | Text-to-speech generation |
-| LLM-as-Judge | `llmJudgeFlow` | Evaluate output quality with a model |
 | Custom Middleware | `constrainedFlow` | Simulated constrained generation |
 
 ## Setup

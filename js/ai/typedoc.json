@@ -2,7 +2,6 @@
   "entryPoints": [
     "src/index.ts",
     "src/embedder.ts",
-    "src/evaluator.ts",
     "src/model.ts",
     "src/model/middleware.ts",
     "src/extract.ts",
