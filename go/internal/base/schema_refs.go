@@ -26,6 +26,12 @@ import "strings"
 // produces, becomes an open object schema, since inlining it would never
 // end. Other references are left as they are. schema is not modified; when it
 // has no definitions it is returned as is.
+//
+// A recursive type is therefore only described down to its first repeat: for
+// a Node whose root is written out, the root and one level of children. Below
+// that, any object is accepted, and a provider's strict mode, which closes
+// every object, accepts only {} there. Output deeper than that then fails
+// validation against the original schema if the type has required fields.
 func InlineSchemaRefs(schema map[string]any) map[string]any {
 	defs, _ := schema["$defs"].(map[string]any)
 	legacy, _ := schema["definitions"].(map[string]any)
@@ -66,9 +72,10 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 						out[k] = x
 					}
 					for k, x := range v {
-						if k != "$ref" {
-							out[k] = inline(x, false)
+						if k == "$ref" || root && (k == "$defs" || k == "definitions") {
+							continue
 						}
+						out[k] = inline(x, false)
 					}
 					return out
 				}

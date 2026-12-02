@@ -47,6 +47,11 @@ func TestInlineSchemaRefs(t *testing.T) {
 			want: map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "number"}, "b": map[string]any{"type": "number"}}},
 		},
 		{
+			name: "a root $ref is resolved and its definitions removed",
+			in:   `{"$ref":"#/$defs/Node","description":"root","$defs":{"Node":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/$defs/Node"}}}}}}`,
+			want: map[string]any{"type": "object", "description": "root", "properties": map[string]any{"kids": map[string]any{"type": "array", "items": open}}},
+		},
+		{
 			name: "other refs and a property named definitions are kept",
 			in:   `{"type":"object","properties":{"definitions":{"type":"string"},"u":{"$ref":"https://example.com/u.json"}},"$defs":{"P":{"type":"number"}}}`,
 			want: map[string]any{"type": "object", "properties": map[string]any{"definitions": map[string]any{"type": "string"}, "u": map[string]any{"$ref": "https://example.com/u.json"}}},
