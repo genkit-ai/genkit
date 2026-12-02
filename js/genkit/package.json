@@ -146,6 +146,10 @@
     "./http": {
       "types": "./lib/http.d.ts",
       "default": "./lib/http.js"
+    },
+    "./http/node": {
+      "types": "./lib/http-node.d.ts",
+      "default": "./lib/http-node.js"
     }
   },
   "typesVersions": {
@@ -197,6 +201,9 @@
       ],
       "http": [
         "lib/http.d.ts"
+      ],
+      "http/node": [
+        "lib/http-node.d.ts"
       ]
     }
   }
