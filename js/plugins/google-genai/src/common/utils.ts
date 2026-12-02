@@ -145,6 +145,19 @@ export function extractVersion(
 }
 
 /**
+ * The namespaces model and embedder actions can be registered under.
+ * `modelName` strips each of them (the prefixes below are built from this
+ * list), so the model version can be read back from an action name.
+ */
+const PLUGIN_NAMESPACES = ['googleai', 'vertexai', 'googlegenai'] as const;
+export type PluginNamespace = (typeof PLUGIN_NAMESPACES)[number];
+
+const PREFIXES_TO_REMOVE = new RegExp(
+  `(background-model|models?|embedders|${PLUGIN_NAMESPACES.join('|')})/`,
+  'g'
+);
+
+/**
  * Gets the model name without certain prefixes..
  * e.g. for "models/googleai/gemini-2.5-pro" it returns just 'gemini-2.5-pro'
  * @param name A string containing the model string with possible prefixes
@@ -152,11 +165,7 @@ export function extractVersion(
  */
 export function modelName(name?: string): string | undefined {
   if (!name) return name;
-
-  // Remove any of these prefixes:
-  const prefixesToRemove =
-    /background-model\/|model\/|models\/|embedders\/|googleai\/|vertexai\//g;
-  return name.replace(prefixesToRemove, '');
+  return name.replace(PREFIXES_TO_REMOVE, '');
 }
 
 /**
