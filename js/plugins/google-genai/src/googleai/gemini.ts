@@ -79,12 +79,10 @@ import {
   GenerateContentResponse,
   GenerationConfig,
   GoogleAIPluginOptions,
-  GoogleSearchRetrievalTool,
   Model,
   SafetySetting,
   Tool,
   ToolConfig,
-  UrlContextTool,
 } from './types.js';
 import {
   DEFAULT_NAMESPACE,
@@ -1135,13 +1133,13 @@ export function defineModel(
         tools.push({
           googleSearch:
             googleSearchRetrieval === true ? {} : googleSearchRetrieval,
-        } as GoogleSearchRetrievalTool);
+        });
       }
 
       if (googleSearch || google_search) {
         tools.push({
           google_search: google_search || googleSearch,
-        }) as GoogleSearchRetrievalTool;
+        });
       }
 
       if (fileSearch) {
@@ -1153,7 +1151,7 @@ export function defineModel(
       if (urlContext) {
         tools.push({
           urlContext: urlContext === true ? {} : urlContext,
-        } as UrlContextTool);
+        });
       }
 
       if (useInteractions) {
@@ -1233,22 +1231,24 @@ export function defineModel(
         };
       }
 
-      if (toolConfigConfig) {
+      if (isObject(toolConfigConfig)) {
+        // A copy: toolConfigConfig is the caller's own object (request.config
+        // is only copied one level deep), and the key is renamed below.
+        const userToolConfig = { ...toolConfigConfig };
         // We need it in snake case or it doesn't work
-        const toolConfigRecord = toolConfigConfig as Record<string, unknown>;
         if (
           Object.hasOwnProperty.call(
-            toolConfigRecord,
+            userToolConfig,
             'includeServerSideToolInvocations'
           )
         ) {
-          toolConfigRecord['include_server_side_tool_invocations'] =
-            toolConfigRecord['includeServerSideToolInvocations'];
-          delete toolConfigRecord['includeServerSideToolInvocations'];
+          userToolConfig['include_server_side_tool_invocations'] =
+            userToolConfig['includeServerSideToolInvocations'];
+          delete userToolConfig['includeServerSideToolInvocations'];
         }
         toolConfig = {
           ...toolConfig,
-          ...toolConfigRecord,
+          ...userToolConfig,
         };
       }
 
@@ -1559,9 +1559,6 @@ export function defineModel(
       }
 
       const candidates = response.candidates || [];
-      if ((response.candidates as any)?.['undefined']) {
-        candidates.push((response.candidates as any)['undefined']);
-      }
       if (!candidates.length) {
         throw new GenkitError({
           status: 'FAILED_PRECONDITION',
