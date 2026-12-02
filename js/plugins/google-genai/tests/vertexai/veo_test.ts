@@ -93,6 +93,7 @@ describe('Vertex AI Veo', () => {
       const ref = model(knownModelName);
       assert.strictEqual(ref.name, `vertexai/${knownModelName}`);
       assert.ok(ref.info?.supports?.media);
+      assert.strictEqual(ref.info?.supports?.longRunning, true);
     });
 
     it('should return a ModelReference for an unknown model using generic info', () => {

@@ -79,6 +79,18 @@ describe('Deep Research', () => {
     ],
   };
 
+  describe('model()', () => {
+    it('marks known and generic models as long-running', () => {
+      for (const name of Object.keys(TEST_ONLY.KNOWN_MODELS)) {
+        assert.strictEqual(model(name).info?.supports?.longRunning, true);
+      }
+      assert.strictEqual(
+        TEST_ONLY.GENERIC_MODEL.info?.supports?.longRunning,
+        true
+      );
+    });
+  });
+
   describe('hidden models', () => {
     it('keeps deep-research-pro-preview-12-2025 usable, with a stage', () => {
       const ref = model('deep-research-pro-preview-12-2025');

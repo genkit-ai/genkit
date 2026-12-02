@@ -104,10 +104,7 @@ describe('Vertex AI Deep Research', () => {
     it('returns a known model with long-running support', () => {
       const ref = model(MODEL_NAME);
       assert.strictEqual(ref.name, `vertexai/${MODEL_NAME}`);
-      // `longRunning` isn't in the ModelInfo type, so check it with `in`.
-      const supports = ref.info?.supports;
-      assert.ok(supports && 'longRunning' in supports);
-      assert.strictEqual(supports.longRunning, true);
+      assert.strictEqual(ref.info?.supports?.longRunning, true);
       assert.ok(Object.keys(TEST_ONLY.KNOWN_MODELS).includes(MODEL_NAME));
     });
 

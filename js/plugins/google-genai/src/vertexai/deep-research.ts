@@ -97,20 +97,17 @@ export type DeepResearchConfig = InferOutput<DeepResearchConfigSchemaType>;
 
 type ConfigSchemaType = DeepResearchConfigSchemaType;
 
-// `longRunning` isn't in ModelInfo's `supports` type, but Genkit requires it
-// at runtime for background models (generateOperation). Declaring `supports`
-// separately keeps it without a cast (excess-property checks only apply to
-// object literals written in place).
-const DEEP_RESEARCH_SUPPORTS = {
-  multiturn: true,
-  media: true,
-  tools: true,
-  toolChoice: false,
-  systemRole: false,
-  output: ['text', 'media'],
-  longRunning: true,
+const DEEP_RESEARCH_INFO: ModelInfo = {
+  supports: {
+    multiturn: true,
+    media: true,
+    tools: true,
+    toolChoice: false,
+    systemRole: false,
+    output: ['text', 'media'],
+    longRunning: true,
+  },
 };
-const DEEP_RESEARCH_INFO: ModelInfo = { supports: DEEP_RESEARCH_SUPPORTS };
 
 function commonRef(
   name: string,
