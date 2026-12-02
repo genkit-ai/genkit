@@ -19,7 +19,9 @@
     "build": "genversion -esf src/core/__codegen/version.ts && rimraf ./lib && tsc",
     "build:watch": "tsc --watch",
     "genversion": "genversion -esf src/core/__codegen/version.ts",
-    "test": "tsc -p tsconfig.test.json && node --import tsx --test \"tests/**/*_test.ts\"",
+    "lint": "depcruise src tests --config .dependency-cruiser.cjs --ignore-known",
+    "lint:baseline": "depcruise src tests --config .dependency-cruiser.cjs --baseline --baseline-mode shrink-only",
+    "test": "pnpm lint && tsc -p tsconfig.test.json && node --import tsx --test \"tests/**/*_test.ts\"",
     "test:watch": "node --watch --import tsx --test \"tests/**/*_test.ts\"",
     "test:single": "node --import tsx --test"
   },
@@ -55,6 +57,7 @@
     "@types/ws": "^8.5.10",
     "@valibot/to-json-schema": "^1.8.0",
     "arktype": "^2.2.9",
+    "dependency-cruiser": "^18.7.2",
     "genversion": "^3.2.0",
     "rimraf": "^6.0.1",
     "tsx": "^4.19.2",
