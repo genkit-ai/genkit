@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 )
 
 func TestCompileQuestionsRejects(t *testing.T) {

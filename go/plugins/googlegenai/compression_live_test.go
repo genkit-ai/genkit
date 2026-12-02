@@ -14,27 +14,33 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package googlegenai_test
 
 import (
 	"cmp"
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
-	"github.com/firebase/genkit/go/v2/ai/tool"
-	genkitx "github.com/firebase/genkit/go/v2/exp"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 	gocmp "github.com/google/go-cmp/cmp"
 )
 
+// TestContextCompressionLive runs the context compression middleware against
+// Gemini. It lives with the plugin it calls: the middleware is in the core
+// module, which does not depend on any plugin.
+//
 // To run: GEMINI_API_KEY=... go test -run TestContextCompressionLive -v
 
 const (
@@ -94,7 +100,7 @@ func checkLastViewResolves(t *testing.T, rec *viewRecorder, history []*ai.Messag
 	t.Helper()
 	last := rec.views[len(rec.views)-1]
 	t.Logf("last view: %q", texts(last))
-	if diff := gocmp.Diff(texts(last), texts(ResolveCompressedHistory(history[:len(history)-1]))); diff != "" {
+	if diff := gocmp.Diff(texts(last), texts(middlewarex.ResolveCompressedHistory(history[:len(history)-1]))); diff != "" {
 		t.Errorf("resolved history differs from the last view (-view +resolved):\n%s", diff)
 	}
 	return last
@@ -139,11 +145,11 @@ func TestContextCompressionLive(t *testing.T) {
 			ai.WithTools(searchReports, fetchReport),
 			ai.WithMaxTurns(10),
 			ai.WithUse(
-				&ContextCompression{
+				&middlewarex.ContextCompression{
 					MaxInputTokens:             900,
-					DedupeToolResponses:        &CompressionDedupe{},
-					TruncateToolResponses:      &CompressionToolTruncation{MaxChars: 200, PreserveRecent: 1},
-					Summarize:                  &CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
+					DedupeToolResponses:        &middlewarex.CompressionDedupe{},
+					TruncateToolResponses:      &middlewarex.CompressionToolTruncation{MaxChars: 200, PreserveRecent: 1},
+					Summarize:                  &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 					SkipSummarizationThreshold: 0.3,
 				},
 				rec.middleware(),
@@ -191,9 +197,9 @@ func TestContextCompressionLive(t *testing.T) {
 				return nil
 			}),
 			ai.WithUse(
-				&ContextCompression{
+				&middlewarex.ContextCompression{
 					MaxInputTokens:        900,
-					TruncateToolResponses: &CompressionToolTruncation{MaxChars: 200, PreserveRecent: 1},
+					TruncateToolResponses: &middlewarex.CompressionToolTruncation{MaxChars: 200, PreserveRecent: 1},
 				},
 				rec.middleware(),
 			),
@@ -225,9 +231,9 @@ func TestContextCompressionLive(t *testing.T) {
 				}
 				return "published", nil
 			})
-		mw := &ContextCompression{
+		mw := &middlewarex.ContextCompression{
 			MaxInputTokens:        700,
-			TruncateToolResponses: &CompressionToolTruncation{MaxChars: 150, PreserveRecent: 1},
+			TruncateToolResponses: &middlewarex.CompressionToolTruncation{MaxChars: 150, PreserveRecent: 1},
 		}
 		rec := &viewRecorder{}
 		opts := []ai.GenerateOption{ai.WithModelName(liveModel), ai.WithTools(fetchReport, publish), ai.WithMaxTurns(10), ai.WithUse(mw, rec.middleware())}
@@ -280,9 +286,9 @@ func TestContextCompressionLive(t *testing.T) {
 			aix.InlinePrompt{
 				ai.WithModelName(liveModel),
 				ai.WithSystem("You are a concise assistant. Acknowledge notes in one short sentence."),
-				ai.WithUse(&ContextCompression{
+				ai.WithUse(&middlewarex.ContextCompression{
 					MaxInputTokens: 500,
-					Summarize:      &CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
+					Summarize:      &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 				}),
 			},
 			aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
@@ -331,15 +337,15 @@ func TestContextCompressionLive(t *testing.T) {
 			t.Errorf("session messages carry no boundary, want the compression recorded")
 		}
 		msgs := snap.State.Messages
-		if view := ResolveCompressedHistory(msgs[:len(msgs)-1]); !hasMessageFlag(view[0], ccSummaryMessage) {
+		if view := middlewarex.ResolveCompressedHistory(msgs[:len(msgs)-1]); !hasMessageFlag(view[0], ccSummaryMessage) {
 			t.Errorf("resolved session = %v, want it to start with the summary", texts(view))
 		}
 	})
 
 	t.Run("summary carries facts into later calls", func(t *testing.T) {
-		mw := &ContextCompression{
+		mw := &middlewarex.ContextCompression{
 			MaxInputTokens: 400,
-			Summarize:      &CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
+			Summarize:      &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 		}
 		history := []*ai.Message{
 			userMsg("Remember this for later: my project codename is BLUE-HERON-7."),
@@ -404,7 +410,7 @@ func TestContextCompressionLive(t *testing.T) {
 			ai.WithPrompt("Read the Project Alpha audit."),
 			ai.WithTools(readPage),
 			ai.WithMaxTurns(10),
-			ai.WithUse(&ContextCompression{MaxMessages: 5}, rec.middleware()),
+			ai.WithUse(&middlewarex.ContextCompression{MaxMessages: 5}, rec.middleware()),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -423,3 +429,74 @@ func TestContextCompressionLive(t *testing.T) {
 		}
 	})
 }
+
+// The compression middleware records its work on message metadata under
+// "contextCompression", the wire contract it shares with JS. These read it.
+const (
+	compressionKey   = "contextCompression"
+	ccInputTokens    = "inputTokens"
+	ccSummary        = "summary"
+	ccSummaryMessage = "summaryMessage"
+)
+
+// compressionMeta returns the "contextCompression" object of md, or nil.
+func compressionMeta(md map[string]any) map[string]any {
+	cc, _ := md[compressionKey].(map[string]any)
+	return cc
+}
+
+// hasMessageFlag reports whether m's "contextCompression" object sets flag.
+func hasMessageFlag(m *ai.Message, flag string) bool {
+	if m == nil {
+		return false
+	}
+	set, _ := compressionMeta(m.Metadata)[flag].(bool)
+	return set
+}
+
+// isPinned reports whether compaction must keep m: prompt scaffolding, or the
+// message that carries output-format instructions.
+func isPinned(m *ai.Message) bool {
+	if m == nil {
+		return false
+	}
+	return aix.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
+}
+
+// stats returns the compression stats on resp, or nil.
+func stats(resp *ai.ModelResponse) map[string]any {
+	custom, _ := resp.Custom.(map[string]any)
+	s, _ := custom[compressionKey].(map[string]any)
+	return s
+}
+
+// toolMessages returns the tool messages of msgs.
+func toolMessages(msgs []*ai.Message) []*ai.Message {
+	var out []*ai.Message
+	for _, m := range msgs {
+		if m.Role == ai.RoleTool {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// texts returns the first text of each message, for comparing message lists.
+func texts(msgs []*ai.Message) []string {
+	out := make([]string, len(msgs))
+	for i, m := range msgs {
+		switch {
+		case len(m.Content) == 0:
+		case m.Content[0].IsToolRequest():
+			out[i] = string(m.Role) + ":call " + m.Content[0].ToolRequest.Name
+		case m.Content[0].IsToolResponse():
+			out[i] = string(m.Role) + ":result " + m.Content[0].ToolResponse.Name
+		default:
+			out[i] = string(m.Role) + ":" + m.Content[0].Text
+		}
+	}
+	return out
+}
+
+func userMsg(text string) *ai.Message  { return ai.NewUserTextMessage(text) }
+func modelMsg(text string) *ai.Message { return ai.NewModelTextMessage(text) }

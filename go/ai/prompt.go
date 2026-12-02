@@ -31,16 +31,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/v2/core/schema"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
 
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Prompt is an executable prompt with typed input and output.

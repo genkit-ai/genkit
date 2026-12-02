@@ -22,7 +22,7 @@ The plugin supports a wide range of capabilities, relying on the models you have
 ### Installation
 
 ```bash
-go get github.com/firebase/genkit/go/v2/plugins/ollama
+go get github.com/genkit-ai/genkit-go/plugins/ollama
 ```
 
 ### Configuration
@@ -33,8 +33,8 @@ You can configure the Ollama plugin with your server address. By default, Ollama
 import (
  "context"
 
- genkit "github.com/firebase/genkit/go/v2"
- "github.com/firebase/genkit/go/v2/plugins/ollama"
+ genkit "github.com/genkit-ai/genkit-go/v2"
+ "github.com/genkit-ai/genkit-go/plugins/ollama"
 )
 
 func main() {
@@ -93,9 +93,9 @@ import (
  "fmt"
  "log"
 
- genkit "github.com/firebase/genkit/go/v2"
- "github.com/firebase/genkit/go/v2/ai"
- "github.com/firebase/genkit/go/v2/plugins/ollama"
+ genkit "github.com/genkit-ai/genkit-go/v2"
+ "github.com/genkit-ai/genkit-go/v2/ai"
+ "github.com/genkit-ai/genkit-go/plugins/ollama"
 )
 
 func main() {
@@ -123,7 +123,7 @@ The plugin provides an `ollama.Ptr` helper function to easily initialize optiona
 :::
 
 ```go
-import "github.com/firebase/genkit/go/v2/plugins/ollama"
+import "github.com/genkit-ai/genkit-go/plugins/ollama"
 
 resp, err := genkit.Generate(ctx, g,
  ai.WithModel(m),

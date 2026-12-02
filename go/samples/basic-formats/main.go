@@ -54,12 +54,12 @@ import (
 	"log"
 	"net/http"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
-	"github.com/firebase/genkit/go/v2/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"google.golang.org/genai"
 )
 

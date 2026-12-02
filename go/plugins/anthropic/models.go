@@ -20,7 +20,7 @@ import (
 	"context"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // Capability sets shared by the entries below. claudeSupports is what every

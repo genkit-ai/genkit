@@ -23,7 +23,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 func TestWrapAPIErrorNil(t *testing.T) {

@@ -28,9 +28,9 @@ endpoint.
 import (
     "context"
 
-    genkit "github.com/firebase/genkit/go/v2"
-    "github.com/firebase/genkit/go/v2/ai"
-    "github.com/firebase/genkit/go/v2/plugins/compat_oai/xai"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 )
 
 ctx := context.Background()

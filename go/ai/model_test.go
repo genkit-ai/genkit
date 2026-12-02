@@ -21,7 +21,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 func TestValidateSupport(t *testing.T) {

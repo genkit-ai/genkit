@@ -30,7 +30,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // Opening a named pipe blocks until a writer appears, so the mode is checked

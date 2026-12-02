@@ -24,9 +24,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/ollama"
+	"github.com/genkit-ai/genkit-go/plugins/ollama"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // getContentTypeFromExtension returns a MIME type based on file extension

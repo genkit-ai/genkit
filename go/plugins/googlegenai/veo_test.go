@@ -19,11 +19,11 @@ import (
 	"fmt"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"google.golang.org/genai"
 )
 

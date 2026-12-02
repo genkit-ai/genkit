@@ -21,8 +21,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // This example demonstrates defining a simple flow.

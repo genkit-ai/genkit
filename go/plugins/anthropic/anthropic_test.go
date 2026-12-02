@@ -26,13 +26,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through

@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // constructors holds one closure per exported Define* entry point in this

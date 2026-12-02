@@ -23,7 +23,7 @@ import (
 
 // modulePath is this module's path, as it appears in the go.mod of programs
 // that depend on Genkit.
-const modulePath = "github.com/firebase/genkit/go/v2"
+const modulePath = "github.com/genkit-ai/genkit-go/v2"
 
 // Version is the version of the Genkit module the running program was built
 // against, without the "v" prefix (e.g. "1.11.0"). It is read from the

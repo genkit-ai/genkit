@@ -77,8 +77,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
+	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/invopop/jsonschema"
 )
 

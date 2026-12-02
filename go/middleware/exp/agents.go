@@ -25,13 +25,13 @@ import (
 	"sync"
 	"time"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/core/status"
-	genkitx "github.com/firebase/genkit/go/v2/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // agentsMarker tags the system prompt part injected by this middleware. The
@@ -92,7 +92,7 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 // system prompt.
 //
 // When the model calls a delegation tool the middleware resolves the target
-// agent from the registry (via the [github.com/firebase/genkit/go/v2.Genkit]
+// agent from the registry (via the [github.com/genkit-ai/genkit-go/v2.Genkit]
 // instance carried on the context), optionally forwards recent conversation
 // history, runs the sub-agent with the task, and returns its response as the
 // tool result.

@@ -19,8 +19,8 @@ package exp
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the

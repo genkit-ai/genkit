@@ -15,11 +15,11 @@
 package main
 
 import (
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	genkitx "github.com/firebase/genkit/go/v2/exp"
-	middlewarex "github.com/firebase/genkit/go/v2/middleware/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 // defineOrchestratorAgent demonstrates the experimental Agents middleware: an

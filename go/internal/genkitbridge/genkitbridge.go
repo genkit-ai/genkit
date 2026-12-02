@@ -27,7 +27,7 @@ package genkitbridge
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // RegistryOf returns the [api.Registry] backing host, which must be a

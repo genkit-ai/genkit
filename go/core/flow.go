@@ -22,9 +22,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/tracing"
-	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // A Flow is a user-defined Action. A Flow[In, Out, Stream] represents a function from In to Out.
@@ -37,7 +37,7 @@ type Flow[In, Out, Stream any] struct {
 }
 
 // FlowStreamValue is either a streamed chunk or the final output of a flow,
-// the flow counterpart of [github.com/firebase/genkit/go/v2/ai.StreamValue].
+// the flow counterpart of [github.com/genkit-ai/genkit-go/v2/ai.StreamValue].
 type FlowStreamValue[Out, Stream any] struct {
 	Done   bool
 	Chunk  Stream // valid if Done is false

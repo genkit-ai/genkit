@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package exp provides experimental PostgreSQL integrations for Genkit's agent
-// runtime (see [github.com/firebase/genkit/go/v2/ai/exp]).
+// runtime (see [github.com/genkit-ai/genkit-go/v2/ai/exp]).
 //
 // The [PostgresSessionStore] persists agent session snapshots in PostgreSQL. It
 // resolves its connection pool from the PostgreSQL plugin registered with the
@@ -58,10 +58,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/postgresql"
+	"github.com/genkit-ai/genkit-go/plugins/postgresql"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // Values of the kind column.
@@ -89,7 +89,7 @@ const (
 	// layoutComment marks a table this store created, and the version of its
 	// layout, so a later version can recognize and migrate it. The DDL quotes
 	// it as a string literal, so it must not contain a single quote.
-	layoutComment = "Genkit agent session snapshots, layout 1 (github.com/firebase/genkit/go/v2/plugins/postgresql/exp)"
+	layoutComment = "Genkit agent session snapshots, layout 1 (github.com/genkit-ai/genkit-go/plugins/postgresql/exp)"
 )
 
 // txOptions runs the store's transactions at READ COMMITTED, whatever the

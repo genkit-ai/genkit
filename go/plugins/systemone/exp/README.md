@@ -28,7 +28,7 @@ type serves every model that speaks it, and a fallback from one to another
 needs no second type.
 
 ```go
-import systemonex "github.com/firebase/genkit/go/v2/plugins/systemone/exp"
+import systemonex "github.com/genkit-ai/genkit-go/plugins/systemone/exp"
 
 // The options of a choice belong to their type, with their criteria.
 type Dept string

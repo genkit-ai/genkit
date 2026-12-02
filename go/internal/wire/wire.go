@@ -29,8 +29,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // Request is the body of a POST to an action.

@@ -348,7 +348,7 @@ func TestErrorArgsUseTheWrapVerb(t *testing.T) {
 			packages.NeedImports | packages.NeedDeps | packages.NeedTypes |
 			packages.NeedSyntax | packages.NeedTypesInfo,
 	}
-	pkgs, err := packages.Load(cfg, "github.com/firebase/genkit/go/v2/...")
+	pkgs, err := packages.Load(cfg, "github.com/genkit-ai/genkit-go/v2/...")
 	if err != nil {
 		t.Fatalf("loading packages: %v", err)
 	}
@@ -424,7 +424,7 @@ func calleeName(info *types.Info, call *ast.CallExpr) (string, bool) {
 		return "", false
 	}
 	pkgName, ok := info.Uses[ident].(*types.PkgName)
-	if !ok || pkgName.Imported().Path() != "github.com/firebase/genkit/go/v2/core/status" {
+	if !ok || pkgName.Imported().Path() != "github.com/genkit-ai/genkit-go/v2/core/status" {
 		return "", false
 	}
 	return sel.Sel.Name, true

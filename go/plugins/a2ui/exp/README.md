@@ -38,10 +38,10 @@ package main
 import (
 	"context"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	a2uix "github.com/firebase/genkit/go/v2/plugins/a2ui/exp"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 
 func main() {

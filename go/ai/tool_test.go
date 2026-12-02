@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/google/go-cmp/cmp"
 )
 

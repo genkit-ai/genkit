@@ -23,10 +23,10 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/internal/schematest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/schematest"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 var ctx = context.Background()

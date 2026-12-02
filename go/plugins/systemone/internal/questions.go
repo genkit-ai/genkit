@@ -28,7 +28,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // The schema keywords a question is encoded with. The output schema is the

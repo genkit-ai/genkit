@@ -21,8 +21,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // testTypedConfig is a provider-style config struct used to exercise the

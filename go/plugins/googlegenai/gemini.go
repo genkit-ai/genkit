@@ -26,14 +26,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core"
 
 	"github.com/invopop/jsonschema"
 	"google.golang.org/genai"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 var (

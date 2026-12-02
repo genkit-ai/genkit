@@ -26,7 +26,7 @@
 // Genkit applications should use the genkit package.
 package core
 
-import "github.com/firebase/genkit/go/v2/internal"
+import "github.com/genkit-ai/genkit-go/v2/internal"
 
 // Version returns the version of the Genkit module the running program was
 // built with, without the "v" prefix (for example "2.1.0"). It is read from

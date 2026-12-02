@@ -46,11 +46,11 @@ import (
 	"log"
 	"net/http"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	middlewarex "github.com/firebase/genkit/go/v2/middleware/exp"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
-	"github.com/firebase/genkit/go/v2/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 // HuntRequest is what both flows take. The Dev UI pre-fills its form from

@@ -34,12 +34,12 @@ import (
 	"context"
 	"fmt"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/ai/tool"
-	"github.com/firebase/genkit/go/v2/core/status"
-	genkitx "github.com/firebase/genkit/go/v2/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // TransferInput and TransferOutput are the tool's contract: the JSON

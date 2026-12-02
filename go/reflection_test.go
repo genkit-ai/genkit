@@ -33,14 +33,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/core/tracing"
-	"github.com/firebase/genkit/go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )

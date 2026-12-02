@@ -22,9 +22,9 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/systemone/internal/systemonetest"
+	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestOllama(t *testing.T) {

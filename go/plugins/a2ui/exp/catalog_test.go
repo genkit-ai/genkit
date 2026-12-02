@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestRenderCatalogInstructionsBasic(t *testing.T) {

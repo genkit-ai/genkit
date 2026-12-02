@@ -24,9 +24,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )

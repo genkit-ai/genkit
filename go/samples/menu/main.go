@@ -20,8 +20,8 @@ import (
 	"context"
 	"log"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // menuItem is the data model for an item on the menu.

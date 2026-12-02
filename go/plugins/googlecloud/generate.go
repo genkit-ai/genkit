@@ -26,9 +26,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core"
 
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"

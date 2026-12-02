@@ -3,34 +3,43 @@
 This guide lists the breaking changes in Genkit Go v2 and how to update your
 code for each one.
 
-## Module path is `/v2`, and `genkit` is at the module root
+## Genkit is `github.com/genkit-ai/genkit-go/v2`, and each plugin is a module
 
-The module path is `github.com/firebase/genkit/go/v2`. The `genkit` package
-moves from the `genkit` directory to the module root, so its import path no
-longer repeats "genkit". The package name is still `genkit`, and the
-experimental `genkitx` package moves with it.
+Genkit Go moves to its own repository. The core module is
+`github.com/genkit-ai/genkit-go/v2`, and the `genkit` package is at its root,
+so its import path no longer repeats "genkit". The package name is still
+`genkit`, and the experimental `genkitx` package moves with it.
+
+Each plugin is a separate module under `github.com/genkit-ai/genkit-go/plugins/`,
+with its own versions. An application downloads only the dependencies of the
+plugins it imports, and a plugin can have a new major version while the core
+stays on v2. Each plugin's `go.mod` states the lowest core version that it
+needs.
 
 | v1 import path | v2 import path |
 | --- | --- |
-| `github.com/firebase/genkit/go/genkit` | `github.com/firebase/genkit/go/v2` |
-| `github.com/firebase/genkit/go/genkit/exp` | `github.com/firebase/genkit/go/v2/exp` |
-| `github.com/firebase/genkit/go/ai`, `.../core`, `.../plugins/...` | `github.com/firebase/genkit/go/v2/ai`, `.../v2/core`, `.../v2/plugins/...` |
+| `github.com/firebase/genkit/go/genkit` | `github.com/genkit-ai/genkit-go/v2` |
+| `github.com/firebase/genkit/go/genkit/exp` | `github.com/genkit-ai/genkit-go/v2/exp` |
+| `github.com/firebase/genkit/go/ai`, `.../core` | `github.com/genkit-ai/genkit-go/v2/ai`, `.../v2/core` |
+| `github.com/firebase/genkit/go/plugins/middleware` | `github.com/genkit-ai/genkit-go/v2/middleware` |
+| `github.com/firebase/genkit/go/plugins/googlegenai` (and each other plugin) | `github.com/genkit-ai/genkit-go/plugins/googlegenai` |
 
-Because the last element of the root path is not `genkit`, tools such as
+Because the last element of the core path is not `genkit`, tools such as
 `goimports` write the import with a name:
 
 ```go
 import (
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 ```
 
-To update a module, rewrite the import paths and then fetch v2:
+To update a module, rewrite the import paths, and then let `go mod tidy` fetch
+the core and each plugin that the code imports:
 
 ```bash
-perl -pi -e 's#firebase/genkit/go/genkit/exp"#firebase/genkit/go/v2/exp"#g; s#"github.com/firebase/genkit/go/genkit"#"github.com/firebase/genkit/go/v2"#g; s#github.com/firebase/genkit/go/(?!v2[/"])#github.com/firebase/genkit/go/v2/#g' $(git ls-files '*.go')
-go get github.com/firebase/genkit/go/v2
+perl -pi -e 's#github\.com/firebase/genkit/go/genkit/exp"#github.com/genkit-ai/genkit-go/v2/exp"#g; s#"github\.com/firebase/genkit/go/genkit"#"github.com/genkit-ai/genkit-go/v2"#g; s#github\.com/firebase/genkit/go/plugins/middleware#github.com/genkit-ai/genkit-go/v2/middleware#g; s#github\.com/firebase/genkit/go/plugins/#github.com/genkit-ai/genkit-go/plugins/#g; s#github\.com/firebase/genkit/go/#github.com/genkit-ai/genkit-go/v2/#g' $(git ls-files '*.go')
 go mod tidy
 ```
 
@@ -752,7 +761,7 @@ moves out of `plugins`:
 // v1
 import "github.com/firebase/genkit/go/plugins/middleware"
 // v2
-import "github.com/firebase/genkit/go/v2/middleware"
+import "github.com/genkit-ai/genkit-go/v2/middleware"
 ```
 
 These are also new:

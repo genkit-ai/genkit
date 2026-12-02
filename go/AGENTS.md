@@ -13,7 +13,7 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * Module root (package `genkit`, import path `github.com/firebase/genkit/go/v2`): The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools. Its experimental constructors live in `exp` (package `genkitx`).
+  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools. Its experimental constructors live in `exp` (package `genkitx`).
   * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, etc.).
   * `core`: Contains the underlying framework primitives (Actions, Flows, Tracing, Registry). Mostly for internal use or plugin development.
   * `plugins`: Contains implementations for specific providers (Google AI, Vertex AI, Ollama, etc.).
@@ -91,9 +91,12 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
 
 ## Code Quality & Linting
 
-* **Run Linting**: Always run `go vet ./...` from the `go/` directory for all Go code changes.
+* **Modules**: The core is the module at the root (`github.com/genkit-ai/genkit-go/v2`). Each directory in `plugins/` is a module of its own (`github.com/genkit-ai/genkit-go/plugins/<name>`), and so are `plugins/internal` (test helpers only) and `samples`. `go.work` joins them for development. In workspace mode `./...` matches only the module in the current directory, so name each module: `go vet ./... ./plugins/googlegenai/...`.
+* **Public API only in plugins**: A plugin imports only exported core packages, never `internal/`. A helper that several plugins need goes into a public core package, or each plugin keeps its own copy.
+* **Run Linting**: Always run `go vet` on each module you change, from the `go/` directory.
 * **Format Code**: Run `bin/fmt` (which runs `go fmt`) to ensure code is formatted correctly.
-* **Pass All Tests**: Ensure all unit tests pass (`go test ./...`).
+* **Pass All Tests**: Ensure all unit tests pass in each module you change (`go test ./... ./plugins/<name>/...`).
+* **Tidy Modules**: After changing imports, run `GOWORK=off go mod tidy` in each changed module. CI checks that each module builds on its own.
 * **Production Ready**: The objective is to produce production-grade code.
 * **Shift Left**: Employ a "shift left" strategy—catch errors early.
 * **Strict Typing**: Go is statically typed. Do not use `interface{}` (or `any`) unless absolutely necessary and documented.
@@ -171,7 +174,7 @@ functions instead of mocking types.
 * Use default input values for flows and actions to make them easier to use.
 * In the samples, explain the whys, hows, and whats of the sample in the package comment so the user learns more about the feature being demonstrated. Also explain how to test the sample.
 * Avoid mentioning sample specific stuff in core framework or plugin code.
-* Always check for missing dependencies in `go.mod` for each sample and add them if we're using them.
+* All samples are in the `samples` module. Run `GOWORK=off go mod tidy` in `samples` after a sample imports something new.
 * When a plugin such as a model provider is updated or changes, please also update relevant documentation and samples.
 * Avoid boilerplate comments in the code. Comments should tell why, not what.
 * Always update the README.md (if exists) to match the updated code changes.
@@ -205,7 +208,7 @@ functions instead of mocking types.
       ```
 
 * **Scope**: Write comprehensive unit tests following the fail-fast approach.
-* **Execution**: Run via `go test ./...`.
+* **Execution**: Run via `go test` with each changed module named (see Modules).
 * **Porting**: Maintain 1:1 logic parity accurately if porting tests. Do not invent behavior.
 * **Fixes**: Fix underlying code issues rather than special-casing tests.
 * **Modernize**: Consider using `modernize` to update code to modern Go idioms (e.g., `slices`, `maps`) when fixing underlying issues.

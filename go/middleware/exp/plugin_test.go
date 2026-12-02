@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/internal/schematest"
+	"github.com/genkit-ai/genkit-go/v2/internal/schematest"
 )
 
 // TestConfigSchemasDocumented asserts that every field the Dev UI renders for

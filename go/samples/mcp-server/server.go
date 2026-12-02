@@ -33,9 +33,9 @@ import (
 	"strings"
 	"syscall"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/plugins/mcp"
+	"github.com/genkit-ai/genkit-go/plugins/mcp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
 func main() {

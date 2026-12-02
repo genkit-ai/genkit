@@ -19,9 +19,9 @@ package genkit
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // Expose first-party hooks into a *Genkit to subpackages (exp) without

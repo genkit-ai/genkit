@@ -35,9 +35,9 @@ import (
 	"strings"
 	"time"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 func main() {

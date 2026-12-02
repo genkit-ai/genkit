@@ -19,10 +19,10 @@ package exp
 import (
 	"sort"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 )
 
 // DefineAgent defines an agent backed by an inline prompt and registers it as

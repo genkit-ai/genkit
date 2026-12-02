@@ -31,10 +31,10 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/wire"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
 // The tests here pin the client's side of the wire contract against

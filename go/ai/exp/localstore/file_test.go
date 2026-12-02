@@ -24,8 +24,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/ai/exp/sessionstoretest"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
 )
 
 // testState is the custom-state type the store tests use.

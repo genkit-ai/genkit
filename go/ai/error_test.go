@@ -19,7 +19,7 @@ package ai
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // Each domain sentinel must carry the status its call sites sent before they

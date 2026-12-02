@@ -21,9 +21,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestStateJSONKeepsNumbersVerbatim(t *testing.T) {

@@ -24,7 +24,7 @@ import (
 
 	"github.com/openai/openai-go"
 
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // apiError builds an SDK error the way the SDK does. Request and Response must

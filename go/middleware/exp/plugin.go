@@ -16,7 +16,7 @@
 
 // Package exp provides experimental middleware: [Agents] for sub-agent
 // delegation and [Artifacts] for session artifact access, which build on the
-// agent APIs in [github.com/firebase/genkit/go/v2/ai/exp], and
+// agent APIs in [github.com/genkit-ai/genkit-go/v2/ai/exp], and
 // [ContextCompression], which keeps long conversations inside a context
 // budget. These middlewares are experimental and may change in any minor
 // release.
@@ -25,8 +25,8 @@ package exp
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // provider names the experimental middleware plugin and prefixes the

@@ -56,7 +56,7 @@ if err != nil {
 `exp.NewPostgresSessionStore` persists agent session snapshots in PostgreSQL through the pool of the plugin registered with `genkit.Init`. It creates its table when the table does not exist, and it delivers status changes over LISTEN/NOTIFY, so background runs and their abort work across instances.
 
 ```go
-import pgexp "github.com/firebase/genkit/go/v2/plugins/postgresql/exp"
+import pgexp "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
 
 engine, err := postgresql.NewPostgresEngine(ctx, postgresql.WithPool(pool))
 g, err := genkit.Init(ctx,

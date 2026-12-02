@@ -20,7 +20,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 )
 
 // TestMain routes the package's spans through an in-memory Direct

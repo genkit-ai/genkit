@@ -26,13 +26,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
-	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
-	"github.com/firebase/genkit/go/v2/plugins/systemone/internal/systemonetest"
+	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
+	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // newGenkit starts a fake endpoint and a Genkit with the TypeSafe plugin

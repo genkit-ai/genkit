@@ -20,7 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 )
 
 // A plugin curates the config schema it reflects from a provider SDK: it

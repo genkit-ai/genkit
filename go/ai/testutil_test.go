@@ -22,11 +22,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/tracing"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	"github.com/firebase/genkit/go/v2/internal/registry"
-	"github.com/firebase/genkit/go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/google/go-cmp/cmp"
 )
 

@@ -26,8 +26,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // makeFS creates a temp directory populated with a small fixture and returns

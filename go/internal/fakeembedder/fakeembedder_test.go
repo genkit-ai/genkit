@@ -21,8 +21,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 func TestFakeEmbedder(t *testing.T) {

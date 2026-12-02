@@ -24,12 +24,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 
-	"github.com/firebase/genkit/go/v2/plugins/internal/plugintest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	systemone "github.com/firebase/genkit/go/v2/plugins/systemone/internal"
+	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // The decision type the tests share: one question of each kind.

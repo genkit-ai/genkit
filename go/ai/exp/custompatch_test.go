@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // collectTurnPatches consumes one turn's chunks, returning the customPatch from

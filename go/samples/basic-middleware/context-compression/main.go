@@ -50,12 +50,12 @@ import (
 	"net/http"
 	"strings"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/middleware"
-	middlewarex "github.com/firebase/genkit/go/v2/middleware/exp"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
-	"github.com/firebase/genkit/go/v2/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/middleware"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 // ResearchRequest is what the flow takes. The field carries a description and

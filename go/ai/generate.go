@@ -31,18 +31,18 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 
 	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/core/tracing"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	"github.com/firebase/genkit/go/v2/internal/genkitbridge"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 )
 
 // ModelArg is the interface for model arguments. It is either a model value
@@ -1293,7 +1293,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 // instead of running them a second time.
 //
 // A tool error the model can act on does not stop the loop: an error made
-// with [github.com/firebase/genkit/go/v2/ai/tool.Fail], or one that the
+// with [github.com/genkit-ai/genkit-go/v2/ai/tool.Fail], or one that the
 // SoftToolErrors middleware (middleware) covers, answers the call
 // with a response for which [Part.IsToolError] is true, and the loop
 // continues.
@@ -1779,7 +1779,7 @@ func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *Multi
 
 // toolStreamer lets the tools of one round, which run concurrently, stream
 // model response chunks through cb with
-// [github.com/firebase/genkit/go/v2/ai/tool.SendChunk]. cb, the wrapped stream
+// [github.com/genkit-ai/genkit-go/v2/ai/tool.SendChunk]. cb, the wrapped stream
 // callback, mutates shared role and index state and writes the single stream
 // sink, neither of which is safe for concurrent use, so every tool-originated
 // send is serialized under one mutex. Streaming is best effort, so a sink
@@ -2290,7 +2290,7 @@ func (c *ModelResponseChunk) Interrupts() []*Part {
 }
 
 // ToolResponses returns the tool response parts from the chunk. Progress a
-// tool streams with [github.com/firebase/genkit/go/v2/ai/tool.SendChunk] is not
+// tool streams with [github.com/genkit-ai/genkit-go/v2/ai/tool.SendChunk] is not
 // among them unless the tool builds it as a tool response itself: progress
 // is usually a [RoleTool] chunk of text parts. A tool that streams a
 // [NewPartialToolResponsePart] can be told from a final result with

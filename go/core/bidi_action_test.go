@@ -29,11 +29,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // TestSendPrefersCompletionOverTeardownCancellation pins Send's precedence

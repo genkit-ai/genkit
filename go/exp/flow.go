@@ -19,8 +19,8 @@ package exp
 import (
 	"context"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // StreamingFunc is a streaming function that uses a channel instead of a callback.

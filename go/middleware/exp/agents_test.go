@@ -27,12 +27,12 @@ import (
 	"testing"
 	"testing/fstest"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
-	"github.com/firebase/genkit/go/v2/core/status"
-	genkitx "github.com/firebase/genkit/go/v2/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // toolModel defines a model with full tool/multiturn support backed by fn.

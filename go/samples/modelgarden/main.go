@@ -20,9 +20,9 @@ import (
 	"log"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/vertexai/modelgarden"
+	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {

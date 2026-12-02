@@ -33,16 +33,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/core/tracing"
-	"github.com/firebase/genkit/go/v2/internal/base"
-	"github.com/firebase/genkit/go/v2/internal/registry"
-	"github.com/firebase/genkit/go/v2/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
 )
 
 // genkitCtxKey is the context key for the Genkit instance.
@@ -89,7 +89,7 @@ func configureLogging(reflectionOn bool) {
 // This is set automatically by every generation, whether it starts from
 // [Generate] and related functions, a prompt's Execute, or the generate action
 // that the Dev UI runs, and in each agent turn by the agent constructors in
-// [github.com/firebase/genkit/go/v2/exp]. Middleware implementations can
+// [github.com/genkit-ai/genkit-go/v2/exp]. Middleware implementations can
 // use this to access the Genkit instance during generation.
 func FromContext(ctx context.Context) *Genkit {
 	return genkitCtxKey.FromContext(ctx)
@@ -287,9 +287,9 @@ func WithReflectionPort(port int) GenkitOption {
 //		"context"
 //		"log"
 //
-//		"github.com/firebase/genkit/go/v2/ai"
-//		"github.com/firebase/genkit/go/v2"
-//		"github.com/firebase/genkit/go/v2/plugins/googlegenai" // Example plugin
+//		"github.com/genkit-ai/genkit-go/v2/ai"
+//		"github.com/genkit-ai/genkit-go/v2"
+//		"github.com/genkit-ai/genkit-go/plugins/googlegenai" // Example plugin
 //	)
 //
 //	func main() {
@@ -814,7 +814,7 @@ func LookupBackgroundModel(g *Genkit, name string) *ai.BackgroundModel {
 // `inputSchema` and `outputSchema` in the tool's definition, which guide the model
 // on how to provide input and interpret output.
 //
-// Inside fn, the verbs of package [github.com/firebase/genkit/go/v2/ai/tool]
+// Inside fn, the verbs of package [github.com/genkit-ai/genkit-go/v2/ai/tool]
 // act on the running call through ctx, for example to attach media to the
 // response or to stream progress.
 //
@@ -875,7 +875,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 // Unlike [DefineTool], the function receives a plain [context.Context] and a
 // third parameter for the resume payload: nil on the first call, and set to
 // what the caller sent when the tool is re-executed after an interrupt. Inside
-// the function, return [github.com/firebase/genkit/go/v2/ai/tool.Interrupt] to
+// the function, return [github.com/genkit-ai/genkit-go/v2/ai/tool.Interrupt] to
 // pause, with typed data if there is something to say about the pause. Res must
 // be a struct or a map with string keys, so that the payload serializes to a
 // JSON object; any other type panics here. The schema inferred from Res is

@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 var topLevelOpts = map[string]struct{}{

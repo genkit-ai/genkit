@@ -32,11 +32,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/ai/exp/sessionstoretest"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/postgresql"
+	"github.com/genkit-ai/genkit-go/plugins/postgresql"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // The tests below that touch a database need a PostgreSQL server: set

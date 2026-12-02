@@ -25,9 +25,8 @@ import (
 	"log"
 	"net/http"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
@@ -67,9 +66,7 @@ func main() {
 	for _, a := range genkit.ListFlows(g) {
 		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
 	}
-	if err := server.Start(ctx, "127.0.0.1:3400", mux); err != nil {
-		log.Fatal(err)
-	}
+	log.Fatal(http.ListenAndServe("127.0.0.1:3400", mux))
 }
 
 func echo(ctx context.Context, req *ai.ModelRequest, _ any, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {

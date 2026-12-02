@@ -20,7 +20,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // resolveVertexMaasEnv resolves project and location from explicit arguments

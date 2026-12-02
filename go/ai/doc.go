@@ -19,7 +19,7 @@ Package ai defines Genkit's AI primitives: models, prompts, tools, and
 embedders, and the options that configure a request to them.
 
 Applications reach these through the genkit package, whose Define* and
-Generate* functions register with a [github.com/firebase/genkit/go/v2.Genkit]
+Generate* functions register with a [github.com/genkit-ai/genkit-go/v2.Genkit]
 and forward here. Plugins use this package directly: [NewModel], [NewEmbedder],
 and their siblings build an unregistered primitive to return from a plugin's
 Init.
@@ -60,7 +60,7 @@ site where the mistake is rather than deferring to the request.
 # Errors
 
 Failures are classified with the sentinels in
-[github.com/firebase/genkit/go/v2/core/status], so callers branch with errors.Is
+[github.com/genkit-ai/genkit-go/v2/core/status], so callers branch with errors.Is
 rather than on message text:
 
 	if errors.Is(err, ai.ErrMaxTurnsExceeded) { ... } // specific

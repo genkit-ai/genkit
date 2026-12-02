@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core"
 
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"

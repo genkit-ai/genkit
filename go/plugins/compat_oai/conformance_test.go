@@ -20,17 +20,17 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/anthropic"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/dashscope"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/deepseek"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/kimi"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/mistral"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/openrouter"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/xai"
-	"github.com/firebase/genkit/go/v2/plugins/compat_oai/zai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // canonicalTypes is the JSON type each shared config field must have wherever

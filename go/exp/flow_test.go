@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	genkit "github.com/firebase/genkit/go/v2"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestDefineStreamingFlow(t *testing.T) {

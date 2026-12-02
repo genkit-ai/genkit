@@ -21,7 +21,7 @@
 package schema
 
 import (
-	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Infer returns the JSON schema of v's type. The map is built fresh on every

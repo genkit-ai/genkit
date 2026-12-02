@@ -23,8 +23,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // A prompt-backed agent hands its conversation to the prompt's render rather

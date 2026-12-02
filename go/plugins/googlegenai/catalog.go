@@ -6,7 +6,7 @@ package googlegenai
 import (
 	"strings"
 
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // catalog is what one plugin instance knows about the models and embedders it

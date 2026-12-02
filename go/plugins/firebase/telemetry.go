@@ -20,7 +20,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/firebase/genkit/go/v2/plugins/googlecloud"
+	"github.com/genkit-ai/genkit-go/plugins/googlecloud"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"golang.org/x/oauth2/google"
 )

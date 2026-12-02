@@ -17,7 +17,7 @@
 package ai
 
 import (
-	"github.com/firebase/genkit/go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 )
 
 // requestInputSchema infers the JSON schema for a request type and, when a

@@ -19,8 +19,8 @@ package ai
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/v2/core/api"
-	"github.com/firebase/genkit/go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the

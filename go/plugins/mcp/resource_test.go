@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 

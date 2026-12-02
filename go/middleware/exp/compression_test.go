@@ -28,11 +28,11 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/ai/tool"
-	"github.com/firebase/genkit/go/v2/core"
-	"github.com/firebase/genkit/go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -2286,4 +2286,22 @@ func genkitContext(t *testing.T, g *genkit.Genkit) context.Context {
 		t.Fatal(err)
 	}
 	return seeded
+}
+
+// viewRecorder records the messages each model call receives. Listed after
+// ContextCompression, it sees the compressed view the model is sent.
+type viewRecorder struct {
+	mu    sync.Mutex
+	views [][]*ai.Message
+}
+
+func (v *viewRecorder) middleware() ai.Middleware {
+	return ai.MiddlewareFunc(func(ctx context.Context) (*ai.Hooks, error) {
+		return &ai.Hooks{WrapModel: func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+			v.mu.Lock()
+			v.views = append(v.views, params.Request.Messages)
+			v.mu.Unlock()
+			return next(ctx, params)
+		}}, nil
+	})
 }

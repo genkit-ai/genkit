@@ -16,7 +16,7 @@
 
 package ai
 
-import "github.com/firebase/genkit/go/v2/core/status"
+import "github.com/genkit-ai/genkit-go/v2/core/status"
 
 // Failure modes generation reports. Match them with errors.Is rather than by
 // inspecting message text:

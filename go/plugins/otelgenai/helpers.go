@@ -22,15 +22,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime/debug"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/logger"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // asModelRequest returns the input as an *ai.ModelRequest when it is one.
@@ -221,4 +223,32 @@ func isNil(v any) bool {
 		return rv.IsNil()
 	}
 	return false
+}
+
+// version is the version of this plugin's module that the program was built
+// with, without the "v" prefix. The instrumentation scope is this plugin, so
+// spans, logs, and metrics carry its version, not the Genkit core version. It
+// is "dev" when the plugin is built from source.
+var version = moduleVersion("github.com/genkit-ai/genkit-go/plugins/otelgenai")
+
+// moduleVersion returns the version of the module at path in the running
+// binary's build info, or "dev" when it has none.
+func moduleVersion(path string) string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	for _, dep := range info.Deps {
+		if dep.Path != path {
+			continue
+		}
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if v, ok := strings.CutPrefix(dep.Version, "v"); ok {
+			return v
+		}
+		return "dev"
+	}
+	return "dev"
 }

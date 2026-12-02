@@ -208,12 +208,12 @@ with an operation ID that can be polled for completion:
 
 # Error Handling
 
-Errors live in [github.com/firebase/genkit/go/v2/core/status]. Classify a failure
+Errors live in [github.com/genkit-ai/genkit-go/v2/core/status]. Classify a failure
 with a sentinel so callers can branch on it with errors.Is rather than by
 matching message text, and mark a message public only when it is safe to return
 to a client:
 
-	import "github.com/firebase/genkit/go/v2/core/status"
+	import "github.com/genkit-ai/genkit-go/v2/core/status"
 
 Return user-facing errors with appropriate status codes:
 

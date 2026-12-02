@@ -19,7 +19,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/firebase/genkit/go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // The provider used in the registry.

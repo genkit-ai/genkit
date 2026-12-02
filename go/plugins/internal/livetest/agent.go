@@ -22,10 +22,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	aix "github.com/firebase/genkit/go/v2/ai/exp"
-	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
-	genkitx "github.com/firebase/genkit/go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // The agent cases run each conversation through a file-backed session store

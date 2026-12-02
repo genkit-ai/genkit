@@ -4,7 +4,7 @@
 package googlegenai
 
 import (
-	"github.com/firebase/genkit/go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // CodeExecutionResult represents the result of a code execution.

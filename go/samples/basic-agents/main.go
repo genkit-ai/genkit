@@ -76,9 +76,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai/exp/localstore"
-	"github.com/firebase/genkit/go/v2/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"google.golang.org/genai"
 )
 

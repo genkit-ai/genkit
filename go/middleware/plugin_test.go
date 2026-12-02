@@ -22,9 +22,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/firebase/genkit/go/v2/ai"
-	"github.com/firebase/genkit/go/v2/core/status"
-	"github.com/firebase/genkit/go/v2/internal/schematest"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/schematest"
 )
 
 // The Dev UI and cross-runtime callers dispatch middleware by name with a

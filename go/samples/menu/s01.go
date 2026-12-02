@@ -17,8 +17,8 @@
 package main
 
 import (
-	genkit "github.com/firebase/genkit/go/v2"
-	"github.com/firebase/genkit/go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func setup01(g *genkit.Genkit, m *ai.Model) error {
