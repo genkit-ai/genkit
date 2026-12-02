@@ -129,3 +129,34 @@ func TestInfer(t *testing.T) {
 		}
 	})
 }
+
+type celsius float64
+
+func (celsius) JSONSchema() map[string]any {
+	return map[string]any{"type": "number", "minimum": -273.15}
+}
+
+type opaque struct{ v int }
+
+func (*opaque) JSONSchema() map[string]any {
+	return map[string]any{"type": "integer"}
+}
+
+// A Provider replaces reflection at any depth, through a pointer, and from a
+// pointer-receiver method.
+func TestInferProvider(t *testing.T) {
+	type reading struct {
+		Temp   celsius  `json:"temp"`
+		Max    *celsius `json:"max,omitempty"`
+		Opaque opaque   `json:"opaque"`
+	}
+	got := Infer(reading{})["properties"]
+	want := map[string]any{
+		"temp":   map[string]any{"type": "number", "minimum": -273.15},
+		"max":    map[string]any{"type": "number", "minimum": -273.15},
+		"opaque": map[string]any{"type": "integer"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Infer properties mismatch (-want +got):\n%s", diff)
+	}
+}

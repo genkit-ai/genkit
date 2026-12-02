@@ -659,7 +659,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		}
 	}
 
-	dp := p.registry.Dotprompt()
+	dp := registry.Dotprompt(p.registry)
 
 	messages := []*Message{}
 	messages, err = renderSystemPrompt(ctx, p.promptOptions, messages, m, input, dp)
@@ -1037,7 +1037,7 @@ func LoadPromptDirFromFS(r api.Registry, fsys fs.FS, dir, namespace string) erro
 		return fmt.Errorf("failed to access prompt directory %q in filesystem: %w", dir, err)
 	}
 
-	return loadPromptDirFromFS(r, fsys, dir, "", namespace, r.Dotprompt().Partials)
+	return loadPromptDirFromFS(r, fsys, dir, "", namespace, registry.Dotprompt(r).Partials)
 }
 
 // loadPromptDirFromFS loads the prompts and partials in root/subdir, then recurses
@@ -1139,7 +1139,7 @@ func registerPromptFallback(r api.Registry, name, shortName string) {
 func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*TextPrompt[any], error) {
 	name, variant := splitVariant(name)
 
-	dp := r.Dotprompt()
+	dp := registry.Dotprompt(r)
 
 	parsedPrompt, err := dp.Parse(source)
 	if err != nil {

@@ -777,3 +777,33 @@ These are also new:
   with.
 - `anthropic.NewModel(client, provider, name, opts)` builds a Claude model on
   any Anthropic SDK client. `plugins/vertexai/modelgarden` uses it.
+
+## Third-party schema and template types are out of the core API
+
+The core API no longer exposes types from `invopop/jsonschema` or
+`google/dotprompt`, so Genkit can upgrade or replace those libraries in a v2
+minor release.
+
+A type that describes its own schema implements `schema.Provider`, which
+returns a `map[string]any` like every other schema in Genkit:
+
+```go
+// v1: the invopop/jsonschema hook
+func (Celsius) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "number"}
+}
+// v2
+func (Celsius) JSONSchema() map[string]any {
+	return map[string]any{"type": "number"}
+}
+```
+
+Schema inference still honors the `invopop/jsonschema` hooks, so a v1 type
+keeps its schema until it moves to `schema.Provider`.
+
+| v1 | v2 |
+| --- | --- |
+| `(status.Error).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
+| `(ai.ModelRef).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
+| `(ollama.ThinkOption).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
+| `api.Registry.Dotprompt()` | Removed. Register partials and helpers with `genkit.DefinePartial` and `genkit.DefineHelper`. |

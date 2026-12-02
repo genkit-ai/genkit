@@ -39,7 +39,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/invopop/jsonschema"
 )
 
 const (
@@ -330,11 +329,11 @@ func (t *ThinkOption) UnmarshalJSON(data []byte) error {
 }
 
 // JSONSchema returns a schema allowing either a boolean or a string.
-func (ThinkOption) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{
-		OneOf: []*jsonschema.Schema{
-			{Type: "boolean"},
-			{Type: "string"},
+func (ThinkOption) JSONSchema() map[string]any {
+	return map[string]any{
+		"oneOf": []any{
+			map[string]any{"type": "boolean"},
+			map[string]any{"type": "string"},
 		},
 	}
 }

@@ -395,6 +395,17 @@ func (r *Registry) Dotprompt() *dotprompt.Dotprompt {
 	return r.dotprompt.Clone()
 }
 
+// Dotprompt returns a clone of r's Dotprompt instance. It is a function and
+// not part of [api.Registry] so that the Dotprompt type stays out of the
+// public API.
+func Dotprompt(r api.Registry) *dotprompt.Dotprompt {
+	reg, ok := r.(*Registry)
+	if !ok {
+		panic(fmt.Sprintf("registry.Dotprompt: unsupported registry type %T", r))
+	}
+	return reg.Dotprompt()
+}
+
 // ResolveSchema returns schema with a "genkit:" $ref replaced by the schema
 // registered under that name. A nil schema, or one without such a reference,
 // is returned as it is. A reference to a name that is not registered is an

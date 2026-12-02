@@ -32,7 +32,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/invopop/jsonschema"
 )
 
 // BudgetScope is what a [Budget] counts against.
@@ -159,23 +158,29 @@ type budgetRecord struct {
 // Name implements [ai.Middleware].
 func (b Budget) Name() string { return provider + "/budget" }
 
-// JSONSchemaExtend describes the fields of Limit in the config schema. They
-// come from a generated type, which carries no schema descriptions.
-func (Budget) JSONSchemaExtend(s *jsonschema.Schema) {
-	limit, ok := s.Properties.Get("limit")
-	if !ok || limit.Properties == nil {
-		return
-	}
-	for p := limit.Properties.Oldest(); p != nil; p = p.Next() {
-		if p.Value.Description != "" {
+// budgetFields is Budget without its methods, so inferring its schema does
+// not call back into [Budget.JSONSchema].
+type budgetFields Budget
+
+// JSONSchema describes Budget's config schema. It adds descriptions to the
+// fields of Limit, which come from a generated type that carries none.
+func (Budget) JSONSchema() map[string]any {
+	s := base.SchemaAsMap(base.InferJSONSchema(budgetFields{}))
+	props, _ := s["properties"].(map[string]any)
+	limit, _ := props["limit"].(map[string]any)
+	fields, _ := limit["properties"].(map[string]any)
+	for name, f := range fields {
+		f, ok := f.(map[string]any)
+		if !ok || f["description"] != nil {
 			continue
 		}
-		if p.Key == "custom" {
-			p.Value.Description = "Caps on provider-specific usage, such as cost, key by key."
+		if name == "custom" {
+			f["description"] = "Caps on provider-specific usage, such as cost, key by key."
 			continue
 		}
-		p.Value.Description = "Cap on " + p.Key + ". Zero leaves it uncapped."
+		f["description"] = "Cap on " + name + ". Zero leaves it uncapped."
 	}
+	return s
 }
 
 // New implements [ai.Middleware]. Each Generate call gets its own count.

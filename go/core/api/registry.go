@@ -16,10 +16,6 @@
 
 package api
 
-import (
-	"github.com/google/dotprompt/go/dotprompt"
-)
-
 // Registry holds all registered actions and associated types,
 // and provides methods to register, query, and look up actions.
 //
@@ -91,7 +87,4 @@ type Registry interface {
 
 	// RegisterHelper adds a helper function to the dotprompt instance
 	RegisterHelper(name string, fn any)
-
-	// Dotprompt returns a clone of the Dotprompt instance.
-	Dotprompt() *dotprompt.Dotprompt
 }

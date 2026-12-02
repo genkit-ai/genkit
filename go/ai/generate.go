@@ -34,7 +34,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 
 	"github.com/google/uuid"
-	"github.com/invopop/jsonschema"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
@@ -2496,22 +2495,22 @@ func (m *ModelRef) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// JSONSchema implements the invopop/jsonschema customSchemaImpl interface
-// so that schema reflection produces the correct object schema instead of
-// an empty object (ModelRef has only unexported fields).
-func (ModelRef) JSONSchema() *jsonschema.Schema {
-	props := jsonschema.NewProperties()
-	props.Set("name", &jsonschema.Schema{
-		Type:        "string",
-		Description: "Model name, e.g. \"googleai/gemini-flash-latest\".",
-	})
-	props.Set("config", &jsonschema.Schema{
-		Description: "Optional model configuration, applied to this model only.",
-	})
-	return &jsonschema.Schema{
-		Type:       "object",
-		Properties: props,
-		Required:   []string{"name"},
+// JSONSchema describes the ModelRef's wire form for schema inference, as
+// schema.Provider in core/schema defines it. Reflection over the struct would
+// yield an empty object, since ModelRef has only unexported fields.
+func (ModelRef) JSONSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"name": map[string]any{
+				"type":        "string",
+				"description": "Model name, e.g. \"googleai/gemini-flash-latest\".",
+			},
+			"config": map[string]any{
+				"description": "Optional model configuration, applied to this model only.",
+			},
+		},
+		"required": []any{"name"},
 	}
 }
 

@@ -25,7 +25,6 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/invopop/jsonschema"
 )
 
 // Error is Genkit's error type. It carries a canonical [Name] status, the
@@ -432,6 +431,6 @@ func (e *Error) UnmarshalJSON(data []byte) error {
 // it, inference would reflect over the struct fields, requiring in-process
 // fields that MarshalJSON never emits, so values embedding an Error would fail
 // validation against their own inferred schema.
-func (Error) JSONSchema() *jsonschema.Schema {
-	return base.InferJSONSchema(errorWire{})
+func (Error) JSONSchema() map[string]any {
+	return base.SchemaAsMap(base.InferJSONSchema(errorWire{}))
 }

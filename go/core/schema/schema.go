@@ -25,11 +25,25 @@ import (
 )
 
 // Infer returns the JSON schema of v's type. The map is built fresh on every
-// call, so the caller owns it and may change it.
+// call, so the caller owns it and may change it. A type that implements
+// [Provider], at any depth, contributes the schema it provides.
 //
 //	cfg := schema.Infer(MyConfig{})
 func Infer(v any) map[string]any {
 	return base.SchemaAsMap(base.InferJSONSchema(v))
+}
+
+// Provider is implemented by a type that describes its own JSON schema, such
+// as one with a custom JSON encoding or only unexported fields. [Infer], and
+// every schema Genkit infers from a Go type, uses the schema JSONSchema returns
+// in place of reflecting over the type's fields. The method is called on the
+// zero value, so it describes the type, not a value of it.
+//
+//	func (Celsius) JSONSchema() map[string]any {
+//		return map[string]any{"type": "number", "minimum": -273.15}
+//	}
+type Provider interface {
+	JSONSchema() map[string]any
 }
 
 // Ref returns a schema that refers to the schema registered under name, as
