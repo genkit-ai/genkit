@@ -16,16 +16,22 @@
 
 package base
 
-import "strings"
+import (
+	"net/url"
+	"strconv"
+	"strings"
+)
 
-// InlineSchemaRefs returns schema with each local "#/$defs/<name>" and
-// "#/definitions/<name>" reference replaced by the definition it names, and
-// the definitions removed, for providers that do not resolve references.
+// InlineSchemaRefs returns schema with each local reference into its "$defs"
+// or "definitions", such as "#/$defs/Node" or "#/$defs/Node/properties/x",
+// replaced by the schema it points to, and the definitions removed, for
+// providers that do not resolve references.
 //
 // A reference back into a definition it is already inside, which recursion
 // produces, becomes an open object schema, since inlining it would never
-// end. Other references are left as they are. schema is not modified; when it
-// has no definitions it is returned as is.
+// end. Other references, and ones to a definition that does not exist, are
+// left as they are. schema is not modified; when it has no definitions it is
+// returned as is.
 //
 // A recursive type is therefore only described down to its first repeat: for
 // a Node whose root is written out, the root and one level of children. Below
@@ -40,9 +46,8 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 	}
 	lookup := func(ref string) (map[string]any, bool) {
 		for prefix, from := range map[string]map[string]any{"#/$defs/": defs, "#/definitions/": legacy} {
-			if name, ok := strings.CutPrefix(ref, prefix); ok {
-				name = strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
-				def, ok := from[name].(map[string]any)
+			if pointer, ok := strings.CutPrefix(ref, prefix); ok {
+				def, ok := resolvePointer(from, pointer).(map[string]any)
 				return def, ok
 			}
 		}
@@ -105,4 +110,29 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 		}
 	}
 	return inline(schema, true).(map[string]any)
+}
+
+// resolvePointer follows the JSON Pointer segments in pointer, as they appear
+// in a URI fragment, from v. It returns nil when a segment is missing.
+func resolvePointer(v any, pointer string) any {
+	for _, segment := range strings.Split(pointer, "/") {
+		segment, err := url.PathUnescape(segment)
+		if err != nil {
+			return nil
+		}
+		segment = strings.NewReplacer("~1", "/", "~0", "~").Replace(segment)
+		switch x := v.(type) {
+		case map[string]any:
+			v = x[segment]
+		case []any:
+			i, err := strconv.Atoi(segment)
+			if err != nil || i < 0 || i >= len(x) {
+				return nil
+			}
+			v = x[i]
+		default:
+			return nil
+		}
+	}
+	return v
 }

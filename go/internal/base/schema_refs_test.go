@@ -52,6 +52,23 @@ func TestInlineSchemaRefs(t *testing.T) {
 			want: map[string]any{"type": "object", "description": "root", "properties": map[string]any{"kids": map[string]any{"type": "array", "items": open}}},
 		},
 		{
+			name: "refs into a definition, with escaped segments and array indexes",
+			in:   `{"type":"object","properties":{"a":{"$ref":"#/$defs/P/properties/name"},"b":{"$ref":"#/$defs/a~1b/properties/c%20d~0e"},"c":{"$ref":"#/definitions/U/anyOf/1"}},"$defs":{"P":{"type":"object","properties":{"name":{"type":"string"}}},"a/b":{"type":"object","properties":{"c d~e":{"type":"integer"}}}},"definitions":{"U":{"anyOf":[{"type":"string"},{"type":"boolean"}]}}}`,
+			want: map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}, "b": map[string]any{"type": "integer"}, "c": map[string]any{"type": "boolean"}}},
+		},
+		{
+			name: "a ref into a recursive definition is cut when it repeats",
+			in:   `{"type":"object","properties":{"kids":{"$ref":"#/$defs/Node/properties/kids"}},"$defs":{"Node":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/$defs/Node"}}}}}}`,
+			want: map[string]any{"type": "object", "properties": map[string]any{"kids": map[string]any{"type": "array", "items": map[string]any{
+				"type": "object", "properties": map[string]any{"kids": map[string]any{"type": "array", "items": open}},
+			}}}},
+		},
+		{
+			name: "a ref to a missing definition is left as it is",
+			in:   `{"type":"object","properties":{"a":{"$ref":"#/$defs/Missing"},"b":{"$ref":"#/$defs/P/properties/nope"}},"$defs":{"P":{"type":"number"}}}`,
+			want: map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"$ref": "#/$defs/Missing"}, "b": map[string]any{"$ref": "#/$defs/P/properties/nope"}}},
+		},
+		{
 			name: "other refs and a property named definitions are kept",
 			in:   `{"type":"object","properties":{"definitions":{"type":"string"},"u":{"$ref":"https://example.com/u.json"}},"$defs":{"P":{"type":"number"}}}`,
 			want: map[string]any{"type": "object", "properties": map[string]any{"definitions": map[string]any{"type": "string"}, "u": map[string]any{"$ref": "https://example.com/u.json"}}},
