@@ -429,7 +429,7 @@ func withInstructions(s *jsonschema.Schema, instructions any) *jsonschema.Schema
 //	if err != nil {
 //		return err
 //	}
-//	tool := (*answers)["tool"].Choice
+//	tool := answers["tool"].Choice
 func Schema(questions map[string]Question) map[string]any {
 	ids := slices.Sorted(maps.Keys(questions))
 	props := jsonschema.NewProperties()

@@ -194,13 +194,13 @@ func DefineRatingWithEnum(g *genkit.Genkit) {
 			if err != nil {
 				return "", fmt.Errorf("could not rate the story: %w", err)
 			}
-			// GenerateData answers with a nil value and no error when the
-			// response carried no text to parse, as a blocked or truncated one
-			// does, so a typed result is worth checking before dereferencing.
-			if rating == nil {
+			// GenerateData answers with the zero value and no error when the
+			// response carried no text to parse, as a truncated one does, so
+			// an empty rating is worth checking before it is used.
+			if rating == "" {
 				return "", status.Errorf(status.ErrInternal, "the model answered with no rating")
 			}
-			return *rating, nil
+			return rating, nil
 		},
 	)
 }

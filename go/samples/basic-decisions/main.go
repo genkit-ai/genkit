@@ -371,10 +371,10 @@ func DefineTriage(g *genkit.Genkit) {
 }
 
 // triageResult pairs the answers with what the policy made of them.
-func triageResult(decision *Triage, resp *ai.ModelResponse) TriageResult {
+func triageResult(decision Triage, resp *ai.ModelResponse) TriageResult {
 	return TriageResult{
-		Decision: *decision,
-		Route:    route(decision),
+		Decision: decision,
+		Route:    route(&decision),
 		Model:    systemonex.ResponseInfo(resp).Model,
 	}
 }
@@ -393,7 +393,7 @@ func DefineTriageFromPrompt(g *genkit.Genkit) {
 		if err != nil {
 			return TriageResult{}, fmt.Errorf("could not triage: %w", err)
 		}
-		return triageResult(&decision, resp), nil
+		return triageResult(decision, resp), nil
 	})
 }
 
@@ -440,7 +440,7 @@ func DefineScreen(g *genkit.Genkit) {
 		case hazard > reviewLine || decision.Severity.Score >= 1:
 			verdict = "review"
 		}
-		return ScreenResult{Decision: *decision, Verdict: verdict}, nil
+		return ScreenResult{Decision: decision, Verdict: verdict}, nil
 	})
 }
 
@@ -472,7 +472,7 @@ func DefineRank(g *genkit.Genkit) {
 				}
 				ranked[i] = RankedPassage{
 					Passage:   passage,
-					Relevance: *relevance,
+					Relevance: relevance,
 					Kept:      relevance.Injection.Probability < 0.7 && relevance.Relevant.Probability >= 0.45,
 				}
 			})
@@ -525,7 +525,7 @@ func DefineAsk(g *genkit.Genkit) {
 		if err != nil {
 			return AskResult{}, fmt.Errorf("could not answer with %s: %w", answerer.Name(), err)
 		}
-		return AskResult{Routing: *routing, Model: answerer.Name(), Answer: resp.Text()}, nil
+		return AskResult{Routing: routing, Model: answerer.Name(), Answer: resp.Text()}, nil
 	})
 }
 
@@ -575,7 +575,7 @@ func DefineToolPick(g *genkit.Genkit) {
 		if err != nil {
 			return ToolPick{}, fmt.Errorf("could not pick a tool: %w", err)
 		}
-		pick := (*answers)["tool"]
+		pick := answers["tool"]
 		route := "call"
 		switch {
 		case pick.Choice == "none":

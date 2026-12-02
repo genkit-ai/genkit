@@ -807,3 +807,26 @@ keeps its schema until it moves to `schema.Provider`.
 | `(ai.ModelRef).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
 | `(ollama.ThinkOption).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
 | `api.Registry.Dotprompt()` | Removed. Register partials and helpers with `genkit.DefinePartial` and `genkit.DefineHelper`. |
+
+## `GenerateData` returns its output by value
+
+`GenerateData[Out]` returns `(Out, *ai.ModelResponse, error)`, the same as
+`GenerateDataStream` and a data prompt's `Execute`. Out is the output type
+itself, so `GenerateData[Joke]` returns a `Joke`, not a `*Joke`.
+
+```go
+// v1
+joke, _, err := genkit.GenerateData[Joke](ctx, g, ai.WithPrompt("Tell a joke."))
+fmt.Println(joke.Text) // joke is a *Joke, nil when there was no output
+// v2
+joke, _, err := genkit.GenerateData[Joke](ctx, g, ai.WithPrompt("Tell a joke."))
+fmt.Println(joke.Text) // joke is a Joke, the zero value when there was no output
+```
+
+A response with no text to parse, such as one that holds only tool requests,
+yields the zero value of `Out` and a nil error, where v1 yielded a nil
+pointer. Check `resp.FinishReason`, `resp.ToolRequests()`, or
+`resp.Interrupts()` to tell that case apart.
+
+A streamed struct output no longer yields a zero-value chunk for a chunk that
+has nothing to parse yet, such as an opening code fence.

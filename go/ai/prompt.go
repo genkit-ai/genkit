@@ -478,15 +478,20 @@ func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, o
 			var value Stream
 			if rawChunks {
 				value = any(chunk).(Stream)
+			} else if text, ok := any(chunk.Text()).(Stream); ok {
+				// A string stream type takes the chunk's text, as a string
+				// output takes the response's.
+				value = text
 			} else {
-				parsed, err := extractTypedOutput[Stream](chunk)
+				parsed, ok, err := chunkOutput[Stream](chunk)
 				if err != nil {
+					err = fmt.Errorf("failed to parse output: %w", err)
 					yield(nil, err)
 					done = true
 					return err
 				}
 				// Skip chunks with no parseable output yet, such as incomplete JSON.
-				if base.IsNil(parsed) {
+				if !ok {
 					return nil
 				}
 				value = parsed

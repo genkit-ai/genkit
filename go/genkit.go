@@ -1506,12 +1506,15 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...ai.GenerateOption) (st
 // list of available options. Note that output options like [ai.WithOutputType] are
 // automatically applied based on the Out type parameter.
 //
+// Out is the type of the output itself, so pass a struct type, not a pointer
+// to one: GenerateData[BookInfo] returns a BookInfo.
+//
 // A refusal fails with [ai.ErrGenerationBlocked]. When the response carries no
 // text output (tool requests or interrupts instead), or generation ended
-// aborted, interrupted, or other, the typed output is nil and no error is
-// returned; check the returned response's FinishReason, Interrupts(), and
-// ToolRequests() to handle those. A generation failure returns its error
-// alongside the partial response [ai.Generate] documents, with a nil output.
+// aborted, interrupted, or other, the output is the zero value of Out and no
+// error is returned; check the returned response's FinishReason, Interrupts(),
+// and ToolRequests() to handle those. A generation failure returns its error
+// alongside the partial response [ai.Generate] documents, with the zero value.
 //
 // Example:
 //
@@ -1529,7 +1532,7 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...ai.GenerateOption) (st
 //	}
 //
 //	log.Printf("Book: %+v\n", book) // Output: Book: {Title:The Hitchhiker's Guide to the Galaxy Author:Douglas Adams Year:1979}
-func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...ai.GenerateOption) (*Out, *ai.ModelResponse, error) {
+func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...ai.GenerateOption) (Out, *ai.ModelResponse, error) {
 	return ai.GenerateData[Out](genkitCtxKey.NewContext(ctx, g), g.reg, opts...)
 }
 

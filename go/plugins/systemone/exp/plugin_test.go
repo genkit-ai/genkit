@@ -387,10 +387,10 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 		t.Errorf("tool criteria on the wire = %s", got)
 	}
 	// The fake picks the first option by name.
-	if a := (*answers)["tool"]; a.Choice != "calendar" || a.Confidence != 0.6 {
+	if a := answers["tool"]; a.Choice != "calendar" || a.Confidence != 0.6 {
 		t.Errorf("tool = %+v", a)
 	}
-	if a := (*answers)["personal"]; a.Probability != 0.93 {
+	if a := answers["personal"]; a.Probability != 0.93 {
 		t.Errorf("personal = %+v", a)
 	}
 }

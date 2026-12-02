@@ -174,7 +174,7 @@ answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
 if err != nil {
 	return err
 }
-if a := (*answers)["tool"]; a.Confidence >= 0.8 {
+if a := answers["tool"]; a.Confidence >= 0.8 {
 	return run(a.Choice)
 }
 ```

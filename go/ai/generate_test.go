@@ -2091,6 +2091,37 @@ func TestGenerateDataStream(t *testing.T) {
 		}
 	})
 
+	// A struct output type has no nil value, so a chunk with nothing to parse
+	// yet must be skipped by what the parser reports, not by the value.
+	t.Run("skips chunks with no output yet for a struct type", func(t *testing.T) {
+		streamModel := defineModel(r, "test/fencedStreamModel", &ModelOptions{
+			Supports: &ModelSupports{Multiturn: true, Constrained: ConstrainedSupportAll},
+		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart("```json\n")}})
+			cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart(`{"name":"a","value":1}`)}})
+			return &ModelResponse{
+				Request: req,
+				Message: NewModelTextMessage("```json\n" + `{"name":"a","value":1}` + "\n```"),
+			}, nil
+		})
+
+		var chunks []streamingTestData
+		for val, err := range GenerateDataStream[streamingTestData](context.Background(), r,
+			WithModel(streamModel), WithPrompt("go"),
+		) {
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !val.Done {
+				chunks = append(chunks, val.Chunk)
+			}
+		}
+		want := []streamingTestData{{Name: "a", Value: 1}}
+		if diff := cmp.Diff(want, chunks); diff != "" {
+			t.Errorf("chunks mismatch (-want +got):\n%s", diff)
+		}
+	})
+
 	t.Run("final output is correctly typed", func(t *testing.T) {
 		streamModel := defineModel(r, "test/finalTypedModel", &ModelOptions{
 			Supports: &ModelSupports{
@@ -3039,17 +3070,12 @@ func TestGenerateDataAbnormalFinish(t *testing.T) {
 					t.Fatalf("GenerateData() returned error for %q response: %v", tt.response.FinishReason, err)
 				}
 				checkResponse(t, resp, tt.response)
-				if tt.wantData == nil {
-					if data != nil {
-						t.Errorf("GenerateData() data = %+v, want nil", *data)
-					}
-					return
+				var want Report
+				if tt.wantData != nil {
+					want = *tt.wantData
 				}
-				if data == nil {
-					t.Fatalf("GenerateData() data = nil, want %+v", *tt.wantData)
-				}
-				if *data != *tt.wantData {
-					t.Errorf("GenerateData() data = %+v, want %+v", *data, *tt.wantData)
+				if data != want {
+					t.Errorf("GenerateData() data = %+v, want %+v", data, want)
 				}
 			})
 
@@ -4016,8 +4042,8 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		if !errors.Is(err, status.ErrInvalidOutput) {
 			t.Fatalf("err = %v, want ErrInvalidOutput", err)
 		}
-		if out != nil {
-			t.Errorf("output = %v, want nil", out)
+		if out != (StructuredResponse{}) {
+			t.Errorf("output = %+v, want the zero value", out)
 		}
 		if resp == nil || resp.Text() != "this is not json" {
 			t.Errorf("response = %v, want the raw model output", resp)

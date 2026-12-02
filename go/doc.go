@@ -234,18 +234,18 @@ constraints that help the model understand the expected output:
 		Category string `json:"category" jsonschema_description:"The joke category"`
 	}
 
-	joke, resp, err := genkit.GenerateData[*Joke](ctx, g,
+	joke, resp, err := genkit.GenerateData[Joke](ctx, g,
 		ai.WithPrompt("Tell me a programming joke"),
 	)
 
 For streaming structured output:
 
-	stream := genkit.GenerateDataStream[*Recipe](ctx, g,
+	stream := genkit.GenerateDataStream[Recipe](ctx, g,
 		ai.WithPrompt("Create a pasta recipe"),
 	)
 	for result, err := range stream {
 		if err != nil {
-			return nil, err
+			return Recipe{}, err
 		}
 		if result.Done {
 			return result.Output, nil

@@ -1448,15 +1448,20 @@ func GenerateText(ctx context.Context, r api.Registry, opts ...GenerateOption) (
 	return res.Text(), err
 }
 
-// A refusal is an error: when the response finished blocked, the output is nil
-// and the error is [ErrGenerationBlocked], carrying the provider's explanation.
-// The response is still returned alongside it. A generation failure likewise
-// returns its error alongside the partial response [Generate] documents, with
-// a nil output.
+// GenerateData runs a generate request and returns its output parsed into Out.
+// Out is the type of the output itself, so pass a struct type, not a pointer
+// to one: GenerateData[Joke] returns a Joke.
+//
+// A refusal is an error: when the response finished blocked, the output is the
+// zero value of Out and the error is [ErrGenerationBlocked], carrying the
+// provider's explanation. The response is still returned alongside it. A
+// generation failure likewise returns its error alongside the partial response
+// [Generate] documents, with the zero value.
 //
 // Every other finish that yields nothing to extract is not an error. If the
 // response carries no text (tool requests or interrupts instead), or ended
-// aborted, interrupted, or other, the output is nil and the error is nil.
+// aborted, interrupted, or other, the output is the zero value of Out and the
+// error is nil.
 // Check resp.FinishReason, resp.Interrupts(), and resp.ToolRequests().
 //
 // The output format is JSON with a schema inferred from Out; an explicit
@@ -1464,7 +1469,7 @@ func GenerateText(ctx context.Context, r api.Registry, opts ...GenerateOption) (
 // extraction into Out keeps working. Overriding the format itself with a
 // non-JSON [WithOutputFormat] or [WithOutputEnums] breaks that extraction:
 // the response text will not parse into Out.
-func GenerateData[Out any](ctx context.Context, r api.Registry, opts ...GenerateOption) (*Out, *ModelResponse, error) {
+func GenerateData[Out any](ctx context.Context, r api.Registry, opts ...GenerateOption) (Out, *ModelResponse, error) {
 	var value Out
 	// Prepend the inferred output type so an explicit WithOutputSchema or
 	// WithOutputSchemaName passed by the caller wins the schema slot (last set
@@ -1474,14 +1479,14 @@ func GenerateData[Out any](ctx context.Context, r api.Registry, opts ...Generate
 
 	resp, err := Generate(ctx, r, opts...)
 	if err != nil {
-		return nil, resp, err
+		return value, resp, err
 	}
 
 	// A refusal cannot produce the value this helper promises, so it is
 	// reported rather than handed back as a zero value that reads as success.
 	// [Generate] still returns the response unwrapped.
 	if resp.FinishReason == FinishReasonBlocked {
-		return nil, resp, blockedError(resp)
+		return value, resp, blockedError(resp)
 	}
 
 	// The remaining abnormal finishes, and a response with no text at all
@@ -1489,15 +1494,15 @@ func GenerateData[Out any](ctx context.Context, r api.Registry, opts ...Generate
 	// nothing to extract but are not failures. The response goes back unparsed
 	// rather than as a schema error naming the wrong cause.
 	if resp.FinishReason.isAbnormal() || resp.Text() == "" {
-		return nil, resp, nil
+		return value, resp, nil
 	}
 
-	err = resp.Output(&value)
-	if err != nil {
-		return nil, resp, err
+	// A failed parse can leave value partly filled, so it returns the zero
+	// value instead.
+	if err := resp.Output(&value); err != nil {
+		return base.Zero[Out](), resp, err
 	}
-
-	return &value, resp, nil
+	return value, resp, nil
 }
 
 // StreamValue is either a streamed chunk or the final response of a generate request.
@@ -1597,14 +1602,14 @@ func GenerateDataStream[Out any](ctx context.Context, r api.Registry, opts ...Ge
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			var streamValue Out
-			if err := chunk.Output(&streamValue); err != nil {
+			streamValue, ok, err := chunkOutput[Out](chunk)
+			if err != nil {
 				yield(nil, err)
 				done = true
 				return err
 			}
-			// Skip yielding if there's no parseable output yet (e.g., incomplete JSON during streaming).
-			if base.IsNil(streamValue) {
+			// Skip chunks with no parseable output yet, such as incomplete JSON.
+			if !ok {
 				return nil
 			}
 			if !yield(&StreamValue[Out, Out]{Chunk: streamValue}, nil) {
@@ -2310,26 +2315,48 @@ func (c *ModelResponseChunk) ToolResponses() []*Part {
 // Output parses the chunk using the format handler and unmarshals the result into v.
 // Returns an error if the format handler is not set or does not support parsing chunks.
 func (c *ModelResponseChunk) Output(v any) error {
+	_, err := c.parseOutput(v)
+	return err
+}
+
+// parseOutput is [ModelResponseChunk.Output] that also reports whether the
+// chunk had any output to parse. A chunk that has none yet, such as one that
+// ends inside the first JSON value, leaves v as it is and reports false.
+func (c *ModelResponseChunk) parseOutput(v any) (bool, error) {
 	if c == nil {
-		return errors.New("chunk is nil")
+		return false, errors.New("chunk is nil")
 	}
 	if c.formatHandler == nil {
-		return errors.New("output format chosen does not support parsing chunks")
+		return false, errors.New("output format chosen does not support parsing chunks")
 	}
 
 	output, err := c.formatHandler.ParseChunk(c)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if output == nil {
+		return false, nil
 	}
 
 	b, err := json.Marshal(output)
 	if err != nil {
-		return fmt.Errorf("failed to marshal chunk output: %w", err)
+		return false, fmt.Errorf("failed to marshal chunk output: %w", err)
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		return fmt.Errorf("failed to unmarshal output: %w", err)
+		return false, fmt.Errorf("failed to unmarshal output: %w", err)
 	}
-	return nil
+	return true, nil
+}
+
+// chunkOutput returns the typed output of a streamed chunk, and false when the
+// chunk has none yet.
+func chunkOutput[Out any](c *ModelResponseChunk) (Out, bool, error) {
+	var output Out
+	ok, err := c.parseOutput(&output)
+	if err != nil {
+		return base.Zero[Out](), false, err
+	}
+	return output, ok, nil
 }
 
 // outputer is an interface for types that can unmarshal structured output.
