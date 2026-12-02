@@ -146,4 +146,32 @@ describe('Llama request conversion', () => {
       },
     ]);
   });
+
+  it('should keep zero config values and drop unset ones', () => {
+    const genkitRequest: GenerateRequest<typeof LlamaConfigSchema> = {
+      messages: [{ role: 'user', content: [{ text: 'Hello' }] }],
+      config: {
+        temperature: 0,
+        topP: 0,
+        maxOutputTokens: 0,
+        frequencyPenalty: 0,
+        presencePenalty: 0,
+        seed: 0,
+        topLogProbs: 0,
+        stopSequences: [],
+      },
+    };
+    const openAIRequest = toRequestBody(fakeModel, genkitRequest);
+    assert.deepStrictEqual(openAIRequest, {
+      model: 'meta/llama-4-maverick-17b-128e-instruct-maas',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
+      temperature: 0,
+      top_p: 0,
+      max_tokens: 0,
+      frequency_penalty: 0,
+      presence_penalty: 0,
+      seed: 0,
+      top_logprobs: 0,
+    });
+  });
 });
