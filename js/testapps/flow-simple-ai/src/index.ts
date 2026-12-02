@@ -400,7 +400,9 @@ export const dotpromptContext = ai.defineFlow(
     const result = await ai.prompt('dotpromptContext')({
       question: question,
       sayings: docs
-        .map((d) => `- [${d.metadata.id}]: ${d.content[0].text}`)
+        .map(
+          (d) => `- [${d.metadata?.id ?? ''}]: ${d.content?.[0]?.text ?? ''}`
+        )
         .join('\n'),
     });
     return result.output as any;
