@@ -196,6 +196,9 @@ func (d *schemaDefs) complete(t reflect.Type, s *jsonschema.Schema) {
 		return
 	}
 	// A copy, so that $defs set on the root later never nests inside itself.
+	// It is shallow: the definition shares its properties with s, which is
+	// safe because nothing changes a schema once InferJSONSchema returns it.
+	// JSONSchemaExtend hooks run during reflection, so they reach both.
 	def := *s
 	d.schemas[name] = &def
 }
