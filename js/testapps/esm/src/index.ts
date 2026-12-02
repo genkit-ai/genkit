@@ -14,12 +14,10 @@
  * limitations under the License.
  */
 
-import { checks } from '@genkit-ai/checks';
 import { openAICompatible } from '@genkit-ai/compat-oai';
 import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 import { xAI } from '@genkit-ai/compat-oai/xai';
-import { genkitEval } from '@genkit-ai/evaluator';
 import { expressHandler } from '@genkit-ai/express';
 import { firebaseContext } from '@genkit-ai/firebase/context';
 import { modelArmor } from '@genkit-ai/google-cloud';
@@ -35,20 +33,16 @@ import {
 } from '@genkit-ai/mcp';
 import { appRoute } from '@genkit-ai/next';
 import { vertexAI } from '@genkit-ai/vertexai';
-import { vertexAIEvaluation } from '@genkit-ai/vertexai/evaluation';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 import { ollama } from 'genkitx-ollama';
 
 firebaseContext();
 modelArmor;
-checks;
 googleAI;
 vertexAI;
 vertexModelGarden;
-vertexAIEvaluation;
 ollama;
-genkitEval;
 defineMcpClient;
 createMcpServer;
 defineMcpHost;

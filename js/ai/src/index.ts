@@ -30,17 +30,6 @@ export {
   type Embedding,
 } from './embedder.js';
 export {
-  BaseDataPointSchema,
-  EvalStatusEnum,
-  evaluate,
-  evaluatorRef,
-  type EvalResponses,
-  type EvaluatorAction,
-  type EvaluatorInfo,
-  type EvaluatorParams,
-  type EvaluatorReference,
-} from './evaluator.js';
-export {
   GenerateResponse,
   GenerateResponseChunk,
   GenerationAbortedError,

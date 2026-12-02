@@ -18,7 +18,7 @@
 
 /**
  * Plugin authoring utilities: factory functions (`model`, `embedder`,
- * `evaluator`, etc.), plugin lifecycle types, and the v1/v2 plugin
+ * etc.), plugin lifecycle types, and the v1/v2 plugin
  * interfaces for building Genkit plugins.
  *
  * ```ts
@@ -40,7 +40,6 @@ import type { Genkit } from './genkit.js';
 import type { ActionType } from './registry.js';
 
 export { embedder, embedderActionMetadata } from '@genkit-ai/ai/embedder';
-export { evaluator } from '@genkit-ai/ai/evaluator';
 export {
   backgroundModel,
   model,

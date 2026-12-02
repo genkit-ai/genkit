@@ -13,14 +13,12 @@ plugin and core module to ensure there are no CommonJS/ESM interop issues.
 | `genkit` | Core library |
 | `@genkit-ai/google-genai` | Google AI + Vertex AI |
 | `@genkit-ai/googleai` | Legacy Google AI |
-| `@genkit-ai/vertexai` | Legacy Vertex AI (evaluation, model garden) |
+| `@genkit-ai/vertexai` | Legacy Vertex AI (model garden) |
 | `@genkit-ai/firebase` | Firebase context |
 | `@genkit-ai/google-cloud` | Google Cloud telemetry |
 | `@genkit-ai/express` | Express handler |
 | `@genkit-ai/next` | Next.js integration |
 | `@genkit-ai/mcp` | MCP client/server/host |
-| `@genkit-ai/evaluator` | Evaluation framework |
-| `@genkit-ai/checks` | Checks plugin |
 | `@genkit-ai/compat-oai` | OpenAI-compatible (OpenAI, DeepSeek, xAI) |
 | `genkitx-ollama` | Ollama |
 

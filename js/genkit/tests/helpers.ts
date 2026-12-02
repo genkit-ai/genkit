@@ -15,7 +15,6 @@
  */
 
 import type { MessageData } from '@genkit-ai/ai';
-import type { BaseEvalDataPoint } from '@genkit-ai/ai/evaluator';
 import type { DefineModelOptions, ModelAction } from '@genkit-ai/ai/model';
 import type { StreamingCallback } from '@genkit-ai/core';
 import type { Genkit } from '../src/genkit.js';
@@ -92,27 +91,6 @@ export function defineEchoModel(
     }
   );
   return model;
-}
-
-export function bonknessEvaluator(ai: Genkit) {
-  return ai.defineEvaluator(
-    {
-      name: 'bonkness',
-      displayName: 'Bonkness',
-      definition: 'Judges whether a statement is bonk',
-    },
-    async (datapoint: BaseEvalDataPoint) => {
-      return {
-        testCaseId: datapoint.testCaseId,
-        evaluation: {
-          score: 'Much bonk',
-          details: {
-            reasoning: 'Because I said so!',
-          },
-        },
-      };
-    }
-  );
 }
 
 export async function runAsync<O>(fn: () => O): Promise<O> {

@@ -1,7 +1,3 @@
 {
-  "entryPoints": [
-    "src/index.ts",
-    "src/modelgarden/index.ts",
-    "src/evaluation/index.ts"
-  ]
+  "entryPoints": ["src/index.ts", "src/modelgarden/index.ts"]
 }
