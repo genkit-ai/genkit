@@ -29,9 +29,9 @@ import (
 //
 // A reference back into a definition it is already inside, which recursion
 // produces, becomes an open object schema, since inlining it would never
-// end. Other references, and ones to a definition that does not exist, are
-// left as they are. schema is not modified; when it has no definitions it is
-// returned as is.
+// end, and so does a reference into the definitions that points at nothing.
+// Other references are left as they are. schema is not modified; when it has
+// no definitions it is returned as is.
 //
 // A recursive type is therefore only described down to its first repeat: for
 // a Node whose root is written out, the root and one level of children. Below
@@ -44,14 +44,19 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 	if len(defs) == 0 && len(legacy) == 0 {
 		return schema
 	}
+	// lookup reports whether ref points into the definitions, and the schema
+	// it points to, which is nil when there is none.
 	lookup := func(ref string) (map[string]any, bool) {
 		for prefix, from := range map[string]map[string]any{"#/$defs/": defs, "#/definitions/": legacy} {
 			if pointer, ok := strings.CutPrefix(ref, prefix); ok {
-				def, ok := resolvePointer(from, pointer).(map[string]any)
-				return def, ok
+				def, _ := resolvePointer(from, pointer).(map[string]any)
+				return def, true
 			}
 		}
 		return nil, false
+	}
+	open := func() map[string]any {
+		return map[string]any{"type": "object", "additionalProperties": true}
 	}
 
 	expanding := map[string]bool{}
@@ -62,11 +67,16 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 			if ref, ok := v["$ref"].(string); ok {
 				if def, ok := lookup(ref); ok {
 					if expanding[ref] {
-						return map[string]any{"type": "object", "additionalProperties": true}
+						return open()
 					}
-					expanding[ref] = true
-					resolved := inline(def, false).(map[string]any)
-					delete(expanding, ref)
+					// A ref to a definition that does not exist would point at
+					// nothing once the definitions are removed.
+					resolved := open()
+					if def != nil {
+						expanding[ref] = true
+						resolved = inline(def, false).(map[string]any)
+						delete(expanding, ref)
+					}
 					if len(v) == 1 {
 						return resolved
 					}

@@ -64,9 +64,9 @@ func TestInlineSchemaRefs(t *testing.T) {
 			}}}},
 		},
 		{
-			name: "a ref to a missing definition is left as it is",
-			in:   `{"type":"object","properties":{"a":{"$ref":"#/$defs/Missing"},"b":{"$ref":"#/$defs/P/properties/nope"}},"$defs":{"P":{"type":"number"}}}`,
-			want: map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"$ref": "#/$defs/Missing"}, "b": map[string]any{"$ref": "#/$defs/P/properties/nope"}}},
+			name: "a ref to a missing definition becomes an open object",
+			in:   `{"type":"object","properties":{"a":{"$ref":"#/$defs/Missing"},"b":{"$ref":"#/$defs/P/properties/nope","description":"d"}},"$defs":{"P":{"type":"number"}}}`,
+			want: map[string]any{"type": "object", "properties": map[string]any{"a": open, "b": map[string]any{"type": "object", "additionalProperties": true, "description": "d"}}},
 		},
 		{
 			name: "other refs and a property named definitions are kept",
