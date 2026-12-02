@@ -164,6 +164,45 @@ describe('retry', () => {
     assert.deepStrictEqual(delays, [5000, 2000]);
   });
 
+  it('caps jittered delay at maxDelayMs', async () => {
+    const registry = new Registry();
+    const delays: number[] = [];
+    let requestCount = 0;
+    const pm = defineModel(registry, { name: 'retryModel' }, async () => {
+      requestCount++;
+      if (requestCount <= 3) {
+        throw new GenkitError({ status: 'UNAVAILABLE', message: 'busy' });
+      }
+      return { message: { role: 'model', content: [{ text: 'ok' }] } };
+    });
+
+    TEST_ONLY.setRetryTimeout((callback, ms) => {
+      delays.push(ms ?? 0);
+      callback();
+      return 0 as unknown as NodeJS.Timeout;
+    });
+
+    const result = await generate(registry, {
+      model: pm,
+      prompt: 'test',
+      use: [
+        retry({
+          maxRetries: 4,
+          initialDelayMs: 500,
+          maxDelayMs: 1200,
+          backoffFactor: 2,
+          noJitter: false,
+        }),
+      ],
+    });
+
+    assert.strictEqual(result.text, 'ok');
+    assert.strictEqual(delays.length, 3);
+    for (const d of delays) {
+      assert.ok(d <= 1200, `Expected delay ${d} to be <= 1200`);
+    }
+  });
+
   it('throws after exhausting maxRetries', async () => {
     const registry = new Registry();
     let requestCount = 0;
@@ -235,6 +274,9 @@ describe('simulateConstrainedGeneration', () => {
       output: { constrained: false },
       tools: [],
     });
+    assert.strictEqual('schema' in (pm.lastRequest?.output ?? {}), false);
+    assert.strictEqual('format' in (pm.lastRequest?.output ?? {}), false);
+    assert.strictEqual('contentType' in (pm.lastRequest?.output ?? {}), false);
   });
 
   it('supports a custom instructionsTemplate', async () => {

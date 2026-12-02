@@ -66,7 +66,14 @@ async function readBytesWithLimit(
   }
 
   if (!response.body || maxBytes === undefined) {
-    return Buffer.from(await response.arrayBuffer());
+    const arrayBuffer = await response.arrayBuffer();
+    if (maxBytes !== undefined && arrayBuffer.byteLength > maxBytes) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `Media '${url}' exceeds maxBytes limit of ${maxBytes} bytes.`,
+      });
+    }
+    return Buffer.from(arrayBuffer);
   }
 
   const reader = response.body.getReader();

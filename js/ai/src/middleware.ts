@@ -212,6 +212,15 @@ export const retry: GenerateMiddleware<typeof RetryOptionsSchema> =
                   if (!noJitter) {
                     delay = delay + 1000 * Math.pow(2, i) * Math.random();
                   }
+                  const maxLimit =
+                    error instanceof GenkitError &&
+                    error.responseMetadata?.retryAfterMs
+                      ? Math.max(
+                          maxDelayMs,
+                          error.responseMetadata.retryAfterMs
+                        )
+                      : maxDelayMs;
+                  delay = Math.min(delay, maxLimit);
                   logger.warn(
                     `Retry ${i + 1} of ${maxRetries} in ${Math.round(delay)}ms due to error: ${error?.message || String(error)}`,
                     {
@@ -416,16 +425,19 @@ export const simulateConstrainedGeneration: GenerateMiddleware<
             '{{schema}}',
             JSON.stringify(req.output.schema)
           );
+          const {
+            format: _format,
+            contentType: _contentType,
+            schema: _schema,
+            ...restOutput
+          } = req.output;
           req = {
             ...req,
             messages: injectInstructions(req.messages, instructions),
             output: {
-              ...req.output,
+              ...restOutput,
               // We're simulating it, so to the underlying model it's unconstrained.
               constrained: false,
-              format: undefined,
-              contentType: undefined,
-              schema: undefined,
             },
           };
         }

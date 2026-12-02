@@ -131,6 +131,38 @@ describe('downloadRequestMedia', () => {
     }
   });
 
+  it('enforces maxBytes when response.body is null', async () => {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => {
+      const res = new Response(Buffer.from('0123456789'), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+      Object.defineProperty(res, 'body', { value: null });
+      return res;
+    });
+
+    try {
+      const ai = genkit({});
+      const pm = ai.defineModel({ name: 'spyModel' }, async () => ({
+        message: { role: 'model', content: [{ text: 'ok' }] },
+      }));
+
+      await assert.rejects(
+        ai.generate({
+          model: pm,
+          prompt: [{ media: { url: 'https://example.com/nullbody.png' } }],
+          use: [downloadRequestMedia({ maxBytes: 5 })],
+        }),
+        (err: unknown) =>
+          err instanceof GenkitError &&
+          err.status === 'INVALID_ARGUMENT' &&
+          err.message.includes('exceeds maxBytes limit')
+      );
+    } finally {
+      fetchMock.mock.restore();
+    }
+  });
+
   it('throws on non-2xx HTTP status', async () => {
     const fetchMock = mock.method(globalThis, 'fetch', async () => {
       return new Response('not found', { status: 404 });
