@@ -20,8 +20,13 @@ import type {
   TraceQueryFilter,
 } from '@genkit-ai/tools-common';
 import { logger } from '@genkit-ai/tools-common/utils';
-import { SpanKind, SpanStatusCode, context, trace } from '@opentelemetry/api';
-import { SeverityNumber } from '@opentelemetry/api-logs';
+import {
+  SeverityNumber,
+  SpanKind,
+  SpanStatusCode,
+  context,
+  trace,
+} from '@opentelemetry/api';
 import {
   ProtobufLogsSerializer,
   ProtobufTraceSerializer,
