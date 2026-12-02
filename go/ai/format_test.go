@@ -1418,3 +1418,59 @@ func TestJSONLFormatterParseMessage(t *testing.T) {
 		}
 	})
 }
+
+// TestArrayFormatsCarryDefinitions pins that the array and jsonl instructions
+// give the model the definitions a recursive item type refers to.
+func TestArrayFormatsCarryDefinitions(t *testing.T) {
+	node := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"children": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/Node"}},
+		},
+	}
+	schema := map[string]any{
+		"type":  "array",
+		"items": node,
+		"$defs": map[string]any{"Node": node},
+	}
+	for name, formatter := range map[string]Formatter{"array": arrayFormatter{}, "jsonl": jsonlFormatter{}} {
+		t.Run(name, func(t *testing.T) {
+			handler, err := formatter.Handler(schema)
+			if err != nil {
+				t.Fatalf("Handler() error = %v", err)
+			}
+			if !strings.Contains(handler.Instructions(), `"$defs":{"Node"`) {
+				t.Errorf("Instructions() = %q, want the item schema with its $defs", handler.Instructions())
+			}
+		})
+	}
+	if _, ok := node["$defs"]; ok {
+		t.Error("Handler() modified the items schema")
+	}
+}
+
+func TestItemSchemaMergesDefinitions(t *testing.T) {
+	itemDefs := map[string]any{"Leaf": map[string]any{"type": "string"}, "Shared": map[string]any{"type": "integer"}}
+	schema := map[string]any{
+		"type":  "array",
+		"items": map[string]any{"$ref": "#/$defs/Node", "$defs": itemDefs},
+		"$defs": map[string]any{"Node": map[string]any{"type": "object"}, "Shared": map[string]any{"type": "boolean"}},
+	}
+	got := itemSchema(schema).(map[string]any)
+	want := map[string]any{
+		"Node":   map[string]any{"type": "object"},
+		"Leaf":   map[string]any{"type": "string"},
+		"Shared": map[string]any{"type": "integer"},
+	}
+	if diff := cmp.Diff(want, got["$defs"]); diff != "" {
+		t.Errorf("itemSchema() $defs mismatch (-want +got):\n%s", diff)
+	}
+	if len(itemDefs) != 2 {
+		t.Errorf("itemSchema() modified the items' $defs: %v", itemDefs)
+	}
+
+	plain := map[string]any{"type": "object"}
+	if got := itemSchema(map[string]any{"type": "array", "items": plain}); !cmp.Equal(got, any(plain)) {
+		t.Errorf("itemSchema() without definitions = %v, want the items schema unchanged", got)
+	}
+}

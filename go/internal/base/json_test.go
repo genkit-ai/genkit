@@ -18,6 +18,7 @@ package base
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -168,58 +169,142 @@ func TestSchemaAsMapRecursive(t *testing.T) {
 		Children []*Node `json:"children,omitempty"`
 	}
 
-	schema := SchemaAsMap(InferJSONSchema(Node{}))
+	got := SchemaAsMap(InferJSONSchema(Node{}))
 
-	// With DoNotReference and recursion limiting, the schema should be flat
-	// and recursive references should become "any" schema.
-	if _, ok := schema["$defs"]; ok {
-		t.Error("expected no $defs with DoNotReference: true")
+	// The root stays expanded; the self-reference points at a definition of
+	// the same schema, so the schema is closed at every level.
+	node := map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"properties": map[string]any{
+			"value": map[string]any{"type": "string"},
+			"children": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"$ref": "#/$defs/Node"},
+			},
+		},
+	}
+	want := map[string]any{"$defs": map[string]any{"Node": node}}
+	for k, v := range node {
+		want[k] = v
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("SchemaAsMap diff (-want +got):\n%s", diff)
+	}
+}
+
+// recursiveA and recursiveB refer to each other.
+type recursiveA struct {
+	Name string      `json:"name"`
+	B    *recursiveB `json:"b,omitempty"`
+}
+
+type recursiveB struct {
+	A []recursiveA `json:"a"`
+}
+
+type recursiveTree[T any] struct {
+	Value    T                   `json:"value"`
+	Children []*recursiveTree[T] `json:"children,omitempty"`
+}
+
+type recursiveMarshaler struct {
+	Next *recursiveMarshaler `json:"next,omitempty"`
+}
+
+func (recursiveMarshaler) MarshalJSON() ([]byte, error) { return []byte(`"x"`), nil }
+
+func TestInferJSONSchema_RecursiveTypes(t *testing.T) {
+	type Node struct {
+		Name     string  `json:"name"`
+		Children []*Node `json:"children"`
+	}
+	type Doc struct {
+		Title string `json:"title"`
+		Root  Node   `json:"root"`
 	}
 
-	if _, ok := schema["$ref"]; ok {
-		t.Error("expected no $ref with DoNotReference: true")
-	}
+	t.Run("mutual recursion", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema(recursiveA{}))
+		defs, _ := got["$defs"].(map[string]any)
+		if len(defs) != 1 || defs["recursiveA"] == nil {
+			t.Fatalf("$defs = %v, want only recursiveA", defs)
+		}
+		b := got["properties"].(map[string]any)["b"].(map[string]any)
+		items := b["properties"].(map[string]any)["a"].(map[string]any)["items"]
+		if diff := cmp.Diff(map[string]any{"$ref": "#/$defs/recursiveA"}, items); diff != "" {
+			t.Errorf("b.a.items diff (-want +got):\n%s", diff)
+		}
+	})
 
-	// Check top-level structure
-	if schema["type"] != "object" {
-		t.Errorf("expected type to be object, got %v", schema["type"])
-	}
+	t.Run("recursive type below the root", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema(Doc{}))
+		defs, _ := got["$defs"].(map[string]any)
+		root := got["properties"].(map[string]any)["root"]
+		if diff := cmp.Diff(defs["Node"], root); diff != "" {
+			t.Errorf("$defs.Node and properties.root differ (-def +root):\n%s", diff)
+		}
+	})
 
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatal("expected properties in schema")
-	}
+	t.Run("slice of a recursive type", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema([]Node{}))
+		if got["type"] != "array" || got["$defs"].(map[string]any)["Node"] == nil {
+			t.Errorf("schema = %v, want an array with $defs.Node", got)
+		}
+	})
 
-	// Check value field
-	valueField, ok := props["value"].(map[string]any)
-	if !ok {
-		t.Fatal("expected value field in properties")
-	}
-	if valueField["type"] != "string" {
-		t.Errorf("expected value.type to be string, got %v", valueField["type"])
-	}
+	t.Run("generic type", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema(recursiveTree[string]{}))
+		defs, _ := got["$defs"].(map[string]any)
+		if len(defs) != 1 {
+			t.Fatalf("$defs = %v, want one definition", defs)
+		}
+		if _, ok := defs["recursiveTree_string"]; !ok {
+			t.Errorf("$defs = %v, want recursiveTree_string", defs)
+		}
+	})
 
-	// Check children field - recursive reference should be "any" schema
-	childrenField, ok := props["children"].(map[string]any)
-	if !ok {
-		t.Fatal("expected children field in properties")
-	}
-	if childrenField["type"] != "array" {
-		t.Errorf("expected children.type to be array, got %v", childrenField["type"])
-	}
+	t.Run("same name in two scopes", func(t *testing.T) {
+		other := func() reflect.Type {
+			type Node struct {
+				Next *Node `json:"next"`
+			}
+			return reflect.TypeOf(Node{})
+		}()
+		d := newSchemaDefs()
+		refs := []string{d.ref(reflect.TypeOf(Node{})), d.ref(other), d.ref(reflect.TypeOf(Node{}))}
+		want := []string{"#/$defs/Node", "#/$defs/Node_2", "#/$defs/Node"}
+		if diff := cmp.Diff(want, refs); diff != "" {
+			t.Errorf("refs diff (-want +got):\n%s", diff)
+		}
+	})
 
-	items, ok := childrenField["items"].(map[string]any)
-	if !ok {
-		t.Fatal("expected children to have items")
-	}
-	// The recursive Node reference should have become an "any" schema
-	// including "type" property to prevent recursion errors for schemas for the same type
-	if items["type"] != "object" {
-		t.Errorf("expected children.items.type to be 'object', got %v", items["type"])
-	}
-	if items["additionalProperties"] != true {
-		t.Errorf("expected children.items to be 'any' schema (additionalProperties: true), got %v", items)
-	}
+	t.Run("generic type argument from another package", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema(recursiveTree[time.Duration]{}))
+		defs, _ := got["$defs"].(map[string]any)
+		if _, ok := defs["recursiveTree_Duration"]; !ok {
+			t.Errorf("$defs = %v, want recursiveTree_Duration", defs)
+		}
+	})
+
+	t.Run("json.Marshaler stays open", func(t *testing.T) {
+		got := SchemaAsMap(InferJSONSchema(recursiveMarshaler{}))
+		if _, ok := got["$defs"]; ok {
+			t.Errorf("schema = %v, want no $defs", got)
+		}
+	})
+
+	t.Run("validates nested levels", func(t *testing.T) {
+		schema := SchemaAsMap(InferJSONSchema(Node{}))
+		valid := map[string]any{"name": "a", "children": []any{map[string]any{"name": "b", "children": []any{}}}}
+		if err := ValidateValue(valid, schema); err != nil {
+			t.Errorf("ValidateValue(valid) = %v", err)
+		}
+		invalid := map[string]any{"name": "a", "children": []any{map[string]any{"name": "b", "children": []any{map[string]any{"name": "c"}}}}}
+		if err := ValidateValue(invalid, schema); err == nil {
+			t.Error("ValidateValue() accepted a grandchild missing children")
+		}
+	})
 }
 
 func TestInferJSONSchema_SharedType(t *testing.T) {
