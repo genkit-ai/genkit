@@ -15,6 +15,9 @@
  */
 
 import * as z from 'zod';
+import { STATUS_NAMES, type StatusName } from './statusNames.js';
+
+export { httpStatusCode, type StatusName } from './statusNames.js';
 
 /**
  * Enumeration of response status codes.
@@ -175,54 +178,7 @@ export enum StatusCodes {
   DATA_LOSS = 15,
 }
 
-export const StatusNameSchema = z.enum([
-  'OK',
-  'CANCELLED',
-  'UNKNOWN',
-  'INVALID_ARGUMENT',
-  'DEADLINE_EXCEEDED',
-  'NOT_FOUND',
-  'ALREADY_EXISTS',
-  'PERMISSION_DENIED',
-  'UNAUTHENTICATED',
-  'RESOURCE_EXHAUSTED',
-  'FAILED_PRECONDITION',
-  'ABORTED',
-  'OUT_OF_RANGE',
-  'UNIMPLEMENTED',
-  'INTERNAL',
-  'UNAVAILABLE',
-  'DATA_LOSS',
-]);
-/** A string union of all supported status names (e.g. `'OK'`, `'NOT_FOUND'`, `'INTERNAL'`). */
-export type StatusName = z.infer<typeof StatusNameSchema>;
-
-const statusCodeMap: Record<StatusName, number> = {
-  OK: 200,
-  CANCELLED: 499,
-  UNKNOWN: 500,
-  INVALID_ARGUMENT: 400,
-  DEADLINE_EXCEEDED: 504,
-  NOT_FOUND: 404,
-  ALREADY_EXISTS: 409,
-  PERMISSION_DENIED: 403,
-  UNAUTHENTICATED: 401,
-  RESOURCE_EXHAUSTED: 429,
-  FAILED_PRECONDITION: 400,
-  ABORTED: 409,
-  OUT_OF_RANGE: 400,
-  UNIMPLEMENTED: 501,
-  INTERNAL: 500,
-  UNAVAILABLE: 503,
-  DATA_LOSS: 500,
-};
-
-export function httpStatusCode(status: StatusName): number {
-  if (!(status in statusCodeMap)) {
-    throw new Error(`Invalid status code ${status}`);
-  }
-  return statusCodeMap[status];
-}
+export const StatusNameSchema = z.enum(STATUS_NAMES);
 
 export function statusNameToCode(
   status?: string | StatusName
