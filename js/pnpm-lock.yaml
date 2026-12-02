@@ -681,9 +681,6 @@ importers:
       '@genkit-ai/compat-oai':
         specifier: workspace:*
         version: link:../../plugins/compat-oai
-      '@genkit-ai/express':
-        specifier: workspace:*
-        version: link:../../plugins/express
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai

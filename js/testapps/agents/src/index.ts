@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-import { expressHandler } from '@genkit-ai/express';
 import express from 'express';
+import { genkitRouter } from 'genkit/http';
+import { toNodeHandler } from 'genkit/http/node';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -39,7 +40,6 @@ import {
   testFileStoreChainPruningAgent,
 } from './file-store-agent.js';
 
-import { Agent } from 'genkit/beta';
 import {
   authContextAgent,
   testAuthContextAgent,
@@ -109,83 +109,58 @@ export * from './banking-agent.js';
 export * from './orchestrator-agent.js';
 
 // ---------------------------------------------------------------------------
-// Express server — exposes agents for the web UI
+// HTTP API: every agent at /api/<name>, plus the companion routes its store
+// supports (/getSnapshot, /waitForSnapshot, /abort), the layout remoteAgent
+// expects.
 // ---------------------------------------------------------------------------
+
+// This is a local demo with no sign-in, so routes are public. A real app
+// passes `contextProvider` (to genkitRouter() or per route) instead, and it
+// then covers each agent's companion routes too.
+const demo = { public: true } as const;
+
+const api = genkitRouter({
+  // The Vite dev server (and CodingAgent, which calls :8080 directly) runs
+  // on another origin.
+  cors: {
+    allowedHeaders: [
+      'content-type',
+      'x-genkit-stream-id',
+      // Sent by the custom transport sample (custom-transport-client.ts).
+      'x-request-id',
+    ],
+  },
+})
+  .addAgent(researchAgent, demo)
+  .addAgent(weatherAgent, demo)
+  .addAgent(weatherAgentStateless, demo)
+  .addAgent(bankingAgent, demo)
+  .addAgent(workspaceAgent, demo)
+  .addAgent(backgroundAgent, demo)
+  .addAgent(branchingAgent, demo)
+  .addAgent(taskAgent, demo)
+  .addAgent(orchestratorAgent, demo)
+  .addAgent(commanderAgent, demo)
+  .addAgent(tripPlannerAgent, demo)
+  .addAgent(codingAgent, demo)
+  // Workspace browser for the coding agent UI.
+  .add(listWorkspaceFiles, { ...demo, path: '/workspace/files' })
+  .add(readWorkspaceFile, { ...demo, path: '/workspace/file' });
+
 const app = express();
-app.use(express.json());
-
-// CORS for Vite dev server
-app.use((_req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header(
-    'Access-Control-Allow-Headers',
-    // X-Request-Id: sent by the custom transport sample (custom-transport-client.ts).
-    'Content-Type, Accept, X-Genkit-Stream-Id, X-Request-Id'
-  );
-  res.header('Access-Control-Expose-Headers', 'X-Genkit-Stream-Id');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  if (_req.method === 'OPTIONS') {
-    res.sendStatus(204);
-    return;
-  }
-  next();
-});
-
-// Register an agent at `/api/<name>`, optionally wiring up its companion
-// `/getSnapshot`, `/waitForSnapshot`, and `/abort` sub-actions. The wait
-// route lets a `remoteAgent` client follow a background task in one request
-// (`task.wait()`) instead of polling `/getSnapshot`.
-function exposeAgent(
-  name: string,
-  agent: Agent,
-  opts: { snapshot?: boolean; abort?: boolean } = {}
-) {
-  app.post(`/api/${name}`, expressHandler(agent));
-  if (opts.snapshot) {
-    app.post(
-      `/api/${name}/getSnapshot`,
-      expressHandler(agent.getSnapshotDataAction)
-    );
-    app.post(
-      `/api/${name}/waitForSnapshot`,
-      expressHandler(agent.waitForSnapshotAction)
-    );
-  }
-  if (opts.abort) {
-    app.post(`/api/${name}/abort`, expressHandler(agent.abortAgentAction));
-  }
-}
-
-// Expose agents
-exposeAgent('researchAgent', researchAgent);
-exposeAgent('weatherAgent', weatherAgent, { snapshot: true });
-exposeAgent('weatherAgentStateless', weatherAgentStateless);
-exposeAgent('bankingAgent', bankingAgent);
-exposeAgent('workspaceAgent', workspaceAgent);
-exposeAgent('backgroundAgent', backgroundAgent, {
-  snapshot: true,
-  abort: true,
-});
-exposeAgent('branchingAgent', branchingAgent, { snapshot: true });
-exposeAgent('taskAgent', taskAgent);
-exposeAgent('orchestratorAgent', orchestratorAgent);
-exposeAgent('commanderAgent', commanderAgent);
-exposeAgent('tripPlannerAgent', tripPlannerAgent, { snapshot: true });
-exposeAgent('codingAgent', codingAgent, { snapshot: true });
-
-// Workspace browser — exposed as Genkit flows via expressHandler
-app.post('/api/workspace/files', expressHandler(listWorkspaceFiles));
-app.post('/api/workspace/file', expressHandler(readWorkspaceFile));
+// Express strips the mount path, so the router needs no basePath. Unknown
+// /api/* paths fall through to the next handler.
+app.use('/api', toNodeHandler(api));
 
 // ---------------------------------------------------------------------------
-// Static web UI — serve the compiled Vite app (web/dist) so the whole demo
+// Static web UI: serve the compiled Vite app (web/dist) so the whole demo
 // can run from a single server. Run "pnpm run build:web" to generate it.
 // (For development with hot-reload, use the Vite dev server instead.)
 // ---------------------------------------------------------------------------
 const webDist = join(__dirname, '..', 'web', 'dist');
 if (existsSync(webDist)) {
   app.use(express.static(webDist));
-  // SPA fallback — send index.html for any non-API GET request so client-side
+  // SPA fallback: send index.html for any non-API GET request so client-side
   // routing (react-router) works on page reload / deep links.
   app.get(/^\/(?!api\/).*/, (_req, res) => {
     res.sendFile(join(webDist, 'index.html'));
@@ -194,7 +169,7 @@ if (existsSync(webDist)) {
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 8080;
 app.listen(PORT, () => {
-  console.log(`\n🚀 Express server running on http://localhost:${PORT}`);
+  console.log(`\nServer running on http://localhost:${PORT}`);
   if (existsSync(webDist)) {
     console.log(`   Web UI: open http://localhost:${PORT}\n`);
   } else {

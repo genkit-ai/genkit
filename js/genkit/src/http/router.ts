@@ -14,9 +14,15 @@
  * limitations under the License.
  */
 
+// Type-only: `genkit/http` is stable while agents are beta, so this module
+// must not load agent code. `addAgent` only reads the agent's metadata and
+// companion actions.
+import type { AgentMetadata } from '../ai/agent-types.js';
+import type { Agent } from '../ai/agent.js';
 import type { Action } from '../core/action.js';
 import type { ContextProvider } from '../core/context.js';
 import type { GenkitSchema } from '../core/schema.js';
+import type { StreamManager } from '../core/streaming.js';
 import { resolveAccess, type Access, type ResolvedAccess } from './access.js';
 import {
   resolveCors,
@@ -57,6 +63,22 @@ export interface RouteOptions extends HandlerOptions {
    * `'/googleai/gemini-flash-latest'`.
    */
   path?: string;
+}
+
+/**
+ * Options for an agent added with {@link GenkitRouter.addAgent}. `path` and
+ * `streamManager` apply to the turn route; companion routes live under it.
+ */
+export interface AgentRouteOptions extends RouteOptions {
+  /** Don't mount `<path>/getSnapshot`, even for a server-managed agent. */
+  hideGetSnapshot?: boolean;
+  /**
+   * Don't mount `<path>/waitForSnapshot`, even for a server-managed agent.
+   * `remoteAgent` then polls `<path>/getSnapshot` instead.
+   */
+  hideWaitForSnapshot?: boolean;
+  /** Don't mount `<path>/abort`, even when the agent's store can abort. */
+  hideAbort?: boolean;
 }
 
 /**
@@ -118,6 +140,29 @@ export interface GenkitRouter<HasDefault extends boolean = boolean> {
     ...options: RouteArgs<HasDefault, I, RouteOptions>
   ): GenkitRouter<HasDefault>;
   /**
+   * Serves `agent` with the routes `remoteAgent` expects, all under one
+   * access choice so companion routes can't be less protected than the turn:
+   *
+   * - `<path>` runs a turn (streaming); always mounted.
+   * - `<path>/getSnapshot` and `<path>/waitForSnapshot` when the agent has
+   *   server-managed state.
+   * - `<path>/abort` when the agent's store supports abort.
+   *
+   * `path` defaults to `'/' + agent name`. Throws, without mounting anything,
+   * on any path conflict or a missing or conflicting access choice.
+   *
+   * ```ts
+   * genkitRouter({ basePath: '/api', contextProvider: bearerAuth })
+   *   .addAgent(weatherAgent) // /api/weatherAgent + companions, bearerAuth
+   *   .addAgent(statelessAgent, { public: true }) // client-managed: turn only
+   *   .addAgent(bankingAgent, { contextProvider: bankAuth, hideAbort: true });
+   * ```
+   */
+  addAgent<State>(
+    agent: Agent<State>,
+    ...options: RouteArgs<HasDefault, GenkitSchema, AgentRouteOptions>
+  ): GenkitRouter<HasDefault>;
+  /**
    * Answers every request: 404 (plain text, not a Genkit error body) when no
    * route matches. Bound, so it can be passed around as is.
    *
@@ -171,7 +216,7 @@ export function genkitRouter(
 }
 
 /** The untyped view of route options, as plain JS callers may pass them. */
-type RouteInput = RouteOptions & {
+type RouteInput = AgentRouteOptions & {
   contextProvider?: ContextProvider;
   public?: boolean;
 };
@@ -233,23 +278,79 @@ class Router<HasDefault extends boolean> implements GenkitRouter<HasDefault> {
         'Pass one, set public: true, or give genkitRouter() a default.',
       defaultProvider: this.defaultProvider,
     });
+    this.assertFree(fullPath);
     this.mount(fullPath, action, access, options?.streamManager);
     return this;
   }
 
+  addAgent<State>(
+    agent: Agent<State>,
+    ...args: RouteArgs<HasDefault, GenkitSchema, AgentRouteOptions>
+  ): GenkitRouter<HasDefault> {
+    const options: RouteInput | undefined = args[0];
+    const path = options?.path ?? `/${agent.__action.name}`;
+    validatePath(path);
+    const fullPath = this.basePath + path;
+    const access = resolveAccess(options, {
+      label: `Agent route '${fullPath}'`,
+      missingHint:
+        'Pass one, set public: true, or give genkitRouter() a default.',
+      defaultProvider: this.defaultProvider,
+    });
+
+    // The agent publishes what its store supports, so the caller doesn't
+    // have to keep the layout in sync with the store by hand.
+    const meta: Partial<AgentMetadata> | undefined =
+      agent.__action.metadata?.agent;
+    const serverState = meta?.stateManagement === 'server';
+    // Durable streams only apply to the streaming turn route; companion
+    // routes are unary.
+    const routes: [string, Action, StreamManager | undefined][] = [
+      [fullPath, agent, options?.streamManager],
+    ];
+    if (serverState && !options?.hideGetSnapshot) {
+      routes.push([
+        `${fullPath}/getSnapshot`,
+        agent.getSnapshotDataAction,
+        undefined,
+      ]);
+    }
+    if (serverState && !options?.hideWaitForSnapshot) {
+      routes.push([
+        `${fullPath}/waitForSnapshot`,
+        agent.waitForSnapshotAction,
+        undefined,
+      ]);
+    }
+    if (meta?.abortable && !options?.hideAbort) {
+      routes.push([`${fullPath}/abort`, agent.abortAgentAction, undefined]);
+    }
+
+    // Check every path first, so a conflict leaves no half-mounted agent.
+    // Companion paths can't collide with each other (distinct suffixes).
+    for (const [p] of routes) this.assertFree(p);
+    for (const [p, action, streamManager] of routes) {
+      this.mount(p, action, access, streamManager);
+    }
+    return this;
+  }
+
+  private assertFree(fullPath: string): void {
+    if (this.table.has(fullPath)) {
+      throw new Error(`Route '${fullPath}' is already registered.`);
+    }
+  }
+
   /**
-   * Registers a route with an already resolved access choice. Shared by
-   * `add` and routes that mount several actions under one access choice.
+   * Registers a route with an already validated path and resolved access
+   * choice. Shared by `add` and `addAgent`.
    */
   private mount(
     fullPath: string,
     action: Action,
     access: ResolvedAccess,
-    streamManager: HandlerOptions['streamManager']
+    streamManager: StreamManager | undefined
   ): void {
-    if (this.table.has(fullPath)) {
-      throw new Error(`Route '${fullPath}' is already registered.`);
-    }
     const info: RouteInfo = {
       path: fullPath,
       action: action.__action.name,

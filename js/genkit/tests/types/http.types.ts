@@ -18,12 +18,17 @@
 // `tsconfig.test.json` (part of `pnpm check`), since the runtime test runner
 // strips types without checking.
 
-import { InMemoryStreamManager } from '../../src/beta.js';
+import {
+  InMemorySessionStore,
+  InMemoryStreamManager,
+  genkit as genkitBeta,
+} from '../../src/beta.js';
 import { apiKey, type ContextProvider } from '../../src/context.js';
 import {
   actionHandler,
   genkitRouter,
   type Access,
+  type AgentRouteOptions,
   type FetchHandler,
   type GenkitRouter,
 } from '../../src/http.js';
@@ -157,4 +162,39 @@ export function routerOptions() {
   const handle: (req: Request) => Promise<Response | undefined> = api.handle;
   const paths: string[] = api.routes.filter((r) => r.public).map((r) => r.path);
   return { fetch, handle, paths };
+}
+
+const betaAi = genkitBeta({});
+const weatherAgent = betaAi.defineCustomAgent<{ city: string }>(
+  { name: 'weather', store: new InMemorySessionStore() },
+  async () => ({ artifacts: [] })
+);
+
+// Agents follow the same access rules as actions; one choice covers the turn
+// and every companion route.
+export function addAgentAccess() {
+  const open = genkitRouter();
+  // @ts-expect-error options are required without a default provider.
+  open.addAgent(weatherAgent);
+  // @ts-expect-error hide flags are not an access choice.
+  open.addAgent(weatherAgent, { hideAbort: true });
+  // @ts-expect-error contextProvider and public are exclusive.
+  open.addAgent(weatherAgent, { contextProvider: bearerAuth, public: true });
+  const a: GenkitRouter<false> = open
+    .addAgent(weatherAgent, { public: true })
+    .addAgent(weatherAgent, {
+      contextProvider: bearerAuth,
+      path: '/w',
+      hideGetSnapshot: true,
+      hideWaitForSnapshot: true,
+      hideAbort: true,
+      streamManager: new InMemoryStreamManager(),
+    });
+
+  const b: GenkitRouter<true> = genkitRouter({ contextProvider: bearerAuth })
+    .addAgent(weatherAgent)
+    .addAgent(weatherAgent, { path: '/pub', public: true })
+    .add(helloFlow);
+  const options: AgentRouteOptions = { path: '/x', hideAbort: true };
+  return { a, b, options };
 }
