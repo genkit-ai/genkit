@@ -106,8 +106,8 @@ func (m *model) generate(ctx context.Context, req *ai.ModelRequest, cfg *Config,
 	if cfg != nil {
 		opts = *cfg
 	}
-	name, wire := m.client.Endpoint.Name, m.client.Endpoint.Wire()
-	if len(opts.Extra) > 0 && !wire.Extra {
+	name, caps := m.client.Endpoint.Name, m.client.Endpoint.Capabilities()
+	if len(opts.Extra) > 0 && !caps.Extra {
 		return nil, status.Errorf(status.ErrInvalidArgument, "systemone: %s takes no extra fields; its client builds the whole request", name)
 	}
 	for _, field := range reservedFields {
@@ -115,7 +115,7 @@ func (m *model) generate(ctx context.Context, req *ai.ModelRequest, cfg *Config,
 			return nil, status.Errorf(status.ErrInvalidArgument, "systemone: extra field %q is one the request builds itself", field)
 		}
 	}
-	if opts.MediaResolution != "" && !wire.MediaResolution {
+	if opts.MediaResolution != "" && !caps.MediaResolution {
 		return nil, status.Errorf(status.ErrInvalidArgument, "systemone: %s takes no media resolution", name)
 	}
 	enum := req.Output.Format == ai.OutputFormatEnum

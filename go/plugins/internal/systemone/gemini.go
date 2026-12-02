@@ -51,11 +51,11 @@ type Gemini struct {
 	Client *genai.Client
 }
 
-// Wire implements [Transport]: the API reads PDFs, fetches media by URL,
-// and takes a media resolution, and the SDK builds the whole request, so
-// it takes no extra fields.
-func (g *Gemini) Wire() Wire {
-	return Wire{Documents: true, URLs: true, MediaResolution: true}
+// Capabilities implements [Transport]: the API reads PDFs, fetches media
+// by URL, and takes a media resolution, and the SDK builds the whole
+// request, so it takes no extra fields.
+func (g *Gemini) Capabilities() Capabilities {
+	return Capabilities{Documents: true, URLs: true, MediaResolution: true}
 }
 
 // Decide implements [Transport]. The answers are read from the response

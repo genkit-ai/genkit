@@ -69,14 +69,14 @@ type Endpoint struct {
 // can tell it from a broken request.
 type Transport interface {
 	Decide(ctx context.Context, model string, r *Request) (*Response, error)
-	// Wire is what the transport's wire carries.
-	Wire() Wire
+	// Capabilities is what the transport carries.
+	Capabilities() Capabilities
 }
 
-// Wire says what a wire carries beside the state, the questions, and
-// images, audio, and video given inline, so a request it cannot carry is
-// refused before it is sent.
-type Wire struct {
+// Capabilities says what a transport carries beside the state, the
+// questions, and images, audio, and video given inline, so a request it
+// cannot carry is refused before it is sent.
+type Capabilities struct {
 	// Documents is PDF files, and URLs media given as an HTTPS URL that
 	// the server fetches.
 	Documents, URLs bool
@@ -86,13 +86,13 @@ type Wire struct {
 	Extra bool
 }
 
-// Wire is what the endpoint's wire carries: the transport's, or the
+// Capabilities is what the endpoint carries: the transport's, or the
 // native wire's, which takes extra fields and nothing else.
-func (e *Endpoint) Wire() Wire {
+func (e *Endpoint) Capabilities() Capabilities {
 	if e.Transport != nil {
-		return e.Transport.Wire()
+		return e.Transport.Capabilities()
 	}
-	return Wire{Extra: true}
+	return Capabilities{Extra: true}
 }
 
 // Block is why a server refused to answer for the input: a reason code,

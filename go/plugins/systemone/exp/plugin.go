@@ -417,15 +417,16 @@ func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.ModelAction {
 	reads := func(plugin, model MediaSupport) bool {
 		return cmp.Or(model, plugin) == MediaSupported
 	}
-	// A wire that carries documents and URLs carries them for every model
-	// it serves; the server refuses them for a model that cannot read them.
-	wire := c.Endpoint.Wire()
+	// A transport that carries documents and URLs carries them for every
+	// model it serves; the server refuses them for a model that cannot
+	// read them.
+	caps := c.Endpoint.Capabilities()
 	return systemone.NewModel(c, api.NewName(c.Endpoint.Name, id), id, systemone.Spec{Label: label, Reads: systemone.Reads{
 		Images:    reads(s.media[0], spec.Images),
 		Audio:     reads(s.media[1], spec.Audio),
 		Video:     reads(s.media[2], spec.Video),
-		Documents: wire.Documents,
-		URLs:      wire.URLs,
+		Documents: caps.Documents,
+		URLs:      caps.URLs,
 	}})
 }
 
