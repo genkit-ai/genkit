@@ -18,9 +18,11 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
@@ -142,4 +144,26 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			t.Errorf("input schema is not a ModelRequest schema, got %v", props)
 		}
 	})
+}
+
+// An operation's failure keeps its status through GenerateOperation, which
+// carries the operation on a model response and back.
+func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
+	r := registry.New()
+	ConfigureFormats(r)
+	DefineGenerateAction(r)
+	NewBackgroundModel("test/failing", &BackgroundModelOptions{},
+		func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
+			return &ModelOperation{ID: "op-1", Done: true, Error: status.Errorf(status.ErrInvalidArgument, "bad prompt")}, nil
+		},
+		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil },
+	).Register(r)
+
+	op, err := GenerateOperation(context.Background(), r, WithModelName("test/failing"), WithPrompt("go"))
+	if err != nil {
+		t.Fatalf("GenerateOperation() error = %v", err)
+	}
+	if !errors.Is(op.Error, status.ErrInvalidArgument) {
+		t.Errorf("op.Error = %v, want it to match ErrInvalidArgument", op.Error)
+	}
 }

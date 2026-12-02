@@ -389,20 +389,15 @@ type Operation struct {
 	Action string `json:"action"`
 	// Done indicates whether the operation has completed.
 	Done bool `json:"done"`
-	// Error contains error information if the operation failed.
-	Error *OperationError `json:"error,omitempty"`
+	// Error is the failure of an operation that finished with one. It keeps its
+	// status across the wire, so a caller can branch on it with errors.Is.
+	Error *status.Error `json:"error,omitempty"`
 	// Id is the unique identifier for this operation.
 	Id string `json:"id"`
 	// Metadata contains additional information about the operation.
 	Metadata map[string]any `json:"metadata,omitempty"`
 	// Output contains the result of the operation if it has completed successfully.
 	Output any `json:"output,omitempty"`
-}
-
-// OperationError contains error information for a failed operation.
-type OperationError struct {
-	// Message describes the error that occurred.
-	Message string `json:"message,omitempty"`
 }
 
 // OutputConfig describes the structure that the model's output

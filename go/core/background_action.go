@@ -39,7 +39,7 @@ type Operation[Out any] struct {
 	ID       string         `json:"id"`                 // ID of the operation.
 	Done     bool           `json:"done"`               // Whether the operation is complete.
 	Output   Out            `json:"output,omitempty"`   // Result when done.
-	Error    error          `json:"error,omitempty"`    // Error if the operation failed.
+	Error    *status.Error  `json:"error,omitempty"`    // Error if the operation failed.
 	Metadata map[string]any `json:"metadata,omitempty"` // Additional metadata.
 }
 

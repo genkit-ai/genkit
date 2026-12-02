@@ -19,7 +19,6 @@ package ai
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
@@ -257,11 +256,6 @@ func backgroundModelToModelFn(startFn func(context.Context, *ModelRequest) (*Mod
 			return nil, err
 		}
 
-		var opError *OperationError
-		if op.Error != nil {
-			opError = &OperationError{Message: op.Error.Error()}
-		}
-
 		metadata := op.Metadata
 		if metadata == nil {
 			metadata = make(map[string]any)
@@ -273,7 +267,7 @@ func backgroundModelToModelFn(startFn func(context.Context, *ModelRequest) (*Mod
 				Id:       op.ID,
 				Done:     op.Done,
 				Output:   op.Output,
-				Error:    opError,
+				Error:    op.Error,
 				Metadata: metadata,
 			},
 			Request: req,
@@ -291,11 +285,8 @@ func modelOpFromResponse(resp *ModelResponse) (*ModelOperation, error) {
 		Action:   resp.Operation.Action,
 		ID:       resp.Operation.Id,
 		Done:     resp.Operation.Done,
+		Error:    resp.Operation.Error,
 		Metadata: resp.Operation.Metadata,
-	}
-
-	if resp.Operation.Error != nil {
-		op.Error = errors.New(resp.Operation.Error.Message)
 	}
 
 	if resp.Operation.Output != nil {

@@ -860,3 +860,31 @@ joke := ai.OutputFrom[Joke](resp)
 // v2
 joke, err := ai.OutputAs[Joke](resp)
 ```
+
+## Operation errors are `*status.Error`
+
+`core.Operation.Error` and `ai.Operation.Error` are `*status.Error`, the same
+as `ai.ModelResponse.Error`. A failed operation keeps its status class through
+`GenerateOperation` and across the wire, so `errors.Is` works on it. The
+`error` interface field could not be decoded from JSON, and a plain error
+encoded as `{}`.
+
+| v1 | v2 |
+| --- | --- |
+| `core.Operation[Out].Error error` | `*status.Error` |
+| `ai.Operation.Error *ai.OperationError` | `*status.Error`. Read the text with `Error.Message`. |
+| `ai.OperationError` | Removed |
+
+```go
+op, err := genkit.GenerateOperation(ctx, g, ai.WithModelName(model), ai.WithPrompt(p))
+// ...
+if errors.Is(op.Error, status.ErrInvalidArgument) {
+	// The provider rejected the request.
+}
+```
+
+A background model sets the error with `status.Errorf`:
+
+```go
+op.Error = status.Errorf(status.ErrUnavailable, "render failed: %s", msg)
+```
