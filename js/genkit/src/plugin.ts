@@ -97,7 +97,13 @@ export function genkitPlugin(options: GenkitPlugin): GenkitPluginInstance {
     });
   }
   return {
-    ...options,
+    name: options.name,
+    // Forward rather than spread: spread drops prototype methods (and `this`),
+    // which would silently break class-based plugins.
+    init: () => options.init?.() ?? [],
+    resolve: (actionType, name) => options.resolve?.(actionType, name),
+    list: () => options.list?.() ?? [],
+    middleware: () => options.middleware?.() ?? [],
     // Only consults `resolve`, not `init`: plugins that register models
     // eagerly should also resolve them by name for direct use to work.
     async model(name: string): Promise<ModelAction> {
