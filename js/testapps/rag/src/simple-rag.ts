@@ -35,7 +35,7 @@ export const dogFacts = vectraStore({
   embedder: googleAI.embedder('gemini-embedding-001'),
 });
 
-// Define a simple RAG flow, we will evaluate this flow
+// Define a simple RAG flow
 // genkit flow:run askQuestionsAboutCats '"How much do cats sleep?"'
 export const askQuestionsAboutCatsFlow = ai.defineFlow(
   {
@@ -55,7 +55,7 @@ export const askQuestionsAboutCatsFlow = ai.defineFlow(
   }
 );
 
-// Define a simple RAG flow, we will evaluate this flow
+// Define a simple RAG flow
 // genkit flow:run askQuestionsAboutDogs '"How many dog breeds are there?"'
 export const askQuestionsAboutDogsFlow = ai.defineFlow(
   {

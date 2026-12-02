@@ -1,6 +1,6 @@
 # Vertex AI plugin for Genkit
 
-This package provides Vertex AI integrations for [Genkit](https://github.com/genkit-ai/genkit), including Model Garden and Evaluation.
+This package provides Vertex AI integrations for [Genkit](https://github.com/genkit-ai/genkit), including Model Garden.
 
 > **Building with a coding agent? Install the Genkit JS skill first.**
 >
@@ -35,7 +35,6 @@ This package provides the following sub-package imports:
 | Import | Description |
 |---|---|
 | `@genkit-ai/vertexai/modelgarden` | Third-party models (Claude, Mistral, Llama) via Vertex AI Model Garden |
-| `@genkit-ai/vertexai/evaluation` | Vertex AI evaluation metrics (BLEU, ROUGE, SAFETY, etc.) |
 
 ### Model Garden
 
@@ -57,30 +56,6 @@ const { text } = await ai.generate({
 });
 
 console.log(text);
-```
-
-### Evaluation
-
-Evaluate AI output quality using Vertex AI's built-in metrics:
-
-```ts
-import { vertexAIEvaluation } from '@genkit-ai/vertexai/evaluation';
-import { VertexAIEvaluationMetricType } from '@genkit-ai/vertexai/evaluation';
-
-const ai = genkit({
-  plugins: [
-    vertexAIEvaluation({
-      projectId: 'my-project',
-      location: 'us-central1',
-      metrics: [
-        VertexAIEvaluationMetricType.BLEU,
-        VertexAIEvaluationMetricType.ROUGE,
-        VertexAIEvaluationMetricType.SAFETY,
-        VertexAIEvaluationMetricType.GROUNDEDNESS,
-      ],
-    }),
-  ],
-});
 ```
 
 ## More information

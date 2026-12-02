@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { GenkitMetric, genkitEval } from '@genkit-ai/evaluator';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
 import {
   contextCompression,
@@ -49,13 +48,6 @@ const ai = genkit({
   plugins: [
     googleAI({ experimental_debugTraces: true }),
     vertexAI({ location: 'global', experimental_debugTraces: true }),
-    genkitEval({
-      metrics: [
-        GenkitMetric.DEEP_EQUAL,
-        GenkitMetric.REGEX,
-        GenkitMetric.JSONATA,
-      ],
-    }),
     filesystem.plugin(),
     skills.plugin(),
     toolApproval.plugin(),

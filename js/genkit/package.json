@@ -88,10 +88,6 @@
       "types": "./lib/embedder.d.ts",
       "default": "./lib/embedder.js"
     },
-    "./evaluator": {
-      "types": "./lib/evaluator.d.ts",
-      "default": "./lib/evaluator.js"
-    },
     "./model": {
       "types": "./lib/model.d.ts",
       "default": "./lib/model.js"
@@ -147,9 +143,6 @@
       ],
       "embedder": [
         "lib/embedder.d.ts"
-      ],
-      "evaluator": [
-        "lib/evaluator.d.ts"
       ],
       "model": [
         "lib/model.d.ts"

@@ -35,7 +35,6 @@ export interface PluginProvider {
 export interface InitializedPlugin {
   models?: Action<GenkitSchema, GenkitSchema>[];
   embedders?: Action<GenkitSchema, GenkitSchema>[];
-  evaluators?: Action<GenkitSchema, GenkitSchema>[];
   /** @deprecated */
   flowStateStore?: Provider<any> | Provider<any>[];
   /** @deprecated */

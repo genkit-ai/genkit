@@ -46,8 +46,6 @@ This reference documents the following packages:
 | **[@genkit-ai/express](modules/_genkit-ai_express.html)**           | Serve flows as Express endpoints.                                        |
 | **[@genkit-ai/google-cloud](modules/_genkit-ai_google-cloud.html)** | Google Cloud monitoring and telemetry.                                   |
 | **[@genkit-ai/next](modules/_genkit-ai_next.html)**                 | Next.js integration.                                                     |
-| **[@genkit-ai/checks](modules/_genkit-ai_checks.html)**             | Google Checks safety evaluation plugin.                                  |
-| **[@genkit-ai/evaluators](modules/_genkit-ai_evaluator.html)**      | Built-in evaluators for testing AI output quality.                       |
 | **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                | Ollama local model plugin.                                               |
 | **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                   | Model Context Protocol (MCP) plugin.                                     |
 | **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**       | Anthropic (Claude) model plugin.                                         |
@@ -64,10 +62,9 @@ The `genkit` package also provides subpath imports for specific functionality:
 | `genkit/beta`             | Beta features including interrupts (`defineInterrupt`)                              |
 | `genkit/beta/client`      | Client-side helpers (`runFlow`, `streamFlow`)                                       |
 | `genkit/model/middleware` | Model middleware (`augmentWithContext`, `validateSupport`, etc.)                    |
-| `genkit/plugin`           | Plugin authoring utilities (`model`, `embedder`, `evaluator`, etc.)                 |
+| `genkit/plugin`           | Plugin authoring utilities (`model`, `embedder`, etc.)                              |
 | `genkit/model`            | Model types and helpers                                                             |
 | `genkit/embedder`         | Embedder types                                                                      |
-| `genkit/evaluator`        | Evaluator types                                                                     |
 | `genkit/tool`             | Tool types                                                                          |
 | `genkit/schema`           | Schema utilities                                                                    |
 

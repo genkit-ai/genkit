@@ -16,7 +16,6 @@
  */
 
 export {
-  BaseDataPointSchema,
   Document,
   DocumentDataSchema,
   GENKIT_UI_METADATA,
@@ -38,7 +37,6 @@ export {
   ToolInterruptError,
   embedderActionMetadata,
   embedderRef,
-  evaluatorRef,
   generateMiddleware,
   modelActionMetadata,
   modelRef,
@@ -52,11 +50,6 @@ export {
   type EmbedderParams,
   type EmbedderReference,
   type Embedding,
-  type EvalResponses,
-  type EvaluatorAction,
-  type EvaluatorInfo,
-  type EvaluatorParams,
-  type EvaluatorReference,
   type ExecutablePrompt,
   type GenerateMiddleware,
   type GenerateMiddlewareDef,

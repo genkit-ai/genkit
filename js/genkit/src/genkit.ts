@@ -24,7 +24,6 @@ import {
   loadPromptFolder,
   modelRef,
   prompt,
-  type BaseDataPointSchema,
   type EmbedderInfo,
   type ExecutablePrompt,
   type GenerateOptions,
@@ -43,12 +42,6 @@ import {
   type EmbedderAction,
   type EmbedderFn,
 } from '@genkit-ai/ai/embedder';
-import {
-  defineEvaluator,
-  evaluate,
-  type EvaluatorAction,
-  type EvaluatorFn,
-} from '@genkit-ai/ai/evaluator';
 import { configureFormats } from '@genkit-ai/ai/formats';
 import {
   defineBackgroundModel,
@@ -87,11 +80,6 @@ import {
 } from '@genkit-ai/core';
 import { Channel } from '@genkit-ai/core/async';
 import type { HasRegistry } from '@genkit-ai/core/registry';
-import type {
-  BaseEvalDataPointSchema,
-  EvalResponses,
-  EvaluatorParams,
-} from './evaluator.js';
 import { logger } from './logging.js';
 import {
   isPluginV2,
@@ -434,28 +422,6 @@ export class Genkit extends GenkitAI implements HasRegistry {
   }
 
   /**
-   * Creates evaluator action for the provided {@link EvaluatorFn} implementation.
-   */
-  defineEvaluator<
-    DataPoint extends typeof BaseDataPointSchema = typeof BaseDataPointSchema,
-    EvalDataPoint extends typeof BaseEvalDataPointSchema =
-      typeof BaseEvalDataPointSchema,
-    EvaluatorOptions extends GenkitSchema = GenkitSchema,
-  >(
-    options: {
-      name: string;
-      displayName: string;
-      definition: string;
-      dataPointType?: DataPoint;
-      configSchema?: EvaluatorOptions;
-      isBilled?: boolean;
-    },
-    runner: EvaluatorFn<EvalDataPoint, EvaluatorOptions>
-  ): EvaluatorAction {
-    return defineEvaluator(this.registry, options, runner);
-  }
-
-  /**
    * Creates embedder model for the provided {@link EmbedderFn} model implementation.
    */
   defineEmbedder<ConfigSchema extends GenkitSchema = GenkitSchema>(
@@ -481,16 +447,6 @@ export class Genkit extends GenkitAI implements HasRegistry {
    */
   definePartial(name: string, source: string): void {
     definePartial(this.registry, name, source);
-  }
-
-  /**
-   * Evaluates the given `dataset` using the specified `evaluator`.
-   */
-  evaluate<
-    DataPoint extends typeof BaseDataPointSchema = typeof BaseDataPointSchema,
-    CustomOptions extends GenkitSchema = GenkitSchema,
-  >(params: EvaluatorParams<DataPoint, CustomOptions>): Promise<EvalResponses> {
-    return evaluate(this.registry, params);
   }
 
   /**
