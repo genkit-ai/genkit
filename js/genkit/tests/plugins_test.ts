@@ -16,6 +16,7 @@
 
 import { GenkitError } from '@genkit-ai/core';
 import { logger } from '@genkit-ai/core/logging';
+import type { ActionType } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { beforeEach, describe, it, mock } from 'node:test';
 import { genkit, type GenkitBeta } from '../src/beta.js';
@@ -179,6 +180,39 @@ describe('plugin resolve', () => {
     const ai = genkit({ plugins: [plugin] });
     assert.ok(await ai.registry.lookupAction('/model/ns/foo'));
     assert.deepStrictEqual(names, ['foo']);
+  });
+});
+
+describe('class-based plugins', () => {
+  // Hooks live on the prototype and use a private field, so genkitPlugin()
+  // must forward calls to the instance rather than copy its own properties.
+  class ClassPlugin implements GenkitPlugin {
+    readonly name = 'classy';
+    #prefix = 'class';
+
+    init() {
+      return [model({ name: `${this.#prefix}_eager` }, async () => ({}))];
+    }
+
+    resolve(actionType: ActionType, name: string) {
+      return actionType === 'model' && name.startsWith(`${this.#prefix}_`)
+        ? model({ name }, async () => ({}))
+        : undefined;
+    }
+
+    list() {
+      return [modelActionMetadata({ name: `${this.#prefix}_listed` })];
+    }
+  }
+
+  it('registers init, resolve and list hooks', async () => {
+    const ai = genkit({ plugins: [genkitPlugin(new ClassPlugin())] });
+
+    assert.ok(await ai.registry.lookupAction('/model/classy/class_eager'));
+    assert.ok(await ai.registry.lookupAction('/model/classy/class_lazy'));
+    assert.ok(
+      (await ai.registry.listResolvableActions())['/model/classy/class_listed']
+    );
   });
 });
 
