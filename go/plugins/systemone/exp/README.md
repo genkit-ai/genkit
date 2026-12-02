@@ -28,7 +28,7 @@ type serves every model that speaks it, and a fallback from one to another
 needs no second type.
 
 ```go
-import systemonex "github.com/firebase/genkit/go/plugins/systemone/exp"
+import systemonex "github.com/genkit-ai/genkit-go/plugins/systemone/exp"
 
 // The options of a choice belong to their type, with their criteria.
 type Dept string
@@ -53,7 +53,10 @@ type Triage struct {
 	Frustration systemonex.Score[Anger] `json:"frustration" jsonschema_description:"How frustrated is the customer?"`
 }
 
-g := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe())) // TYPESAFE_API_KEY
+g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.TypeSafe())) // TYPESAFE_API_KEY
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
 	ai.WithModelName("typesafe/jev-1.13.0"),
@@ -219,7 +222,7 @@ text of the same messages stays the state; a message of media alone is a turn
 with empty text. A request may carry media and no text, except to Ollama. Media
 goes out as a base64 data URL, or as raw base64 to Ollama; a part given as a URL
 is refused rather than fetched, so download it first, for example with the
-`ai.DownloadRequestMedia` middleware. Any other media type is refused.
+`middleware.DownloadRequestMedia` middleware. Any other media type is refused.
 
 ```go
 damage, _, err := genkit.GenerateData[Damage](ctx, g,
@@ -290,7 +293,10 @@ each release. Pin a version in production.
 ```go
 ts := systemonex.TypeSafe()
 ts.APIKey = key // when not in TYPESAFE_API_KEY
-g := genkit.Init(ctx, genkit.WithPlugins(ts))
+g, err := genkit.Init(ctx, genkit.WithPlugins(ts))
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
 	ai.WithModelName("typesafe/jev-1.13.0"),
@@ -304,7 +310,10 @@ An alias that follows the latest release starts with a tilde, as
 `~typesafe/jev-latest` does; `typesafe/jev-latest` is not an ID.
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(systemonex.OpenRouter())) // OPENROUTER_API_KEY
+g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.OpenRouter())) // OPENROUTER_API_KEY
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
 	ai.WithModelName("openrouter-decisions/liquid/d1"),
@@ -328,7 +337,10 @@ models pulled.
 ```go
 ollama := systemonex.Ollama()
 ollama.BaseURL = "http://gpu-box:11434" // when not on localhost
-g := genkit.Init(ctx, genkit.WithPlugins(ollama))
+g, err := genkit.Init(ctx, genkit.WithPlugins(ollama))
+if err != nil {
+    log.Fatal(err)
+}
 
 damage, _, err := genkit.GenerateData[Damage](ctx, g,
 	ai.WithModelName("ollama-decisions/clef"),
@@ -346,7 +358,10 @@ included. The account ID is the argument, or `CLOUDFLARE_ACCOUNT_ID` when it is
 empty.
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(systemonex.WorkersAI(""))) // CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+g, err := genkit.Init(ctx, genkit.WithPlugins(systemonex.WorkersAI(""))) // CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+if err != nil {
+    log.Fatal(err)
+}
 
 out, _, err := genkit.GenerateData[Triage](ctx, g,
 	ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"),
@@ -386,7 +401,10 @@ applying a threshold tuned for one.
 
 ```go
 cf, or := systemonex.WorkersAI(""), systemonex.OpenRouter()
-g := genkit.Init(ctx, genkit.WithPlugins(cf, or))
+g, err := genkit.Init(ctx, genkit.WithPlugins(cf, or))
+if err != nil {
+    log.Fatal(err)
+}
 
 out, resp, err := genkit.GenerateData[Triage](ctx, g,
 	ai.WithModelName("cloudflare-decisions/typesafe/jev"),
@@ -421,7 +439,10 @@ liquid := &systemonex.SystemOne{
 	Images:     systemonex.MediaSupported, // d1 reads images
 }
 
-g := genkit.Init(ctx, genkit.WithPlugins(liquid)) // liquid/d1
+g, err := genkit.Init(ctx, genkit.WithPlugins(liquid)) // liquid/d1
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 A proxy that forwards the native protocol, such as LiteLLM, is reached the same
@@ -483,7 +504,7 @@ a reference with a config is needed, such as a fallback list, the plugin's
 
 ## Tests
 
-`go test ./plugins/systemone/... ./plugins/internal/systemone/...` runs against
+`go test ./plugins/systemone/...` runs against
 a fake endpoint. With `OPENROUTER_API_KEY` set, `TestOpenRouterLive` runs the
 decision, guidance, enum, history, runtime-question, document, listing, and
 model-version paths against jev and d1 through OpenRouter. With

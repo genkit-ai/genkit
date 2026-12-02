@@ -20,9 +20,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 const (
@@ -72,27 +72,23 @@ type Formatter interface {
 	Handler(schema map[string]any) (FormatHandler, error)
 }
 
-// FormatHandler is a handler for formatting messages.
-// A new instance is created via [Formatter.Handler] for each request.
+// FormatHandler parses a model's output in one format. [Formatter.Handler]
+// creates one for each request, so a handler may keep state across the
+// chunks of a stream. Parsing never changes the message or chunk it reads.
 type FormatHandler interface {
-	// ParseMessage parses the message and returns a new formatted message.
-	//
-	// Legacy: New format handlers should implement this as a no-op passthrough and implement [StreamingFormatHandler] instead.
-	ParseMessage(message *Message) (*Message, error)
-	// Instructions returns the formatter instructions to embed in the prompt.
+	// Instructions returns the format instructions to add to the prompt, or ""
+	// for none.
 	Instructions() string
 	// Config returns the output config for the model request.
 	Config() ModelOutputConfig
-}
-
-// StreamingFormatHandler is a handler for formatting messages that supports streaming.
-// This interface must be implemented to be able to use [ModelResponse.Output] and [ModelResponseChunk.Output].
-type StreamingFormatHandler interface {
-	// ParseOutput parses the final output and returns parsed output.
-	ParseOutput(message *Message) (any, error)
-	// ParseChunk processes a streaming chunk and returns parsed output.
-	// The handler maintains its own internal state. When the chunk's index changes, the state is reset for the new turn.
-	// Returns parsed output, or nil if nothing can be parsed yet.
+	// ParseMessage parses a complete message into the output value that
+	// [ModelResponse.Output] returns. An error means the message does not hold
+	// valid output, and generation reports it as invalid output.
+	ParseMessage(message *Message) (any, error)
+	// ParseChunk parses the output streamed so far, which
+	// [ModelResponseChunk.Output] returns, or nil if nothing can be parsed
+	// yet. The handler accumulates chunks itself and starts again when a
+	// chunk's Index changes.
 	ParseChunk(chunk *ModelResponseChunk) (any, error)
 }
 
@@ -205,10 +201,6 @@ func (h *baseHandler) Instructions() string { return h.instructions }
 // Config returns the output config for the formatter.
 func (h *baseHandler) Config() ModelOutputConfig { return h.config }
 
-// ParseMessage returns the message unchanged. Handlers that rewrite a message
-// into parsed parts override it.
-func (h *baseHandler) ParseMessage(m *Message) (*Message, error) { return m, nil }
-
 // accumulate appends chunk's text to the turn in progress and returns the text
 // so far. A chunk from a new turn resets the state first: a handler instance
 // spans the whole request, and a tool loop starts a fresh message each turn.
@@ -222,31 +214,6 @@ func (h *baseHandler) accumulate(chunk *ModelResponseChunk) string {
 		}
 	}
 	return h.text
-}
-
-// splitTextParts separates a message's text, concatenated, from its other
-// parts, which the handlers that rewrite a message carry through untouched.
-func splitTextParts(m *Message) (text string, others []*Part) {
-	var b strings.Builder
-	for _, part := range m.Content {
-		if part.IsText() {
-			b.WriteString(part.Text)
-		} else {
-			others = append(others, part)
-		}
-	}
-	return b.String(), others
-}
-
-// requireContent rejects the messages a handler cannot parse at all.
-func requireContent(m *Message) error {
-	if m == nil {
-		return status.Errorf(status.ErrInvalidOutput, "message is empty")
-	}
-	if len(m.Content) == 0 {
-		return status.Errorf(status.ErrInvalidOutput, "message has no content")
-	}
-	return nil
 }
 
 type textFormatter struct{}
@@ -263,8 +230,8 @@ func (t textFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 
 type textHandler struct{ baseHandler }
 
-// ParseOutput parses the final message and returns the text content.
-func (t *textHandler) ParseOutput(m *Message) (any, error) {
+// ParseMessage parses the final message and returns the text content.
+func (t *textHandler) ParseMessage(m *Message) (any, error) {
 	return m.Text(), nil
 }
 
@@ -306,8 +273,8 @@ func (j jsonFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 // jsonHandler is a handler for the JSON formatter.
 type jsonHandler struct{ baseHandler }
 
-// ParseOutput parses the final message and returns the parsed JSON value.
-func (j *jsonHandler) ParseOutput(m *Message) (any, error) {
+// ParseMessage parses the final message and returns the parsed JSON value.
+func (j *jsonHandler) ParseMessage(m *Message) (any, error) {
 	result, err := j.parseJSON(m.Text())
 	if err != nil {
 		return nil, err
@@ -327,46 +294,7 @@ func (j *jsonHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
 	return j.parseJSON(j.accumulate(chunk))
 }
 
-// ParseMessage rewrites the message's text as a single JSON part, validated
-// against the schema when there is one, and carries any non-text parts through.
-func (j *jsonHandler) ParseMessage(m *Message) (*Message, error) {
-	if err := requireContent(m); err != nil {
-		return nil, err
-	}
-	rawText, nonTextParts := splitTextParts(m)
-
-	newParts := []*Part{}
-	text := base.ExtractJSONFromMarkdown(rawText)
-	if text == "" && len(nonTextParts) == 0 {
-		// Every part was empty text. Falling through would hand back a message
-		// with no content at all, which is the one input this method rejects.
-		return nil, status.Errorf(status.ErrInvalidOutput, "message has no content to parse as JSON")
-	}
-	if text != "" {
-		if j.config.Schema != nil {
-			schemaBytes, err := json.Marshal(j.config.Schema)
-			if err != nil {
-				return nil, status.Errorf(status.ErrInvalidSchema, "expected schema is not valid: %w", err)
-			}
-			if err = base.ValidateRaw([]byte(text), schemaBytes); err != nil {
-				return nil, err
-			}
-		} else {
-			if !base.ValidJSON(text) {
-				return nil, status.Errorf(status.ErrInvalidOutput, "message is not a valid JSON")
-			}
-		}
-		newParts = append(newParts, NewJSONPart(text))
-	}
-
-	newParts = append(newParts, nonTextParts...)
-
-	m.Content = newParts
-
-	return m, nil
-}
-
-// parseJSON is the shared parsing logic used by both ParseOutput and ParseChunk.
+// parseJSON is the shared parsing logic used by both ParseMessage and ParseChunk.
 func (j *jsonHandler) parseJSON(text string) (any, error) {
 	if text == "" {
 		return nil, nil
@@ -417,9 +345,9 @@ func (j jsonlFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 
 type jsonlHandler struct{ baseHandler }
 
-// ParseOutput parses the final message and returns the parsed array of objects.
-func (j *jsonlHandler) ParseOutput(m *Message) (any, error) {
-	text, _ := splitTextParts(m)
+// ParseMessage parses the final message and returns the parsed array of objects.
+func (j *jsonlHandler) ParseMessage(m *Message) (any, error) {
+	text := m.Text()
 	result, _, err := j.parseJSONL(text, 0, false)
 	if err != nil {
 		return nil, err
@@ -528,8 +456,8 @@ func (a arrayFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 
 type arrayHandler struct{ baseHandler }
 
-// ParseOutput parses the final message and returns the parsed array.
-func (a *arrayHandler) ParseOutput(m *Message) (any, error) {
+// ParseMessage parses the final message and returns the parsed array.
+func (a *arrayHandler) ParseMessage(m *Message) (any, error) {
 	result := base.ExtractItems(m.Text(), 0)
 	return result.Items, nil
 }
@@ -576,8 +504,8 @@ type enumHandler struct {
 	enums []string
 }
 
-// ParseOutput parses the final message and returns the enum value.
-func (e *enumHandler) ParseOutput(m *Message) (any, error) {
+// ParseMessage parses the final message and returns the enum value.
+func (e *enumHandler) ParseMessage(m *Message) (any, error) {
 	return e.parseEnum(m.Text())
 }
 
@@ -586,21 +514,6 @@ func (e *enumHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
 	// Ignore the error: a partial stream is not yet a whole enum value.
 	enum, _ := e.parseEnum(e.accumulate(chunk))
 	return enum, nil
-}
-
-// ParseMessage rewrites the message's text as the single enum value it names,
-// and carries any non-text parts through.
-func (e *enumHandler) ParseMessage(m *Message) (*Message, error) {
-	if err := requireContent(m); err != nil {
-		return nil, err
-	}
-	text, nonTextParts := splitTextParts(m)
-	value, err := e.parseEnum(text)
-	if err != nil {
-		return nil, err
-	}
-	m.Content = append([]*Part{NewTextPart(value)}, nonTextParts...)
-	return m, nil
 }
 
 // Get enum strings from json schema.
@@ -647,7 +560,7 @@ func extractEnumStrings(v any) []string {
 	return nil
 }
 
-// parseEnum is the shared parsing logic used by both ParseOutput and ParseChunk.
+// parseEnum is the shared parsing logic used by both ParseMessage and ParseChunk.
 func (e *enumHandler) parseEnum(text string) (string, error) {
 	if text == "" {
 		return "", status.Errorf(status.ErrInvalidOutput, "message has no enum value, want one of: %s", strings.Join(e.enums, ", "))

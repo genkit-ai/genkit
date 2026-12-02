@@ -21,9 +21,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // PromptFn is a function that generates a prompt from a prompt's input.
@@ -87,7 +88,7 @@ type DocsFn = func(context.Context, any) ([]*Document, error)
 // several slots from functions and only one of them rejected the input.
 //
 // The raw value's Go type depends on how the prompt was invoked: an in-process
-// call with [WithInput] passes the value through as-is, while the reflection
+// call to [Prompt.Execute] passes the value through as-is, while the reflection
 // API (Dev UI, flows over HTTP) and the default recorded by [WithInputType]
 // both arrive as map[string]any. Converting here means content functions see
 // the same type whichever way they were reached. A nil raw value yields the
@@ -132,17 +133,15 @@ func textPartsFn[In any](option string, fn func(context.Context, In) (string, er
 
 // configOptions holds configuration options.
 type configOptions struct {
-	Config any // Primitive (model, embedder, retriever, etc) configuration.
+	Config any // Primitive (model, embedder, etc) configuration.
 }
 
 // ConfigOption is an option for model configuration. It is accepted anywhere
 // a primitive takes a config: generation, prompt definition and execution,
-// embedding, retrieval, and evaluation.
+// and embedding.
 type ConfigOption interface {
 	CommonGenOption
 	EmbedderOption
-	RetrieverOption
-	EvaluatorOption
 	applyConfig(*configOptions)
 }
 
@@ -156,9 +155,6 @@ func (o *configOptions) applyCommonGen(opts *commonGenOptions) { o.applyConfig(&
 func (o *configOptions) applyPrompt(opts *promptOptions)       { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyGenerate(opts *generateOptions)   { o.applyConfig(&opts.configOptions) }
 func (o *configOptions) applyEmbedder(opts *embedderOptions)   { o.applyConfig(&opts.configOptions) }
-func (o *configOptions) applyRetriever(opts *retrieverOptions) { o.applyConfig(&opts.configOptions) }
-func (o *configOptions) applyEvaluator(opts *evaluatorOptions) { o.applyConfig(&opts.configOptions) }
-
 func (o *configOptions) applyPromptExecute(opts *promptExecutionOptions) {
 	o.applyConfig(&opts.configOptions)
 }
@@ -172,16 +168,15 @@ func WithConfig(config any) ConfigOption {
 // commonGenOptions are common options for model generation, prompt definition, and prompt execution.
 type commonGenOptions struct {
 	configOptions
-	Model              ModelArg          // Model to use.
-	MessagesFn         MessagesFn        // Function to generate messages. Used verbatim.
-	MessagesText       *string           // Template text for the conversation, rendered as a dotprompt template.
-	Tools              []ToolRef         // References to tools to use.
-	Resources          []Resource        // Resources to be temporarily available during generation.
-	ToolChoice         ToolChoice        // Whether tool calls are required, disabled, or optional.
-	MaxTurns           int               // Maximum number of tool call iterations.
-	ReturnToolRequests *bool             // Whether to return tool requests instead of making the tool calls and continuing the generation.
-	Middleware         []ModelMiddleware // Deprecated: Use WithUse instead. Middleware to apply to the model request and model response.
-	Use                []Middleware      // Middleware to apply to generation (Generate, Model, and Tool hooks).
+	Model              ModelArg     // Model to use.
+	MessagesFn         MessagesFn   // Function to generate messages. Used verbatim.
+	MessagesText       *string      // Template text for the conversation, rendered as a dotprompt template.
+	Tools              []ToolArg    // References to tools to use.
+	Resources          []*Resource  // Resources to be temporarily available during generation.
+	ToolChoice         ToolChoice   // Whether tool calls are required, disabled, or optional.
+	MaxTurns           int          // Maximum number of tool call iterations.
+	ReturnToolRequests *bool        // Whether to return tool requests instead of making the tool calls and continuing the generation.
+	Use                []Middleware // Middleware to apply to generation (Generate, Model, and Tool hooks).
 }
 
 // CommonGenOption is an option common to model generation, prompt definition,
@@ -214,7 +209,6 @@ func (o *commonGenOptions) applyCommonGen(opts *commonGenOptions) {
 	if o.ReturnToolRequests != nil {
 		opts.ReturnToolRequests = o.ReturnToolRequests
 	}
-	opts.Middleware = append(opts.Middleware, o.Middleware...)
 	opts.Use = append(opts.Use, o.Use...)
 }
 
@@ -291,7 +285,7 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 
 // WithTools adds tools to use for the generate request. Repeating this option
 // appends; duplicate tools (by name) are rejected when the request runs.
-func WithTools(tools ...ToolRef) CommonGenOption {
+func WithTools(tools ...ToolArg) CommonGenOption {
 	return &commonGenOptions{Tools: tools}
 }
 
@@ -313,14 +307,6 @@ func WithModel(model ModelArg) CommonGenOption {
 // mixing it with [WithModel], takes the last model set.
 func WithModelName(name string) CommonGenOption {
 	return WithModel(NewModelRef(name, nil))
-}
-
-// WithMiddleware adds middleware to apply to the model request. Repeating this
-// option appends to the chain.
-//
-// Deprecated: Use [WithUse] instead, which supports Generate, Model, and Tool hooks.
-func WithMiddleware(middleware ...ModelMiddleware) CommonGenOption {
-	return &commonGenOptions{Middleware: middleware}
 }
 
 // WithUse adds middleware to apply to generation. Middleware hooks wrap the
@@ -361,7 +347,7 @@ func WithToolChoice(toolChoice ToolChoice) CommonGenOption {
 // generation. Repeating this option appends. Resources are unregistered
 // resources that get attached to a temporary registry during the generation
 // request and cleaned up afterward.
-func WithResources(resources ...Resource) CommonGenOption {
+func WithResources(resources ...*Resource) CommonGenOption {
 	return &commonGenOptions{Resources: resources}
 }
 
@@ -418,7 +404,7 @@ func WithInputType(input any) InputSchemaOption {
 	}
 
 	return &inputOptions{
-		InputSchema:  core.InferSchemaMap(input),
+		InputSchema:  schema.Infer(input),
 		DefaultInput: defaultInput,
 	}
 }
@@ -430,9 +416,9 @@ func WithInputSchema(schema map[string]any) InputSchemaOption {
 
 // WithInputSchemaName sets a pre-registered schema by name for the input.
 // The schema is resolved from the registry at execution time; register it with
-// [github.com/firebase/genkit/go/genkit.DefineSchema].
+// [github.com/genkit-ai/genkit-go/v2.DefineSchema].
 func WithInputSchemaName(name string) InputSchemaOption {
-	return &inputOptions{InputSchema: core.SchemaRef(name)}
+	return &inputOptions{InputSchema: schema.Ref(name)}
 }
 
 // promptOptions are options for defining a prompt.
@@ -709,7 +695,7 @@ func (o *outputOptions) applyTool(tOpts *toolOptions) {
 // WithOutputType sets the output format to JSON and the schema derived from the given value.
 func WithOutputType(output any) OutputOption {
 	return &outputOptions{
-		OutputSchema: core.InferSchemaMap(output),
+		OutputSchema: schema.Infer(output),
 		OutputFormat: OutputFormatJSON,
 	}
 }
@@ -723,10 +709,10 @@ func WithOutputSchema(schema map[string]any) OutputSchemaOption {
 }
 
 // WithOutputSchemaName sets the schema name that will be resolved at execution time.
-// Register the schema with [github.com/firebase/genkit/go/genkit.DefineSchema].
+// Register the schema with [github.com/genkit-ai/genkit-go/v2.DefineSchema].
 func WithOutputSchemaName(name string) OutputSchemaOption {
 	return &outputOptions{
-		OutputSchema: core.SchemaRef(name),
+		OutputSchema: schema.Ref(name),
 		OutputFormat: OutputFormatJSON,
 	}
 }
@@ -840,14 +826,12 @@ type documentOptions struct {
 }
 
 // DocumentOption is an option for providing context or input documents.
-// It applies to [DefinePrompt], [Generate], [Prompt.Execute], [Embed], and
-// [Retrieve].
+// It applies to [DefinePrompt], [Generate], [Prompt.Execute], and [Embed].
 type DocumentOption interface {
 	PromptOption
 	GenerateOption
 	PromptExecuteOption
 	EmbedderOption
-	RetrieverOption
 	applyDocument(*documentOptions)
 }
 
@@ -866,9 +850,6 @@ func (o *documentOptions) applyGenerate(opts *generateOptions) {
 	o.applyDocument(&opts.documentOptions)
 }
 func (o *documentOptions) applyEmbedder(opts *embedderOptions) {
-	o.applyDocument(&opts.documentOptions)
-}
-func (o *documentOptions) applyRetriever(opts *retrieverOptions) {
 	o.applyDocument(&opts.documentOptions)
 }
 
@@ -893,7 +874,7 @@ func WithDocs(docs ...*Document) DocumentOption {
 }
 
 // WithDocsFn sets the function that selects the context documents for a prompt,
-// such as by querying a retriever. It applies only to [DefinePrompt], since
+// such as by searching a vector store. It applies only to [DefinePrompt], since
 // only a prompt has input to give it.
 //
 // fn receives the prompt's input converted to In.
@@ -903,56 +884,6 @@ func WithDocs(docs ...*Document) DocumentOption {
 // documents resolve first, then the computed ones, each in call order.
 func WithDocsFn[In any](fn func(context.Context, In) ([]*Document, error)) PromptOption {
 	return &promptOptions{documentOptions: documentOptions{DocsFn: coerceFn("WithDocsFn", fn)}}
-}
-
-// evaluatorOptions are options for providing a dataset to evaluate.
-type evaluatorOptions struct {
-	configOptions
-	Dataset   []*Example   // Dataset to evaluate.
-	ID        string       // ID of the evaluation.
-	Evaluator EvaluatorArg // Evaluator to use.
-}
-
-// EvaluatorOption is an option for providing a dataset to evaluate.
-// It applies only to [Evaluator.Evaluate].
-type EvaluatorOption interface {
-	applyEvaluator(*evaluatorOptions)
-}
-
-func (o *evaluatorOptions) applyEvaluator(evalOpts *evaluatorOptions) {
-	o.applyConfig(&evalOpts.configOptions)
-
-	evalOpts.Dataset = append(evalOpts.Dataset, o.Dataset...)
-	if o.ID != "" {
-		evalOpts.ID = o.ID
-	}
-	if o.Evaluator != nil {
-		evalOpts.Evaluator = o.Evaluator
-	}
-}
-
-// WithDataset adds examples to the dataset to evaluate. Repeating this option
-// appends.
-func WithDataset(examples ...*Example) EvaluatorOption {
-	return &evaluatorOptions{Dataset: examples}
-}
-
-// WithID sets the ID of the evaluation to uniquely identify it.
-// Repeating this option takes the last ID set.
-func WithID(ID string) EvaluatorOption {
-	return &evaluatorOptions{ID: ID}
-}
-
-// WithEvaluator sets either a [Evaluator] or a [EvaluatorRef] that may contain a config.
-// Passing [WithConfig] will take precedence over the config in WithEvaluator.
-func WithEvaluator(evaluator EvaluatorArg) EvaluatorOption {
-	return &evaluatorOptions{Evaluator: evaluator}
-}
-
-// WithEvaluatorName sets the evaluator name to call for document evaluation.
-// The evaluator name will be resolved to a [Evaluator] and may error if the reference is invalid.
-func WithEvaluatorName(name string) EvaluatorOption {
-	return WithEvaluator(NewEvaluatorRef(name, nil))
 }
 
 // embedderOptions holds configuration and input for an embedder request.
@@ -992,40 +923,6 @@ func WithEmbedder(embedder EmbedderArg) EmbedderOption {
 // provider on demand without pre-registration.
 func WithEmbedderName(name string) EmbedderOption {
 	return WithEmbedder(NewEmbedderRef(name, nil))
-}
-
-// retrieverOptions holds configuration and input for a retriever request.
-type retrieverOptions struct {
-	configOptions
-	documentOptions
-	Retriever RetrieverArg // Retriever to use.
-}
-
-// RetrieverOption is an option for configuring a retriever request.
-// It applies only to [Retriever.Retrieve].
-type RetrieverOption interface {
-	applyRetriever(*retrieverOptions)
-}
-
-func (o *retrieverOptions) applyRetriever(retOpts *retrieverOptions) {
-	o.applyConfig(&retOpts.configOptions)
-	o.applyDocument(&retOpts.documentOptions)
-
-	if o.Retriever != nil {
-		retOpts.Retriever = o.Retriever
-	}
-}
-
-// WithRetriever sets either a [Retriever] or a [RetrieverRef] that may contain a config.
-// Passing [WithConfig] will take precedence over the config in WithRetriever.
-func WithRetriever(retriever RetrieverArg) RetrieverOption {
-	return &retrieverOptions{Retriever: retriever}
-}
-
-// WithRetrieverName sets the retriever name to call for document retrieval.
-// The retriever name will be resolved to a [Retriever] and may error if the reference is invalid.
-func WithRetrieverName(name string) RetrieverOption {
-	return WithRetriever(NewRetrieverRef(name, nil))
 }
 
 // generateOptions are options for generating a model response by calling a model directly.
@@ -1097,24 +994,6 @@ func WithResume(parts ...*Part) GenerateOption {
 	return o
 }
 
-// WithToolResponses provides resolved responses for interrupted tool calls.
-// Repeating this option appends.
-//
-// Deprecated: Use [WithResume], which takes response and restart parts
-// in one list.
-func WithToolResponses(parts ...*Part) GenerateOption {
-	return &generateOptions{RespondParts: parts}
-}
-
-// WithToolRestarts re-executes interrupted tool calls with additional metadata.
-// Repeating this option appends.
-//
-// Deprecated: Use [WithResume], which takes restart and response parts
-// in one list.
-func WithToolRestarts(parts ...*Part) GenerateOption {
-	return &generateOptions{RestartParts: parts}
-}
-
 // toolOptions holds configuration options for defining tools.
 type toolOptions struct {
 	inputOptions
@@ -1164,10 +1043,9 @@ type promptExecutionOptions struct {
 	commonGenOptions
 	executionOptions
 	documentOptions
-	Input any // Input fields for the prompt. If not nil this should be a struct that matches the prompt's input schema.
 }
 
-// PromptExecuteOption is an option for executing a prompt. It applies only to [prompt.Execute].
+// PromptExecuteOption is an option for executing a prompt. It applies only to [Prompt.Execute] and [Prompt.ExecuteStream].
 type PromptExecuteOption interface {
 	applyPromptExecute(*promptExecutionOptions)
 }
@@ -1176,17 +1054,4 @@ func (o *promptExecutionOptions) applyPromptExecute(pgOpts *promptExecutionOptio
 	o.commonGenOptions.applyPromptExecute(pgOpts)
 	o.executionOptions.applyPromptExecute(pgOpts)
 	o.documentOptions.applyPromptExecute(pgOpts)
-
-	if o.Input != nil {
-		pgOpts.Input = o.Input
-	}
-}
-
-// WithInput sets the input for the prompt request. Input must conform to the
-// prompt's input schema and can either be a map[string]any or a struct of the same api.
-// Repeating this option takes the last input set. APIs that take the input as
-// a typed argument ([DataPrompt.Execute], [DataPrompt.ExecuteStream]) apply
-// that argument after these options, so the typed argument wins.
-func WithInput(input any) PromptExecuteOption {
-	return &promptExecutionOptions{Input: input}
 }

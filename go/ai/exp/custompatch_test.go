@@ -23,9 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // collectTurnPatches consumes one turn's chunks, returning the customPatch from
@@ -246,8 +245,8 @@ func TestCustomPatch_StateTransformErrorFailsInvocationClosed(t *testing.T) {
 	if out.FinishReason != AgentFinishReasonFailed {
 		t.Errorf("FinishReason = %q, want %q", out.FinishReason, AgentFinishReasonFailed)
 	}
-	if out.Error == nil || out.Error.Status != core.PERMISSION_DENIED {
-		t.Errorf("Error = %+v, want status %q from the transform", out.Error, core.PERMISSION_DENIED)
+	if out.Error == nil || out.Error.Status != status.PermissionDenied {
+		t.Errorf("Error = %+v, want status %q from the transform", out.Error, status.PermissionDenied)
 	}
 	// The sentinel has to survive the failure path too, not just the status
 	// name: the runtime rebuilds the error onto the output, and a caller that

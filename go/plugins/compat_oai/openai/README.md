@@ -25,17 +25,20 @@ export OPENAI_API_KEY=<your-api-key>
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    oai "github.com/firebase/genkit/go/plugins/compat_oai/openai"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    oai "github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
 )
 
 ctx := context.Background()
 plugin := &oai.OpenAI{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("openai/gpt-5.4"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Write a haiku about Go."))
 ```

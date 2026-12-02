@@ -17,14 +17,18 @@
 package ai
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
+	neturl "net/url"
 	"reflect"
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // A Document is a piece of data that can be embedded, indexed, or retrieved.
@@ -55,7 +59,7 @@ type Part struct {
 // ToolInterrupt is the interrupt state of a tool request [Part]. A non-nil
 // Interrupt on a tool request part means the tool paused execution and returned
 // control to the caller; the caller resolves it through the tool, with
-// [ResumableToolAction.Interrupted], or on the part, with
+// [ResumableTool.Interrupted], or on the part, with
 // [Part.ToToolRestart] and [Part.ToToolResponse].
 //
 // On the wire it is carried in the part's metadata map (under "interrupt", or
@@ -66,7 +70,7 @@ type Part struct {
 // set the field and leave the metadata map to user and plugin metadata, so
 // the key is not on Metadata in process. A part assembled with the key
 // instead of the field reads as the same state through [Part.IsInterrupt],
-// [InterruptAs] and [ResumableToolAction.Interrupted], while its field
+// [InterruptAs] and [ResumableTool.Interrupted], while its field
 // stays nil, so read the state through those rather than through the field.
 type ToolInterrupt struct {
 	// Data is the payload the tool interrupted with, e.g. the question it
@@ -81,13 +85,13 @@ type ToolInterrupt struct {
 	// middleware's name (suffixed "#n" when the name repeats in the chain), and
 	// is empty when the tool itself did. A restart answers the stage named
 	// here: the hook reads the payload with
-	// [github.com/firebase/genkit/go/ai/tool.ResumeData] and the tool then runs
-	// as a fresh call, while [ResumableToolAction.Interrupted] claims only
+	// [github.com/genkit-ai/genkit-go/v2/ai/tool.ResumeData] and the tool then runs
+	// as a fresh call, while [ResumableTool.Interrupted] claims only
 	// the tool's own interrupts. Carried on the wire as "interruptedBy".
 	RaisedBy string
 	// ReleasedBy names, in chain order, the WrapTool hooks that let the call
 	// through before it interrupted. A restart that keeps the call's input
-	// reports [github.com/firebase/genkit/go/ai/tool.Released] to exactly
+	// reports [github.com/genkit-ai/genkit-go/v2/ai/tool.Released] to exactly
 	// these hooks, so a hook that approved the call is not asked again, while
 	// a hook added to the chain since, or one facing a replaced input, decides
 	// afresh. Carried on the wire as "releasedBy".
@@ -108,7 +112,7 @@ type ToolRestart struct {
 	// serialize to a JSON object (a struct or a map); nil means a bare restart,
 	// i.e. restarting is itself the approval. A tool with a resume type takes
 	// a value of that type as is and validates anything else against its
-	// resume schema (see [ResumableToolAction.Definition]) before it
+	// resume schema (see [ResumableTool.Definition]) before it
 	// re-executes.
 	Resume any
 	// OriginalInput preserves the tool's original input when the caller
@@ -307,8 +311,7 @@ func (p *Part) IsData() bool {
 
 // DataString returns a data part's payload as a string: the string as-is if
 // Data already holds one (e.g. a "data:" URI), otherwise its JSON encoding.
-// This is the single place provider converters and [github.com/firebase/genkit/go/plugins/internal/uri.Data]
-// should read a data part's payload from, so a structured Data value (a
+// Provider converters read a data part's payload through it, so a structured Data value (a
 // map/slice, as [NewDataPart] and the A2UI middleware now produce) yields the
 // same answer everywhere instead of failing one converter and silently
 // dropping in another. Returns "" for a nil Part or nil Data.
@@ -911,4 +914,109 @@ func IsVideoContentType(contentType string) bool {
 // IsAudioContentType checks if the content type represents an audio file.
 func IsAudioContentType(contentType string) bool {
 	return strings.HasPrefix(contentType, "audio/") || strings.HasPrefix(contentType, "data:audio/")
+}
+
+// ParseDataURL decodes a "data:" URL (RFC 2397), the form a media part
+// carries inline content in. It returns the URL's media type, with any
+// parameters (as in "text/plain;charset=utf-8"), and the decoded bytes. The
+// media type is empty when the URL names none. A URL of another scheme, such
+// as http or gs, is an error: the content is not in it.
+//
+//	contentType, data, err := ai.ParseDataURL(part.Text)
+func ParseDataURL(url string) (contentType string, data []byte, err error) {
+	rest, ok := strings.CutPrefix(url, "data:")
+	if !ok {
+		return "", nil, errors.New("not a data URL")
+	}
+	meta, payload, ok := strings.Cut(rest, ",")
+	if !ok {
+		return "", nil, errors.New("malformed data URL: no comma")
+	}
+	if mediaType, isBase64 := strings.CutSuffix(meta, ";base64"); isBase64 {
+		data, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			return "", nil, fmt.Errorf("malformed data URL: %w", err)
+		}
+		return mediaType, data, nil
+	}
+	text, err := neturl.PathUnescape(payload)
+	if err != nil {
+		return "", nil, fmt.Errorf("malformed data URL: %w", err)
+	}
+	return meta, []byte(text), nil
+}
+
+// InlineData returns the content type and bytes of a media or data part
+// whose content is inline as a "data:" URL. The part's ContentType, when
+// set, takes precedence over the URL's media type. A part of another kind, or
+// one whose content is at a URL such as http or gs, is an error: a plugin
+// that can send such a URL checks for it first.
+//
+//	if strings.HasPrefix(p.Text, "data:") {
+//		contentType, data, err := p.InlineData()
+//		...
+//	}
+func (p *Part) InlineData() (contentType string, data []byte, err error) {
+	var src string
+	switch {
+	case p.IsMedia():
+		src = p.Text
+	case p.IsData():
+		src = p.DataString()
+	default:
+		return "", nil, errors.New("not a media or data part")
+	}
+	contentType, data, err = ParseDataURL(src)
+	if err != nil {
+		return "", nil, err
+	}
+	if p.ContentType != "" {
+		contentType = p.ContentType
+	}
+	return contentType, data, nil
+}
+
+// MergeAdjacentText merges each run of adjacent text parts, and each run of
+// adjacent reasoning parts, into one part. Plugins call it when they fold a
+// stream back into the final message: a stream arrives one delta at a time,
+// and a message with one part per delta splits the answer mid-sentence for
+// any reader of a single part.
+//
+// Only bare parts merge. A part that carries metadata or custom data is a
+// boundary and stays as it is, so a per-part provider payload never joins or
+// moves to another part. Gemini, for one, ends a streamed text reply with an
+// empty text part that carries the thought signature; it stays a separate
+// part, which a middleware that rewrites text passes through untouched. Part
+// order is kept. The input parts are not modified, because the stream
+// callback has already handed them out.
+func MergeAdjacentText(parts []*Part) []*Part {
+	out := make([]*Part, 0, len(parts))
+	var b strings.Builder
+	for i := 0; i < len(parts); {
+		p := parts[i]
+		j := i + 1
+		if mergeable(p) {
+			for j < len(parts) && mergeable(parts[j]) && parts[j].Kind == p.Kind {
+				j++
+			}
+		}
+		if j == i+1 {
+			out = append(out, p)
+			i = j
+			continue
+		}
+		b.Reset()
+		for _, q := range parts[i:j] {
+			b.WriteString(q.Text)
+		}
+		out = append(out, &Part{Kind: p.Kind, ContentType: p.ContentType, Text: b.String()})
+		i = j
+	}
+	return out
+}
+
+// mergeable reports whether p is a text or reasoning part with nothing on it
+// but its text.
+func mergeable(p *Part) bool {
+	return (p.IsText() || p.IsReasoning()) && len(p.Metadata) == 0 && p.Custom == nil
 }

@@ -25,11 +25,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -63,14 +63,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	// OpenRouter would silently authenticate with the wrong provider's key.
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 
-	defer func() {
-		got := recover()
-		if got != "openrouter plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&openrouter.OpenRouter{}).Init(context.Background())
+	_, err := (&openrouter.OpenRouter{}).Init(context.Background())
+	if err == nil || err.Error() != "openrouter plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 func TestPluginConfigPrecedenceAndAttribution(t *testing.T) {
@@ -109,7 +105,7 @@ func TestPluginConfigPrecedenceAndAttribution(t *testing.T) {
 		AppName: "Genkit Test",
 		Opts:    []option.RequestOption{option.WithBaseURL(right.URL)},
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin),
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"))
 
 	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
@@ -157,7 +153,7 @@ func TestVendorPrefixedModelIDs(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(openrouter.ModelRef(id, nil)), ai.WithPrompt("hi"))
 	if err != nil {
@@ -175,7 +171,7 @@ func TestVendorPrefixedModelIDs(t *testing.T) {
 
 func TestConfigSchema(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key"}
-	genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	resolved := plugin.ResolveAction(api.ActionTypeModel, "anthropic/claude-sonnet-4.5")
 	if resolved == nil {
@@ -273,7 +269,7 @@ func TestConfigConstraintsRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	for name, tc := range map[string]struct {
 		config map[string]any
@@ -317,7 +313,7 @@ func TestGatewayControlsReachTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	deny := false
 	topK := 40
@@ -395,7 +391,7 @@ func TestExtraWinsOverDeclaredRouting(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	if _, err := genkit.Generate(ctx, g,
 		ai.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
@@ -466,7 +462,7 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 	model := openrouter.ModelRef("openai/gpt-5", &openrouter.ChatConfig{
 		Reasoning: &openrouter.ReasoningConfig{Effort: openrouter.ReasoningEffortHigh},
 	})
@@ -511,9 +507,13 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 func TestListActionsIsEmpty(t *testing.T) {
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{APIKey: "test-key"}
-	genkit.Init(ctx, genkit.WithPlugins(plugin))
+	genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	if got := plugin.ListActions(ctx); len(got) != 0 {
+	got, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
 		t.Errorf("ListActions() returned %d descriptors, want none", len(got))
 	}
 	if plugin.ResolveAction(api.ActionTypeModel, "openai/gpt-5") == nil {
@@ -541,7 +541,7 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 			}},
 		},
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	supports := func(id string) map[string]any {
 		t.Helper()
@@ -592,7 +592,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, body)
 		}))
-		g := genkit.Init(context.Background(), genkit.WithPlugins(&openrouter.OpenRouter{
+		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&openrouter.OpenRouter{
 			APIKey: "test-key",
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))

@@ -18,10 +18,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // defineCustomAgent demonstrates DefineCustomAgent. The per-turn function

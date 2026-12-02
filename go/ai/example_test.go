@@ -24,7 +24,7 @@ package ai_test
 import (
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // This example demonstrates creating different types of message parts.

@@ -27,10 +27,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -180,7 +182,7 @@ func TestSDKConfigSchema(t *testing.T) {
 // SDK: an entry whose path no longer resolves stopped describing or hiding
 // anything when the SDK renamed the field, and applying it is a silent no-op.
 func TestSDKSchemaOverridePathsResolve(t *testing.T) {
-	if stale := sdkSchemaOverrides.UnresolvedPaths(sdkConfigSchema()); len(stale) > 0 {
+	if stale := sdkSchemaOverrides.Unresolved(sdkConfigSchema()); len(stale) > 0 {
 		t.Errorf("override paths do not resolve against the reflected SDK schema: %v", stale)
 	}
 }
@@ -280,10 +282,10 @@ func TestEmbeddingConfigReleasedLayout(t *testing.T) {
 // embedder schema is not walked by the chat conformance test, so the help
 // text on every field is checked here too.
 func TestEmbeddingConfigSchema(t *testing.T) {
-	schema := base.SchemaAsMap(base.InferJSONSchema(EmbeddingConfig{}))
-	props, ok := schema["properties"].(map[string]any)
+	s := schema.Infer(EmbeddingConfig{})
+	props, ok := s["properties"].(map[string]any)
 	if !ok {
-		t.Fatalf("schema has no properties: %v", schema)
+		t.Fatalf("schema has no properties: %v", s)
 	}
 
 	encoding, _ := props["encodingFormat"].(map[string]any)
@@ -404,10 +406,10 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 	}
 
 	sdkSchema := newSDKModel(o, "sdk-model", ai.ModelOptions{}).Desc().InputSchema
-	if err := base.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
+	if err := plugintest.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
 		t.Errorf("partial typed SDK config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": "lots"}), sdkSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": "lots"}), sdkSchema); err == nil {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 
@@ -417,19 +419,19 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 		MaxOutputTokens: 5,
 		EnableSearch:    openai.Ptr(true),
 	}
-	if err := base.ValidateValue(req(typed), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(typed), chatSchema); err != nil {
 		t.Errorf("typed provider config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"temperature": 0.2, "enableSearch": true, "version": "v"}), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"temperature": 0.2, "enableSearch": true, "version": "v"}), chatSchema); err != nil {
 		t.Errorf("camelCase map config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"enable_search": true}), chatSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"enable_search": true}), chatSchema); err == nil {
 		t.Error("wire-name map config accepted, want the camelCase contract enforced")
 	}
-	if err := base.ValidateValue(req(map[string]any{"extra": map[string]any{"safe_mode": true, "beta_features": []any{"x"}}}), chatSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"extra": map[string]any{"safe_mode": true, "beta_features": []any{"x"}}}), chatSchema); err != nil {
 		t.Errorf("extra passthrough config rejected at the boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"extra": "safe_mode"}), chatSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"extra": "safe_mode"}), chatSchema); err == nil {
 		t.Error("non-object extra accepted, want the passthrough constrained to an object")
 	}
 }
@@ -707,7 +709,7 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", ai.ModelOptions{}))
 
 	_, err := genkit.Generate(ctx, g,
@@ -752,72 +754,6 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), "messages") {
 		t.Fatalf("Generate() error = %v, want the managed field named in a rejection", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if requests != 1 {
-		t.Errorf("requests = %d, want the rejected config to fail before anything is sent", requests)
-	}
-}
-
-// TestDefineModelKeepsConfigUntyped pins the deprecated
-// [OpenAICompatible.DefineModel] contract the not-yet-migrated plugins ride:
-// config is not validated at the action boundary, so a map key the SDK does
-// not model reaches the wire as a JSON extra. The same request against a
-// model built by [OpenAICompatible.NewModel] fails the schema before
-// anything is sent.
-func TestDefineModelKeepsConfigUntyped(t *testing.T) {
-	var mu sync.Mutex
-	requests := 0
-	var body map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		requests++
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decoding request body: %v", err)
-		}
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"legacy-model",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
-	o.Init(ctx)
-	g := genkit.Init(ctx)
-	genkit.RegisterAction(g, o.DefineModel("testprovider", "legacy-model", ai.ModelOptions{}).(api.Action))
-	genkit.RegisterAction(g, o.NewModel("sdk-model", ai.ModelOptions{}))
-
-	config := map[string]any{"enable_thinking": true, "topP": 0.3}
-	if _, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/legacy-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(config),
-	); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-
-	mu.Lock()
-	if got := body["enable_thinking"]; got != true {
-		t.Errorf("enable_thinking = %v, want the unmodeled key on the wire", got)
-	}
-	if got := body["top_p"]; got != 0.3 {
-		t.Errorf("top_p = %v, want the camelCase key rewritten to the wire name", got)
-	}
-	mu.Unlock()
-
-	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/sdk-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(config),
-	)
-	if err == nil || !strings.Contains(err.Error(), "did not match expected schema") {
-		t.Fatalf("Generate() error = %v, want the SDK-typed model to reject the unmodeled key", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()

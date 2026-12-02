@@ -18,6 +18,7 @@ package anthropic
 
 import (
 	"context"
+	"errors"
 	"os"
 	"regexp"
 	"sync"
@@ -25,13 +26,8 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal"
-	ant "github.com/firebase/genkit/go/plugins/internal/anthropic"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // provider prefixes the action name of every model this plugin serves.
@@ -40,7 +36,7 @@ const provider = "anthropic"
 // anthropicLabelPrefix opens the dev UI label of every model this plugin
 // describes. It comes from [ant.DisplayName] so the curated labels cannot
 // drift from the ones NewModel defaults.
-var anthropicLabelPrefix = ant.DisplayName(provider)
+var anthropicLabelPrefix = displayName(provider)
 
 // modelCacheTTL is how long a discovered model list is reused before the API
 // is asked again. Anthropic's catalog changes on the order of weeks, so this
@@ -120,15 +116,14 @@ func (a *Anthropic) Name() string {
 // Init prepares the plugin to serve models and registers none: every Claude
 // model arrives through [Anthropic.ResolveAction] on first use.
 //
-// It panics when no authentication is configured (an API key in APIKey or
-// ANTHROPIC_API_KEY, an auth token in ANTHROPIC_AUTH_TOKEN, or a non-empty
-// Opts, which is trusted to carry its own) and when called twice, both being
-// setup mistakes rather than conditions an application can recover from.
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+// It returns an error when no authentication is configured (an API key in
+// APIKey or ANTHROPIC_API_KEY, an auth token in ANTHROPIC_AUTH_TOKEN, or a
+// non-empty Opts, which is trusted to carry its own) and when called twice.
+func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
 	apiKey := a.APIKey
@@ -136,7 +131,7 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("ANTHROPIC_API_KEY")
 	}
 	if apiKey == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" && len(a.Opts) == 0 {
-		panic("Anthropic requires authentication: set APIKey, set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the environment, or carry it in Opts")
+		return nil, errors.New("Anthropic requires authentication: set APIKey, set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the environment, or carry it in Opts")
 	}
 
 	var opts []option.RequestOption
@@ -158,17 +153,14 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 	a.client = anthropic.NewClient(opts...)
 	a.initted = true
 
-	return []api.Action{}
+	return nil, nil
 }
 
-// ListActions describes every model the API currently advertises. A discovery
-// failure is reported as an empty catalog rather than an error, since the
-// interface has nowhere to return one.
-func (a *Anthropic) ListActions(ctx context.Context) []api.ActionDesc {
+// ListActions describes every model the API currently advertises.
+func (a *Anthropic) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	models, err := a.discoveredModels(ctx)
 	if err != nil {
-		logger.Error(ctx, "unable to list anthropic models from Anthropic API", "error", err)
-		return nil
+		return nil, err
 	}
 
 	actions := []api.ActionDesc{}
@@ -177,7 +169,7 @@ func (a *Anthropic) ListActions(ctx context.Context) []api.ActionDesc {
 		// so the action name and the API model ID are identical here.
 		actions = append(actions, newModel(a.client, id, a.modelOptions(id)).Desc())
 	}
-	return actions
+	return actions, nil
 }
 
 // ResolveAction builds the model named by a request. Models are the only
@@ -195,54 +187,6 @@ func (a *Anthropic) ResolveAction(atype api.ActionType, id string) api.Action {
 	return newModel(a.client, id, a.modelOptions(id))
 }
 
-// DefineModel builds a Claude model and returns it, without registering it
-// with g.
-//
-// Deprecated: describe the model through [Anthropic.Models] instead. This
-// method builds the model and ignores g, so the result carries only the
-// model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (a *Anthropic) DefineModel(g *genkit.Genkit, id string, opts *ai.ModelOptions) (ai.Model, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if !a.initted {
-		return nil, status.Errorf(status.ErrFailedPrecondition, "anthropic plugin not initialized")
-	}
-
-	// Trim before resolving, so a prefixed ID still hits supportedModels.
-	id = internal.TrimProvider(provider, id)
-
-	modelOpts := a.modelOptions(id)
-	if opts != nil {
-		modelOpts = *opts
-	}
-	return newModel(a.client, id, modelOpts), nil
-}
-
-// Model returns a previously registered model.
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("anthropic/claude-opus-4-5")
-// or, to carry config with it, [ModelRef]. Use [genkit.LookupModel] when the
-// action itself is what you need.
-func Model(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, modelName(id))
-}
-
-// IsDefinedModel reports whether a model is already registered. The lookup
-// deliberately does not resolve dynamically: a resolving lookup would ask the
-// plugin to resolve the very model the caller is checking for, registering it
-// and answering true for any ID the Anthropic API can serve.
-//
-// Deprecated: this existed to guard a registration call that could panic on a
-// duplicate. Capabilities now come from [Anthropic.Models], which nothing has
-// to register and which no ordering can defeat, leaving this a question about
-// registry state that applications do not need to ask.
-func IsDefinedModel(g *genkit.Genkit, id string) bool {
-	return genkit.LookupAction(g, api.KeyFromName(api.ActionTypeModel, modelName(id))) != nil
-}
-
 // modelOptions returns the capabilities to describe a Claude model with. A
 // known ID (see supportedModels) carries curated capabilities and a label; any
 // other falls back to dynamicModelOptions, whose label newModel fills in from
@@ -256,7 +200,7 @@ func (a *Anthropic) modelOptions(id string) ai.ModelOptions {
 	if !ok {
 		opts = dynamicModelOptions
 	}
-	if override, ok := internal.LookupOverride(a.Models, provider, id); ok {
+	if override, ok := lookupOverride(a.Models, provider, id); ok {
 		opts = opts.Overlay(override)
 	}
 	return opts
@@ -286,8 +230,8 @@ func (a *Anthropic) discoveredModels(ctx context.Context) ([]string, error) {
 // newModel builds a model action without registering it. Anthropic resolves an
 // alias like claude-opus-4-5 to its current dated release itself, so the action
 // name is also the model ID requests are sent to.
-func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.ModelAction {
-	return ant.NewModel(client, provider, name, opts)
+func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.Model {
+	return NewModel(client, provider, name, opts)
 }
 
 // modelName builds the action name for a Claude model ID, taking the ID either
@@ -295,7 +239,7 @@ func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.Mo
 // so without the trim an already-prefixed ID would double up and name a model
 // that resolves nowhere.
 func modelName(id string) string {
-	return api.NewName(provider, internal.TrimProvider(provider, id))
+	return api.NewName(provider, trimProvider(provider, id))
 }
 
 // baseModelName strips the release date off a dated model ID, mapping it onto

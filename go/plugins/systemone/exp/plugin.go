@@ -19,6 +19,7 @@ package exp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"net/url"
@@ -28,11 +29,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/plugins/internal"
-	"github.com/firebase/genkit/go/plugins/internal/systemone"
+	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // listingTimeout bounds a model listing, which serves the Dev UI and must
@@ -137,10 +136,11 @@ type SystemOne struct {
 	media  [3]MediaSupport
 
 	// listMu serializes model listings, so concurrent ones share a fetch;
-	// listed is the last list of actions, and listedUntil when it goes
-	// stale.
+	// listed is the last list of actions, listErr the error of the listing
+	// that produced it, and listedUntil when it goes stale.
 	listMu      sync.Mutex
 	listed      []api.ActionDesc
+	listErr     error
 	listedUntil time.Time
 }
 
@@ -198,24 +198,24 @@ type Config = systemone.Config
 // Name implements [api.Plugin].
 func (s *SystemOne) Name() string { return s.provider() }
 
-// Init implements [api.Plugin]. It builds the client, and panics without a
-// provider name or a base URL, or without a key or an account ID for a
-// server that requires one, since every request would fail, and when
+// Init implements [api.Plugin]. It builds the client, and returns an error
+// without a provider name or a base URL, or without a key or an account ID
+// for a server that requires one, since every request would fail, and when
 // Models names one model twice. No actions are registered up front:
 // models resolve by name.
-func (s *SystemOne) Init(ctx context.Context) []api.Action {
+func (s *SystemOne) Init(ctx context.Context) ([]api.Action, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Provider == "" {
-		panic("systemone: set Provider, the plugin's name and the prefix of its models")
+		return nil, errors.New("systemone: set Provider, the plugin's name and the prefix of its models")
 	}
 	if s.client != nil {
-		panic(s.Provider + ": plugin already initialized")
+		return nil, errors.New(s.Provider + ": plugin already initialized")
 	}
 	apiKey := s.APIKey
 	if env := s.preset.apiKeyEnv; env != "" {
 		if apiKey = cmp.Or(apiKey, os.Getenv(env)); apiKey == "" {
-			panic(s.Provider + ": set APIKey or the " + env + " environment variable")
+			return nil, errors.New(s.Provider + ": set APIKey or the " + env + " environment variable")
 		}
 	}
 	baseURL := cmp.Or(s.BaseURL, s.preset.baseURL)
@@ -223,12 +223,12 @@ func (s *SystemOne) Init(ctx context.Context) []api.Action {
 		baseURL = cmp.Or(os.Getenv(env), baseURL)
 	}
 	if baseURL == "" {
-		panic(s.Provider + ": set BaseURL, the root of the server's System One API")
+		return nil, errors.New(s.Provider + ": set BaseURL, the root of the server's System One API")
 	}
 	if env := s.preset.accountEnv; env != "" && strings.Contains(baseURL, "{account}") {
 		account := cmp.Or(s.preset.account, os.Getenv(env))
 		if account == "" {
-			panic(s.Provider + ": pass an account ID or set the " + env + " environment variable")
+			return nil, errors.New(s.Provider + ": pass an account ID or set the " + env + " environment variable")
 		}
 		baseURL = strings.ReplaceAll(baseURL, "{account}", url.PathEscape(account))
 	}
@@ -239,9 +239,9 @@ func (s *SystemOne) Init(ctx context.Context) []api.Action {
 	s.media = [3]MediaSupport{s.Images, s.Audio, s.Video}
 	s.models = make(map[string]ModelSpec, len(s.Models))
 	for key, spec := range s.Models {
-		id := internal.TrimProvider(s.Provider, key)
+		id := trimProvider(s.Provider, key)
 		if _, ok := s.models[id]; ok {
-			panic(s.Provider + ": Models names " + id + " twice, by its ID and by its full name")
+			return nil, errors.New(s.Provider + ": Models names " + id + " twice, by its ID and by its full name")
 		}
 		s.models[id] = spec
 	}
@@ -258,7 +258,7 @@ func (s *SystemOne) Init(ctx context.Context) []api.Action {
 			Unwrap:     s.Unwrap,
 		},
 	}
-	return nil
+	return nil, nil
 }
 
 // rooted gives a non-empty path the leading slash that joins it to the
@@ -272,21 +272,21 @@ func rooted(path string) string {
 
 // ListActions implements [api.DynamicPlugin]. It lists the models in
 // Models together with the ones the server's listing names. A listing that
-// fails or takes too long leaves the models in Models, so the Dev UI still
-// shows them while offline. A listing is kept for a few minutes, and a
+// fails or takes too long returns its error with the models in Models, so
+// the Dev UI still shows them while offline. A listing is kept for a few minutes, and a
 // failed one is not tried again for a minute, so the Dev UI does not wait
 // on the server each time it lists actions.
-func (s *SystemOne) ListActions(ctx context.Context) []api.ActionDesc {
+func (s *SystemOne) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	c := s.initialized()
 	if c == nil {
-		return nil
+		return nil, nil
 	}
 	s.listMu.Lock()
 	defer s.listMu.Unlock()
 	if s.listed != nil && time.Now().Before(s.listedUntil) {
-		return slices.Clone(s.listed)
+		return slices.Clone(s.listed), s.listErr
 	}
-	listed, fresh := s.listing(ctx, c)
+	listed, fresh, err := s.listing(ctx, c)
 	ids := append(slices.Collect(maps.Keys(s.models)), listed...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
@@ -294,23 +294,22 @@ func (s *SystemOne) ListActions(ctx context.Context) []api.ActionDesc {
 	for _, id := range ids {
 		actions = append(actions, s.newModel(c, id).Desc())
 	}
-	s.listed, s.listedUntil = actions, time.Now().Add(fresh)
-	return slices.Clone(actions)
+	s.listed, s.listErr, s.listedUntil = actions, err, time.Now().Add(fresh)
+	return slices.Clone(actions), err
 }
 
 // listing returns the IDs the server's listing names and how long they
 // stay fresh. The fetch outlives a caller that gives up, since its result
 // serves every caller until it goes stale.
-func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string, time.Duration) {
+func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string, time.Duration, error) {
 	if c.Endpoint.ModelsPath == "" {
-		return nil, listingTTL
+		return nil, listingTTL, nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), listingTimeout)
 	defer cancel()
 	models, err := c.ListModels(ctx)
 	if err != nil {
-		logger.Debug(ctx, c.Endpoint.Name+": model listing failed, advertising the configured models", "error", err)
-		return nil, listingRetry
+		return nil, listingRetry, err
 	}
 	ids := make([]string, 0, len(models))
 	for _, m := range models {
@@ -318,7 +317,7 @@ func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string,
 			ids = append(ids, id)
 		}
 	}
-	return ids, listingTTL
+	return ids, listingTTL, nil
 }
 
 // ResolveAction implements [api.DynamicPlugin]. Models are the only action
@@ -344,7 +343,7 @@ func (s *SystemOne) ResolveAction(atype api.ActionType, id string) api.Action {
 // the full name is the usual way to pick the model.
 func (s *SystemOne) ModelRef(id string, config *Config) ai.ModelRef {
 	provider := s.provider()
-	name := api.NewName(provider, internal.TrimProvider(provider, id))
+	name := api.NewName(provider, trimProvider(provider, id))
 	if config == nil {
 		return ai.NewModelRef(name, nil)
 	}
@@ -368,11 +367,11 @@ func (s *SystemOne) initialized() *systemone.Client {
 }
 
 // newModel builds the model action for one ID.
-func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.ModelAction {
+func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.Model {
 	spec := s.models[id]
 	label := spec.Label
 	if label == "" {
-		label = internal.ProviderLabel(cmp.Or(s.preset.label, c.Endpoint.Name), id)
+		label = providerLabel(cmp.Or(s.preset.label, c.Endpoint.Name), id)
 	}
 	reads := func(plugin, model MediaSupport) bool {
 		return cmp.Or(model, plugin) == MediaSupported

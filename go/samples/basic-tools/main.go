@@ -14,8 +14,8 @@
 
 // This sample demonstrates a tool whose answer is more than one value: a slow
 // deployment that streams progress while it runs and attaches a chart to what
-// it returns. The runtime helpers in ai/tool do the work without changing the
-// tool's signature (*[ai.ToolContext] embeds the context they take):
+// it returns. The runtime helpers in ai/tool do the work through the tool's
+// context, without changing its signature:
 //
 //   - tool.AttachParts attaches the chart, so the tool returns a plain *Rollout
 //     instead of an *[ai.MultipartToolResponse]. The signature stops having to
@@ -64,13 +64,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/tool"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"google.golang.org/genai"
 )
 
@@ -133,16 +133,19 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The name and description are all the model knows about a tool, beside
 	// the schemas inferred from the types. They are prompt, so they are worth
 	// writing as carefully as one.
 	deployService := genkit.DefineTool(g, "deployService",
 		"Deploys a service to an environment and reports how the rollout went.",
-		func(ctx *ai.ToolContext, input Deploy) (*Rollout, error) {
+		func(ctx context.Context, input Deploy) (*Rollout, error) {
 			// A wrong name is a mistake the model can fix, so it answers the
 			// call rather than failing the flow. Any other error still would.
 			if !slices.Contains(services, input.Service) {

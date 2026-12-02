@@ -20,7 +20,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // A package declares its domain failure modes from a base sentinel, so callers

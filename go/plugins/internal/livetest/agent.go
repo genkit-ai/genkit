@@ -22,10 +22,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // The agent cases run each conversation through a file-backed session store
@@ -234,22 +234,14 @@ func agentCases() []liveCase {
 
 			first := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				transferPrompt)})
-			restart, err := r.tools.transfer.RestartWith(first.interrupt(t),
-				ai.WithResumedMetadata[transferInput](map[string]any{"approved": true}))
-			if err != nil {
-				t.Fatalf("RestartWith() error = %v", err)
-			}
+			restart := r.transferCall(t, first.interrupt(t)).Restart(map[string]any{"approved": true})
 			approved := s.send(t, r.ctx, &aix.AgentInput{Resume: &aix.ToolResume{Restart: []*ai.Part{restart}}})
 			approved.wantCompleted(t)
 			approved.wantReply(t, transferCode)
 
 			second := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				"Now send 20 dollars to Grace with the transferFunds tool and tell me whether it went through.")})
-			respond, err := r.tools.transfer.RespondWith(second.interrupt(t),
-				transferResult{Status: "rejected by the account owner"})
-			if err != nil {
-				t.Fatalf("RespondWith() error = %v", err)
-			}
+			respond := r.transferCall(t, second.interrupt(t)).Respond(transferResult{Status: "rejected by the account owner"})
 			rejected := s.send(t, r.ctx, &aix.AgentInput{Resume: &aix.ToolResume{Respond: []*ai.Part{respond}}})
 			rejected.wantCompleted(t)
 			if !containsAnyFold(rejected.reply(), "reject", "declin", "denied", "not go through", "did not", "didn't") {
@@ -289,7 +281,7 @@ func agentCases() []liveCase {
 			caps := r.visionCaps
 			var opts []ai.PromptOption
 			if caps.Tools {
-				tools := []ai.ToolRef{r.tools.gablorken}
+				tools := []ai.ToolArg{r.tools.gablorken}
 				if r.s.ToolResponseMedia {
 					tools = append(tools, r.tools.swatch)
 				}

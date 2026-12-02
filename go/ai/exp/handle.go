@@ -23,10 +23,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // AgentHandle is the untyped caller-side view of an agent: one turn, plus the
@@ -34,7 +34,7 @@ import (
 // with the custom-state type fixed to [json.RawMessage]. It is how code that
 // does not hold the defining [Agent] value calls an agent it knows only by
 // name: orchestrators, middleware, and tools resolve one with [LookupAgent]
-// (or the genkit/exp package's LookupAgent), and a typed owner hands one out
+// (or the genkitx package's LookupAgent), and a typed owner hands one out
 // with [Agent.Handle]. [NewRemoteAgent] builds one for an agent another
 // process serves.
 //
@@ -68,7 +68,7 @@ type AgentHandle struct {
 // refusal an agent that lacks a capability earns. Build a handle over one
 // with [NewAgentHandle].
 //
-// The methods mirror the agent's served routes (see the genkit/exp package's
+// The methods mirror the agent's served routes (see the genkitx package's
 // AgentRoutes) and take the wire types, so a field added to a request reaches
 // every transport without a new method. Snapshot operations live in the
 // optional [SnapshotTransport].
@@ -181,7 +181,7 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 // counterpart of [DefineAgent] and friends: definition hands back the typed
 // [Agent], and a later caller that holds only the name recovers this untyped
 // view, companion actions included. Callers holding a genkit instance should
-// use the genkit/exp package's LookupAgent instead.
+// use the genkitx package's LookupAgent instead.
 //
 // Nil covers both misses, matching every other Lookup in the framework: no
 // action under the agent key, and an action registered there that is not an
@@ -623,7 +623,7 @@ func (t *actionTransport) Run(ctx context.Context, input *AgentInput, init *Agen
 		return nil, err
 	}
 	var out AgentOutput[json.RawMessage]
-	if err := json.Unmarshal(res.Result, &out); err != nil {
+	if err := json.Unmarshal(res.Output, &out); err != nil {
 		return nil, fmt.Errorf("agent %q: unmarshal output: %w", t.name, err)
 	}
 	return &out, nil
@@ -693,7 +693,7 @@ func callJSON[Resp any](ctx context.Context, agentName string, act api.Action, w
 		return nil, err
 	}
 	var resp Resp
-	if err := json.Unmarshal(raw, &resp); err != nil {
+	if err := json.Unmarshal(raw.Output, &resp); err != nil {
 		return nil, fmt.Errorf("agent %q: unmarshal %s response: %w", agentName, what, err)
 	}
 	return &resp, nil

@@ -17,17 +17,21 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&modelgarden.Anthropic{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&modelgarden.Anthropic{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a simple flow that generates jokes about a given topic
 	genkit.DefineFlow(g, "jokesFlow", func(ctx context.Context, input string) (string, error) {

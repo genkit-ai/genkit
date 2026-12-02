@@ -45,13 +45,13 @@ import (
 
 	"github.com/goccy/go-yaml"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // specPath is relative to this package directory (go/ai/exp).
@@ -124,6 +124,17 @@ type programmableModel struct {
 	handler func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error)
 }
 
+// untypedModelFunc is a test model function that reads its config from the
+// request rather than taking it as a parameter.
+type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+
+// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
+	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		return fn(ctx, req, cb)
+	}
+}
+
 func (pm *programmableModel) setHandler(h func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error)) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
@@ -174,25 +185,23 @@ func setupHarness(t *testing.T) *harness {
 	// --- Tools ---
 
 	testTool := defineTestTool(reg, "testTool", "A simple test tool",
-		func(tc *ai.ToolContext, _ struct{}) (string, error) {
+		func(tc context.Context, _ struct{}) (string, error) {
 			return "tool called", nil
 		})
 
 	// interruptTool always pauses the turn, returning the tool request to the
 	// client for external resolution (resume.respond).
 	interruptTool := defineTestTool(reg, "interruptTool", "An interrupt tool",
-		func(tc *ai.ToolContext, _ interruptIn) (interruptOut, error) {
-			return interruptOut{}, tc.Interrupt(&ai.InterruptOptions{})
+		func(tc context.Context, _ interruptIn) (interruptOut, error) {
+			return interruptOut{}, tool.Interrupt(tc, nil)
 		})
 
 	// restartTool interrupts on first call and succeeds when restarted with
 	// resumed metadata (resume.restart).
 	restartTool := defineTestTool(reg, "restartTool", "A tool that requires confirmation before executing",
-		func(tc *ai.ToolContext, in restartIn) (restartOut, error) {
-			if tc.Resumed == nil {
-				return restartOut{}, tc.Interrupt(&ai.InterruptOptions{
-					Metadata: map[string]any{"requiresConfirmation": true},
-				})
+		func(tc context.Context, in restartIn) (restartOut, error) {
+			if _, resumed := tool.ResumeData[map[string]any](tc); !resumed {
+				return restartOut{}, tool.Interrupt(tc, map[string]any{"requiresConfirmation": true})
 			}
 			return restartOut{Result: "confirmed: " + in.Action}, nil
 		})
@@ -203,7 +212,7 @@ func setupHarness(t *testing.T) *harness {
 	// fails.
 	var flakyCalls atomic.Int32
 	flakyTool := defineTestTool(reg, "flakyTool", "A tool that fails its first call",
-		func(tc *ai.ToolContext, _ struct{}) (string, error) {
+		func(tc context.Context, _ struct{}) (string, error) {
 			if flakyCalls.Add(1) == 1 {
 				return "", status.Errorf(status.ErrUnavailable, "flaky tool failed")
 			}
@@ -732,14 +741,14 @@ func assertOutput(t *testing.T, label string, output *exp.AgentOutput[customStat
 		// graceful AgentOutput. Surface this explicitly: a spec that expects a
 		// graceful failure (finishReason=failed) is not satisfied by a thrown
 		// error, so this fails — and the message makes the mismatch obvious.
-		status := "<none>"
-		var ge *core.GenkitError
+		errStatus := "<none>"
+		var ge *status.Error
 		if errors.As(invocationErr, &ge) {
-			status = string(ge.Status)
+			errStatus = string(ge.Status)
 		}
 		if wantsFailure {
 			t.Errorf("%s: expected a graceful failed AgentOutput, but the invocation returned a transport-level error "+
-				"(status=%s): %v", label, status, invocationErr)
+				"(status=%s): %v", label, errStatus, invocationErr)
 		} else {
 			t.Fatalf("%s: invocation failed: %v", label, invocationErr)
 		}
@@ -844,7 +853,7 @@ func assertThrownError(t *testing.T, label string, err error, expect map[string]
 	}
 	if st, ok := expect["status"].(string); ok {
 		got := ""
-		var ge *core.GenkitError
+		var ge *status.Error
 		if errors.As(err, &ge) {
 			got = string(ge.Status)
 		}
@@ -1263,13 +1272,13 @@ func toFloat(v any) float64 {
 
 // defineTestModel and defineTestTool register actions in one call, mirroring
 // the removed registry-taking ai.Define* helpers.
-func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn ai.ModelFunc) ai.Model {
-	m := ai.NewModel(name, opts, fn)
+func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
+	m := ai.NewModel(name, opts, withAnyConfig(fn))
 	m.Register(r)
 	return m
 }
 
-func defineTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.ToolAction[In, Out] {
+func defineTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
 	t.Register(r)
 	return t

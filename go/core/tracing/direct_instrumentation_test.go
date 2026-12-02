@@ -22,12 +22,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // withRealtime forces realtime (start + end) export for the test.
@@ -242,7 +236,7 @@ type namedErr struct{}
 func (namedErr) Error() string { return "named failure" }
 
 func TestErrorTypeName(t *testing.T) {
-	if got, want := errorTypeName(namedErr{}), "github.com/firebase/genkit/go/core/tracing.namedErr"; got != want {
+	if got, want := errorTypeName(namedErr{}), "github.com/genkit-ai/genkit-go/v2/core/tracing.namedErr"; got != want {
 		t.Errorf("named type = %q, want %q", got, want)
 	}
 	if got, want := errorTypeName(errors.New("x")), "*errors.errorString"; got != want {
@@ -250,72 +244,22 @@ func TestErrorTypeName(t *testing.T) {
 	}
 }
 
-// TestDirect_MatchesOTelExport runs the same spans through the OTel provider
-// (exported by telemetryServerExporter's convertSpan) and through Direct, and
-// requires the same SpanData apart from ids and timestamps.
-func TestDirect_MatchesOTelExport(t *testing.T) {
-	cases := []struct {
-		name   string
-		labels map[string]string
-		err    error
-	}{
-		{name: "success"},
-		{name: "label cannot clobber genkit keys", labels: map[string]string{"genkit:state": "bogus", "custom": "v"}},
-		{name: "error", err: namedErr{}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			run := func() {
-				_, _ = RunInNewSpan(context.Background(),
-					&SpanMetadata{
-						Name: "flow", Type: "action", Subtype: "flow",
-						TelemetryLabels: tc.labels, Metadata: map[string]string{"k": "v"},
-					},
-					"in",
-					func(ctx context.Context, _ string) (string, error) {
-						SetSpanMetadata(ctx, map[string]string{"mid": "run"})
-						_, err := RunInNewSpan(ctx, &SpanMetadata{Name: "step", Type: "flowStep"}, 1,
-							func(ctx context.Context, _ int) (int, error) { return 2, tc.err })
-						return "out", err
-					})
-			}
+// recordingClient captures every Save call so a test can inspect what reached
+// the telemetry server and in what order. It is safe for concurrent saves.
+type recordingClient struct {
+	mu    sync.Mutex
+	saves []*Data
+}
 
-			prevTP := otel.GetTracerProvider()
-			t.Cleanup(func() { otel.SetTracerProvider(prevTP) })
-			exp := tracetest.NewInMemoryExporter()
-			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp)))
-			useChain(t, nil, &OTelInstrumentation{})
-			run()
-			otelSpans := map[string]*SpanData{}
-			for _, s := range exp.GetSpans().Snapshots() {
-				sd := convertSpan(s)
-				otelSpans[sd.DisplayName] = sd
-			}
+func (c *recordingClient) Save(ctx context.Context, td *Data) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.saves = append(c.saves, td)
+	return nil
+}
 
-			client := NewTestOnlyTelemetryClient()
-			useChain(t, NewDirectTelemetryInstrumentation(client), &fakeInstrumentation{})
-			run()
-			directSpans := map[string]*SpanData{}
-			for _, s := range client.Spans() {
-				directSpans[s.DisplayName] = s
-			}
-
-			ignore := cmp.Options{
-				cmpopts.IgnoreFields(SpanData{}, "SpanID", "TraceID", "ParentSpanID", "StartTime", "EndTime"),
-				cmpopts.IgnoreFields(TimeEvent{}, "Time"),
-				cmpopts.EquateEmpty(),
-			}
-			for _, name := range []string{"flow", "step"} {
-				if otelSpans[name] == nil || directSpans[name] == nil {
-					t.Fatalf("span %q: otel=%v direct=%v", name, otelSpans[name], directSpans[name])
-				}
-				if diff := cmp.Diff(otelSpans[name], directSpans[name], ignore); diff != "" {
-					t.Errorf("span %q differs (-otel +direct):\n%s", name, diff)
-				}
-				if got := directSpans[name].Attributes["genkit:state"]; got == "bogus" {
-					t.Errorf("span %q: a label clobbered genkit:state", name)
-				}
-			}
-		})
-	}
+func (c *recordingClient) all() []*Data {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]*Data(nil), c.saves...)
 }

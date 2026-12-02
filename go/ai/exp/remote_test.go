@@ -31,14 +31,14 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/wire"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
 // The tests here pin the client's side of the wire contract against
-// hand-written server responses. The genkit/exp package's tests run the client
+// hand-written server responses. The genkitx package's tests run the client
 // against the real handler.
 
 // remoteTestServer serves routes under /agents/a and returns the agent URL.

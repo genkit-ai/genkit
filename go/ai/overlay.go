@@ -98,11 +98,3 @@ func cloneEmbedderSupports(s *EmbedderSupports) *EmbedderSupports {
 	c.Input = slices.Clone(s.Input)
 	return &c
 }
-
-func cloneRetrieverSupports(s *RetrieverSupports) *RetrieverSupports {
-	if s == nil {
-		return &RetrieverSupports{}
-	}
-	c := *s
-	return &c
-}

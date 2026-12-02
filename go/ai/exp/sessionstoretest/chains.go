@@ -21,8 +21,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 func (s *suite[State]) testChains(t *testing.T) {

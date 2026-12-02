@@ -25,10 +25,10 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/sessionstoretest"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/firebase"
+	"github.com/genkit-ai/genkit-go/plugins/firebase"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
 	"github.com/google/uuid"
 )
 
@@ -148,7 +148,7 @@ func TestNewFirestoreSessionStoreNilClient(t *testing.T) {
 func TestNewFirestoreSessionStorePluginNotFound(t *testing.T) {
 	// Without the Firebase plugin registered, the public constructor surfaces a
 	// clear error instead of resolving a client.
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	if _, err := NewFirestoreSessionStore[testState](context.Background(), g); err == nil {
 		t.Error("expected error when the Firebase plugin is not registered")
 	}
@@ -161,7 +161,7 @@ func TestNewFirestoreSessionStorePublic(t *testing.T) {
 		t.Skip("Skipping: FIRESTORE_EMULATOR_HOST not set")
 	}
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: testProjectID}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&firebase.Firebase{ProjectId: testProjectID}))
 	store, err := NewFirestoreSessionStore[testState](ctx, g, WithCollection("sessions-"+uuid.NewString()))
 	if err != nil {
 		t.Fatalf("NewFirestoreSessionStore: %v", err)

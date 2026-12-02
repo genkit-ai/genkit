@@ -17,24 +17,24 @@
 package modelgarden
 
 import (
+	"errors"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // resolveVertexMaasEnv resolves project and location from explicit arguments
-// with fallback to the conventional environment variables. Panics if neither a
-// value nor a fallback env var is set. Shared by all Vertex AI Model Garden
+// with fallback to the conventional environment variables. It returns an error
+// if neither a value nor a fallback env var is set. Shared by all Vertex AI Model Garden
 // plugins in this package.
-func resolveVertexMaasEnv(projectID, location string) (string, string) {
+func resolveVertexMaasEnv(projectID, location string) (string, string, error) {
 	if projectID == "" {
 		projectID = os.Getenv("GOOGLE_CLOUD_PROJECT")
 		if projectID == "" {
 			projectID = os.Getenv("GCLOUD_PROJECT")
 		}
 		if projectID == "" {
-			panic("Vertex AI Modelgarden requires setting GOOGLE_CLOUD_PROJECT or GCLOUD_PROJECT in the environment. You can get a project ID at https://console.cloud.google.com/home/dashboard")
+			return "", "", errors.New("Vertex AI Modelgarden requires setting GOOGLE_CLOUD_PROJECT or GCLOUD_PROJECT in the environment. You can get a project ID at https://console.cloud.google.com/home/dashboard")
 		}
 	}
 	if location == "" {
@@ -43,10 +43,10 @@ func resolveVertexMaasEnv(projectID, location string) (string, string) {
 			location = os.Getenv("GOOGLE_CLOUD_REGION")
 		}
 		if location == "" {
-			panic("Vertex AI Modelgarden requires setting GOOGLE_CLOUD_LOCATION or GOOGLE_CLOUD_REGION in the environment. You can get a location at https://cloud.google.com/vertex-ai/docs/general/locations")
+			return "", "", errors.New("Vertex AI Modelgarden requires setting GOOGLE_CLOUD_LOCATION or GOOGLE_CLOUD_REGION in the environment. You can get a location at https://cloud.google.com/vertex-ai/docs/general/locations")
 		}
 	}
-	return projectID, location
+	return projectID, location, nil
 }
 
 // provider is the shared registration namespace for every Vertex AI Model
@@ -65,6 +65,9 @@ func resolveVertexMaasEnv(projectID, location string) (string, string) {
 // matches the plugin that owns it.
 const provider = "vertexai"
 
+// vertexLabel is how Vertex AI is spelled in a model's dev UI label.
+const vertexLabel = "Vertex AI"
+
 // AnthropicModels is a list of models supported in VertexAI.
 // Keep this list updated since models cannot be dynamically listed if we are
 // authenticating with Google Credentials. Keys must be Vertex AI publisher
@@ -72,68 +75,68 @@ const provider = "vertexai"
 var AnthropicModels = map[string]ai.ModelOptions{
 	"claude-opus-4-7": {
 		Label:    "Claude Opus 4.7",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-opus-4-6": {
 		Label:    "Claude Opus 4.6",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-sonnet-4-6": {
 		Label:    "Claude Sonnet 4.6",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-opus-4-5": {
 		Label:    "Claude Opus 4.5",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-opus-4-1": {
 		Label:    "Claude Opus 4.1",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-opus-4": {
 		Label:    "Claude Opus 4",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-sonnet-4-5": {
 		Label:    "Claude Sonnet 4.5",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-sonnet-4": {
 		Label:    "Claude Sonnet 4",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-3-7-sonnet": {
 		Label:    "Claude 3.7 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-3-5-sonnet-v2": {
 		Label:    "Claude 3.5 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-haiku-4-5": {
 		Label:    "Claude Haiku 4.5",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-3-5-haiku": {
 		Label:    "Claude 3.5 Haiku",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-3-5-sonnet": {
 		Label:    "Claude 3.5 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-3-sonnet": {
 		Label:    "Claude 3 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"claude-3-haiku": {
 		Label:    "Claude 3 Haiku",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-opus": {
 		Label:    "Claude 3 Opus",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 
 	// Date-versioned aliases kept for backwards compatibility with callers
@@ -141,42 +144,42 @@ var AnthropicModels = map[string]ai.ModelOptions{
 	// accepts both forms for the same underlying model.
 	"claude-opus-4@20250514": {
 		Label:    "Claude Opus 4",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-sonnet-4@20250514": {
 		Label:    "Claude Sonnet 4",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-7-sonnet@20250219": {
 		Label:    "Claude 3.7 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-5-sonnet-v2@20241022": {
 		Label:    "Claude 3.5 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-5-sonnet@20240620": {
 		Label:    "Claude 3.5 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-sonnet@20240229": {
 		Label:    "Claude 3 Sonnet",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-haiku@20240307": {
 		Label:    "Claude 3 Haiku",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 	"claude-3-opus@20240229": {
 		Label:    "Claude 3 Opus",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 		Stage:    ai.ModelStageDeprecated,
 	},
 }
@@ -187,15 +190,15 @@ var AnthropicModels = map[string]ai.ModelOptions{
 var LlamaModels = map[string]ai.ModelOptions{
 	"meta/llama-4-maverick-17b-128e-instruct-maas": {
 		Label:    "Llama 4 Maverick 17B 128E Instruct",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"meta/llama-4-scout-17b-16e-instruct-maas": {
 		Label:    "Llama 4 Scout 17B 16E Instruct",
-		Supports: &internal.Multimodal,
+		Supports: &multimodal,
 	},
 	"meta/llama-3.3-70b-instruct-maas": {
 		Label:    "Llama 3.3 70B Instruct",
-		Supports: &internal.BasicText,
+		Supports: &basicText,
 	},
 }
 
@@ -211,7 +214,7 @@ var LlamaModels = map[string]ai.ModelOptions{
 var MistralModels = map[string]ai.ModelOptions{
 	"mistral-medium-3": {
 		Label:    "Mistral Medium 3",
-		Supports: &internal.BasicText,
+		Supports: &basicText,
 	},
 	// NOTE: mistral-ocr-2505 intentionally not registered here. Vertex's
 	// OCR endpoint expects {document:{type, document_url|document_base64}},
@@ -221,10 +224,10 @@ var MistralModels = map[string]ai.ModelOptions{
 	// response path — track as a follow-up.
 	"mistral-small-2503": {
 		Label:    "Mistral Small 2503",
-		Supports: &internal.BasicText,
+		Supports: &basicText,
 	},
 	"codestral-2": {
 		Label:    "Codestral 2",
-		Supports: &internal.BasicText,
+		Supports: &basicText,
 	},
 }

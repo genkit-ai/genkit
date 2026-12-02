@@ -28,7 +28,10 @@
 //		ContentCapturingMode: otelgenai.SpanOnly,
 //		EmitToolSpans:        true,
 //	}))
-//	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 // Configuration is process-wide on purpose: Genkit actions (e.g. a model
 // obtained straight from a plugin) can run without a Genkit instance, and they
@@ -57,10 +60,9 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/internal"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
 // CaptureContentEnvVar is the spec's canonical opt-in env var for capturing
@@ -190,10 +192,10 @@ func New(opts *Options) *Instrumentation {
 		captureActionIO: opts.CaptureActionIO,
 		emitToolSpans:   opts.EmitToolSpans,
 		tracer: tp.Tracer(scope,
-			oteltrace.WithInstrumentationVersion(internal.Version),
+			oteltrace.WithInstrumentationVersion(version),
 			oteltrace.WithSchemaURL(genai.SchemaURL)),
 		logger: lp.Logger(scope,
-			otellog.WithInstrumentationVersion(internal.Version),
+			otellog.WithInstrumentationVersion(version),
 			otellog.WithSchemaURL(genai.SchemaURL)),
 	}
 	if !opts.DisableMetrics {
@@ -202,7 +204,7 @@ func New(opts *Options) *Instrumentation {
 			mp = otel.GetMeterProvider()
 		}
 		meter := mp.Meter(scope,
-			metric.WithInstrumentationVersion(internal.Version),
+			metric.WithInstrumentationVersion(version),
 			metric.WithSchemaURL(genai.SchemaURL))
 		m, err := genai.NewMetrics(meter)
 		if err != nil {

@@ -24,9 +24,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/ollama"
+	"github.com/genkit-ai/genkit-go/plugins/ollama"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // getContentTypeFromExtension returns a MIME type based on file extension
@@ -80,17 +80,14 @@ func main() {
 	base64Image := base64.StdEncoding.EncodeToString(imageData)
 	dataURI := fmt.Sprintf("data:%s;base64,%s", contentType, base64Image)
 
-	// Create a new Genkit instance
-	g := genkit.Init(context.Background())
-
-	// Initialize the Ollama plugin
+	// Create a new Genkit instance with the Ollama plugin
 	ollamaPlugin := &ollama.Ollama{
 		ServerAddress: "http://localhost:11434", // Default Ollama server address
 	}
-
-	// Initialize the plugin
-	actions := ollamaPlugin.Init(context.Background())
-	log.Printf("Initialized Ollama plugin with %d actions", len(actions))
+	g, err := genkit.Init(context.Background(), genkit.WithPlugins(ollamaPlugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a model that supports images (llava is one of the supported models)
 	modelName := "llava"

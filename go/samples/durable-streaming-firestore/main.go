@@ -48,16 +48,19 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/firebase"
-	firebasex "github.com/firebase/genkit/go/plugins/firebase/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/firebase"
+	firebasex "github.com/genkit-ai/genkit-go/plugins/firebase/exp"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&firebase.Firebase{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	type CountdownChunk struct {
 		Count     int    `json:"count"`

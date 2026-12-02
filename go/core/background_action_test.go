@@ -20,8 +20,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 func TestNewBackgroundAction(t *testing.T) {
@@ -36,7 +36,7 @@ func TestNewBackgroundAction(t *testing.T) {
 			return &Operation[string]{ID: op.ID, Done: true}, nil
 		}
 
-		ba := NewBackgroundAction("test/background", api.ActionTypeCustom, nil, startFn, checkFn, cancelFn)
+		ba := newBackgroundAction("test/background", api.ActionTypeCustom, nil, startFn, checkFn, cancelFn)
 
 		if ba == nil {
 			t.Fatal("NewBackgroundAction returned nil")
@@ -57,7 +57,7 @@ func TestNewBackgroundAction(t *testing.T) {
 			return &Operation[int]{ID: op.ID, Done: true, Output: 42}, nil
 		}
 
-		ba := NewBackgroundAction("test/nocancel", api.ActionTypeCustom, nil, startFn, checkFn, nil)
+		ba := newBackgroundAction("test/nocancel", api.ActionTypeCustom, nil, startFn, checkFn, nil)
 
 		if ba == nil {
 			t.Fatal("NewBackgroundAction returned nil")
@@ -74,7 +74,7 @@ func TestNewBackgroundAction(t *testing.T) {
 			}
 		}()
 
-		NewBackgroundAction("", api.ActionTypeCustom, nil,
+		newBackgroundAction("", api.ActionTypeCustom, nil,
 			func(ctx context.Context, input string) (*Operation[string], error) {
 				return nil, nil
 			},
@@ -92,7 +92,7 @@ func TestNewBackgroundAction(t *testing.T) {
 			}
 		}()
 
-		NewBackgroundAction[string, string]("test/nilstart", api.ActionTypeCustom, nil,
+		newBackgroundAction[string, string]("test/nilstart", api.ActionTypeCustom, nil,
 			nil,
 			func(ctx context.Context, op *Operation[string]) (*Operation[string], error) {
 				return nil, nil
@@ -108,7 +108,7 @@ func TestNewBackgroundAction(t *testing.T) {
 			}
 		}()
 
-		NewBackgroundAction("test/nilcheck", api.ActionTypeCustom, nil,
+		newBackgroundAction("test/nilcheck", api.ActionTypeCustom, nil,
 			func(ctx context.Context, input string) (*Operation[string], error) {
 				return nil, nil
 			},
@@ -267,7 +267,7 @@ func TestBackgroundActionRegister(t *testing.T) {
 			return &Operation[string]{ID: op.ID, Metadata: map[string]any{}}, nil
 		}
 
-		ba := NewBackgroundAction("test/register", api.ActionTypeCustom, nil, startFn, checkFn, cancelFn)
+		ba := newBackgroundAction("test/register", api.ActionTypeCustom, nil, startFn, checkFn, cancelFn)
 		ba.Register(r)
 
 		// Check main action
@@ -298,7 +298,7 @@ func TestBackgroundActionRegister(t *testing.T) {
 			return &Operation[string]{ID: op.ID, Metadata: map[string]any{}}, nil
 		}
 
-		ba := NewBackgroundAction("test/register-nocancel", api.ActionTypeCustom, nil, startFn, checkFn, nil)
+		ba := newBackgroundAction("test/register-nocancel", api.ActionTypeCustom, nil, startFn, checkFn, nil)
 		ba.Register(r)
 
 		// Cancel action should not be registered

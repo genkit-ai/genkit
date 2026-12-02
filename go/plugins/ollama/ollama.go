@@ -33,13 +33,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/invopop/jsonschema"
 )
 
@@ -200,7 +199,7 @@ func (o *Ollama) listLocalModels(ctx context.Context) ([]ollamaLocalModel, error
 // DefineModel registers an Ollama model with g. A nil opts takes the
 // capabilities discovery has already found for the model, or the static
 // fallback when it has not been asked about.
-func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.ModelOptions) ai.Model {
+func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.ModelOptions) *ai.Model {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.initted {
@@ -228,10 +227,10 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 	}
 
 	meta := &ai.ModelOptions{
-		Label:        internal.ProviderLabel("Ollama", model.Name),
+		Label:        providerLabel("Ollama", model.Name),
 		Supports:     modelOpts.Supports,
 		Versions:     []string{},
-		ConfigSchema: core.InferSchemaMap(GenerateContentConfig{}),
+		ConfigSchema: schema.Infer(GenerateContentConfig{}),
 	}
 	gen := &generator{
 		model:         model,
@@ -240,7 +239,7 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 		client:        o.client,
 		headers:       o.headers,
 	}
-	return genkit.DefineModel(g, api.NewName(provider, model.Name), meta, gen.generate)
+	return genkit.DefineModel(g, api.NewName(provider, model.Name), meta, gen.generateAny)
 }
 
 // IsDefinedModel reports whether a model is defined.
@@ -250,7 +249,7 @@ func IsDefinedModel(g *genkit.Genkit, name string) bool {
 
 // Model returns the [ai.Model] with the given name.
 // It returns nil if the model was not configured.
-func Model(g *genkit.Genkit, name string) ai.Model {
+func Model(g *genkit.Genkit, name string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(provider, name))
 }
 
@@ -489,14 +488,14 @@ func (o *Ollama) Name() string {
 // Init initializes the plugin.
 // Since Ollama models are locally hosted, the plugin doesn't initialize any default models.
 // After downloading a model, call [DefineModel] to use it.
-func (o *Ollama) Init(ctx context.Context) []api.Action {
+func (o *Ollama) Init(ctx context.Context) ([]api.Action, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
-		panic("ollama.Init already called")
+		return nil, errors.New("ollama.Init already called")
 	}
 	if o == nil || o.ServerAddress == "" {
-		panic("ollama: need ServerAddress")
+		return nil, errors.New("ollama: need ServerAddress")
 	}
 	o.initted = true
 	if o.Timeout == 0 {
@@ -511,7 +510,7 @@ func (o *Ollama) Init(ctx context.Context) []api.Action {
 		o.headers.Set("Authorization", "Bearer "+key)
 	}
 	o.capabilitiesCache = make(map[string]modelCapabilitiesCacheEntry)
-	return []api.Action{}
+	return nil, nil
 }
 
 // supportsCopy returns a copy of the entry's capabilities, so the model built
@@ -563,12 +562,12 @@ func normalizeModelName(name string) string {
 
 // newModel creates an Ollama model without registering it in the Genkit registry.
 // It is used by ListActions (to generate ActionDesc) and ResolveAction (to return an Action).
-func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
+func (o *Ollama) newModel(name string, opts ai.ModelOptions) *ai.Model {
 	meta := &ai.ModelOptions{
-		Label:        internal.ProviderLabel("Ollama", name),
+		Label:        providerLabel("Ollama", name),
 		Supports:     opts.Supports,
 		Versions:     []string{},
-		ConfigSchema: core.InferSchemaMap(GenerateContentConfig{}),
+		ConfigSchema: schema.Infer(GenerateContentConfig{}),
 	}
 	gen := &generator{
 		model:         ModelDefinition{Name: name, Type: "chat"},
@@ -577,15 +576,14 @@ func (o *Ollama) newModel(name string, opts ai.ModelOptions) ai.Model {
 		client:        o.client,
 		headers:       o.headers,
 	}
-	return ai.NewModel(api.NewName(provider, name), meta, gen.generate)
+	return ai.NewModel(api.NewName(provider, name), meta, gen.generateAny)
 }
 
 // ListActions calls /api/tags to discover locally installed Ollama models.
-func (o *Ollama) ListActions(ctx context.Context) []api.ActionDesc {
+func (o *Ollama) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	models, err := o.listLocalModels(ctx)
 	if err != nil {
-		logger.Error(ctx, "unable to list ollama models", "error", err)
-		return nil
+		return nil, err
 	}
 
 	filtered := make([]ollamaLocalModel, 0, len(models))
@@ -635,18 +633,14 @@ scheduleQueries:
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		logger.Warn(ctx, "ollama model discovery canceled", "error", err)
-		return nil
+		return nil, err
 	}
 
 	actions := make([]api.ActionDesc, 0, len(filtered))
 	for i, m := range filtered {
-		model := o.newModel(m.Name, ai.ModelOptions{Supports: supports[i]})
-		if action, ok := model.(api.Action); ok {
-			actions = append(actions, action.Desc())
-		}
+		actions = append(actions, o.newModel(m.Name, ai.ModelOptions{Supports: supports[i]}).Desc())
 	}
-	return actions
+	return actions, nil
 }
 
 // ResolveAction dynamically creates a model action on demand.
@@ -658,11 +652,7 @@ func (o *Ollama) ResolveAction(atype api.ActionType, id string) api.Action {
 	if cached, ok := o.cachedModelCapabilities(id, ""); ok {
 		supports = cached.supportsCopy()
 	}
-	model := o.newModel(id, ai.ModelOptions{Supports: supports})
-	if action, ok := model.(api.Action); ok {
-		return action
-	}
-	return nil
+	return o.newModel(id, ai.ModelOptions{Supports: supports})
 }
 
 // Ptr returns a pointer to the given value.
@@ -671,6 +661,12 @@ func Ptr[T any](v T) *T {
 }
 
 // Generate makes a request to the Ollama API and processes the response.
+// generateAny is generate as an [ai.ModelFunc] that takes its config
+// untyped: generate reads the config from the request itself.
+func (g *generator) generateAny(ctx context.Context, input *ai.ModelRequest, _ any, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+	return g.generate(ctx, input, cb)
+}
+
 func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
 	stream := cb != nil
 	var payload any
@@ -822,7 +818,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 		for _, chunk := range chunks {
 			content = append(content, chunk.Content...)
 		}
-		finalResponse.Message.Content = internal.MergeAdjacentText(content)
+		finalResponse.Message.Content = ai.MergeAdjacentText(content)
 		return finalResponse, nil // Return the final merged response
 
 	}
@@ -855,7 +851,7 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 		if part.IsText() {
 			contentBuilder.WriteString(part.Text)
 		} else if part.IsMedia() {
-			_, data, err := uri.Data(part)
+			_, data, err := part.InlineData()
 			if err != nil {
 				return nil, fmt.Errorf("failed to extract media data: %v", err)
 			}
@@ -1059,7 +1055,7 @@ func concatImages(input *ai.ModelRequest, roleFilter []ai.Role) ([]string, error
 				}
 
 				// Get the media type and data
-				mediaType, data, err := uri.Data(part)
+				mediaType, data, err := part.InlineData()
 				if err != nil {
 					return nil, fmt.Errorf("failed to extract image data: %v", err)
 				}

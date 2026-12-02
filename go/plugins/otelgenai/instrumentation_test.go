@@ -30,11 +30,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
 // setup installs an in-memory OTel span recorder and configures the GenAI

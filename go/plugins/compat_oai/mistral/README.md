@@ -29,16 +29,19 @@ compatible endpoint.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/mistral"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
 )
 
 ctx := context.Background()
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&mistral.Mistral{}),
     genkit.WithDefaultModel("mistral/mistral-small-latest"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
 ```

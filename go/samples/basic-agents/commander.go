@@ -78,12 +78,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/middleware"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 // The incident: checkout-api started failing at 14:03. The logs and the deploy
@@ -158,7 +158,7 @@ var (
 func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 	queryLogs := genkit.DefineTool(g, "query_logs",
 		"Scans the last 30 minutes of warnings and errors for one service. The scan is slow.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Service string `json:"service" jsonschema_description:"The service to scan e.g. checkout-api"`
 		}) (string, error) {
 			if err := slowBackend(ctx, logScanLatency); err != nil {
@@ -173,7 +173,7 @@ func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 
 	recentDeploys := genkit.DefineTool(g, "recent_deploys",
 		"Lists what shipped to one service in the last 24 hours, newest first.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Service string `json:"service" jsonschema_description:"The service to list deploys for e.g. checkout-api"`
 		}) (string, error) {
 			if err := slowBackend(ctx, deployLookupLatency); err != nil {
@@ -188,13 +188,13 @@ func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 
 	readStatusBoard := genkit.DefineTool(g, "read_status_board",
 		"Reads the incident channel: the updates posted so far, plus whatever other responders have said since. Cheap and safe to call while waiting on an investigation.",
-		func(ctx *ai.ToolContext, in struct{}) (string, error) {
+		func(ctx context.Context, in struct{}) (string, error) {
 			return renderStatusBoard(), nil
 		})
 
 	postStatus := genkit.DefineTool(g, "post_status",
 		"Posts an update to the incident channel. Use it to keep responders informed while the investigation runs.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Message string `json:"message" jsonschema_description:"The update to post, one or two sentences"`
 		}) (string, error) {
 			statusPage.Lock()

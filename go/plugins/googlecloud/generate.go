@@ -26,8 +26,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal"
+	"github.com/genkit-ai/genkit-go/v2/core"
+
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -148,7 +149,7 @@ func (g *GenerateTelemetry) recordGenerateActionMetrics(modelName, featureName, 
 		attribute.String("path", path),
 		attribute.String("status", status),
 		attribute.String("source", "go"),
-		attribute.String("sourceVersion", internal.Version),
+		attribute.String("sourceVersion", core.Version()),
 	}
 
 	errorAttrs := attrs
@@ -191,7 +192,7 @@ func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnl
 		"qualifiedPath": qualifiedPath,
 		"featureName":   featureName,
 		"source":        "go",
-		"sourceVersion": internal.Version,
+		"sourceVersion": core.Version(),
 	}
 
 	if sessionID != "" {
@@ -217,7 +218,7 @@ func (g *GenerateTelemetry) recordGenerateActionConfigLogs(span sdktrace.ReadOnl
 	}
 
 	logData["source"] = "go"
-	logData["sourceVersion"] = internal.Version
+	logData["sourceVersion"] = core.Version()
 
 	message := fmt.Sprintf("[genkit] Config[%s, %s]", path, model)
 	slog.InfoContext(ctx, message, "data", logData)

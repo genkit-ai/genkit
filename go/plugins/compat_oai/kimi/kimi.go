@@ -17,11 +17,12 @@ package kimi
 
 import (
 	"context"
+	"errors"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -237,7 +238,7 @@ func (k *Kimi) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (k *Kimi) Init(ctx context.Context) []api.Action {
+func (k *Kimi) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("KIMI_BASE_URL")
 	if baseURL == "" {
 		baseURL = os.Getenv("MOONSHOT_BASE_URL")
@@ -254,7 +255,7 @@ func (k *Kimi) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("MOONSHOT_API_KEY")
 	}
 	if apiKey == "" {
-		panic("kimi plugin initialization failed: apiKey is required")
+		return nil, errors.New("kimi plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -266,16 +267,19 @@ func (k *Kimi) Init(ctx context.Context) []api.Action {
 	k.openAICompatible.Provider = provider
 	k.openAICompatible.MediaTypes = mediaTypes
 	k.openAICompatible.Opts = opts
-	actions := k.openAICompatible.Init(ctx)
+	actions, err := k.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, k.newModel(model, k.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Kimi model without registering it.
-func (k *Kimi) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (k *Kimi) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&k.openAICompatible, id, opts)
 }
 
@@ -305,7 +309,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured Kimi endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (k *Kimi) ListActions(ctx context.Context) []api.ActionDesc {
+func (k *Kimi) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &k.openAICompatible, k.modelOptions)
 }
 

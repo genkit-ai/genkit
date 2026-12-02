@@ -44,10 +44,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -72,7 +72,10 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	genkit.DefineFlow(g, "jokesFlow", func(ctx context.Context, input JokeRequest) (string, error) {
 		joke, err := genkit.GenerateText(ctx, g, ai.WithModel(model), ai.WithPrompt("Share a joke about %s.", input.Topic))

@@ -21,7 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // DetachedTask tracks a detached (background) agent invocation through its

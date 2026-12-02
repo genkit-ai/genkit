@@ -21,10 +21,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -40,8 +40,8 @@ func TestVertexAILive(t *testing.T) {
 	const flash = "gemini-3.5-flash"
 	s := genaiSuite{
 		Suite: livetest.Suite{
-			Model: googlegenai.VertexAIModelRef(flash, nil),
-			ReasoningModel: googlegenai.VertexAIModelRef(flash, &genai.GenerateContentConfig{
+			Model: googlegenai.ModelRef("vertexai/"+flash, nil),
+			ReasoningModel: googlegenai.ModelRef("vertexai/"+flash, &genai.GenerateContentConfig{
 				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
 			}),
 			// Gemini thinks on every request but returns its thought
@@ -50,7 +50,9 @@ func TestVertexAILive(t *testing.T) {
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
 		},
-		ref:         googlegenai.VertexAIModelRef,
+		ref: func(id string, c *genai.GenerateContentConfig) ai.ModelRef {
+			return googlegenai.ModelRef("vertexai/"+id, c)
+		},
 		flash:       flash,
 		speechModel: "gemini-2.5-flash-tts",
 		videoModel:  "veo-3.1-lite-generate-001",
@@ -63,7 +65,7 @@ func TestVertexAILive(t *testing.T) {
 	runGenAI(t, g, s)
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   googlegenai.VertexAIEmbedder(g, "gemini-embedding-001"),
+		Embedder:   genkit.LookupEmbedder(g, "vertexai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})
@@ -72,9 +74,9 @@ func TestVertexAILive(t *testing.T) {
 	// checks configure differently from the one above.
 	sayHello := func(t *testing.T, plugin *googlegenai.VertexAI) {
 		t.Helper()
-		gAlt := genkit.Init(t.Context(), genkit.WithPlugins(plugin))
+		gAlt := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
 		resp, err := genkit.Generate(t.Context(), gAlt,
-			ai.WithModel(googlegenai.VertexAIModelRef(flash, nil)),
+			ai.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
 			ai.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -93,16 +95,10 @@ func TestVertexAILive(t *testing.T) {
 		if !strings.HasPrefix(name, "endpoints/") && !strings.HasPrefix(name, "projects/") {
 			name = "endpoints/" + name
 		}
-		// The tuned model is defined on the plugin before generation, so
-		// it needs an instance of its own.
-		plugin := &googlegenai.VertexAI{ProjectID: projectID, Location: location}
-		gTuned := genkit.Init(t.Context(), genkit.WithPlugins(plugin))
-		m, err := plugin.DefineModel(gTuned, name, nil)
-		if err != nil {
-			t.Fatalf("DefineModel(%q) error = %v", name, err)
-		}
+		// The plugin resolves a tuned endpoint from its name, in either form.
+		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.VertexAI{ProjectID: projectID, Location: location}))
 		resp, err := genkit.Generate(t.Context(), gTuned,
-			ai.WithModel(m),
+			ai.WithModelName("vertexai/"+name),
 			ai.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)

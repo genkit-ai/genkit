@@ -51,12 +51,12 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/middleware"
 	"google.golang.org/genai"
 )
 
@@ -79,7 +79,10 @@ func main() {
 
 	// Registering the Middleware plugin exposes the built-in middleware
 	// (Retry, Fallback, Filesystem, Skills, ...) to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middleware.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Streaming starts only once the cascade settles on a model that answers,
 	// so nothing arrives until Fallback has done its work.

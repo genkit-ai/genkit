@@ -19,8 +19,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/goccy/go-yaml"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -98,7 +98,7 @@ func TestGenerateAction(t *testing.T) {
 			pm := defineProgrammableModel(r)
 
 			defineTool(r, "testTool", "description",
-				func(ctx *ToolContext, input any) (any, error) {
+				func(ctx context.Context, input any) (any, error) {
 					return "tool called", nil
 				})
 

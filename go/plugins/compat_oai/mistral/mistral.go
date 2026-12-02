@@ -19,17 +19,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -378,7 +378,7 @@ func (m *Mistral) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (m *Mistral) Init(ctx context.Context) []api.Action {
+func (m *Mistral) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("MISTRAL_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -389,7 +389,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("MISTRAL_API_KEY")
 	}
 	if apiKey == "" {
-		panic("mistral plugin initialization failed: apiKey is required")
+		return nil, errors.New("mistral plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -409,7 +409,10 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	m.openAICompatible.SendReasoningAsThinkingChunks = true
 	m.openAICompatible.ClassifyError = classifyError
 	m.openAICompatible.Opts = opts
-	actions := m.openAICompatible.Init(ctx)
+	actions, err := m.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, m.newModel(model, m.modelOptions(model)))
@@ -417,7 +420,7 @@ func (m *Mistral) Init(ctx context.Context) []api.Action {
 	for id := range supportedEmbedders {
 		actions = append(actions, m.newEmbedder(id, m.embedderOptions(id)))
 	}
-	return actions
+	return actions, nil
 }
 
 // classifyError reads a Mistral error. Mistral answers an unknown or retired
@@ -451,12 +454,12 @@ func classifyError(err *openai.Error) status.Name {
 }
 
 // newModel creates a Mistral model without registering it.
-func (m *Mistral) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (m *Mistral) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&m.openAICompatible, id, opts)
 }
 
 // newEmbedder creates a Mistral embedder without registering it.
-func (m *Mistral) newEmbedder(id string, opts ai.EmbedderOptions) *ai.EmbedderAction {
+func (m *Mistral) newEmbedder(id string, opts ai.EmbedderOptions) *ai.Embedder {
 	return compat_oai.NewEmbedderWithConfig[EmbedConfig](&m.openAICompatible, id, opts)
 }
 
@@ -499,7 +502,7 @@ func (m *Mistral) dynamicSupports(id string) *ai.ModelSupports {
 // no curated entry and takes the caller's alone.
 func (m *Mistral) embedderOptions(id string) ai.EmbedderOptions {
 	opts := supportedEmbedders[id]
-	if override, ok := internal.LookupOverride(m.Embedders, provider, id); ok {
+	if override, ok := lookupOverride(m.Embedders, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts
@@ -532,7 +535,7 @@ func EmbedderRef(id string, config *EmbedConfig) ai.EmbedderRef {
 
 // ListActions lists the chat models the configured Mistral endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (m *Mistral) ListActions(ctx context.Context) []api.ActionDesc {
+func (m *Mistral) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &m.openAICompatible, m.modelOptions)
 }
 

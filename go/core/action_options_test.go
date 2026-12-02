@@ -21,13 +21,13 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 func TestNewActionOf(t *testing.T) {
 	t.Run("nil options infers schemas", func(t *testing.T) {
-		a := NewActionOf(api.ActionTypeCustom, "double", nil,
+		a := NewAction(api.ActionTypeCustom, "double", nil,
 			func(ctx context.Context, n int) (int, error) { return n * 2, nil })
 
 		got, err := a.Run(context.Background(), 5, nil)
@@ -48,7 +48,7 @@ func TestNewActionOf(t *testing.T) {
 	})
 
 	t.Run("description field wins over metadata", func(t *testing.T) {
-		a := NewActionOf(api.ActionTypeCustom, "desc", &ActionOptions{
+		a := NewAction(api.ActionTypeCustom, "desc", &ActionOptions{
 			Description: "explicit",
 			Metadata:    map[string]any{"description": "from metadata"},
 		}, func(ctx context.Context, in struct{}) (bool, error) { return true, nil })
@@ -64,7 +64,7 @@ func TestNewActionOf(t *testing.T) {
 	})
 
 	t.Run("description falls back to metadata", func(t *testing.T) {
-		a := NewActionOf(api.ActionTypeCustom, "desc-meta", &ActionOptions{
+		a := NewAction(api.ActionTypeCustom, "desc-meta", &ActionOptions{
 			Metadata: map[string]any{"description": "from metadata"},
 		}, func(ctx context.Context, in struct{}) (bool, error) { return true, nil })
 
@@ -77,7 +77,7 @@ func TestNewActionOf(t *testing.T) {
 		in := map[string]any{"type": "string", "title": "in"}
 		out := map[string]any{"type": "string", "title": "out"}
 		stream := map[string]any{"type": "string", "title": "stream"}
-		a := NewStreamingActionOf(api.ActionTypeCustom, "override", &ActionOptions{
+		a := NewStreamingAction(api.ActionTypeCustom, "override", &ActionOptions{
 			InputSchema:  in,
 			OutputSchema: out,
 			StreamSchema: stream,
@@ -98,7 +98,7 @@ func TestNewActionOf(t *testing.T) {
 	})
 
 	t.Run("streaming action infers stream schema", func(t *testing.T) {
-		a := NewStreamingActionOf(api.ActionTypeCustom, "streamer", nil,
+		a := NewStreamingAction(api.ActionTypeCustom, "streamer", nil,
 			func(ctx context.Context, n int, cb StreamCallback[string]) (int, error) {
 				return n, nil
 			})
@@ -110,32 +110,13 @@ func TestNewActionOf(t *testing.T) {
 
 	t.Run("register makes the action resolvable", func(t *testing.T) {
 		r := registry.New()
-		NewActionOf(api.ActionTypeCustom, "registered", nil,
+		NewAction(api.ActionTypeCustom, "registered", nil,
 			func(ctx context.Context, s string) (string, error) { return s, nil }).Register(r)
 
 		if a := ResolveActionFor[string, string, struct{}](r, api.ActionTypeCustom, "registered"); a == nil {
 			t.Error("action not resolvable after Register")
 		}
 	})
-}
-
-// TestDeprecatedConstructorsDelegate pins that the deprecated flat-argument
-// constructors produce the same descriptor as the options-struct equivalents
-// they now wrap.
-func TestDeprecatedConstructorsDelegate(t *testing.T) {
-	metadata := map[string]any{"description": "legacy"}
-	inputSchema := map[string]any{"type": "string"}
-	fn := func(ctx context.Context, s string) (string, error) { return s, nil }
-
-	oldA := NewAction("legacy", api.ActionTypeCustom, metadata, inputSchema, fn)
-	newA := NewActionOf(api.ActionTypeCustom, "legacy", &ActionOptions{
-		Metadata:    metadata,
-		InputSchema: inputSchema,
-	}, fn)
-
-	if !reflect.DeepEqual(oldA.Desc(), newA.Desc()) {
-		t.Errorf("descriptors diverge:\nold: %+v\nnew: %+v", oldA.Desc(), newA.Desc())
-	}
 }
 
 // TestRegisterClearsDynamicMarker pins that the "dynamic" metadata marker
@@ -147,7 +128,7 @@ func TestDeprecatedConstructorsDelegate(t *testing.T) {
 // requests.
 func TestRegisterClearsDynamicMarker(t *testing.T) {
 	newDynamic := func(name string, metadata map[string]any) *Action[string, string, struct{}] {
-		return NewActionOf(api.ActionTypeCustom, name, &ActionOptions{Metadata: metadata},
+		return NewAction(api.ActionTypeCustom, name, &ActionOptions{Metadata: metadata},
 			func(ctx context.Context, s string) (string, error) { return s, nil })
 	}
 

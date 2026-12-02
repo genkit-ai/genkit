@@ -18,14 +18,15 @@ package xai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -292,7 +293,7 @@ func (x *XAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (x *XAI) Init(ctx context.Context) []api.Action {
+func (x *XAI) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("XAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -303,7 +304,7 @@ func (x *XAI) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("XAI_API_KEY")
 	}
 	if apiKey == "" {
-		panic("xai plugin initialization failed: apiKey is required")
+		return nil, errors.New("xai plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -317,16 +318,19 @@ func (x *XAI) Init(ctx context.Context) []api.Action {
 	x.openAICompatible.ClassifyError = classifyError
 	x.openAICompatible.Opts = opts
 	x.openAICompatible.SeparateReasoningTokens = true
-	actions := x.openAICompatible.Init(ctx)
+	actions, err := x.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, x.newModel(model, x.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Grok model without registering it.
-func (x *XAI) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (x *XAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&x.openAICompatible, id, opts)
 }
 
@@ -356,7 +360,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured xAI endpoint exposes, described
 // by the plugin's config schema and capabilities.
-func (x *XAI) ListActions(ctx context.Context) []api.ActionDesc {
+func (x *XAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &x.openAICompatible, x.modelOptions)
 }
 

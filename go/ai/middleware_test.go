@@ -27,11 +27,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 )
 
 // --- counter: a config whose BuildMiddleware tracks hook invocations ---
@@ -122,7 +122,7 @@ func TestPluginStateCarriedThroughPrototype(t *testing.T) {
 			Model:    m.Name(),
 			Messages: []*Message{NewUserTextMessage("go")},
 			Use:      refs,
-		}, nil, nil)
+		}, nil)
 		assertNoError(t, err)
 	}
 	if got := atomic.LoadInt32(&shared); got != 3 {
@@ -479,7 +479,7 @@ func TestMiddlewareFuncSerializedRequest(t *testing.T) {
 	if err := json.Unmarshal(b, &replayed); err != nil {
 		t.Fatalf("unmarshal request: %v", err)
 	}
-	_, err = GenerateWithRequest(testCtx, r, &replayed, nil, nil)
+	_, err = GenerateWithRequest(testCtx, r, &replayed, nil)
 	if got := status.Of(err); got != status.FailedPrecondition {
 		t.Errorf("status = %v, want FAILED_PRECONDITION (err: %v)", got, err)
 	}
@@ -611,8 +611,8 @@ func TestMiddlewareContributesTool(t *testing.T) {
 
 	injectTool := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			Tools: []Tool{NewTool("mw/tool", "injected",
-				func(tc *ToolContext, in struct {
+			Tools: []AnyTool{NewTool("mw/tool", "injected",
+				func(tc context.Context, in struct {
 					Value string `json:"value"`
 				}) (string, error) {
 					return "ok", nil
@@ -651,8 +651,8 @@ func TestMiddlewareToolSchemaNamesResolve(t *testing.T) {
 
 	inject := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
-			Tools: []Tool{NewTool("mw/schemaTool", "named schemas",
-				func(tc *ToolContext, in any) (any, error) { return "ok", nil },
+			Tools: []AnyTool{NewTool("mw/schemaTool", "named schemas",
+				func(tc context.Context, in any) (any, error) { return "ok", nil },
 				WithInputSchemaName("Answer"), WithOutputSchemaName("Answer"))},
 		}, nil
 	})
@@ -698,8 +698,8 @@ func TestDuplicateMiddlewareToolRejected(t *testing.T) {
 	makeInjector := func() Middleware {
 		return MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 			return &Hooks{
-				Tools: []Tool{NewTool("dup/tool", "d",
-					func(tc *ToolContext, in struct{}) (string, error) { return "x", nil })},
+				Tools: []AnyTool{NewTool("dup/tool", "d",
+					func(tc context.Context, in struct{}) (string, error) { return "x", nil })},
 			}, nil
 		})
 	}
@@ -811,10 +811,10 @@ func TestWrapToolInterrupts(t *testing.T) {
 
 // defineCountingTool defines a tool that records how many times its function
 // body ran, so a test can tell a short-circuited call from a real one.
-func defineCountingTool(t *testing.T, r api.Registry, name string, calls *int32) Tool {
+func defineCountingTool(t *testing.T, r api.Registry, name string, calls *int32) AnyTool {
 	t.Helper()
 	return defineTool(r, name, "A test tool",
-		func(ctx *ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			atomic.AddInt32(calls, 1)
@@ -1016,7 +1016,7 @@ func TestWrapToolValidationErrorReturnedToModel(t *testing.T) {
 	})
 
 	defineTool(r, "validateMe", "A tool that requires a numeric value",
-		func(ctx *ToolContext, input any) (string, error) {
+		func(ctx context.Context, input any) (string, error) {
 			m := input.(map[string]any)
 			return fmt.Sprintf("success: %v", m["value"]), nil
 		},
@@ -1143,9 +1143,9 @@ func TestMiddlewareHookOrderOnToolRestart(t *testing.T) {
 	}
 
 	tool := defineTool(r, "restartable", "interrupts, then runs on resume",
-		func(ctx *ToolContext, in restartInput) (string, error) {
+		func(ctx context.Context, in restartInput) (string, error) {
 			if in.Interrupt {
-				return "", ctx.Interrupt(&InterruptOptions{})
+				return "", interruptErr(nil)
 			}
 			return "ok", nil
 		},
@@ -1448,7 +1448,7 @@ func TestMiddlewareContributesResumableTool(t *testing.T) {
 			return a.Text, nil
 		})
 	inject := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-		return &Hooks{Tools: []Tool{askUser}}, nil
+		return &Hooks{Tools: []AnyTool{askUser}}, nil
 	})
 
 	resp, err := Generate(testCtx, r,

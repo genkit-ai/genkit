@@ -18,13 +18,14 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/openai/openai-go/option"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -59,14 +60,17 @@ func (l *Llama) Name() string { return llamaPluginName }
 // Init initializes the Vertex AI Model Garden Llama plugin and registers all
 // known Llama MaaS models. After calling Init you may call DefineModel to
 // register additional Llama models.
-func (l *Llama) Init(ctx context.Context) []api.Action {
+func (l *Llama) Init(ctx context.Context) ([]api.Action, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(l.ProjectID, l.Location)
+	projectID, location, err := resolveVertexMaasEnv(l.ProjectID, l.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	// The token source and oauth2 client outlive Init's ctx — they back every
 	// future generate call. Detach from Init's cancellation so a short-lived
@@ -75,7 +79,7 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 	bgCtx := context.WithoutCancel(ctx)
 	ts, err := google.DefaultTokenSource(bgCtx, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		panic(fmt.Errorf("modelgarden llama: obtaining default Google token source: %w", err))
+		return nil, fmt.Errorf("modelgarden llama: obtaining default Google token source: %w", err)
 	}
 	httpClient := oauth2.NewClient(bgCtx, ts)
 
@@ -90,26 +94,28 @@ func (l *Llama) Init(ctx context.Context) []api.Action {
 		option.WithHTTPClient(httpClient),
 	}
 
-	var actions []api.Action
-	actions = append(actions, l.oai.Init(ctx)...)
+	actions, err := l.oai.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for name, opts := range LlamaModels {
 		actions = append(actions, l.oai.NewModel(name, opts))
 	}
 
 	l.initted = true
-	return actions
+	return actions, nil
 }
 
 // LlamaModel returns the Llama [ai.Model] with the given id, or nil if it was
 // not defined.
-func LlamaModel(g *genkit.Genkit, id string) ai.Model {
+func LlamaModel(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(provider, id))
 }
 
 // DefineModel builds a Llama model. The model is not registered: register the
 // returned model with [genkit.RegisterAction] before generating with it.
-func (l *Llama) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (l *Llama) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.initted {

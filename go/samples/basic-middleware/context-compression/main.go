@@ -50,12 +50,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/middleware"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 // ResearchRequest is what the flow takes. The field carries a description and
@@ -97,17 +97,20 @@ func main() {
 
 	// Registering the experimental middleware plugin exposes ContextCompression
 	// to the Dev UI.
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	searchReports := genkit.DefineTool(g, "searchReports", "Searches for the IDs of reports about a project.",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Project string `json:"project"`
 		}) ([]string, error) {
 			return []string{"report-101", "report-102", "report-103"}, nil
 		})
 
 	fetchReport := genkit.DefineTool(g, "fetchReport", "Fetches the full text of one report by ID.",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			ReportID string `json:"reportId"`
 		}) (Report, error) {
 			r, ok := reports[input.ReportID]

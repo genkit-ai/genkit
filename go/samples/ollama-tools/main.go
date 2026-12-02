@@ -17,11 +17,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/ollama"
+	"github.com/genkit-ai/genkit-go/plugins/ollama"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // WeatherInput defines the input structure for the weather tool
@@ -46,7 +47,10 @@ func main() {
 		Timeout:       60,                       // Response timeout in seconds
 	}
 
-	g := genkit.Init(ctx, genkit.WithPlugins(ollamaPlugin))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(ollamaPlugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define the Ollama model
 	model := ollamaPlugin.DefineModel(g,
@@ -58,7 +62,7 @@ func main() {
 
 	// Define tools
 	weatherTool := genkit.DefineTool(g, "weather", "Get current weather for a location",
-		func(ctx *ai.ToolContext, input WeatherInput) (WeatherData, error) {
+		func(ctx context.Context, input WeatherInput) (WeatherData, error) {
 			// Get weather data (simulated)
 			return simulateWeather(input.Location), nil
 		},

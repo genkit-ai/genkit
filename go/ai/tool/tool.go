@@ -15,16 +15,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package tool provides the runtime verbs called from inside a running tool
-// function or WrapTool hook: [Interrupt], [Fail], [AttachParts], [SendChunk],
-// [ResumeData], [OriginalInput], and, in a hook, [Released]. They take a
-// [context.Context], so they work in every tool: one written against
-// [ai.ToolContext] (which embeds the context) as well as one created with
-// [ai.NewResumableTool].
+// function or WrapTool hook: [Interrupt], [Fail], [AttachParts],
+// [AttachMetadata], [SendChunk], [ResumeData], [OriginalInput], and, in a hook,
+// [Released]. They take the [context.Context] the tool function receives, so
+// they work in every tool.
 //
 // Everything for building and wiring a tool (constructors and types) lives in
 // package [ai], and everything that acts on a value you already hold lives on
 // that value: to resolve an interrupted tool request, claim it with
-// [ai.ResumableToolAction.Interrupted] and use the verbs of the
+// [ai.ResumableTool.Interrupted] and use the verbs of the
 // [ai.InterruptedCall], or, holding only the part, use [ai.Part.ToToolRestart]
 // and [ai.Part.ToToolResponse]. Read the interrupt data itself with
 // [ai.InterruptAs].
@@ -34,14 +33,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Interrupt returns the error a tool function returns to pause generation and
 // send data to the caller. The interrupted tool request surfaces in
 // [ai.ModelResponse.Interrupts]; the caller claims it with
-// [ai.ResumableToolAction.Interrupted], reads the data with
+// [ai.ResumableTool.Interrupted], reads the data with
 // [ai.InterruptAs], and restarts the tool with [ai.InterruptedCall.Restart] or
 // answers it with [ai.InterruptedCall.Respond]. Middleware returns it from a
 // WrapTool hook to hold a tool call without executing it.
@@ -87,7 +86,7 @@ func Interrupt(ctx context.Context, data any) error {
 // Use it for errors the model can act on, such as invalid input or a missing
 // record. A WrapTool hook may also return it. To return every error of a
 // tool you do not own to the model, use the SoftToolErrors middleware in
-// plugins/middleware instead. [ai.IsToolFailError] reports whether an error
+// middleware instead. [ai.IsToolFailError] reports whether an error
 // was made with Fail.
 //
 // ctx is the context the tool function or hook received, as for [Interrupt].
@@ -142,6 +141,23 @@ func AttachParts(ctx context.Context, parts ...*ai.Part) {
 			sink.Add(p)
 		}
 	}
+}
+
+// AttachMetadata adds metadata to the tool's response, as
+// [ai.MultipartToolResponse.Metadata]. Like [AttachParts], it works from any
+// tool and from a WrapTool hook, and what is attached collects for the whole
+// call. Repeated calls merge, a later key replacing an earlier one, and the
+// result is merged over the metadata of the response the call returns. A nil
+// or empty map is ignored.
+//
+// It must be called before the call returns, under the same rules as
+// [AttachParts]. The map is copied, so changing it afterwards has no effect.
+func AttachMetadata(ctx context.Context, metadata map[string]any) {
+	sink := base.ToolPartSinkKey.FromContext(ctx)
+	if sink == nil {
+		return
+	}
+	sink.AddMetadata(metadata)
 }
 
 // OriginalInput extracts the typed original input if the caller provided a new

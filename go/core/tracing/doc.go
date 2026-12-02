@@ -31,7 +31,7 @@ Use [core.Run] within flows to create traced sub-steps:
 	flow := core.NewFlow("myFlow",
 		func(ctx context.Context, input string) (string, error) {
 			// This creates a traced step named "processData"
-			result, err := core.Run(ctx, "processData", func() (string, error) {
+			result, err := core.Run(ctx, "processData", func(ctx context.Context) (string, error) {
 				return process(input), nil
 			})
 			return result, err
@@ -96,7 +96,7 @@ Create spans with rich metadata for better observability:
 	metadata := &tracing.SpanMetadata{
 		Name:    "processDocument",
 		Type:    "action",
-		Subtype: "retriever",
+		Subtype: "flow",
 	}
 
 	output, err := tracing.RunInNewSpan(ctx, metadata, input,

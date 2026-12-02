@@ -40,10 +40,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	oai "github.com/firebase/genkit/go/plugins/compat_oai/openai"
-	"github.com/firebase/genkit/go/plugins/server"
+	oai "github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go"
 )
 
@@ -67,7 +67,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the OPENAI_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&oai.OpenAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&oai.OpenAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

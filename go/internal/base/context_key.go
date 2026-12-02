@@ -18,6 +18,7 @@ package base
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"sync/atomic"
 )
@@ -56,9 +57,8 @@ var ToolChunkSenderKey = NewContextKey[func(context.Context, any)]()
 // restart in process. Set by the hook chain in ai/generate.go on the one
 // stage the restart answers (see [ToolRestart]); each reader converts it to
 // what it returns with [ConvertTo], so a value that is already the wanted
-// type is handed over untouched, with its Go types intact: ai (ToolContext.Resumed,
-// IsToolResumed, ResumedValue), ai/tool (ResumeData), and the resume
-// parameter of an ai.NewResumableTool tool. A bare restart stores an
+// type is handed over untouched, with its Go types intact: ai/tool
+// (ResumeData) and the resume parameter of an ai.NewResumableTool tool. A bare restart stores an
 // empty map, so presence of the key, not its contents, marks a call as
 // resumed.
 var ToolResumeKey = NewContextKey[any]()
@@ -66,8 +66,7 @@ var ToolResumeKey = NewContextKey[any]()
 // ToolOriginalInputKey is the context key holding a tool call's pre-replacement
 // input, set when the caller restarted the call with a new input. Set by the
 // hook chain in ai/generate.go on the stage the restart answers (see
-// [ToolRestart]), read by ai (ToolContext.OriginalInput) and by ai/tool
-// (OriginalInput).
+// [ToolRestart]), read by ai/tool (OriginalInput).
 var ToolOriginalInputKey = NewContextKey[any]()
 
 // ToolHookKey is the context key naming the stage a tool call is running in:
@@ -125,20 +124,21 @@ func (c *ToolCall) Claim(name string) bool {
 var ToolCallKey = NewContextKey[*ToolCall]()
 
 // ToolPartSinkKey is the context key for the [PartSink] that collects content
-// parts attached during one tool call. Set by ai around the whole tool call,
-// the WrapTool hook chain included, so a hook can attach parts too; read by
-// ai/tool (AttachParts).
+// parts and response metadata attached during one tool call. Set by ai around
+// the whole tool call, the WrapTool hook chain included, so a hook can attach
+// too; read by ai/tool (AttachParts, AttachMetadata).
 var ToolPartSinkKey = NewContextKey[*PartSink]()
 
-// PartSink collects the content parts attached during one tool call. The
-// values are *ai.Part, typed as any to avoid a circular import. It is safe
-// for concurrent use: a tool may attach from goroutines it waits for. The
-// call closes it when it returns, and a part attached after that, from a
-// goroutine that outlived the call, is dropped rather than held.
+// PartSink collects the content parts and response metadata attached during
+// one tool call. The parts are *ai.Part, typed as any to avoid a circular
+// import. It is safe for concurrent use: a tool may attach from goroutines it
+// waits for. The call closes it when it returns, and anything attached after
+// that, from a goroutine that outlived the call, is dropped rather than held.
 type PartSink struct {
-	mu     sync.Mutex
-	parts  []any
-	closed bool
+	mu       sync.Mutex
+	parts    []any
+	metadata map[string]any
+	closed   bool
 }
 
 // Add appends part, or drops it once the sink is closed.
@@ -151,12 +151,27 @@ func (s *PartSink) Add(part any) {
 	s.parts = append(s.parts, part)
 }
 
-// Close closes the sink and returns the parts attached before, in call
-// order. Closing again returns nothing, so the parts are folded once.
-func (s *PartSink) Close() []any {
+// AddMetadata merges m into the collected metadata, a later key replacing an
+// earlier one, or drops it once the sink is closed.
+func (s *PartSink) AddMetadata(m map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	parts := s.parts
-	s.parts, s.closed = nil, true
-	return parts
+	if s.closed || len(m) == 0 {
+		return
+	}
+	if s.metadata == nil {
+		s.metadata = make(map[string]any, len(m))
+	}
+	maps.Copy(s.metadata, m)
+}
+
+// Close closes the sink and returns the parts attached before, in call order,
+// and the merged metadata. Closing again returns nothing, so both are folded
+// once.
+func (s *PartSink) Close() ([]any, map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parts, metadata := s.parts, s.metadata
+	s.parts, s.metadata, s.closed = nil, nil, true
+	return parts, metadata
 }

@@ -38,18 +38,21 @@ package main
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	a2uix "github.com/firebase/genkit/go/plugins/a2ui/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	resp, _ := genkit.Generate(ctx, g,
-		ai.WithModel(googlegenai.GoogleAIModel(g, "gemini-flash-latest")),
+		ai.WithModel(genkit.LookupModel(g, "googleai/gemini-flash-latest")),
 		ai.WithSystem("You help users. Render UI when it is clearer than prose."),
 		ai.WithPrompt("show me the weather in Tokyo"),
 		ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled 'basic' catalog
@@ -156,7 +159,10 @@ middleware to appear in the Dev UI and be referenceable by name, register the
 plugin during init:
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}, &googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ## Try it with the web UI

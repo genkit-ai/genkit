@@ -24,9 +24,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/internal/systemone"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+
+	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // The decision type the tests share: one question of each kind.
@@ -88,7 +91,7 @@ const triageAnswers = `{
 
 func triageSchema(t *testing.T) map[string]any {
 	t.Helper()
-	return base.SchemaAsMap(base.InferJSONSchema(triage{}))
+	return schema.Infer(triage{})
 }
 
 func property(t *testing.T, schema map[string]any, name string) map[string]any {
@@ -96,7 +99,7 @@ func property(t *testing.T, schema map[string]any, name string) map[string]any {
 	props, _ := schema["properties"].(map[string]any)
 	prop, ok := props[name].(map[string]any)
 	if !ok {
-		t.Fatalf("schema has no property %q: %s", name, base.JSONString(schema))
+		t.Fatalf("schema has no property %q: %s", name, plugintest.JSONString(schema))
 	}
 	return prop
 }
@@ -146,7 +149,7 @@ func TestSchemaEncodesQuestions(t *testing.T) {
 	if got := frustration[systemone.KindKeyword]; got != systemone.KindScore {
 		t.Errorf("frustration %s = %v, want %q", systemone.KindKeyword, got, systemone.KindScore)
 	}
-	if got := base.JSONString(frustration[systemone.LevelsKeyword]); got != `["Calm","Concerned but civil","Very angry"]` {
+	if got := plugintest.JSONString(frustration[systemone.LevelsKeyword]); got != `["Calm","Concerned but civil","Very angry"]` {
 		t.Errorf("frustration %s = %s", systemone.LevelsKeyword, got)
 	}
 	if got := property(t, frustration, "score")["maximum"]; got != float64(2) {
@@ -160,7 +163,7 @@ func TestCompileQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, triageQuestions) {
-		t.Errorf("compiled questions:\n got %s\nwant %s", base.JSONString(got), base.JSONString(triageQuestions))
+		t.Errorf("compiled questions:\n got %s\nwant %s", plugintest.JSONString(got), plugintest.JSONString(triageQuestions))
 	}
 }
 
@@ -206,7 +209,7 @@ func TestAnswersFillTheType(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err := base.ValidateValue(parsed, triageSchema(t)); err != nil {
+	if err := plugintest.ValidateValue(parsed, triageSchema(t)); err != nil {
 		t.Fatalf("answers do not validate against the decision type's schema: %v\n%s", err, text)
 	}
 
@@ -241,12 +244,12 @@ func TestNoulWithoutCriteriaOmitsTheField(t *testing.T) {
 		WantsHuman Noul               `json:"wants_human" jsonschema_description:"Does the user ask for a person?"`
 		Empty      NoulOf[noCriteria] `json:"empty" jsonschema_description:"Is the sky blue? The type gives an empty pair, so this is a plain noul."`
 	}
-	questions, err := systemone.CompileQuestions(base.SchemaAsMap(base.InferJSONSchema(handoff{})), "")
+	questions, err := systemone.CompileQuestions(schema.Infer(handoff{}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"wants_human", "empty"} {
-		if wire := base.JSONString(questions[id]); strings.Contains(wire, "criteria") {
+		if wire := plugintest.JSONString(questions[id]); strings.Contains(wire, "criteria") {
 			t.Errorf("%s: a noul without criteria put the field on the wire: %s", id, wire)
 		}
 	}
@@ -256,7 +259,7 @@ func TestNoulOfRejectsHalfCriteria(t *testing.T) {
 	type decision struct {
 		Half NoulOf[halfCriteria] `json:"half" jsonschema_description:"d"`
 	}
-	_, err := systemone.CompileQuestions(base.SchemaAsMap(base.InferJSONSchema(decision{})), "")
+	_, err := systemone.CompileQuestions(schema.Infer(decision{}), "")
 	if err == nil || !strings.Contains(err.Error(), "only one side") {
 		t.Errorf("error = %v, want the half pair rejected before the model is called", err)
 	}
@@ -270,7 +273,7 @@ func TestNoulOfFillsFromThePlainAnswer(t *testing.T) {
 	if out.Probability != 0.93 {
 		t.Errorf("out = %+v, want the probability", out)
 	}
-	if text := base.JSONString(out); text != `{"noul":0.93}` {
+	if text := plugintest.JSONString(out); text != `{"noul":0.93}` {
 		t.Errorf("JSON = %s, want the plain answer", text)
 	}
 	// Every instantiation shares one underlying struct, so a helper that
@@ -367,7 +370,7 @@ type guidedTriage struct {
 }
 
 func TestGuidanceOnTheWire(t *testing.T) {
-	questions, err := systemone.CompileQuestions(base.SchemaAsMap(base.InferJSONSchema(guidedTriage{})), "")
+	questions, err := systemone.CompileQuestions(schema.Infer(guidedTriage{}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,14 +384,14 @@ func TestGuidanceOnTheWire(t *testing.T) {
 		"is_urgent":   `{"false":"No urgency expressed","true":{"examples":["today","by Friday"],"what":"Explicitly time-sensitive"}}`,
 	}
 	for id, criteria := range want {
-		if got := base.JSONString(questions[id].Criteria); got != criteria {
+		if got := plugintest.JSONString(questions[id].Criteria); got != criteria {
 			t.Errorf("%s criteria on the wire:\n got %s\nwant %s", id, got, criteria)
 		}
 	}
 
 	// The schema a model reads keeps the strings as the descriptions.
-	schema := base.SchemaAsMap(base.InferJSONSchema(guidedTriage{}))
-	oneOf := property(t, property(t, schema, "department"), "choice")["oneOf"].([]any)
+	s := schema.Infer(guidedTriage{})
+	oneOf := property(t, property(t, s, "department"), "choice")["oneOf"].([]any)
 	for _, raw := range oneOf {
 		option := raw.(map[string]any)
 		if option["const"] == "billing" && option["description"] != "Payments, invoicing, refunds" {
@@ -401,7 +404,7 @@ func TestLegendKeepsTheRubricStrings(t *testing.T) {
 	// With guidance on a level the API echoes the guidance in the legend,
 	// which Score.Legend cannot hold, so the legend is rebuilt from the
 	// rubric's strings.
-	questions, err := systemone.CompileQuestions(base.SchemaAsMap(base.InferJSONSchema(guidedTriage{})), "")
+	questions, err := systemone.CompileQuestions(schema.Infer(guidedTriage{}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +422,7 @@ func TestLegendKeepsTheRubricStrings(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err := base.ValidateValue(parsed, base.SchemaAsMap(base.InferJSONSchema(guidedTriage{}))); err != nil {
+	if err := plugintest.ValidateValue(parsed, schema.Infer(guidedTriage{})); err != nil {
 		t.Fatalf("answers do not validate: %v\n%s", err, text)
 	}
 	var out guidedTriage
@@ -451,7 +454,7 @@ func TestScoreClampedToTheRubric(t *testing.T) {
 		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 			t.Fatal(err)
 		}
-		if err := base.ValidateValue(parsed, schema); err != nil {
+		if err := plugintest.ValidateValue(parsed, schema); err != nil {
 			t.Errorf("score %v: answers do not validate: %v", score, err)
 		}
 	}
@@ -493,7 +496,7 @@ func TestRuntimeQuestions(t *testing.T) {
 			`"criteria":{"false":"Asks about the world at large","true":"Names the user's files, mail, or calendar"}}`,
 	}
 	for id, wire := range want {
-		if got := base.JSONString(questions[id]); got != wire {
+		if got := plugintest.JSONString(questions[id]); got != wire {
 			t.Errorf("%s on the wire:\n got %s\nwant %s", id, got, wire)
 		}
 	}
@@ -503,7 +506,7 @@ func TestRuntimeQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := base.JSONString(questions["effort"].Instructions); got != `["The state is a user request.",{"field":{"description":"What the user asked for","name":"request"}}]` {
+	if got := plugintest.JSONString(questions["effort"].Instructions); got != `["The state is a user request.",{"field":{"description":"What the user asked for","name":"request"}}]` {
 		t.Errorf("structured instructions with a preamble = %s", got)
 	}
 	if got := questions["tool"].Instructions; got != "The state is a user request.\n\nWhich tool serves the request?" {
@@ -533,7 +536,7 @@ func TestRuntimeQuestions(t *testing.T) {
 		"json":  `["The state is a user request.","Read the request.",{"field":"deadline"}]`,
 		"bytes": `["The state is a user request.","SXMgaXQgdXJnZW50Pw=="]`,
 	} {
-		if got := base.JSONString(listed[id].Instructions); got != want {
+		if got := plugintest.JSONString(listed[id].Instructions); got != want {
 			t.Errorf("%s instructions with a preamble = %s, want %s", id, got, want)
 		}
 	}
@@ -554,7 +557,7 @@ func TestRuntimeQuestions(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if err := base.ValidateValue(parsed, schema); err != nil {
+	if err := plugintest.ValidateValue(parsed, schema); err != nil {
 		t.Fatalf("answers do not validate against the runtime schema: %v\n%s", err, text)
 	}
 	var answers map[string]Answer
@@ -616,7 +619,7 @@ func TestAnswerRoundTripKeepsZeros(t *testing.T) {
 	want := `{"flat":{"choice":"a","confidence":0,"probabilities":{"a":0.5,"b":0.5},"type":"choice"},` +
 		`"low":{"confidence":1,"legend":{"0":"None"},"probabilities":{"0":1},"score":0,"type":"score"},` +
 		`"never":{"noul":0,"type":"noul"}}`
-	if got := base.JSONString(answers); got != want {
+	if got := plugintest.JSONString(answers); got != want {
 		t.Errorf("re-encoded answers:\n got %s\nwant %s", got, want)
 	}
 }

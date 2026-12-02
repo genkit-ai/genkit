@@ -24,10 +24,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 type EmbedOptions struct {
@@ -125,7 +124,7 @@ func concatenateText(doc *ai.Document) string {
 }
 
 // DefineEmbedder defines an embedder with a given model.
-func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, embedOpts *ai.EmbedderOptions) ai.Embedder {
+func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.initted {
@@ -148,7 +147,7 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 	}
 
 	if meta.Label == "" {
-		meta.Label = internal.ProviderLabel("Ollama Embedding", model)
+		meta.Label = providerLabel("Ollama Embedding", model)
 	}
 	if meta.Supports == nil {
 		meta.Supports = &ai.EmbedderSupports{}
@@ -159,7 +158,7 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 
 	meta.Dimensions = dimensions
 
-	return genkit.DefineEmbedder(g, api.NewName(provider, model), meta, func(ctx context.Context, req *ai.EmbedRequest) (*ai.EmbedResponse, error) {
+	return genkit.DefineEmbedder(g, api.NewName(provider, model), meta, func(ctx context.Context, req *ai.EmbedRequest, _ any) (*ai.EmbedResponse, error) {
 		normalizedReq := *req
 
 		if req.Options == nil {
@@ -189,6 +188,6 @@ func IsDefinedEmbedder(g *genkit.Genkit, model string) bool {
 
 // Embedder returns the [ai.Embedder] with the given model.
 // It returns nil if the embedder was not defined.
-func Embedder(g *genkit.Genkit, model string) ai.Embedder {
+func Embedder(g *genkit.Genkit, model string) *ai.Embedder {
 	return genkit.LookupEmbedder(g, api.NewName(provider, model))
 }

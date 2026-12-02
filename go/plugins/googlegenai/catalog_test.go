@@ -22,14 +22,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // useFakeADC points Application Default Credentials at a throwaway file.
 //
-// VertexAI.Init detects ADC unconditionally and panics when it finds none, so
+// VertexAI.Init detects ADC unconditionally and fails when it finds none, so
 // a test that initializes that backend otherwise passes on a machine holding
 // gcloud credentials and fails everywhere else, CI included. Detection stops at
 // the first source it finds and GOOGLE_APPLICATION_CREDENTIALS is the first one
@@ -80,13 +80,13 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	ga := &GoogleAI{Models: map[string]ai.ModelOptions{
 		id: {Label: "Custom Gemini", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	m := genkit.LookupModel(g, "googleai/"+id)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Gemini" {
+	if got := modelLabel(t, m); got != "Custom Gemini" {
 		t.Errorf("label = %q, want the entry's capabilities to describe the resolved model", got)
 	}
 }
@@ -99,16 +99,16 @@ func TestEmbeddersOverrideReachesResolution(t *testing.T) {
 	ga := &GoogleAI{Embedders: map[string]ai.EmbedderOptions{
 		id: {Label: "Custom Embedder", Dimensions: 256},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	e := genkit.LookupEmbedder(g, "googleai/"+id)
 	if e == nil {
 		t.Fatal("LookupEmbedder() = nil, want the plugin to resolve the embedder")
 	}
 	// An embedder's label rides under "info", which is the shape JS settled on.
-	info, ok := e.(api.Action).Desc().Metadata["info"].(map[string]any)
+	info, ok := e.Desc().Metadata["info"].(map[string]any)
 	if !ok {
-		t.Fatalf("embedder info metadata missing: %v", e.(api.Action).Desc().Metadata)
+		t.Fatalf("embedder info metadata missing: %v", e.Desc().Metadata)
 	}
 	if info["label"] != "Custom Embedder" {
 		t.Errorf("label = %v, want the entry's label", info["label"])
@@ -127,13 +127,13 @@ func TestVeoOverrideReachesResolution(t *testing.T) {
 	ga := &GoogleAI{Models: map[string]ai.ModelOptions{
 		id: {Label: "Custom Veo"},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
 	m := genkit.LookupBackgroundModel(g, "googleai/"+id)
 	if m == nil {
 		t.Fatal("LookupBackgroundModel() = nil, want the plugin to resolve the background model")
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Veo" {
+	if got := modelLabel(t, m); got != "Custom Veo" {
 		t.Errorf("label = %q, want the entry's label", got)
 	}
 }
@@ -150,13 +150,13 @@ func TestVertexAIOverrideReachesResolution(t *testing.T) {
 	v := &VertexAI{Models: map[string]ai.ModelOptions{
 		id: {Label: "Custom Vertex Gemini"},
 	}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(v))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(v))
 
 	m := genkit.LookupModel(g, "vertexai/"+id)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Vertex Gemini" {
+	if got := modelLabel(t, m); got != "Custom Vertex Gemini" {
 		t.Errorf("label = %q, want the entry's label", got)
 	}
 }
@@ -196,110 +196,6 @@ func TestCatalogWithoutOverridesMatchesPlugin(t *testing.T) {
 	const embedder = "text-embedding-004"
 	if got, want := c.embedderOptions(embedder), GetEmbedderOptions(embedder, googleAIProvider); got.Label != want.Label {
 		t.Errorf("embedderOptions(%q).Label = %q, want %q", embedder, got.Label, want.Label)
-	}
-}
-
-// TestDefineModelDoesNotRegister pins the deprecated builder: it hands back a
-// model without touching the registry, which is why capabilities passed to it
-// never reach the model that serves a request.
-func TestDefineModelDoesNotRegister(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "test-key")
-
-	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
-
-	const id = "gemini-define-test"
-	opts := &ai.ModelOptions{Label: "Test model", Supports: &ai.ModelSupports{Multiturn: true}}
-	if _, err := ga.DefineModel(g, id, opts); err != nil {
-		t.Fatalf("DefineModel() error = %v", err)
-	}
-	if isDefined(g, api.ActionTypeModel, googleAIProvider, id) {
-		t.Errorf("DefineModel(%q) registered the model, want the deprecated builder to leave the registry alone", id)
-	}
-}
-
-// TestDefineModelAcceptsOverriddenID pins that an entry makes an ID the plugin
-// does not ship a known one, so the deprecated builder stops rejecting it.
-func TestDefineModelAcceptsOverriddenID(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "test-key")
-
-	const id = "gemini-not-yet-released"
-	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
-	if _, err := ga.DefineModel(g, id, nil); err == nil {
-		t.Errorf("DefineModel(%q, nil) error = nil for an unknown model, want it refused", id)
-	}
-
-	withEntry := &GoogleAI{Models: map[string]ai.ModelOptions{id: {Label: "Custom Gemini"}}}
-	g2 := genkit.Init(context.Background(), genkit.WithPlugins(withEntry))
-	m, err := withEntry.DefineModel(g2, id, nil)
-	if err != nil {
-		t.Fatalf("DefineModel(%q, nil) error = %v with an entry describing it", id, err)
-	}
-	if got := modelLabel(t, m.(api.Action)); got != "Custom Gemini" {
-		t.Errorf("label = %q, want the entry's label", got)
-	}
-}
-
-// TestIsDefinedEmbedderDoesNotResolve pins that asking whether an embedder is
-// defined must not itself resolve and register one, since these plugins
-// resolve on demand and would otherwise answer true for any ID.
-func TestIsDefinedEmbedderDoesNotResolve(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "test-key")
-
-	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
-
-	const id = "text-embedding-not-yet-released"
-	if ga.IsDefinedEmbedder(g, id) {
-		t.Fatalf("IsDefinedEmbedder(%q) = true for a resolvable but unregistered embedder", id)
-	}
-}
-
-// TestDefineModelTrimsProviderPrefix pins that the ID spelling
-// ai.WithModelName takes is accepted. The prefix is applied downstream by
-// concatenation, so an untrimmed ID would name "googleai/googleai/x", an
-// action no lookup reaches, while isDefined agreed with the broken key.
-func TestDefineModelTrimsProviderPrefix(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "test-key")
-
-	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
-
-	opts := &ai.ModelOptions{Label: "Test model", Supports: &ai.ModelSupports{Multiturn: true}}
-	m, err := ga.DefineModel(g, "googleai/gemini-prefixed-test", opts)
-	if err != nil {
-		t.Fatalf("DefineModel() error = %v", err)
-	}
-	if got := m.Name(); got != "googleai/gemini-prefixed-test" {
-		t.Errorf("model name = %q, want the prefix applied once", got)
-	}
-
-	e, err := ga.DefineEmbedder(g, "googleai/embedding-prefixed-test", &ai.EmbedderOptions{Label: "Test embedder"})
-	if err != nil {
-		t.Fatalf("DefineEmbedder() error = %v", err)
-	}
-	if got := e.Name(); got != "googleai/embedding-prefixed-test" {
-		t.Errorf("embedder name = %q, want the prefix applied once", got)
-	}
-}
-
-// TestDefineModelRejectsBackgroundModel pins that a Veo ID cannot be built as
-// a plain model. Its modality speaks a different API method and deserializes a
-// different config type, so the result would advertise video fields on an
-// action that can only fail at the API.
-func TestDefineModelRejectsBackgroundModel(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "test-key")
-
-	ga := &GoogleAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
-
-	if _, err := ga.DefineModel(g, veo31GeneratePreview, nil); err == nil {
-		t.Errorf("DefineModel(%q) = nil error, want it refused as a background model", veo31GeneratePreview)
-	}
-	opts := &ai.ModelOptions{Label: "Test model", Supports: &ai.ModelSupports{Multiturn: true}}
-	if _, err := ga.DefineModel(g, veo31GeneratePreview, opts); err == nil {
-		t.Errorf("DefineModel(%q, opts) = nil error, want the modality checked before opts", veo31GeneratePreview)
 	}
 }
 

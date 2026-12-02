@@ -50,14 +50,14 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 func main() {
@@ -69,7 +69,10 @@ func main() {
 	}
 	defer researcherStdin.Close()
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The researcher is now an agent of this app. The URL is its turn route;
 	// the snapshot routes that background tasks use sit next to it. The

@@ -27,7 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -237,8 +237,7 @@ func (d *DirectTelemetryInstrumentation) exportEnd(client TelemetryClient, span 
 	}
 }
 
-// buildSpan encodes the span in the shape telemetryServerExporter.convertSpan
-// produces for an OTel span, so the Dev UI renders both the same. A zero end
+// buildSpan encodes the span in the shape the telemetry server reads. A zero end
 // leaves EndTime at 0, which the telemetry server treats as in progress.
 func buildSpan(span *directSpan, end time.Time, runErr error) *SpanData {
 	info := span.info

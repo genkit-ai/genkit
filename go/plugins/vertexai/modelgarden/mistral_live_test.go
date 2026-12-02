@@ -20,11 +20,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
+	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestMistralLive(t *testing.T) {

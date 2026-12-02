@@ -27,11 +27,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	ollamaPlugin "github.com/firebase/genkit/go/plugins/ollama"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	ollamaPlugin "github.com/genkit-ai/genkit-go/plugins/ollama"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // The live test runs against the Ollama server OLLAMA_HOST names, with these
@@ -105,7 +105,10 @@ func TestPluginLive(t *testing.T) {
 	t.Run("dynamic discovery", func(t *testing.T) {
 		dynamic := envOr("GENKIT_OLLAMA_DYNAMIC_MODEL", defaultDynamicModel)
 		capabilities, detected := getLiveModelCapabilities(t, t.Context(), server, dynamic)
-		actions := o.ListActions(t.Context())
+		actions, err := o.ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
 		i := slices.IndexFunc(actions, func(a api.ActionDesc) bool { return sameLiveModelName(a.Name, dynamic) })
 		if i < 0 {
 			t.Fatalf("ListActions() did not include %q; pull it first", dynamic)
@@ -116,10 +119,7 @@ func TestPluginLive(t *testing.T) {
 		if m == nil {
 			t.Fatalf("Model(%q) = nil, want the model resolved", dynamic)
 		}
-		resolved, ok := m.(api.Action)
-		if !ok {
-			t.Fatalf("Model(%q) is a %T, not an action", dynamic, m)
-		}
+		resolved := m
 		assertLiveCapabilities(t, resolved.Desc(), capabilities, detected)
 
 		resp, err := genkit.Generate(t.Context(), g,

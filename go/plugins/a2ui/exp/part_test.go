@@ -20,7 +20,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestNewPartAndIsPart(t *testing.T) {

@@ -23,9 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // TestStreamTransform_RedactsModelChunksOnWire verifies a stream transform that
@@ -283,7 +282,7 @@ func TestStreamTransform_ErrorFailsInvocationClosed(t *testing.T) {
 		}
 		return c, nil
 	}
-	assertStreamTransformFailsClosed(t, transform, core.PERMISSION_DENIED, "cannot shape chunk")
+	assertStreamTransformFailsClosed(t, transform, status.PermissionDenied, "cannot shape chunk")
 }
 
 // TestStreamTransform_PanicFailsInvocationClosed verifies a panicking transform
@@ -297,14 +296,14 @@ func TestStreamTransform_PanicFailsInvocationClosed(t *testing.T) {
 		}
 		return c, nil
 	}
-	assertStreamTransformFailsClosed(t, transform, core.INTERNAL, "panicked")
+	assertStreamTransformFailsClosed(t, transform, status.Internal, "panicked")
 }
 
 // assertStreamTransformFailsClosed runs an agent that streams one model chunk
 // through transform and asserts the invocation fails closed: the chunk never
 // reaches the wire and the output is a failure carrying wantStatus and a message
 // containing wantMsg.
-func assertStreamTransformFailsClosed(t *testing.T, transform StreamTransform, wantStatus core.StatusName, wantMsg string) {
+func assertStreamTransformFailsClosed(t *testing.T, transform StreamTransform, wantStatus status.Name, wantMsg string) {
 	t.Helper()
 	ctx := context.Background()
 	reg := newTestRegistry(t)

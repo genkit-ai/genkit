@@ -40,10 +40,10 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/xai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // JokeRequest is what the flow takes. A struct rather than a bare string lets
@@ -65,7 +65,10 @@ func main() {
 	ctx := context.Background()
 
 	// The plugin reads the API key from the XAI_API_KEY environment variable.
-	g := genkit.Init(ctx, genkit.WithPlugins(&xai.XAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&xai.XAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

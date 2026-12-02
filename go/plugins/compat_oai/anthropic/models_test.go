@@ -20,9 +20,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // TestCuratedModels pins the current lineup: each curated entry has the
@@ -142,7 +142,7 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 	livetest.Expensive(t)
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&Anthropic{}))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {

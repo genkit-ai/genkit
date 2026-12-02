@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 func TestStaticResource(t *testing.T) {
@@ -69,7 +69,7 @@ func TestResourceOmittedVariables(t *testing.T) {
 	})
 
 	t.Run("no variables key in JSON input", func(t *testing.T) {
-		if _, err := res.(*resource).RunJSON(context.Background(), []byte(`{"uri":"file:///h"}`), nil); err != nil {
+		if _, err := res.RunJSON(context.Background(), []byte(`{"uri":"file:///h"}`), nil); err != nil {
 			t.Fatalf("RunJSON error: %v", err)
 		}
 	})
@@ -88,7 +88,7 @@ func TestDynamicResourceWithTemplate(t *testing.T) {
 	})
 
 	// Register the resource to set up tracing state properly
-	dynResource.(*resource).Register(r)
+	dynResource.Register(r)
 
 	// Test URI matching
 	if !dynResource.Matches("user://profile/123") {

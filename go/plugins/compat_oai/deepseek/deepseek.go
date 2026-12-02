@@ -17,14 +17,15 @@ package deepseek
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -216,7 +217,7 @@ func (d *DeepSeek) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DeepSeek) Init(ctx context.Context) []api.Action {
+func (d *DeepSeek) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("DEEPSEEK_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -227,7 +228,7 @@ func (d *DeepSeek) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("DEEPSEEK_API_KEY")
 	}
 	if apiKey == "" {
-		panic("deepseek plugin initialization failed: apiKey is required")
+		return nil, errors.New("deepseek plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -239,16 +240,19 @@ func (d *DeepSeek) Init(ctx context.Context) []api.Action {
 	d.openAICompatible.Provider = provider
 	d.openAICompatible.ClassifyError = classifyError
 	d.openAICompatible.Opts = opts
-	actions := d.openAICompatible.Init(ctx)
+	actions, err := d.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for model := range supportedModels {
 		actions = append(actions, d.newModel(model, d.modelOptions(model)))
 	}
-	return actions
+	return actions, nil
 }
 
 // newModel creates a DeepSeek model without registering it.
-func (d *DeepSeek) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (d *DeepSeek) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&d.openAICompatible, id, opts)
 }
 
@@ -278,7 +282,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured DeepSeek endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (d *DeepSeek) ListActions(ctx context.Context) []api.ActionDesc {
+func (d *DeepSeek) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &d.openAICompatible, d.modelOptions)
 }
 

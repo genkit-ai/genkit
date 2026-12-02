@@ -29,9 +29,9 @@ import (
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/x/streaming"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 )
 
 const (
@@ -413,9 +413,7 @@ func (s *firestoreStreamInput) Error(ctx context.Context, err error) error {
 	// Public=false keeps it from subscribers. For a public error, persist
 	// exactly the message PublicMessage cleared for clients, so an internal
 	// wrapper prefix around a public error cannot ride along and be replayed
-	// to a subscriber as public. This also keeps the deprecated
-	// core.UserFacingError's bare message rather than its "STATUS: message"
-	// stringification, which the Subscribe rebuild would double-prefix.
+	// to a subscriber as public.
 	msg, public := status.PublicMessage(err)
 	if !public {
 		msg = err.Error()

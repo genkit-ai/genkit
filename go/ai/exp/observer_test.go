@@ -24,10 +24,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
 // TestObserverSeesEveryModelCall pins where calls are reported: in the model
@@ -41,7 +41,7 @@ func TestObserverSeesEveryModelCall(t *testing.T) {
 	inner := defineTestModel(reg, "test/inner", nil, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		return &ai.ModelResponse{Message: ai.NewModelTextMessage("inner")}, nil
 	})
-	ask := defineTestTool(reg, "ask", "Asks another model.", func(tc *ai.ToolContext, _ any) (string, error) {
+	ask := defineTestTool(reg, "ask", "Asks another model.", func(tc context.Context, _ any) (string, error) {
 		resp, err := inner.Generate(tc, &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("q")}}, nil)
 		if err != nil {
 			return "", err
@@ -115,7 +115,7 @@ func TestObserverSeesAFailedCall(t *testing.T) {
 // from a model action that does not set Response.Request, without changing
 // the response its caller gets.
 func TestObserverFillsTheRequest(t *testing.T) {
-	raw := core.NewStreamingActionOf(api.ActionTypeModel, "test/raw", nil,
+	raw := core.NewStreamingAction(api.ActionTypeModel, "test/raw", nil,
 		func(ctx context.Context, req *ai.ModelRequest, cb core.StreamCallback[*ai.ModelResponseChunk]) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("raw")}, nil
 		})
@@ -157,7 +157,7 @@ func (o observing) New(context.Context) (*ai.Hooks, error) {
 func TestObserverAddedInTheFirstIteration(t *testing.T) {
 	reg := newTestRegistry(t)
 	ai.ConfigureFormats(reg)
-	noop := defineTestTool(reg, "noop", "Does nothing.", func(*ai.ToolContext, any) (string, error) { return "ok", nil })
+	noop := defineTestTool(reg, "noop", "Does nothing.", func(context.Context, any) (string, error) { return "ok", nil })
 	defineTestModel(reg, "test/looping", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
 		func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			if req.Messages[len(req.Messages)-1].Role == ai.RoleTool {

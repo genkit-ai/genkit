@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // capitalFacts is the structured output target; asking about France keeps
@@ -218,7 +218,7 @@ func generateCases() []liveCase {
 			}
 			return ""
 		}, func(t *testing.T, r *runner) {
-			g := genkit.Init(r.ctx, genkit.WithPlugins(r.s.BadKeyPlugin))
+			g := genkit.MustInit(r.ctx, genkit.WithPlugins(r.s.BadKeyPlugin))
 			wantRefused(t, r, g, r.s.Model, status.Unauthenticated)
 		}},
 
@@ -313,15 +313,11 @@ func generateCases() []liveCase {
 				ai.WithTools(r.tools.transfer),
 				ai.WithPrompt(transferPrompt))
 			interrupt := wantInterrupt(t, resp)
-			restart, err := r.tools.transfer.RestartWith(interrupt,
-				ai.WithResumedMetadata[transferInput](map[string]any{"approved": true}))
-			if err != nil {
-				t.Fatalf("RestartWith() error = %v", err)
-			}
+			restart := r.transferCall(t, interrupt).Restart(map[string]any{"approved": true})
 			resumed := r.gen(t, r.s.Model,
 				ai.WithTools(r.tools.transfer),
 				ai.WithMessages(resp.History()...),
-				ai.WithToolRestarts(restart))
+				ai.WithResume(restart))
 			wantReply(t, resumed, transferCode)
 		}},
 		{"interrupt then respond", needTools, func(t *testing.T, r *runner) {
@@ -329,15 +325,11 @@ func generateCases() []liveCase {
 				ai.WithTools(r.tools.transfer),
 				ai.WithPrompt("Send 50 dollars to Ada with the transferFunds tool and tell me whether it went through."))
 			interrupt := wantInterrupt(t, resp)
-			respond, err := r.tools.transfer.RespondWith(interrupt,
-				transferResult{Status: "rejected by the account owner"})
-			if err != nil {
-				t.Fatalf("RespondWith() error = %v", err)
-			}
+			respond := r.transferCall(t, interrupt).Respond(transferResult{Status: "rejected by the account owner"})
 			resumed := r.gen(t, r.s.Model,
 				ai.WithTools(r.tools.transfer),
 				ai.WithMessages(resp.History()...),
-				ai.WithToolResponses(respond))
+				ai.WithResume(respond))
 			if !containsAnyFold(resumed.Text(), "reject", "declin", "denied", "not go through", "did not", "didn't") {
 				t.Errorf("text = %q, want it to report the rejected transfer", resumed.Text())
 			}
@@ -587,6 +579,17 @@ func wantInterrupt(t *testing.T, resp *ai.ModelResponse) *ai.Part {
 		t.Fatalf("Interrupts() = %d parts, want the one transfer", len(interrupts))
 	}
 	return interrupts[0]
+}
+
+// transferCall claims an interrupted transferFunds request for the typed
+// restart and respond verbs.
+func (r *runner) transferCall(t *testing.T, part *ai.Part) *ai.InterruptedCall[transferInput, transferResult, map[string]any] {
+	t.Helper()
+	call, ok := r.tools.transfer.Interrupted(part)
+	if !ok {
+		t.Fatalf("interrupt is not a transferFunds request: %v", part.ToolRequest)
+	}
+	return call
 }
 
 // hasReasoning reports whether any message in msgs carries a reasoning part.

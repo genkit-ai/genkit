@@ -21,9 +21,10 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
 )
@@ -392,4 +393,27 @@ func (r *Registry) Dotprompt() *dotprompt.Dotprompt {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.dotprompt.Clone()
+}
+
+// ResolveSchema returns schema with a "genkit:" $ref replaced by the schema
+// registered under that name. A nil schema, or one without such a reference,
+// is returned as it is. A reference to a name that is not registered is an
+// error.
+func ResolveSchema(r api.Registry, schema map[string]any) (map[string]any, error) {
+	if schema == nil {
+		return nil, nil
+	}
+	ref, ok := schema["$ref"].(string)
+	if !ok {
+		return schema, nil
+	}
+	name, found := strings.CutPrefix(ref, "genkit:")
+	if !found {
+		return schema, nil
+	}
+	resolved := r.LookupSchema(name)
+	if resolved == nil {
+		return nil, fmt.Errorf("schema %q not found", name)
+	}
+	return resolved, nil
 }

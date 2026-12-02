@@ -65,17 +65,32 @@ jobs:
       - name: Check if generated code is up to date
         run: bash .github/workflows/scripts/check-generated-go.sh
 
+      # gofmt walks directories, so it covers every module in go.work.
       - name: Check gofmt
         run: |
-          fmt_files=$(go fmt ./...)
+          fmt_files=$(gofmt -l .)
           if [ -n "$fmt_files" ]; then
-            echo "Go files are not formatted. Please run 'go fmt ./...' and commit the changes:"
+            echo "Go files are not formatted. Please run 'gofmt -w .' and commit the changes:"
             echo "$fmt_files"
             exit 1
           fi
         working-directory: ./go
 
+      # Each module must build on its own, without go.work: a plugin that
+      # imports a sibling it does not require only fails here.
+      - name: Check go.mod files are tidy
+        run: |
+          for m in $(go work edit -json | jq -r '.Use[].DiskPath'); do
+            echo "::group::$m"
+            (cd "$m" && GOWORK=off go mod tidy -diff)
+            echo "::endgroup::"
+          done
+        working-directory: ./go
+
+      # In workspace mode ./... matches only the module in the current
+      # directory, so list each module of go.work.
       - name: Run tests
-        run: go test -C go -v ./...
+        run: go test -v $(go work edit -json | jq -r '.Use[].DiskPath + "/..."')
+        working-directory: ./go
         env:
           GENKIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/genkit_test?sslmode=disable

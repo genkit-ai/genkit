@@ -69,13 +69,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"google.golang.org/genai"
 )
 
@@ -189,7 +189,10 @@ func main() {
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
 	plugin := &googlegenai.GoogleAI{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Uploads go through the plugin's own client, so they authenticate the same
 	// way the model calls do.
@@ -347,7 +350,7 @@ func DefineAnimate(g *genkit.Genkit, client *genai.Client) {
 // check. The wait is one span with the checks nested inside it, so a trace shows
 // how long the model took and how many times it was asked.
 func awaitVideo(ctx context.Context, g *genkit.Genkit, op *ai.ModelOperation, sendChunk core.StreamCallback[Progress]) (*ai.ModelOperation, error) {
-	return genkit.RunWithContext(ctx, "await-video", func(ctx context.Context) (*ai.ModelOperation, error) {
+	return genkit.Run(ctx, "await-video", func(ctx context.Context) (*ai.ModelOperation, error) {
 		start := time.Now()
 		for !op.Done {
 			select {
@@ -371,7 +374,7 @@ func awaitVideo(ctx context.Context, g *genkit.Genkit, op *ai.ModelOperation, se
 // readImage reads the sample picture and inlines it as a data: URI, the other
 // way to attach media alongside a Files API reference.
 func readImage(ctx context.Context) (string, error) {
-	return genkit.RunWithContext(ctx, "read-image", func(context.Context) (string, error) {
+	return genkit.Run(ctx, "read-image", func(context.Context) (string, error) {
 		data, err := os.ReadFile(imagePath)
 		if err != nil {
 			return "", status.Errorf(status.ErrInternal, "could not read %s: %w", imagePath, err)
@@ -383,7 +386,7 @@ func readImage(ctx context.Context) (string, error) {
 // downloadVideo fetches the finished video. The plugin's client authenticates
 // the download, so the generated URI needs no API key appended.
 func downloadVideo(ctx context.Context, client *genai.Client, uri string) ([]byte, error) {
-	return genkit.RunWithContext(ctx, "download-video", func(ctx context.Context) ([]byte, error) {
+	return genkit.Run(ctx, "download-video", func(ctx context.Context) ([]byte, error) {
 		data, err := client.Files.Download(ctx, genai.NewDownloadURIFromVideo(&genai.Video{URI: uri}), nil)
 		if err != nil {
 			return nil, status.Errorf(status.ErrInternal, "could not download the video: %w", err)
@@ -395,12 +398,12 @@ func downloadVideo(ctx context.Context, client *genai.Client, uri string) ([]byt
 // uploadImage puts the sample picture in the Files API and returns the file,
 // whose URI a request can point at instead of carrying the bytes.
 //
-// RunWithContext makes it a step rather than an invisible side trip: it gets
+// Run makes it a step rather than an invisible side trip: it gets
 // its own span, and because the callback is handed the step's context, the
 // SDK's HTTP calls nest underneath it. genkit.Run would time the step correctly
 // but leave those calls hanging off the flow beside it.
 func uploadImage(ctx context.Context, client *genai.Client) (*genai.File, error) {
-	file, err := genkit.RunWithContext(ctx, "upload-image", func(ctx context.Context) (*genai.File, error) {
+	file, err := genkit.Run(ctx, "upload-image", func(ctx context.Context) (*genai.File, error) {
 		return client.Files.UploadFromPath(ctx, imagePath, &genai.UploadFileConfig{
 			MIMEType:    imageType,
 			DisplayName: "sample image",
@@ -418,7 +421,7 @@ func uploadImage(ctx context.Context, client *genai.Client) (*genai.File, error)
 // deleteImage removes the uploaded file, which would otherwise persist for
 // about two days. Its span is where to look when a run leaves files behind.
 func deleteImage(ctx context.Context, client *genai.Client, name string) {
-	_, err := genkit.RunWithContext(ctx, "delete-image", func(ctx context.Context) (any, error) {
+	_, err := genkit.Run(ctx, "delete-image", func(ctx context.Context) (any, error) {
 		_, err := client.Files.Delete(ctx, name, nil)
 		return nil, err
 	})

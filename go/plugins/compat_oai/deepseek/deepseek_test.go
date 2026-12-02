@@ -26,12 +26,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/compat_oai/deepseek"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -42,14 +42,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	// DeepSeek would silently authenticate with the wrong provider's key.
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 
-	defer func() {
-		got := recover()
-		if got != "deepseek plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&deepseek.DeepSeek{}).Init(context.Background())
+	_, err := (&deepseek.DeepSeek{}).Init(context.Background())
+	if err == nil || err.Error() != "deepseek plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 func TestPluginConfigPrecedence(t *testing.T) {
@@ -87,7 +83,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
 
 	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -169,7 +165,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
 
 	if plugin.Name() != "deepseek" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "deepseek")
@@ -181,7 +177,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", modelID)
 			continue
 		}
-		desc := model.(api.Action).Desc()
+		desc := model.Desc()
 		if got, want := desc.Name, "deepseek/"+modelID; got != want {
 			t.Errorf("%s Desc().Name = %q, want %q", modelID, got, want)
 		}
@@ -315,10 +311,10 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -355,13 +351,13 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	}
 
 	plugin := &deepseek.DeepSeek{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	m := genkit.LookupModel(g, "deepseek/deepseek-v4-pro")
 	if m == nil {
 		t.Fatalf("%s not registered by Init", "deepseek-v4-pro")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])
@@ -471,7 +467,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
@@ -516,10 +512,14 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	var listed *api.ActionDesc
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		if desc.Name == "deepseek/deepseek-brand-new" {
 			listed = &desc
 			break
@@ -562,7 +562,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, body)
 		}))
-		g := genkit.Init(context.Background(), genkit.WithPlugins(&deepseek.DeepSeek{
+		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&deepseek.DeepSeek{
 			APIKey: "test-key",
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))

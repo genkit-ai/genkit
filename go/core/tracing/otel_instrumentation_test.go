@@ -19,6 +19,7 @@ package tracing
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -136,5 +137,58 @@ func TestOTelInstrumentation_DedicatedTracerProvider(t *testing.T) {
 	}
 	if n := len(globalExp.GetSpans()); n != 0 {
 		t.Errorf("global provider got %d spans, want 0", n)
+	}
+}
+
+// startRecorder is a span processor that records each span's attributes as
+// they stand when the span starts.
+type startRecorder struct {
+	mu    sync.Mutex
+	attrs []map[string]string
+}
+
+func (r *startRecorder) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
+	m := map[string]string{}
+	for _, kv := range s.Attributes() {
+		m[string(kv.Key)] = kv.Value.Emit()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.attrs = append(r.attrs, m)
+}
+
+func (*startRecorder) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (*startRecorder) Shutdown(context.Context) error   { return nil }
+func (*startRecorder) ForceFlush(context.Context) error { return nil }
+
+// TestOTelInstrumentation_SeedsInputAtStartWhenRealtime checks that, when live
+// export is active, a span carries its input and init from the moment it
+// starts, so a live exporter shows what an in-flight span was invoked with.
+func TestOTelInstrumentation_SeedsInputAtStartWhenRealtime(t *testing.T) {
+	prevRealtime := realtimeTelemetryActive
+	realtimeTelemetryActive = true
+	t.Cleanup(func() { realtimeTelemetryActive = prevRealtime })
+
+	rec := &startRecorder{}
+	useInstrumentation(t, &OTelInstrumentation{
+		TracerProvider: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)),
+	})
+
+	_, err := RunInNewSpan(context.Background(),
+		&SpanMetadata{Name: "act", Type: "action", Init: map[string]string{"k": "v"}},
+		"my-input",
+		func(ctx context.Context, in string) (any, error) { return "out", nil })
+	if err != nil {
+		t.Fatalf("RunInNewSpan() error: %v", err)
+	}
+
+	if len(rec.attrs) != 1 {
+		t.Fatalf("started %d spans, want 1", len(rec.attrs))
+	}
+	if got := rec.attrs[0]["genkit:input"]; got != `"my-input"` {
+		t.Errorf("genkit:input at start = %q, want %q", got, `"my-input"`)
+	}
+	if got := rec.attrs[0]["genkit:init"]; got != `{"k":"v"}` {
+		t.Errorf("genkit:init at start = %q, want %q", got, `{"k":"v"}`)
 	}
 }

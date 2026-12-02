@@ -25,11 +25,10 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // newVeoModel creates a new Veo background model for video generation using
@@ -40,7 +39,7 @@ func newVeoModel(
 	client *genai.Client,
 	name string,
 	info ai.ModelOptions,
-) *ai.BackgroundModelAction {
+) *ai.BackgroundModel {
 	provider := googleAIProvider
 	if client.ClientConfig().Backend == genai.BackendVertexAI {
 		provider = vertexAIProvider
@@ -127,7 +126,7 @@ func newVeoModel(
 		return updatedOp, nil
 	}
 
-	return ai.NewBackgroundModelAction(api.NewName(provider, name), &ai.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
+	return ai.NewBackgroundModel(api.NewName(provider, name), &ai.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
 }
 
 // extractTextFromRequest extracts the text prompt from a model request.
@@ -154,7 +153,7 @@ func extractVeoImageFromRequest(request *ai.ModelRequest) *genai.Image {
 	for _, message := range request.Messages {
 		for _, part := range message.Content {
 			if part.IsMedia() && !part.IsVideo() {
-				_, data, err := uri.Data(part)
+				_, data, err := part.InlineData()
 				if err != nil {
 					return nil
 				}
@@ -181,7 +180,7 @@ func extractVeoVideoFromRequest(request *ai.ModelRequest) *genai.Video {
 				continue
 			}
 			if strings.HasPrefix(part.Text, "data:") {
-				contentType, data, err := uri.Data(part)
+				contentType, data, err := part.InlineData()
 				if err != nil {
 					return nil
 				}

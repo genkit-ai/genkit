@@ -121,9 +121,6 @@ func TestCloneSupportsDetachesEveryField(t *testing.T) {
 	t.Run("EmbedderSupports", func(t *testing.T) {
 		checkCloneDetaches(t, cloneEmbedderSupports)
 	})
-	t.Run("RetrieverSupports", func(t *testing.T) {
-		checkCloneDetaches(t, cloneRetrieverSupports)
-	})
 }
 
 // checkCloneDetaches fills every field of T with a non-zero value, clones, and

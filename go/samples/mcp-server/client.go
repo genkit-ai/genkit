@@ -19,19 +19,23 @@ package main
 
 import (
 	"context"
+	"log"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/mcp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/mcp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
 func client() {
 	ctx := context.Background()
 
 	// Initialize Genkit with Google AI
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Connect to server
 	client, err := mcp.NewGenkitMCPClient(mcp.MCPClientOptions{
@@ -56,8 +60,8 @@ func client() {
 
 	logger.FromContext(ctx).Info("Connected to MCP server", "tools", getToolNames(tools))
 
-	// Convert to ToolRef
-	var toolRefs []ai.ToolRef
+	// Convert to ToolArg
+	var toolRefs []ai.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
@@ -79,7 +83,7 @@ func client() {
 	}
 }
 
-func getToolNames(tools []ai.Tool) []string {
+func getToolNames(tools []ai.AnyTool) []string {
 	var names []string
 	for _, tool := range tools {
 		names = append(names, tool.Name())

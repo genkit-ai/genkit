@@ -23,10 +23,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/systemone/systemonetest"
+	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // newWorkersAI starts a fake endpoint that answers in the Workers AI
@@ -42,7 +42,7 @@ func newWorkersAI(t *testing.T, fake *systemonetest.Server) *genkit.Genkit {
 	p := WorkersAI("acct/1")
 	p.APIKey = "test-token"
 	p.BaseURL = srv.URL + "/client/v4/accounts/{account}"
-	return genkit.Init(t.Context(), genkit.WithPlugins(p))
+	return genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 }
 
 func TestWorkersAI(t *testing.T) {
@@ -150,14 +150,11 @@ func TestWorkersAI(t *testing.T) {
 
 func TestWorkersAIRequiresAnAccount(t *testing.T) {
 	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "CLOUDFLARE_ACCOUNT_ID") {
-			t.Errorf("Init without an account ID: recovered %v, want a panic naming the variable", r)
-		}
-	}()
 	p := WorkersAI("")
 	p.APIKey = "test-token"
-	p.Init(t.Context())
+	if _, err := p.Init(t.Context()); err == nil || !strings.Contains(err.Error(), "CLOUDFLARE_ACCOUNT_ID") {
+		t.Errorf("Init without an account ID: error = %v, want one naming the variable", err)
+	}
 }
 
 func TestWorkersAIBehindAProxy(t *testing.T) {
@@ -171,7 +168,7 @@ func TestWorkersAIBehindAProxy(t *testing.T) {
 	p := WorkersAI("")
 	p.APIKey = "test-token"
 	p.BaseURL = srv.URL + "/proxy"
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 
 	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"), ai.WithPrompt("hi")); err != nil {
 		t.Fatal(err)

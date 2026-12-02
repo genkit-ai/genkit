@@ -103,16 +103,16 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/postgresql"
-	pgexp "github.com/firebase/genkit/go/plugins/postgresql/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/postgresql"
+	pgexp "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/genai"
 )
@@ -148,7 +148,10 @@ func main() {
 		}
 		plugins = append(plugins, &postgresql.Postgres{Engine: engine})
 	}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugins...), genkit.WithExperimental())
+	g, err := genkit.Init(ctx, genkit.WithPlugins(plugins...), genkit.WithExperimental())
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// "chat" persists every conversation to a snapshot store, so a client
 	// only needs to hold on to the sessionId between requests.

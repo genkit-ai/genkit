@@ -33,17 +33,19 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+
 	"github.com/google/uuid"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/genkitbridge"
-	"github.com/firebase/genkit/go/internal/wire"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
 // --- Heartbeat ---
@@ -1057,22 +1059,17 @@ func (a *Agent[State]) Desc() api.ActionDesc {
 
 // RunJSON runs a one-shot invocation with no init (a fresh session):
 // input is the turn's [AgentInput] and the result is the final
-// [AgentOutput]. To supply a session source, use [Agent.RunBidiJSON].
-func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (json.RawMessage, error) {
+// [AgentOutput], with the run's trace and span IDs. To supply a session
+// source, use [Agent.RunBidiJSON].
+func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
 	return a.action.RunJSON(ctx, input, cb)
-}
-
-// RunJSONWithTelemetry is [Agent.RunJSON] with trace information on the
-// result.
-func (a *Agent[State]) RunJSONWithTelemetry(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (*api.ActionRunResult[json.RawMessage], error) {
-	return a.action.RunJSONWithTelemetry(ctx, input, cb)
 }
 
 // RunBidiJSON runs a one-shot invocation whose session init (the wire
 // counterpart of the [InvocationOption] values) rides in opts: input is
 // delivered as the only chunk on the input stream and outgoing chunks are
 // forwarded to cb.
-func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *api.BidiJSONOptions) (*api.ActionRunResult[json.RawMessage], error) {
+func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *api.BidiJSONOptions) (api.RunResult, error) {
 	return a.action.RunBidiJSON(ctx, input, cb, opts)
 }
 
@@ -1112,7 +1109,7 @@ func DefineAgent[State any](
 	prompt InlinePrompt,
 	opts ...AgentOption[State],
 ) *Agent[State] {
-	p := ai.DefinePrompt(r, name, prompt...)
+	p := ai.DefinePrompt[any](r, name, prompt...)
 	return DefineCustomAgent(r, name, agentLoop[State](r, p, nil), opts...)
 }
 
@@ -1195,7 +1192,7 @@ func DefinePromptAgent[State any](
 // [SessionRunner] for turn and state management; call [SessionRunner.Run]
 // to enter the per-turn loop.
 //
-// This is the agent counterpart of [core.NewStreamingActionOf]: use it when
+// This is the agent counterpart of [core.NewStreamingAction]: use it when
 // the agent must outlive or precede a registry (e.g. built in a library,
 // registered conditionally, or moved between registries). For the common
 // case, [DefineCustomAgent] creates and registers in one step.
@@ -1228,7 +1225,7 @@ func newCustomAgent[State any](
 	cfg *agentOptions[State],
 ) *Agent[State] {
 	// Typed under ActionTypeAgent so agents surface as their own action
-	// kind rather than as flows (genkit/exp.ListAgents vs genkit.ListFlows). Built on
+	// kind rather than as flows (genkitx.ListAgents vs genkit.ListFlows). Built on
 	// NewBidiAction so the agent capability metadata is set at construction
 	// time; actions must be immutable once registered. WithFlowContext
 	// below preserves the flow-context wrapping that makes core.Run work
@@ -1243,7 +1240,7 @@ func newCustomAgent[State any](
 		metadata["description"] = cfg.description
 	}
 	key := api.KeyFromName(api.ActionTypeAgent, name)
-	action := core.NewBidiActionOf(api.ActionTypeAgent, name,
+	action := core.NewBidiAction(api.ActionTypeAgent, name,
 		&core.BidiActionOptions{Metadata: metadata},
 		func(
 			ctx context.Context,
@@ -1345,7 +1342,7 @@ func stateSchemaFor[State any]() map[string]any {
 	if reflect.ValueOf(&zero).Elem().Kind() == reflect.Interface {
 		return nil
 	}
-	return core.InferSchemaMap(zero)
+	return schema.Infer(zero)
 }
 
 // --- agentRuntime ---
@@ -3305,7 +3302,7 @@ func toolRefSuffix(ref string) string {
 // defaultInput is the prompt input passed to Render on every turn. It is
 // nil for inline-defined prompts ([InlinePrompt]), which take no per-turn
 // input.
-func agentLoop[State any](r api.Registry, prompt ai.Prompt, defaultInput any) AgentFunc[State] {
+func agentLoop[State any](r api.Registry, prompt *ai.TextPrompt[any], defaultInput any) AgentFunc[State] {
 	return func(ctx context.Context, resp Responder, sess *SessionRunner[State]) (*AgentResult, error) {
 		if err := sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
 			if err := validateUserMessage(input.Message); err != nil {
@@ -3360,7 +3357,7 @@ func agentLoop[State any](r api.Registry, prompt ai.Prompt, defaultInput any) Ag
 				}
 			}
 
-			modelResp, err := ai.GenerateWithRequest(ctx, r, actionOpts, nil,
+			modelResp, err := ai.GenerateWithRequest(ctx, r, actionOpts,
 				func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
 					resp.SendModelChunk(chunk)
 					return nil

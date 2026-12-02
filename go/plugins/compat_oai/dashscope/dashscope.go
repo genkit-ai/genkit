@@ -18,11 +18,12 @@ package dashscope
 
 import (
 	"context"
+	"errors"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -280,7 +281,7 @@ func (d *DashScope) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DashScope) Init(ctx context.Context) []api.Action {
+func (d *DashScope) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("DASHSCOPE_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -291,7 +292,7 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("DASHSCOPE_API_KEY")
 	}
 	if apiKey == "" {
-		panic("dashscope plugin initialization failed: apiKey is required")
+		return nil, errors.New("dashscope plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -303,7 +304,10 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 	d.openAICompatible.Provider = provider
 	d.openAICompatible.MediaTypes = mediaTypes
 	d.openAICompatible.Opts = opts
-	compatActions := d.openAICompatible.Init(ctx)
+	compatActions, err := d.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	var actions []api.Action
 	actions = append(actions, compatActions...)
@@ -313,11 +317,11 @@ func (d *DashScope) Init(ctx context.Context) []api.Action {
 		actions = append(actions, d.newModel(model, d.modelOptions(model)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates a Qwen model without registering it.
-func (d *DashScope) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (d *DashScope) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return compat_oai.NewChatModel[ChatConfig](&d.openAICompatible, id, opts)
 }
 
@@ -347,7 +351,7 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured DashScope endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (d *DashScope) ListActions(ctx context.Context) []api.ActionDesc {
+func (d *DashScope) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &d.openAICompatible, d.modelOptions)
 }
 

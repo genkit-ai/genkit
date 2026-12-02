@@ -19,7 +19,7 @@ package ai
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // promptHistoryKey carries the messages passed to [Prompt.Execute] so a

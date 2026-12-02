@@ -26,12 +26,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
@@ -195,10 +196,10 @@ func TestModelConfigIsValidated(t *testing.T) {
 		}
 	}
 
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": 100, "temperature": 0.4}), inputSchema); err != nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": 100, "temperature": 0.4}), inputSchema); err != nil {
 		t.Errorf("config rejected at the action boundary: %v", err)
 	}
-	if err := base.ValidateValue(req(map[string]any{"max_tokens": "lots"}), inputSchema); err == nil {
+	if err := plugintest.ValidateValue(req(map[string]any{"max_tokens": "lots"}), inputSchema); err == nil {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 }
@@ -287,17 +288,14 @@ func recordingModelsServer(t *testing.T) (url string, lastHeader func() http.Hea
 	}
 }
 
-// TestInitRequiresAuth pins the panic when no authentication is configured
+// TestInitRequiresAuth pins the error when no authentication is configured
 // anywhere: no APIKey, no key or token in the environment, and no Opts.
 func TestInitRequiresAuth(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Init did not panic with no authentication configured")
-		}
-	}()
-	(&Anthropic{}).Init(context.Background())
+	if _, err := (&Anthropic{}).Init(context.Background()); err == nil {
+		t.Fatal("Init did not fail with no authentication configured")
+	}
 }
 
 // TestInitAuthTokenSuffices covers the bearer-token setups the SDK serves
@@ -325,7 +323,11 @@ func TestInitOptsCarryAuth(t *testing.T) {
 	}}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	header := lastHeader()
@@ -357,7 +359,11 @@ func TestInitOptsWinOverFields(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	if fieldHeader() != nil {
@@ -387,7 +393,11 @@ func TestInitAPIKeyRidesAlongsideOptsAuth(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	header := lastHeader()
@@ -414,7 +424,11 @@ func TestInitHeaderDelStripsAPIKey(t *testing.T) {
 	}
 	a.Init(context.Background())
 
-	if actions := a.ListActions(context.Background()); len(actions) == 0 {
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
 	if got := lastHeader().Get("X-Api-Key"); got != "" {
@@ -437,17 +451,17 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 			name: {Label: "Custom Claude", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
 		},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	if IsDefinedModel(g, name) {
-		t.Fatalf("IsDefinedModel(%q) = true before anything resolved it", name)
+	if genkit.LookupAction(g, api.KeyFromName(api.ActionTypeModel, "anthropic/"+name)) != nil {
+		t.Fatalf("model %q registered before anything resolved it", name)
 	}
 
 	m := genkit.LookupModel(g, "anthropic/"+name)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -467,9 +481,12 @@ func TestModelsOverrideReachesListActions(t *testing.T) {
 			"claude-opus-4-5-20251101": {Label: "Custom Claude"},
 		},
 	}
-	genkit.Init(context.Background(), genkit.WithPlugins(a))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	actions := a.ListActions(context.Background())
+	actions, err := a.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(actions) == 0 {
 		t.Fatal("ListActions() = empty, want the served model list")
 	}
@@ -504,90 +521,6 @@ func TestModelRef(t *testing.T) {
 	// the zero MessageNewParams, the same as googlegenai's refs.
 	if got := ModelRef("claude-opus-4-5", nil).Config(); got != (*anthropic.MessageNewParams)(nil) {
 		t.Errorf("Config() = %v for a nil config, want a typed nil", got)
-	}
-}
-
-// TestPrefixedNamesAreEquivalent pins that the exported entry points take a
-// model ID either bare or provider-prefixed. The prefix is applied by
-// concatenation, so an untrimmed name would double up and name a model that
-// resolves nowhere.
-func TestPrefixedNamesAreEquivalent(t *testing.T) {
-	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
-
-	for _, name := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
-		if Model(g, name) == nil {
-			t.Errorf("Model(%q) = nil, want the model resolved under either form", name)
-		}
-		if !IsDefinedModel(g, name) {
-			t.Errorf("IsDefinedModel(%q) = false, want the resolved model found under either form", name)
-		}
-	}
-
-	// Resolving by the prefixed name must find the curated capabilities, not
-	// the unknown-model defaults, which is why the trim precedes the lookup.
-	m := Model(g, "claude-opus-4-5")
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
-	if !ok {
-		t.Fatalf("model metadata missing")
-	}
-	if want := anthropicLabelPrefix + " - Claude Opus 4.5"; model["label"] != want {
-		t.Errorf("label = %v, want %q", model["label"], want)
-	}
-}
-
-// TestIsDefinedModelDoesNotResolve pins that asking whether a model is defined
-// must not itself resolve and register one. The plugin resolves any name the
-// Anthropic API can serve, so a resolving lookup would answer true for every
-// name. The fake endpoint serves the models list to make resolution reachable,
-// which is exactly what this must not trigger.
-func TestIsDefinedModelDoesNotResolve(t *testing.T) {
-	a := &Anthropic{APIKey: "test-key", BaseURL: modelsListServer(t)}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
-
-	if IsDefinedModel(g, "claude-opus-4-5") {
-		t.Fatal("IsDefinedModel() = true for a model nothing has resolved yet")
-	}
-	if genkit.LookupModel(g, "anthropic/claude-opus-4-5") == nil {
-		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
-	}
-	if !IsDefinedModel(g, "claude-opus-4-5") {
-		t.Error("IsDefinedModel() = false after the resolving lookup registered it")
-	}
-}
-
-// TestDefineModelDoesNotRegister pins the deprecated builder: it hands back a
-// model without touching the registry, which is why capabilities passed to it
-// never reach the model that serves a request.
-func TestDefineModelDoesNotRegister(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "test-key")
-
-	a := &Anthropic{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(a))
-
-	const name = "claude-opus-4-5"
-	m, err := a.DefineModel(g, name, nil)
-	if err != nil {
-		t.Fatalf("DefineModel() error = %v", err)
-	}
-	if m == nil {
-		t.Fatal("DefineModel() = nil, want the built model")
-	}
-	if IsDefinedModel(g, name) {
-		t.Errorf("IsDefinedModel(%q) = true after DefineModel(), want the deprecated builder to leave the registry alone", name)
-	}
-}
-
-// TestDefineModelRequiresInit pins the guard that was missing while
-// capabilities came from a registration call: an uninitialized plugin has no
-// client, so building a model from it would hand back one that fails much
-// later with an error pointing nowhere near the cause.
-func TestDefineModelRequiresInit(t *testing.T) {
-	a := &Anthropic{}
-	g := genkit.Init(context.Background())
-
-	if _, err := a.DefineModel(g, "claude-opus-4-5", nil); err == nil {
-		t.Error("DefineModel() error = nil on an uninitialized plugin, want it refused")
 	}
 }
 

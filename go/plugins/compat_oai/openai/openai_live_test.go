@@ -17,11 +17,11 @@ package openai_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -58,7 +58,7 @@ func TestPluginLive(t *testing.T) {
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   oai.Embedder(g, "text-embedding-3-small"),
+		Embedder:   genkit.LookupEmbedder(g, "openai/text-embedding-3-small"),
 		Dimensions: 1536,
 		Normalized: true,
 	})

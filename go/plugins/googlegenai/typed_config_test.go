@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"google.golang.org/genai"
 )
 
@@ -70,7 +71,7 @@ func testClient(t *testing.T) *genai.Client {
 // every call.
 func validateConfig(t *testing.T, inputSchema map[string]any, config any) error {
 	t.Helper()
-	return base.ValidateValue(&ai.ModelRequest{
+	return plugintest.ValidateValue(&ai.ModelRequest{
 		Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))},
 		Config:   config,
 	}, inputSchema)
@@ -159,7 +160,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 		wantErr string
 	}{
 		{"systemInstruction", map[string]any{"systemInstruction": map[string]any{"parts": []any{map[string]any{"text": "talk like a pirate"}}}}, "ai.WithSystem()"},
-		{"cachedContent", map[string]any{"cachedContent": "some cache uuid"}, "(*ai.Message).WithCacheTTL()"},
+		{"cachedContent", map[string]any{"cachedContent": "some cache uuid"}, "cached content is not supported"},
 		{"responseSchema", map[string]any{"responseSchema": map[string]any{"type": "object"}}, "response schema must be set using Genkit feature"},
 		{"responseMimeType", map[string]any{"responseMimeType": "image/png"}, "response MIME type must be set using Genkit feature"},
 		{"responseJsonSchema", map[string]any{"responseJsonSchema": map[string]any{"type": "object"}}, "ai.WithOutputSchema()"},
@@ -173,7 +174,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 				t.Fatalf("rejected at the action boundary, so the plugin's error is unreachable: %v", err)
 			}
 			req := &ai.ModelRequest{Config: tt.config}
-			_, err := toGeminiRequestFromRaw(req, nil)
+			_, err := toGeminiRequestFromRaw(req)
 			if err == nil {
 				t.Fatalf("toGeminiRequest accepted %v, want an error naming the primitive to use", tt.config)
 			}
@@ -196,7 +197,7 @@ func TestHiddenConfigFieldsReachPluginErrors(t *testing.T) {
 	if err := validateConfig(t, inputSchema, map[string]any{"candidateCount": 1}); err != nil {
 		t.Fatalf("candidateCount 1 rejected at the action boundary: %v", err)
 	}
-	if _, err := toGeminiRequestFromRaw(&ai.ModelRequest{Config: map[string]any{"candidateCount": 1}}, nil); err != nil {
+	if _, err := toGeminiRequestFromRaw(&ai.ModelRequest{Config: map[string]any{"candidateCount": 1}}); err != nil {
 		t.Errorf("candidateCount 1 should be accepted, got %v", err)
 	}
 }
@@ -234,12 +235,12 @@ func TestEmbedderConfigSchema(t *testing.T) {
 		map[string]any{"taskType": "RETRIEVAL_QUERY"},
 		nil,
 	} {
-		if err := base.ValidateValue(&ai.EmbedRequest{Options: options}, desc.InputSchema); err != nil {
+		if err := plugintest.ValidateValue(&ai.EmbedRequest{Options: options}, desc.InputSchema); err != nil {
 			t.Errorf("embedder options %#v rejected at the action boundary: %v", options, err)
 		}
 	}
 
-	if err := base.ValidateValue(&ai.EmbedRequest{
+	if err := plugintest.ValidateValue(&ai.EmbedRequest{
 		Options: map[string]any{"taskType": 42},
 	}, desc.InputSchema); err == nil {
 		t.Error("expected a mistyped taskType to be rejected")

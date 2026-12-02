@@ -30,16 +30,19 @@ The plugin uses `https://openrouter.ai/api/v1` by default. Set
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
 )
 
 ctx := context.Background()
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&openrouter.OpenRouter{}),
     genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain reinforcement learning."))
 ```

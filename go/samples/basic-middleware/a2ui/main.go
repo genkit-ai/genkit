@@ -52,16 +52,16 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/localstore"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-	a2uix "github.com/firebase/genkit/go/plugins/a2ui/exp"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/middleware"
-	"github.com/firebase/genkit/go/plugins/server"
+	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/middleware"
 )
 
 // weatherInput is the getWeather tool's input.
@@ -83,10 +83,13 @@ func main() {
 	// Experimental mode is required for agents. Registering the A2UI plugin is
 	// optional (it surfaces the middleware in the Dev UI); the middleware works
 	// via ai.WithUse regardless.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &a2uix.A2UI{}),
 		genkit.WithExperimental(),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Register the bundled basic catalog in the registry so it shows up in the
 	// Dev UI (GET /api/values?type=a2ui-catalog) alongside any custom catalogs.
@@ -98,7 +101,7 @@ func main() {
 
 	// A demo tool the model can call to fetch (fake) weather data.
 	getWeather := genkit.DefineTool(g, "getWeather", "Gets the current weather for a given city.",
-		func(_ *ai.ToolContext, in weatherInput) (weatherOutput, error) {
+		func(_ context.Context, in weatherInput) (weatherOutput, error) {
 			// Deterministic pseudo-random values so the demo is stable per-city.
 			var seed int
 			for _, c := range in.City {

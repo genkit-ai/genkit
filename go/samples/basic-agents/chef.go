@@ -15,9 +15,9 @@
 package main
 
 import (
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // ChatPromptInput is the input schema referenced by ./prompts/chef.prompt.

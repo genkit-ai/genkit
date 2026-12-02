@@ -29,12 +29,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/registry"
-	"github.com/firebase/genkit/go/internal/tracingtest"
-	test_utils "github.com/firebase/genkit/go/tests/utils"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
+	test_utils "github.com/genkit-ai/genkit-go/v2/tests/utils"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -89,7 +89,7 @@ var (
 
 // with tools
 var gablorkenTool = defineTool(r, "gablorken", "use when need to calculate a gablorken",
-	func(ctx *ToolContext, input struct {
+	func(ctx context.Context, input struct {
 		Value float64
 		Over  float64
 	},
@@ -105,7 +105,7 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 	ctx := context.Background()
 
 	convertTempTool := defineTool(r, "convertTemp", "converts temperature",
-		func(ctx *ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			From        string
 			To          string
 			Temperature float64
@@ -269,13 +269,12 @@ func TestValidMessage(t *testing.T) {
 				},
 			},
 		}
-		message, err := validTestMessage(message, outputSchema)
+		out, err := validTestMessage(message, outputSchema)
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := message.Text()
-		if strings.TrimSpace(text) != strings.TrimSpace(json) {
-			t.Fatalf("got %q, want %q", json, text)
+		if name := out.(map[string]any)["name"]; name != "John" {
+			t.Errorf("output name = %v, want %q", name, "John")
 		}
 	})
 
@@ -299,35 +298,15 @@ func TestValidMessage(t *testing.T) {
 		errorContains(t, err, "data did not match expected schema")
 	})
 
-	t.Run("Message with invalid JSON", func(t *testing.T) {
-		message := &Message{
-			Content: []*Part{
-				NewTextPart(JSONMarkdown(`{"name": "John", "age": 30`)), // Missing trailing }.
-			},
-		}
-		outputSchema := &ModelOutputConfig{
-			Format: OutputFormatJSON,
-		}
-		_, err := validTestMessage(message, outputSchema)
-		t.Log(err)
-		errorContains(t, err, "not a valid JSON")
-	})
-
-	t.Run("No message", func(t *testing.T) {
-		outputSchema := &ModelOutputConfig{
-			Format: OutputFormatJSON,
-		}
-		_, err := validTestMessage(nil, outputSchema)
-		errorContains(t, err, "message is empty")
-	})
-
-	t.Run("Empty message", func(t *testing.T) {
+	t.Run("Empty message fails a schema", func(t *testing.T) {
 		message := &Message{}
 		outputSchema := &ModelOutputConfig{
 			Format: OutputFormatJSON,
+			Schema: map[string]any{"type": "object"},
 		}
-		_, err := validTestMessage(message, outputSchema)
-		errorContains(t, err, "message has no content")
+		if _, err := validTestMessage(message, outputSchema); err == nil {
+			t.Error("got nil, want an error for a message with no output")
+		}
 	})
 
 	t.Run("Candidate contains unexpected field", func(t *testing.T) {
@@ -387,7 +366,7 @@ func TestGenerate(t *testing.T) {
 	})
 
 	t.Run("constructs request", func(t *testing.T) {
-		wantText := JSON
+		wantText := JSONmd
 		wantStreamText := "stream!"
 		wantRequest := &ModelRequest{
 			Messages: []*Message{
@@ -489,11 +468,9 @@ func TestGenerate(t *testing.T) {
 
 	t.Run("handles tool interrupts", func(t *testing.T) {
 		interruptTool := defineTool(r, "interruptor", "always interrupts",
-			func(ctx *ToolContext, input any) (any, error) {
-				return nil, ctx.Interrupt(&InterruptOptions{
-					Metadata: map[string]any{
-						"reason": "test interrupt",
-					},
+			func(ctx context.Context, input any) (any, error) {
+				return nil, interruptErr(map[string]any{
+					"reason": "test interrupt",
 				})
 			},
 		)
@@ -726,35 +703,6 @@ func TestGenerate(t *testing.T) {
 		}
 	})
 
-	t.Run("applies middleware", func(t *testing.T) {
-		middlewareCalled := false
-		testMiddleware := func(next ModelFunc) ModelFunc {
-			return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-				middlewareCalled = true
-				req.Messages = append(req.Messages, NewUserTextMessage("middleware was here"))
-				return next(ctx, req, cb)
-			}
-		}
-
-		res, err := Generate(context.Background(), r,
-			WithModel(echoModel),
-			WithPrompt("test middleware"),
-			WithMiddleware(testMiddleware),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !middlewareCalled {
-			t.Error("middleware was not called")
-		}
-
-		expectedText := "middleware was here"
-		if res.Text() != expectedText {
-			t.Errorf("got text %q, want %q", res.Text(), expectedText)
-		}
-	})
-
 	t.Run("registers dynamic tools", func(t *testing.T) {
 		// A root registry, not the enclosing child: Generate only quarantines
 		// dynamic tools in a child of its own when the caller hands it a root,
@@ -763,7 +711,7 @@ func TestGenerate(t *testing.T) {
 
 		// Create a tool that is NOT registered in the global registry
 		dynamicTool := NewTool("dynamicTestTool", "a tool that is dynamically registered",
-			func(ctx *ToolContext, input struct {
+			func(ctx context.Context, input struct {
 				Message string
 			},
 			) (string, error) {
@@ -854,12 +802,12 @@ func TestGenerate(t *testing.T) {
 	t.Run("handles duplicate dynamic tools", func(t *testing.T) {
 		// Create two tools with the same name
 		dynamicTool1 := NewTool("duplicateTool", "first tool",
-			func(ctx *ToolContext, input any) (string, error) {
+			func(ctx context.Context, input any) (string, error) {
 				return "tool1", nil
 			},
 		)
 		dynamicTool2 := NewTool("duplicateTool", "second tool",
-			func(ctx *ToolContext, input any) (string, error) {
+			func(ctx context.Context, input any) (string, error) {
 				return "tool2", nil
 			},
 		)
@@ -894,14 +842,14 @@ func TestGenerateKeepsToolOrder(t *testing.T) {
 		return &ModelResponse{Request: req, Message: NewModelTextMessage("done")}, nil
 	})
 
-	noop := func(tc *ToolContext, in struct{}) (string, error) { return "", nil }
+	noop := func(tc context.Context, in struct{}) (string, error) { return "", nil }
 	names := []string{"kilo", "alpha", "juliet", "bravo", "india", "charlie", "hotel", "delta", "golf", "echo", "foxtrot"}
-	var tools []ToolRef
+	var tools []ToolArg
 	for _, n := range names {
 		tools = append(tools, NewTool(n, n, noop))
 	}
 	mw := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-		return &Hooks{Tools: []Tool{NewTool("mw", "mw", noop)}}, nil
+		return &Hooks{Tools: []AnyTool{NewTool("mw", "mw", noop)}}, nil
 	})
 	want := append(slices.Clone(names), "mw")
 
@@ -1024,8 +972,8 @@ func TestLookupModel(t *testing.T) {
 func TestGenerateUnregisteredModel(t *testing.T) {
 	t.Parallel()
 
-	scripted := func(text string) *ModelAction {
-		return NewModelAction("test/scripted", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+	scripted := func(text string) *Model {
+		return NewModel("test/scripted", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{
 				Request: req,
 				Message: NewModelTextMessage(text),
@@ -1033,6 +981,16 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 			}, nil
 		})
 	}
+
+	// A lookup that finds nothing returns a nil *Model, which WithModel holds
+	// as a non-nil ModelArg. It must read as no model, not be called.
+	t.Run("a model a lookup did not find is no model", func(t *testing.T) {
+		r := newTestRegistry(t)
+		_, err := Generate(testCtx, r, WithModel(LookupModel(r, "test/missing")), WithPrompt("hi"))
+		if !errors.Is(err, status.ErrInvalidArgument) {
+			t.Errorf("err = %v, want INVALID_ARGUMENT for a missing model", err)
+		}
+	})
 
 	t.Run("runs through middleware and reports usage", func(t *testing.T) {
 		r := newTestRegistry(t)
@@ -1091,7 +1049,7 @@ func errorContains(t *testing.T, err error, want string) {
 	}
 }
 
-func validTestMessage(m *Message, output *ModelOutputConfig) (*Message, error) {
+func validTestMessage(m *Message, output *ModelOutputConfig) (any, error) {
 	resolvedFormat, err := resolveFormat(r, output.Schema, output.Format)
 	if err != nil {
 		return nil, err
@@ -1118,14 +1076,12 @@ type resumableToolInput struct {
 func TestToolInterruptsAndResume(t *testing.T) {
 	r := childRegistry(t)
 	conditionalTool := defineTool(r, "conditional", "tool that may interrupt based on input",
-		func(ctx *ToolContext, input conditionalToolInput) (string, error) {
+		func(ctx context.Context, input conditionalToolInput) (string, error) {
 			if input.Interrupt {
-				return "", ctx.Interrupt(&InterruptOptions{
-					Metadata: map[string]any{
-						"reason":      "user_intervention_required",
-						"value":       input.Value,
-						"interrupted": true,
-					},
+				return "", interruptErr(map[string]any{
+					"reason":      "user_intervention_required",
+					"value":       input.Value,
+					"interrupted": true,
 				})
 			}
 			return fmt.Sprintf("processed: %s", input.Value), nil
@@ -1133,11 +1089,11 @@ func TestToolInterruptsAndResume(t *testing.T) {
 	)
 
 	resumableTool := defineTool(r, "resumable", "tool that can be resumed",
-		func(ctx *ToolContext, input resumableToolInput) (string, error) {
-			if ctx.Resumed != nil {
-				resumedData, ok := ctx.Resumed["data"].(string)
+		func(ctx context.Context, input resumableToolInput) (string, error) {
+			if isResumed(ctx) {
+				data, ok := resumedData(ctx)["data"].(string)
 				if ok {
-					return fmt.Sprintf("resumed with: %s, original: %s", resumedData, input.Data), nil
+					return fmt.Sprintf("resumed with: %s, original: %s", data, input.Data), nil
 				}
 				return fmt.Sprintf("resumed: %s", input.Data), nil
 			}
@@ -1229,11 +1185,9 @@ func TestToolInterruptsAndResume(t *testing.T) {
 
 		interruptedPart := res.Message.Content[1]
 
-		responsePart := conditionalTool.Respond(interruptedPart, "manual_response_data", &RespondOptions{
-			Metadata: map[string]any{
-				"manual": true,
-				"source": "user",
-			},
+		responsePart := respondPart(interruptedPart, "manual_response_data", map[string]any{
+			"manual": true,
+			"source": "user",
 		})
 
 		if !responsePart.IsToolResponse() {
@@ -1278,13 +1232,10 @@ func TestToolInterruptsAndResume(t *testing.T) {
 			Value:     "new_test_data",
 			Interrupt: false,
 		}
-		restartPart := conditionalTool.Restart(interruptedPart, &RestartOptions{
-			ReplaceInput: newInput,
-			ResumedMetadata: map[string]any{
-				"data":   "resumed_data",
-				"source": "restart",
-			},
-		})
+		restartPart := restartPart(interruptedPart, map[string]any{
+			"data":   "resumed_data",
+			"source": "restart",
+		}, newInput)
 
 		if !restartPart.IsToolRequest() {
 			t.Fatal("expected restart part to be a tool request")
@@ -1335,14 +1286,14 @@ func TestToolInterruptsAndResume(t *testing.T) {
 		}
 
 		interruptedPart := res.Message.Content[1]
-		responsePart := conditionalTool.Respond(interruptedPart, "user_provided_response", nil)
+		responsePart := respondPart(interruptedPart, "user_provided_response", nil)
 
 		history := res.History()
 		resumeRes, err := Generate(context.Background(), r,
 			WithModel(NewModelRef("test/echo", nil)),
 			WithMessages(history...),
 			WithTools(conditionalTool, resumableTool),
-			WithToolResponses(responsePart),
+			WithResume(responsePart),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -1369,19 +1320,16 @@ func TestToolInterruptsAndResume(t *testing.T) {
 			Value:     "restarted_data",
 			Interrupt: false,
 		}
-		restartPart := conditionalTool.Restart(interruptedPart, &RestartOptions{
-			ReplaceInput: newInput,
-			ResumedMetadata: map[string]any{
-				"data": "restart_context",
-			},
-		})
+		restartPart := restartPart(interruptedPart, map[string]any{
+			"data": "restart_context",
+		}, newInput)
 
 		history := res.History()
 		resumeRes, err := Generate(context.Background(), r,
 			WithModel(NewModelRef("test/echo", nil)),
 			WithMessages(history...),
 			WithTools(conditionalTool, resumableTool),
-			WithToolRestarts(restartPart),
+			WithResume(restartPart),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -1593,7 +1541,7 @@ func TestModelResponseOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Handler() error = %v", err)
 		}
-		streamingHandler := handler.(StreamingFormatHandler)
+		streamingHandler := handler
 
 		mr := &ModelResponse{
 			Message: &Message{
@@ -1632,7 +1580,7 @@ func TestModelResponseOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Handler() error = %v", err)
 		}
-		streamingHandler := handler.(StreamingFormatHandler)
+		streamingHandler := handler
 
 		mr := &ModelResponse{
 			Message: &Message{
@@ -1668,7 +1616,7 @@ func TestModelResponseOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Handler() error = %v", err)
 		}
-		streamingHandler := handler.(StreamingFormatHandler)
+		streamingHandler := handler
 
 		mr := &ModelResponse{
 			Message: &Message{
@@ -1698,7 +1646,7 @@ func TestMultipartTools(t *testing.T) {
 		r := registry.New()
 
 		defineMultipartTool(r, "multipartTest", "a multipart tool",
-			func(ctx *ToolContext, input struct{ Query string }) (*MultipartToolResponse, error) {
+			func(ctx context.Context, input struct{ Query string }) (*MultipartToolResponse, error) {
 				return &MultipartToolResponse{
 					Output:  "main output",
 					Content: []*Part{NewTextPart("content part 1")},
@@ -1726,7 +1674,7 @@ func TestMultipartTools(t *testing.T) {
 		r := registry.New()
 
 		defineTool(r, "regularTestTool", "a regular tool",
-			func(ctx *ToolContext, input struct{ Value int }) (int, error) {
+			func(ctx context.Context, input struct{ Value int }) (int, error) {
 				return input.Value * 2, nil
 			},
 		)
@@ -1753,7 +1701,7 @@ func TestMultipartTools(t *testing.T) {
 		DefineGenerateAction(context.Background(), r)
 
 		multipartTool := defineMultipartTool(r, "imageGenerator", "generates images",
-			func(ctx *ToolContext, input struct{ Prompt string }) (*MultipartToolResponse, error) {
+			func(ctx context.Context, input struct{ Prompt string }) (*MultipartToolResponse, error) {
 				return &MultipartToolResponse{
 					Output:   map[string]any{"description": "generated image"},
 					Metadata: map[string]any{"size": 1},
@@ -1819,7 +1767,7 @@ func TestMultipartTools(t *testing.T) {
 		r := registry.New()
 
 		tool := defineTool(r, "multipartWrapperTest", "test multipart wrapper",
-			func(ctx *ToolContext, input struct{ Value int }) (int, error) {
+			func(ctx context.Context, input struct{ Value int }) (int, error) {
 				return input.Value * 3, nil
 			},
 		)
@@ -1848,7 +1796,7 @@ func TestMultipartTools(t *testing.T) {
 		r := registry.New()
 
 		tool := defineMultipartTool(r, "multipartFullTest", "test multipart",
-			func(ctx *ToolContext, input struct{ Query string }) (*MultipartToolResponse, error) {
+			func(ctx context.Context, input struct{ Query string }) (*MultipartToolResponse, error) {
 				return &MultipartToolResponse{
 					Output:  "result",
 					Content: []*Part{NewTextPart("additional content")},
@@ -2218,11 +2166,9 @@ func TestGenerateDataStream(t *testing.T) {
 
 	t.Run("handles tool interrupts", func(t *testing.T) {
 		interruptTool := defineTool(r, "streamInterruptor", "always interrupts",
-			func(ctx *ToolContext, input any) (any, error) {
-				return nil, ctx.Interrupt(&InterruptOptions{
-					Metadata: map[string]any{
-						"reason": "needs confirmation",
-					},
+			func(ctx context.Context, input any) (any, error) {
+				return nil, interruptErr(map[string]any{
+					"reason": "needs confirmation",
 				})
 			},
 		)
@@ -2286,7 +2232,7 @@ func TestGenerateDataStream(t *testing.T) {
 
 	t.Run("handles returnToolRequests", func(t *testing.T) {
 		greetTool := defineTool(r, "streamGreeter", "greets",
-			func(ctx *ToolContext, input any) (any, error) {
+			func(ctx context.Context, input any) (any, error) {
 				return "hello", nil
 			},
 		)
@@ -3261,14 +3207,14 @@ func TestGenerateNoGoroutineLeak(t *testing.T) {
 	done := make(chan struct{})
 
 	slowTool := defineTool(r, "slow", "slow",
-		func(*ToolContext, any) (any, error) {
+		func(context.Context, any) (any, error) {
 			<-done
 			return nil, nil
 		},
 	)
 
 	failTool := defineTool(r, "fail", "fail",
-		func(*ToolContext, any) (any, error) {
+		func(context.Context, any) (any, error) {
 			return nil, errors.New("boom")
 		},
 	)
@@ -3489,7 +3435,7 @@ func TestGenerateSpanRecordsAccumulatedMessages(t *testing.T) {
 			handler: loopingToolModel("myTool", turns-1),
 		})
 		defineTool(r, "myTool", "A test tool",
-			func(ctx *ToolContext, in map[string]any) (string, error) { return "ok", nil })
+			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 		return r, tracingtest.Capture(t)
 	}
 
@@ -3544,7 +3490,7 @@ func TestToolLoopLeavesEarlierRequestsAlone(t *testing.T) {
 		handler: loopingToolModel("myTool", 2),
 	})
 	defineTool(r, "myTool", "A test tool",
-		func(ctx *ToolContext, in map[string]any) (string, error) { return "ok", nil })
+		func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 
 	recorder := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{
@@ -3579,13 +3525,13 @@ func TestToolLoopLeavesEarlierRequestsAlone(t *testing.T) {
 // interruptedForResume runs a generate that stops on a tool interrupt and
 // returns the registry, the tool, and the interrupted response, ready for a
 // resuming call.
-func interruptedForResume(t *testing.T) (api.Registry, Tool, *ModelResponse) {
+func interruptedForResume(t *testing.T) (api.Registry, AnyTool, *ModelResponse) {
 	t.Helper()
 	r := childRegistry(t)
 	tool := defineTool(r, "conditional", "A tool that interrupts on request",
-		func(ctx *ToolContext, in conditionalToolInput) (string, error) {
+		func(ctx context.Context, in conditionalToolInput) (string, error) {
 			if in.Interrupt {
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"reason": "test"}})
+				return "", interruptErr(map[string]any{"reason": "test"})
 			}
 			return "processed: " + in.Value, nil
 		})
@@ -3609,12 +3555,12 @@ func interruptedForResume(t *testing.T) (api.Registry, Tool, *ModelResponse) {
 func TestResumeCarriesOptionsForward(t *testing.T) {
 	t.Run("keeps the caller's step name", func(t *testing.T) {
 		r, tool, res := interruptedForResume(t)
-		respond := tool.Respond(res.Message.Content[0], "answer", nil)
+		respond := respondPart(res.Message.Content[0], "answer", nil)
 		spans := tracingtest.Capture(t)
 
 		_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
-			WithToolResponses(respond), WithStepName("myStep"))
+			WithResume(respond), WithStepName("myStep"))
 		assertNoError(t, err)
 
 		// Both turns are the caller's step, so neither may fall back to the default.
@@ -3628,7 +3574,7 @@ func TestResumeCarriesOptionsForward(t *testing.T) {
 
 	t.Run("resume survives a hook writing to its options", func(t *testing.T) {
 		r, tool, res := interruptedForResume(t)
-		respond := tool.Respond(res.Message.Content[0], "answer", nil)
+		respond := respondPart(res.Message.Content[0], "answer", nil)
 
 		clobber := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 			return &Hooks{
@@ -3644,7 +3590,7 @@ func TestResumeCarriesOptionsForward(t *testing.T) {
 
 		out, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
-			WithToolResponses(respond), WithUse(clobber))
+			WithResume(respond), WithUse(clobber))
 		assertNoError(t, err)
 
 		// The hook's writes land on its own copy, so the call resumes as usual.
@@ -3657,7 +3603,7 @@ func TestResumeCarriesOptionsForward(t *testing.T) {
 	})
 	t.Run("the resumed turn keeps a hook's edits to the first turn", func(t *testing.T) {
 		r, tool, res := interruptedForResume(t)
-		respond := tool.Respond(res.Message.Content[0], "answer", nil)
+		respond := respondPart(res.Message.Content[0], "answer", nil)
 
 		var resumed []*Message
 		tag := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
@@ -3710,7 +3656,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			handler: loopingToolModel("myTool", 100),
 		})
 		defineTool(r, "myTool", "A test tool",
-			func(ctx *ToolContext, in map[string]any) (string, error) { return "ok", nil })
+			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 		return r
 	}
 
@@ -3797,7 +3743,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			},
 		})
 		defineTool(r, "myTool", "A test tool",
-			func(ctx *ToolContext, in map[string]any) (string, error) { return "ok", nil })
+			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 
 		resp, err := Generate(testCtx, r,
 			WithModelName("test/failsSecond"),
@@ -3900,10 +3846,10 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		})
 		running := make(chan struct{})
 		defineTool(r, "blockingTool", "blocks until the call is cancelled",
-			func(tc *ToolContext, in map[string]any) (string, error) {
+			func(tc context.Context, in map[string]any) (string, error) {
 				close(running)
-				<-tc.Context.Done()
-				return "", tc.Context.Err()
+				<-tc.Done()
+				return "", tc.Err()
 			})
 
 		ctx, cancel := context.WithCancel(testCtx)
@@ -3997,12 +3943,12 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		// round demonstrably held a finished sibling before it was dropped.
 		okDone := make(chan struct{})
 		defineTool(r, "boomTool", "always fails",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				<-okDone
 				return "", errors.New("boom")
 			})
 		defineTool(r, "okTool", "succeeds",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				defer close(okDone)
 				return "fine", nil
 			})
@@ -4244,7 +4190,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			},
 		})
 		defineTool(r, "myTool", "A test tool",
-			func(ctx *ToolContext, in map[string]any) (string, error) { return "ok", nil })
+			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 
 		retryThenDeny := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 			return &Hooks{
@@ -4298,12 +4244,12 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		})
 		pauseDone := make(chan struct{})
 		pauser := defineTool(r, "pauser", "interrupts",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				defer close(pauseDone)
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"reason": "approval"}})
+				return "", interruptErr(map[string]any{"reason": "approval"})
 			})
 		boom := defineTool(r, "boomTool", "fails after the interrupt arrived",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				<-pauseDone
 				return "", errors.New("boom")
 			})
@@ -4350,11 +4296,11 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			},
 		})
 		pauser := defineTool(r, "pauser", "interrupts",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"reason": "approval"}})
+			func(ctx context.Context, in map[string]any) (string, error) {
+				return "", interruptErr(map[string]any{"reason": "approval"})
 			})
 		audit := defineMultipartTool(r, "auditTool", "annotates its response",
-			func(ctx *ToolContext, in map[string]any) (*MultipartToolResponse, error) {
+			func(ctx context.Context, in map[string]any) (*MultipartToolResponse, error) {
 				return &MultipartToolResponse{
 					Output:   "ok",
 					Metadata: map[string]any{"audit": "checked"},
@@ -4371,12 +4317,12 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			t.Fatalf("FinishReason = %q, want interrupted", res.FinishReason)
 		}
 
-		respond := pauser.Respond(res.Interrupts()[0], "approved", nil)
+		respond := respondPart(res.Interrupts()[0], "approved", nil)
 		resumed, err := Generate(testCtx, r,
 			WithModelName("test/auditPlusInterrupt"),
 			WithMessages(res.History()...),
 			WithTools(pauser, audit),
-			WithToolResponses(respond),
+			WithResume(respond),
 		)
 		assertNoError(t, err)
 
@@ -4440,9 +4386,9 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		r := newTestRegistry(t)
 		calls := 0
 		fragile := defineTool(r, "fragile", "always interrupts",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				calls++
-				return "", ctx.Interrupt(&InterruptOptions{})
+				return "", interruptErr(nil)
 			})
 		defineFakeModel(t, r, fakeModelConfig{
 			name: "test/reinterrupt",
@@ -4461,12 +4407,12 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		)
 		assertNoError(t, err)
 
-		restart := fragile.Restart(res.Interrupts()[0], nil)
+		restart := restartPart(res.Interrupts()[0], nil, nil)
 		resumed, err := Generate(testCtx, r,
 			WithModelName("test/reinterrupt"),
 			WithMessages(res.History()...),
 			WithTools(fragile),
-			WithToolRestarts(restart),
+			WithResume(restart),
 		)
 		assertNoError(t, err)
 		if resumed.FinishReason != FinishReasonInterrupted {
@@ -4487,17 +4433,17 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		r := newTestRegistry(t)
 		aCalls, bCalls := 0, 0
 		toolA := defineTool(r, "toolA", "interrupts once, then succeeds",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				aCalls++
 				if aCalls == 1 {
-					return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"which": "A"}})
+					return "", interruptErr(map[string]any{"which": "A"})
 				}
 				return "A done", nil
 			})
 		toolB := defineTool(r, "toolB", "always interrupts",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				bCalls++
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"which": "B"}})
+				return "", interruptErr(map[string]any{"which": "B"})
 			})
 		defineFakeModel(t, r, fakeModelConfig{
 			name: "test/twoInterrupts",
@@ -4532,7 +4478,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			WithModelName("test/twoInterrupts"),
 			WithMessages(res.History()...),
 			WithTools(toolA, toolB),
-			WithToolRestarts(toolA.Restart(partA, nil), toolB.Restart(partB, nil)),
+			WithResume(restartPart(partA, nil, nil), restartPart(partB, nil, nil)),
 		)
 		assertNoError(t, err)
 		if resumed.FinishReason != FinishReasonInterrupted {
@@ -4563,11 +4509,11 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 	t.Run("replay restores multipart content", func(t *testing.T) {
 		r := newTestRegistry(t)
 		pauser := defineTool(r, "pauser", "interrupts",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"reason": "approval"}})
+			func(ctx context.Context, in map[string]any) (string, error) {
+				return "", interruptErr(map[string]any{"reason": "approval"})
 			})
-		media := NewMultipartTool("mediaTool", "returns a chart",
-			func(ctx *ToolContext, in map[string]any) (*MultipartToolResponse, error) {
+		media := newMultipartTool("mediaTool", "returns a chart",
+			func(ctx context.Context, in map[string]any) (*MultipartToolResponse, error) {
 				return &MultipartToolResponse{
 					Output:  "described",
 					Content: []*Part{NewMediaPart("image/png", "data:image/png;base64,AAA")},
@@ -4628,7 +4574,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			WithModelName("test/mediaAndPause"),
 			WithMessages(msgs...),
 			WithTools(pauser, media),
-			WithToolResponses(pauser.Respond(interruptPart, "approved", nil)),
+			WithResume(respondPart(interruptPart, "approved", nil)),
 		)
 		assertNoError(t, err)
 
@@ -4661,11 +4607,11 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 	t.Run("re-interrupt stamps content for resolved siblings", func(t *testing.T) {
 		r := newTestRegistry(t)
 		aCalls := 0
-		multiA := NewMultipartTool("multiA", "interrupts once, then returns media",
-			func(ctx *ToolContext, in map[string]any) (*MultipartToolResponse, error) {
+		multiA := newMultipartTool("multiA", "interrupts once, then returns media",
+			func(ctx context.Context, in map[string]any) (*MultipartToolResponse, error) {
 				aCalls++
 				if aCalls == 1 {
-					return nil, ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"which": "A"}})
+					return nil, interruptErr(map[string]any{"which": "A"})
 				}
 				return &MultipartToolResponse{
 					Output:  "A done",
@@ -4674,8 +4620,8 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			})
 		multiA.Register(r)
 		toolB := defineTool(r, "toolB", "always interrupts",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"which": "B"}})
+			func(ctx context.Context, in map[string]any) (string, error) {
+				return "", interruptErr(map[string]any{"which": "B"})
 			})
 		defineFakeModel(t, r, fakeModelConfig{
 			name: "test/multiInterrupts",
@@ -4710,7 +4656,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			WithModelName("test/multiInterrupts"),
 			WithMessages(res.History()...),
 			WithTools(multiA, toolB),
-			WithToolRestarts(multiA.Restart(partA, nil), toolB.Restart(partB, nil)),
+			WithResume(restartPart(partA, nil, nil), restartPart(partB, nil, nil)),
 		)
 		assertNoError(t, err)
 		if resumed.FinishReason != FinishReasonInterrupted {
@@ -4746,20 +4692,20 @@ func TestResumedToolMessageOrder(t *testing.T) {
 	betaDone := make(chan struct{})
 	aCalls, bCalls := 0, 0
 	alpha := defineTool(r, "alpha", "interrupts once, then finishes last",
-		func(ctx *ToolContext, in map[string]any) (string, error) {
+		func(ctx context.Context, in map[string]any) (string, error) {
 			aCalls++
 			if aCalls == 1 {
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"which": "A"}})
+				return "", interruptErr(map[string]any{"which": "A"})
 			}
 			<-betaDone
 			time.Sleep(10 * time.Millisecond)
 			return "A", nil
 		})
 	beta := defineTool(r, "beta", "interrupts once, then finishes first",
-		func(ctx *ToolContext, in map[string]any) (string, error) {
+		func(ctx context.Context, in map[string]any) (string, error) {
 			bCalls++
 			if bCalls == 1 {
-				return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"which": "B"}})
+				return "", interruptErr(map[string]any{"which": "B"})
 			}
 			defer close(betaDone)
 			return "B", nil
@@ -4803,7 +4749,7 @@ func TestResumedToolMessageOrder(t *testing.T) {
 		WithModelName("test/orderedResume"),
 		WithMessages(res.History()...),
 		WithTools(alpha, beta),
-		WithToolRestarts(alpha.Restart(partA, nil), beta.Restart(partB, nil)),
+		WithResume(restartPart(partA, nil, nil), restartPart(partB, nil, nil)),
 	)
 	assertNoError(t, err)
 	if got := resumed.Text(); got != "done" {
@@ -4825,7 +4771,7 @@ func TestResumedToolMessageOrder(t *testing.T) {
 }
 
 // softToolErrors is a stand-in for the SoftToolErrors middleware in
-// plugins/middleware: it puts a policy covering the given tools, or every tool
+// middleware: it puts a policy covering the given tools, or every tool
 // when none are given, on each turn's context.
 func softToolErrors(tools ...string) Middleware {
 	policy := &base.SoftToolErrors{Covers: func(name string) bool {
@@ -4882,7 +4828,7 @@ func assertToolError(t *testing.T, p *Part, want string) string {
 
 func TestToolErrorsReturnedToModel(t *testing.T) {
 	failWith := func(err error) ToolFunc[map[string]any, string] {
-		return func(ctx *ToolContext, in map[string]any) (string, error) { return "", err }
+		return func(ctx context.Context, in map[string]any) (string, error) { return "", err }
 	}
 
 	for _, tc := range []struct {
@@ -4979,7 +4925,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		r := newTestRegistry(t)
 		var got *Part
 		softFailModel(t, r, "lookup", &got)
-		lookup := defineTool(r, "lookup", "records the call", func(ctx *ToolContext, in map[string]any) (string, error) {
+		lookup := defineTool(r, "lookup", "records the call", func(ctx context.Context, in map[string]any) (string, error) {
 			ran = true
 			return "ok", nil
 		})
@@ -5021,8 +4967,8 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 	t.Run("an interrupt stays an interrupt", func(t *testing.T) {
 		r := newTestRegistry(t)
 		softFailModel(t, r, "ask", nil)
-		ask := defineTool(r, "ask", "interrupts", func(ctx *ToolContext, in map[string]any) (string, error) {
-			return "", ctx.Interrupt(&InterruptOptions{Metadata: map[string]any{"q": "sure?"}})
+		ask := defineTool(r, "ask", "interrupts", func(ctx context.Context, in map[string]any) (string, error) {
+			return "", interruptErr(map[string]any{"q": "sure?"})
 		})
 
 		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(ask),
@@ -5039,7 +4985,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		softFailModel(t, r, "lookup", &got)
 		ctx, cancel := context.WithCancel(testCtx)
 		defer cancel()
-		lookup := defineTool(r, "lookup", "stops the caller", func(tc *ToolContext, in map[string]any) (string, error) {
+		lookup := defineTool(r, "lookup", "stops the caller", func(tc context.Context, in map[string]any) (string, error) {
 			cancel()
 			return "", tc.Err()
 		})
@@ -5064,7 +5010,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		})
 		inner := defineTool(r, "inner", "fails", failWith(errors.New("inner boom")))
 		var innerErr error
-		outer := defineTool(r, "outer", "runs a Generate", func(tc *ToolContext, in map[string]any) (string, error) {
+		outer := defineTool(r, "outer", "runs a Generate", func(tc context.Context, in map[string]any) (string, error) {
 			_, innerErr = Generate(tc, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
 			return "", innerErr
 		})
@@ -5083,10 +5029,10 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		var got *Part
 		softFailModel(t, r, "flaky", &got)
 		calls := 0
-		flaky := defineTool(r, "flaky", "interrupts, then fails", func(ctx *ToolContext, in map[string]any) (string, error) {
+		flaky := defineTool(r, "flaky", "interrupts, then fails", func(ctx context.Context, in map[string]any) (string, error) {
 			calls++
 			if calls == 1 {
-				return "", ctx.Interrupt(nil)
+				return "", interruptErr(nil)
 			}
 			return "", &base.ToolFailError{Err: errors.New("still broken")}
 		})
@@ -5094,7 +5040,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		res, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(flaky))
 		assertNoError(t, err)
 		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
-			WithToolRestarts(flaky.Restart(res.Interrupts()[0], nil)))
+			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
 		assertNoError(t, err)
 		assertToolError(t, got, "still broken")
 	})
@@ -5104,10 +5050,10 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 	t.Run("an error in an interrupted round survives the resume", func(t *testing.T) {
 		r := newTestRegistry(t)
 		asks := 0
-		ask := defineTool(r, "ask", "interrupts once", func(ctx *ToolContext, in map[string]any) (string, error) {
+		ask := defineTool(r, "ask", "interrupts once", func(ctx context.Context, in map[string]any) (string, error) {
 			asks++
 			if asks == 1 {
-				return "", ctx.Interrupt(nil)
+				return "", interruptErr(nil)
 			}
 			return "yes", nil
 		})
@@ -5133,7 +5079,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		res, err := Generate(testCtx, r, WithModelName("test/twoTools"), WithPrompt("go"), WithTools(ask, lookup))
 		assertNoError(t, err)
 		_, err = Generate(testCtx, r, WithModelName("test/twoTools"), WithMessages(res.History()...), WithTools(ask, lookup),
-			WithToolRestarts(ask.Restart(res.Interrupts()[0], nil)))
+			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
 		assertNoError(t, err)
 		if toolMsg == nil || len(toolMsg.Content) != 2 {
 			t.Fatalf("tool message = %+v, want two responses", toolMsg)
@@ -5147,7 +5093,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 // the error nor the model.
 func TestToolPanic(t *testing.T) {
 	const secret = "sk-secret"
-	panicking := func(ctx *ToolContext, in map[string]any) (string, error) { panic(secret) }
+	panicking := func(ctx context.Context, in map[string]any) (string, error) { panic(secret) }
 	panicHook := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 		return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
 			panic(secret)
@@ -5196,7 +5142,7 @@ func TestToolPanic(t *testing.T) {
 	t.Run("a panicking hook fails the loop", func(t *testing.T) {
 		r := newTestRegistry(t)
 		softFailModel(t, r, "lookup", nil)
-		lookup := defineTool(r, "lookup", "never runs", func(ctx *ToolContext, in map[string]any) (string, error) {
+		lookup := defineTool(r, "lookup", "never runs", func(ctx context.Context, in map[string]any) (string, error) {
 			return "ok", nil
 		})
 
@@ -5210,7 +5156,7 @@ func TestToolPanic(t *testing.T) {
 
 		resp, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
-			WithToolRestarts(tool.Restart(res.Message.Content[0], nil)), WithUse(panicHook))
+			WithResume(restartPart(res.Message.Content[0], nil, nil)), WithUse(panicHook))
 		assertFailed(t, resp, err)
 	})
 }
@@ -5257,9 +5203,9 @@ func TestResumeRejectedBeforeAnyToolRuns(t *testing.T) {
 			}
 			charges := 0
 			charge := defineTool(r, "charge", "charges a card",
-				func(ctx *ToolContext, _ map[string]any) (string, error) {
-					if !ctx.IsResumed() {
-						return "", ctx.Interrupt(nil)
+				func(ctx context.Context, _ map[string]any) (string, error) {
+					if !isResumed(ctx) {
+						return "", interruptErr(nil)
 					}
 					charges++
 					return "charged", nil
@@ -5304,7 +5250,7 @@ func TestResumeRejectsToolRequestPartWithoutRequest(t *testing.T) {
 	last.Content = append(last.Content, NewToolRequestPart(nil))
 	_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
 		WithMessages(history...), WithTools(tool),
-		WithToolResponses(tool.Respond(res.Message.Content[0], "answer", nil)))
+		WithResume(respondPart(res.Message.Content[0], "answer", nil)))
 	if !errors.Is(err, ErrInvalidPart) {
 		t.Errorf("resume error = %v, want ErrInvalidPart", err)
 	}
@@ -5337,9 +5283,9 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 	confirmFailed := make(chan struct{})
 	charges := 0
 	charge := defineTool(r, "charge", "charges a card",
-		func(ctx *ToolContext, _ map[string]any) (string, error) {
-			if !ctx.IsResumed() {
-				return "", ctx.Interrupt(nil)
+		func(ctx context.Context, _ map[string]any) (string, error) {
+			if !isResumed(ctx) {
+				return "", interruptErr(nil)
 			}
 			<-confirmFailed // Finishes only after its sibling failed.
 			charges++
@@ -5347,9 +5293,9 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 		})
 	failConfirm := true
 	confirm := defineTool(r, "confirm", "asks to confirm",
-		func(ctx *ToolContext, _ map[string]any) (string, error) {
-			if !ctx.IsResumed() {
-				return "", ctx.Interrupt(nil)
+		func(ctx context.Context, _ map[string]any) (string, error) {
+			if !isResumed(ctx) {
+				return "", interruptErr(nil)
 			}
 			if failConfirm {
 				close(confirmFailed)
@@ -5364,14 +5310,14 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 	var restarts []*Part
 	for _, part := range res.Interrupts() {
 		if part.ToolRequest.Name == "charge" {
-			restarts = append(restarts, charge.Restart(part, nil))
+			restarts = append(restarts, restartPart(part, nil, nil))
 		} else {
-			restarts = append(restarts, confirm.Restart(part, nil))
+			restarts = append(restarts, restartPart(part, nil, nil))
 		}
 	}
 	partial, err := Generate(testCtx, r,
 		WithModelName("test/twoInterrupts"), WithMessages(res.History()...),
-		WithTools(charge, confirm), WithToolRestarts(restarts...))
+		WithTools(charge, confirm), WithResume(restarts...))
 	if !errors.Is(err, ErrToolFailed) {
 		t.Fatalf("resume error = %v, want ErrToolFailed", err)
 	}
@@ -5395,7 +5341,7 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 	failConfirm = false
 	final, err := Generate(testCtx, r,
 		WithModelName("test/twoInterrupts"), WithMessages(partial.History()...),
-		WithTools(charge, confirm), WithToolRestarts(confirm.Restart(parts[1], nil)))
+		WithTools(charge, confirm), WithResume(restartPart(parts[1], nil, nil)))
 	assertNoError(t, err)
 	if charges != 1 {
 		t.Errorf("charge ran %d times after resuming from the partial, want 1", charges)
@@ -5471,10 +5417,10 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 			})
 			var resumed []map[string]any
 			confirm := defineTool(r, "confirm", "asks to confirm",
-				func(ctx *ToolContext, _ map[string]any) (string, error) {
-					resumed = append(resumed, ctx.Resumed)
-					if !ctx.IsResumed() {
-						return "", ctx.Interrupt(nil)
+				func(ctx context.Context, _ map[string]any) (string, error) {
+					resumed = append(resumed, resumedData(ctx))
+					if !isResumed(ctx) {
+						return "", interruptErr(nil)
 					}
 					return "confirmed", nil
 				})
@@ -5486,8 +5432,11 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 				t.Fatalf("restart = %+v, want the interrupt it resolves still on it", restart)
 			}
 
+			// Passed as a restart list, as a peer's GenerateActionResume.Restart
+			// arrives, rather than through WithResume, which sorts parts by kind
+			// and so reads a false marker as a part still paused.
 			out, err := Generate(testCtx, r, WithModelName("test/jsRestart"),
-				WithMessages(res.History()...), WithTools(confirm), WithToolRestarts(restart))
+				WithMessages(res.History()...), WithTools(confirm), &generateOptions{RestartParts: []*Part{restart}})
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("resume error = %v, want %v", err, tc.wantErr)
@@ -5513,16 +5462,13 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 
 // TestResumeBareTrueInMemory pins that a restart built in memory with true
 // as its resume data is a bare restart, as the same part is after a JSON
-// round trip, through the deprecated verb and on the typed field alike.
+// round trip, when it is set on the typed field.
 func TestResumeBareTrueInMemory(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		restart func(confirm *ToolAction[map[string]any, string], interrupt *Part) *Part
+		restart func(confirm *Tool[map[string]any, string], interrupt *Part) *Part
 	}{
-		{"deprecated Restart", func(confirm *ToolAction[map[string]any, string], interrupt *Part) *Part {
-			return confirm.Restart(interrupt, &RestartOptions{ResumedMetadata: true})
-		}},
-		{"typed field", func(_ *ToolAction[map[string]any, string], interrupt *Part) *Part {
+		{"typed field", func(_ *Tool[map[string]any, string], interrupt *Part) *Part {
 			p := interrupt.typedClone()
 			p.Restart = &ToolRestart{Resume: true}
 			return p
@@ -5543,11 +5489,11 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 			})
 			var resumed map[string]any
 			confirm := defineTool(r, "confirm", "asks to confirm",
-				func(ctx *ToolContext, _ map[string]any) (string, error) {
-					if !ctx.IsResumed() {
-						return "", ctx.Interrupt(nil)
+				func(ctx context.Context, _ map[string]any) (string, error) {
+					if !isResumed(ctx) {
+						return "", interruptErr(nil)
 					}
-					resumed = ctx.Resumed
+					resumed = resumedData(ctx)
 					return "confirmed", nil
 				})
 
@@ -5555,7 +5501,7 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 			assertNoError(t, err)
 			_, err = Generate(testCtx, r, WithModelName("test/bareTrue"),
 				WithMessages(res.History()...), WithTools(confirm),
-				WithToolRestarts(tc.restart(confirm, res.Interrupts()[0])))
+				WithResume(tc.restart(confirm, res.Interrupts()[0])))
 			assertNoError(t, err)
 			if diff := cmp.Diff(map[string]any{}, resumed); diff != "" {
 				t.Errorf("Resumed mismatch (-want +got):\n%s", diff)
@@ -5564,13 +5510,12 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 	}
 }
 
-// TestResumeReportsNilPart pins that a nil in the resume list, which the
-// deprecated verbs return for a part they cannot restart, is reported as
+// TestResumeReportsNilPart pins that a nil in the resume list is reported as
 // such rather than as a part of the wrong kind.
 func TestResumeReportsNilPart(t *testing.T) {
 	r, tool, res := interruptedForResume(t)
 	_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
-		WithMessages(res.History()...), WithTools(tool), WithToolRestarts(nil))
+		WithMessages(res.History()...), WithTools(tool), WithResume(nil))
 	if err == nil || !strings.Contains(err.Error(), "part is nil") {
 		t.Errorf("error = %v, want it to report the nil part", err)
 	}
@@ -5597,7 +5542,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 		r := newTestRegistry(t)
 		defineFakeModel(t, r, fakeModelConfig{name: "test/usageModel", handler: usageModel(turns)})
 		defineTool(r, "myTool", "A test tool",
-			func(ctx *ToolContext, in map[string]any) (string, error) { return "ok", nil })
+			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 		return r
 	}
 
@@ -5649,7 +5594,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 	})
 
 	// backup defines a second model that reports 100 input tokens per call.
-	backup := func(t *testing.T, r api.Registry) Model {
+	backup := func(t *testing.T, r api.Registry) *Model {
 		t.Helper()
 		return defineFakeModel(t, r, fakeModelConfig{
 			name: "test/backup",
@@ -5702,7 +5647,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 			},
 		})
 		summarize := defineTool(r, "summarize", "Summarizes with another model",
-			func(ctx *ToolContext, in map[string]any) (string, error) {
+			func(ctx context.Context, in map[string]any) (string, error) {
 				resp, err := Generate(ctx, r, WithModelName("test/backup"), WithPrompt("summarize"))
 				if err != nil {
 					return "", err
@@ -5853,7 +5798,7 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 				Constrained:  true,
 				Instructions: &custom,
 			},
-		}, nil, nil) // only the request matters
+		}, nil) // only the request matters
 		if got == nil {
 			t.Fatal("the model was not called")
 		}
@@ -5872,4 +5817,43 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 			t.Errorf("output instructions = %q, want %q", sent, custom)
 		}
 	})
+}
+
+// TestArgContractsAreDisjoint pins that each model, embedder, and tool value
+// satisfies only its own argument interface. The sealed marker methods turn a
+// crossed kind into a compile error; this test catches a marker added to the
+// wrong type, which the compiler cannot.
+func TestArgContractsAreDisjoint(t *testing.T) {
+	model := NewModel("test/m", nil, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return nil, nil
+	})
+	bg := NewBackgroundModel("test/bg", nil,
+		func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) { return nil, nil },
+		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil })
+	embedder := NewEmbedder("test/e", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+		return nil, nil
+	})
+	tool := NewTool("test/t", "a tool", func(ctx context.Context, in string) (string, error) { return in, nil })
+
+	for _, tt := range []struct {
+		name                    string
+		v                       any
+		model, embedder, isTool bool
+	}{
+		{"Model", model, true, false, false},
+		{"BackgroundModel", bg, true, false, false},
+		{"ModelRef", NewModelRef("test/m", nil), true, false, false},
+		{"Embedder", embedder, false, true, false},
+		{"EmbedderRef", NewEmbedderRef("test/e", nil), false, true, false},
+		{"Tool", tool, false, false, true},
+		{"ToolName", ToolName("test/t"), false, false, true},
+	} {
+		_, isModel := tt.v.(ModelArg)
+		_, isEmbedder := tt.v.(EmbedderArg)
+		_, isTool := tt.v.(ToolArg)
+		if isModel != tt.model || isEmbedder != tt.embedder || isTool != tt.isTool {
+			t.Errorf("%s: ModelArg %v, EmbedderArg %v, ToolArg %v; want %v, %v, %v",
+				tt.name, isModel, isEmbedder, isTool, tt.model, tt.embedder, tt.isTool)
+		}
+	}
 }

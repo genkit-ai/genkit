@@ -24,8 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
 )
 
 // This file holds the pluggable instrumentation abstraction: span creation is

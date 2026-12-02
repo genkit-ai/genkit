@@ -34,12 +34,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/tool"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // TransferInput and TransferOutput are the tool's contract: the JSON
@@ -80,7 +80,7 @@ var accountBalance = 150.00
 // the interrupted call through it: Interrupted verifies that the part belongs
 // to this tool and decodes its input, and Restart on the claimed call checks
 // the resume payload against the tool's own resume type at compile time.
-var transferMoney *ai.ResumableToolAction[TransferInput, *TransferOutput, Confirmation]
+var transferMoney *ai.ResumableTool[TransferInput, *TransferOutput, Confirmation]
 
 // defineBankerAgent registers the transferMoney tool and a prompt-backed
 // agent that uses it, then returns the agent. Wire it into the CLI with

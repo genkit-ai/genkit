@@ -49,12 +49,12 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
 // QuestionRequest is what answerFlow takes. The fields carry descriptions and
@@ -94,13 +94,16 @@ func (m *Meter) Tokens(tenant string) map[string]int {
 
 func main() {
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 	meter := &Meter{usage: map[string]map[string]*ai.GenerationUsage{}}
 
 	// The tool's Generate is a separate call, which middleware on the outer
 	// Generate does not see.
 	factCheck := genkit.DefineTool(g, "factCheck", "Checks a claim and says whether it holds.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Claim string `json:"claim"`
 		}) (string, error) {
 			return genkit.GenerateText(ctx, g,

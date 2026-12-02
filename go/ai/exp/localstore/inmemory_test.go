@@ -19,8 +19,8 @@ package localstore
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/ai/exp/sessionstoretest"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
 )
 
 func TestInMemorySessionStore(t *testing.T) {

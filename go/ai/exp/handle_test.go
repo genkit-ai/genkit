@@ -27,10 +27,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // defineEchoAgent registers a client-managed custom agent that answers each
@@ -116,7 +116,7 @@ func TestLookupAgent(t *testing.T) {
 			t.Errorf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
 
-		core.NewActionOf(api.ActionTypeAgent, "impostor", nil,
+		core.NewAction(api.ActionTypeAgent, "impostor", nil,
 			func(ctx context.Context, in string) (string, error) { return in, nil },
 		).Register(reg)
 		if h := LookupAgent(reg, "impostor"); h != nil {

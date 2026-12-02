@@ -39,17 +39,20 @@ endpoint.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/compat_oai/anthropic"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
 )
 
 ctx := context.Background()
 plugin := &anthropic.Anthropic{}
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(plugin),
     genkit.WithDefaultModel("anthropic/claude-haiku-4-5-20251001"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain constitutional AI."))
 ```

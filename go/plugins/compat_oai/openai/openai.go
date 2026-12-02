@@ -17,17 +17,16 @@ package openai
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/internal"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -337,7 +336,7 @@ func (o *OpenAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAI) Init(ctx context.Context) []api.Action {
+func (o *OpenAI) Init(ctx context.Context) ([]api.Action, error) {
 	apiKey := o.APIKey
 
 	// if api key is not set, get it from environment variable
@@ -346,7 +345,7 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 	}
 
 	if apiKey == "" {
-		panic("openai plugin initialization failed: apiKey is required")
+		return nil, errors.New("openai plugin initialization failed: apiKey is required")
 	}
 
 	// The base plugin does not inherit the identity the OpenAI SDK reads from
@@ -366,7 +365,10 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 
 	o.openAICompatible.Provider = provider
 	o.openAICompatible.MediaTypes = mediaTypes
-	actions := o.openAICompatible.Init(ctx)
+	actions, err := o.openAICompatible.Init(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	// define default models
 	for model := range supportedModels {
@@ -378,16 +380,16 @@ func (o *OpenAI) Init(ctx context.Context) []api.Action {
 		actions = append(actions, o.newEmbedder(name, o.embedderOptions(name)))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // newModel creates an OpenAI model without registering it.
-func (o *OpenAI) newModel(id string, opts ai.ModelOptions) *ai.ModelAction {
+func (o *OpenAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
 	return o.openAICompatible.NewModel(id, opts)
 }
 
 // newEmbedder creates an OpenAI embedder without registering it.
-func (o *OpenAI) newEmbedder(id string, opts ai.EmbedderOptions) *ai.EmbedderAction {
+func (o *OpenAI) newEmbedder(id string, opts ai.EmbedderOptions) *ai.Embedder {
 	return o.openAICompatible.NewEmbedder(id, &opts)
 }
 
@@ -426,7 +428,7 @@ var curatedModels = func() map[string]ai.ModelOptions {
 // curated entry and takes the caller's alone.
 func (o *OpenAI) embedderOptions(id string) ai.EmbedderOptions {
 	opts := supportedEmbeddingModels[id]
-	if override, ok := internal.LookupOverride(o.Embedders, provider, id); ok {
+	if override, ok := lookupOverride(o.Embedders, provider, id); ok {
 		return opts.Overlay(override)
 	}
 	return opts
@@ -448,27 +450,6 @@ func ModelRef(id string, config *openaiGo.ChatCompletionNewParams) ai.ModelRef {
 	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
-// DefineModel builds an OpenAI model and returns it, without registering it.
-//
-// Deprecated: describe the model through [OpenAI.Models] instead. This method
-// builds the model and registers nothing, so the result carries only the
-// model's name: generation resolves a model from that name and serves the
-// request with the capabilities the plugin resolves, not the ones passed
-// here. An entry in Models reaches both paths.
-func (o *OpenAI) DefineModel(id string, opts ai.ModelOptions) ai.Model {
-	return o.newModel(id, opts)
-}
-
-// Model returns a previously registered model.
-//
-// Deprecated: Generation resolves a model from its name, so looking one up
-// first is rarely necessary: pass ai.WithModelName("openai/gpt-5.4") or, to
-// carry config with it, [ModelRef]. Use [genkit.LookupModel] when the action
-// itself is what you need.
-func (o *OpenAI) Model(g *genkit.Genkit, id string) ai.Model {
-	return genkit.LookupModel(g, compat_oai.ActionName(provider, id))
-}
-
 // NewEmbedderRef names an OpenAI embedder and carries the config to embed
 // with, so the config is typed at the call site. A nil config leaves the
 // request's options unset.
@@ -482,44 +463,6 @@ func NewEmbedderRef(id string, config *TextEmbeddingConfig) ai.EmbedderRef {
 	return ai.NewEmbedderRef(compat_oai.ActionName(provider, id), config)
 }
 
-// EmbedderRef describes an embedding model.
-//
-// Deprecated: use [NewEmbedderRef], which builds an [ai.EmbedderRef] naming an
-// embedder and carrying its typed config, the form generation and embedding
-// calls accept.
-type EmbedderRef struct {
-	Name         string
-	ConfigSchema TextEmbeddingConfig // Represents the schema, can be used for default config
-	Label        string
-	Supports     *ai.EmbedderSupports
-	Dimensions   int
-}
-
-// DefineEmbedder builds an OpenAI embedder and returns it, without registering
-// it.
-//
-// Deprecated: describe the embedder through [OpenAI.Embedders] instead. Like
-// [OpenAI.DefineModel], the embedder this returns is not registered, so
-// embedding by that name serves the request with the options the plugin
-// resolves rather than the ones passed here.
-func (o *OpenAI) DefineEmbedder(id string, opts *ai.EmbedderOptions) ai.Embedder {
-	var embedOpts ai.EmbedderOptions
-	if opts != nil {
-		embedOpts = *opts
-	}
-	return o.newEmbedder(id, embedOpts)
-}
-
-// Embedder returns a previously registered embedder.
-//
-// Deprecated: Embedding resolves an embedder from its name, so looking one up
-// first is rarely necessary: pass ai.WithEmbedderName("openai/text-embedding-3-small")
-// or, to carry config with it, [EmbedderRef]. Use [genkit.LookupEmbedder]
-// when the action itself is what you need.
-func (o *OpenAI) Embedder(g *genkit.Genkit, id string) ai.Embedder {
-	return genkit.LookupEmbedder(g, compat_oai.ActionName(provider, id))
-}
-
 // ListActions lists the chat models the configured endpoint exposes,
 // described by the SDK config schema and the capabilities the plugin resolves
 // for each ID, a caller's [OpenAI.Models] entry included. OpenAI's endpoint
@@ -531,11 +474,14 @@ func (o *OpenAI) Embedder(g *genkit.Genkit, id string) ai.Embedder {
 // completion models, such as davinci-coder-7b or curie:7b, which are left out
 // on any host. If the endpoint cannot be listed, the error is logged and
 // nothing is listed.
-func (o *OpenAI) ListActions(ctx context.Context) []api.ActionDesc {
-	actions := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
+func (o *OpenAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+	actions, err := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
+	if err != nil {
+		return nil, err
+	}
 	return slices.DeleteFunc(actions, func(a api.ActionDesc) bool {
 		return !isChatModel(strings.TrimPrefix(a.Name, provider+"/"))
-	})
+	}), nil
 }
 
 // ResolveAction dynamically builds a model the OpenAI endpoint exposes,

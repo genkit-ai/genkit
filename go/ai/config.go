@@ -22,14 +22,14 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
-// This file holds the typed-config plumbing shared by models, embedders, and
-// evaluators. Requests carry config as `any` on the wire; the
-// New*Action constructors wrap the user's typed function so that
+// This file holds the typed-config plumbing shared by models and embedders.
+// Requests carry config as `any` on the wire; the
+// New* constructors wrap the user's typed function so that
 // the raw value is deserialized into the Config type parameter before the
 // function runs, and the request's type-erased config slot is normalized to
 // that same converted value so the two views never disagree.
@@ -99,8 +99,8 @@ func nullableConfigSchema(schema map[string]any) map[string]any {
 // Version validation runs here, against the raw config, because conversion is
 // lossy: a "version" key sent by a JSON caller would be silently dropped when
 // deserializing into a Config type that has no such field.
-func normalizeConfig[Config any](model string, versions []string) ModelMiddleware {
-	return func(next ModelFunc) ModelFunc {
+func normalizeConfig[Config any](model string, versions []string) modelMiddleware {
+	return func(next modelFunc) modelFunc {
 		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 			if err := validateVersion(model, versions, req.Config); err != nil {
 				return nil, err
@@ -119,7 +119,7 @@ func normalizeConfig[Config any](model string, versions []string) ModelMiddlewar
 // effectiveConfigSchema) and the request input schema with its config slot
 // replaced by the null-tolerant wrapping of that schema. reqZero is the zero
 // request value to infer the input schema from and key is the config slot's
-// wire name ("options" for embedders, retrievers, and evaluators; models go
+// wire name ("options" for embedders; models go
 // through [modelConfigSchemas]).
 func actionConfigSchemas[Config any](override map[string]any, reqZero any, key string) (configSchema, inputSchema map[string]any) {
 	configSchema, enforced := configSchemas[Config](override)

@@ -22,10 +22,16 @@ import (
 	"iter"
 )
 
-type ActionRunResult[T any] struct {
-	Result  T
-	TraceId string
-	SpanId  string
+// RunResult is the result of running an action through its JSON surface: the
+// output and the trace and span IDs of the run. A run that fails after its
+// span starts still has the IDs, and the output the action produced, if any.
+type RunResult struct {
+	// Output is the action's JSON-encoded output.
+	Output json.RawMessage
+	// TraceID is the ID of the trace the run was recorded in.
+	TraceID string
+	// SpanID is the ID of the run's span.
+	SpanID string
 }
 
 // Action is the interface that all Genkit primitives (e.g. flows, models, tools) have in common.
@@ -33,10 +39,9 @@ type Action interface {
 	Registerable
 	// Name returns the name of the action.
 	Name() string
-	// RunJSON runs the action with the given JSON input and streaming callback and returns the output as JSON.
-	RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (json.RawMessage, error)
-	// RunJSONWithTelemetry runs the action with the given JSON input and streaming callback and returns the output as JSON along with telemetry info.
-	RunJSONWithTelemetry(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (*ActionRunResult[json.RawMessage], error)
+	// RunJSON runs the action with the given JSON input and streaming callback
+	// and returns the output as JSON, with the run's trace and span IDs.
+	RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error)
 	// Desc returns a descriptor of the action.
 	Desc() ActionDesc
 }
@@ -67,7 +72,7 @@ type BidiAction interface {
 	// delivered as the only chunk on the input stream, outgoing chunks are
 	// forwarded to cb, and opts carries the session init. Input is required;
 	// only a streaming session can defer it past startup.
-	RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *BidiJSONOptions) (*ActionRunResult[json.RawMessage], error)
+	RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *BidiJSONOptions) (RunResult, error)
 	// ConnectJSON starts a bidirectional streaming session using
 	// JSON-encoded messages.
 	ConnectJSON(ctx context.Context, opts *BidiJSONOptions) (BidiJSONConnection, error)
@@ -105,10 +110,7 @@ type Registerable interface {
 type ActionType string
 
 const (
-	ActionTypeRetriever        ActionType = "retriever"
-	ActionTypeIndexer          ActionType = "indexer"
 	ActionTypeEmbedder         ActionType = "embedder"
-	ActionTypeEvaluator        ActionType = "evaluator"
 	ActionTypeFlow             ActionType = "flow"
 	ActionTypeModel            ActionType = "model"
 	ActionTypeBackgroundModel  ActionType = "background-model"

@@ -20,11 +20,11 @@ import (
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	anthropicPlugin "github.com/firebase/genkit/go/plugins/anthropic"
-	"github.com/firebase/genkit/go/plugins/internal/anthropic/anthropiclive"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	anthropicPlugin "github.com/genkit-ai/genkit-go/plugins/anthropic"
+	"github.com/genkit-ai/genkit-go/plugins/internal/anthropiclive"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestPluginLive(t *testing.T) {
@@ -55,7 +55,7 @@ func TestPluginLive(t *testing.T) {
 			ai.WithModel(reasoningModel),
 			ai.WithPrompt("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much is the ball?"))
 		if err != nil {
-			t.Fatalf("Generate() error = %v", err)
+			t.Fatalf("generate() error = %v", err)
 		}
 		u := resp.Usage
 		if u == nil || u.InputTokens == 0 || u.OutputTokens == 0 || u.ThoughtsTokens == 0 {

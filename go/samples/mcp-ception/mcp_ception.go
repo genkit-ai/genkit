@@ -17,15 +17,16 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/mcp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/mcp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
 // MCP self-hosting example: Genkit serves itself through MCP
@@ -41,14 +42,17 @@ func createMCPServer() {
 	logger.FromContext(ctx).Info("Starting Genkit MCP Server")
 
 	// Initialize Genkit for the server
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a tool that generates creative content (this will be auto-exposed via MCP)
 	genkit.DefineTool(g, "genkit-brainstorm", "Generate creative ideas about a topic",
-		func(ctx *ai.ToolContext, input struct {
+		func(ctx context.Context, input struct {
 			Topic string `json:"topic" description:"The topic to brainstorm about"`
 		}) (map[string]interface{}, error) {
-			logger.FromContext(ctx.Context).Debug("Executing genkit-brainstorm tool", "topic", input.Topic)
+			logger.FromContext(ctx).Debug("Executing genkit-brainstorm tool", "topic", input.Topic)
 
 			ideas := fmt.Sprintf(`Creative Ideas for "%s":
 
@@ -100,7 +104,7 @@ Genkit is Firebase's open-source framework for building AI-powered applications.
 - Creative applications (story writing, brainstorming)
 
 ## Architecture:
-Genkit follows a plugin-based architecture where models, retrievers, evaluators, and other components are provided by plugins.`
+Genkit follows a plugin-based architecture where models, embedders, and other components are provided by plugins.`
 
 		return &ai.ResourceOutput{
 			Content: []*ai.Part{ai.NewTextPart(knowledge)},
@@ -135,10 +139,13 @@ func mcpSelfConnection() {
 	logger.FromContext(ctx).Info("Connecting to local MCP server (the sample will spawn it for you)")
 
 	// Initialize Genkit with Google AI for the client
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}),
 		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Server process is spawned automatically via stdio
 
@@ -199,7 +206,7 @@ func mcpSelfConnection() {
 	logger.FromContext(ctx).Info("")
 
 	// Convert tools to refs
-	var toolRefs []ai.ToolRef
+	var toolRefs []ai.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
@@ -217,7 +224,7 @@ func mcpSelfConnection() {
 }
 
 // runResourceDemo demonstrates referencing a resource from the MCP server in a model request.
-func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []ai.Resource) {
+func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []*ai.Resource) {
 	// Explain
 	logger.FromContext(ctx).Info("")
 	logger.FromContext(ctx).Info("Resource demo: Use a resource from our own MCP server")
@@ -262,7 +269,7 @@ func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []ai.Resou
 }
 
 // runToolDemo demonstrates enabling and calling a tool from the MCP server.
-func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolRef) {
+func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolArg) {
 	// Explain
 	logger.FromContext(ctx).Info("")
 	logger.FromContext(ctx).Info("Tool demo: Use a tool from our own MCP server")

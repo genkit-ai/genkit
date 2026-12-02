@@ -26,12 +26,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/compat_oai/xai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -42,14 +42,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	// xAI would silently authenticate with the wrong provider's key.
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 
-	defer func() {
-		got := recover()
-		if got != "xai plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&xai.XAI{}).Init(context.Background())
+	_, err := (&xai.XAI{}).Init(context.Background())
+	if err == nil || err.Error() != "xai plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 func TestPluginConfigPrecedence(t *testing.T) {
@@ -87,7 +83,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
 	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -119,7 +115,7 @@ func TestPluginCountsReasoningApart(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
 	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"))
 	if err != nil {
@@ -188,7 +184,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.3"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.3"))
 
 	if plugin.Name() != "xai" {
 		t.Fatalf("Name() = %q, want %q", plugin.Name(), "xai")
@@ -206,7 +202,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", modelID)
 			continue
 		}
-		desc := model.(api.Action).Desc()
+		desc := model.Desc()
 		if got, want := desc.Name, "xai/"+modelID; got != want {
 			t.Errorf("%s Desc().Name = %q, want %q", modelID, got, want)
 		}
@@ -339,10 +335,10 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -383,13 +379,13 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	}
 
 	plugin := &xai.XAI{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	m := genkit.LookupModel(g, "xai/grok-4.5")
 	if m == nil {
 		t.Fatalf("%s not registered by Init", "grok-4.5")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])
@@ -455,7 +451,7 @@ func TestConfigConstraintsRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	for name, tc := range map[string]struct {
 		config map[string]any
@@ -526,7 +522,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModel(xai.ModelRef("grok-4.5", &xai.ChatConfig{
@@ -577,7 +573,7 @@ func TestRequestControlsReachTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
@@ -631,7 +627,7 @@ func TestCitationsReachTheCaller(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModelName("xai/grok-4.6"),
@@ -682,7 +678,7 @@ func TestJSONConfigExtraRidesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
 	if _, err := genkit.Generate(ctx, g,
 		ai.WithPrompt("What is new?"),
@@ -722,10 +718,14 @@ func TestDynamicListingAndResolution(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	var listed *api.ActionDesc
-	for _, desc := range plugin.ListActions(ctx) {
+	gotDescs, err := plugin.ListActions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, desc := range gotDescs {
 		if desc.Name == "xai/grok-brand-new" {
 			listed = &desc
 			break
@@ -767,7 +767,7 @@ func TestConstrainedSupport(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &xai.XAI{}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	constrained := func(a api.Action) ai.ConstrainedSupport {
 		t.Helper()
@@ -789,7 +789,7 @@ func TestConstrainedSupport(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", id)
 			continue
 		}
-		if got := constrained(m.(api.Action)); got != want {
+		if got := constrained(m); got != want {
 			t.Errorf("%s constrained = %q, want %q", id, got, want)
 		}
 	}
@@ -816,7 +816,7 @@ func TestRejectedKeyIsUnauthenticated(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, body)
 		}))
-		g := genkit.Init(context.Background(), genkit.WithPlugins(&xai.XAI{
+		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&xai.XAI{
 			APIKey: "test-key",
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))

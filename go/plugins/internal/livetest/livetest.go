@@ -61,9 +61,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // gateVar is the environment variable that opts into live tests.
@@ -131,7 +131,7 @@ func runSelected() bool {
 // agent cases need. Plugin live tests build their instance with it.
 func Init(t *testing.T, plugins ...api.Plugin) *genkit.Genkit {
 	t.Helper()
-	return genkit.Init(context.Background(),
+	return genkit.MustInit(context.Background(),
 		genkit.WithPlugins(plugins...),
 		genkit.WithExperimental(),
 	)
@@ -443,11 +443,7 @@ func supportsOf(t *testing.T, g *genkit.Genkit, m ai.ModelArg) ai.ModelSupports 
 	if model == nil {
 		t.Fatalf("livetest: model %q does not resolve", m.Name())
 	}
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatalf("livetest: model %q is a %T, not an action", m.Name(), model)
-	}
-	meta, _ := action.Desc().Metadata["model"].(map[string]any)
+	meta, _ := model.Desc().Metadata["model"].(map[string]any)
 	b, err := json.Marshal(meta["supports"])
 	if err != nil {
 		t.Fatalf("livetest: model %q supports: %v", m.Name(), err)

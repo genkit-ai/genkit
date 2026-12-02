@@ -21,12 +21,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // testTypedConfig is a provider-style config struct used to exercise the
-// typed-config deserialization that New*Action constructors wrap around user
+// typed-config deserialization that the New* constructors wrap around user
 // functions.
 type testTypedConfig struct {
 	Temperature float64 `json:"temperature,omitempty"`
@@ -46,7 +46,7 @@ func TestModelTypedConfig(t *testing.T) {
 
 	var got testTypedConfig
 	var gotReqConfig any
-	m := NewModelAction("test/typed-config", nil, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
+	m := NewModel("test/typed-config", nil, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 		got = cfg
 		gotReqConfig = req.Config
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
@@ -100,7 +100,7 @@ func TestModelTypedConfig(t *testing.T) {
 func TestModelConfigNormalizedBeforeBuiltins(t *testing.T) {
 	r := registry.New()
 
-	m := NewModelAction("test/config-order", &ModelOptions{
+	m := NewModel("test/config-order", &ModelOptions{
 		Supports: &ModelSupports{Multiturn: true}, // no media support
 	}, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
@@ -118,7 +118,7 @@ func TestModelConfigNormalizedBeforeBuiltins(t *testing.T) {
 }
 
 func TestModelActionMetadata(t *testing.T) {
-	m := NewModelAction("test/model-metadata",
+	m := NewModel("test/model-metadata",
 		&ModelOptions{
 			Metadata: map[string]any{
 				"custom": "value",
@@ -142,7 +142,7 @@ func TestModelActionMetadata(t *testing.T) {
 }
 
 func TestEmbedderActionMetadata(t *testing.T) {
-	e := NewEmbedderAction("test/embedder-metadata",
+	e := NewEmbedder("test/embedder-metadata",
 		&EmbedderOptions{
 			Metadata: map[string]any{
 				"custom": "value",
@@ -165,35 +165,8 @@ func TestEmbedderActionMetadata(t *testing.T) {
 	}
 }
 
-func TestEvaluatorActionMetadata(t *testing.T) {
-	e := NewEvaluatorAction("test/evaluator-metadata",
-		&EvaluatorOptions{
-			Metadata: map[string]any{
-				"custom":    "value",
-				"evaluator": "caller values must not clobber the reserved keys",
-			},
-		},
-		func(ctx context.Context, req *EvaluatorCallbackRequest, cfg testTypedConfig) (*EvaluatorCallbackResponse, error) {
-			return &EvaluatorCallbackResponse{}, nil
-		})
-
-	metadata := e.Desc().Metadata
-	if got := metadata["custom"]; got != "value" {
-		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
-	}
-	if got := metadata["type"]; got != api.ActionTypeEvaluator {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, api.ActionTypeEvaluator)
-	}
-	evalInfo, ok := metadata["evaluator"].(map[string]any)
-	if !ok {
-		t.Errorf(`Metadata["evaluator"] = %v, want the built evaluator info map`, metadata["evaluator"])
-	} else if evalInfo["customOptions"] == nil {
-		t.Errorf(`Metadata["evaluator"]["customOptions"] = nil, want the inferred config schema advertised`)
-	}
-}
-
 func TestBackgroundModelActionMetadata(t *testing.T) {
-	bm := NewBackgroundModelAction("test/bg-metadata",
+	bm := NewBackgroundModel("test/bg-metadata",
 		&BackgroundModelOptions{
 			ModelOptions: ModelOptions{
 				Metadata: map[string]any{"inner": "kept", "shared": "inner"},
@@ -232,7 +205,7 @@ func TestBackgroundModelActionMetadata(t *testing.T) {
 func TestBackgroundModelConfigValidation(t *testing.T) {
 	r := registry.New()
 
-	bm := NewBackgroundModelAction("test/bg-typed-config", nil,
+	bm := NewBackgroundModel("test/bg-typed-config", nil,
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig) (*ModelOperation, error) {
 			return &ModelOperation{ID: "op1", Done: false}, nil
 		},
@@ -267,7 +240,7 @@ func TestBackgroundModelConfigValidation(t *testing.T) {
 // drops it, not have it rejected by the closed inferred schema.
 func TestModelVersionWithTypedConfig(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/versioned", &ModelOptions{Versions: []string{"v1"}},
+	m := NewModel("test/versioned", &ModelOptions{Versions: []string{"v1"}},
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -319,7 +292,7 @@ type nilableConfig struct {
 // make enforcement worth having, so unknown and mistyped fields still fail.
 func TestInferredConfigSchemaToleratesNulls(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/nilable", &ModelOptions{},
+	m := NewModel("test/nilable", &ModelOptions{},
 		func(ctx context.Context, req *ModelRequest, cfg nilableConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -366,7 +339,7 @@ func TestInferredConfigSchemaToleratesNulls(t *testing.T) {
 // when a model declares no versions, so advertising the key there would offer
 // a config field that can only ever error.
 func TestModelWithoutVersionsHidesVersionProperty(t *testing.T) {
-	m := NewModelAction("test/unversioned", &ModelOptions{},
+	m := NewModel("test/unversioned", &ModelOptions{},
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -378,7 +351,7 @@ func TestModelWithoutVersionsHidesVersionProperty(t *testing.T) {
 
 // advertisedConfigProps returns the properties of the config schema a model
 // advertises to the dev UI.
-func advertisedConfigProps(t *testing.T, m *ModelAction) map[string]any {
+func advertisedConfigProps(t *testing.T, m *Model) map[string]any {
 	t.Helper()
 	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
@@ -405,7 +378,7 @@ type strictFieldConfig struct {
 
 func TestPartialConfigNotRequired(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/partial-config", nil,
+	m := NewModel("test/partial-config", nil,
 		func(ctx context.Context, req *ModelRequest, cfg strictFieldConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -436,7 +409,7 @@ func TestPointerConfigNilStaysNil(t *testing.T) {
 	r := registry.New()
 	var gotCfg *testTypedConfig
 	var gotReqConfig any
-	m := NewModelAction("test/pointer-config", nil,
+	m := NewModel("test/pointer-config", nil,
 		func(ctx context.Context, req *ModelRequest, cfg *testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			gotCfg = cfg
 			gotReqConfig = req.Config
@@ -477,7 +450,7 @@ func TestPointerConfigNilStaysNil(t *testing.T) {
 // types.
 func TestCallerRequestNotMutated(t *testing.T) {
 	r := registry.New()
-	m := NewModelAction("test/no-mutation", nil,
+	m := NewModel("test/no-mutation", nil,
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
@@ -492,29 +465,16 @@ func TestCallerRequestNotMutated(t *testing.T) {
 		t.Errorf("req.Config = %#v, want the caller's raw map left untouched", req.Config)
 	}
 
-	ret := NewRetrieverAction("test/no-mutation-retriever", nil,
-		func(ctx context.Context, req *RetrieverRequest, cfg testTypedConfig) (*RetrieverResponse, error) {
-			return &RetrieverResponse{}, nil
-		})
-	ret.Register(r)
-
-	rreq := &RetrieverRequest{Query: DocumentFromText("q", nil), Options: raw}
-	if _, err := ret.Retrieve(context.Background(), rreq); err != nil {
-		t.Fatalf("Retrieve() unexpected error: %v", err)
-	}
-	if got, ok := rreq.Options.(map[string]any); !ok || got["temperature"] != 0.5 {
-		t.Errorf("req.Options = %#v, want the caller's raw map left untouched", rreq.Options)
-	}
 }
 
 func TestModelConfigSchemaInference(t *testing.T) {
-	newFn := func() ModelActionFunc[testTypedConfig] {
+	newFn := func() ModelFunc[testTypedConfig] {
 		return func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		}
 	}
 
-	configSchemaOf := func(t *testing.T, m *ModelAction) any {
+	configSchemaOf := func(t *testing.T, m *Model) any {
 		t.Helper()
 		desc := m.Desc()
 		modelMeta, ok := desc.Metadata["model"].(map[string]any)
@@ -525,7 +485,7 @@ func TestModelConfigSchemaInference(t *testing.T) {
 	}
 
 	t.Run("inferred from Config type", func(t *testing.T) {
-		m := NewModelAction("test/inferred-schema", nil, newFn())
+		m := NewModel("test/inferred-schema", nil, newFn())
 		schema, ok := configSchemaOf(t, m).(map[string]any)
 		if !ok {
 			t.Fatalf("customOptions = %v, want inferred schema map", configSchemaOf(t, m))
@@ -541,7 +501,7 @@ func TestModelConfigSchemaInference(t *testing.T) {
 
 	t.Run("explicit ConfigSchema wins", func(t *testing.T) {
 		override := map[string]any{"type": "object", "properties": map[string]any{"custom": map[string]any{"type": "string"}}}
-		m := NewModelAction("test/override-schema", &ModelOptions{ConfigSchema: override}, newFn())
+		m := NewModel("test/override-schema", &ModelOptions{ConfigSchema: override}, newFn())
 		schema, ok := configSchemaOf(t, m).(map[string]any)
 		if !ok {
 			t.Fatalf("customOptions missing")
@@ -553,28 +513,18 @@ func TestModelConfigSchemaInference(t *testing.T) {
 	})
 
 	t.Run("any config infers no schema", func(t *testing.T) {
-		m := NewModelAction("test/any-schema", nil, func(ctx context.Context, req *ModelRequest, cfg any, cb ModelStreamCallback) (*ModelResponse, error) {
+		m := NewModel("test/any-schema", nil, func(ctx context.Context, req *ModelRequest, cfg any, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
 		if s, _ := configSchemaOf(t, m).(map[string]any); len(s) != 0 {
 			t.Errorf("customOptions = %v, want no inferred schema for any config", s)
 		}
 	})
-
-	t.Run("deprecated NewModel behaves like any config", func(t *testing.T) {
-		m := NewModel("test/legacy-schema", nil, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
-		})
-		if s, _ := configSchemaOf(t, m.(*ModelAction)).(map[string]any); len(s) != 0 {
-			t.Errorf("customOptions = %v, want no inferred schema for legacy models", s)
-		}
-	})
 }
 
-// TestDeprecatedModelPassesConfigThrough pins the compatibility contract of
-// the deprecated untyped constructors: any config value, including another
-// provider's struct, still reaches the model function unconverted.
-func TestDeprecatedModelPassesConfigThrough(t *testing.T) {
+// TestAnyConfigPassesThrough pins that a model whose Config is any receives
+// any config value, including another provider's struct, unconverted.
+func TestAnyConfigPassesThrough(t *testing.T) {
 	r := registry.New()
 
 	var gotConfig any
@@ -601,7 +551,7 @@ func TestEmbedderTypedConfig(t *testing.T) {
 
 	var got testTypedConfig
 	var gotReqOptions any
-	e := NewEmbedderAction("test/typed-config-embedder", nil, func(ctx context.Context, req *EmbedRequest, cfg testTypedConfig) (*EmbedResponse, error) {
+	e := NewEmbedder("test/typed-config-embedder", nil, func(ctx context.Context, req *EmbedRequest, cfg testTypedConfig) (*EmbedResponse, error) {
 		got = cfg
 		gotReqOptions = req.Options
 		return &EmbedResponse{}, nil
@@ -622,121 +572,5 @@ func TestEmbedderTypedConfig(t *testing.T) {
 	req = &EmbedRequest{Options: otherProviderConfig{Temperature: 0.1}}
 	if _, err := e.Embed(context.Background(), req); err == nil || !strings.Contains(err.Error(), "invalid config type") {
 		t.Fatalf("Embed() error = %v, want invalid config type error", err)
-	}
-}
-
-func TestEvaluatorTypedConfig(t *testing.T) {
-	r := registry.New()
-
-	var got testTypedConfig
-	e := NewEvaluatorAction("test/typed-config-evaluator", nil, func(ctx context.Context, req *EvaluatorCallbackRequest, cfg testTypedConfig) (*EvaluatorCallbackResponse, error) {
-		got = cfg
-		return &EvaluatorCallbackResponse{
-			TestCaseId: req.Input.TestCaseId,
-			Evaluation: []Score{{Id: "s", Score: 1, Status: ScoreStatusPass.String()}},
-		}, nil
-	})
-	e.Register(r)
-
-	req := &EvaluatorRequest{
-		Dataset:      []*Example{{TestCaseId: "tc1", Input: "in"}},
-		EvaluationId: "run1",
-		Options:      &testTypedConfig{Temperature: 0.3},
-	}
-	if _, err := e.Evaluate(context.Background(), req); err != nil {
-		t.Fatalf("Evaluate() unexpected error: %v", err)
-	}
-	if got.Temperature != 0.3 {
-		t.Errorf("config = %+v, want Temperature 0.3", got)
-	}
-
-	var gotBatch testTypedConfig
-	be := NewBatchEvaluatorAction("test/typed-config-batch-evaluator", nil, func(ctx context.Context, req *EvaluatorRequest, cfg testTypedConfig) (*EvaluatorResponse, error) {
-		gotBatch = cfg
-		return &EvaluatorResponse{}, nil
-	})
-	be.Register(r)
-	breq := &EvaluatorRequest{
-		Dataset:      []*Example{{TestCaseId: "tc1", Input: "in"}},
-		EvaluationId: "run2",
-		Options:      map[string]any{"temperature": 0.8},
-	}
-	if _, err := be.Evaluate(context.Background(), breq); err != nil {
-		t.Fatalf("Evaluate() unexpected error: %v", err)
-	}
-	if gotBatch.Temperature != 0.8 {
-		t.Errorf("config = %+v, want Temperature 0.8", gotBatch)
-	}
-}
-
-func TestRetrieverTypedConfig(t *testing.T) {
-	r := registry.New()
-
-	var got testTypedConfig
-	var gotReqOptions any
-	ret := NewRetrieverAction("test/typed-config-retriever", nil, func(ctx context.Context, req *RetrieverRequest, cfg testTypedConfig) (*RetrieverResponse, error) {
-		got = cfg
-		gotReqOptions = req.Options
-		return &RetrieverResponse{}, nil
-	})
-	ret.Register(r)
-
-	req := &RetrieverRequest{Query: DocumentFromText("q", nil), Options: map[string]any{"maxTokens": 7}}
-	if _, err := ret.Retrieve(context.Background(), req); err != nil {
-		t.Fatalf("Retrieve() unexpected error: %v", err)
-	}
-	if got.MaxTokens != 7 {
-		t.Errorf("config = %+v, want MaxTokens 7", got)
-	}
-	if gotReqOptions != any(got) {
-		t.Errorf("req.Options = %#v, want normalized to %#v", gotReqOptions, got)
-	}
-
-	req = &RetrieverRequest{Query: DocumentFromText("q", nil), Options: otherProviderConfig{Temperature: 0.1}}
-	if _, err := ret.Retrieve(context.Background(), req); err == nil || !strings.Contains(err.Error(), "invalid config type") {
-		t.Fatalf("Retrieve() error = %v, want invalid config type error", err)
-	}
-}
-
-func TestRetrieverConfigSchemaInference(t *testing.T) {
-	ret := NewRetrieverAction("test/inferred-retriever", nil, func(ctx context.Context, req *RetrieverRequest, cfg testTypedConfig) (*RetrieverResponse, error) {
-		return &RetrieverResponse{}, nil
-	})
-
-	md, ok := ret.Desc().Metadata["retriever"].(map[string]any)
-	if !ok {
-		t.Fatalf("retriever metadata missing: %v", ret.Desc().Metadata)
-	}
-	schema, ok := md["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions is not an inferred schema: %v", md["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok || props["temperature"] == nil || props["maxTokens"] == nil {
-		t.Errorf("inferred config schema = %v, want temperature and maxTokens", schema)
-	}
-}
-
-func TestRetrieverActionMetadata(t *testing.T) {
-	ret := NewRetrieverAction("test/retriever-metadata",
-		&RetrieverOptions{
-			Metadata: map[string]any{
-				"custom":    "value",
-				"retriever": "caller values must not clobber the reserved keys",
-			},
-		},
-		func(ctx context.Context, req *RetrieverRequest, cfg testTypedConfig) (*RetrieverResponse, error) {
-			return &RetrieverResponse{}, nil
-		})
-
-	metadata := ret.Desc().Metadata
-	if got := metadata["custom"]; got != "value" {
-		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
-	}
-	if got := metadata["type"]; got != api.ActionTypeRetriever {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, api.ActionTypeRetriever)
-	}
-	if _, ok := metadata["retriever"].(map[string]any); !ok {
-		t.Errorf(`Metadata["retriever"] = %v, want the built retriever info map`, metadata["retriever"])
 	}
 }

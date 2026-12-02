@@ -32,14 +32,15 @@ package openrouter
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -537,7 +538,7 @@ func (o *OpenRouter) Name() string {
 // Init implements genkit.Plugin. It registers no models: OpenRouter's catalog
 // is too large and too fast-moving to enumerate, so every model is resolved on
 // demand by [OpenRouter.ResolveAction].
-func (o *OpenRouter) Init(ctx context.Context) []api.Action {
+func (o *OpenRouter) Init(ctx context.Context) ([]api.Action, error) {
 	baseURL := os.Getenv("OPENROUTER_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -548,7 +549,7 @@ func (o *OpenRouter) Init(ctx context.Context) []api.Action {
 		apiKey = os.Getenv("OPENROUTER_API_KEY")
 	}
 	if apiKey == "" {
-		panic("openrouter plugin initialization failed: apiKey is required")
+		return nil, errors.New("openrouter plugin initialization failed: apiKey is required")
 	}
 
 	opts := []option.RequestOption{
@@ -599,8 +600,8 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 // so listing the catalog would put megabytes on every reflection poll for a
 // list nobody reads in full. Models stay reachable by name through
 // [OpenRouter.ResolveAction].
-func (o *OpenRouter) ListActions(ctx context.Context) []api.ActionDesc {
-	return nil
+func (o *OpenRouter) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+	return nil, nil
 }
 
 // ResolveAction dynamically builds a model served by OpenRouter, described by

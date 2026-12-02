@@ -28,18 +28,18 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/otelgenai/internal/genai"
+	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
 // defineToolCallingModel defines a model that requests the getWeather tool on
 // its first turn and answers on the second.
-func defineToolCallingModel(g *genkit.Genkit) *ai.ModelAction {
-	return genkit.DefineModelAction(g, "test/weather-bot",
+func defineToolCallingModel(g *genkit.Genkit) *ai.Model {
+	return genkit.DefineModel(g, "test/weather-bot",
 		&ai.ModelOptions{Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
 		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
@@ -64,10 +64,10 @@ func defineToolCallingModel(g *genkit.Genkit) *ai.ModelAction {
 func TestGenkitToolAndModel(t *testing.T) {
 	sr := setup(t, &Options{EmitToolSpans: true})
 	ctx := context.Background()
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 
 	tool := genkit.DefineTool(g, "getWeather", "gets the weather",
-		func(ctx *ai.ToolContext, city string) (string, error) { return "sunny in " + city, nil })
+		func(ctx context.Context, city string) (string, error) { return "sunny in " + city, nil })
 	model := defineToolCallingModel(g)
 
 	if _, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("weather?"), ai.WithTools(tool)); err != nil {

@@ -21,8 +21,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // This example demonstrates defining a simple flow.
@@ -68,7 +68,7 @@ func ExampleNewStreamingFlow() {
 
 	// Use Stream() iterator to receive chunks
 	iter := flow.Stream(context.Background(), 3)
-	iter(func(val *core.StreamingFlowValue[string, int], err error) bool {
+	iter(func(val *core.FlowStreamValue[string, int], err error) bool {
 		if err != nil {
 			fmt.Println("Error:", err)
 			return false
@@ -76,7 +76,7 @@ func ExampleNewStreamingFlow() {
 		if val.Done {
 			fmt.Println("Result:", val.Output)
 		} else {
-			fmt.Println("Count:", val.Stream)
+			fmt.Println("Count:", val.Chunk)
 		}
 		return true
 	})
@@ -95,14 +95,14 @@ func ExampleRun() {
 	flow := core.NewFlow("pipeline",
 		func(ctx context.Context, input string) (string, error) {
 			// Each Run creates a traced step visible in the Dev UI
-			upper, err := core.Run(ctx, "toUpper", func() (string, error) {
+			upper, err := core.Run(ctx, "toUpper", func(ctx context.Context) (string, error) {
 				return strings.ToUpper(input), nil
 			})
 			if err != nil {
 				return "", err
 			}
 
-			result, err := core.Run(ctx, "addPrefix", func() (string, error) {
+			result, err := core.Run(ctx, "addPrefix", func(ctx context.Context) (string, error) {
 				return "RESULT: " + upper, nil
 			})
 			return result, err
@@ -117,23 +117,6 @@ func ExampleRun() {
 	}
 	fmt.Println(result)
 	// Output: RESULT: HELLO
-}
-
-// This example demonstrates registering a schema inferred from a Go type.
-func ExampleInferSchemaMap() {
-	r := registry.New()
-
-	// Define a struct type
-	type Person struct {
-		Name string `json:"name"`
-		Age  int    `json:"age"`
-	}
-
-	// Register the inferred schema; it can then be referenced in .prompt files
-	r.RegisterSchema("Person", core.InferSchemaMap(Person{}))
-
-	fmt.Println("Schema registered")
-	// Output: Schema registered
 }
 
 // This example demonstrates registering a schema from a map.
@@ -181,19 +164,4 @@ func ExampleChainMiddleware() {
 	// Before: hello
 	// After: HELLO
 	// Final: HELLO
-}
-
-// This example demonstrates creating user-facing errors.
-func ExampleNewPublicError() {
-	// Create a user-facing error with details
-	err := core.NewPublicError(core.INVALID_ARGUMENT, "Invalid email format", map[string]any{
-		"field": "email",
-		"value": "not-an-email",
-	})
-
-	fmt.Println("Status:", err.Status)
-	fmt.Println("Message:", err.Message)
-	// Output:
-	// Status: INVALID_ARGUMENT
-	// Message: Invalid email format
 }

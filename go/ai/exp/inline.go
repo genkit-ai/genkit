@@ -16,7 +16,7 @@
 
 package exp
 
-import "github.com/firebase/genkit/go/ai"
+import "github.com/genkit-ai/genkit-go/v2/ai"
 
 // InlinePrompt is an inline prompt definition for an agent: the list of
 // [ai.PromptOption] values that configure the agent's prompt. Pass one to

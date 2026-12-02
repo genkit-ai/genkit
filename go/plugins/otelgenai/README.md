@@ -2,7 +2,7 @@
 
 OpenTelemetry GenAI semantic-conventions instrumentation for Genkit Go.
 
-Import path: `github.com/firebase/genkit/go/plugins/otelgenai`
+Import path: `github.com/genkit-ai/genkit-go/plugins/otelgenai`
 
 This plugin maps Genkit actions to the [OpenTelemetry GenAI semantic
 conventions](https://github.com/open-telemetry/semantic-conventions-genai):
@@ -28,10 +28,10 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/firebase/genkit/go/core/tracing"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/otelgenai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/otelgenai"
 )
 
 // 1. The app owns the OTel SDK (point the exporter at your OTLP collector).
@@ -44,7 +44,10 @@ tracing.SetInstrumentation(otelgenai.New(&otelgenai.Options{
 }))
 
 // 3. Use Genkit as usual.
-g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 To also keep Genkit's default `genkit:*` OpenTelemetry spans, list both

@@ -95,11 +95,11 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
-	systemonex "github.com/firebase/genkit/go/plugins/systemone/exp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	systemonex "github.com/genkit-ai/genkit-go/plugins/systemone/exp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -321,10 +321,13 @@ func main() {
 	// jev is reached through OpenRouter's Decisions API here. The questions
 	// and the answers are the same on TypeSafe's own API or any other server
 	// that speaks System One; only the plugin and the model name differ.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(systemonex.OpenRouter(), &googlegenai.GoogleAI{}),
 		genkit.WithPromptFS(promptsFS),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// The prompt file names its input and output schemas; the decision type
 	// is registered like any other, and keeps its questions.

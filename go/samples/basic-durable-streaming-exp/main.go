@@ -63,9 +63,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/firebase/genkit/go/core/x/streaming"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 )
 
 type (
@@ -89,7 +89,10 @@ type (
 func main() {
 	ctx := context.Background()
 
-	g := genkit.Init(ctx)
+	g, err := genkit.Init(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// A slow flow, so there is time to reconnect while it is still running.
 	countdown := genkit.DefineStreamingFlow(g, "countdown",

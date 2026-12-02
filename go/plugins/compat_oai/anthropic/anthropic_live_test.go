@@ -17,9 +17,9 @@ package anthropic_test
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/plugins/compat_oai/anthropic"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
-	"github.com/firebase/genkit/go/plugins/internal/oailive"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
 )
 
 func TestPluginLive(t *testing.T) {

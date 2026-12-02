@@ -20,8 +20,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -57,8 +57,8 @@ func (ch *chatHistoryStore) Retrieve(sessionID string) chatHistory {
 	return ch.preamble
 }
 
-func setup03(g *genkit.Genkit, m ai.Model) error {
-	chatPreamblePrompt := genkit.DefinePrompt(g, "s03_chatPreamble",
+func setup03(g *genkit.Genkit, m *ai.Model) error {
+	chatPreamblePrompt := genkit.DefinePrompt[any](g, "s03_chatPreamble",
 		// The turns are a template, so the menu listing is rendered from the
 		// input. Values passed to WithMessages would be used verbatim.
 		ai.WithMessagesTemplate(`{{role "user"}}Hi. What's on the menu today?
@@ -80,7 +80,7 @@ Do you have any questions about the menu?`),
 		}),
 	)
 
-	menuData, err := menu(&ai.ToolContext{Context: context.Background()}, nil)
+	menuData, err := menu(context.Background(), nil)
 	if err != nil {
 		return err
 	}

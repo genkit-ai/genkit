@@ -25,9 +25,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +46,7 @@ const (
 
 // Surfaces is the A2UI [ai.Middleware]: it lets the model stream UI surfaces
 // drawn from a catalog. Add it to a generate call with
-// [github.com/firebase/genkit/go/ai.WithUse].
+// [github.com/genkit-ai/genkit-go/v2/ai.WithUse].
 //
 // Example:
 //
@@ -235,9 +235,12 @@ func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
 // the Dev UI and can be referenced by name (for example from a prompt file's
 // `use:` list). Registering the plugin is optional: the middleware works when
 // passed directly to [ai.WithUse]. Register it with
-// [github.com/firebase/genkit/go/genkit.WithPlugins] during Init:
+// [github.com/genkit-ai/genkit-go/v2.WithPlugins] during Init:
 //
-//	g := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}))
+//	g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 // The plugin carries no settings; every option lives on the per-call [Surfaces].
 type A2UI struct{}
@@ -247,7 +250,7 @@ type A2UI struct{}
 func (p *A2UI) Name() string { return provider }
 
 // Init implements [api.Plugin]. A2UI registers no actions.
-func (p *A2UI) Init(ctx context.Context) []api.Action { return nil }
+func (p *A2UI) Init(ctx context.Context) ([]api.Action, error) { return nil, nil }
 
 // Middlewares implements [ai.MiddlewarePlugin], exposing the [Surfaces]
 // middleware descriptor to Genkit.

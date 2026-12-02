@@ -23,9 +23,9 @@ import (
 
 	"firebase.google.com/go/v4/auth"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // AuthContext is the context of an authenticated request.

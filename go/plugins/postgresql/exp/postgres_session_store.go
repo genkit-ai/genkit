@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package exp provides experimental PostgreSQL integrations for Genkit's agent
-// runtime (see [github.com/firebase/genkit/go/ai/exp]).
+// runtime (see [github.com/genkit-ai/genkit-go/v2/ai/exp]).
 //
 // The [PostgresSessionStore] persists agent session snapshots in PostgreSQL. It
 // resolves its connection pool from the PostgreSQL plugin registered with the
@@ -25,9 +25,12 @@
 //		postgresql.WithCloudSQLInstance("my-project", "us-central1", "my-instance"),
 //		postgresql.WithDatabase("my-database"))
 //	// handle err; postgresql.WithPool(pool) connects to any other PostgreSQL
-//	g := genkit.Init(ctx,
+//	g, err := genkit.Init(ctx,
 //		genkit.WithExperimental(),
 //		genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))
+//	if err != nil {
+//		log.Fatal(err)
+//	}
 //
 //	store, err := exp.NewPostgresSessionStore[MyState](ctx, g)
 //	// handle err
@@ -55,10 +58,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	aix "github.com/firebase/genkit/go/ai/exp"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/postgresql"
+	"github.com/genkit-ai/genkit-go/plugins/postgresql"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // Values of the kind column.
@@ -86,7 +89,7 @@ const (
 	// layoutComment marks a table this store created, and the version of its
 	// layout, so a later version can recognize and migrate it. The DDL quotes
 	// it as a string literal, so it must not contain a single quote.
-	layoutComment = "Genkit agent session snapshots, layout 1 (github.com/firebase/genkit/go/plugins/postgresql/exp)"
+	layoutComment = "Genkit agent session snapshots, layout 1 (github.com/genkit-ai/genkit-go/plugins/postgresql/exp)"
 )
 
 // txOptions runs the store's transactions at READ COMMITTED, whatever the
@@ -227,7 +230,7 @@ func resolvePool(g *genkit.Genkit) (*pgxpool.Pool, error) {
 	if plugin == nil {
 		return nil, errors.New("PostgreSQL plugin not found.\n" +
 			"  Pass the PostgreSQL plugin to genkit.Init():\n" +
-			"    g := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))")
+			"    g, err := genkit.Init(ctx, genkit.WithPlugins(&postgresql.Postgres{Engine: engine}))")
 	}
 	p, ok := plugin.(*postgresql.Postgres)
 	if !ok {

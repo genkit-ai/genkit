@@ -18,17 +18,17 @@ package modelgarden
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/vertex"
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 
-	"github.com/firebase/genkit/go/plugins/internal"
-	ant "github.com/firebase/genkit/go/plugins/internal/anthropic"
+	anthropicplugin "github.com/genkit-ai/genkit-go/plugins/anthropic"
 )
 
 const pluginName = "vertex-model-garden-anthropic"
@@ -50,14 +50,17 @@ func (a *Anthropic) Name() string {
 
 // Init initializes the VertexAI Model Garden for Anthropic plugin and all its known models.
 // After calling Init, you may call [DefineModel] to create and register any additional models.
-func (a *Anthropic) Init(ctx context.Context) []api.Action {
+func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
-		panic("plugin already initialized")
+		return nil, errors.New("plugin already initialized")
 	}
 
-	projectID, location := resolveVertexMaasEnv(a.ProjectID, a.Location)
+	projectID, location, err := resolveVertexMaasEnv(a.ProjectID, a.Location)
+	if err != nil {
+		return nil, err
+	}
 
 	c := anthropic.NewClient(
 		vertex.WithGoogleAuth(ctx, location, projectID, "https://www.googleapis.com/auth/cloud-platform"),
@@ -72,16 +75,16 @@ func (a *Anthropic) Init(ctx context.Context) []api.Action {
 		// The catalog stores bare display names ("Claude Opus 4.6"). Prefix
 		// the provider so these sit alongside the other Vertex AI models in a
 		// picker instead of looking like they came from somewhere else.
-		opts.Label = internal.ProviderLabel(ant.DisplayName(provider), opts.Label)
-		actions = append(actions, ant.NewModel(a.client, provider, name, opts))
+		opts.Label = providerLabel(vertexLabel, opts.Label)
+		actions = append(actions, anthropicplugin.NewModel(a.client, provider, name, opts))
 	}
 
-	return actions
+	return actions, nil
 }
 
 // AnthropicModel returns the [ai.Model] with the given id.
 // It returns nil if the model was not defined
-func AnthropicModel(g *genkit.Genkit, id string) ai.Model {
+func AnthropicModel(g *genkit.Genkit, id string) *ai.Model {
 	return genkit.LookupModel(g, api.NewName(provider, id))
 }
 
@@ -90,7 +93,7 @@ func AnthropicModel(g *genkit.Genkit, id string) ai.Model {
 // the result to ai.WithModel contributes only that name and serves the request
 // with a model resolved from it instead. Pass the result to
 // [genkit.RegisterAction] to make these capabilities the ones used.
-func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, error) {
+func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.initted {
@@ -99,5 +102,5 @@ func (a *Anthropic) DefineModel(name string, opts *ai.ModelOptions) (ai.Model, e
 	if opts == nil {
 		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
 	}
-	return ant.NewModel(a.client, provider, name, *opts), nil
+	return anthropicplugin.NewModel(a.client, provider, name, *opts), nil
 }

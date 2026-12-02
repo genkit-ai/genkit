@@ -34,17 +34,20 @@ plugin struct fields.
 import (
     "context"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/anthropic"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/anthropic"
 )
 
 ctx := context.Background()
-g := genkit.Init(
+g, err := genkit.Init(
     ctx,
     genkit.WithPlugins(&anthropic.Anthropic{}),
     genkit.WithDefaultModel("anthropic/claude-sonnet-5-5"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
 response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain constitutional AI."))
 ```
@@ -83,9 +86,9 @@ so alias one of them:
 import (
     sdk "github.com/anthropics/anthropic-sdk-go"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/anthropic"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/anthropic"
 )
 
 response, err := genkit.Generate(ctx, g,

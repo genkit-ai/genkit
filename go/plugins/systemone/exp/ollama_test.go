@@ -22,9 +22,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/systemone/systemonetest"
+	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestOllama(t *testing.T) {
@@ -33,7 +33,7 @@ func TestOllama(t *testing.T) {
 	t.Cleanup(srv.Close)
 	p := Ollama()
 	p.BaseURL = srv.URL
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 	const png = "iVBORw0KGgo="
 
 	t.Run("images as raw base64", func(t *testing.T) {
@@ -74,7 +74,10 @@ func TestOllama(t *testing.T) {
 	})
 
 	t.Run("lists clef", func(t *testing.T) {
-		descs := p.ListActions(t.Context())
+		descs, err := p.ListActions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(descs) != 1 || descs[0].Name != "ollama-decisions/clef" {
 			t.Errorf("listed %d actions, want ollama-decisions/clef alone", len(descs))
 		}

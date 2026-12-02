@@ -46,11 +46,11 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	middlewarex "github.com/firebase/genkit/go/plugins/middleware/exp"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
 // HuntRequest is what both flows take. The Dev UI pre-fills its form from
@@ -76,13 +76,16 @@ func main() {
 
 	// Registering the experimental Middleware plugin exposes Budget to the
 	// Dev UI.
-	g := genkit.Init(ctx,
+	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &middlewarex.Middleware{}),
 		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 	)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	openBox := genkit.DefineTool(g, "openBox", "Opens a numbered box and says what is inside.",
-		func(ctx *ai.ToolContext, in struct {
+		func(ctx context.Context, in struct {
 			Box int `json:"box"`
 		}) (string, error) {
 			if note, ok := boxes[in.Box]; ok {

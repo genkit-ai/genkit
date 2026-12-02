@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // NormalizedMessages is a message list split into system instructions and the

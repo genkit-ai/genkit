@@ -22,7 +22,7 @@ The plugin supports a wide range of capabilities, relying on the models you have
 ### Installation
 
 ```bash
-go get github.com/firebase/genkit/go/plugins/ollama
+go get github.com/genkit-ai/genkit-go/plugins/ollama
 ```
 
 ### Configuration
@@ -33,8 +33,8 @@ You can configure the Ollama plugin with your server address. By default, Ollama
 import (
  "context"
 
- "github.com/firebase/genkit/go/genkit"
- "github.com/firebase/genkit/go/plugins/ollama"
+ genkit "github.com/genkit-ai/genkit-go/v2"
+ "github.com/genkit-ai/genkit-go/plugins/ollama"
 )
 
 func main() {
@@ -46,7 +46,10 @@ func main() {
   Timeout:       60,                       // Optional: Response timeout in seconds (default: 30)
  }
 
- g := genkit.Init(ctx, genkit.WithPlugins(o))
+ g, err := genkit.Init(ctx, genkit.WithPlugins(o))
+ if err != nil {
+     log.Fatal(err)
+ }
 }
 ```
 
@@ -90,9 +93,9 @@ import (
  "fmt"
  "log"
 
- "github.com/firebase/genkit/go/ai"
- "github.com/firebase/genkit/go/genkit"
- "github.com/firebase/genkit/go/plugins/ollama"
+ genkit "github.com/genkit-ai/genkit-go/v2"
+ "github.com/genkit-ai/genkit-go/v2/ai"
+ "github.com/genkit-ai/genkit-go/plugins/ollama"
 )
 
 func main() {
@@ -120,7 +123,7 @@ The plugin provides an `ollama.Ptr` helper function to easily initialize optiona
 :::
 
 ```go
-import "github.com/firebase/genkit/go/plugins/ollama"
+import "github.com/genkit-ai/genkit-go/plugins/ollama"
 
 resp, err := genkit.Generate(ctx, g,
  ai.WithModel(m),
@@ -151,7 +154,7 @@ m := ollama.Model(g, "llama3.1")
 
 // Define a tool
 weatherTool := genkit.DefineTool(g, "getWeather", "gets the weather",
- func(ctx *ai.ToolContext, input *WeatherInput) (*WeatherOutput, error) {
+ func(ctx context.Context, input *WeatherInput) (*WeatherOutput, error) {
   return &WeatherOutput{Temp: 72}, nil
  },
 )

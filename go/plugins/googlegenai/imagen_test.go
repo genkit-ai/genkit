@@ -19,7 +19,7 @@ package googlegenai
 import (
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 

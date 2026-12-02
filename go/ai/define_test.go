@@ -17,60 +17,65 @@
 package ai
 
 import (
-	"github.com/firebase/genkit/go/core/api"
+	"context"
+
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
 // removed registry-taking Define functions so tests stay concise.
 
-func defineModel(r api.Registry, name string, opts *ModelOptions, fn ModelFunc) Model {
-	m := NewModel(name, opts, fn)
+func defineModel(r api.Registry, name string, opts *ModelOptions, fn modelFunc) *Model {
+	m := NewModel(name, opts, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return fn(ctx, req, cb)
+	})
 	m.Register(r)
 	return m
 }
 
-func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn EmbedderFunc) Embedder {
-	e := NewEmbedder(name, opts, fn)
+func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) *Embedder {
+	e := NewEmbedder(name, opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+		return fn(ctx, req)
+	})
 	e.Register(r)
 	return e
 }
 
-func defineEvaluator(r api.Registry, name string, opts *EvaluatorOptions, fn EvaluatorFunc) Evaluator {
-	e := NewEvaluator(name, opts, fn)
-	e.Register(r)
-	return e
-}
-
-func defineBatchEvaluator(r api.Registry, name string, opts *EvaluatorOptions, fn BatchEvaluatorFunc) Evaluator {
-	e := NewBatchEvaluator(name, opts, fn)
-	e.Register(r)
-	return e
-}
-
-func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *ToolAction[In, Out] {
+func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
 	t := NewTool(name, description, fn, opts...)
 	t.Register(r)
 	return t
 }
 
-func defineMultipartTool[In any](r api.Registry, name, description string, fn MultipartToolFunc[In], opts ...ToolOption) *ToolAction[In, *MultipartToolResponse] {
-	t := NewMultipartTool(name, description, fn, opts...)
+// defineMultipartTool registers a tool made by [newMultipartTool].
+func defineMultipartTool[In any](r api.Registry, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+	t := newMultipartTool(name, description, fn, opts...)
 	t.Register(r)
 	return t
 }
 
-func defineRetriever(r api.Registry, name string, opts *RetrieverOptions, fn RetrieverFunc) Retriever {
-	ret := NewRetriever(name, opts, fn)
-	ret.Register(r)
-	return ret
+// newMultipartTool makes a tool that builds its whole response envelope,
+// splitting it the way a tool does through the ai/tool verbs: the output is
+// returned, and the content and metadata are attached to the call.
+func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+	return NewTool(name, description, func(ctx context.Context, in In) (any, error) {
+		resp, err := fn(ctx, in)
+		if err != nil || resp == nil {
+			return nil, err
+		}
+		if sink := base.ToolPartSinkKey.FromContext(ctx); sink != nil {
+			for _, p := range resp.Content {
+				sink.Add(p)
+			}
+			sink.AddMetadata(resp.Metadata)
+		}
+		return resp.Output, nil
+	}, opts...)
 }
 
-func defineResource(r api.Registry, name string, opts *ResourceOptions, fn ResourceFunc) Resource {
+func defineResource(r api.Registry, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
 	res := NewResource(name, opts, fn)
 	res.Register(r)
 	return res
-}
-
-func defineToolWithInputSchema[Out any](r api.Registry, name, description string, inputSchema map[string]any, fn ToolFunc[any, Out]) *ToolAction[any, Out] {
-	return defineTool(r, name, description, fn, WithInputSchema(inputSchema))
 }

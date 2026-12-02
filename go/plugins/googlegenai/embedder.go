@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"google.golang.org/genai"
 )
 
@@ -46,7 +46,7 @@ func embedBatchSize(backend genai.Backend, model string) int {
 // Requests with more inputs than the service accepts per call are split into
 // sequential batches transparently; the response carries one embedding per
 // input, in input order.
-func newEmbedder(client *genai.Client, id string, embedOpts *ai.EmbedderOptions) *ai.EmbedderAction {
+func newEmbedder(client *genai.Client, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	backend := client.ClientConfig().Backend
 	provider := googleAIProvider
 	if backend == genai.BackendVertexAI {
@@ -54,7 +54,7 @@ func newEmbedder(client *genai.Client, id string, embedOpts *ai.EmbedderOptions)
 	}
 	batch := embedBatchSize(backend, id)
 
-	return ai.NewEmbedderAction(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, embedConfig genai.EmbedContentConfig) (*ai.EmbedResponse, error) {
+	return ai.NewEmbedder(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, embedConfig genai.EmbedContentConfig) (*ai.EmbedResponse, error) {
 		content := make([]*genai.Content, 0, len(req.Input))
 		for _, doc := range req.Input {
 			parts, err := toGeminiParts(doc.Content)

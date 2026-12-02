@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 // testLifecycle drives a detached run's writes the way the runtime does: a

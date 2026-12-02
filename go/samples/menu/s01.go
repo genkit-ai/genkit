@@ -17,12 +17,12 @@
 package main
 
 import (
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
-func setup01(g *genkit.Genkit, m ai.Model) error {
-	genkit.DefinePrompt(g, "s01_vanillaPrompt",
+func setup01(g *genkit.Genkit, m *ai.Model) error {
+	genkit.DefinePrompt[any](g, "s01_vanillaPrompt",
 		ai.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer
 questions about the food available on the menu at Walt's Burgers.
@@ -31,7 +31,7 @@ Customer says: {{question}}`),
 		ai.WithInputType(menuQuestionInput{Question: "What's on the menu?"}),
 	)
 
-	genkit.DefinePrompt(g, "s01_staticMenuDotPrompt",
+	genkit.DefinePrompt[any](g, "s01_staticMenuDotPrompt",
 		ai.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer
 questions about the food available on the menu at Walt's Burgers.

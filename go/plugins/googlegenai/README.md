@@ -25,7 +25,7 @@ The plugin supports a wide range of capabilities:
 ### Installation
 
 ```bash
-go get github.com/firebase/genkit/go/plugins/googlegenai
+go get github.com/genkit-ai/genkit-go/plugins/googlegenai
 ```
 
 ### Configuration
@@ -39,18 +39,21 @@ import (
     "context"
     "log"
 
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 
 func main() {
     ctx := context.Background()
 
-    g := genkit.Init(ctx,
+    g, err := genkit.Init(ctx,
         genkit.WithPlugins(&googlegenai.GoogleAI{
             APIKey: "your-api-key", // Optional: defaults to GEMINI_API_KEY or GOOGLE_API_KEY env var
         }),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
@@ -61,31 +64,37 @@ import (
     "context"
     "log"
 
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 
 func main() {
     ctx := context.Background()
 
-    g := genkit.Init(ctx,
+    g, err := genkit.Init(ctx,
         genkit.WithPlugins(&googlegenai.VertexAI{
             ProjectID:  "your-project-id", // Optional: defaults to GOOGLE_CLOUD_PROJECT
             Location:   "us-central1",     // Optional: defaults to GOOGLE_CLOUD_LOCATION. Also accepts multi-region ("us", "eu") or "global".
             APIVersion: "v1",              // Optional: defaults to v1beta1. Can be overridden per-request via config.HTTPOptions.APIVersion.
         }),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
 }
 ```
 
 **Using Vertex AI Express Mode (API key, no Google Cloud project):**
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
  genkit.WithPlugins(&googlegenai.VertexAI{
   APIKey: "your-express-mode-api-key", // Optional: defaults to VERTEX_API_KEY, GOOGLE_API_KEY, or GOOGLE_GENAI_API_KEY
  }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 Express Mode authenticates with an API key alone: no project, location, or
@@ -127,7 +136,7 @@ deployment onto a different authentication path.
 Both plugins accept optional fields for nonstandard network setups:
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
  genkit.WithPlugins(&googlegenai.GoogleAI{
   APIVersion: "v1alpha",                           // pin the API version ("v1", "v1beta", or "v1alpha"; default v1beta)
   BaseURL: "https://my-gateway.example.com",       // route through a proxy or API gateway
@@ -135,6 +144,9 @@ g := genkit.Init(ctx,
   HTTPClient: myClient,                            // custom *http.Client, used verbatim
  }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 `VertexAI` additionally accepts `Credentials` (a `*auth.Credentials` from
@@ -152,7 +164,10 @@ without constructing and authenticating a second client:
 
 ```go
 plugin := &googlegenai.GoogleAI{}
-g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+g, err := genkit.Init(ctx, genkit.WithPlugins(plugin))
+if err != nil {
+    log.Fatal(err)
+}
 
 client, err := plugin.Client()
 if err != nil {
@@ -184,13 +199,16 @@ The `Models` field on either backend describes or corrects any model, most
 often one released after the SDK version your build links:
 
 ```go
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&googlegenai.GoogleAI{
         Models: map[string]ai.ModelOptions{
             "gemini-4.0-flash": {Label: "Gemini 4.0 Flash"},
         },
     }),
 )
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 ### Basic Usage
@@ -201,8 +219,8 @@ import (
     "fmt"
     "log"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
@@ -310,11 +328,6 @@ resp, err := genkit.Generate(ctx, g,
 
 ### Context Caching
 
-There are two kinds of caching, and they bill differently. Most traffic wants
-the first one.
-
-#### Implicit caching (automatic, no code)
-
 Gemini 2.5 and newer models cache repeated prompt prefixes on their own. It is
 on by default on both the Gemini API and Vertex AI, there is no storage charge,
 and a hit bills the repeated tokens at a fraction of the normal input price.
@@ -334,53 +347,12 @@ resp, err := genkit.Generate(ctx, g,
     ai.WithMessages(ai.NewUserTextMessage(largeStableContext)),
     ai.WithPrompt("Task 1..."),
 )
-// Tokens billed at the cached rate, implicit or explicit.
+// Tokens billed at the cached rate.
 fmt.Println(resp.Usage.CachedContentTokens)
 ```
 
 See [Gemini API context caching][gemini-caching] and
 [Vertex AI context caching][vertex-caching] for the current thresholds.
-
-#### Explicit caching (`WithCacheTTL`)
-
-`WithCacheTTL` uploads the marked message and everything before it to a cache
-resource, and later requests point at it instead of resending it. This buys a
-guaranteed hit and a lifetime you control. In exchange you pay to store the
-content for that lifetime, so it is worth it when you know you will reuse a
-large prefix and want the hit guaranteed rather than best-effort. If you are
-not sure, start with implicit caching and measure `CachedContentTokens`.
-
-```go
-// Cache this message and everything before it. The marker is inclusive, so
-// keep the question in a separate message.
-cachedMsg := ai.NewUserTextMessage(largeContent).WithCacheTTL(300)
-
-resp1, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(cachedMsg),
-    ai.WithPrompt("Task 1..."),
-)
-
-// Later requests reuse the same cache. Replaying the history carries the
-// cache name back automatically; rebuilding the same prefix by hand also
-// finds it, because Genkit looks for a cache holding that content before it
-// creates another one.
-resp2, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(resp1.History()...),
-    ai.WithPrompt("Task 2..."),
-)
-```
-
-The cached prefix travels by reference only: it is not also sent inline, so it
-is billed once. If the cache has expired or no longer matches the request,
-Genkit builds a fresh one rather than failing.
-
-`WithCacheName` points a request at a cache you already hold. Use it when you
-kept the name yourself instead of replaying the history. If that cache is gone,
-the request still goes through, uncached.
-
-Tools and system prompts are not supported with explicit caching.
 
 [gemini-caching]: https://ai.google.dev/gemini-api/docs/caching
 [vertex-caching]: https://cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-overview

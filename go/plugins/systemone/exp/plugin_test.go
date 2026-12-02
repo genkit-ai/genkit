@@ -26,12 +26,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/plugins/internal/systemone"
-	"github.com/firebase/genkit/go/plugins/internal/systemone/systemonetest"
+	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
+
+	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
+	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // newGenkit starts a fake endpoint and a Genkit with the TypeSafe plugin
@@ -40,7 +41,7 @@ func newGenkit(t *testing.T, fake *systemonetest.Server) *genkit.Genkit {
 	t.Helper()
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	return genkit.Init(t.Context(), genkit.WithPlugins(testTypeSafe(srv.URL)))
+	return genkit.MustInit(t.Context(), genkit.WithPlugins(testTypeSafe(srv.URL)))
 }
 
 // testTypeSafe is the TypeSafe plugin pointed at a fake endpoint.
@@ -72,11 +73,11 @@ func TestGenerateData(t *testing.T) {
 		t.Errorf("state = %v: a single text part is the string state, nothing added", body["state"])
 	}
 	var questions map[string]systemone.Question
-	if err := json.Unmarshal([]byte(base.JSONString(body["questions"])), &questions); err != nil {
+	if err := json.Unmarshal([]byte(plugintest.JSONString(body["questions"])), &questions); err != nil {
 		t.Fatal(err)
 	}
 	// Compared as JSON: the round trip turns a []string into []any.
-	if got, want := base.JSONString(questions), base.JSONString(triageQuestions); got != want {
+	if got, want := plugintest.JSONString(questions), plugintest.JSONString(triageQuestions); got != want {
 		t.Errorf("questions on the wire:\n got %s\nwant %s", got, want)
 	}
 
@@ -105,7 +106,7 @@ func TestGenerateData(t *testing.T) {
 	// A response that travelled as JSON, as a flow's output or a trace
 	// does, keeps the same info.
 	var decoded ai.ModelResponse
-	if err := json.Unmarshal([]byte(base.JSONString(resp)), &decoded); err != nil {
+	if err := json.Unmarshal([]byte(plugintest.JSONString(resp)), &decoded); err != nil {
 		t.Fatal(err)
 	}
 	if info := ResponseInfo(&decoded); info.Model != "jev-1.13.0" || info.Answers["department"]["choice"] != "billing" {
@@ -173,7 +174,7 @@ func TestStateShapes(t *testing.T) {
 			t.Errorf("state = %v, want the plumbing left out", state)
 		}
 		_, body := fake.Last(t)
-		if got := base.JSONString(body["questions"]); strings.Contains(got, "JSON format") {
+		if got := plugintest.JSONString(body["questions"]); strings.Contains(got, "JSON format") {
 			t.Errorf("the plumbing reached the questions: %s", got)
 		}
 	})
@@ -194,7 +195,7 @@ func TestStateShapes(t *testing.T) {
 			},
 		}
 		if !reflect.DeepEqual(state, want) {
-			t.Errorf("state = %s, want %s", base.JSONString(state), base.JSONString(want))
+			t.Errorf("state = %s, want %s", plugintest.JSONString(state), plugintest.JSONString(want))
 		}
 	})
 	t.Run("document with media", func(t *testing.T) {
@@ -382,7 +383,7 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 	}
 	_, body := fake.Last(t)
 	tool, _ := body["questions"].(map[string]any)["tool"].(map[string]any)
-	if got := base.JSONString(tool["criteria"]); got != `{"calendar":"Read or change the user's calendar","search":"Look something up on the web"}` {
+	if got := plugintest.JSONString(tool["criteria"]); got != `{"calendar":"Read or change the user's calendar","search":"Look something up on the web"}` {
 		t.Errorf("tool criteria on the wire = %s", got)
 	}
 	// The fake picks the first option by name.
@@ -397,7 +398,9 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 func TestListActions(t *testing.T) {
 	names := func(g *genkit.Genkit) []string {
 		var names []string
-		for _, desc := range genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context()) {
+		// A failed listing still returns the configured models.
+		gotDescs, _ := genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context())
+		for _, desc := range gotDescs {
 			if desc.Type != api.ActionTypeModel {
 				t.Errorf("listed a %s action", desc.Type)
 			}
@@ -437,7 +440,7 @@ func TestListActions(t *testing.T) {
 		t.Cleanup(srv.Close)
 		p := testTypeSafe(srv.URL)
 		p.Models = map[string]ModelSpec{"typesafe/jev-1.13.0": {Label: "Pinned"}}
-		g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+		g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 		p.Models["jev-1.14.0"] = ModelSpec{}
 		p.Provider = "renamed"
 		if got, want := names(g), []string{"typesafe/jev-1.13.0"}; !reflect.DeepEqual(got, want) {
@@ -446,7 +449,8 @@ func TestListActions(t *testing.T) {
 		if ref := p.ModelRef("jev-1.13.0", nil); ref.Name() != "typesafe/jev-1.13.0" {
 			t.Errorf("ModelRef after a rename = %q, want the name Init read", ref.Name())
 		}
-		if desc := p.ListActions(t.Context())[0]; !strings.Contains(base.JSONString(desc.Metadata), `"label":"Pinned"`) {
+		gotDescs, _ := p.ListActions(t.Context()) // the server's listing fails
+		if desc := gotDescs[0]; !strings.Contains(plugintest.JSONString(desc.Metadata), `"label":"Pinned"`) {
 			t.Errorf("the label from the prefixed key was not used")
 		}
 	})
@@ -466,12 +470,9 @@ func TestListActions(t *testing.T) {
 
 func TestInitRequiresAKey(t *testing.T) {
 	t.Setenv("TYPESAFE_API_KEY", "")
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "TYPESAFE_API_KEY") {
-			t.Errorf("Init without a key: recovered %v, want a panic naming the variable", r)
-		}
-	}()
-	TypeSafe().Init(t.Context())
+	if _, err := TypeSafe().Init(t.Context()); err == nil || !strings.Contains(err.Error(), "TYPESAFE_API_KEY") {
+		t.Errorf("Init without a key: error = %v, want one naming the variable", err)
+	}
 }
 
 func TestInitRequires(t *testing.T) {
@@ -486,12 +487,9 @@ func TestInitRequires(t *testing.T) {
 			Models: map[string]ModelSpec{"d1": {}, "local/d1": {}}}, "twice"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			defer func() {
-				if r := recover(); r == nil || !strings.Contains(r.(string), tt.want) {
-					t.Errorf("recovered %v, want a panic naming %s", r, tt.want)
-				}
-			}()
-			tt.plugin.Init(t.Context())
+			if _, err := tt.plugin.Init(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Init() error = %v, want one naming %s", err, tt.want)
+			}
 		})
 	}
 }
@@ -502,7 +500,7 @@ func TestGenericServer(t *testing.T) {
 	fake := &systemonetest.Server{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(), genkit.WithPlugins(
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(
 		&SystemOne{Provider: "local", BaseURL: srv.URL + "/decisions/"},
 		&SystemOne{Provider: "custom", BaseURL: srv.URL, Path: "decide"},
 		&SystemOne{Provider: "whole", BaseURL: srv.URL + "/endpoint", Path: "/"},
@@ -556,7 +554,7 @@ func TestWireHooks(t *testing.T) {
 	}}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(), genkit.WithPlugins(&SystemOne{
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(&SystemOne{
 		Provider: "wrapped",
 		BaseURL:  srv.URL,
 		Path:     "/run",
@@ -634,7 +632,7 @@ The state is a support ticket.
 	fake := &systemonetest.Server{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(),
+	g := genkit.MustInit(t.Context(),
 		genkit.WithPlugins(testTypeSafe(srv.URL)),
 		genkit.WithPromptDir(dir))
 	genkit.DefineSchemasFor(g, ticketInput{}, triage{})
@@ -643,7 +641,7 @@ The state is a support ticket.
 	if prompt == nil {
 		t.Fatal("triage.prompt was not loaded")
 	}
-	resp, err := prompt.Execute(t.Context(), ai.WithInput(ticketInput{Ticket: "charged twice"}))
+	_, resp, err := prompt.Execute(t.Context(), ticketInput{Ticket: "charged twice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +673,7 @@ func TestOpenRouter(t *testing.T) {
 	p := OpenRouter()
 	p.APIKey = "test-key"
 	p.BaseURL = srv.URL
-	g := genkit.Init(t.Context(), genkit.WithPlugins(p))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 
 	// Any ID OpenRouter serves goes out as it is, alias marks included.
 	for _, id := range []string{"liquid/d1", "~typesafe/jev-latest"} {
@@ -715,7 +713,9 @@ func TestOpenRouter(t *testing.T) {
 	fake.Models = `{"data":[{"id":"liquid/d1","name":"Liquid: d1"},{"id":"upstage/solar-decide"}]}`
 	names := func(p *SystemOne) []string {
 		var names []string
-		for _, desc := range p.ListActions(t.Context()) {
+		// A failed listing still returns the configured models.
+		gotDescs, _ := p.ListActions(t.Context())
+		for _, desc := range gotDescs {
 			names = append(names, desc.Name)
 		}
 		return names
@@ -733,7 +733,7 @@ func TestOpenRouter(t *testing.T) {
 	offline := OpenRouter()
 	offline.APIKey = "test-key"
 	offline.BaseURL = down.URL
-	genkit.Init(t.Context(), genkit.WithPlugins(offline))
+	genkit.MustInit(t.Context(), genkit.WithPlugins(offline))
 	if got := names(offline); !reflect.DeepEqual(got, known) {
 		t.Errorf("listed %v while offline, want the known models %v", got, known)
 	}
@@ -741,19 +741,16 @@ func TestOpenRouter(t *testing.T) {
 
 func TestOpenRouterRequiresAKey(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "")
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "OPENROUTER_API_KEY") {
-			t.Errorf("Init without a key: recovered %v, want a panic naming the variable", r)
-		}
-	}()
-	OpenRouter().Init(t.Context())
+	if _, err := OpenRouter().Init(t.Context()); err == nil || !strings.Contains(err.Error(), "OPENROUTER_API_KEY") {
+		t.Errorf("Init without a key: error = %v, want one naming the variable", err)
+	}
 }
 
 func TestMedia(t *testing.T) {
 	fake := &systemonetest.Server{}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	g := genkit.Init(t.Context(), genkit.WithPlugins(&SystemOne{
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(&SystemOne{
 		Provider: "local",
 		BaseURL:  srv.URL,
 		Images:   MediaSupported,

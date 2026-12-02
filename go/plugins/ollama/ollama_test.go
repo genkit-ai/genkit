@@ -30,9 +30,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 var _ api.Plugin = (*Ollama)(nil)
@@ -252,7 +252,10 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			actions := o.ListActions(context.Background())
+			actions, err := o.ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			if len(actions) != 2 {
 				t.Fatalf("ListActions() returned %d actions, want 2", len(actions))
@@ -275,7 +278,10 @@ func TestDynamicPlugin(t *testing.T) {
 
 		t.Run("server unreachable", func(t *testing.T) {
 			o := newTestOllama("http://localhost:0")
-			actions := o.ListActions(context.Background())
+			actions, err := o.ListActions(context.Background())
+			if err == nil {
+				t.Error("ListActions() error = nil, want one when the server is unreachable")
+			}
 			if actions != nil {
 				t.Errorf("ListActions() should return nil when server is unreachable, got %v", actions)
 			}
@@ -293,7 +299,10 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			actions := newTestOllama(server.URL).ListActions(context.Background())
+			actions, err := newTestOllama(server.URL).ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
@@ -318,7 +327,10 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			actions := newTestOllama(server.URL).ListActions(context.Background())
+			actions, err := newTestOllama(server.URL).ListActions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
@@ -352,7 +364,11 @@ func TestDynamicPlugin(t *testing.T) {
 
 			o := newTestOllama(server.URL)
 			for range 3 {
-				if actions := o.ListActions(t.Context()); len(actions) != 1 {
+				actions, err := o.ListActions(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(actions) != 1 {
 					t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 				}
 			}
@@ -379,7 +395,11 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			if actions := o.ListActions(t.Context()); len(actions) != 1 {
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
 			action := o.ResolveAction(api.ActionTypeModel, "dynamic-model")
@@ -415,7 +435,11 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := newTestOllama(server.URL)
-			if actions := o.ListActions(t.Context()); len(actions) != 1 {
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
 
@@ -428,12 +452,9 @@ func TestDynamicPlugin(t *testing.T) {
 				t.Errorf("resolved supports = %v, want detected tools=false and media=true", resolvedSupports)
 			}
 
-			g := genkit.Init(t.Context())
+			g := genkit.MustInit(t.Context())
 			defined := o.DefineModel(g, ModelDefinition{Name: "moondream", Type: "chat"}, nil)
-			definedAction, ok := defined.(api.Action)
-			if !ok {
-				t.Fatal("defined model does not implement api.Action")
-			}
+			definedAction := defined
 			definedSupports := modelSupportsMetadata(t, definedAction.Desc())
 			if definedSupports["tools"] != false || definedSupports["media"] != true {
 				t.Errorf("defined supports = %v, want detected tools=false and media=true", definedSupports)
@@ -465,7 +486,10 @@ func TestDynamicPlugin(t *testing.T) {
 
 			o := newTestOllama(server.URL)
 			for range 2 {
-				actions := o.ListActions(t.Context())
+				actions, err := o.ListActions(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
 				if len(actions) != 1 {
 					t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 				}
@@ -483,7 +507,10 @@ func TestDynamicPlugin(t *testing.T) {
 			o.capabilitiesCache["recovering-model"] = entry
 			o.capMu.Unlock()
 
-			actions := o.ListActions(t.Context())
+			actions, err := o.ListActions(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() after recovery returned %d actions, want 1", len(actions))
 			}
@@ -516,7 +543,13 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			result := make(chan []api.ActionDesc, 1)
-			go func() { result <- newTestOllama(server.URL).ListActions(t.Context()) }()
+			go func() {
+				actions, err := newTestOllama(server.URL).ListActions(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				result <- actions
+			}()
 			for range 2 {
 				select {
 				case <-started:
@@ -566,7 +599,13 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			result := make(chan []api.ActionDesc, 1)
-			go func() { result <- newTestOllama(server.URL).ListActions(t.Context()) }()
+			go func() {
+				actions, err := newTestOllama(server.URL).ListActions(t.Context())
+				if err != nil {
+					t.Error(err)
+				}
+				result <- actions
+			}()
 			for range maxConcurrentCapabilityQueries {
 				select {
 				case <-started:
@@ -605,7 +644,11 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			if actions := newTestOllama(server.URL).ListActions(ctx); actions != nil {
+			actions, err := newTestOllama(server.URL).ListActions(ctx)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("ListActions() error = %v, want context.Canceled", err)
+			}
+			if actions != nil {
 				t.Fatalf("ListActions() returned partial actions after cancellation: %v", actions)
 			}
 		})
@@ -675,10 +718,7 @@ func TestDynamicPlugin(t *testing.T) {
 		if model == nil {
 			t.Fatal("newModel() returned nil")
 		}
-		action, ok := model.(api.Action)
-		if !ok {
-			t.Fatal("newModel() result does not implement api.Action")
-		}
+		action := model
 		desc := action.Desc()
 		if desc.Name != "ollama/test-model" {
 			t.Errorf("newModel() name = %q, want %q", desc.Name, "ollama/test-model")
@@ -1057,12 +1097,9 @@ func TestDefineModelNonChatDoesNotSupportTools(t *testing.T) {
 	defer server.Close()
 
 	o := newTestOllama(server.URL)
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "generate"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != false {
 		t.Errorf("non-chat model supports tools: %v", supports)
@@ -1077,12 +1114,9 @@ func TestDefineModelPreservesStaticFallback(t *testing.T) {
 	// An unavailable capability response uses the static fallback for explicitly
 	// registered models, not the permissive dynamic fallback.
 	o.cacheModelSupports("qwen2.5", "digest-1", &defaultOllamaSupports, false)
-	g := genkit.Init(t.Context())
+	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "qwen2.5", Type: "chat"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != true {
 		t.Errorf("defined model supports = %v, want static tools fallback", supports)
@@ -1109,15 +1143,16 @@ func TestDefineModelReusesDiscoveredCapabilities(t *testing.T) {
 	defer server.Close()
 
 	o := newTestOllama(server.URL)
-	if actions := o.ListActions(t.Context()); len(actions) != 1 {
+	actions, err := o.ListActions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
-	g := genkit.Init(t.Context())
+	g := genkit.MustInit(t.Context())
 	model := o.DefineModel(g, ModelDefinition{Name: "brand-new-model", Type: "chat"}, nil)
-	action, ok := model.(api.Action)
-	if !ok {
-		t.Fatal("defined model does not implement api.Action")
-	}
+	action := model
 	supports := modelSupportsMetadata(t, action.Desc())
 	if supports["tools"] != true {
 		t.Errorf("defined model supports = %v, want discovered tools capability", supports)
@@ -1254,9 +1289,13 @@ func TestHeadersAndHTTPClientReachEveryEndpoint(t *testing.T) {
 			return http.DefaultTransport.RoundTrip(req)
 		})},
 	}
-	g := genkit.Init(t.Context(), genkit.WithPlugins(o))
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(o))
 
-	if actions := o.ListActions(t.Context()); len(actions) != 1 {
+	actions, err := o.ListActions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 1 {
 		t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 	}
 	req := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hello")}}

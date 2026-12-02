@@ -25,10 +25,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/kimi"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go/option"
 )
 
@@ -97,7 +96,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		APIKey: "test-key",
 		Opts:   []option.RequestOption{option.WithBaseURL(server.URL + "/v1")},
 	}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
@@ -121,7 +120,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 			t.Errorf("LookupModel(%q) = nil", model)
 			continue
 		}
-		supports := m.(api.Action).Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
+		supports := m.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
 		if got := supports["toolChoice"]; got != wantToolChoice {
 			t.Errorf("%s toolChoice support = %v, want %v", model, got, wantToolChoice)
 		}
@@ -133,14 +132,14 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		"kimi-k2.7-code",
 		"kimi-k2.7-code-highspeed",
 	} {
-		action := genkit.LookupModel(g, "kimi/"+model).(api.Action)
+		action := genkit.LookupModel(g, "kimi/"+model)
 		modelMetadata := action.Desc().Metadata["model"].(map[string]any)
 		supports := modelMetadata["supports"].(map[string]any)
 		if got := supports["media"]; got != true {
 			t.Errorf("%s media support = %v, want true", model, got)
 		}
 	}
-	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").(api.Action).
+	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").
 		Desc().Metadata["model"].(map[string]any)
 	if got := k25Metadata["stage"]; got != ai.ModelStageDeprecated {
 		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, ai.ModelStageDeprecated)
@@ -300,7 +299,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(
+	g := genkit.MustInit(
 		ctx,
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
@@ -309,7 +308,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 		g,
 		"lookup",
 		"Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -369,7 +368,7 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModelName("kimi/kimi-k3"),
@@ -401,14 +400,10 @@ func TestPluginRequiresAPIKey(t *testing.T) {
 	t.Setenv("KIMI_API_KEY", "")
 	t.Setenv("MOONSHOT_API_KEY", "")
 
-	defer func() {
-		got := recover()
-		if got != "kimi plugin initialization failed: apiKey is required" {
-			t.Fatalf("panic = %v, want missing API key error", got)
-		}
-	}()
-
-	(&kimi.Kimi{}).Init(context.Background())
+	_, err := (&kimi.Kimi{}).Init(context.Background())
+	if err == nil || err.Error() != "kimi plugin initialization failed: apiKey is required" {
+		t.Fatalf("Init() error = %v, want missing API key error", err)
+	}
 }
 
 // TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
@@ -427,13 +422,13 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 	}
 
 	plugin := &kimi.Kimi{APIKey: "test-key"}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(plugin))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
 	m := genkit.LookupModel(g, "kimi/kimi-k3")
 	if m == nil {
 		t.Fatal("kimi-k3 not registered by Init")
 	}
-	model := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+	model := m.Desc().Metadata["model"].(map[string]any)
 	schema, ok := model["customOptions"].(map[string]any)
 	if !ok {
 		t.Fatalf("customOptions missing, got %v", model["customOptions"])
@@ -506,9 +501,9 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
-		func(_ *ai.ToolContext, input struct {
+		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
 			return "result for " + input.Value, nil
@@ -537,7 +532,7 @@ func TestStopSequenceLengthRejected(t *testing.T) {
 
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.Init(ctx, genkit.WithPlugins(plugin))
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
 		ai.WithModelName("kimi/kimi-k3"),

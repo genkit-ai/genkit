@@ -29,10 +29,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -42,7 +42,7 @@ func initPlugin(t *testing.T) (*OpenAI, *genkit.Genkit) {
 	t.Helper()
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 	return o, g
 }
 
@@ -56,7 +56,7 @@ func TestInitAdvertisesSDKConfigSchema(t *testing.T) {
 	if m == nil {
 		t.Fatal("gpt-4o not registered by Init")
 	}
-	model, ok := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)
+	model, ok := m.Desc().Metadata["model"].(map[string]any)
 	if !ok {
 		t.Fatalf("model metadata missing")
 	}
@@ -109,13 +109,13 @@ func TestPrefixedNamesAreEquivalent(t *testing.T) {
 	for _, key := range []string{"custom-model", "openai/custom-model"} {
 		t.Setenv("OPENAI_API_KEY", "test-key")
 		o := &OpenAI{Models: map[string]ai.ModelOptions{key: {Label: "Custom"}}}
-		g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+		g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 		m := genkit.LookupModel(g, "openai/custom-model")
 		if m == nil {
 			t.Fatalf("Models key %q: custom-model did not resolve", key)
 		}
-		if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["label"]; got != "Custom" {
+		if got := m.Desc().Metadata["model"].(map[string]any)["label"]; got != "Custom" {
 			t.Errorf("Models key %q: label = %v, want the override's", key, got)
 		}
 	}
@@ -162,7 +162,7 @@ func TestNewEmbedderRef(t *testing.T) {
 	if e == nil {
 		t.Fatal("embedder not registered by Init")
 	}
-	embedder, ok := e.(*ai.EmbedderAction).Desc().Metadata["embedder"].(map[string]any)
+	embedder, ok := e.Desc().Metadata["embedder"].(map[string]any)
 	if !ok {
 		t.Fatalf("embedder metadata missing")
 	}
@@ -173,16 +173,6 @@ func TestNewEmbedderRef(t *testing.T) {
 	props, ok := schema["properties"].(map[string]any)
 	if !ok || props["dimensions"] == nil || props["encodingFormat"] == nil {
 		t.Errorf("embedder config schema is not the embedding config schema, got %v", schema)
-	}
-}
-
-// TestDefineEmbedderNilOptions pins the nil EmbedderOptions path on the
-// released builder: it returns an embedder rather than failing.
-func TestDefineEmbedderNilOptions(t *testing.T) {
-	o, _ := initPlugin(t)
-
-	if e := o.DefineEmbedder("openai/custom-embedding", nil); e == nil {
-		t.Fatal("DefineEmbedder(nil opts) = nil, want the built embedder")
 	}
 }
 
@@ -217,7 +207,7 @@ func TestEmbedderPerRequestAPIKey(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "plugin-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	resp, err := genkit.Embed(context.Background(), g,
 		ai.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
@@ -284,7 +274,7 @@ func TestInitSendsOpenAIEnvIdentity(t *testing.T) {
 			t.Setenv("OPENAI_PROJECT_ID", "proj-from-env")
 
 			opts := append([]option.RequestOption{option.WithBaseURL(server.URL)}, tt.opts...)
-			g := genkit.Init(context.Background(), genkit.WithPlugins(&OpenAI{Opts: opts}))
+			g := genkit.MustInit(context.Background(), genkit.WithPlugins(&OpenAI{Opts: opts}))
 			if _, err := genkit.Generate(context.Background(), g,
 				ai.WithModelName("openai/gpt-4o"), ai.WithPrompt("hi")); err != nil {
 				t.Fatalf("Generate() error = %v", err)
@@ -324,7 +314,7 @@ func TestEmbedderBase64EncodingFormat(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	resp, err := genkit.Embed(context.Background(), g,
 		ai.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
@@ -341,33 +331,6 @@ func TestEmbedderBase64EncodingFormat(t *testing.T) {
 	got := resp.Embeddings[0].Embedding
 	if len(got) != 2 || got[0] != 1.0 || got[1] != 2.0 {
 		t.Fatalf("embedding = %v, want [1 2] decoded from base64", got)
-	}
-}
-
-// TestDeprecatedBuildersDoNotRegister pins the released entry points this
-// plugin keeps: they build a model or embedder and hand it back without
-// touching the registry, so the capabilities they carry never reach a request.
-// [OpenAI.Models] and [OpenAI.Embedders] are what describe one.
-func TestDeprecatedBuildersDoNotRegister(t *testing.T) {
-	t.Setenv("OPENAI_API_KEY", "test-key")
-
-	o := &OpenAI{}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
-
-	const model = "gpt-legacy-define"
-	if m := o.DefineModel(model, ai.ModelOptions{Label: "Legacy"}); m == nil {
-		t.Fatal("DefineModel() = nil, want the built model")
-	}
-	if genkit.LookupAction(g, "/model/openai/"+model) != nil {
-		t.Errorf("%q was registered by DefineModel(), want the deprecated builder to leave the registry alone", model)
-	}
-
-	const embedder = "text-embedding-legacy-define"
-	if e := o.DefineEmbedder(embedder, &ai.EmbedderOptions{Label: "Legacy"}); e == nil {
-		t.Fatal("DefineEmbedder() = nil, want the built embedder")
-	}
-	if genkit.LookupAction(g, "/embedder/openai/"+embedder) != nil {
-		t.Errorf("%q was registered by DefineEmbedder(), want the deprecated builder to leave the registry alone", embedder)
 	}
 }
 
@@ -528,7 +491,7 @@ func TestSnapshotsTakeTheirModelsOptions(t *testing.T) {
 	if m == nil {
 		t.Fatal("gpt-5-2025-08-07 did not resolve")
 	}
-	if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageDeprecated {
+	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageDeprecated {
 		t.Errorf("resolved snapshot stage = %v, want %q", got, ai.ModelStageDeprecated)
 	}
 }
@@ -555,7 +518,7 @@ func TestFineTunesTakeDynamicDefaults(t *testing.T) {
 	if m == nil {
 		t.Fatal("fine-tune did not resolve")
 	}
-	if got := m.(*ai.ModelAction).Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageStable {
+	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageStable {
 		t.Errorf("resolved fine-tune stage = %v, want %q", got, ai.ModelStageStable)
 	}
 }
@@ -638,10 +601,14 @@ func TestListActionsListsChatModelsOnly(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	genkit.Init(context.Background(), genkit.WithPlugins(o))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	var got []string
-	for _, d := range o.ListActions(context.Background()) {
+	gotDescs, err := o.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range gotDescs {
 		got = append(got, d.Name)
 	}
 	slices.Sort(got)
@@ -702,10 +669,14 @@ func TestListActionsMatchesFixture(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	genkit.Init(context.Background(), genkit.WithPlugins(o))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	listed := map[string]map[string]any{}
-	for _, d := range o.ListActions(context.Background()) {
+	gotDescs, err := o.ListActions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range gotDescs {
 		listed[strings.TrimPrefix(d.Name, "openai/")] = d.Metadata["model"].(map[string]any)["supports"].(map[string]any)
 	}
 
@@ -740,10 +711,9 @@ func TestListActionsMatchesFixture(t *testing.T) {
 	}
 }
 
-// TestListActionsLogsListError pins that a failed listing is reported rather
-// than swallowed: ListActions has no error to return, so it lists nothing and
-// logs why.
-func TestListActionsLogsListError(t *testing.T) {
+// TestListActionsReturnsListError pins that a failed listing returns the
+// API's error rather than an empty list.
+func TestListActionsReturnsListError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -753,24 +723,14 @@ func TestListActionsLogsListError(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	genkit.Init(context.Background(), genkit.WithPlugins(o))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
-	var logged bytes.Buffer
-	ctx := logger.WithContext(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
-	if got := o.ListActions(ctx); len(got) != 0 {
+	got, err := o.ListActions(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Incorrect API key") {
+		t.Errorf("ListActions() error = %v, want the API's error", err)
+	}
+	if len(got) != 0 {
 		t.Errorf("ListActions() = %v, want nothing listed", got)
-	}
-	out := logged.String()
-	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "provider=openai") || !strings.Contains(out, "Incorrect API key") {
-		t.Errorf("log = %q, want a warning naming the provider and the API's error", out)
-	}
-
-	// Reflection polls the list, so a failure that persists is warned
-	// about once; the repeats go to debug, below the handler's level.
-	logged.Reset()
-	o.ListActions(ctx)
-	if out := logged.String(); out != "" {
-		t.Errorf("second failing ListActions() logged %q, want nothing at warn level", out)
 	}
 }
 
@@ -845,10 +805,10 @@ func TestModelsOverride(t *testing.T) {
 			"text-embedding-3-small": {Dimensions: 64},
 		},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	// Registered by Init, and carrying the override.
-	model := genkit.LookupModel(g, "openai/gpt-4o").(*ai.ModelAction).Desc().
+	model := genkit.LookupModel(g, "openai/gpt-4o").Desc().
 		Metadata["model"].(map[string]any)
 	if supports := model["supports"].(map[string]any); supports["media"] != false {
 		t.Errorf("gpt-4o media = %v, want the override's false", supports["media"])
@@ -876,7 +836,7 @@ func TestModelsOverride(t *testing.T) {
 	if embedder == nil {
 		t.Fatal("text-embedding-3-small not registered by Init")
 	}
-	info := embedder.(*ai.EmbedderAction).Desc().Metadata["info"].(map[string]any)
+	info := embedder.Desc().Metadata["info"].(map[string]any)
 	if got := info["dimensions"]; got != 64 {
 		t.Errorf("dimensions = %v (%T), want the override's 64", got, got)
 	}
@@ -901,7 +861,7 @@ func TestModelsEntrySilencesDeprecationWarning(t *testing.T) {
 		Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		Models: map[string]ai.ModelOptions{"gpt-4o": {Stage: ai.ModelStageStable}},
 	}
-	g := genkit.Init(context.Background(), genkit.WithPlugins(o))
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	for _, tc := range []struct {
 		model string

@@ -23,8 +23,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // A prompt-backed agent hands its conversation to the prompt's render rather
@@ -312,7 +312,7 @@ func TestPromptAgent_StateReachesContentFunction(t *testing.T) {
 	// A tool is the write side: it reaches the live session from its context
 	// and updates the custom state, which the next turn's render sees.
 	bump := defineTestTool(reg, "bump", "increments the counter",
-		func(tc *ai.ToolContext, _ struct{}) (string, error) {
+		func(tc context.Context, _ struct{}) (string, error) {
 			sess := SessionFromContext[testState](tc)
 			if sess == nil {
 				return "", fmt.Errorf("no session on the tool context")

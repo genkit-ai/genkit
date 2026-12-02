@@ -22,20 +22,17 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
-	"github.com/firebase/genkit/go/internal/registry"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
-// The concrete primitives redeclare the methods promoted from their embedded
-// core action so that those methods, and the interfaces they satisfy, appear
-// in the package documentation. A redeclared method shadows the promoted one,
-// so a forwarder that calls itself instead of the embedded action recurses
-// until the stack overflows. Exercise every forwarder: Generate, Embed,
-// Retrieve, and Evaluate are covered elsewhere, but RunJSON and
-// RunJSONWithTelemetry are not called anywhere else in the suite, which is
-// exactly where such a mistake would survive.
-func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
+// The concrete primitives hold their core action in a named field and forward
+// the api.Action methods to it. A forwarder that calls itself instead of the
+// field recurses until the stack overflows. Exercise every forwarder: Generate
+// and Embed are covered elsewhere, but RunJSON is not called anywhere else in
+// the suite, which is exactly where such a mistake would survive.
+func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 	modelFn := func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 	}
@@ -48,49 +45,37 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 	}{
 		{
 			name:   "model",
-			action: NewModelAction("test/model", nil, modelFn),
+			action: NewModel("test/model", nil, modelFn),
 			atype:  api.ActionTypeModel,
 			input:  `{"messages":[{"role":"user","content":[{"text":"hi"}]}]}`,
 		},
 		{
 			name: "embedder",
-			action: NewEmbedderAction("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+			action: NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 				return &EmbedResponse{Embeddings: []*Embedding{{Embedding: []float32{1, 2}}}}, nil
 			}),
 			atype: api.ActionTypeEmbedder,
 			input: `{"input":[{"content":[{"text":"hi"}]}]}`,
 		},
 		{
-			name: "retriever",
-			action: NewRetrieverAction("test/retriever", nil, func(ctx context.Context, req *RetrieverRequest, _ any) (*RetrieverResponse, error) {
-				return &RetrieverResponse{Documents: []*Document{DocumentFromText("doc", nil)}}, nil
-			}),
-			atype: api.ActionTypeRetriever,
-			input: `{"query":{"content":[{"text":"hi"}]}}`,
-		},
-		{
-			name: "evaluator",
-			action: NewEvaluatorAction("test/evaluator", &EvaluatorOptions{DisplayName: "Test", Definition: "Test"},
-				func(ctx context.Context, req *EvaluatorCallbackRequest, _ any) (*EvaluatorCallbackResponse, error) {
-					return &EvaluatorCallbackResponse{
-						TestCaseId: req.Input.TestCaseId,
-						Evaluation: []Score{{Id: "score", Score: 1, Status: "PASS"}},
-					}, nil
-				}),
-			atype: api.ActionTypeEvaluator,
-			input: `{"dataset":[{"testCaseId":"case-1","input":"x"}],"evalRunId":"run-1"}`,
-		},
-		{
 			name: "tool",
-			action: NewTool("test/tool", "a test tool", func(ctx *ToolContext, in string) (string, error) {
+			action: NewTool("test/tool", "a test tool", func(ctx context.Context, in string) (string, error) {
 				return in + "!", nil
 			}),
 			atype: api.ActionTypeToolV2,
 			input: `"hi"`,
 		},
 		{
+			name: "resource",
+			action: NewResource("test/resource", &ResourceOptions{URI: "test://doc"}, func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+				return &ResourceOutput{Content: []*Part{NewTextPart("doc")}}, nil
+			}),
+			atype: api.ActionTypeResource,
+			input: `{"uri":"test://doc"}`,
+		},
+		{
 			name: "background model",
-			action: NewBackgroundModelAction("test/background", nil,
+			action: NewBackgroundModel("test/background", nil,
 				func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
 					return &ModelOperation{ID: "op-1"}, nil
 				},
@@ -118,103 +103,50 @@ func TestPrimitiveMethodsForwardToEmbeddedAction(t *testing.T) {
 				t.Errorf("Register() did not reach the registry: no action at key %q", desc.Key)
 			}
 
-			out, err := tt.action.RunJSON(context.Background(), json.RawMessage(tt.input), nil)
+			res, err := tt.action.RunJSON(context.Background(), json.RawMessage(tt.input), nil)
 			if err != nil {
 				t.Fatalf("RunJSON() error: %v", err)
 			}
-			if len(out) == 0 {
-				t.Error("RunJSON() returned no output")
-			}
-
-			res, err := tt.action.RunJSONWithTelemetry(context.Background(), json.RawMessage(tt.input), nil)
-			if err != nil {
-				t.Fatalf("RunJSONWithTelemetry() error: %v", err)
-			}
-			if res == nil || len(res.Result) == 0 {
-				t.Error("RunJSONWithTelemetry() returned no result")
+			if len(res.Output) == 0 {
+				t.Error("RunJSON() returned no result")
 			}
 		})
 	}
 }
 
-// A nil receiver reaches a forwarder whenever a caller holds an uninitialized
-// primitive, and dereferencing the embedded action would panic. Every
-// forwarder that can report an error returns INVALID_ARGUMENT instead, the way
-// Generate, Embed, Evaluate, Retrieve, and RunRawMultipart already do.
+// A nil receiver reaches a run method whenever a caller holds an
+// uninitialized primitive, and dereferencing the embedded action would panic.
+// The methods application code calls return INVALID_ARGUMENT instead. RunJSON,
+// which only the framework calls on registered actions, is not covered.
 func TestForwardersRejectNilReceivers(t *testing.T) {
 	ctx := context.Background()
-	in := json.RawMessage(`{}`)
 
 	tests := []struct {
 		name string
 		call func() error
 	}{
-		{"model RunJSON", func() error { var m *ModelAction; _, err := m.RunJSON(ctx, in, nil); return err }},
-		{"model RunJSONWithTelemetry", func() error {
-			var m *ModelAction
-			_, err := m.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
-		{"embedder RunJSON", func() error { var e *EmbedderAction; _, err := e.RunJSON(ctx, in, nil); return err }},
-		{"embedder RunJSONWithTelemetry", func() error {
-			var e *EmbedderAction
-			_, err := e.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
-		{"retriever RunJSON", func() error { var r *RetrieverAction; _, err := r.RunJSON(ctx, in, nil); return err }},
-		{"retriever RunJSONWithTelemetry", func() error {
-			var r *RetrieverAction
-			_, err := r.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
-		{"evaluator RunJSON", func() error { var e *EvaluatorAction; _, err := e.RunJSON(ctx, in, nil); return err }},
-		{"evaluator RunJSONWithTelemetry", func() error {
-			var e *EvaluatorAction
-			_, err := e.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
-		{"tool RunJSON", func() error {
-			var tl *ToolAction[any, any]
-			_, err := tl.RunJSON(ctx, in, nil)
-			return err
-		}},
-		{"tool RunJSONWithTelemetry", func() error {
-			var tl *ToolAction[any, any]
-			_, err := tl.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
 		{"tool RunRawMultipart", func() error {
-			var tl *ToolAction[any, any]
+			var tl *Tool[any, any]
 			_, err := tl.RunRawMultipart(ctx, nil)
 			return err
 		}},
 		{"resumable tool RunRaw", func() error {
-			var tl *ResumableToolAction[any, any, struct{}]
+			var tl *ResumableTool[any, any, struct{}]
 			_, err := tl.RunRaw(ctx, nil)
 			return err
 		}},
-		{"background RunJSON", func() error {
-			var b *BackgroundModelAction
-			_, err := b.RunJSON(ctx, in, nil)
-			return err
-		}},
-		{"background RunJSONWithTelemetry", func() error {
-			var b *BackgroundModelAction
-			_, err := b.RunJSONWithTelemetry(ctx, in, nil)
-			return err
-		}},
 		{"background Start", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.Start(ctx, &ModelRequest{})
 			return err
 		}},
 		{"background Check", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.Check(ctx, &ModelOperation{})
 			return err
 		}},
 		{"background Cancel", func() error {
-			var b *BackgroundModelAction
+			var b *BackgroundModel
 			_, err := b.Cancel(ctx, &ModelOperation{})
 			return err
 		}},
@@ -244,7 +176,7 @@ func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
 	}
 
 	t.Run("without cancel", func(t *testing.T) {
-		b := NewBackgroundModelAction("test/no-cancel", nil, startFn, checkFn)
+		b := NewBackgroundModel("test/no-cancel", nil, startFn, checkFn)
 		if b.SupportsCancel() {
 			t.Error("SupportsCancel() = true, want false when no cancel function is given")
 		}
@@ -254,7 +186,7 @@ func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
 	})
 
 	t.Run("with cancel", func(t *testing.T) {
-		b := NewBackgroundModelAction("test/cancel", &BackgroundModelOptions{
+		b := NewBackgroundModel("test/cancel", &BackgroundModelOptions{
 			Cancel: func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
 				return &ModelOperation{ID: op.ID, Done: true}, nil
 			},
@@ -288,4 +220,20 @@ func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
 			t.Error("Cancel() Done = false, want true")
 		}
 	})
+}
+
+// Prompt is not in the table above because it has no Register method: a
+// prompt is registered when it is defined. Its RunJSON forwarder needs the
+// same check.
+func TestPromptRunJSONForwardsToAction(t *testing.T) {
+	r := registry.New()
+	p := DefinePrompt[any](r, "test/prompt", WithPrompt("hi"))
+
+	res, err := p.RunJSON(context.Background(), json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatalf("RunJSON() error: %v", err)
+	}
+	if len(res.Output) == 0 {
+		t.Error("RunJSON() returned no result")
+	}
 }

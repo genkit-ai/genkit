@@ -20,8 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/plugins/vertexai/modelgarden"
+	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // TestDefineModelBeforeInit verifies that calling DefineModel on a

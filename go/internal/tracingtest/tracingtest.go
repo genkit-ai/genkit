@@ -26,7 +26,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
 // Recorder is an in-memory capture of the spans Genkit reports.

@@ -34,7 +34,7 @@ provide:
 
 Define a non-streaming action:
 
-	action := core.NewActionOf(api.ActionTypeCustom, "myAction", nil,
+	action := core.NewAction(api.ActionTypeCustom, "myAction", nil,
 		func(ctx context.Context, input string) (string, error) {
 			return "processed: " + input, nil
 		},
@@ -45,7 +45,7 @@ Define a non-streaming action:
 
 Define a streaming action that sends chunks during execution:
 
-	streamingAction := core.NewStreamingActionOf(api.ActionTypeCustom, "countdown", nil,
+	streamingAction := core.NewStreamingAction(api.ActionTypeCustom, "countdown", nil,
 		func(ctx context.Context, start int, cb core.StreamCallback[string]) (string, error) {
 			for i := start; i > 0; i-- {
 				if cb != nil {
@@ -68,7 +68,7 @@ primary way application developers define business logic in Genkit:
 	flow := core.NewFlow("myFlow",
 		func(ctx context.Context, input string) (string, error) {
 			// Use Run to create traced sub-steps
-			result, err := core.Run(ctx, "step1", func() (string, error) {
+			result, err := core.Run(ctx, "step1", func(ctx context.Context) (string, error) {
 				return process(input), nil
 			})
 			if err != nil {
@@ -99,11 +99,11 @@ Streaming flows can send intermediate results to callers:
 Use [Run] within flows to create traced sub-operations. Each Run call creates
 a span in the trace that's visible in the Genkit Developer UI:
 
-	result, err := core.Run(ctx, "fetchData", func() (Data, error) {
+	result, err := core.Run(ctx, "fetchData", func(ctx context.Context) (Data, error) {
 		return fetchFromAPI()
 	})
 
-	processed, err := core.Run(ctx, "processData", func() (Result, error) {
+	processed, err := core.Run(ctx, "processData", func(ctx context.Context) (Result, error) {
 		return process(result)
 	})
 
@@ -141,13 +141,13 @@ Register JSON schemas for use in prompts and validation:
 	})
 
 	// Register a schema inferred from a Go type (recommended)
-	registry.RegisterSchema("Person", core.InferSchemaMap(Person{}))
+	registry.RegisterSchema("Person", schema.Infer(Person{}))
 
 Schemas can be referenced in .prompt files by name.
 
 # Plugin Development
 
-Plugins extend Genkit's functionality by providing models, tools, retrievers,
+Plugins extend Genkit's functionality by providing models, tools, embedders,
 and other capabilities. Implement the [api.Plugin] interface:
 
 	type MyPlugin struct {
@@ -158,11 +158,14 @@ and other capabilities. Implement the [api.Plugin] interface:
 		return "myplugin"
 	}
 
-	func (p *MyPlugin) Init(ctx context.Context) []api.Action {
+	func (p *MyPlugin) Init(ctx context.Context) ([]api.Action, error) {
+		if p.APIKey == "" {
+			return nil, errors.New("myplugin: APIKey is required")
+		}
 		// Initialize the plugin and return actions to register
-		model := ai.NewModelAction(...)
+		model := ai.NewModel(...)
 		tool := ai.NewTool(...)
-		return []api.Action{model, tool}
+		return []api.Action{model, tool}, nil
 	}
 
 For plugins that resolve actions dynamically (e.g., listing available models
@@ -170,12 +173,12 @@ from an API), implement [api.DynamicPlugin]:
 
 	type DynamicModelPlugin struct{}
 
-	func (p *DynamicModelPlugin) ListActions(ctx context.Context) []api.ActionDesc {
-		// Return descriptors of available actions
+	func (p *DynamicModelPlugin) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+		// Return descriptors of available actions, often from the provider's API
 		return []api.ActionDesc{
 			{Key: "/model/myplugin/model-a", Name: "model-a"},
 			{Key: "/model/myplugin/model-b", Name: "model-b"},
-		}
+		}, nil
 	}
 
 	func (p *DynamicModelPlugin) ResolveAction(atype api.ActionType, id string) api.Action {
@@ -188,7 +191,7 @@ from an API), implement [api.DynamicPlugin]:
 For long-running operations, use background actions that return immediately
 with an operation ID that can be polled for completion:
 
-	bgAction := core.NewBackgroundActionOf(api.ActionTypeCustom, "longTask",
+	bgAction := core.NewBackgroundAction(api.ActionTypeCustom, "longTask",
 		&core.BackgroundActionOptions[Input, Output]{
 			// Check polls operation status; omitting Cancel means the
 			// action does not support cancellation.
@@ -205,12 +208,12 @@ with an operation ID that can be polled for completion:
 
 # Error Handling
 
-Errors live in [github.com/firebase/genkit/go/core/status]. Classify a failure
+Errors live in [github.com/genkit-ai/genkit-go/v2/core/status]. Classify a failure
 with a sentinel so callers can branch on it with errors.Is rather than by
 matching message text, and mark a message public only when it is safe to return
 to a client:
 
-	import "github.com/firebase/genkit/go/core/status"
+	import "github.com/genkit-ai/genkit-go/v2/core/status"
 
 Return user-facing errors with appropriate status codes:
 

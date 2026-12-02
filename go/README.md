@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://pkg.go.dev/github.com/firebase/genkit/go"><img src="https://pkg.go.dev/badge/github.com/firebase/genkit/go.svg" alt="Go Reference"></a>
-  <a href="https://goreportcard.com/report/github.com/firebase/genkit/go"><img src="https://goreportcard.com/badge/github.com/firebase/genkit/go" alt="Go Report Card"></a>
+  <a href="https://pkg.go.dev/github.com/genkit-ai/genkit-go/v2"><img src="https://pkg.go.dev/badge/github.com/genkit-ai/genkit-go/v2.svg" alt="Go Reference"></a>
+  <a href="https://goreportcard.com/report/github.com/genkit-ai/genkit-go/v2"><img src="https://goreportcard.com/badge/github.com/genkit-ai/genkit-go/v2" alt="Go Report Card"></a>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://genkit.dev/docs/overview/?lang=go">Documentation</a> &bull;
-  <a href="https://pkg.go.dev/github.com/firebase/genkit/go">API Reference</a> &bull;
+  <a href="https://pkg.go.dev/github.com/genkit-ai/genkit-go/v2">API Reference</a> &bull;
   <a href="https://discord.gg/qXt5zzQKpc">Discord</a>
 </p>
 
@@ -41,7 +41,14 @@
 ## Installation
 
 ```bash
-go get github.com/firebase/genkit/go
+go get github.com/genkit-ai/genkit-go/v2
+```
+
+Each plugin is a module of its own, so you download only the dependencies of
+the providers you use:
+
+```bash
+go get github.com/genkit-ai/genkit-go/plugins/googlegenai
 ```
 
 ## Quick Start
@@ -56,14 +63,17 @@ import (
     "fmt"
     "log"
 
-    "github.com/firebase/genkit/go/ai"
-    "github.com/firebase/genkit/go/genkit"
-    "github.com/firebase/genkit/go/plugins/googlegenai"
+    genkit "github.com/genkit-ai/genkit-go/v2"
+    "github.com/genkit-ai/genkit-go/v2/ai"
+    "github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 
 func main() {
     ctx := context.Background()
-    g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+    g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+    if err != nil {
+        log.Fatal(err)
+    }
 
     answer, err := genkit.GenerateText(ctx, g,
         ai.WithModelName("googleai/gemini-flash-latest"),
@@ -167,7 +177,7 @@ Agents run multi-turn conversations. Each one owns its turn loop and session sta
 > [!WARNING]
 > This API is in preview and may experience breaking changes in minor releases.
 
-Constructors live in `genkit/exp` (`genkitx`) and types and options in `ai/exp` (`aix`). Enable them with `genkit.WithExperimental()`.
+Constructors live in `exp` (`genkitx`) and types and options in `ai/exp` (`aix`). Enable them with `genkit.WithExperimental()`.
 
 [Docs](https://genkit.dev/docs/go/agents/overview/)
 
@@ -258,7 +268,7 @@ snap, err := chatAgent.WaitForSnapshot(ctx, out.SnapshotID)
 
 ### Delegate to Sub-Agents
 
-The `Agents` middleware (`plugins/middleware/exp`) gives an agent one `delegate_to_<name>` tool per sub-agent:
+The `Agents` middleware (`middleware/exp`) gives an agent one `delegate_to_<name>` tool per sub-agent:
 
 ```go
 researcher := genkitx.DefineAgent(g, "researcher",
@@ -508,11 +518,11 @@ type WeatherInput struct {
     Location string `json:"location"`
 }
 
-// *ai.ToolAction[WeatherInput, string].
+// *ai.Tool[WeatherInput, string].
 // The model sees a JSON schema inferred from WeatherInput.
 weatherTool := genkit.DefineTool(g, "getWeather",
     "Gets the current weather for a location",
-    func(ctx *ai.ToolContext, input WeatherInput) (string, error) {
+    func(ctx context.Context, input WeatherInput) (string, error) {
         return fmt.Sprintf("Weather in %s: 72°F and sunny", input.Location), nil
     },
 )
@@ -535,7 +545,7 @@ if errors.Is(err, ErrNoSuchCity) {
 return pop, err // any other error stops the generation
 ```
 
-`tool.SendChunk` streams progress while a tool runs, and `tool.AttachParts` adds media to its response.
+`tool.SendChunk` streams progress while a tool runs, and `tool.AttachParts` and `tool.AttachMetadata` add media and metadata to its response.
 
 [Docs](https://genkit.dev/docs/go/tool-calling/) &middot; [Example](samples/basic-tools/main.go)
 
@@ -544,7 +554,7 @@ return pop, err // any other error stops the generation
 Pause a tool for a person's approval, then resume with their answer:
 
 ```go
-// *ai.ResumableToolAction[TransferInput, string, Approval].
+// *ai.ResumableTool[TransferInput, string, Approval].
 // The third type is the answer that the tool resumes with.
 transfer := genkit.DefineResumableTool(g, "transfer", "Transfers money.",
     func(ctx context.Context, input TransferInput, approval *Approval) (string, error) {
@@ -589,10 +599,13 @@ resp, err = genkit.Generate(ctx, g,
 Middleware wraps generation, model calls, and tool execution. Register the `middleware` plugin to see the built-ins in the Dev UI, then attach them per call with `ai.WithUse`:
 
 ```go
-g := genkit.Init(ctx, genkit.WithPlugins(
+g, err := genkit.Init(ctx, genkit.WithPlugins(
     &googlegenai.GoogleAI{},
     &middleware.Middleware{},
 ))
+if err != nil {
+    log.Fatal(err)
+}
 
 resp, err := genkit.Generate(ctx, g,
     ai.WithModelName("googleai/gemini-flash-latest"),
@@ -608,8 +621,8 @@ resp, err := genkit.Generate(ctx, g,
 
 Also built in:
 
-- [`ToolApproval`](plugins/middleware/tool_approval.go): pauses tool calls not on an allow list until a person or a judge model decides.
-- [`SoftToolErrors`](plugins/middleware/soft_tool_errors.go): sends tool errors back to the model so it can correct itself.
+- [`ToolApproval`](middleware/tool_approval.go): pauses tool calls not on an allow list until a person or a judge model decides.
+- [`SoftToolErrors`](middleware/soft_tool_errors.go): sends tool errors back to the model so it can correct itself.
 - [`Filesystem`](samples/basic-middleware/filesystem): gives the model file tools confined to one directory.
 - [`Skills`](samples/basic-middleware/skills): loads [Agent Skills](https://agentskills.io) `SKILL.md` files on demand.
 
@@ -633,7 +646,7 @@ joke, resp, err := jokePrompt.Execute(ctx, JokeRequest{Topic: "cats"})
 fmt.Println(joke.Punchline)
 ```
 
-`ExecuteStream` streams typed chunks of the output. `genkit.DefinePrompt` is the untyped form.
+`ExecuteStream` streams typed chunks of the output. `genkit.DefinePrompt[In]` is the text form, returning the response text.
 
 [Docs](https://genkit.dev/docs/go/dotprompt/#defining-prompts-in-code) &middot; [Example](samples/basic-prompts)
 
@@ -642,9 +655,8 @@ fmt.Println(joke.Punchline)
 Fill any part of a prompt with a Go function instead of a template. What it returns is sent as written, so user text never needs escaping:
 
 ```go
-supportPrompt := genkit.DefinePrompt(g, "support",
+supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
     ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithInputType(Ticket{}),
     ai.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*ai.Part, error) {
         return []*ai.Part{
             ai.NewTextPart(t.Question),
@@ -683,10 +695,13 @@ Create a {{cuisine}} {{dish}} recipe for {{servingSize}} people.
 //go:embed prompts
 var prompts embed.FS
 
-g := genkit.Init(ctx,
+g, err := genkit.Init(ctx,
     genkit.WithPlugins(&googlegenai.GoogleAI{}),
     genkit.WithPromptFS(prompts),
 )
+if err != nil {
+    log.Fatal(err)
+}
 genkit.DefineSchemasFor(g, RecipeRequest{}, Recipe{})
 
 recipePrompt := genkit.LookupDataPrompt[RecipeRequest, *Recipe](g, "recipe")
@@ -744,7 +759,7 @@ genkit.DefineFlow(g, "summarize",
         logger.Info(ctx, "summarizing", "bytes", len(doc))
 
         // A traced step. Its output type comes from the function, so clean is a string.
-        clean, err := genkit.Run(ctx, "clean", func() (string, error) {
+        clean, err := genkit.Run(ctx, "clean", func(ctx context.Context) (string, error) {
             return strings.TrimSpace(doc), nil
         })
         return genkit.GenerateText(ctx, g,
@@ -808,21 +823,33 @@ Genkit provides a unified interface across all major AI providers. Use whichever
 
 ```go
 // Google AI
-g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+if err != nil {
+    log.Fatal(err)
+}
 
 // Anthropic
-g := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+g, err := genkit.Init(ctx, genkit.WithPlugins(&anthropic.Anthropic{}))
+if err != nil {
+    log.Fatal(err)
+}
 
 // Ollama (local models)
-g := genkit.Init(ctx, genkit.WithPlugins(&ollama.Ollama{
+g, err := genkit.Init(ctx, genkit.WithPlugins(&ollama.Ollama{
     ServerAddress: "http://localhost:11434",
 }))
+if err != nil {
+    log.Fatal(err)
+}
 
 // Multiple providers at once
-g := genkit.Init(ctx, genkit.WithPlugins(
+g, err := genkit.Init(ctx, genkit.WithPlugins(
     &googlegenai.GoogleAI{},
     &anthropic.Anthropic{},
 ))
+if err != nil {
+    log.Fatal(err)
+}
 ```
 
 Use `ai.WithModelName` for simple cases, or pair a model with provider-specific config using `ModelRef`:
@@ -859,7 +886,6 @@ The local developer UI lets you:
 - **Test flows** with different inputs interactively
 - **Inspect traces** to debug complex multi-step operations
 - **Compare models** by switching providers in real-time
-- **Evaluate prompts** against datasets
 
 [Docs](https://genkit.dev/docs/go/devtools/)
 

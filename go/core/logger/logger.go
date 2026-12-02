@@ -24,8 +24,8 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/firebase/genkit/go/internal/base"
-	"github.com/firebase/genkit/go/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
 	otrace "go.opentelemetry.io/otel/trace"
 )
 

@@ -19,8 +19,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -90,8 +91,8 @@ func callContent(t *testing.T, s *GenkitMCPServer, name string, args any) []any 
 }
 
 func TestMCPServerAdvertisesFullInputSchema(t *testing.T) {
-	g := genkit.Init(context.Background())
-	tool := genkit.DefineTool(g, "weather", "Gets the weather", func(_ *ai.ToolContext, in weatherInput) (string, error) {
+	g := genkit.MustInit(context.Background())
+	tool := genkit.DefineTool(g, "weather", "Gets the weather", func(_ context.Context, in weatherInput) (string, error) {
 		return "", nil
 	})
 	s := NewMCPServer(g, MCPServerOptions{Name: "test"})
@@ -110,8 +111,8 @@ func TestMCPServerAdvertisesFullInputSchema(t *testing.T) {
 }
 
 func TestMCPServerNonObjectInputAdvertisesObject(t *testing.T) {
-	g := genkit.Init(context.Background())
-	genkit.DefineTool(g, "echo", "Echoes", func(_ *ai.ToolContext, in string) (string, error) {
+	g := genkit.MustInit(context.Background())
+	genkit.DefineTool(g, "echo", "Echoes", func(_ context.Context, in string) (string, error) {
 		return in, nil
 	})
 	s := NewMCPServer(g, MCPServerOptions{Name: "test"})
@@ -122,24 +123,22 @@ func TestMCPServerNonObjectInputAdvertisesObject(t *testing.T) {
 }
 
 func TestMCPServerToolOutput(t *testing.T) {
-	g := genkit.Init(context.Background())
-	genkit.DefineTool(g, "report", "Reports", func(_ *ai.ToolContext, in weatherInput) (weatherReport, error) {
+	g := genkit.MustInit(context.Background())
+	genkit.DefineTool(g, "report", "Reports", func(_ context.Context, in weatherInput) (weatherReport, error) {
 		return weatherReport{City: in.Location.City, TempC: 18.5, Conditions: "cloudy"}, nil
 	})
-	genkit.DefineTool(g, "greet", "Greets", func(_ *ai.ToolContext, in struct{}) (string, error) {
+	genkit.DefineTool(g, "greet", "Greets", func(_ context.Context, in struct{}) (string, error) {
 		return "hello", nil
 	})
-	genkit.DefineMultipartTool(g, "snapshot", "Snapshots", func(_ *ai.ToolContext, in struct{}) (*ai.MultipartToolResponse, error) {
-		return &ai.MultipartToolResponse{
-			Output: map[string]any{"ok": true},
-			Content: []*ai.Part{
-				ai.NewTextPart("caption"),
-				ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
-				ai.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="),
-				ai.NewMediaPart("image/png", "https://example.com/remote.png"),
-				ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="),
-			},
-		}, nil
+	genkit.DefineTool(g, "snapshot", "Snapshots", func(ctx context.Context, in struct{}) (map[string]any, error) {
+		tool.AttachParts(ctx,
+			ai.NewTextPart("caption"),
+			ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+			ai.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="),
+			ai.NewMediaPart("image/png", "https://example.com/remote.png"),
+			ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="),
+		)
+		return map[string]any{"ok": true}, nil
 	})
 	s := NewMCPServer(g, MCPServerOptions{Name: "test"})
 
@@ -186,7 +185,7 @@ func TestMCPServerToolOutput(t *testing.T) {
 }
 
 func TestMCPServerServeRejectsTransport(t *testing.T) {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	s := NewMCPServer(g, MCPServerOptions{Name: "test"})
 
 	// A nil transport would serve stdio and block, so only the rejection is

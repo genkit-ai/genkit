@@ -22,10 +22,9 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/internal/uri"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -45,7 +44,7 @@ type GenkitMCPServer struct {
 	mcpServer *server.MCPServer
 
 	// Discovered actions from Genkit registry
-	toolActions     []ai.Tool
+	toolActions     []ai.AnyTool
 	resourceActions []api.Action
 	actionsResolved bool
 }
@@ -111,19 +110,14 @@ func (s *GenkitMCPServer) setup() error {
 }
 
 // discoverAndCategorizeActions discovers all actions from Genkit registry and categorizes them
-func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.Tool, []api.Action, error) {
+func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.AnyTool, []api.Action, error) {
 	// Use the existing List functions which properly handle the registry access
 	toolActions := genkit.ListTools(s.genkit)
 	resources := genkit.ListResources(s.genkit)
 
-	// Convert ai.Resource to api.Action
 	resourceActions := make([]api.Action, len(resources))
 	for i, resource := range resources {
-		if resourceAction, ok := resource.(api.Action); ok {
-			resourceActions[i] = resourceAction
-		} else {
-			return nil, nil, fmt.Errorf("resource %s does not implement api.Action", resource.Name())
-		}
+		resourceActions[i] = resource
 	}
 
 	return toolActions, resourceActions, nil
@@ -131,7 +125,7 @@ func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.Tool, []api.Actio
 
 // convertGenkitToolToMCP converts a Genkit tool to MCP format, advertising
 // the tool's full input JSON schema.
-func (s *GenkitMCPServer) convertGenkitToolToMCP(tool ai.Tool) mcp.Tool {
+func (s *GenkitMCPServer) convertGenkitToolToMCP(tool ai.AnyTool) mcp.Tool {
 	def := tool.Definition()
 	return mcp.NewToolWithRawSchema(def.Name, def.Description, inputSchemaForMCP(def))
 }
@@ -158,7 +152,7 @@ func inputSchemaForMCP(def *ai.ToolDefinition) json.RawMessage {
 }
 
 // createToolHandler creates an MCP tool handler for a Genkit tool
-func (s *GenkitMCPServer) createToolHandler(tool ai.Tool) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *GenkitMCPServer) createToolHandler(tool ai.AnyTool) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		resp, err := tool.RunRawMultipart(ctx, request.Params.Arguments)
 		if err != nil {
@@ -218,7 +212,7 @@ func partToMCP(p *ai.Part) (mcp.Content, error) {
 		if !strings.HasPrefix(p.Text, "data:") {
 			return nil, fmt.Errorf("media given by URL is not supported")
 		}
-		contentType, data, err := uri.Data(p)
+		contentType, data, err := p.InlineData()
 		if err != nil {
 			return nil, err
 		}

@@ -22,14 +22,15 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/logger"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/mcp"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/mcp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
 func main() {
@@ -40,7 +41,10 @@ func main() {
 	flag.Parse()
 
 	ctx := context.Background()
-	g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	ghToken := os.Getenv("GITHUB_PERSONAL_ACCESS_TOKEN")
 	if ghToken == "" {
@@ -85,7 +89,7 @@ func main() {
 		logger.FromContext(ctx).Error("failed to list GitHub tools", "error", err)
 		os.Exit(1)
 	}
-	var toolRefs []ai.ToolRef
+	var toolRefs []ai.ToolArg
 	for _, t := range tools {
 		toolRefs = append(toolRefs, t)
 	}
@@ -106,7 +110,7 @@ Always pass owner='%s' repo='%s' pull_number='%d'.`,
 		pr, repo, owner, name, pr,
 	)
 
-	m := googlegenai.GoogleAIModel(g, "gemini-flash-latest")
+	m := genkit.LookupModel(g, "googleai/gemini-flash-latest")
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModel(m),
 		ai.WithPrompt(prompt),

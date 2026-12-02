@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/firebase/genkit/go/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
@@ -106,7 +106,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		t2 := &mockTool{name: "t/2"}
 		t3 := &mockTool{name: "t/3"}
 		g := applyGen(WithTools(t1, t2), WithTools(t3))
-		assertEqual(t, g.Tools, []ToolRef{t1, t2, t3}, cmpopts.IgnoreUnexported(mockTool{}))
+		assertEqual(t, g.Tools, []ToolArg{t1, t2, t3}, cmpopts.IgnoreUnexported(mockTool{}))
 	})
 
 	t.Run("docs append across WithDocs and WithTextDocs", func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 	})
 
 	t.Run("resources append", func(t *testing.T) {
-		res := func(name string) Resource {
+		res := func(name string) *Resource {
 			return NewResource(name, &ResourceOptions{URI: "res://" + name},
 				func(context.Context, *ResourceInput) (*ResourceOutput, error) { return nil, nil })
 		}
@@ -128,30 +128,10 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 	})
 
 	t.Run("middleware appends in order", func(t *testing.T) {
-		g := applyGen(
-			WithMiddleware(func(next ModelFunc) ModelFunc { return next }),
-			WithMiddleware(
-				func(next ModelFunc) ModelFunc { return next },
-				func(next ModelFunc) ModelFunc { return next },
-			),
-		)
-		if len(g.Middleware) != 3 {
-			t.Errorf("len(Middleware) = %d, want 3", len(g.Middleware))
-		}
-	})
-
-	t.Run("tool responses and restarts append", func(t *testing.T) {
-		g := applyGen(
-			WithToolResponses(NewTextPart("r1")),
-			WithToolResponses(NewTextPart("r2")),
-			WithToolRestarts(NewTextPart("s1")),
-			WithToolRestarts(NewTextPart("s2")),
-		)
-		if len(g.RespondParts) != 2 {
-			t.Errorf("len(RespondParts) = %d, want 2", len(g.RespondParts))
-		}
-		if len(g.RestartParts) != 2 {
-			t.Errorf("len(RestartParts) = %d, want 2", len(g.RestartParts))
+		noop := MiddlewareFunc(func(context.Context) (*Hooks, error) { return &Hooks{}, nil })
+		g := applyGen(WithUse(noop), WithUse(noop, noop))
+		if len(g.Use) != 3 {
+			t.Errorf("len(Use) = %d, want 3", len(g.Use))
 		}
 	})
 
@@ -168,19 +148,6 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		}
 		if len(g.RestartParts) != 2 {
 			t.Errorf("len(RestartParts) = %d, want 2", len(g.RestartParts))
-		}
-	})
-
-	t.Run("dataset appends", func(t *testing.T) {
-		e := &evaluatorOptions{}
-		for _, o := range []EvaluatorOption{
-			WithDataset(&Example{}),
-			WithDataset(&Example{}, &Example{}),
-		} {
-			o.applyEvaluator(e)
-		}
-		if len(e.Dataset) != 3 {
-			t.Errorf("len(Dataset) = %d, want 3", len(e.Dataset))
 		}
 	})
 }
@@ -257,16 +224,6 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		}
 	})
 
-	t.Run("prompt input: last wins", func(t *testing.T) {
-		opts := &promptExecutionOptions{}
-		for _, o := range []PromptExecuteOption{WithInput("input1"), WithInput("input2")} {
-			o.applyPromptExecute(opts)
-		}
-		if opts.Input != "input2" {
-			t.Errorf("Input = %v, want input2", opts.Input)
-		}
-	})
-
 	t.Run("input config: last wins as one slot, stale defaults cleared", func(t *testing.T) {
 		opts := &promptOptions{}
 		for _, o := range []InputOption{
@@ -328,7 +285,6 @@ func TestPromptOptions(t *testing.T) {
 func TestGenerateOptionsComplete(t *testing.T) {
 	opts := &generateOptions{}
 
-	mw := func(next ModelFunc) ModelFunc { return next }
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
@@ -341,7 +297,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
 		WithReturnToolRequests(true),
-		WithMiddleware(mw),
 		WithSystem("system prompt"),
 		WithPrompt("user prompt"),
 		WithDocs(doc),
@@ -362,11 +317,10 @@ func TestGenerateOptionsComplete(t *testing.T) {
 				Config: &GenerationCommonConfig{Temperature: 0.7},
 			},
 			Model:              model,
-			Tools:              []ToolRef{tool},
+			Tools:              []ToolArg{tool},
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
-			Middleware:         []ModelMiddleware{mw},
 		},
 		promptingOptions: promptingOptions{
 			SystemText: opts.SystemText,
@@ -390,7 +344,7 @@ func TestGenerateOptionsComplete(t *testing.T) {
 	}
 
 	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn", "Middleware"),
+		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
 		cmpopts.IgnoreFields(promptingOptions{}, "SystemFn", "PromptFn"),
 		cmpopts.IgnoreFields(executionOptions{}, "Stream"),
 		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
@@ -401,9 +355,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 
 	if opts.MessagesFn == nil {
 		t.Errorf("MessagesFn should not be nil")
-	}
-	if len(opts.Middleware) == 0 {
-		t.Errorf("Middleware should not be empty")
 	}
 	// WithSystem and WithPrompt fill their slot with template text; the
 	// parts and function forms fill the same slot with a function instead.
@@ -420,7 +371,6 @@ func TestGenerateOptionsComplete(t *testing.T) {
 func TestPromptOptionsComplete(t *testing.T) {
 	opts := &promptOptions{}
 
-	mw := func(next ModelFunc) ModelFunc { return next }
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	input := struct {
@@ -437,7 +387,6 @@ func TestPromptOptionsComplete(t *testing.T) {
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
 		WithReturnToolRequests(true),
-		WithMiddleware(mw),
 		WithSystem("system prompt"),
 		WithPrompt("user prompt"),
 		WithDescription("test description"),
@@ -459,11 +408,10 @@ func TestPromptOptionsComplete(t *testing.T) {
 				Config: &GenerationCommonConfig{Temperature: 0.7},
 			},
 			Model:              model,
-			Tools:              []ToolRef{tool},
+			Tools:              []ToolArg{tool},
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
-			Middleware:         []ModelMiddleware{mw},
 		},
 		promptingOptions: promptingOptions{
 			SystemText: opts.SystemText,
@@ -487,7 +435,7 @@ func TestPromptOptionsComplete(t *testing.T) {
 	}
 
 	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn", "Middleware"),
+		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
 		cmpopts.IgnoreFields(promptingOptions{}, "SystemFn", "PromptFn"),
 		cmpopts.IgnoreFields(outputOptions{}, "OutputSchema"),
 		cmpopts.IgnoreFields(inputOptions{}, "InputSchema"),
@@ -499,9 +447,6 @@ func TestPromptOptionsComplete(t *testing.T) {
 
 	if opts.MessagesFn == nil {
 		t.Errorf("MessagesFn should not be nil")
-	}
-	if len(opts.Middleware) == 0 {
-		t.Errorf("Middleware should not be empty")
 	}
 	// WithSystem and WithPrompt fill their slot with template text; the
 	// parts and function forms fill the same slot with a function instead.
@@ -522,11 +467,9 @@ func TestPromptOptionsComplete(t *testing.T) {
 func TestPromptExecuteOptionsComplete(t *testing.T) {
 	opts := &promptExecutionOptions{}
 
-	mw := func(next ModelFunc) ModelFunc { return next }
 	model := &mockModel{name: "test/model"}
 	tool := &mockTool{name: "test/tool"}
 	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
-	input := map[string]string{"key": "value"}
 	doc := DocumentFromText("doc", nil)
 
 	options := []PromptExecuteOption{
@@ -537,10 +480,8 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
 		WithReturnToolRequests(true),
-		WithMiddleware(mw),
 		WithDocs(doc),
 		WithStreaming(streamFunc),
-		WithInput(input),
 	}
 
 	for _, opt := range options {
@@ -554,11 +495,10 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 				Config: &GenerationCommonConfig{Temperature: 0.7},
 			},
 			Model:              model,
-			Tools:              []ToolRef{tool},
+			Tools:              []ToolArg{tool},
 			ToolChoice:         ToolChoiceAuto,
 			MaxTurns:           3,
 			ReturnToolRequests: &returnToolRequests,
-			Middleware:         []ModelMiddleware{mw},
 		},
 		executionOptions: executionOptions{
 			Stream: streamFunc,
@@ -566,11 +506,10 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 		documentOptions: documentOptions{
 			Documents: []*Document{doc},
 		},
-		Input: input,
 	}
 
 	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn", "Middleware"),
+		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
 		cmpopts.IgnoreFields(executionOptions{}, "Stream"),
 		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
 		cmp.AllowUnexported(promptExecutionOptions{}, commonGenOptions{},
@@ -580,9 +519,6 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 
 	if opts.MessagesFn == nil {
 		t.Errorf("MessagesFn should not be nil")
-	}
-	if opts.Middleware == nil {
-		t.Errorf("Middleware should not be nil")
 	}
 	if opts.Stream == nil {
 		t.Errorf("Stream should not be nil")
@@ -597,6 +533,8 @@ func (m *mockModel) Name() string {
 	return m.name
 }
 
+func (*mockModel) modelArg() {}
+
 func (m *mockModel) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 	return nil, nil
 }
@@ -608,6 +546,8 @@ type mockTool struct {
 func (t *mockTool) Name() string {
 	return t.name
 }
+
+func (*mockTool) toolArg() {}
 
 func (t *mockTool) Definition() *ToolDefinition {
 	return &ToolDefinition{Name: t.name}
@@ -705,21 +645,6 @@ func TestWithOutputEnums(t *testing.T) {
 	})
 }
 
-func TestWithEvaluatorName(t *testing.T) {
-	t.Run("creates evaluator option with reference", func(t *testing.T) {
-		opt := WithEvaluatorName("test/myEvaluator")
-		opts := &evaluatorOptions{}
-		opt.applyEvaluator(opts)
-
-		if opts.Evaluator == nil {
-			t.Fatal("Evaluator is nil")
-		}
-		if opts.Evaluator.Name() != "test/myEvaluator" {
-			t.Errorf("Evaluator.Name() = %q, want %q", opts.Evaluator.Name(), "test/myEvaluator")
-		}
-	})
-}
-
 type withInputTypeQuery struct {
 	City string `json:"city"`
 }
@@ -733,7 +658,7 @@ func TestWithInputTypeAppliesToTools(t *testing.T) {
 	var _ PromptOption = WithInputType(withInputTypeQuery{})
 
 	tl := NewTool("withInputTypeTool", "takes a typed input",
-		func(ctx *ToolContext, in any) (string, error) { return "ok", nil },
+		func(ctx context.Context, in any) (string, error) { return "ok", nil },
 		WithInputType(withInputTypeQuery{}))
 
 	props, ok := tl.Definition().InputSchema["properties"].(map[string]any)

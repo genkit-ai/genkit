@@ -26,8 +26,8 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go/option"
 )
 
@@ -68,7 +68,7 @@ func streamTextAs(t *testing.T, contentType, body string, opts ...option.Request
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL, Opts: opts}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}}))
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModelName("testprovider/m"),
@@ -278,7 +278,7 @@ func TestStreamingStaysIncremental(t *testing.T) {
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}}))
 	chunks := 0
 	resp, err := genkit.Generate(ctx, g,
@@ -428,7 +428,7 @@ func TestStreamingUnlabelledStreamAfterRetry(t *testing.T) {
 	ctx := context.Background()
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL, Opts: []option.RequestOption{option.WithMaxRetries(1)}}
 	o.Init(ctx)
-	g := genkit.Init(ctx)
+	g := genkit.MustInit(ctx)
 	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}}))
 	resp, err := genkit.Generate(ctx, g,
 		ai.WithModelName("testprovider/m"),

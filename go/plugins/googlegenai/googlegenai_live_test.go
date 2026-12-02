@@ -16,15 +16,14 @@ package googlegenai_test
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/internal/livetest"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -148,25 +147,6 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 			},
 		},
 
-		{Name: "context caching", Run: func(t *testing.T) {
-			livetest.Expensive(t)
-			first := gen(t,
-				ai.WithModel(flash(nil)),
-				ai.WithMessages(ai.NewUserTextMessage(cacheableDocument()).WithCacheTTL(360)),
-				ai.WithPrompt("Which animal does the document mention most often? Reply with one word."))
-			cache, _ := first.Message.Metadata["cache"].(map[string]any)
-			if name, _ := cache["name"].(string); name == "" {
-				t.Fatalf("Message.Metadata = %v, want the name of the cache it created", first.Message.Metadata)
-			}
-			second := gen(t,
-				ai.WithModel(flash(nil)),
-				ai.WithMessages(first.History()...),
-				ai.WithPrompt("Which color does the document mention most often? Reply with one word."))
-			if second.Usage == nil || second.Usage.CachedContentTokens == 0 {
-				t.Errorf("Usage = %+v, want the second turn served from the cache", second.Usage)
-			}
-		}},
-
 		{Name: "image output", Needs: needModel(s.imageModel, "image"), Run: func(t *testing.T) {
 			livetest.Expensive(t)
 			resp := gen(t,
@@ -237,17 +217,4 @@ func wantMedia(t *testing.T, resp *ai.ModelResponse, prefix string) {
 		}
 	}
 	t.Errorf("the response carries no %s* media part", prefix)
-}
-
-// cacheableDocument returns a document comfortably above the minimum size
-// the API caches.
-func cacheableDocument() string {
-	var b strings.Builder
-	animals := []string{"otter", "heron", "otter", "fox", "otter"}
-	colors := []string{"teal", "amber", "teal", "slate", "teal"}
-	for i := range 600 {
-		fmt.Fprintf(&b, "Entry %d: the %s rested beside a %s stone near the river bend. ",
-			i, animals[i%len(animals)], colors[i%len(colors)])
-	}
-	return b.String()
 }

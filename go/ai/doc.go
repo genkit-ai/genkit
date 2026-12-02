@@ -15,13 +15,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
-Package ai defines Genkit's AI primitives: models, prompts, tools, embedders,
-retrievers, and evaluators, and the options that configure a request to them.
+Package ai defines Genkit's AI primitives: models, prompts, tools, and
+embedders, and the options that configure a request to them.
 
 Applications reach these through the genkit package, whose Define* and
-Generate* functions register with a [github.com/firebase/genkit/go/genkit.Genkit]
-and forward here. Plugins use this package directly: New*Action builds an
-unregistered primitive to return from a plugin's Init.
+Generate* functions register with a [github.com/genkit-ai/genkit-go/v2.Genkit]
+and forward here. Plugins use this package directly: [NewModel], [NewEmbedder],
+and their siblings build an unregistered primitive to return from a plugin's
+Init.
 
 # Options
 
@@ -31,8 +32,7 @@ combine, so composing a request from several helpers is predictable:
 
   - Collection options accumulate. Repeating one, or mixing its variants,
     appends in call order: WithMessages(a), WithMessages(b) sends [a, b], and
-    [WithTools], [WithResources], [WithUse], [WithDocs], and [WithDataset]
-    behave the same.
+    [WithTools], [WithResources], [WithUse], and [WithDocs] behave the same.
   - Single-value options take the last one set. [WithConfig], [WithModel],
     [WithSystem], [WithPrompt], the output-schema options, and the like each
     fill one slot, so the final call wins and earlier ones are overwritten
@@ -60,7 +60,7 @@ site where the mistake is rather than deferring to the request.
 # Errors
 
 Failures are classified with the sentinels in
-[github.com/firebase/genkit/go/core/status], so callers branch with errors.Is
+[github.com/genkit-ai/genkit-go/v2/core/status], so callers branch with errors.Is
 rather than on message text:
 
 	if errors.Is(err, ai.ErrMaxTurnsExceeded) { ... } // specific
@@ -68,8 +68,8 @@ rather than on message text:
 
 # Writing a plugin
 
-A provider plugin builds primitives with the New*Action constructors and returns
-them from its Init. [ModelOptions] and its siblings describe what a model can
+A provider plugin builds primitives with the New* constructors and returns them
+from its Init. [ModelOptions] and its siblings describe what a model can
 do; the constructor copies what it is given, so a table of models may share one
 [ModelSupports] value. [ModelOptions.Overlay] is how a plugin lets an
 application correct that description without restating it: a zero-value field

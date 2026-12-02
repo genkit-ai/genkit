@@ -21,9 +21,10 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/firebase/genkit/go/core"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/core/status"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
+
+	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // Hooks is the per-call bundle of hook functions produced by a [Middleware]'s
@@ -35,7 +36,7 @@ type Hooks struct {
 	// so a middleware can contribute one that interrupts; the application,
 	// which holds only the part, resolves the interrupt with
 	// [Part.ToToolRestart] and [Part.ToToolResponse].
-	Tools []Tool
+	Tools []AnyTool
 	// WrapGenerate wraps each iteration of the tool loop. It sees the
 	// accumulated request, the iteration index, and the streaming callback.
 	// A single Generate() with N tool-call turns invokes this hook N+1 times.
@@ -110,7 +111,7 @@ type ToolParams struct {
 	// Request is the tool request about to be executed.
 	Request *ToolRequest
 	// Tool is the resolved tool being called.
-	Tool Tool
+	Tool AnyTool
 }
 
 // GenerateNext is the next function in the WrapGenerate hook chain.
@@ -180,7 +181,7 @@ func NewMiddleware[M Middleware](description string, prototype M) *MiddlewareDes
 	return &MiddlewareDesc{
 		Name:         name,
 		Description:  description,
-		ConfigSchema: core.InferSchemaMap(prototype),
+		ConfigSchema: schema.Infer(prototype),
 		buildFromJSON: func(ctx context.Context, configJSON []byte) (*Hooks, error) {
 			cfg := isolate(prototype)
 			if len(configJSON) > 0 {

@@ -48,10 +48,10 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go"
 )
 
@@ -86,11 +86,14 @@ func main() {
 		log.Fatal("OPENROUTER_API_KEY environment variable not set")
 	}
 
-	g := genkit.Init(ctx, genkit.WithPlugins(&compat_oai.OpenAICompatible{
+	g, err := genkit.Init(ctx, genkit.WithPlugins(&compat_oai.OpenAICompatible{
 		Provider: "openrouter",
 		APIKey:   apiKey,
 		BaseURL:  "https://openrouter.ai/api/v1",
 	}))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.

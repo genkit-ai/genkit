@@ -17,13 +17,13 @@ package main
 import (
 	"context"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/mcp"
+	"github.com/genkit-ai/genkit-go/plugins/mcp"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
-	g := genkit.Init(context.Background())
+	g := genkit.MustInit(context.Background())
 	genkit.DefineResource(g, "company-policy", &ai.ResourceOptions{
 		Template: "docs://policy/{section}",
 	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {

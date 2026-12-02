@@ -20,17 +20,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/core/api"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/compat_oai/anthropic"
-	"github.com/firebase/genkit/go/plugins/compat_oai/dashscope"
-	"github.com/firebase/genkit/go/plugins/compat_oai/deepseek"
-	"github.com/firebase/genkit/go/plugins/compat_oai/kimi"
-	"github.com/firebase/genkit/go/plugins/compat_oai/mistral"
-	"github.com/firebase/genkit/go/plugins/compat_oai/openrouter"
-	"github.com/firebase/genkit/go/plugins/compat_oai/xai"
-	"github.com/firebase/genkit/go/plugins/compat_oai/zai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 // canonicalTypes is the JSON type each shared config field must have wherever
@@ -91,7 +91,7 @@ func TestConfigSchemaConformance(t *testing.T) {
 	for i, p := range plugins {
 		all[i] = p.plugin
 	}
-	genkit.Init(context.Background(), genkit.WithPlugins(all...))
+	genkit.MustInit(context.Background(), genkit.WithPlugins(all...))
 
 	for _, tc := range plugins {
 		name := api.NewName(tc.plugin.Name(), tc.id)
@@ -182,7 +182,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 	// name the same model.
 	pinned := ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Media: false}}
 
-	g := genkit.Init(context.Background(), genkit.WithPlugins(
+	g := genkit.MustInit(context.Background(), genkit.WithPlugins(
 		&anthropic.Anthropic{Models: map[string]ai.ModelOptions{
 			"anthropic/claude-haiku-4-5-20251001": pinned}},
 		&dashscope.DashScope{Models: map[string]ai.ModelOptions{"qwen-plus": pinned}},
@@ -209,7 +209,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 			if m == nil {
 				t.Fatalf("%s not registered by Init", name)
 			}
-			model, ok := m.(api.Action).Desc().Metadata["model"].(map[string]any)
+			model, ok := m.Desc().Metadata["model"].(map[string]any)
 			if !ok {
 				t.Fatalf("model metadata missing for %s", name)
 			}

@@ -20,11 +20,11 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/firebase/genkit/go/ai"
-	"github.com/firebase/genkit/go/genkit"
-	"github.com/firebase/genkit/go/plugins/firebase"
-	"github.com/firebase/genkit/go/plugins/googlegenai"
-	"github.com/firebase/genkit/go/plugins/server"
+	"github.com/genkit-ai/genkit-go/plugins/firebase"
+	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
+	"github.com/genkit-ai/genkit-go/plugins/server"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -46,14 +46,17 @@ func main() {
 	})
 
 	// Initialize Genkit with plugins
-	g := genkit.Init(ctx, genkit.WithPlugins(
+	g, err := genkit.Init(ctx, genkit.WithPlugins(
 		&googlegenai.GoogleAI{},
 	))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	// Define a tool for web search simulation - using struct input for model compatibility
 	searchTool := genkit.DefineTool(g, "webSearch",
 		"Search the web for information about a topic",
-		func(ctx *ai.ToolContext, input SearchInput) (*SearchResult, error) {
+		func(ctx context.Context, input SearchInput) (*SearchResult, error) {
 			// Simulate search with some realistic results
 			return &SearchResult{
 				Title:   fmt.Sprintf("Search results for: %s", input.Query),
