@@ -308,9 +308,10 @@ var promptsFS embed.FS
 
 // model is the decision model, by name, shared by every flow. Thresholds
 // tuned against one model or release do not carry over to another. The
-// cutoffs in this file were tuned against TypeSafe's jev and are only
-// starting points on gemini-decision-1: measure them on your own traffic
-// before you rely on them, and again when the model changes.
+// cutoffs in this file were checked against gemini-decision-1 on a few
+// dozen labeled inputs, which is enough for a sample and not for
+// production: measure them on your own traffic before you rely on them,
+// and again when the model changes.
 const model = "googleai-decisions/gemini-decision-1"
 
 // The answer models behind askFlow. The light one is fast and cheap; the
