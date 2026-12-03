@@ -16,6 +16,7 @@
 
 import * as assert from 'assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { genkitRouter, type FetchHandler } from '../../src/beta-http.js';
 import {
   InMemorySessionStore,
   InMemoryStreamManager,
@@ -26,7 +27,6 @@ import {
 import { remoteAgent } from '../../src/client/agent.js';
 import type { ContextProvider } from '../../src/context.js';
 import { serve as serveNode } from '../../src/http-node.js';
-import { genkitRouter, type FetchHandler } from '../../src/http.js';
 import { UserFacingError, z } from '../../src/index.js';
 
 const BASE = 'http://genkit.test';
