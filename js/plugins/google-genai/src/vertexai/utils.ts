@@ -49,6 +49,10 @@ function parseFirebaseProjectId(): string | undefined {
   }
 }
 
+function getLocationFromEnvVar(): string | undefined {
+  return process.env.GOOGLE_CLOUD_LOCATION || process.env.GCLOUD_LOCATION;
+}
+
 export function shouldUseLegacyEndpoint(model: string) {
   // This only covers lyria models so far
   return model === 'lyria-002';
@@ -115,10 +119,7 @@ export async function getDerivedOptions(
   }
 
   // If we got here then we're relying on environment variables.
-  if (
-    (process.env.GOOGLE_CLOUD_LOCATION || process.env.GCLOUD_LOCATION) ===
-    'global'
-  ) {
+  if (getLocationFromEnvVar() === 'global') {
     return await getGlobalDerivedOptions(
       await getAuthClientInternal(),
       await getProjectIdInternal(),
@@ -262,10 +263,7 @@ async function getMultiRegionalDerivedOptions(
   projectId: string,
   options?: VertexPluginOptions
 ): Promise<MultiRegionalClientOptions> {
-  const location =
-    options?.location ||
-    process.env.GOOGLE_CLOUD_LOCATION ||
-    process.env.GCLOUD_LOCATION;
+  const location = options?.location || getLocationFromEnvVar();
 
   if (!location) {
     throw new Error(
@@ -302,10 +300,7 @@ async function getRegionalDerivedOptions(
   // TODO(V2): Default to 'global' for every model. For now only models on
   // the Interactions API (only on global and the us/eu multi-regions) use
   // global when the location is defaulted (see `locationDefaulted`).
-  const chosenLocation =
-    options?.location ||
-    process.env.GOOGLE_CLOUD_LOCATION ||
-    process.env.GCLOUD_LOCATION;
+  const chosenLocation = options?.location || getLocationFromEnvVar();
   const location = chosenLocation || 'us-central1';
   if (!location) {
     throw new Error(
