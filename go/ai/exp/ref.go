@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package aix
 
 // AgentRef refers to an agent by name, optionally carrying a description. It is
 // the agent analog of [ai.ModelRef] / [ai.ToolName]: a small, JSON-serializable

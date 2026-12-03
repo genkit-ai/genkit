@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp provides experimental PostgreSQL integrations for Genkit's agent
+// Package postgresqlx provides experimental PostgreSQL integrations for Genkit's agent
 // runtime (see [github.com/genkit-ai/genkit-go/v2/ai/exp]).
 //
 // The [PostgresSessionStore] persists agent session snapshots in PostgreSQL. It
@@ -32,7 +32,7 @@
 //		log.Fatal(err)
 //	}
 //
-//	store, err := exp.NewPostgresSessionStore[MyState](ctx, g)
+//	store, err := postgresqlx.NewPostgresSessionStore[MyState](ctx, g)
 //	// handle err
 //
 //	agent := genkitx.DefineAgent(g, "assistant",
@@ -41,7 +41,7 @@
 //
 // APIs in this package are under active development and may change in any minor
 // version release. Use with caution in production environments.
-package exp
+package postgresqlx
 
 import (
 	"bytes"

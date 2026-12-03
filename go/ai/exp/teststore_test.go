@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package aix
 
 // This file is a private session store fixture used only by the agent's
 // internal tests (which need access to unexported package symbols and so

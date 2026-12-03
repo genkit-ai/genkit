@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 func (s *suite[State]) testSecondInstance(t *testing.T) {
@@ -32,17 +32,17 @@ func (s *suite[State]) testSecondInstance(t *testing.T) {
 	t.Run("ReadsRowsWrittenByTheOther", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		other := s.opts.Reopen(t, store)
-		rows := map[string]*exp.SessionSnapshot[State]{
-			"a": put(t, ctx, store, "a", s.row("sess", "", exp.SnapshotStatusCompleted, s.richState(), clk.now())),
+		rows := map[string]*aix.SessionSnapshot[State]{
+			"a": put(t, ctx, store, "a", s.row("sess", "", aix.SnapshotStatusCompleted, s.richState(), clk.now())),
 			"b": put(t, ctx, store, "b", s.failedRow("sess", "a", s.talk("failed turn"), clk.now())),
 			"c": put(t, ctx, store, "c", s.pendingRow("sess", "b", clk.now())),
 		}
-		rows["d"] = put(t, ctx, other, "d", s.row("sess", "c", exp.SnapshotStatusCompleted, s.talk("from the other"), clk.now()))
+		rows["d"] = put(t, ctx, other, "d", s.row("sess", "c", aix.SnapshotStatusCompleted, s.talk("from the other"), clk.now()))
 		for id, want := range rows {
 			checkRow(t, id+" through the original", mustGet(t, ctx, store, id), want)
 			checkRow(t, id+" through the reopened store", mustGet(t, ctx, other, id), want)
 		}
-		for name, st := range map[string]exp.SessionStore[State]{"original": store, "reopened": other} {
+		for name, st := range map[string]aix.SessionStore[State]{"original": store, "reopened": other} {
 			if got := getLatest(t, ctx, st, "sess"); got == nil || got.SnapshotID != "d" {
 				t.Errorf("latest through the %s store = %s, want d", name, describe(got))
 			}
@@ -52,21 +52,21 @@ func (s *suite[State]) testSecondInstance(t *testing.T) {
 	t.Run("DeliversStatusChangesFromTheOther", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		other := s.opts.Reopen(t, store)
-		sub, ok := other.(exp.SnapshotSubscriber)
+		sub, ok := other.(aix.SnapshotSubscriber)
 		if !ok {
-			t.Skip("the store does not implement exp.SnapshotSubscriber")
+			t.Skip("the store does not implement aix.SnapshotSubscriber")
 		}
 		pending := put(t, ctx, store, "p", s.pendingRow("sess", "", clk.now()))
 		subCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		ch := sub.OnSnapshotStatusChange(subCtx, "p")
-		if got := nextStatus(t, ch); got != exp.SnapshotStatusPending {
-			t.Fatalf("first status = %q, want %q", got, exp.SnapshotStatusPending)
+		if got := nextStatus(t, ch); got != aix.SnapshotStatusPending {
+			t.Fatalf("first status = %q, want %q", got, aix.SnapshotStatusPending)
 		}
 		abort(t, ctx, store, "p", clk.now())
-		awaitStatus(t, ch, exp.SnapshotStatusAborting)
-		finalize(t, ctx, store, pending, exp.SnapshotStatusAborted, exp.AgentFinishReasonAborted, s.talk("partial"), clk.now())
-		awaitStatus(t, ch, exp.SnapshotStatusAborted)
+		awaitStatus(t, ch, aix.SnapshotStatusAborting)
+		finalize(t, ctx, store, pending, aix.SnapshotStatusAborted, aix.AgentFinishReasonAborted, s.talk("partial"), clk.now())
+		awaitStatus(t, ch, aix.SnapshotStatusAborted)
 	})
 }
 
@@ -80,14 +80,14 @@ func (s *suite[State]) testScopes(t *testing.T) {
 	t.Run("IsolatesReads", func(t *testing.T) {
 		store, a, b := s.opts.Scoped(t)
 		clk := newClock()
-		put(t, a, store, "shared", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("a"), clk.now()))
+		put(t, a, store, "shared", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("a"), clk.now()))
 		if got := get(t, b, store, "shared"); got != nil {
 			t.Errorf("GetSnapshot in the other scope = %s, want nil", describe(got))
 		}
 		if got := getLatest(t, b, store, "sess"); got != nil {
 			t.Errorf("GetLatestSnapshot in the other scope = %s, want nil", describe(got))
 		}
-		if mr, ok := store.(exp.SnapshotMetadataReader[State]); ok {
+		if mr, ok := store.(aix.SnapshotMetadataReader[State]); ok {
 			if got, err := mr.GetSnapshotMetadata(b, "shared"); err != nil || got != nil {
 				t.Errorf("GetSnapshotMetadata in the other scope = (%s, %v), want (nil, nil)", describe(got), err)
 			}
@@ -104,9 +104,9 @@ func (s *suite[State]) testScopes(t *testing.T) {
 		store, a, b := s.opts.Scoped(t)
 		clk := newClock()
 		inA := put(t, a, store, "shared", s.pendingRow("sess", "", clk.now()))
-		inB := s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("b"), clk.now())
-		var seen *exp.SessionSnapshot[State]
-		if _, err := store.SaveSnapshot(b, "shared", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		inB := s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("b"), clk.now())
+		var seen *aix.SessionSnapshot[State]
+		if _, err := store.SaveSnapshot(b, "shared", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			seen = existing
 			return cloneJSON(inB), nil
 		}); err != nil {
@@ -115,8 +115,8 @@ func (s *suite[State]) testScopes(t *testing.T) {
 		if seen != nil {
 			t.Errorf("fn in the second scope got %s, want nil (the first scope's row)", describe(seen))
 		}
-		if got := abort(t, b, store, "shared", clk.now()); got != exp.SnapshotStatusCompleted {
-			t.Errorf("abort in the second scope returned %q, want %q (its own row)", got, exp.SnapshotStatusCompleted)
+		if got := abort(t, b, store, "shared", clk.now()); got != aix.SnapshotStatusCompleted {
+			t.Errorf("abort in the second scope returned %q, want %q (its own row)", got, aix.SnapshotStatusCompleted)
 		}
 		checkRow(t, "first scope's row", mustGet(t, a, store, "shared"), inA)
 		inB.SnapshotID = "shared"
@@ -127,9 +127,9 @@ func (s *suite[State]) testScopes(t *testing.T) {
 
 	t.Run("IsolatesSubscriptions", func(t *testing.T) {
 		store, a, b := s.opts.Scoped(t)
-		sub, ok := store.(exp.SnapshotSubscriber)
+		sub, ok := store.(aix.SnapshotSubscriber)
 		if !ok {
-			t.Skip("the store does not implement exp.SnapshotSubscriber")
+			t.Skip("the store does not implement aix.SnapshotSubscriber")
 		}
 		put(t, a, store, "only-a", s.pendingRow("sess", "", newClock().now()))
 		subCtx, cancel := context.WithCancel(b)

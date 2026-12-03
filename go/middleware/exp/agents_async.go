@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package middlewarex
 
 // Background delegation for the [Agents] middleware ([Agents.Async]).
 //

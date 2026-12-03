@@ -30,7 +30,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
@@ -38,9 +38,9 @@ import (
 // conformance suite skips the checks for a capability a store lacks, so losing
 // one would otherwise go unnoticed.
 var (
-	_ exp.SessionStore[any]           = (*FileSessionStore[any])(nil)
-	_ exp.SnapshotMetadataReader[any] = (*FileSessionStore[any])(nil)
-	_ exp.SnapshotSubscriber          = (*FileSessionStore[any])(nil)
+	_ aix.SessionStore[any]           = (*FileSessionStore[any])(nil)
+	_ aix.SnapshotMetadataReader[any] = (*FileSessionStore[any])(nil)
+	_ aix.SnapshotSubscriber          = (*FileSessionStore[any])(nil)
 )
 
 // FileSessionStore is a snapshot store that persists snapshots as JSON files on
@@ -109,7 +109,7 @@ type FileSessionStore[State any] struct {
 // snapshotSubs holds the live subscribers to one snapshot plus the state the
 // poller needs to surface its status changes.
 type snapshotSubs struct {
-	chans []chan exp.SnapshotStatus
+	chans []chan aix.SnapshotStatus
 	// path is the file the poller re-reads, captured at subscription time
 	// because the snapshot's prefix is derived from the subscriber's context
 	// and is not otherwise known on a by-poll re-read.
@@ -118,7 +118,7 @@ type snapshotSubs struct {
 	// subscription). It is the single dedup gate shared by the in-process write
 	// path and the poller, so a change is delivered once regardless of which
 	// observes it first.
-	last exp.SnapshotStatus
+	last aix.SnapshotStatus
 }
 
 // defaultPollInterval is how often the poller re-reads subscribed snapshot
@@ -178,7 +178,7 @@ func NewFileSessionStore[State any](dir string, opts ...FileStoreOption) (*FileS
 }
 
 // GetSnapshot retrieves a snapshot by ID. Returns nil if not found.
-func (s *FileSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*exp.SessionSnapshot[State], error) {
+func (s *FileSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
 	if err := validateSnapshotID(snapshotID); err != nil {
 		return nil, err
 	}
@@ -192,10 +192,10 @@ func (s *FileSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID st
 }
 
 // GetSnapshotMetadata retrieves a snapshot by ID without its state, per
-// [exp.SnapshotMetadataReader]. The file is still read whole,
+// [aix.SnapshotMetadataReader]. The file is still read whole,
 // but its state payload is skipped rather than decoded into messages.
 // Returns nil if not found.
-func (s *FileSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*exp.SessionSnapshot[State], error) {
+func (s *FileSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
 	if err := validateSnapshotID(snapshotID); err != nil {
 		return nil, err
 	}
@@ -209,13 +209,13 @@ func (s *FileSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snaps
 }
 
 // SaveSnapshot atomically reads, applies fn, and persists. See
-// [exp.SnapshotWriter] for the full contract; this implementation calls fn
+// [aix.SnapshotWriter] for the full contract; this implementation calls fn
 // exactly once per call.
 func (s *FileSessionStore[State]) SaveSnapshot(
 	ctx context.Context,
 	id string,
-	fn func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error),
-) (*exp.SessionSnapshot[State], error) {
+	fn func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error),
+) (*aix.SessionSnapshot[State], error) {
 	if id == "" {
 		id = uuid.New().String()
 	} else if err := validateSnapshotID(id); err != nil {
@@ -252,7 +252,7 @@ func (s *FileSessionStore[State]) SaveSnapshot(
 		// A snapshot must belong to a session; stores never mint or infer one. The
 		// runtime stamps a session ID on every row it writes, so an empty one
 		// indicates misuse.
-		return nil, status.Errorf(exp.ErrSessionIDRequired, "FileSessionStore requires sessionId to be set on the snapshot")
+		return nil, status.Errorf(aix.ErrSessionIDRequired, "FileSessionStore requires sessionId to be set on the snapshot")
 	}
 	// The session ID names the per-session pointer file, so it must be a safe
 	// path segment - the same rule snapshot IDs and prefixes obey. Reject up
@@ -261,7 +261,7 @@ func (s *FileSessionStore[State]) SaveSnapshot(
 		return nil, err
 	}
 	if next.Status == "" {
-		next.Status = exp.SnapshotStatusCompleted
+		next.Status = aix.SnapshotStatusCompleted
 	}
 	// A late writer continuing a deleted chain (or rewriting one of its rows)
 	// must not bring the session back, even if a fresh root has since reused the
@@ -269,7 +269,7 @@ func (s *FileSessionStore[State]) SaveSnapshot(
 	_, rowGone := s.deleted[tombstoneKey(prefix, id)]
 	_, parentGone := s.deleted[tombstoneKey(prefix, next.ParentID)]
 	if rowGone || (next.ParentID != "" && parentGone) {
-		return nil, status.Errorf(exp.ErrSessionDeleted, "session %q was deleted", next.SessionID)
+		return nil, status.Errorf(aix.ErrSessionDeleted, "session %q was deleted", next.SessionID)
 	}
 
 	if err := s.writeAt(prefix, next); err != nil {
@@ -297,15 +297,15 @@ func tombstoneKey(prefix, snapshotID string) string {
 }
 
 // DeleteSession removes every snapshot file of the session, and its pointer,
-// under the call's prefix directory, per [exp.SessionDeleter]. Matching rows
+// under the call's prefix directory, per [aix.SessionDeleter]. Matching rows
 // are found by scanning the prefix directory, so the cost grows with the
 // number of rows in the prefix. Subscribers of a removed snapshot see
-// [exp.SnapshotStatusAborted] before their channel closes. Deletion across
+// [aix.SnapshotStatusAborted] before their channel closes. Deletion across
 // processes sharing the directory is best effort: a row another process writes
 // after the scan is not removed.
 func (s *FileSessionStore[State]) DeleteSession(ctx context.Context, sessionID string) (bool, error) {
 	if sessionID == "" {
-		return false, status.Errorf(exp.ErrSessionIDRequired, "DeleteSession requires a session ID")
+		return false, status.Errorf(aix.ErrSessionIDRequired, "DeleteSession requires a session ID")
 	}
 	if err := validateSessionID(sessionID); err != nil {
 		return false, err
@@ -336,7 +336,7 @@ func (s *FileSessionStore[State]) DeleteSession(ctx context.Context, sessionID s
 		removed = true
 		snapshotID := strings.TrimSuffix(name, ".json")
 		s.deleted[tombstoneKey(prefix, snapshotID)] = struct{}{}
-		s.endSubsLocked(snapshotID, exp.SnapshotStatusAborted)
+		s.endSubsLocked(snapshotID, aix.SnapshotStatusAborted)
 	}
 	if err := os.Remove(s.pointerPathFor(prefix, sessionID)); err == nil {
 		removed = true
@@ -376,7 +376,7 @@ type pointerDoc struct {
 }
 
 // GetLatestSnapshot returns the session's most recently created snapshot
-// regardless of status, per the [exp.SnapshotReader.GetLatestSnapshot]
+// regardless of status, per the [aix.SnapshotReader.GetLatestSnapshot]
 // contract. It resolves under the call's prefix directory (see
 // [WithSnapshotPathPrefix]), so a session is only resolvable under the prefix it
 // was written with.
@@ -387,27 +387,27 @@ type pointerDoc struct {
 // session), or corrupt, it falls back to scanning the prefix directory and then
 // rewrites the pointer for next time.
 //
-// Recency is judged by the [exp.SessionSnapshot.CreatedAt] field (not file
+// Recency is judged by the [aix.SessionSnapshot.CreatedAt] field (not file
 // mtime), so a later rewrite of an older row - which preserves CreatedAt - does
 // not move it ahead of a newer-created sibling. Ties are broken by snapshot ID.
 // A file that fails to parse or vanishes mid-scan is skipped, so one corrupted
 // row cannot hide every other session.
-func (s *FileSessionStore[State]) GetLatestSnapshot(ctx context.Context, sessionID string) (*exp.SessionSnapshot[State], error) {
+func (s *FileSessionStore[State]) GetLatestSnapshot(ctx context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
 	return s.latest(ctx, sessionID, s.readAt)
 }
 
 // GetLatestSnapshotMetadata is [FileSessionStore.GetLatestSnapshot] without
-// the state, per [exp.SnapshotMetadataReader]: the same
+// the state, per [aix.SnapshotMetadataReader]: the same
 // resolution, with the winning row decoded the way
 // [FileSessionStore.GetSnapshotMetadata] decodes one.
-func (s *FileSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Context, sessionID string) (*exp.SessionSnapshot[State], error) {
+func (s *FileSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
 	return s.latest(ctx, sessionID, s.readMetadataAt)
 }
 
 // latest resolves the session's most recently created row and decodes it
 // with read: the pointer fast path first, then the directory scan that
 // rebuilds the pointer.
-func (s *FileSessionStore[State]) latest(ctx context.Context, sessionID string, read func(path string) (*exp.SessionSnapshot[State], error)) (*exp.SessionSnapshot[State], error) {
+func (s *FileSessionStore[State]) latest(ctx context.Context, sessionID string, read func(path string) (*aix.SessionSnapshot[State], error)) (*aix.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("FileSessionStore: session ID is empty")
 	}
@@ -431,7 +431,7 @@ func (s *FileSessionStore[State]) latest(ctx context.Context, sessionID string, 
 	// briefly resolve to a valid-but-older same-session row until the next save
 	// advances it or a pointer-less lookup rescans.
 	s.mu.Lock()
-	var fast *exp.SessionSnapshot[State]
+	var fast *aix.SessionSnapshot[State]
 	if ptr := s.loadPointerLocked(prefix, sessionID); ptr != nil && validateSnapshotID(ptr.CurrentSnapshotID) == nil {
 		fast, _ = read(s.pathFor(prefix, ptr.CurrentSnapshotID))
 	}
@@ -534,8 +534,8 @@ func (s *FileSessionStore[State]) snapshotFileNames(dir string) ([]string, error
 // reader may skip intermediate values, and a subscriber that joins concurrently
 // with a change may observe that status twice. Treat a received value as "the
 // status is now X", not "X just happened once".
-func (s *FileSessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan exp.SnapshotStatus {
-	ch := make(chan exp.SnapshotStatus, 1)
+func (s *FileSessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan aix.SnapshotStatus {
+	ch := make(chan aix.SnapshotStatus, 1)
 	if err := validateSnapshotID(snapshotID); err != nil {
 		close(ch)
 		return ch
@@ -593,8 +593,8 @@ func (s *FileSessionStore[State]) derivePrefix(ctx context.Context) (string, err
 
 // readAt reads and parses the snapshot file at path. Returns (nil, nil) if the
 // file does not exist. Caller must hold s.mu.
-func (s *FileSessionStore[State]) readAt(path string) (*exp.SessionSnapshot[State], error) {
-	var snap exp.SessionSnapshot[State]
+func (s *FileSessionStore[State]) readAt(path string) (*aix.SessionSnapshot[State], error) {
+	var snap aix.SessionSnapshot[State]
 	if ok, err := readJSONAt(path, &snap); !ok {
 		return nil, err
 	}
@@ -605,7 +605,7 @@ func (s *FileSessionStore[State]) readAt(path string) (*exp.SessionSnapshot[Stat
 // the outer State field shadows the embedded row's under the same JSON key,
 // so the payload is handed to skipJSON and never decoded or copied.
 type snapshotWithoutState[State any] struct {
-	exp.SessionSnapshot[State]
+	aix.SessionSnapshot[State]
 	State skipJSON `json:"state,omitempty"`
 }
 
@@ -618,7 +618,7 @@ func (skipJSON) UnmarshalJSON([]byte) error { return nil }
 
 // readMetadataAt is readAt without the state: the row at path with State
 // nil, or nil if the file does not exist. Caller must hold s.mu.
-func (s *FileSessionStore[State]) readMetadataAt(path string) (*exp.SessionSnapshot[State], error) {
+func (s *FileSessionStore[State]) readMetadataAt(path string) (*aix.SessionSnapshot[State], error) {
 	var m snapshotWithoutState[State]
 	if ok, err := readJSONAt(path, &m); !ok {
 		return nil, err
@@ -644,7 +644,7 @@ func readJSONAt(path string, v any) (bool, error) {
 
 // writeAt atomically writes snap to <prefix>/<id>.json via a temp file +
 // rename, creating the prefix directory as needed. Caller must hold s.mu.
-func (s *FileSessionStore[State]) writeAt(prefix string, snap *exp.SessionSnapshot[State]) error {
+func (s *FileSessionStore[State]) writeAt(prefix string, snap *aix.SessionSnapshot[State]) error {
 	data, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
 		return fmt.Errorf("FileSessionStore: marshal: %w", err)
@@ -708,7 +708,7 @@ func atomicWriteFile(path string, data []byte, fsync bool) error {
 // set guards against cycles). Deletion is best-effort: a failed unlink leaves a
 // stale row rather than failing the already-committed save. Caller holds s.mu
 // and has checked maxChain > 0.
-func (s *FileSessionStore[State]) pruneLocked(prefix string, tip *exp.SessionSnapshot[State]) {
+func (s *FileSessionStore[State]) pruneLocked(prefix string, tip *aix.SessionSnapshot[State]) {
 	chain := []string{tip.SnapshotID}
 	seen := map[string]bool{tip.SnapshotID: true}
 	for cur := tip; cur.ParentID != "" && !seen[cur.ParentID]; {
@@ -796,7 +796,7 @@ func (s *FileSessionStore[State]) advancePointerLocked(prefix, sessionID, snapsh
 
 // removeSub detaches a subscriber and closes its channel, dropping the
 // snapshot's bookkeeping (and stopping the poller) once no subscribers remain.
-func (s *FileSessionStore[State]) removeSub(snapshotID string, ch chan exp.SnapshotStatus) {
+func (s *FileSessionStore[State]) removeSub(snapshotID string, ch chan aix.SnapshotStatus) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub := s.subs[snapshotID]
@@ -821,7 +821,7 @@ func (s *FileSessionStore[State]) removeSub(snapshotID string, ch chan exp.Snaps
 // closes their channels, dropping the snapshot's bookkeeping (and stopping the
 // poller once no subscriptions remain). Used when the row is gone. Caller must
 // hold s.mu.
-func (s *FileSessionStore[State]) endSubsLocked(snapshotID string, status exp.SnapshotStatus) {
+func (s *FileSessionStore[State]) endSubsLocked(snapshotID string, status aix.SnapshotStatus) {
 	sub := s.subs[snapshotID]
 	if sub == nil {
 		return
@@ -842,7 +842,7 @@ func (s *FileSessionStore[State]) endSubsLocked(snapshotID string, status exp.Sn
 // whichever observes a change first delivers it once and the other is a no-op.
 // Caller must hold s.mu. A slow subscriber may miss intermediate values, but the
 // latest is always delivered (see [coalesceSend]).
-func (s *FileSessionStore[State]) maybeNotifyLocked(snapshotID string, status exp.SnapshotStatus) {
+func (s *FileSessionStore[State]) maybeNotifyLocked(snapshotID string, status aix.SnapshotStatus) {
 	sub := s.subs[snapshotID]
 	if sub == nil || sub.last == status {
 		return
@@ -917,7 +917,7 @@ func (s *FileSessionStore[State]) pollOnce() {
 			} else {
 				// Writes replace the file atomically, so a subscribed file that
 				// is gone was deleted (possibly by another process).
-				s.endSubsLocked(t.id, exp.SnapshotStatusAborted)
+				s.endSubsLocked(t.id, aix.SnapshotStatusAborted)
 			}
 		}
 		s.mu.Unlock()

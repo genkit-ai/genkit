@@ -905,3 +905,34 @@ op.Error = status.Errorf(status.ErrUnavailable, "render failed: %s", msg)
   `Out`. `RunRaw` stays for a tool looked up by name.
 - **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
   always returned false.
+
+## Experimental packages are named after their import aliases
+
+Every experimental package is still in an `exp` directory, but its package
+name is now the alias that the documentation and samples used, so two of them
+no longer have the same name.
+
+| Import path | v1 package name | v2 package name |
+| --- | --- | --- |
+| `github.com/genkit-ai/genkit-go/v2/exp` | `exp` | `genkitx` |
+| `github.com/genkit-ai/genkit-go/v2/ai/exp` | `exp` | `aix` |
+| `github.com/genkit-ai/genkit-go/v2/middleware/exp` | `exp` | `middlewarex` |
+| `github.com/genkit-ai/genkit-go/plugins/a2ui/exp` | `exp` | `a2uix` |
+| `github.com/genkit-ai/genkit-go/plugins/firebase/exp` | `exp` | `firebasex` |
+| `github.com/genkit-ai/genkit-go/plugins/postgresql/exp` | `exp` | `postgresqlx` |
+| `github.com/genkit-ai/genkit-go/plugins/systemone/exp` | `exp` | `systemonex` |
+
+An import that already has one of these aliases needs no change. An import
+with no alias now binds the new name, so change `exp.` to the new name, or add
+`exp` as the alias:
+
+```go
+// v1
+import "github.com/firebase/genkit/go/ai/exp"
+
+opt := exp.WithSessionStore(store)
+// v2
+import aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+
+opt := aix.WithSessionStore(store)
+```

@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package genkitx
 
 import (
 	"sort"
@@ -63,7 +63,7 @@ import (
 //
 // Example:
 //
-//	chatAgent := exp.DefineAgent(g, "chat",
+//	chatAgent := genkitx.DefineAgent(g, "chat",
 //		aix.InlinePrompt{
 //			ai.WithModelName("googleai/gemini-flash-latest"),
 //			ai.WithSystem("You are a helpful assistant."),
@@ -115,13 +115,13 @@ func DefineAgent[State any](
 //
 // Example (same-named prompt loaded from ./prompts/chef.prompt):
 //
-//	chef := exp.DefinePromptAgent(g, "chef",
+//	chef := genkitx.DefinePromptAgent(g, "chef",
 //		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 //	)
 //
 // Example (a shared prompt, parameterized per agent):
 //
-//	pirate := exp.DefinePromptAgent(g, "pirate",
+//	pirate := genkitx.DefinePromptAgent(g, "pirate",
 //		aix.WithNamedPrompt[any]("chat", ChatInput{Personality: "a sarcastic pirate"}),
 //	)
 func DefinePromptAgent[State any](
@@ -161,7 +161,7 @@ func DefinePromptAgent[State any](
 //
 // Example:
 //
-//	chatAgent := exp.DefineCustomAgent(g, "chat",
+//	chatAgent := genkitx.DefineCustomAgent(g, "chat",
 //		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
 //			var lastMessage *ai.Message
 //			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
@@ -220,7 +220,7 @@ func DefineCustomAgent[State any](
 //
 // Example:
 //
-//	billing := exp.DefineRemoteAgent(g, "billing", "https://billing.internal/agents/billing",
+//	billing := genkitx.DefineRemoteAgent(g, "billing", "https://billing.internal/agents/billing",
 //		aix.WithHTTPClient(idTokenClient),
 //		aix.WithDescription[any]("Answers billing questions."),
 //		aix.WithAgentMetadata(&aix.AgentMetadata{

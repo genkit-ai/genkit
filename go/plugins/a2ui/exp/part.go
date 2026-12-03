@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package a2uix
 
 import "github.com/genkit-ai/genkit-go/v2/ai"
 

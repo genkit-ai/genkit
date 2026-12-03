@@ -21,31 +21,31 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
-// testDelete checks the optional [exp.SessionDeleter] capability: a delete
+// testDelete checks the optional [aix.SessionDeleter] capability: a delete
 // removes the whole session, is idempotent, and leaves a store that rejects a
 // late writer from the deleted chain, whether or not a new session has since
 // reused the ID.
 func (s *suite[State]) testDelete(t *testing.T) {
 	ctx := context.Background()
 	if !s.deleter {
-		t.Skip("the store does not implement exp.SessionDeleter")
+		t.Skip("the store does not implement aix.SessionDeleter")
 	}
-	newStore := func(t *testing.T) (exp.SessionStore[State], exp.SessionDeleter) {
+	newStore := func(t *testing.T) (aix.SessionStore[State], aix.SessionDeleter) {
 		store := s.newStore(t)
-		return store, store.(exp.SessionDeleter)
+		return store, store.(aix.SessionDeleter)
 	}
 	// try saves a row and returns the store's error, for the writes the suite
 	// expects the store to refuse.
-	try := func(store exp.SessionStore[State], id string, snap *exp.SessionSnapshot[State]) error {
-		_, err := store.SaveSnapshot(ctx, id, func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+	try := func(store aix.SessionStore[State], id string, snap *aix.SessionSnapshot[State]) error {
+		_, err := store.SaveSnapshot(ctx, id, func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return cloneJSON(snap), nil
 		})
 		return err
 	}
-	del := func(t *testing.T, d exp.SessionDeleter, sessionID string) bool {
+	del := func(t *testing.T, d aix.SessionDeleter, sessionID string) bool {
 		t.Helper()
 		removed, err := d.DeleteSession(ctx, sessionID)
 		if err != nil {
@@ -57,8 +57,8 @@ func (s *suite[State]) testDelete(t *testing.T) {
 	t.Run("RemovesEverySnapshotOfTheSession", func(t *testing.T) {
 		store, d := newStore(t)
 		clk := newClock()
-		put(t, ctx, store, "a1", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("one"), clk.now()))
-		put(t, ctx, store, "a2", s.row("sess-a", "a1", exp.SnapshotStatusCompleted, s.talk("two"), clk.now()))
+		put(t, ctx, store, "a1", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("one"), clk.now()))
+		put(t, ctx, store, "a2", s.row("sess-a", "a1", aix.SnapshotStatusCompleted, s.talk("two"), clk.now()))
 		if !del(t, d, "sess-a") {
 			t.Error("DeleteSession = false, want true")
 		}
@@ -77,7 +77,7 @@ func (s *suite[State]) testDelete(t *testing.T) {
 		if del(t, d, "never-existed") {
 			t.Error("DeleteSession of an unknown session = true, want false")
 		}
-		put(t, ctx, store, "x1", s.row("sess-x", "", exp.SnapshotStatusCompleted, s.talk("x"), newClock().now()))
+		put(t, ctx, store, "x1", s.row("sess-x", "", aix.SnapshotStatusCompleted, s.talk("x"), newClock().now()))
 		if !del(t, d, "sess-x") {
 			t.Fatal("first DeleteSession = false, want true")
 		}
@@ -89,8 +89,8 @@ func (s *suite[State]) testDelete(t *testing.T) {
 	t.Run("LeavesOtherSessionsAlone", func(t *testing.T) {
 		store, d := newStore(t)
 		clk := newClock()
-		put(t, ctx, store, "a1", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("a"), clk.now()))
-		put(t, ctx, store, "b1", s.row("sess-b", "", exp.SnapshotStatusCompleted, s.talk("b"), clk.now()))
+		put(t, ctx, store, "a1", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("a"), clk.now()))
+		put(t, ctx, store, "b1", s.row("sess-b", "", aix.SnapshotStatusCompleted, s.talk("b"), clk.now()))
 		del(t, d, "sess-a")
 		if got := getLatest(t, ctx, store, "sess-b"); got == nil || got.SnapshotID != "b1" {
 			t.Errorf("latest of the other session = %s, want b1", describe(got))
@@ -99,7 +99,7 @@ func (s *suite[State]) testDelete(t *testing.T) {
 
 	t.Run("RejectsEmptySessionID", func(t *testing.T) {
 		_, d := newStore(t)
-		if _, err := d.DeleteSession(ctx, ""); !errors.Is(err, exp.ErrSessionIDRequired) {
+		if _, err := d.DeleteSession(ctx, ""); !errors.Is(err, aix.ErrSessionIDRequired) {
 			t.Errorf("DeleteSession(\"\") error = %v, want ErrSessionIDRequired", err)
 		}
 	})
@@ -107,10 +107,10 @@ func (s *suite[State]) testDelete(t *testing.T) {
 	t.Run("RejectsWritersContinuingTheDeletedChain", func(t *testing.T) {
 		store, d := newStore(t)
 		clk := newClock()
-		put(t, ctx, store, "a1", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("one"), clk.now()))
+		put(t, ctx, store, "a1", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("one"), clk.now()))
 		del(t, d, "sess-a")
-		err := try(store, "a2", s.row("sess-a", "a1", exp.SnapshotStatusCompleted, s.talk("late"), clk.now()))
-		if !errors.Is(err, exp.ErrSessionDeleted) {
+		err := try(store, "a2", s.row("sess-a", "a1", aix.SnapshotStatusCompleted, s.talk("late"), clk.now()))
+		if !errors.Is(err, aix.ErrSessionDeleted) {
 			t.Errorf("late child write error = %v, want ErrSessionDeleted", err)
 		}
 		if got := getLatest(t, ctx, store, "sess-a"); got != nil {
@@ -123,8 +123,8 @@ func (s *suite[State]) testDelete(t *testing.T) {
 		clk := newClock()
 		put(t, ctx, store, "p1", s.pendingRow("sess-p", "", clk.now()))
 		del(t, d, "sess-p")
-		err := try(store, "p1", s.row("sess-p", "", exp.SnapshotStatusCompleted, s.talk("done"), clk.now()))
-		if !errors.Is(err, exp.ErrSessionDeleted) {
+		err := try(store, "p1", s.row("sess-p", "", aix.SnapshotStatusCompleted, s.talk("done"), clk.now()))
+		if !errors.Is(err, aix.ErrSessionDeleted) {
 			t.Errorf("rewrite of a deleted row error = %v, want ErrSessionDeleted", err)
 		}
 	})
@@ -132,13 +132,13 @@ func (s *suite[State]) testDelete(t *testing.T) {
 	t.Run("AllowsAFreshRootSnapshot", func(t *testing.T) {
 		store, d := newStore(t)
 		clk := newClock()
-		put(t, ctx, store, "a1", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("one"), clk.now()))
+		put(t, ctx, store, "a1", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("one"), clk.now()))
 		del(t, d, "sess-a")
-		put(t, ctx, store, "a-new", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("fresh"), clk.now()))
+		put(t, ctx, store, "a-new", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("fresh"), clk.now()))
 		if got := getLatest(t, ctx, store, "sess-a"); got == nil || got.SnapshotID != "a-new" {
 			t.Errorf("latest = %s, want a-new", describe(got))
 		}
-		put(t, ctx, store, "a-new-2", s.row("sess-a", "a-new", exp.SnapshotStatusCompleted, s.talk("next"), clk.now()))
+		put(t, ctx, store, "a-new-2", s.row("sess-a", "a-new", aix.SnapshotStatusCompleted, s.talk("next"), clk.now()))
 	})
 
 	t.Run("RejectsLateWritersAfterAFreshRoot", func(t *testing.T) {
@@ -147,11 +147,11 @@ func (s *suite[State]) testDelete(t *testing.T) {
 		// latest and bring the deleted conversation back.
 		store, d := newStore(t)
 		clk := newClock()
-		put(t, ctx, store, "a1", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("old"), clk.now()))
+		put(t, ctx, store, "a1", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("old"), clk.now()))
 		del(t, d, "sess-a")
-		put(t, ctx, store, "a-new", s.row("sess-a", "", exp.SnapshotStatusCompleted, s.talk("fresh"), clk.now()))
-		err := try(store, "a2", s.row("sess-a", "a1", exp.SnapshotStatusCompleted, s.talk("late"), clk.now()))
-		if !errors.Is(err, exp.ErrSessionDeleted) {
+		put(t, ctx, store, "a-new", s.row("sess-a", "", aix.SnapshotStatusCompleted, s.talk("fresh"), clk.now()))
+		err := try(store, "a2", s.row("sess-a", "a1", aix.SnapshotStatusCompleted, s.talk("late"), clk.now()))
+		if !errors.Is(err, aix.ErrSessionDeleted) {
 			t.Errorf("late write after a fresh root error = %v, want ErrSessionDeleted", err)
 		}
 		if got := getLatest(t, ctx, store, "sess-a"); got == nil || got.SnapshotID != "a-new" {
@@ -161,16 +161,16 @@ func (s *suite[State]) testDelete(t *testing.T) {
 
 	t.Run("NotifiesSubscribersAsAborted", func(t *testing.T) {
 		if !s.subscriber {
-			t.Skip("the store does not implement exp.SnapshotSubscriber")
+			t.Skip("the store does not implement aix.SnapshotSubscriber")
 		}
 		store, d := newStore(t)
 		put(t, ctx, store, "p1", s.pendingRow("sess-p", "", newClock().now()))
 		subCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		ch := store.(exp.SnapshotSubscriber).OnSnapshotStatusChange(subCtx, "p1")
-		awaitStatus(t, ch, exp.SnapshotStatusPending)
+		ch := store.(aix.SnapshotSubscriber).OnSnapshotStatusChange(subCtx, "p1")
+		awaitStatus(t, ch, aix.SnapshotStatusPending)
 		del(t, d, "sess-p")
-		awaitStatus(t, ch, exp.SnapshotStatusAborted)
+		awaitStatus(t, ch, aix.SnapshotStatusAborted)
 		awaitClose(t, ch, false)
 	})
 }

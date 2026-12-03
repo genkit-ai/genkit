@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
 )
 
@@ -45,20 +45,20 @@ func newFileStore(t *testing.T) *FileSessionStore[testState] {
 }
 
 func TestFileSessionStore(t *testing.T) {
-	sessionstoretest.Run(t, func(t *testing.T) exp.SessionStore[testState] {
+	sessionstoretest.Run(t, func(t *testing.T) aix.SessionStore[testState] {
 		return newFileStore(t)
 	}, &sessionstoretest.Options[testState]{
 		// A second store over the same directory stands in for another
 		// process. Its short poll interval keeps the cross-process status
 		// check fast without changing what it checks.
-		Reopen: func(t *testing.T, store exp.SessionStore[testState]) exp.SessionStore[testState] {
+		Reopen: func(t *testing.T, store aix.SessionStore[testState]) aix.SessionStore[testState] {
 			reopened, err := NewFileSessionStore[testState](store.(*FileSessionStore[testState]).dir, WithPollInterval(5*time.Millisecond))
 			if err != nil {
 				t.Fatalf("NewFileSessionStore: %v", err)
 			}
 			return reopened
 		},
-		Scoped: func(t *testing.T) (exp.SessionStore[testState], context.Context, context.Context) {
+		Scoped: func(t *testing.T) (aix.SessionStore[testState], context.Context, context.Context) {
 			store, err := NewFileSessionStore[testState](t.TempDir(), WithSnapshotPathPrefix(prefixFromCtx))
 			if err != nil {
 				t.Fatalf("NewFileSessionStore: %v", err)
@@ -102,8 +102,8 @@ func TestFileSessionStore_Files(t *testing.T) {
 					t.Errorf("GetSnapshot(%q): expected error, got nil", id)
 				}
 				if _, err := store.SaveSnapshot(context.Background(), id,
-					func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-						return &exp.SessionSnapshot[testState]{}, nil
+					func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+						return &aix.SessionSnapshot[testState]{}, nil
 					}); err == nil {
 					t.Errorf("SaveSnapshot(%q): expected error, got nil", id)
 				}
@@ -118,8 +118,8 @@ func TestFileSessionStore_Files(t *testing.T) {
 			t.Fatalf("NewFileSessionStore: %v", err)
 		}
 		if _, err := store.SaveSnapshot(context.Background(), "snap-1",
-			func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-				return &exp.SessionSnapshot[testState]{SessionID: "sess-1", Status: exp.SnapshotStatusCompleted}, nil
+			func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+				return &aix.SessionSnapshot[testState]{SessionID: "sess-1", Status: aix.SnapshotStatusCompleted}, nil
 			}); err != nil {
 			t.Fatalf("SaveSnapshot: %v", err)
 		}
@@ -136,7 +136,7 @@ func TestFileSessionStore_Files(t *testing.T) {
 
 // recvStatus waits up to timeout for the next status on ch, failing the test on
 // a timeout or an unexpectedly closed channel.
-func recvStatus(t *testing.T, ch <-chan exp.SnapshotStatus, timeout time.Duration) exp.SnapshotStatus {
+func recvStatus(t *testing.T, ch <-chan aix.SnapshotStatus, timeout time.Duration) aix.SnapshotStatus {
 	t.Helper()
 	select {
 	case s, ok := <-ch:
@@ -153,18 +153,18 @@ func recvStatus(t *testing.T, ch <-chan exp.SnapshotStatus, timeout time.Duratio
 // abortViaSave flips a pending snapshot to aborted through SaveSnapshot, the
 // way a writer in another process would. Returns the resulting status, or ""
 // when the snapshot does not exist.
-func abortViaSave(t *testing.T, store exp.SessionStore[testState], id string) exp.SnapshotStatus {
+func abortViaSave(t *testing.T, store aix.SessionStore[testState], id string) aix.SnapshotStatus {
 	t.Helper()
 	saved, err := store.SaveSnapshot(context.Background(), id,
-		func(existing *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
+		func(existing *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
 			if existing == nil {
 				return nil, nil
 			}
-			if existing.Status != exp.SnapshotStatusPending {
+			if existing.Status != aix.SnapshotStatusPending {
 				return existing, nil
 			}
 			updated := *existing
-			updated.Status = exp.SnapshotStatusAborted
+			updated.Status = aix.SnapshotStatusAborted
 			updated.UpdatedAt = time.Now()
 			return &updated, nil
 		})
@@ -192,8 +192,8 @@ func TestFileSessionStore_PollIntervalDisabled(t *testing.T) {
 	}
 
 	if _, err := writer.SaveSnapshot(context.Background(), "snap-1",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{SessionID: "sess-1", Status: exp.SnapshotStatusPending}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess-1", Status: aix.SnapshotStatusPending}, nil
 		}); err != nil {
 		t.Fatalf("seed pending: %v", err)
 	}
@@ -202,8 +202,8 @@ func TestFileSessionStore_PollIntervalDisabled(t *testing.T) {
 	defer cancel()
 	ch := watcher.OnSnapshotStatusChange(ctx, "snap-1")
 
-	if got := recvStatus(t, ch, time.Second); got != exp.SnapshotStatusPending {
-		t.Fatalf("initial status = %q, want %q", got, exp.SnapshotStatusPending)
+	if got := recvStatus(t, ch, time.Second); got != aix.SnapshotStatusPending {
+		t.Fatalf("initial status = %q, want %q", got, aix.SnapshotStatusPending)
 	}
 
 	abortViaSave(t, writer, "snap-1")
@@ -225,10 +225,10 @@ func TestFileSessionStore_GetLatestSnapshot_SkipsUnparseableFiles(t *testing.T) 
 	}
 	ctx := context.Background()
 	if _, err := store.SaveSnapshot(ctx, "a",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{
 				SessionID: "sess-1",
-				Status:    exp.SnapshotStatusCompleted,
+				Status:    aix.SnapshotStatusCompleted,
 			}, nil
 		}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
@@ -269,12 +269,12 @@ func TestFileSessionStore_MaxPersistedChainLength(t *testing.T) {
 		createdAt := base.Add(time.Duration(i) * time.Second)
 		parentID := parent
 		if _, err := store.SaveSnapshot(ctx, id,
-			func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-				return &exp.SessionSnapshot[testState]{
+			func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+				return &aix.SessionSnapshot[testState]{
 					SessionID: "sess",
 					ParentID:  parentID,
-					Status:    exp.SnapshotStatusCompleted,
-					State:     &exp.SessionState[testState]{Custom: testState{Counter: i}},
+					Status:    aix.SnapshotStatusCompleted,
+					State:     &aix.SessionState[testState]{Custom: testState{Counter: i}},
 					CreatedAt: createdAt,
 					UpdatedAt: createdAt,
 				}, nil
@@ -335,8 +335,8 @@ func TestFileSessionStore_PathPrefix(t *testing.T) {
 		t.Fatalf("NewFileSessionStore: %v", err)
 	}
 	if _, err := store.SaveSnapshot(ctxWithPrefix("tenant-a"), "s1",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{SessionID: "sess", Status: exp.SnapshotStatusCompleted}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess", Status: aix.SnapshotStatusCompleted}, nil
 		}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
@@ -361,8 +361,8 @@ func TestFileSessionStore_PathPrefix_Nested(t *testing.T) {
 	}
 	ctx := context.Background()
 	if _, err := store.SaveSnapshot(ctx, "s1",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{SessionID: "sess", Status: exp.SnapshotStatusCompleted}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess", Status: aix.SnapshotStatusCompleted}, nil
 		}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
@@ -389,8 +389,8 @@ func TestFileSessionStore_PathPrefix_Rejected(t *testing.T) {
 			}
 			ctx := context.Background()
 			if _, err := store.SaveSnapshot(ctx, "s1",
-				func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-					return &exp.SessionSnapshot[testState]{SessionID: "sess"}, nil
+				func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+					return &aix.SessionSnapshot[testState]{SessionID: "sess"}, nil
 				}); err == nil {
 				t.Error("SaveSnapshot: expected error for escaping prefix, got nil")
 			}
@@ -424,8 +424,8 @@ func TestFileSessionStore_PathPrefix_EmptyRejected(t *testing.T) {
 			}
 			ctx := context.Background()
 			if _, err := store.SaveSnapshot(ctx, "s1",
-				func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-					return &exp.SessionSnapshot[testState]{SessionID: "sess"}, nil
+				func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+					return &aix.SessionSnapshot[testState]{SessionID: "sess"}, nil
 				}); err == nil {
 				t.Error("SaveSnapshot: expected error for empty prefix, got nil")
 			}
@@ -484,15 +484,15 @@ func TestFileSessionStore_MaxPersistedChainLength_One(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if _, err := store.SaveSnapshot(ctx, "s0",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{SessionID: "sess", Status: exp.SnapshotStatusCompleted, CreatedAt: now, UpdatedAt: now}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess", Status: aix.SnapshotStatusCompleted, CreatedAt: now, UpdatedAt: now}, nil
 		}); err != nil {
 		t.Fatalf("SaveSnapshot(s0): %v", err)
 	}
 	later := now.Add(time.Second)
 	if _, err := store.SaveSnapshot(ctx, "s1",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{SessionID: "sess", ParentID: "s0", Status: exp.SnapshotStatusCompleted, CreatedAt: later, UpdatedAt: later}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess", ParentID: "s0", Status: aix.SnapshotStatusCompleted, CreatedAt: later, UpdatedAt: later}, nil
 		}); err != nil {
 		t.Fatalf("SaveSnapshot(s1): %v", err)
 	}
@@ -506,15 +506,15 @@ func TestFileSessionStore_MaxPersistedChainLength_One(t *testing.T) {
 
 // saveCompletedAt saves a completed snapshot with an explicit CreatedAt so a
 // test controls recency directly rather than racing the wall clock.
-func saveCompletedAt(t *testing.T, store *FileSessionStore[testState], id, sessionID, parentID string, createdAt time.Time) *exp.SessionSnapshot[testState] {
+func saveCompletedAt(t *testing.T, store *FileSessionStore[testState], id, sessionID, parentID string, createdAt time.Time) *aix.SessionSnapshot[testState] {
 	t.Helper()
 	saved, err := store.SaveSnapshot(context.Background(), id,
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{
 				SessionID: sessionID,
 				ParentID:  parentID,
-				Status:    exp.SnapshotStatusCompleted,
-				State:     &exp.SessionState[testState]{Custom: testState{Counter: 1}},
+				Status:    aix.SnapshotStatusCompleted,
+				State:     &aix.SessionState[testState]{Custom: testState{Counter: 1}},
 				CreatedAt: createdAt,
 				UpdatedAt: createdAt,
 			}, nil
@@ -587,12 +587,12 @@ func TestFileSessionStore_SessionPointer_FastPathTrustsPointer(t *testing.T) {
 
 	// A newer row written out-of-band: the scan would prefer it (greater
 	// CreatedAt), but the pointer does not know about it.
-	newer := &exp.SessionSnapshot[testState]{
+	newer := &aix.SessionSnapshot[testState]{
 		SnapshotID: "newer",
 		SessionID:  "sess-1",
 		ParentID:   "pointed",
-		Status:     exp.SnapshotStatusCompleted,
-		State:      &exp.SessionState[testState]{Custom: testState{Counter: 2}},
+		Status:     aix.SnapshotStatusCompleted,
+		State:      &aix.SessionState[testState]{Custom: testState{Counter: 2}},
 		CreatedAt:  base.Add(time.Hour),
 		UpdatedAt:  base.Add(time.Hour),
 	}
@@ -749,11 +749,11 @@ func TestFileSessionStore_PathUnsafeSessionIDRejected(t *testing.T) {
 		t.Run(sessionID, func(t *testing.T) {
 			// SaveSnapshot rejects the path-unsafe session ID...
 			if _, err := store.SaveSnapshot(ctx, "fixed-id",
-				func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-					return &exp.SessionSnapshot[testState]{
+				func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+					return &aix.SessionSnapshot[testState]{
 						SessionID: sessionID,
-						Status:    exp.SnapshotStatusCompleted,
-						State:     &exp.SessionState[testState]{Custom: testState{Counter: 7}},
+						Status:    aix.SnapshotStatusCompleted,
+						State:     &aix.SessionState[testState]{Custom: testState{Counter: 7}},
 						CreatedAt: time.Now(),
 						UpdatedAt: time.Now(),
 					}, nil
@@ -789,8 +789,8 @@ func TestFileSessionStore_Delete_TenantPrefix(t *testing.T) {
 	for _, ctx := range []context.Context{alice, bob} {
 		now := time.Now()
 		if _, err := store.SaveSnapshot(ctx, "snap",
-			func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-				return &exp.SessionSnapshot[testState]{SessionID: "shared", CreatedAt: now, UpdatedAt: now}, nil
+			func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+				return &aix.SessionSnapshot[testState]{SessionID: "shared", CreatedAt: now, UpdatedAt: now}, nil
 			}); err != nil {
 			t.Fatalf("SaveSnapshot: %v", err)
 		}
@@ -823,8 +823,8 @@ func TestFileSessionStore_Delete_SeenByAnotherStoreInstance(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	if _, err := watcher.SaveSnapshot(ctx, "p1",
-		func(_ *exp.SessionSnapshot[testState]) (*exp.SessionSnapshot[testState], error) {
-			return &exp.SessionSnapshot[testState]{SessionID: "sess", Status: exp.SnapshotStatusPending, CreatedAt: now, UpdatedAt: now}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess", Status: aix.SnapshotStatusPending, CreatedAt: now, UpdatedAt: now}, nil
 		}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
@@ -839,7 +839,7 @@ func TestFileSessionStore_Delete_SeenByAnotherStoreInstance(t *testing.T) {
 	}
 	select {
 	case got := <-ch:
-		if got != exp.SnapshotStatusAborted {
+		if got != aix.SnapshotStatusAborted {
 			t.Errorf("status = %q, want aborted", got)
 		}
 	case <-time.After(5 * time.Second):

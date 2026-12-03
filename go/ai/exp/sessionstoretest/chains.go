@@ -22,7 +22,7 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 func (s *suite[State]) testChains(t *testing.T) {
@@ -35,9 +35,9 @@ func (s *suite[State]) testChains(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		var (
 			ids    []string
-			want   = map[string]*exp.SessionState[State]{}
+			want   = map[string]*aix.SessionState[State]{}
 			msgs   []*ai.Message
-			arts   []*exp.Artifact
+			arts   []*aix.Artifact
 			parent string
 		)
 		for i := range chainLength {
@@ -46,15 +46,15 @@ func (s *suite[State]) testChains(t *testing.T) {
 			case chainLength / 2:
 				msgs = []*ai.Message{ai.NewSystemTextMessage(fmt.Sprintf("Summary of turns 0 to %d.", i-1))}
 			case chainLength/2 + 5:
-				arts = []*exp.Artifact{{Name: "draft.md", Parts: []*ai.Part{ai.NewTextPart("first draft")}}}
+				arts = []*aix.Artifact{{Name: "draft.md", Parts: []*ai.Part{ai.NewTextPart("first draft")}}}
 			case chainLength/2 + 10:
-				arts = []*exp.Artifact{
+				arts = []*aix.Artifact{
 					{Name: "draft.md", Parts: []*ai.Part{ai.NewTextPart("second draft")}},
 					{Name: "plan.md", Parts: []*ai.Part{ai.NewTextPart("the plan")}},
 				}
 			}
 			msgs = append(msgs, ai.NewUserTextMessage(fmt.Sprintf("question %d", i)), ai.NewModelTextMessage(fmt.Sprintf("answer %d", i)))
-			st := cloneJSON(&exp.SessionState[State]{
+			st := cloneJSON(&aix.SessionState[State]{
 				Messages:  msgs,
 				Artifacts: arts,
 				Usage:     &ai.GenerationUsage{InputTokens: 10 * (i + 1), OutputTokens: 5 * (i + 1)},
@@ -62,9 +62,9 @@ func (s *suite[State]) testChains(t *testing.T) {
 			if i == chainLength/2+15 {
 				pending := put(t, ctx, store, id, s.pendingRow("sess", parent, clk.now()))
 				beat(t, ctx, store, id, clk.now())
-				finalize(t, ctx, store, pending, exp.SnapshotStatusCompleted, exp.AgentFinishReasonStop, st, clk.now())
+				finalize(t, ctx, store, pending, aix.SnapshotStatusCompleted, aix.AgentFinishReasonStop, st, clk.now())
 			} else {
-				put(t, ctx, store, id, s.row("sess", parent, exp.SnapshotStatusCompleted, st, clk.now()))
+				put(t, ctx, store, id, s.row("sess", parent, aix.SnapshotStatusCompleted, st, clk.now()))
 			}
 			ids = append(ids, id)
 			want[id] = st
@@ -85,14 +85,14 @@ func (s *suite[State]) testChains(t *testing.T) {
 		// Regenerating a turn forks the chain: siblings share a parent and
 		// each branch reads back its own history.
 		store, clk := s.newStore(t), newClock()
-		states := map[string]*exp.SessionState[State]{}
+		states := map[string]*aix.SessionState[State]{}
 		add := func(id, parent, text string) {
 			st := s.talk(text)
 			if parent != "" {
 				st = cloneJSON(states[parent])
 				st.Messages = append(st.Messages, ai.NewModelTextMessage(text))
 			}
-			put(t, ctx, store, id, s.row("sess", parent, exp.SnapshotStatusCompleted, st, clk.now()))
+			put(t, ctx, store, id, s.row("sess", parent, aix.SnapshotStatusCompleted, st, clk.now()))
 			states[id] = st
 		}
 		add("root", "", "root")
@@ -115,15 +115,15 @@ func (s *suite[State]) testChains(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		root := s.talk("root")
 		mid := s.talk("root", "mid")
-		put(t, ctx, store, "root", s.row("sess", "", exp.SnapshotStatusCompleted, root, clk.now()))
-		put(t, ctx, store, "mid", s.row("sess", "root", exp.SnapshotStatusCompleted, mid, clk.now()))
-		leaf := put(t, ctx, store, "leaf", s.row("sess", "mid", exp.SnapshotStatusCompleted, s.talk("root", "mid", "leaf"), clk.now()))
+		put(t, ctx, store, "root", s.row("sess", "", aix.SnapshotStatusCompleted, root, clk.now()))
+		put(t, ctx, store, "mid", s.row("sess", "root", aix.SnapshotStatusCompleted, mid, clk.now()))
+		leaf := put(t, ctx, store, "leaf", s.row("sess", "mid", aix.SnapshotStatusCompleted, s.talk("root", "mid", "leaf"), clk.now()))
 		first := s.talk("root", "mid", "leaf, rewritten")
 		rewrite(t, ctx, store, leaf, first, clk.now())
 		second := s.talk("root", "mid", "leaf, rewritten twice", "with more")
 		rewrite(t, ctx, store, leaf, second, clk.now())
 		child := s.talk("root", "mid", "leaf, rewritten twice", "with more", "child")
-		put(t, ctx, store, "child", s.row("sess", "leaf", exp.SnapshotStatusCompleted, child, clk.now()))
+		put(t, ctx, store, "child", s.row("sess", "leaf", aix.SnapshotStatusCompleted, child, clk.now()))
 
 		checkState(t, "root", mustGet(t, ctx, store, "root").State, root)
 		checkState(t, "mid", mustGet(t, ctx, store, "mid").State, mid)
@@ -141,9 +141,9 @@ func (s *suite[State]) testLatest(t *testing.T) {
 		// IDs sort against write order, so neither ID order nor the tie-break
 		// can pass this by luck. The latest row comes back in full.
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "z", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("z"), clk.now()))
-		put(t, ctx, store, "m", s.row("sess", "z", exp.SnapshotStatusCompleted, s.talk("m"), clk.now()))
-		put(t, ctx, store, "a", s.row("sess", "m", exp.SnapshotStatusCompleted, s.talk("a"), clk.now()))
+		put(t, ctx, store, "z", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("z"), clk.now()))
+		put(t, ctx, store, "m", s.row("sess", "z", aix.SnapshotStatusCompleted, s.talk("m"), clk.now()))
+		put(t, ctx, store, "a", s.row("sess", "m", aix.SnapshotStatusCompleted, s.talk("a"), clk.now()))
 		got := getLatest(t, ctx, store, "sess")
 		if got == nil || got.SnapshotID != "a" {
 			t.Fatalf("latest = %s, want a", describe(got))
@@ -155,10 +155,10 @@ func (s *suite[State]) testLatest(t *testing.T) {
 		// A rewrite keeps CreatedAt, so finalizing an older row does not move
 		// it ahead of a newer one.
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "root", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("root"), clk.now()))
+		put(t, ctx, store, "root", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("root"), clk.now()))
 		pending := put(t, ctx, store, "b1", s.pendingRow("sess", "root", clk.now()))
-		put(t, ctx, store, "b2", s.row("sess", "root", exp.SnapshotStatusCompleted, s.talk("b2"), clk.now()))
-		finalize(t, ctx, store, pending, exp.SnapshotStatusCompleted, exp.AgentFinishReasonStop, s.talk("b1"), clk.now())
+		put(t, ctx, store, "b2", s.row("sess", "root", aix.SnapshotStatusCompleted, s.talk("b2"), clk.now()))
+		finalize(t, ctx, store, pending, aix.SnapshotStatusCompleted, aix.AgentFinishReasonStop, s.talk("b1"), clk.now())
 		if got := getLatest(t, ctx, store, "sess"); got == nil || got.SnapshotID != "b2" {
 			t.Errorf("latest = %s, want b2 (the finalize of b1 must not move it ahead)", describe(got))
 		}
@@ -167,12 +167,12 @@ func (s *suite[State]) testLatest(t *testing.T) {
 	t.Run("ReturnsAnyStatus", func(t *testing.T) {
 		// Failed, aborted, and pending rows are returned like any other; the
 		// caller decides what a dead-end or in-flight tip means.
-		for _, st := range []exp.SnapshotStatus{exp.SnapshotStatusFailed, exp.SnapshotStatusAborted, exp.SnapshotStatusPending, exp.SnapshotStatusAborting} {
+		for _, st := range []aix.SnapshotStatus{aix.SnapshotStatusFailed, aix.SnapshotStatusAborted, aix.SnapshotStatusPending, aix.SnapshotStatusAborting} {
 			t.Run(string(st), func(t *testing.T) {
 				store, clk := s.newStore(t), newClock()
-				put(t, ctx, store, "a", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("a"), clk.now()))
+				put(t, ctx, store, "a", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("a"), clk.now()))
 				tip := s.row("sess", "a", st, s.talk("a", "b"), clk.now())
-				if st == exp.SnapshotStatusPending || st == exp.SnapshotStatusAborting {
+				if st == aix.SnapshotStatusPending || st == aix.SnapshotStatusAborting {
 					tip = s.pendingRow("sess", "a", tip.CreatedAt)
 					tip.Status = st
 				}
@@ -189,12 +189,12 @@ func (s *suite[State]) testLatest(t *testing.T) {
 		// whichever was written first.
 		store, clk := s.newStore(t), newClock()
 		at := clk.now()
-		put(t, ctx, store, "b", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("b"), at))
-		put(t, ctx, store, "a", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("a"), at))
+		put(t, ctx, store, "b", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("b"), at))
+		put(t, ctx, store, "a", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("a"), at))
 		if got := getLatest(t, ctx, store, "sess"); got == nil || got.SnapshotID != "b" {
 			t.Errorf("latest = %s, want b (equal CreatedAt resolves to the greater ID)", describe(got))
 		}
-		put(t, ctx, store, "c", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("c"), at))
+		put(t, ctx, store, "c", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("c"), at))
 		if got := getLatest(t, ctx, store, "sess"); got == nil || got.SnapshotID != "c" {
 			t.Errorf("latest = %s, want c (equal CreatedAt resolves to the greater ID)", describe(got))
 		}
@@ -204,8 +204,8 @@ func (s *suite[State]) testLatest(t *testing.T) {
 		// A new row created before the current latest does not replace it.
 		store, clk := s.newStore(t), newClock()
 		early, late := clk.now(), clk.now()
-		put(t, ctx, store, "a", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("a"), late))
-		put(t, ctx, store, "z", s.row("sess", "a", exp.SnapshotStatusCompleted, s.talk("z"), early))
+		put(t, ctx, store, "a", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("a"), late))
+		put(t, ctx, store, "z", s.row("sess", "a", aix.SnapshotStatusCompleted, s.talk("z"), early))
 		if got := getLatest(t, ctx, store, "sess"); got == nil || got.SnapshotID != "a" {
 			t.Errorf("latest = %s, want a (a backdated row must not win)", describe(got))
 		}
@@ -213,10 +213,10 @@ func (s *suite[State]) testLatest(t *testing.T) {
 
 	t.Run("KeepsSessionsApart", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "one-a", s.row("one", "", exp.SnapshotStatusCompleted, s.talk("one a"), clk.now()))
-		put(t, ctx, store, "two-a", s.row("two", "", exp.SnapshotStatusCompleted, s.talk("two a"), clk.now()))
-		put(t, ctx, store, "one-b", s.row("one", "one-a", exp.SnapshotStatusCompleted, s.talk("one b"), clk.now()))
-		put(t, ctx, store, "two-b", s.row("two", "two-a", exp.SnapshotStatusCompleted, s.talk("two b"), clk.now()))
+		put(t, ctx, store, "one-a", s.row("one", "", aix.SnapshotStatusCompleted, s.talk("one a"), clk.now()))
+		put(t, ctx, store, "two-a", s.row("two", "", aix.SnapshotStatusCompleted, s.talk("two a"), clk.now()))
+		put(t, ctx, store, "one-b", s.row("one", "one-a", aix.SnapshotStatusCompleted, s.talk("one b"), clk.now()))
+		put(t, ctx, store, "two-b", s.row("two", "two-a", aix.SnapshotStatusCompleted, s.talk("two b"), clk.now()))
 		for session, want := range map[string]string{"one": "one-b", "two": "two-b"} {
 			if got := getLatest(t, ctx, store, session); got == nil || got.SnapshotID != want {
 				t.Errorf("latest of %s = %s, want %s", session, describe(got), want)
@@ -226,7 +226,7 @@ func (s *suite[State]) testLatest(t *testing.T) {
 
 	t.Run("UnknownSessionIsNil", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "a", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("a"), clk.now()))
+		put(t, ctx, store, "a", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("a"), clk.now()))
 		if got := getLatest(t, ctx, store, "other"); got != nil {
 			t.Errorf("latest of an unknown session = %s, want nil", describe(got))
 		}

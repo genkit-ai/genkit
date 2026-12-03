@@ -105,7 +105,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/postgresql"
-	pgexp "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
+	postgresqlx "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
 	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
@@ -207,7 +207,7 @@ func newStore(ctx context.Context, g *genkit.Genkit) (aix.SessionStore[any], err
 	case "file":
 		return localstore.NewFileSessionStore[any]("./.genkit/snapshots/chat")
 	case "postgres":
-		return pgexp.NewPostgresSessionStore[any](ctx, g)
+		return postgresqlx.NewPostgresSessionStore[any](ctx, g)
 	default:
 		return nil, fmt.Errorf(`unknown -store %q: want "file" or "postgres"`, *storeKind)
 	}

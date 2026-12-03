@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp serves decision models, the models that speak the System One
+// Package systemonex serves decision models, the models that speak the System One
 // protocol, and holds the question types a decision is declared with. A
 // decision model does not generate text. It evaluates a state against typed
 // questions and returns one typed answer per question, with calibrated
@@ -66,7 +66,7 @@
 // and the other constructors set it up for the known ones.
 //
 // This package is a preview: its API may change in any minor release.
-package exp
+package systemonex
 
 import (
 	"cmp"

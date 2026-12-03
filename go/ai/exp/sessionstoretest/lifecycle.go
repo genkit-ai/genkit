@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 // testLifecycle drives a detached run's writes the way the runtime does: a
@@ -43,7 +43,7 @@ func (s *suite[State]) testLifecycle(t *testing.T) {
 
 	t.Run("HeartbeatSkipsSettledRow", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		before := put(t, ctx, store, "c", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("done"), clk.now()))
+		before := put(t, ctx, store, "c", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("done"), clk.now()))
 		beat(t, ctx, store, "c", clk.now())
 		checkRow(t, "settled row after a heartbeat", mustGet(t, ctx, store, "c"), before)
 	})
@@ -53,7 +53,7 @@ func (s *suite[State]) testLifecycle(t *testing.T) {
 		// newer row: recency is CreatedAt.
 		store, clk := s.newStore(t), newClock()
 		put(t, ctx, store, "old", s.pendingRow("sess", "", clk.now()))
-		put(t, ctx, store, "new", s.row("sess", "old", exp.SnapshotStatusCompleted, s.talk("new"), clk.now()))
+		put(t, ctx, store, "new", s.row("sess", "old", aix.SnapshotStatusCompleted, s.talk("new"), clk.now()))
 		for range 3 {
 			beat(t, ctx, store, "old", clk.now())
 		}
@@ -66,26 +66,26 @@ func (s *suite[State]) testLifecycle(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		before := put(t, ctx, store, "p", s.pendingRow("sess", "", clk.now()))
 		at := clk.now()
-		if got := abort(t, ctx, store, "p", at); got != exp.SnapshotStatusAborting {
-			t.Errorf("abort returned %q, want %q", got, exp.SnapshotStatusAborting)
+		if got := abort(t, ctx, store, "p", at); got != aix.SnapshotStatusAborting {
+			t.Errorf("abort returned %q, want %q", got, aix.SnapshotStatusAborting)
 		}
 		want := cloneJSON(before)
-		want.Status = exp.SnapshotStatusAborting
+		want.Status = aix.SnapshotStatusAborting
 		want.UpdatedAt = at
 		checkRow(t, "row after an abort", mustGet(t, ctx, store, "p"), want)
 
 		// A second abort rewrites the row verbatim.
-		if got := abort(t, ctx, store, "p", clk.now()); got != exp.SnapshotStatusAborting {
-			t.Errorf("second abort returned %q, want %q", got, exp.SnapshotStatusAborting)
+		if got := abort(t, ctx, store, "p", clk.now()); got != aix.SnapshotStatusAborting {
+			t.Errorf("second abort returned %q, want %q", got, aix.SnapshotStatusAborting)
 		}
 		checkRow(t, "row after a second abort", mustGet(t, ctx, store, "p"), want)
 	})
 
 	t.Run("AbortLeavesSettledRowAlone", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		before := put(t, ctx, store, "c", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("done"), clk.now()))
-		if got := abort(t, ctx, store, "c", clk.now()); got != exp.SnapshotStatusCompleted {
-			t.Errorf("abort of a settled row returned %q, want %q", got, exp.SnapshotStatusCompleted)
+		before := put(t, ctx, store, "c", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("done"), clk.now()))
+		if got := abort(t, ctx, store, "c", clk.now()); got != aix.SnapshotStatusCompleted {
+			t.Errorf("abort of a settled row returned %q, want %q", got, aix.SnapshotStatusCompleted)
 		}
 		checkRow(t, "settled row after an abort", mustGet(t, ctx, store, "c"), before)
 	})
@@ -104,19 +104,19 @@ func (s *suite[State]) testLifecycle(t *testing.T) {
 		// The finalize replaces the row: the fields it leaves out, the
 		// heartbeat among them, are gone afterward rather than merged in.
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "parent", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("question"), clk.now()))
+		put(t, ctx, store, "parent", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("question"), clk.now()))
 		pending := put(t, ctx, store, "p", s.pendingRow("sess", "parent", clk.now()))
 		beat(t, ctx, store, "p", clk.now())
 		abort(t, ctx, store, "p", clk.now())
 		final := s.talk("question", "partial answer")
 		at := clk.now()
-		finalize(t, ctx, store, pending, exp.SnapshotStatusAborted, exp.AgentFinishReasonAborted, final, at)
-		checkRow(t, "finalized row", mustGet(t, ctx, store, "p"), &exp.SessionSnapshot[State]{
+		finalize(t, ctx, store, pending, aix.SnapshotStatusAborted, aix.AgentFinishReasonAborted, final, at)
+		checkRow(t, "finalized row", mustGet(t, ctx, store, "p"), &aix.SessionSnapshot[State]{
 			SnapshotID:   "p",
 			SessionID:    "sess",
 			ParentID:     "parent",
-			Status:       exp.SnapshotStatusAborted,
-			FinishReason: exp.AgentFinishReasonAborted,
+			Status:       aix.SnapshotStatusAborted,
+			FinishReason: aix.AgentFinishReasonAborted,
 			State:        final,
 			CreatedAt:    pending.CreatedAt,
 			UpdatedAt:    at,
@@ -125,8 +125,8 @@ func (s *suite[State]) testLifecycle(t *testing.T) {
 
 	t.Run("FinalizeSkipsSettledRow", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		before := put(t, ctx, store, "c", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("done"), clk.now()))
-		finalize(t, ctx, store, before, exp.SnapshotStatusFailed, exp.AgentFinishReasonFailed, s.talk("other"), clk.now())
+		before := put(t, ctx, store, "c", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("done"), clk.now()))
+		finalize(t, ctx, store, before, aix.SnapshotStatusFailed, aix.AgentFinishReasonFailed, s.talk("other"), clk.now())
 		checkRow(t, "settled row after a finalize", mustGet(t, ctx, store, "c"), before)
 	})
 }

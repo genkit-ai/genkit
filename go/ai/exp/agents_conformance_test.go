@@ -24,10 +24,10 @@
 // harness requirements, and js/ai/tests/agents_spec_test.ts for the
 // reference (JS) harness this one mirrors.
 //
-// The harness lives in the external [package exp_test] (not [package exp]) so
+// The harness lives in the external package aix_test (not package aix) so
 // it exercises only the public API and the production in-memory store
 // (localstore.InMemorySessionStore), matching what the JS harness does.
-package exp_test
+package aix_test
 
 import (
 	"context"
@@ -46,7 +46,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
@@ -157,7 +157,7 @@ func (pm *programmableModel) generate(ctx context.Context, req *ai.ModelRequest,
 
 type harness struct {
 	pm     *programmableModel
-	agents map[string]*exp.Agent[customState]
+	agents map[string]*aix.Agent[customState]
 	// stores holds the in-memory store for each server-managed agent, keyed
 	// by agent name, so the getSnapshotData/abort/waitUntilCompleted steps can
 	// resolve snapshots directly (the public, local-caller path).
@@ -221,7 +221,7 @@ func setupHarness(t *testing.T) *harness {
 
 	h := &harness{
 		pm:     pm,
-		agents: map[string]*exp.Agent[customState]{},
+		agents: map[string]*aix.Agent[customState]{},
 		stores: map[string]*localstore.InMemorySessionStore[customState]{},
 		blocked: map[string]chan struct{}{
 			"customAgentAbortable": make(chan struct{}, 1),
@@ -229,10 +229,10 @@ func setupHarness(t *testing.T) *harness {
 	}
 
 	// newStore makes a fresh store for a server-managed agent and records it.
-	newStore := func(name string) exp.AgentOption[customState] {
+	newStore := func(name string) aix.AgentOption[customState] {
 		s := localstore.NewInMemorySessionStore[customState]()
 		h.stores[name] = s
-		return exp.WithSessionStore[customState](s)
+		return aix.WithSessionStore[customState](s)
 	}
 
 	cfg := map[string]any{"temperature": 1}
@@ -240,49 +240,49 @@ func setupHarness(t *testing.T) *harness {
 
 	// --- Prompt-backed agents ---
 
-	h.agents["promptAgent"] = exp.DefineAgent[customState](reg, "promptAgent",
-		exp.InlinePrompt{model, ai.WithConfig(cfg)})
+	h.agents["promptAgent"] = aix.DefineAgent[customState](reg, "promptAgent",
+		aix.InlinePrompt{model, ai.WithConfig(cfg)})
 
-	h.agents["promptAgentWithStore"] = exp.DefineAgent[customState](reg, "promptAgentWithStore",
-		exp.InlinePrompt{model, ai.WithConfig(cfg)}, newStore("promptAgentWithStore"))
+	h.agents["promptAgentWithStore"] = aix.DefineAgent[customState](reg, "promptAgentWithStore",
+		aix.InlinePrompt{model, ai.WithConfig(cfg)}, newStore("promptAgentWithStore"))
 
-	h.agents["promptAgentWithTools"] = exp.DefineAgent[customState](reg, "promptAgentWithTools",
-		exp.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(testTool)})
+	h.agents["promptAgentWithTools"] = aix.DefineAgent[customState](reg, "promptAgentWithTools",
+		aix.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(testTool)})
 
-	h.agents["promptAgentWithInterrupt"] = exp.DefineAgent[customState](reg, "promptAgentWithInterrupt",
-		exp.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(interruptTool)},
+	h.agents["promptAgentWithInterrupt"] = aix.DefineAgent[customState](reg, "promptAgentWithInterrupt",
+		aix.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(interruptTool)},
 		newStore("promptAgentWithInterrupt"))
 
-	h.agents["promptAgentWithRestartTool"] = exp.DefineAgent[customState](reg, "promptAgentWithRestartTool",
-		exp.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(restartTool)},
+	h.agents["promptAgentWithRestartTool"] = aix.DefineAgent[customState](reg, "promptAgentWithRestartTool",
+		aix.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(restartTool)},
 		newStore("promptAgentWithRestartTool"))
 
-	h.agents["promptAgentWithToolsAndStore"] = exp.DefineAgent[customState](reg, "promptAgentWithToolsAndStore",
-		exp.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(testTool, flakyTool)},
+	h.agents["promptAgentWithToolsAndStore"] = aix.DefineAgent[customState](reg, "promptAgentWithToolsAndStore",
+		aix.InlinePrompt{model, ai.WithConfig(cfg), ai.WithTools(testTool, flakyTool)},
 		newStore("promptAgentWithToolsAndStore"))
 
 	// --- Custom agents ---
 
 	// customAgentBlocking: server-managed, blocks until its context is
 	// cancelled (abort). Used for abort-while-pending tests.
-	h.agents["customAgentBlocking"] = exp.DefineCustomAgent(reg, "customAgentBlocking",
-		func(ctx context.Context, _ exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, _ *exp.AgentInput) (*exp.TurnResult, error) {
+	h.agents["customAgentBlocking"] = aix.DefineCustomAgent(reg, "customAgentBlocking",
+		func(ctx context.Context, _ aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, _ *aix.AgentInput) (*aix.TurnResult, error) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}); err != nil {
 				return nil, err
 			}
-			return &exp.AgentResult{Message: ai.NewModelTextMessage("unblocked")}, nil
+			return &aix.AgentResult{Message: ai.NewModelTextMessage("unblocked")}, nil
 		}, newStore("customAgentBlocking"))
 
 	// customAgentAbortable: server-managed, records the turn and blocks until
 	// its context is cancelled on the turn whose message is "block". Used for
 	// the resumable-abort cases, where the abort has to land with a committed
 	// turn behind it and an unfinished one in front of it.
-	h.agents["customAgentAbortable"] = exp.DefineCustomAgent(reg, "customAgentAbortable",
-		func(ctx context.Context, _ exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, in *exp.AgentInput) (*exp.TurnResult, error) {
+	h.agents["customAgentAbortable"] = aix.DefineCustomAgent(reg, "customAgentAbortable",
+		func(ctx context.Context, _ aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, in *aix.AgentInput) (*aix.TurnResult, error) {
 				sess.AddMessages(in.Message)
 				if in.Message != nil && in.Message.Text() == "block" {
 					select {
@@ -299,47 +299,47 @@ func setupHarness(t *testing.T) *harness {
 			}); err != nil {
 				return nil, err
 			}
-			return &exp.AgentResult{Message: ai.NewModelTextMessage("done")}, nil
+			return &aix.AgentResult{Message: ai.NewModelTextMessage("done")}, nil
 		}, newStore("customAgentAbortable"))
 
 	// customAgentFailing: server-managed, fails during processing. Used for
 	// detach + background failure tests.
-	h.agents["customAgentFailing"] = exp.DefineCustomAgent(reg, "customAgentFailing",
-		func(ctx context.Context, _ exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, _ *exp.AgentInput) (*exp.TurnResult, error) {
+	h.agents["customAgentFailing"] = aix.DefineCustomAgent(reg, "customAgentFailing",
+		func(ctx context.Context, _ aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, _ *aix.AgentInput) (*aix.TurnResult, error) {
 				return nil, errors.New("intentional failure")
 			}); err != nil {
 				return nil, err
 			}
-			return &exp.AgentResult{Message: ai.NewModelTextMessage("unreachable")}, nil
+			return &aix.AgentResult{Message: ai.NewModelTextMessage("unreachable")}, nil
 		}, newStore("customAgentFailing"))
 
 	// customAgentWithArtifacts: client-managed, streams and dedupes artifacts.
-	h.agents["customAgentWithArtifacts"] = exp.DefineCustomAgent(reg, "customAgentWithArtifacts",
-		func(ctx context.Context, resp exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, _ *exp.AgentInput) (*exp.TurnResult, error) {
-				resp.SendArtifact(&exp.Artifact{Name: "doc1", Parts: []*ai.Part{ai.NewTextPart("v1")}})
-				resp.SendArtifact(&exp.Artifact{Name: "doc1", Parts: []*ai.Part{ai.NewTextPart("v2")}})
-				resp.SendArtifact(&exp.Artifact{Name: "doc2", Parts: []*ai.Part{ai.NewTextPart("other")}})
+	h.agents["customAgentWithArtifacts"] = aix.DefineCustomAgent(reg, "customAgentWithArtifacts",
+		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, _ *aix.AgentInput) (*aix.TurnResult, error) {
+				resp.SendArtifact(&aix.Artifact{Name: "doc1", Parts: []*ai.Part{ai.NewTextPart("v1")}})
+				resp.SendArtifact(&aix.Artifact{Name: "doc1", Parts: []*ai.Part{ai.NewTextPart("v2")}})
+				resp.SendArtifact(&aix.Artifact{Name: "doc2", Parts: []*ai.Part{ai.NewTextPart("other")}})
 				return nil, nil
 			}); err != nil {
 				return nil, err
 			}
-			return &exp.AgentResult{
+			return &aix.AgentResult{
 				Artifacts: sess.Artifacts(),
 				Message:   ai.NewModelTextMessage("done"),
 			}, nil
 		})
 
 	// customAgentWithCustomState: client-managed, increments custom.counter.
-	h.agents["customAgentWithCustomState"] = exp.DefineCustomAgent(reg, "customAgentWithCustomState",
+	h.agents["customAgentWithCustomState"] = aix.DefineCustomAgent(reg, "customAgentWithCustomState",
 		counterAgentFunc())
 
 	// customAgentWithMultiCustomState: client-managed, three sequential
 	// custom-state updates in one turn (to exercise the customPatch contract).
-	h.agents["customAgentWithMultiCustomState"] = exp.DefineCustomAgent(reg, "customAgentWithMultiCustomState",
-		func(ctx context.Context, _ exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, _ *exp.AgentInput) (*exp.TurnResult, error) {
+	h.agents["customAgentWithMultiCustomState"] = aix.DefineCustomAgent(reg, "customAgentWithMultiCustomState",
+		func(ctx context.Context, _ aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, _ *aix.AgentInput) (*aix.TurnResult, error) {
 				sess.UpdateCustom(func(customState) customState {
 					return customState{"counter": float64(1), "status": "working"}
 				})
@@ -357,16 +357,16 @@ func setupHarness(t *testing.T) *harness {
 			}); err != nil {
 				return nil, err
 			}
-			return &exp.AgentResult{Message: ai.NewModelTextMessage("done")}, nil
+			return &aix.AgentResult{Message: ai.NewModelTextMessage("done")}, nil
 		})
 
 	// customAgentWithArtifactsStore: server-managed, adds a numbered artifact
 	// per invocation based on existing count.
-	h.agents["customAgentWithArtifactsStore"] = exp.DefineCustomAgent(reg, "customAgentWithArtifactsStore",
-		func(ctx context.Context, resp exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, _ *exp.AgentInput) (*exp.TurnResult, error) {
+	h.agents["customAgentWithArtifactsStore"] = aix.DefineCustomAgent(reg, "customAgentWithArtifactsStore",
+		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, _ *aix.AgentInput) (*aix.TurnResult, error) {
 				count := len(sess.Artifacts()) + 1
-				resp.SendArtifact(&exp.Artifact{
+				resp.SendArtifact(&aix.Artifact{
 					Name:  fmt.Sprintf("doc%d", count),
 					Parts: []*ai.Part{ai.NewTextPart(fmt.Sprintf("content%d", count))},
 				})
@@ -374,14 +374,14 @@ func setupHarness(t *testing.T) *harness {
 			}); err != nil {
 				return nil, err
 			}
-			return &exp.AgentResult{
+			return &aix.AgentResult{
 				Artifacts: sess.Artifacts(),
 				Message:   ai.NewModelTextMessage("done"),
 			}, nil
 		}, newStore("customAgentWithArtifactsStore"))
 
 	// customAgentWithCustomStateStore: server-managed counter agent.
-	h.agents["customAgentWithCustomStateStore"] = exp.DefineCustomAgent(reg, "customAgentWithCustomStateStore",
+	h.agents["customAgentWithCustomStateStore"] = aix.DefineCustomAgent(reg, "customAgentWithCustomStateStore",
 		counterAgentFunc(), newStore("customAgentWithCustomStateStore"))
 
 	return h
@@ -390,9 +390,9 @@ func setupHarness(t *testing.T) *harness {
 // counterAgentFunc returns an agent func that increments custom.counter by 1
 // each turn (default 0 -> 1), used by both the client- and server-managed
 // custom-state agents.
-func counterAgentFunc() exp.AgentFunc[customState] {
-	return func(ctx context.Context, _ exp.Responder, sess *exp.SessionRunner[customState]) (*exp.AgentResult, error) {
-		if err := sess.Run(ctx, func(ctx context.Context, _ *exp.AgentInput) (*exp.TurnResult, error) {
+func counterAgentFunc() aix.AgentFunc[customState] {
+	return func(ctx context.Context, _ aix.Responder, sess *aix.SessionRunner[customState]) (*aix.AgentResult, error) {
+		if err := sess.Run(ctx, func(ctx context.Context, _ *aix.AgentInput) (*aix.TurnResult, error) {
 			sess.UpdateCustom(func(s customState) customState {
 				counter := float64(0)
 				if s != nil {
@@ -406,7 +406,7 @@ func counterAgentFunc() exp.AgentFunc[customState] {
 		}); err != nil {
 			return nil, err
 		}
-		return &exp.AgentResult{Message: ai.NewModelTextMessage("done")}, nil
+		return &aix.AgentResult{Message: ai.NewModelTextMessage("done")}, nil
 	}
 }
 
@@ -494,7 +494,7 @@ func TestAgentConformance(t *testing.T) {
 // send
 // ---------------------------------------------------------------------------
 
-func (h *harness) executeSend(t *testing.T, label string, agent *exp.Agent[customState], step map[string]any, captures map[string]any) {
+func (h *harness) executeSend(t *testing.T, label string, agent *aix.Agent[customState], step map[string]any, captures map[string]any) {
 	t.Helper()
 	resolved := resolveTemplates(t, label, step, captures)
 
@@ -560,23 +560,23 @@ func (h *harness) executeSend(t *testing.T, label string, agent *exp.Agent[custo
 	}
 
 	// Build invocation options from init.
-	var opts []exp.InvocationOption[customState]
+	var opts []aix.InvocationOption[customState]
 	if initRaw, ok := resolved["init"].(map[string]any); ok {
 		if sid := asString(initRaw["snapshotId"]); sid != "" {
-			opts = append(opts, exp.WithSnapshotID[customState](sid))
+			opts = append(opts, aix.WithSnapshotID[customState](sid))
 		}
 		if sess := asString(initRaw["sessionId"]); sess != "" {
-			opts = append(opts, exp.WithSessionID[customState](sess))
+			opts = append(opts, aix.WithSessionID[customState](sess))
 		}
 		if st, ok := initRaw["state"]; ok {
-			var state exp.SessionState[customState]
+			var state aix.SessionState[customState]
 			jsonConvert(t, label, st, &state)
-			opts = append(opts, exp.WithState(&state))
+			opts = append(opts, aix.WithState(&state))
 		}
 	}
 
 	// Parse inputs.
-	var inputs []*exp.AgentInput
+	var inputs []*aix.AgentInput
 	if in, ok := resolved["inputs"]; ok {
 		jsonConvert(t, label, in, &inputs)
 	}
@@ -587,9 +587,9 @@ func (h *harness) executeSend(t *testing.T, label string, agent *exp.Agent[custo
 	defer cancel()
 
 	var (
-		output        *exp.AgentOutput[customState]
+		output        *aix.AgentOutput[customState]
 		invocationErr error
-		chunks        []*exp.AgentStreamChunk
+		chunks        []*aix.AgentStreamChunk
 	)
 
 	conn, err := agent.Connect(ctx, opts...)
@@ -667,7 +667,7 @@ func (h *harness) executeSend(t *testing.T, label string, agent *exp.Agent[custo
 // assertChunks performs the semi-strict ordered chunk comparison: same length
 // and order, with type-aware matching per chunk (turnEnd asserts presence and,
 // when specified, finishReason; modelChunk/artifact/customPatch use contains).
-func assertChunks(t *testing.T, label string, actual []*exp.AgentStreamChunk, expectRaw any) {
+func assertChunks(t *testing.T, label string, actual []*aix.AgentStreamChunk, expectRaw any) {
 	t.Helper()
 	if expectRaw == nil {
 		return
@@ -725,7 +725,7 @@ func matchChunk(actual, expected any) error {
 	}
 }
 
-func assertOutput(t *testing.T, label string, output *exp.AgentOutput[customState], invocationErr error, expect map[string]any) {
+func assertOutput(t *testing.T, label string, output *aix.AgentOutput[customState], invocationErr error, expect map[string]any) {
 	t.Helper()
 
 	wantsFailure := false
@@ -881,7 +881,7 @@ func executeGetSnapshotData(t *testing.T, label string, store *localstore.InMemo
 
 	ctx := context.Background()
 	var (
-		snap *exp.SessionSnapshot[customState]
+		snap *aix.SessionSnapshot[customState]
 		err  error
 	)
 	if snapID != "" {
@@ -913,7 +913,7 @@ func executeGetSnapshotData(t *testing.T, label string, store *localstore.InMemo
 // abort
 // ---------------------------------------------------------------------------
 
-func executeAbort(t *testing.T, label string, agent *exp.Agent[customState], store *localstore.InMemorySessionStore[customState], step map[string]any, captures map[string]any) {
+func executeAbort(t *testing.T, label string, agent *aix.Agent[customState], store *localstore.InMemorySessionStore[customState], step map[string]any, captures map[string]any) {
 	t.Helper()
 	if store == nil {
 		t.Fatalf("%s: agent is client-managed (no store) — abort not applicable", label)
@@ -930,7 +930,7 @@ func executeAbort(t *testing.T, label string, agent *exp.Agent[customState], sto
 	// (Agent.Abort returns the status *after* the attempt, while the spec
 	// asserts the *previous* status — semantically what JS's agent.abort()
 	// returns — so the harness reads it directly first.)
-	var previous exp.SnapshotStatus
+	var previous aix.SnapshotStatus
 	if snap, _ := store.GetSnapshot(ctx, snapID); snap != nil {
 		previous = normalizeStatus(snap.Status)
 	}
@@ -968,15 +968,15 @@ func executeWaitUntilCompleted(t *testing.T, label string, store *localstore.InM
 		timeout = time.Duration(toFloat(tm)) * time.Millisecond
 	}
 
-	terminal := map[exp.SnapshotStatus]bool{
-		exp.SnapshotStatusCompleted: true,
-		exp.SnapshotStatusFailed:    true,
-		exp.SnapshotStatusAborted:   true,
+	terminal := map[aix.SnapshotStatus]bool{
+		aix.SnapshotStatusCompleted: true,
+		aix.SnapshotStatusFailed:    true,
+		aix.SnapshotStatusAborted:   true,
 	}
 
 	ctx := context.Background()
 	deadline := time.Now().Add(timeout)
-	var snap *exp.SessionSnapshot[customState]
+	var snap *aix.SessionSnapshot[customState]
 	for time.Now().Before(deadline) {
 		s, err := store.GetSnapshot(ctx, snapID)
 		if err != nil {
@@ -988,7 +988,7 @@ func executeWaitUntilCompleted(t *testing.T, label string, store *localstore.InM
 		// stopped at the status alone would read a row still being written.
 		if s != nil {
 			st := normalizeStatus(s.Status)
-			if terminal[st] && (st != exp.SnapshotStatusAborted || s.FinishReason != "") {
+			if terminal[st] && (st != aix.SnapshotStatusAborted || s.FinishReason != "") {
 				snap = s
 				break
 			}
@@ -1007,7 +1007,7 @@ func executeWaitUntilCompleted(t *testing.T, label string, store *localstore.InM
 // Snapshot assertions
 // ---------------------------------------------------------------------------
 
-func assertSnapshot(t *testing.T, label string, snap *exp.SessionSnapshot[customState], expect map[string]any) {
+func assertSnapshot(t *testing.T, label string, snap *aix.SessionSnapshot[customState], expect map[string]any) {
 	t.Helper()
 	snap.Status = normalizeStatus(snap.Status)
 	actual := canon(t, snap).(map[string]any)
@@ -1237,9 +1237,9 @@ func hasNonEmptySessionID(state any) bool {
 	return s != ""
 }
 
-func normalizeStatus(s exp.SnapshotStatus) exp.SnapshotStatus {
+func normalizeStatus(s aix.SnapshotStatus) aix.SnapshotStatus {
 	if s == "" {
-		return exp.SnapshotStatusCompleted
+		return aix.SnapshotStatusCompleted
 	}
 	return s
 }

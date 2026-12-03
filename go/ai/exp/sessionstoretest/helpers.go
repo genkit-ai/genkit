@@ -26,13 +26,13 @@ import (
 	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
 // row returns a row with status st and both timestamps set to at.
-func (s *suite[State]) row(sessionID, parentID string, st exp.SnapshotStatus, state *exp.SessionState[State], at time.Time) *exp.SessionSnapshot[State] {
-	return &exp.SessionSnapshot[State]{
+func (s *suite[State]) row(sessionID, parentID string, st aix.SnapshotStatus, state *aix.SessionState[State], at time.Time) *aix.SessionSnapshot[State] {
+	return &aix.SessionSnapshot[State]{
 		SessionID: sessionID,
 		ParentID:  parentID,
 		Status:    st,
@@ -44,23 +44,23 @@ func (s *suite[State]) row(sessionID, parentID string, st exp.SnapshotStatus, st
 
 // pendingRow returns the row a detach writes: pending, no state, and a first
 // heartbeat.
-func (s *suite[State]) pendingRow(sessionID, parentID string, at time.Time) *exp.SessionSnapshot[State] {
-	snap := s.row(sessionID, parentID, exp.SnapshotStatusPending, nil, at)
+func (s *suite[State]) pendingRow(sessionID, parentID string, at time.Time) *aix.SessionSnapshot[State] {
+	snap := s.row(sessionID, parentID, aix.SnapshotStatusPending, nil, at)
 	snap.HeartbeatAt = &at
 	return snap
 }
 
 // failedRow returns a failed turn's row, with a finish reason and an error
 // that carries details.
-func (s *suite[State]) failedRow(sessionID, parentID string, state *exp.SessionState[State], at time.Time) *exp.SessionSnapshot[State] {
-	snap := s.row(sessionID, parentID, exp.SnapshotStatusFailed, state, at)
-	snap.FinishReason = exp.AgentFinishReasonFailed
+func (s *suite[State]) failedRow(sessionID, parentID string, state *aix.SessionState[State], at time.Time) *aix.SessionSnapshot[State] {
+	snap := s.row(sessionID, parentID, aix.SnapshotStatusFailed, state, at)
+	snap.FinishReason = aix.AgentFinishReasonFailed
 	snap.Error = status.Errorf(status.ErrUnavailable, "model unavailable").WithDetails(map[string]any{"step": "generate", "attempt": 3})
 	return snap
 }
 
 // talk returns a state whose messages carry texts, alternating user and model.
-func (s *suite[State]) talk(texts ...string) *exp.SessionState[State] {
+func (s *suite[State]) talk(texts ...string) *aix.SessionState[State] {
 	msgs := make([]*ai.Message, len(texts))
 	for i, text := range texts {
 		if i%2 == 0 {
@@ -69,15 +69,15 @@ func (s *suite[State]) talk(texts ...string) *exp.SessionState[State] {
 			msgs[i] = ai.NewModelTextMessage(text)
 		}
 	}
-	return &exp.SessionState[State]{Messages: msgs}
+	return &aix.SessionState[State]{Messages: msgs}
 }
 
 // richState returns a state that uses every kind of content a conversation can
 // hold: each part type, nested metadata, artifacts, usage, and text a store
 // can mangle (escapes, NUL, characters outside the Basic Multilingual Plane).
-func (s *suite[State]) richState() *exp.SessionState[State] {
+func (s *suite[State]) richState() *aix.SessionState[State] {
 	tricky := "quotes \" and \\ backslash, <tag> & ampersand, tab\t, newline\n, NUL \x00, accents é, CJK 世界, emoji 🌍, astral 𝄞, RTL \u202e mark, BOM \ufeff"
-	return &exp.SessionState[State]{
+	return &aix.SessionState[State]{
 		Messages: []*ai.Message{
 			ai.NewSystemTextMessage("Answer briefly."),
 			{
@@ -111,7 +111,7 @@ func (s *suite[State]) richState() *exp.SessionState[State] {
 				},
 			},
 		},
-		Artifacts: []*exp.Artifact{
+		Artifacts: []*aix.Artifact{
 			{Name: "notes.md", Parts: []*ai.Part{ai.NewTextPart("# Notes\n- one\n- two")}, Metadata: map[string]any{"version": 2.0}},
 			{Name: "chart.png", Parts: []*ai.Part{ai.NewMediaPart("image/png", "https://example.com/chart.png")}},
 		},
@@ -130,7 +130,7 @@ func (s *suite[State]) richState() *exp.SessionState[State] {
 
 // largeState returns a state of about size bytes of JSON, in messages of 64 KiB
 // of varied text.
-func (s *suite[State]) largeState(size int) *exp.SessionState[State] {
+func (s *suite[State]) largeState(size int) *aix.SessionState[State] {
 	const chunk = 64 << 10
 	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:!?-"
 	seed := uint32(1)
@@ -147,7 +147,7 @@ func (s *suite[State]) largeState(size int) *exp.SessionState[State] {
 			msgs = append(msgs, ai.NewModelTextMessage(string(b)))
 		}
 	}
-	return &exp.SessionState[State]{Messages: msgs}
+	return &aix.SessionState[State]{Messages: msgs}
 }
 
 // clock hands out increasing timestamps a millisecond apart, so the checks do
@@ -171,9 +171,9 @@ func (c *clock) now() time.Time {
 // put saves snap at id and returns the row the store reports. fn hands the
 // store a fresh copy on every call, since a store may call it more than once
 // and may write into the value it returns.
-func put[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], id string, snap *exp.SessionSnapshot[State]) *exp.SessionSnapshot[State] {
+func put[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], id string, snap *aix.SessionSnapshot[State]) *aix.SessionSnapshot[State] {
 	t.Helper()
-	saved, err := store.SaveSnapshot(ctx, id, func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+	saved, err := store.SaveSnapshot(ctx, id, func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 		return cloneJSON(snap), nil
 	})
 	if err != nil {
@@ -187,7 +187,7 @@ func put[State any](t *testing.T, ctx context.Context, store exp.SessionStore[St
 
 // rewrite replaces the state of an existing row the way a finalize does: it
 // keeps CreatedAt and advances UpdatedAt.
-func rewrite[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], row *exp.SessionSnapshot[State], state *exp.SessionState[State], at time.Time) {
+func rewrite[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], row *aix.SessionSnapshot[State], state *aix.SessionState[State], at time.Time) {
 	t.Helper()
 	next := cloneJSON(row)
 	next.State = state
@@ -196,7 +196,7 @@ func rewrite[State any](t *testing.T, ctx context.Context, store exp.SessionStor
 }
 
 // get reads a row by ID, failing t on an error. It returns nil for a miss.
-func get[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], id string) *exp.SessionSnapshot[State] {
+func get[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], id string) *aix.SessionSnapshot[State] {
 	t.Helper()
 	snap, err := store.GetSnapshot(ctx, id)
 	if err != nil {
@@ -206,7 +206,7 @@ func get[State any](t *testing.T, ctx context.Context, store exp.SessionStore[St
 }
 
 // mustGet reads a row by ID, failing t on an error or a miss.
-func mustGet[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], id string) *exp.SessionSnapshot[State] {
+func mustGet[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], id string) *aix.SessionSnapshot[State] {
 	t.Helper()
 	snap := get(t, ctx, store, id)
 	if snap == nil {
@@ -217,7 +217,7 @@ func mustGet[State any](t *testing.T, ctx context.Context, store exp.SessionStor
 
 // getLatest reads a session's latest row, failing t on an error. It returns
 // nil for a miss.
-func getLatest[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], sessionID string) *exp.SessionSnapshot[State] {
+func getLatest[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], sessionID string) *aix.SessionSnapshot[State] {
 	t.Helper()
 	snap, err := store.GetLatestSnapshot(ctx, sessionID)
 	if err != nil {
@@ -229,9 +229,9 @@ func getLatest[State any](t *testing.T, ctx context.Context, store exp.SessionSt
 // beat refreshes a row's heartbeat with the runtime's mutator: a pending or
 // aborting row is carried through unchanged but for HeartbeatAt, and a settled
 // row is left alone.
-func beat[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], id string, at time.Time) {
+func beat[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], id string, at time.Time) {
 	t.Helper()
-	if _, err := store.SaveSnapshot(ctx, id, func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+	if _, err := store.SaveSnapshot(ctx, id, func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 		if existing == nil || existing.Status.Terminal() {
 			return nil, nil
 		}
@@ -246,17 +246,17 @@ func beat[State any](t *testing.T, ctx context.Context, store exp.SessionStore[S
 // abort flips a pending row to aborting with the runtime's mutator, and
 // returns the row's status afterward, or "" when the row does not exist. A
 // row that is not pending is rewritten verbatim.
-func abort[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], id string, at time.Time) exp.SnapshotStatus {
+func abort[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], id string, at time.Time) aix.SnapshotStatus {
 	t.Helper()
-	saved, err := store.SaveSnapshot(ctx, id, func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+	saved, err := store.SaveSnapshot(ctx, id, func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 		if existing == nil {
 			return nil, nil
 		}
-		if existing.Status != exp.SnapshotStatusPending {
+		if existing.Status != aix.SnapshotStatusPending {
 			return existing, nil
 		}
 		updated := *existing
-		updated.Status = exp.SnapshotStatusAborting
+		updated.Status = aix.SnapshotStatusAborting
 		updated.UpdatedAt = at
 		return &updated, nil
 	})
@@ -272,13 +272,13 @@ func abort[State any](t *testing.T, ctx context.Context, store exp.SessionStore[
 // finalize lands a detached run's outcome on its pending row with the
 // runtime's mutator: a settled row is left alone, and anything else is
 // replaced by a row built from the pending one, with no heartbeat.
-func finalize[State any](t *testing.T, ctx context.Context, store exp.SessionStore[State], pending *exp.SessionSnapshot[State], st exp.SnapshotStatus, reason exp.AgentFinishReason, state *exp.SessionState[State], at time.Time) {
+func finalize[State any](t *testing.T, ctx context.Context, store aix.SessionStore[State], pending *aix.SessionSnapshot[State], st aix.SnapshotStatus, reason aix.AgentFinishReason, state *aix.SessionState[State], at time.Time) {
 	t.Helper()
-	if _, err := store.SaveSnapshot(ctx, pending.SnapshotID, func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+	if _, err := store.SaveSnapshot(ctx, pending.SnapshotID, func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 		if existing != nil && existing.Status.Terminal() {
 			return nil, nil
 		}
-		return &exp.SessionSnapshot[State]{
+		return &aix.SessionSnapshot[State]{
 			SessionID:    pending.SessionID,
 			ParentID:     pending.ParentID,
 			Status:       st,
@@ -309,7 +309,7 @@ func retry(save func() error) error {
 
 // nextStatus returns the next status ch yields, failing t if ch closes or
 // stays silent past eventTimeout.
-func nextStatus(t *testing.T, ch <-chan exp.SnapshotStatus) exp.SnapshotStatus {
+func nextStatus(t *testing.T, ch <-chan aix.SnapshotStatus) aix.SnapshotStatus {
 	t.Helper()
 	select {
 	case st, ok := <-ch:
@@ -326,9 +326,9 @@ func nextStatus(t *testing.T, ch <-chan exp.SnapshotStatus) exp.SnapshotStatus {
 // awaitStatus reads ch until it yields want. Subscriptions are level-triggered:
 // a store may skip a status that was overwritten before it was read, or repeat
 // one, so values before want are passed over.
-func awaitStatus(t *testing.T, ch <-chan exp.SnapshotStatus, want exp.SnapshotStatus) {
+func awaitStatus(t *testing.T, ch <-chan aix.SnapshotStatus, want aix.SnapshotStatus) {
 	t.Helper()
-	var seen []exp.SnapshotStatus
+	var seen []aix.SnapshotStatus
 	timeout := time.After(eventTimeout)
 	for {
 		select {
@@ -348,7 +348,7 @@ func awaitStatus(t *testing.T, ch <-chan exp.SnapshotStatus, want exp.SnapshotSt
 
 // awaitClose reads ch until it closes, failing t past eventTimeout. Unless
 // allowValues is set, a value before the close fails t too.
-func awaitClose(t *testing.T, ch <-chan exp.SnapshotStatus, allowValues bool) {
+func awaitClose(t *testing.T, ch <-chan aix.SnapshotStatus, allowValues bool) {
 	t.Helper()
 	timeout := time.After(eventTimeout)
 	for {
@@ -371,7 +371,7 @@ func awaitClose(t *testing.T, ch <-chan exp.SnapshotStatus, allowValues bool) {
 // checkRow fails t unless got carries want's fields: identity, lineage, and
 // lifecycle exactly, timestamps as instants, the error by its wire form, and
 // the state as JSON.
-func checkRow[State any](t *testing.T, label string, got, want *exp.SessionSnapshot[State]) {
+func checkRow[State any](t *testing.T, label string, got, want *aix.SessionSnapshot[State]) {
 	t.Helper()
 	if got == nil {
 		t.Errorf("%s: row is nil, want %s", label, describe(want))
@@ -399,7 +399,7 @@ func checkRow[State any](t *testing.T, label string, got, want *exp.SessionSnaps
 }
 
 // checkState fails t unless got and want encode to the same JSON, nil included.
-func checkState[State any](t *testing.T, label string, got, want *exp.SessionState[State]) {
+func checkState[State any](t *testing.T, label string, got, want *aix.SessionState[State]) {
 	t.Helper()
 	if (got == nil) != (want == nil) {
 		t.Errorf("%s: state is %v, want %v", label, stateOrNil(got), stateOrNil(want))
@@ -424,7 +424,7 @@ func sameJSON(want, got any) (bool, string) {
 	if bytes.Equal(wantJSON, gotJSON) {
 		return true, ""
 	}
-	patch, err := json.Marshal(exp.Diff(json.RawMessage(wantJSON), json.RawMessage(gotJSON)))
+	patch, err := json.Marshal(aix.Diff(json.RawMessage(wantJSON), json.RawMessage(gotJSON)))
 	if err != nil {
 		return false, fmt.Sprintf("marshal diff: %v", err)
 	}
@@ -432,7 +432,7 @@ func sameJSON(want, got any) (bool, string) {
 }
 
 // describe renders a row's identity and lifecycle for a failure message.
-func describe[State any](snap *exp.SessionSnapshot[State]) string {
+func describe[State any](snap *aix.SessionSnapshot[State]) string {
 	if snap == nil {
 		return "<nil>"
 	}
@@ -446,7 +446,7 @@ func timeOrNil(at *time.Time) any {
 	return *at
 }
 
-func stateOrNil[State any](st *exp.SessionState[State]) string {
+func stateOrNil[State any](st *aix.SessionState[State]) string {
 	if st == nil {
 		return "nil"
 	}

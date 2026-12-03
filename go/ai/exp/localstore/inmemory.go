@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package localstore provides single-process [exp.SessionStore] implementations
+// Package localstore provides single-process [aix.SessionStore] implementations
 // suitable for local development, tests, and single-instance apps (CLI tools,
 // desktop apps, local web services). For multi-instance production deployments
 // use a real database-backed store.
@@ -30,7 +30,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
@@ -38,24 +38,24 @@ import (
 // conformance suite skips the checks for a capability a store lacks, so losing
 // one would otherwise go unnoticed.
 var (
-	_ exp.SessionStore[any]           = (*InMemorySessionStore[any])(nil)
-	_ exp.SnapshotMetadataReader[any] = (*InMemorySessionStore[any])(nil)
-	_ exp.SnapshotSubscriber          = (*InMemorySessionStore[any])(nil)
+	_ aix.SessionStore[any]           = (*InMemorySessionStore[any])(nil)
+	_ aix.SnapshotMetadataReader[any] = (*InMemorySessionStore[any])(nil)
+	_ aix.SnapshotSubscriber          = (*InMemorySessionStore[any])(nil)
 )
 
 // InMemorySessionStore provides a thread-safe in-memory snapshot store. State
 // is lost when the process exits; use [FileSessionStore] or a real backend
 // when persistence is needed.
 //
-// It implements [exp.SessionStore], [exp.SnapshotSubscriber] and
-// [exp.SessionDeleter].
+// It implements [aix.SessionStore], [aix.SnapshotSubscriber] and
+// [aix.SessionDeleter].
 type InMemorySessionStore[State any] struct {
 	// mu is RWMutex so GetSnapshot (which JSON-marshals while holding the
 	// lock) can run concurrently with other readers. All writers (Save,
 	// Abort, OnSnapshotStatusChange, removeSub) take the full Lock().
 	mu        sync.RWMutex
-	snapshots map[string]*exp.SessionSnapshot[State]
-	subs      map[string][]chan exp.SnapshotStatus
+	snapshots map[string]*aix.SessionSnapshot[State]
+	subs      map[string][]chan aix.SnapshotStatus
 	// deleted holds the IDs of snapshots removed by DeleteSession, so a late
 	// writer continuing a deleted chain is rejected even after a fresh root
 	// snapshot reuses the session ID; see SaveSnapshot. It grows by one ID per
@@ -66,14 +66,14 @@ type InMemorySessionStore[State any] struct {
 // NewInMemorySessionStore creates a new in-memory snapshot store.
 func NewInMemorySessionStore[State any]() *InMemorySessionStore[State] {
 	return &InMemorySessionStore[State]{
-		snapshots: make(map[string]*exp.SessionSnapshot[State]),
-		subs:      make(map[string][]chan exp.SnapshotStatus),
+		snapshots: make(map[string]*aix.SessionSnapshot[State]),
+		subs:      make(map[string][]chan aix.SnapshotStatus),
 		deleted:   make(map[string]struct{}),
 	}
 }
 
 // GetSnapshot retrieves a snapshot by ID. Returns nil if not found.
-func (s *InMemorySessionStore[State]) GetSnapshot(_ context.Context, snapshotID string) (*exp.SessionSnapshot[State], error) {
+func (s *InMemorySessionStore[State]) GetSnapshot(_ context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	snap, ok := s.snapshots[snapshotID]
@@ -84,9 +84,9 @@ func (s *InMemorySessionStore[State]) GetSnapshot(_ context.Context, snapshotID 
 }
 
 // GetSnapshotMetadata retrieves a snapshot by ID without its state, per
-// [exp.SnapshotMetadataReader]. Returns nil if not found. The returned row
+// [aix.SnapshotMetadataReader]. Returns nil if not found. The returned row
 // has State nil and, like a full read, owns everything else it carries.
-func (s *InMemorySessionStore[State]) GetSnapshotMetadata(_ context.Context, snapshotID string) (*exp.SessionSnapshot[State], error) {
+func (s *InMemorySessionStore[State]) GetSnapshotMetadata(_ context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	snap, ok := s.snapshots[snapshotID]
@@ -97,10 +97,10 @@ func (s *InMemorySessionStore[State]) GetSnapshotMetadata(_ context.Context, sna
 }
 
 // GetLatestSnapshot returns the session's most recently created snapshot
-// regardless of status, per the [exp.SnapshotReader.GetLatestSnapshot]
+// regardless of status, per the [aix.SnapshotReader.GetLatestSnapshot]
 // contract. Ties on CreatedAt are broken by SnapshotID so resolution is
 // deterministic. The returned snapshot is a deep copy.
-func (s *InMemorySessionStore[State]) GetLatestSnapshot(_ context.Context, sessionID string) (*exp.SessionSnapshot[State], error) {
+func (s *InMemorySessionStore[State]) GetLatestSnapshot(_ context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("InMemorySessionStore: session ID is empty")
 	}
@@ -114,10 +114,10 @@ func (s *InMemorySessionStore[State]) GetLatestSnapshot(_ context.Context, sessi
 }
 
 // GetLatestSnapshotMetadata is [InMemorySessionStore.GetLatestSnapshot]
-// without the state, per [exp.SnapshotMetadataReader]: the
+// without the state, per [aix.SnapshotMetadataReader]: the
 // same resolution, and a row copied the way
 // [InMemorySessionStore.GetSnapshotMetadata] copies one.
-func (s *InMemorySessionStore[State]) GetLatestSnapshotMetadata(_ context.Context, sessionID string) (*exp.SessionSnapshot[State], error) {
+func (s *InMemorySessionStore[State]) GetLatestSnapshotMetadata(_ context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("InMemorySessionStore: session ID is empty")
 	}
@@ -132,8 +132,8 @@ func (s *InMemorySessionStore[State]) GetLatestSnapshotMetadata(_ context.Contex
 
 // latestLocked returns the session's most recently created row, ties broken
 // by SnapshotID, or nil when the session has none. Caller must hold s.mu.
-func (s *InMemorySessionStore[State]) latestLocked(sessionID string) *exp.SessionSnapshot[State] {
-	var latest *exp.SessionSnapshot[State]
+func (s *InMemorySessionStore[State]) latestLocked(sessionID string) *aix.SessionSnapshot[State] {
+	var latest *aix.SessionSnapshot[State]
 	for _, snap := range s.snapshots {
 		if snap.SessionID != sessionID {
 			continue
@@ -150,7 +150,7 @@ func (s *InMemorySessionStore[State]) latestLocked(sessionID string) *exp.Sessio
 // carries: a copy with State nil, its own HeartbeatAt value, and its Error
 // copied the way a full read copies the whole row, so a caller that edits
 // either result never reaches the store's row.
-func snapshotMetadata[State any](snap *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+func snapshotMetadata[State any](snap *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 	meta := *snap
 	meta.State = nil
 	if snap.HeartbeatAt != nil {
@@ -172,13 +172,13 @@ func snapshotMetadata[State any](snap *exp.SessionSnapshot[State]) (*exp.Session
 }
 
 // SaveSnapshot atomically reads, applies fn, and persists. See
-// [exp.SnapshotWriter] for the full contract; this implementation calls fn
+// [aix.SnapshotWriter] for the full contract; this implementation calls fn
 // exactly once per call.
 func (s *InMemorySessionStore[State]) SaveSnapshot(
 	_ context.Context,
 	id string,
-	fn func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error),
-) (*exp.SessionSnapshot[State], error) {
+	fn func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error),
+) (*aix.SessionSnapshot[State], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -186,8 +186,8 @@ func (s *InMemorySessionStore[State]) SaveSnapshot(
 		id = uuid.New().String()
 	}
 
-	var existing *exp.SessionSnapshot[State]
-	var prevStatus exp.SnapshotStatus
+	var existing *aix.SessionSnapshot[State]
+	var prevStatus aix.SnapshotStatus
 	if stored, ok := s.snapshots[id]; ok {
 		copied, err := copySnapshot(stored)
 		if err != nil {
@@ -218,16 +218,16 @@ func (s *InMemorySessionStore[State]) SaveSnapshot(
 		// A snapshot must belong to a session; stores never mint or infer one. The
 		// runtime stamps a session ID on every row it writes, so an empty one
 		// indicates misuse.
-		return nil, status.Errorf(exp.ErrSessionIDRequired, "InMemorySessionStore requires sessionId to be set on the snapshot")
+		return nil, status.Errorf(aix.ErrSessionIDRequired, "InMemorySessionStore requires sessionId to be set on the snapshot")
 	}
 	if next.Status == "" {
-		next.Status = exp.SnapshotStatusCompleted
+		next.Status = aix.SnapshotStatusCompleted
 	}
 	// A late writer continuing a deleted chain (or rewriting one of its rows)
 	// must not bring the session back, even if a fresh root has since reused the
 	// session ID.
 	if s.isDeleted(id, next.ParentID) {
-		return nil, status.Errorf(exp.ErrSessionDeleted, "session %q was deleted", next.SessionID)
+		return nil, status.Errorf(aix.ErrSessionDeleted, "session %q was deleted", next.SessionID)
 	}
 
 	copied, err := copySnapshot(next)
@@ -247,8 +247,8 @@ func (s *InMemorySessionStore[State]) SaveSnapshot(
 // OnSnapshotStatusChange subscribes to status changes for a snapshot. The
 // returned channel yields the current status (if any) and any subsequent
 // changes, until ctx is cancelled.
-func (s *InMemorySessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan exp.SnapshotStatus {
-	ch := make(chan exp.SnapshotStatus, 1)
+func (s *InMemorySessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan aix.SnapshotStatus {
+	ch := make(chan aix.SnapshotStatus, 1)
 
 	s.mu.Lock()
 	snap, ok := s.snapshots[snapshotID]
@@ -266,11 +266,11 @@ func (s *InMemorySessionStore[State]) OnSnapshotStatusChange(ctx context.Context
 }
 
 // DeleteSession removes every snapshot of the session, per
-// [exp.SessionDeleter]. Subscribers of a removed snapshot see
-// [exp.SnapshotStatusAborted] before their channel closes.
+// [aix.SessionDeleter]. Subscribers of a removed snapshot see
+// [aix.SnapshotStatusAborted] before their channel closes.
 func (s *InMemorySessionStore[State]) DeleteSession(_ context.Context, sessionID string) (bool, error) {
 	if sessionID == "" {
-		return false, status.Errorf(exp.ErrSessionIDRequired, "DeleteSession requires a session ID")
+		return false, status.Errorf(aix.ErrSessionIDRequired, "DeleteSession requires a session ID")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -284,7 +284,7 @@ func (s *InMemorySessionStore[State]) DeleteSession(_ context.Context, sessionID
 		s.deleted[id] = struct{}{}
 		removed = true
 		for _, ch := range s.subs[id] {
-			coalesceSend(ch, exp.SnapshotStatusAborted)
+			coalesceSend(ch, aix.SnapshotStatusAborted)
 			close(ch)
 		}
 		delete(s.subs, id)
@@ -306,7 +306,7 @@ func (s *InMemorySessionStore[State]) isDeleted(id, parentID string) bool {
 }
 
 // removeSub detaches a subscriber and closes its channel.
-func (s *InMemorySessionStore[State]) removeSub(snapshotID string, ch chan exp.SnapshotStatus) {
+func (s *InMemorySessionStore[State]) removeSub(snapshotID string, ch chan aix.SnapshotStatus) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	subs := s.subs[snapshotID]
@@ -326,7 +326,7 @@ func (s *InMemorySessionStore[State]) removeSub(snapshotID string, ch chan exp.S
 // notifyLocked publishes status to all live subscribers of snapshotID.
 // Caller must hold s.mu. A slow subscriber may miss intermediate values, but
 // the latest value is always delivered (see [coalesceSend]).
-func (s *InMemorySessionStore[State]) notifyLocked(snapshotID string, status exp.SnapshotStatus) {
+func (s *InMemorySessionStore[State]) notifyLocked(snapshotID string, status aix.SnapshotStatus) {
 	for _, ch := range s.subs[snapshotID] {
 		coalesceSend(ch, status)
 	}
@@ -339,7 +339,7 @@ func (s *InMemorySessionStore[State]) notifyLocked(snapshotID string, status exp
 // status) sits in the buffer. Drop any stale unread value first; the caller
 // holds the store mutex and is the only sender, so after the drain the send
 // always has room. Shared by [InMemorySessionStore] and [FileSessionStore].
-func coalesceSend(ch chan exp.SnapshotStatus, status exp.SnapshotStatus) {
+func coalesceSend(ch chan aix.SnapshotStatus, status aix.SnapshotStatus) {
 	select {
 	case <-ch:
 	default:
@@ -351,7 +351,7 @@ func coalesceSend(ch chan exp.SnapshotStatus, status exp.SnapshotStatus) {
 }
 
 // copySnapshot creates a deep copy of a snapshot using JSON marshaling.
-func copySnapshot[State any](snap *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+func copySnapshot[State any](snap *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 	if snap == nil {
 		return nil, nil
 	}
@@ -359,7 +359,7 @@ func copySnapshot[State any](snap *exp.SessionSnapshot[State]) (*exp.SessionSnap
 	if err != nil {
 		return nil, fmt.Errorf("copy snapshot: marshal: %w", err)
 	}
-	var copied exp.SessionSnapshot[State]
+	var copied aix.SessionSnapshot[State]
 	if err := json.Unmarshal(bytes, &copied); err != nil {
 		return nil, fmt.Errorf("copy snapshot: unmarshal: %w", err)
 	}

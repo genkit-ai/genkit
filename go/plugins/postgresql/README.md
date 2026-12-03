@@ -1,6 +1,6 @@
 # PostgreSQL plugin
 
-The PostgreSQL plugin connects Genkit to PostgreSQL, including Cloud SQL for PostgreSQL. Its `exp` package stores agent sessions in the database.
+The PostgreSQL plugin connects Genkit to PostgreSQL, including Cloud SQL for PostgreSQL. Its `exp` package (`postgresqlx`) stores agent sessions in the database.
 
 > **Building with a coding agent? Install the Genkit Go skill first.**
 >
@@ -53,10 +53,10 @@ if err != nil {
 
 ## Session store
 
-`exp.NewPostgresSessionStore` persists agent session snapshots in PostgreSQL through the pool of the plugin registered with `genkit.Init`. It creates its table when the table does not exist, and it delivers status changes over LISTEN/NOTIFY, so background runs and their abort work across instances.
+`postgresqlx.NewPostgresSessionStore` persists agent session snapshots in PostgreSQL through the pool of the plugin registered with `genkit.Init`. It creates its table when the table does not exist, and it delivers status changes over LISTEN/NOTIFY, so background runs and their abort work across instances.
 
 ```go
-import pgexp "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
+import postgresqlx "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
 
 engine, err := postgresql.NewPostgresEngine(ctx, postgresql.WithPool(pool))
 g, err := genkit.Init(ctx,
@@ -66,7 +66,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-store, err := pgexp.NewPostgresSessionStore[ChatState](ctx, g)
+store, err := postgresqlx.NewPostgresSessionStore[ChatState](ctx, g)
 chatAgent := genkitx.DefineAgent(g, "chat",
 	aix.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
 	aix.WithSessionStore(store),

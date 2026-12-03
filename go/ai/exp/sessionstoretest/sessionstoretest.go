@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package sessionstoretest checks [exp.SessionStore] implementations against
+// Package sessionstoretest checks [aix.SessionStore] implementations against
 // the contract the agent runtime relies on.
 //
 // Run the suite from a test in the store's package:
@@ -27,8 +27,8 @@
 //
 // The suite works only through the store's exported methods, so it suits any
 // implementation, including one outside this module. It checks the optional
-// capabilities ([exp.SnapshotMetadataReader], [exp.SnapshotSubscriber] and
-// [exp.SessionDeleter]) when the store implements them, and [Options] turns on the checks that need more
+// capabilities ([aix.SnapshotMetadataReader], [aix.SnapshotSubscriber] and
+// [aix.SessionDeleter]) when the store implements them, and [Options] turns on the checks that need more
 // than one store: a second instance over the same storage, and a store that
 // partitions its rows by a key from the context.
 //
@@ -45,7 +45,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 const (
@@ -79,7 +79,7 @@ type Options[State any] struct {
 	// which is how one process aborts a detached run another process executes.
 	// The suite subscribes through the reopened store and writes through the
 	// original. Leave it nil when the storage is private to one instance.
-	Reopen func(t *testing.T, store exp.SessionStore[State]) exp.SessionStore[State]
+	Reopen func(t *testing.T, store aix.SessionStore[State]) aix.SessionStore[State]
 
 	// Scoped returns a fresh, empty store that partitions its rows by a key it
 	// derives from each call's context, such as a tenant prefix, and two
@@ -87,7 +87,7 @@ type Options[State any] struct {
 	// checks that neither partition can read, change, or subscribe to the
 	// other's rows, including under a snapshot ID both use. Leave it nil when
 	// the store has no such partitioning.
-	Scoped func(t *testing.T) (store exp.SessionStore[State], a, b context.Context)
+	Scoped func(t *testing.T) (store aix.SessionStore[State], a, b context.Context)
 }
 
 // Run checks the stores newStore returns against the session store contract,
@@ -106,7 +106,7 @@ type Options[State any] struct {
 // round-trip as JSON. Its snapshot and session IDs contain only ASCII letters,
 // digits, and hyphens. A store that cannot hold one of the larger cases (about
 // 2.5 MiB of state) can leave it out with go test -skip.
-func Run[State any](t *testing.T, newStore func(t *testing.T) exp.SessionStore[State], opts *Options[State]) {
+func Run[State any](t *testing.T, newStore func(t *testing.T) aix.SessionStore[State], opts *Options[State]) {
 	t.Helper()
 	s := &suite[State]{newStore: newStore}
 	if opts != nil {
@@ -118,9 +118,9 @@ func Run[State any](t *testing.T, newStore func(t *testing.T) exp.SessionStore[S
 	if probe == nil {
 		t.Fatal("sessionstoretest.Run: newStore returned nil")
 	}
-	_, s.metadata = probe.(exp.SnapshotMetadataReader[State])
-	_, s.subscriber = probe.(exp.SnapshotSubscriber)
-	_, s.deleter = probe.(exp.SessionDeleter)
+	_, s.metadata = probe.(aix.SnapshotMetadataReader[State])
+	_, s.subscriber = probe.(aix.SnapshotSubscriber)
+	_, s.deleter = probe.(aix.SessionDeleter)
 	t.Run("Save", s.testSave)
 	t.Run("Lifecycle", s.testLifecycle)
 	t.Run("Chains", s.testChains)
@@ -135,9 +135,9 @@ func Run[State any](t *testing.T, newStore func(t *testing.T) exp.SessionStore[S
 // suite holds what every check needs: the store factory, the options, and
 // which optional capabilities the stores have.
 type suite[State any] struct {
-	newStore   func(t *testing.T) exp.SessionStore[State]
+	newStore   func(t *testing.T) aix.SessionStore[State]
 	opts       Options[State]
-	metadata   bool // the stores implement exp.SnapshotMetadataReader
-	subscriber bool // the stores implement exp.SnapshotSubscriber
-	deleter    bool // the stores implement exp.SessionDeleter
+	metadata   bool // the stores implement aix.SnapshotMetadataReader
+	subscriber bool // the stores implement aix.SnapshotSubscriber
+	deleter    bool // the stores implement aix.SessionDeleter
 }

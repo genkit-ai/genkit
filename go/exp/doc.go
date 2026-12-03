@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
-Package exp holds experimental Genkit concepts that are still taking shape.
+Package genkitx holds experimental Genkit concepts that are still taking shape.
 Each constructor takes a *[genkit.Genkit] and registers on its registry, just
 like the stable genkit constructors; the experimental surface lives here so it
 can churn without touching genkit's stable namespace. It currently provides:
@@ -46,4 +46,4 @@ how to enable them. The opt-in is the acknowledgement that these features are in
 preview and/or under active development, with APIs that may have breaking or
 backward-incompatible changes in any minor version release.
 */
-package exp
+package genkitx

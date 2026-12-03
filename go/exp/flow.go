@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package genkitx
 
 import (
 	"context"
@@ -52,7 +52,7 @@ type StreamingFunc[In, Out, Stream any] = func(ctx context.Context, input In, st
 //
 // Example:
 //
-//	countdown := exp.DefineStreamingFlow(g, "countdown",
+//	countdown := genkitx.DefineStreamingFlow(g, "countdown",
 //	    func(ctx context.Context, start int, streamCh chan<- int) (string, error) {
 //	        for i := start; i > 0; i-- {
 //	            select {

@@ -19,12 +19,12 @@ package localstore
 import (
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
 )
 
 func TestInMemorySessionStore(t *testing.T) {
-	sessionstoretest.Run(t, func(t *testing.T) exp.SessionStore[testState] {
+	sessionstoretest.Run(t, func(t *testing.T) aix.SessionStore[testState] {
 		return NewInMemorySessionStore[testState]()
 	}, nil)
 }

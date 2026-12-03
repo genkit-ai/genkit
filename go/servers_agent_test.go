@@ -37,7 +37,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // agentHTTPResult mirrors the AgentOutput fields the agent handler tests
@@ -88,13 +88,13 @@ func TestHandlerAgent(t *testing.T) {
 			}, nil
 		})
 
-	exp.DefineAgent[any](g, "agentClient", aix.InlinePrompt{ai.WithModelName("test/echo")})
+	genkitx.DefineAgent[any](g, "agentClient", aix.InlinePrompt{ai.WithModelName("test/echo")})
 
 	store, err := localstore.NewFileSessionStore[any](t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	exp.DefineAgent(g, "agentServer", aix.InlinePrompt{ai.WithModelName("test/echo")},
+	genkitx.DefineAgent(g, "agentServer", aix.InlinePrompt{ai.WithModelName("test/echo")},
 		aix.WithSessionStore(store),
 	)
 
@@ -108,7 +108,7 @@ func TestHandlerAgent(t *testing.T) {
 	}
 	handlerFor := func(t *testing.T, name string) http.HandlerFunc {
 		t.Helper()
-		for _, a := range exp.ListAgents(g) {
+		for _, a := range genkitx.ListAgents(g) {
 			if a.Name() == name {
 				return genkit.Handler(a)
 			}
@@ -261,7 +261,7 @@ func TestHandlerAgent(t *testing.T) {
 
 		// The redaction belongs to the wire: a caller in this process keeps
 		// the full text.
-		out, err := exp.LookupAgent(g, "agentServer").RunText(context.Background(), "fail")
+		out, err := genkitx.LookupAgent(g, "agentServer").RunText(context.Background(), "fail")
 		if err != nil {
 			t.Fatalf("RunText: %v", err)
 		}
@@ -377,7 +377,7 @@ func TestHandlerAgentRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := exp.DefineAgent(g, "agentRef", aix.InlinePrompt{ai.WithModelName("test/echo")},
+	agent := genkitx.DefineAgent(g, "agentRef", aix.InlinePrompt{ai.WithModelName("test/echo")},
 		aix.WithSessionStore(store),
 	)
 

@@ -21,20 +21,20 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 func (s *suite[State]) testMetadata(t *testing.T) {
 	ctx := context.Background()
 	if !s.metadata {
-		t.Skip("the store does not implement exp.SnapshotMetadataReader")
+		t.Skip("the store does not implement aix.SnapshotMetadataReader")
 	}
-	newStore := func(t *testing.T) (exp.SessionStore[State], exp.SnapshotMetadataReader[State]) {
+	newStore := func(t *testing.T) (aix.SessionStore[State], aix.SnapshotMetadataReader[State]) {
 		store := s.newStore(t)
-		return store, store.(exp.SnapshotMetadataReader[State])
+		return store, store.(aix.SnapshotMetadataReader[State])
 	}
 	// withoutState is the full row a metadata read must match.
-	withoutState := func(snap *exp.SessionSnapshot[State]) *exp.SessionSnapshot[State] {
+	withoutState := func(snap *aix.SessionSnapshot[State]) *aix.SessionSnapshot[State] {
 		meta := cloneJSON(snap)
 		meta.State = nil
 		return meta
@@ -57,9 +57,9 @@ func (s *suite[State]) testMetadata(t *testing.T) {
 	t.Run("LatestResolvesTheSameRow", func(t *testing.T) {
 		store, mr := newStore(t)
 		clk := newClock()
-		put(t, ctx, store, "a", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("a"), clk.now()))
+		put(t, ctx, store, "a", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("a"), clk.now()))
 		put(t, ctx, store, "b", s.pendingRow("sess", "a", clk.now()))
-		put(t, ctx, store, "other", s.row("sess-2", "", exp.SnapshotStatusCompleted, s.talk("other"), clk.now()))
+		put(t, ctx, store, "other", s.row("sess-2", "", aix.SnapshotStatusCompleted, s.talk("other"), clk.now()))
 		full := getLatest(t, ctx, store, "sess")
 		if full == nil || full.SnapshotID != "b" {
 			t.Fatalf("latest = %s, want b", describe(full))
@@ -97,9 +97,9 @@ func (s *suite[State]) testMetadata(t *testing.T) {
 		clk := newClock()
 		put(t, ctx, store, "a", s.failedRow("sess", "", s.talk("question"), clk.now()))
 		want := withoutState(mustGet(t, ctx, store, "a"))
-		reads := map[string]func() (*exp.SessionSnapshot[State], error){
-			"GetSnapshotMetadata":       func() (*exp.SessionSnapshot[State], error) { return mr.GetSnapshotMetadata(ctx, "a") },
-			"GetLatestSnapshotMetadata": func() (*exp.SessionSnapshot[State], error) { return mr.GetLatestSnapshotMetadata(ctx, "sess") },
+		reads := map[string]func() (*aix.SessionSnapshot[State], error){
+			"GetSnapshotMetadata":       func() (*aix.SessionSnapshot[State], error) { return mr.GetSnapshotMetadata(ctx, "a") },
+			"GetLatestSnapshotMetadata": func() (*aix.SessionSnapshot[State], error) { return mr.GetLatestSnapshotMetadata(ctx, "sess") },
 		}
 		for name, read := range reads {
 			meta, err := read()
@@ -124,13 +124,13 @@ func (s *suite[State]) testMetadata(t *testing.T) {
 func (s *suite[State]) testSubscriber(t *testing.T) {
 	ctx := context.Background()
 	if !s.subscriber {
-		t.Skip("the store does not implement exp.SnapshotSubscriber")
+		t.Skip("the store does not implement aix.SnapshotSubscriber")
 	}
-	newStore := func(t *testing.T) (exp.SessionStore[State], exp.SnapshotSubscriber) {
+	newStore := func(t *testing.T) (aix.SessionStore[State], aix.SnapshotSubscriber) {
 		store := s.newStore(t)
-		return store, store.(exp.SnapshotSubscriber)
+		return store, store.(aix.SnapshotSubscriber)
 	}
-	subscribe := func(t *testing.T, sub exp.SnapshotSubscriber, id string) <-chan exp.SnapshotStatus {
+	subscribe := func(t *testing.T, sub aix.SnapshotSubscriber, id string) <-chan aix.SnapshotStatus {
 		subCtx, cancel := context.WithCancel(ctx)
 		t.Cleanup(cancel)
 		return sub.OnSnapshotStatusChange(subCtx, id)
@@ -140,12 +140,12 @@ func (s *suite[State]) testSubscriber(t *testing.T) {
 		store, sub := newStore(t)
 		clk := newClock()
 		put(t, ctx, store, "p", s.pendingRow("sess", "", clk.now()))
-		put(t, ctx, store, "c", s.row("sess", "p", exp.SnapshotStatusCompleted, s.talk("done"), clk.now()))
-		if got := nextStatus(t, subscribe(t, sub, "p")); got != exp.SnapshotStatusPending {
-			t.Errorf("first status of a pending row = %q, want %q", got, exp.SnapshotStatusPending)
+		put(t, ctx, store, "c", s.row("sess", "p", aix.SnapshotStatusCompleted, s.talk("done"), clk.now()))
+		if got := nextStatus(t, subscribe(t, sub, "p")); got != aix.SnapshotStatusPending {
+			t.Errorf("first status of a pending row = %q, want %q", got, aix.SnapshotStatusPending)
 		}
-		if got := nextStatus(t, subscribe(t, sub, "c")); got != exp.SnapshotStatusCompleted {
-			t.Errorf("first status of a completed row = %q, want %q", got, exp.SnapshotStatusCompleted)
+		if got := nextStatus(t, subscribe(t, sub, "c")); got != aix.SnapshotStatusCompleted {
+			t.Errorf("first status of a completed row = %q, want %q", got, aix.SnapshotStatusCompleted)
 		}
 	})
 
@@ -154,13 +154,13 @@ func (s *suite[State]) testSubscriber(t *testing.T) {
 		clk := newClock()
 		pending := put(t, ctx, store, "p", s.pendingRow("sess", "", clk.now()))
 		ch := subscribe(t, sub, "p")
-		if got := nextStatus(t, ch); got != exp.SnapshotStatusPending {
-			t.Fatalf("first status = %q, want %q", got, exp.SnapshotStatusPending)
+		if got := nextStatus(t, ch); got != aix.SnapshotStatusPending {
+			t.Fatalf("first status = %q, want %q", got, aix.SnapshotStatusPending)
 		}
 		abort(t, ctx, store, "p", clk.now())
-		awaitStatus(t, ch, exp.SnapshotStatusAborting)
-		finalize(t, ctx, store, pending, exp.SnapshotStatusAborted, exp.AgentFinishReasonAborted, s.talk("partial"), clk.now())
-		awaitStatus(t, ch, exp.SnapshotStatusAborted)
+		awaitStatus(t, ch, aix.SnapshotStatusAborting)
+		finalize(t, ctx, store, pending, aix.SnapshotStatusAborted, aix.AgentFinishReasonAborted, s.talk("partial"), clk.now())
+		awaitStatus(t, ch, aix.SnapshotStatusAborted)
 	})
 
 	t.Run("DeliversInPlaceStatusChange", func(t *testing.T) {
@@ -170,19 +170,19 @@ func (s *suite[State]) testSubscriber(t *testing.T) {
 		clk := newClock()
 		put(t, ctx, store, "p", s.pendingRow("sess", "", clk.now()))
 		ch := subscribe(t, sub, "p")
-		if got := nextStatus(t, ch); got != exp.SnapshotStatusPending {
-			t.Fatalf("first status = %q, want %q", got, exp.SnapshotStatusPending)
+		if got := nextStatus(t, ch); got != aix.SnapshotStatusPending {
+			t.Fatalf("first status = %q, want %q", got, aix.SnapshotStatusPending)
 		}
-		if _, err := store.SaveSnapshot(ctx, "p", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		if _, err := store.SaveSnapshot(ctx, "p", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			if existing == nil {
 				return nil, errors.New("row is missing")
 			}
-			existing.Status = exp.SnapshotStatusAborting
+			existing.Status = aix.SnapshotStatusAborting
 			return existing, nil
 		}); err != nil {
 			t.Fatalf("SaveSnapshot: %v", err)
 		}
-		awaitStatus(t, ch, exp.SnapshotStatusAborting)
+		awaitStatus(t, ch, aix.SnapshotStatusAborting)
 	})
 
 	t.Run("FansOutToEverySubscriber", func(t *testing.T) {
@@ -193,8 +193,8 @@ func (s *suite[State]) testSubscriber(t *testing.T) {
 		nextStatus(t, first)
 		nextStatus(t, second)
 		abort(t, ctx, store, "p", clk.now())
-		awaitStatus(t, first, exp.SnapshotStatusAborting)
-		awaitStatus(t, second, exp.SnapshotStatusAborting)
+		awaitStatus(t, first, aix.SnapshotStatusAborting)
+		awaitStatus(t, second, aix.SnapshotStatusAborting)
 	})
 
 	t.Run("MissingSnapshotClosesTheChannel", func(t *testing.T) {

@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp provides experimental Firebase integrations for Genkit's agent
+// Package firebasex provides experimental Firebase integrations for Genkit's agent
 // runtime (see [github.com/genkit-ai/genkit-go/v2/ai/exp]).
 //
 // The [FirestoreSessionStore] persists agent session snapshots in Cloud
@@ -45,7 +45,7 @@
 //
 // APIs in this package are under active development and may change in any minor
 // version release. Use with caution in production environments.
-package exp
+package firebasex
 
 import (
 	"bytes"

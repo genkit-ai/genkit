@@ -24,7 +24,7 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 func (s *suite[State]) testSave(t *testing.T) {
@@ -34,8 +34,8 @@ func (s *suite[State]) testSave(t *testing.T) {
 		// The runtime mints its own IDs, but the contract lets a caller leave
 		// the ID to the store, and the IDs it generates must not collide.
 		store, clk := s.newStore(t), newClock()
-		first := put(t, ctx, store, "", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("one"), clk.now()))
-		second := put(t, ctx, store, "", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("two"), clk.now()))
+		first := put(t, ctx, store, "", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("one"), clk.now()))
+		second := put(t, ctx, store, "", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("two"), clk.now()))
 		if first.SnapshotID == "" || second.SnapshotID == "" || first.SnapshotID == second.SnapshotID {
 			t.Fatalf("saves with an empty ID got IDs %q and %q, want two distinct generated IDs", first.SnapshotID, second.SnapshotID)
 		}
@@ -47,7 +47,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 		// The store owns identity: an ID fn sets is overridden by the one the
 		// caller passed.
 		store, clk := s.newStore(t), newClock()
-		snap := s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("hello"), clk.now())
+		snap := s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("hello"), clk.now())
 		snap.SnapshotID = "from-fn"
 		if saved := put(t, ctx, store, "given", snap); saved.SnapshotID != "given" {
 			t.Errorf("saved SnapshotID = %q, want %q", saved.SnapshotID, "given")
@@ -64,8 +64,8 @@ func (s *suite[State]) testSave(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		want := s.failedRow("sess", "elsewhere", s.talk("question", "partial answer"), clk.now())
 		var called bool
-		var first *exp.SessionSnapshot[State]
-		if _, err := store.SaveSnapshot(ctx, "row", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		var first *aix.SessionSnapshot[State]
+		if _, err := store.SaveSnapshot(ctx, "row", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			called, first = true, existing
 			return cloneJSON(want), nil
 		}); err != nil {
@@ -78,8 +78,8 @@ func (s *suite[State]) testSave(t *testing.T) {
 			t.Errorf("fn got %s for a missing row, want nil", describe(first))
 		}
 
-		var seen *exp.SessionSnapshot[State]
-		if _, err := store.SaveSnapshot(ctx, "row", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		var seen *aix.SessionSnapshot[State]
+		if _, err := store.SaveSnapshot(ctx, "row", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			seen = existing
 			return nil, nil
 		}); err != nil {
@@ -91,7 +91,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 
 	t.Run("SkipsTheWriteWhenFnReturnsNil", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		saved, err := store.SaveSnapshot(ctx, "never", func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		saved, err := store.SaveSnapshot(ctx, "never", func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return nil, nil
 		})
 		if err != nil || saved != nil {
@@ -101,8 +101,8 @@ func (s *suite[State]) testSave(t *testing.T) {
 			t.Errorf("a declined write created a row: %s", describe(got))
 		}
 
-		before := put(t, ctx, store, "row", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("keep"), clk.now()))
-		saved, err = store.SaveSnapshot(ctx, "row", func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		before := put(t, ctx, store, "row", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("keep"), clk.now()))
+		saved, err = store.SaveSnapshot(ctx, "row", func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return nil, nil
 		})
 		if err != nil || saved != nil {
@@ -114,7 +114,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 	t.Run("ReturnsTheFnError", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		errBoom := errors.New("boom")
-		if _, err := store.SaveSnapshot(ctx, "never", func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		if _, err := store.SaveSnapshot(ctx, "never", func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return nil, errBoom
 		}); !errors.Is(err, errBoom) {
 			t.Errorf("SaveSnapshot with a failing fn: err = %v, want one that wraps fn's error", err)
@@ -124,9 +124,9 @@ func (s *suite[State]) testSave(t *testing.T) {
 		}
 
 		// fn returns a row and an error: the error wins and nothing is written.
-		before := put(t, ctx, store, "row", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("keep"), clk.now()))
-		changed := s.row("sess", "", exp.SnapshotStatusFailed, s.talk("changed"), clk.now())
-		if _, err := store.SaveSnapshot(ctx, "row", func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		before := put(t, ctx, store, "row", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("keep"), clk.now()))
+		changed := s.row("sess", "", aix.SnapshotStatusFailed, s.talk("changed"), clk.now())
+		if _, err := store.SaveSnapshot(ctx, "row", func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return cloneJSON(changed), errBoom
 		}); !errors.Is(err, errBoom) {
 			t.Errorf("SaveSnapshot with a failing fn: err = %v, want one that wraps fn's error", err)
@@ -137,11 +137,11 @@ func (s *suite[State]) testSave(t *testing.T) {
 	t.Run("DefaultsEmptyStatusToCompleted", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		saved := put(t, ctx, store, "row", s.row("sess", "", "", s.talk("hi"), clk.now()))
-		if saved.Status != exp.SnapshotStatusCompleted {
-			t.Errorf("returned Status = %q, want %q", saved.Status, exp.SnapshotStatusCompleted)
+		if saved.Status != aix.SnapshotStatusCompleted {
+			t.Errorf("returned Status = %q, want %q", saved.Status, aix.SnapshotStatusCompleted)
 		}
-		if got := mustGet(t, ctx, store, "row"); got.Status != exp.SnapshotStatusCompleted {
-			t.Errorf("stored Status = %q, want %q", got.Status, exp.SnapshotStatusCompleted)
+		if got := mustGet(t, ctx, store, "row"); got.Status != aix.SnapshotStatusCompleted {
+			t.Errorf("stored Status = %q, want %q", got.Status, aix.SnapshotStatusCompleted)
 		}
 	})
 
@@ -161,7 +161,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 
 	t.Run("KeepsTheGivenSessionID", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
-		if saved := put(t, ctx, store, "row", s.row("sess-keep", "", exp.SnapshotStatusCompleted, s.talk("hi"), clk.now())); saved.SessionID != "sess-keep" {
+		if saved := put(t, ctx, store, "row", s.row("sess-keep", "", aix.SnapshotStatusCompleted, s.talk("hi"), clk.now())); saved.SessionID != "sess-keep" {
 			t.Errorf("returned SessionID = %q, want %q", saved.SessionID, "sess-keep")
 		}
 		if got := mustGet(t, ctx, store, "row"); got.SessionID != "sess-keep" {
@@ -176,13 +176,13 @@ func (s *suite[State]) testSave(t *testing.T) {
 		put(t, ctx, store, "row", s.pendingRow("sess-orig", "", clk.now()))
 		for _, rewrite := range []string{"", "sess-other"} {
 			at := clk.now()
-			saved, err := store.SaveSnapshot(ctx, "row", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+			saved, err := store.SaveSnapshot(ctx, "row", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 				if existing == nil {
 					return nil, errors.New("row is missing")
 				}
 				next := cloneJSON(existing)
 				next.SessionID = rewrite
-				next.Status = exp.SnapshotStatusCompleted
+				next.Status = aix.SnapshotStatusCompleted
 				next.State = s.talk("done")
 				next.UpdatedAt = at
 				return next, nil
@@ -202,12 +202,12 @@ func (s *suite[State]) testSave(t *testing.T) {
 	t.Run("RejectsRowWithoutSessionID", func(t *testing.T) {
 		// Stores never mint or infer a session ID, not even from the parent.
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "parent", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("parent"), clk.now()))
-		orphan := s.row("", "parent", exp.SnapshotStatusCompleted, s.talk("child"), clk.now())
-		if _, err := store.SaveSnapshot(ctx, "child", func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		put(t, ctx, store, "parent", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("parent"), clk.now()))
+		orphan := s.row("", "parent", aix.SnapshotStatusCompleted, s.talk("child"), clk.now())
+		if _, err := store.SaveSnapshot(ctx, "child", func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return cloneJSON(orphan), nil
-		}); !errors.Is(err, exp.ErrSessionIDRequired) {
-			t.Errorf("SaveSnapshot without a session ID: err = %v, want exp.ErrSessionIDRequired", err)
+		}); !errors.Is(err, aix.ErrSessionIDRequired) {
+			t.Errorf("SaveSnapshot without a session ID: err = %v, want aix.ErrSessionIDRequired", err)
 		}
 		if got := get(t, ctx, store, "child"); got != nil {
 			t.Errorf("a row without a session ID was stored: %s", describe(got))
@@ -219,7 +219,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 		// conversation has one. A reader tells them apart by nil.
 		store, clk := s.newStore(t), newClock()
 		put(t, ctx, store, "pending", s.pendingRow("sess", "", clk.now()))
-		put(t, ctx, store, "empty", s.row("sess", "pending", exp.SnapshotStatusCompleted, &exp.SessionState[State]{}, clk.now()))
+		put(t, ctx, store, "empty", s.row("sess", "pending", aix.SnapshotStatusCompleted, &aix.SessionState[State]{}, clk.now()))
 		if got := mustGet(t, ctx, store, "pending"); got.State != nil {
 			t.Error("a nil state read back as non-nil")
 		}
@@ -231,7 +231,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 	t.Run("RoundTripsRichState", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		rich := s.richState()
-		put(t, ctx, store, "rich", s.row("sess", "", exp.SnapshotStatusCompleted, rich, clk.now()))
+		put(t, ctx, store, "rich", s.row("sess", "", aix.SnapshotStatusCompleted, rich, clk.now()))
 		checkState(t, "rich row", mustGet(t, ctx, store, "rich").State, rich)
 
 		// A child that changes every kind of content, so a store that writes
@@ -240,9 +240,9 @@ func (s *suite[State]) testSave(t *testing.T) {
 		child.Messages[1].Metadata["source"] = "mobile"
 		delete(child.Messages[1].Metadata, "nested")
 		child.Messages = append(child.Messages, ai.NewUserTextMessage("follow-up \x00 with NUL"), ai.NewModelTextMessage("sure"))
-		child.Artifacts = []*exp.Artifact{{Name: "summary.txt", Parts: []*ai.Part{ai.NewTextPart("short")}}}
+		child.Artifacts = []*aix.Artifact{{Name: "summary.txt", Parts: []*ai.Part{ai.NewTextPart("short")}}}
 		child.Usage.InputTokens += 100
-		put(t, ctx, store, "child", s.row("sess", "rich", exp.SnapshotStatusCompleted, child, clk.now()))
+		put(t, ctx, store, "child", s.row("sess", "rich", aix.SnapshotStatusCompleted, child, clk.now()))
 		checkState(t, "child of the rich row", mustGet(t, ctx, store, "child").State, child)
 		checkState(t, "rich row after its child", mustGet(t, ctx, store, "rich").State, rich)
 	})
@@ -250,12 +250,12 @@ func (s *suite[State]) testSave(t *testing.T) {
 	t.Run("RoundTripsLargeState", func(t *testing.T) {
 		store, clk := s.newStore(t), newClock()
 		big := s.largeState(largeStateSize)
-		put(t, ctx, store, "big", s.row("sess", "", exp.SnapshotStatusCompleted, big, clk.now()))
+		put(t, ctx, store, "big", s.row("sess", "", aix.SnapshotStatusCompleted, big, clk.now()))
 		checkState(t, "large row", mustGet(t, ctx, store, "big").State, big)
 
 		grown := cloneJSON(big)
 		grown.Messages = append(grown.Messages, ai.NewModelTextMessage("one more"))
-		leaf := put(t, ctx, store, "grown", s.row("sess", "big", exp.SnapshotStatusCompleted, grown, clk.now()))
+		leaf := put(t, ctx, store, "grown", s.row("sess", "big", aix.SnapshotStatusCompleted, grown, clk.now()))
 		checkState(t, "child of the large row", mustGet(t, ctx, store, "grown").State, grown)
 
 		// Rewrite the leaf with a much smaller state, the way compaction does.
@@ -272,7 +272,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 		want := s.failedRow("sess", "", s.talk("original"), clk.now())
 		saved := put(t, ctx, store, "row", want)
 		want.SnapshotID = "row"
-		tamper := func(snap *exp.SessionSnapshot[State]) {
+		tamper := func(snap *aix.SessionSnapshot[State]) {
 			if snap.State != nil && len(snap.State.Messages) > 0 && len(snap.State.Messages[0].Content) > 0 {
 				snap.State.Messages[0].Content[0].Text = "tampered"
 			}
@@ -293,7 +293,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 		}
 		checkRow(t, "row after editing a latest read", mustGet(t, ctx, store, "row"), want)
 
-		if _, err := store.SaveSnapshot(ctx, "row", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		if _, err := store.SaveSnapshot(ctx, "row", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			if existing != nil {
 				tamper(existing)
 			}
@@ -304,7 +304,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 		checkRow(t, "row after fn edited its input and declined", mustGet(t, ctx, store, "row"), want)
 
 		next := cloneJSON(want)
-		if _, err := store.SaveSnapshot(ctx, "row", func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+		if _, err := store.SaveSnapshot(ctx, "row", func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 			return next, nil
 		}); err != nil {
 			t.Fatalf("SaveSnapshot: %v", err)
@@ -318,7 +318,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 		// is what keeps an abort and a racing finalize from overwriting each
 		// other.
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "row", s.row("sess", "", exp.SnapshotStatusCompleted, &exp.SessionState[State]{}, clk.now()))
+		put(t, ctx, store, "row", s.row("sess", "", aix.SnapshotStatusCompleted, &aix.SessionState[State]{}, clk.now()))
 		errs := make(chan error, writers)
 		var wg sync.WaitGroup
 		for i := range writers {
@@ -327,7 +327,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 				defer wg.Done()
 				text := fmt.Sprintf("writer %d", i)
 				errs <- retry(func() error {
-					_, err := store.SaveSnapshot(ctx, "row", func(existing *exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+					_, err := store.SaveSnapshot(ctx, "row", func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 						if existing == nil || existing.State == nil {
 							return nil, errors.New("row or its state is missing")
 						}
@@ -362,10 +362,10 @@ func (s *suite[State]) testSave(t *testing.T) {
 		// Concurrent turns of one session, such as forks off one parent, all
 		// land, and the session resolves to the newest of them.
 		store, clk := s.newStore(t), newClock()
-		put(t, ctx, store, "root", s.row("sess", "", exp.SnapshotStatusCompleted, s.talk("root"), clk.now()))
-		rows := make([]*exp.SessionSnapshot[State], writers)
+		put(t, ctx, store, "root", s.row("sess", "", aix.SnapshotStatusCompleted, s.talk("root"), clk.now()))
+		rows := make([]*aix.SessionSnapshot[State], writers)
 		for i := range rows {
-			rows[i] = s.row("sess", "root", exp.SnapshotStatusCompleted, s.talk("root", fmt.Sprintf("fork %d", i)), clk.now())
+			rows[i] = s.row("sess", "root", aix.SnapshotStatusCompleted, s.talk("root", fmt.Sprintf("fork %d", i)), clk.now())
 		}
 		errs := make(chan error, writers)
 		var wg sync.WaitGroup
@@ -374,7 +374,7 @@ func (s *suite[State]) testSave(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				errs <- retry(func() error {
-					_, err := store.SaveSnapshot(ctx, fmt.Sprintf("fork-%d", i), func(*exp.SessionSnapshot[State]) (*exp.SessionSnapshot[State], error) {
+					_, err := store.SaveSnapshot(ctx, fmt.Sprintf("fork-%d", i), func(*aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error) {
 						return cloneJSON(snap), nil
 					})
 					return err

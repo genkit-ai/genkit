@@ -14,13 +14,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp provides experimental middleware: [Agents] for sub-agent
+// Package middlewarex provides experimental middleware: [Agents] for sub-agent
 // delegation and [Artifacts] for session artifact access, which build on the
 // agent APIs in [github.com/genkit-ai/genkit-go/v2/ai/exp], and
 // [ContextCompression], which keeps long conversations inside a context
 // budget. These middlewares are experimental and may change in any minor
 // release.
-package exp
+package middlewarex
 
 import (
 	"context"

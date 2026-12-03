@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package exp provides in-preview A2UI ("Agent to UI") support for Genkit
+// Package a2uix provides in-preview A2UI ("Agent to UI") support for Genkit
 // agents.
 //
 // A2UI is a transport-agnostic, JSON-based streaming UI protocol
@@ -34,7 +34,7 @@
 //
 // APIs in this package are under active development and may change in any
 // minor version release.
-package exp
+package a2uix
 
 // A2UIMimeType identifies an A2UI payload. It is stamped onto the
 // metadata.mimeType of the Genkit data part that carries A2UI envelopes,
