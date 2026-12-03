@@ -20,11 +20,14 @@ import express, {
   type Response as ExpressResponse,
   type NextFunction,
 } from 'express';
+import { getEventListeners } from 'node:events';
 import {
   Agent,
   createServer,
   request as httpRequest,
+  type IncomingMessage,
   type Server,
+  type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -73,6 +76,28 @@ function post(url: string, body: string, contentType = 'application/json') {
     method: 'POST',
     headers: { 'content-type': contentType },
     body,
+  });
+}
+
+/**
+ * Sends `path` verbatim (fetch would normalize it), optionally with a
+ * custom Host header.
+ */
+function rawGet(
+  url: string,
+  path: string,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; body: string }> {
+  const { hostname, port } = new URL(url);
+  return new Promise((resolve, reject) => {
+    httpRequest({ hostname, port, path, headers }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => (body += chunk));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    })
+      .on('error', reject)
+      .end();
   });
 }
 
@@ -144,6 +169,24 @@ describe('genkit/http/node', () => {
       assert.strictEqual(await res.text(), 'Not Found');
     });
 
+    it('applies router CORS to misses and their preflight', async () => {
+      const { url } = await start(genkitRouter({ cors: true }));
+      const origin = 'https://app.example';
+      const miss = await fetch(`${url}/nope`, {
+        method: 'POST',
+        headers: { origin },
+        body: '{}',
+      });
+      assert.strictEqual(miss.status, 404);
+      assert.ok(miss.headers.get('access-control-allow-origin'));
+      const preflight = await fetch(`${url}/nope`, {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': 'POST' },
+      });
+      assert.strictEqual(preflight.status, 204);
+      assert.ok(preflight.headers.get('access-control-allow-origin'));
+    });
+
     it('serves a single handler on every path', async () => {
       const { url } = await start(
         actionHandler(defineEcho(), { public: true })
@@ -201,6 +244,24 @@ describe('genkit/http/node', () => {
       await closed;
       assert.strictEqual(server.listening, false);
       await close(); // idempotent
+    });
+
+    it('detaches from the signal when closed directly', async () => {
+      const controller = new AbortController();
+      const { close } = await serve(genkitRouter(), {
+        port: 0,
+        host: '127.0.0.1',
+        signal: controller.signal,
+      });
+      assert.strictEqual(
+        getEventListeners(controller.signal, 'abort').length,
+        1
+      );
+      await close();
+      assert.strictEqual(
+        getEventListeners(controller.signal, 'abort').length,
+        0
+      );
     });
 
     it('rejects an already aborted signal', async () => {
@@ -323,6 +384,142 @@ describe('genkit/http/node', () => {
         url: `https://${host}/a/b?c=d`,
         header: 'yes',
         body: 'payload',
+      });
+    });
+
+    describe('request URL', () => {
+      const echoUrl: FetchHandler = async (request) =>
+        Response.json({ url: request.url });
+
+      it('keeps a protocol-relative path on the server origin', async () => {
+        const { url } = await start(echoUrl);
+        const host = new URL(url).host;
+        for (const path of ['//evil.com/echo', '/\\evil.com/echo']) {
+          const res = await rawGet(url, path);
+          const seen = new URL(JSON.parse(res.body).url);
+          assert.strictEqual(seen.host, host, path);
+          assert.notStrictEqual(seen.pathname, '/echo', path);
+        }
+      });
+
+      it('does not fail on a malformed path or Host', async () => {
+        const { url } = await start(echoUrl);
+        const res = await rawGet(url, '//[::1/echo');
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(
+          new URL(JSON.parse(res.body).url).host,
+          new URL(url).host
+        );
+        for (const host of ['[::1', 'evil.com/injected']) {
+          const bad = await rawGet(url, '/a?b=c', { host });
+          assert.strictEqual(bad.status, 200, host);
+          const seen = new URL(JSON.parse(bad.body).url);
+          assert.strictEqual(`${seen.pathname}${seen.search}`, '/a?b=c', host);
+        }
+      });
+
+      it('answers a router request with a smuggled host by path', async () => {
+        const { url } = await start(
+          genkitRouter().add(defineEcho(), { public: true })
+        );
+        const res = await rawGet(url, '//evil.com/echo');
+        assert.strictEqual(res.status, 404);
+      });
+    });
+
+    describe('response lifecycle', () => {
+      /** A body that never ends on its own; `cancelled` fires on cancel. */
+      function endlessBody(chunk: Uint8Array) {
+        const cancelled = signal();
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(chunk);
+          },
+          cancel: () => cancelled.fire(),
+        });
+        return { body, cancelled };
+      }
+
+      it('cancels the body when the client left before the response', async () => {
+        const { body, cancelled } = endlessBody(new Uint8Array(1));
+        const arrived = signal();
+        const { url } = await start(async (request) => {
+          arrived.fire();
+          // toNodeHandler aborts the request once the client is gone.
+          await new Promise((resolve) =>
+            request.signal.addEventListener('abort', resolve)
+          );
+          return new Response(body);
+        });
+        const controller = new AbortController();
+        const res = fetch(url, { signal: controller.signal });
+        res.catch(() => {});
+        await arrived.promise;
+        controller.abort();
+        await cancelled.promise;
+      });
+
+      it('cancels the body when the client leaves during back-pressure', async () => {
+        const { body, cancelled } = endlessBody(new Uint8Array(64 * 1024));
+        const { url } = await start(async () => new Response(body));
+        const controller = new AbortController();
+        const res = await fetch(url, { signal: controller.signal });
+        // Read one chunk, then stall long enough for the socket to fill.
+        await res.body?.getReader().read();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        controller.abort();
+        await cancelled.promise;
+      });
+
+      it('leaves no listeners behind after a back-pressured stream', async () => {
+        const chunk = new Uint8Array(64 * 1024);
+        let sent = 0;
+        const handler: FetchHandler = async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(controller) {
+                if (sent++ < 64) controller.enqueue(chunk);
+                else controller.close();
+              },
+            })
+          );
+        const node = toNodeHandler(handler);
+        let response: ServerResponse | undefined;
+        const server = createServer((req, res) => {
+          response = res;
+          node(req, res);
+        });
+        cleanup.push(() => new Promise((resolve) => server.close(resolve)));
+        const url = await listen(server);
+        const res = await fetch(url);
+        assert.strictEqual(
+          (await res.arrayBuffer()).byteLength,
+          64 * 64 * 1024
+        );
+        assert.ok(response);
+        assert.strictEqual(response.listenerCount('drain'), 0);
+      });
+
+      it('destroys the request when its body is cancelled unread', async () => {
+        let incoming: IncomingMessage | undefined;
+        const node = toNodeHandler(async (request) => {
+          await request.body?.cancel();
+          return new Response('ok');
+        });
+        const server = createServer((req, res) => {
+          incoming = req;
+          node(req, res);
+        });
+        cleanup.push(
+          () =>
+            new Promise((resolve) => {
+              server.closeAllConnections();
+              server.close(resolve);
+            })
+        );
+        const url = await listen(server);
+        await post(url, '{}').catch(() => {});
+        assert.strictEqual(incoming?.destroyed, true);
       });
     });
   });

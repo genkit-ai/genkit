@@ -97,15 +97,38 @@ function toHeaders(req: IncomingMessage): Headers {
   return headers;
 }
 
-function requestUrl(req: IncomingMessage): string {
-  const host = req.headers.host ?? 'localhost';
-  const path = req.url ?? '/';
+/**
+ * The request URL: origin from the protocol and `Host`, path from `req.url`.
+ * The two are joined into one string rather than resolving `req.url`
+ * against a base, so a path like `//evil.com/x` stays a path instead of
+ * replacing the host.
+ */
+function requestUrl(req: IncomingMessage): URL {
+  const raw = req.url ?? '/';
+  const path = raw.startsWith('/') ? raw : `/${raw}`;
   try {
-    return new URL(path, `${protocol(req)}://${host}`).href;
+    return new URL(requestOrigin(req) + path);
+  } catch {
+    // Only reachable with a path the URL parser rejects outright. Handlers
+    // match on the path, so an unmatched one gets the router's 404.
+    return new URL(`${requestOrigin(req)}/`);
+  }
+}
+
+function requestOrigin(req: IncomingMessage): string {
+  const fallback = 'http://localhost';
+  const host = req.headers.host;
+  if (!host) return fallback;
+  try {
+    // `origin` also drops anything a malformed Host smuggles in after the
+    // authority (a path, query or credentials).
+    const { origin } = new URL(`${protocol(req)}://${host}`);
+    // Opaque origins (`'null'`) can't host a path.
+    return origin === 'null' ? fallback : origin;
   } catch {
     // A malformed Host header shouldn't fail the request: handlers only look
     // at the path and query.
-    return new URL(path, 'http://localhost').href;
+    return fallback;
   }
 }
 
@@ -144,7 +167,9 @@ function lazyBody(req: IncomingMessage): ReadableStream<Uint8Array> {
         }
       },
       async cancel() {
-        await iterator?.return?.();
+        // Before the first pull there's no iterator to close the stream.
+        if (iterator?.return) await iterator.return();
+        else req.destroy();
       },
     },
     // Don't pull ahead of the consumer.
