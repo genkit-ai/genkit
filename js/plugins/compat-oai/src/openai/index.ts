@@ -40,7 +40,8 @@ import {
 } from '../image.js';
 import { openAICompatible, PluginOptions } from '../index.js';
 import { defineCompatOpenAIModel } from '../model.js';
-import { lookup } from '../utils.js';
+import { defineCompatOpenAIResponsesModel } from '../responses.js';
+import { lookup, toModelName } from '../utils.js';
 import {
   gptImage1RequestBuilder,
   openAIImageModelRef,
@@ -55,6 +56,13 @@ import {
   OpenAIChatCompletionConfigSchema,
   SUPPORTED_GPT_MODELS,
 } from './gpt.js';
+import {
+  isResponsesOnlyModelName,
+  OpenAIResponsesConfigSchema,
+  openAIResponsesModelRef,
+  SUPPORTED_RESPONSES_MODELS,
+  type ResponsesOnlyModelName,
+} from './responses.js';
 import { openAITranscriptionModelRef, SUPPORTED_STT_MODELS } from './stt.js';
 import { openAISpeechModelRef, SUPPORTED_TTS_MODELS } from './tts.js';
 import {
@@ -72,8 +80,6 @@ const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /realtime/,
   /^gpt-live/,
   /(^|-)audio(-|$)/,
-  /-pro(-|$)/,
-  /codex/,
   /^gpt-5\.6-cyber/,
   /rosalind/,
   /^gpt-daybreak-/,
@@ -82,6 +88,10 @@ const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /deep-research/,
   /^sora/,
 ];
+
+// Pro and codex ids are not served on Chat Completions. The curated
+// Responses-only ones are listed as Responses models instead.
+const CHAT_UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [/-pro(-|$)/, /codex/];
 
 /** Model an `ft:` id was tuned from, so its suffix can't change its kind. */
 function baseId(id: string): string {
@@ -136,6 +146,16 @@ function createResolver(pluginOptions: PluginOptions) {
         pluginOptions,
         modelRef,
       });
+    } else if (
+      isResponsesOnlyModelName(toModelName(actionName, pluginOptions.name))
+    ) {
+      const modelRef = openAIResponsesModelRef({ name: actionName });
+      return defineCompatOpenAIResponsesModel({
+        name: modelRef.name,
+        client,
+        pluginOptions,
+        modelRef,
+      });
     } else {
       const modelRef = gptModelRef(actionName);
       return defineCompatOpenAIModel({
@@ -151,6 +171,12 @@ function createResolver(pluginOptions: PluginOptions) {
 function filterOpenAiModels(model: OpenAI.Model): boolean {
   const base = baseId(model.id);
   if (UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))) {
+    return false;
+  }
+  if (
+    !isResponsesOnlyModelName(model.id) &&
+    CHAT_UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))
+  ) {
     return false;
   }
   // Other image ids (gpt-image-2*, chatgpt-image-latest) aren't served yet and
@@ -204,6 +230,15 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           info: modelRef.info,
           configSchema: modelRef.configSchema,
         });
+      } else if (isResponsesOnlyModelName(model.id)) {
+        const modelRef =
+          lookup(SUPPORTED_RESPONSES_MODELS, model.id) ??
+          openAIResponsesModelRef({ name: model.id });
+        return modelActionMetadata({
+          name: modelRef.name,
+          info: modelRef.info,
+          configSchema: modelRef.configSchema,
+        });
       } else {
         const modelRef = gptModelRef(model.id);
         return modelActionMetadata({
@@ -231,6 +266,16 @@ export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
       models.push(
         ...Object.values(SUPPORTED_GPT_MODELS).map((modelRef) =>
           defineCompatOpenAIModel({
+            name: modelRef.name,
+            client,
+            pluginOptions,
+            modelRef,
+          })
+        )
+      );
+      models.push(
+        ...Object.values(SUPPORTED_RESPONSES_MODELS).map((modelRef) =>
+          defineCompatOpenAIResponsesModel({
             name: modelRef.name,
             client,
             pluginOptions,
@@ -323,6 +368,10 @@ export type OpenAIPlugin = {
     config?: z.infer<typeof TranscriptionConfigSchema>
   ): ModelReference<typeof TranscriptionConfigSchema>;
   model(
+    name: ResponsesOnlyModelName,
+    config?: z.infer<typeof OpenAIResponsesConfigSchema>
+  ): ModelReference<typeof OpenAIResponsesConfigSchema>;
+  model(
     name:
       | keyof typeof SUPPORTED_GPT_MODELS
       | (`gpt-${string}` & {})
@@ -361,6 +410,12 @@ const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
   }
   if (base.includes('transcribe')) {
     return openAITranscriptionModelRef({
+      name,
+      config,
+    });
+  }
+  if (isResponsesOnlyModelName(toModelName(name, 'openai'))) {
+    return openAIResponsesModelRef({
       name,
       config,
     });

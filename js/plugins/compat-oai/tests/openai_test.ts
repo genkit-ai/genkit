@@ -48,6 +48,10 @@ import {
   openAIModelRef,
 } from '../src/openai/gpt';
 import {
+  SUPPORTED_RESPONSES_MODELS,
+  openAIResponsesModelRef,
+} from '../src/openai/responses';
+import {
   SUPPORTED_STT_MODELS,
   openAITranscriptionModelRef,
 } from '../src/openai/stt';
@@ -389,11 +393,16 @@ describe('GPT model catalog', () => {
 describe('openAI listActions', () => {
   // Shut-down families the filter still guards against.
   const RETIRED = ['computer-use-preview', 'o3-deep-research', 'sora-2'];
+  // Pro and codex ids that are not Responses-only names, so neither
+  // transport serves them.
+  const UNCURATED = ['gpt-5.4-codex', 'gpt-6-pro', 'ft:gpt-5-pro:acme::abc'];
   const ALL_IDS = [
     ...LISTING_FIXTURE.chat,
+    ...LISTING_FIXTURE.responses,
     ...LISTING_FIXTURE.hidden,
     ...LISTING_FIXTURE.other,
     ...RETIRED,
+    ...UNCURATED,
   ];
 
   let requestedUrls: string[] = [];
@@ -439,7 +448,23 @@ describe('openAI listActions', () => {
     expect(action).toEqual(chatMetadata(id));
   });
 
-  it.each([...LISTING_FIXTURE.hidden, ...RETIRED])(
+  it.each(LISTING_FIXTURE.responses)(
+    'lists %s as a Responses model',
+    async (id) => {
+      const ref =
+        lookup(SUPPORTED_RESPONSES_MODELS, id) ??
+        openAIResponsesModelRef({ name: id });
+      expect(findAction(await listActions(), id)).toEqual(
+        modelActionMetadata({
+          name: ref.name,
+          info: ref.info,
+          configSchema: ref.configSchema,
+        })
+      );
+    }
+  );
+
+  it.each([...LISTING_FIXTURE.hidden, ...RETIRED, ...UNCURATED])(
     'does not list %s',
     async (id) => {
       expect(findAction(await listActions(), id)).toBeUndefined();

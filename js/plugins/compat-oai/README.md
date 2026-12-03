@@ -33,6 +33,16 @@ Notes on the OpenAI models:
 - `gpt-6-astra` and `gpt-6.1-sol` do not support function tools on Chat Completions.
 - `gpt-5-search-api` does not support function tools or media input.
 
+### Responses-only models (`o3-pro`, `gpt-5-pro`, `*-codex`, ...)
+
+These models are served only over OpenAI's Responses API and are routed there automatically. Notes for this release:
+
+- Calls are synchronous (non-background). Long `pro` runs can exceed the SDK default timeout; pass `config: { timeout: <ms> }` to raise it.
+- `store` defaults to `false`. A raw `previous_response_id` can chain off an earlier stored response, but a `store: false` response cannot be chained from later.
+- Function tools are not supported yet; raw `tools`/`tool_choice` config passes through, but a returned function call, or any other output item that asks the caller to act or carries its own output (such as `local_shell_call` or `image_generation_call`), throws `UNIMPLEMENTED`.
+- Streaming delivers the completed response as a single chunk for now.
+- `temperature`/`topP` are passed through; reasoning models may reject non-default values.
+
 ## Installation
 
 Install the plugin in your project with your favorite package manager:
@@ -319,8 +329,8 @@ Want to contribute to the project? That's awesome! Head over to our [Contributio
 
 ## Need help?
 
- - [Genkit Discord](https://genkit.dev/discord)
- - [Github Issues](https://github.com/genkit-ai/genkit/issues)
+- [Genkit Discord](https://genkit.dev/discord)
+- [Github Issues](https://github.com/genkit-ai/genkit/issues)
 
 ## License
 
