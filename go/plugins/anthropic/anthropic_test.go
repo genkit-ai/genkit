@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -32,6 +33,7 @@ import (
 	"github.com/firebase/genkit/go/core/api"
 	"github.com/firebase/genkit/go/genkit"
 	"github.com/firebase/genkit/go/internal/base"
+	"github.com/firebase/genkit/go/plugins/internal"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
@@ -602,4 +604,101 @@ func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
 			}
 		}
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestGoogleAPIClientHeader verifies that X-Goog-Api-Client is attached only
+// when requests target a Google Cloud API host (e.g. Vertex AI via Opts),
+// preserving any caller-supplied tokens, and never sent to non-Google hosts.
+func TestGoogleAPIClientHeader(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("ANTHROPIC_BASE_URL", "")
+
+	newCapturingClient := func(captured *http.Header) *http.Client {
+		return &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				*captured = req.Header.Clone()
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"data":[],"has_more":false}`)),
+					Request:    req,
+				}, nil
+			}),
+		}
+	}
+
+	t.Run("VertexAIHostSetsHeader", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://aiplatform.googleapis.com/"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		a.Init(context.Background())
+		_ = a.ListActions(context.Background())
+
+		got := gotHeader.Get(internal.XGoogAPIClientHeader)
+		if want := internal.GoogleAPIClientHeader(); got != want {
+			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		}
+	})
+
+	t.Run("VertexAIHostAppendsToCallerHeader", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://us-east5-aiplatform.googleapis.com/"),
+			option.WithHeader(internal.XGoogAPIClientHeader, "custom-app/1.0"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		a.Init(context.Background())
+		_ = a.ListActions(context.Background())
+
+		got := gotHeader.Get(internal.XGoogAPIClientHeader)
+		want := "custom-app/1.0 " + internal.GoogleAPIClientHeader()
+		if got != want {
+			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		}
+	})
+
+	t.Run("VertexAIHostKeepsEveryCallerValue", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://aiplatform.googleapis.com/"),
+			option.WithHeaderAdd(internal.XGoogAPIClientHeader, "app-a/1.0"),
+			option.WithHeaderAdd(internal.XGoogAPIClientHeader, "app-b/2.0"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		a.Init(context.Background())
+		_ = a.ListActions(context.Background())
+
+		got := strings.Join(gotHeader.Values(internal.XGoogAPIClientHeader), " ")
+		want := "app-a/1.0 app-b/2.0 " + internal.GoogleAPIClientHeader()
+		if got != want {
+			t.Errorf("%s = %q, want %q", internal.XGoogAPIClientHeader, got, want)
+		}
+	})
+
+	t.Run("DirectAnthropicHostOmitsHeader", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{
+			APIKey: "test-key",
+			Opts: []option.RequestOption{
+				option.WithBaseURL("https://api.anthropic.com/"),
+				option.WithHTTPClient(newCapturingClient(&gotHeader)),
+			},
+		}
+		a.Init(context.Background())
+		_ = a.ListActions(context.Background())
+
+		if gotHeader == nil {
+			t.Fatal("no outbound HTTP request captured")
+		}
+		if got := gotHeader.Get(internal.XGoogAPIClientHeader); got != "" {
+			t.Errorf("%s = %q on api.anthropic.com, want empty", internal.XGoogAPIClientHeader, got)
+		}
+	})
 }
