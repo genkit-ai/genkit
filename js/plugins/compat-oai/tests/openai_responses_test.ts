@@ -1066,6 +1066,127 @@ describe('openAI plugin routing', () => {
   });
 });
 
+describe('Responses output schema roots', () => {
+  const arraySchema = { type: 'array', items: { type: 'string' } };
+  const enumSchema = { type: 'string', enum: ['red', 'blue'] };
+
+  function jsonRequest(schema: Record<string, unknown>): GenerateRequest {
+    return {
+      messages: [{ role: 'user', content: [{ text: 'pick' }] }],
+      output: { format: 'json', schema },
+    };
+  }
+
+  test.each([
+    ['array', arraySchema],
+    ['enum', enumSchema],
+  ])('wraps an %s root in an object', (_, schema) => {
+    const body = toOpenAIResponsesRequestBody(
+      'gpt-5-pro',
+      jsonRequest(schema),
+      {
+        objectSchemaRoot: true,
+      }
+    );
+
+    expect((body.text?.format as any).schema).toEqual({
+      type: 'object',
+      properties: { value: schema },
+      required: ['value'],
+      additionalProperties: false,
+    });
+  });
+
+  test.each([
+    ['array', arraySchema],
+    ['enum', enumSchema],
+  ])('leaves an %s root alone without objectSchemaRoot', (_, schema) => {
+    const body = toOpenAIResponsesRequestBody('gpt-5-pro', jsonRequest(schema));
+
+    expect((body.text?.format as any).schema).toEqual(schema);
+  });
+
+  test('leaves an object root alone', () => {
+    const schema = {
+      type: 'object',
+      properties: { colour: { type: 'string' } },
+    };
+    const body = toOpenAIResponsesRequestBody(
+      'gpt-5-pro',
+      jsonRequest(schema),
+      {
+        objectSchemaRoot: true,
+      }
+    );
+
+    expect((body.text?.format as any).schema).toEqual(schema);
+  });
+
+  test.each([
+    ['array', '{"value":["a","b"]}', ['a', 'b']],
+    ['enum', '{"value":"red"}', 'red'],
+    ['truncated array', '{"value":["a","b', ['a', 'b']],
+  ])('unwraps a wrapped %s reply', (_, text, expected) => {
+    const result = fromOpenAIResponse(textResponse(text), true, true);
+
+    expect(result.message?.content).toEqual([{ data: expected }]);
+  });
+
+  test('does not unwrap unless asked', () => {
+    const result = fromOpenAIResponse(
+      textResponse('{"value":"red"}'),
+      true,
+      false
+    );
+
+    expect(result.message?.content).toEqual([{ data: { value: 'red' } }]);
+  });
+
+  describe('through the openAI plugin', () => {
+    let server: FakeOpenAIServer;
+    let previousBaseUrl: string | undefined;
+
+    beforeAll(async () => {
+      server = new FakeOpenAIServer();
+      await server.start();
+      previousBaseUrl = process.env.OPENAI_BASE_URL;
+      process.env.OPENAI_BASE_URL = server.baseUrl;
+    });
+
+    afterAll(() => {
+      if (previousBaseUrl === undefined) {
+        delete process.env.OPENAI_BASE_URL;
+      } else {
+        process.env.OPENAI_BASE_URL = previousBaseUrl;
+      }
+      server.stop();
+    });
+
+    test.each([
+      ['array', z.array(z.string()), '{"value":["a","b"]}', ['a', 'b']],
+      ['enum', z.enum(['red', 'blue']), '{"value":"red"}', 'red'],
+    ])(
+      'wraps an %s root on the wire and unwraps the reply',
+      async (_, schema, reply, expected) => {
+        const ai = genkit({ plugins: [openAI({ apiKey: 'key' })] });
+        server.setNextResponse({ body: textResponse(reply) });
+
+        const { output } = await ai.generate({
+          model: openAI.model('gpt-5-pro'),
+          prompt: 'pick',
+          output: { schema },
+        });
+
+        const sent = server.requests[server.requests.length - 1];
+        expect(sent.url).toBe('/v1/responses');
+        expect(sent.body.text.format.schema.type).toBe('object');
+        expect(sent.body.text.format.schema.required).toEqual(['value']);
+        expect(output).toEqual(expected);
+      }
+    );
+  });
+});
+
 describe('chat completions transport handling', () => {
   let server: FakeOpenAIServer;
 

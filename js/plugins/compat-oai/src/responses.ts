@@ -41,7 +41,12 @@ import type {
   ResponseInputContent,
 } from 'openai/resources/responses/responses.mjs';
 import { PluginOptions } from './index.js';
-import { toGenkitError } from './model.js';
+import {
+  needsRootWrapper,
+  toGenkitError,
+  type InternalModelOptions,
+} from './model.js';
+import { unwrapValue, wrapSchemaRoot } from './schema-root.js';
 import {
   extractDataFromBase64Url,
   generateFilenameFromContentType,
@@ -242,11 +247,13 @@ function stripUndefined<T extends object>(value: T): T {
  * Converts a Genkit request into an OpenAI Responses API request body.
  * @param modelName The name of the model to use.
  * @param request The Genkit GenerateRequest to convert.
+ * @param pluginOptions Options of the plugin that owns the model.
  * @returns The Responses API request body.
  */
 export function toOpenAIResponsesRequestBody(
   modelName: string,
-  request: GenerateRequest
+  request: GenerateRequest,
+  pluginOptions?: InternalModelOptions
 ): ResponseCreateParamsNonStreaming {
   // Genkit only warns when a model declares `supports.tools: false`, so without
   // this the tools would be dropped and the model would answer as if none had
@@ -347,7 +354,9 @@ export function toOpenAIResponsesRequestBody(
             // under strict mode unless told otherwise, and genkit schemas are
             // not authored for it (`additionalProperties: false` everywhere).
             strict: false,
-            schema: request.output.schema,
+            schema: needsRootWrapper(request, pluginOptions)
+              ? wrapSchemaRoot(request.output.schema)
+              : request.output.schema,
           }
         : { type: 'json_object' },
     };
@@ -399,12 +408,14 @@ const TOOL_CALL_ITEM_TYPES = new Set(['function_call', 'custom_tool_call']);
  * JSON, which must surface through the finish reason rather than as a
  * SyntaxError.
  */
-function toJsonData(text: string): Part {
+function toJsonData(text: string, unwrapRoot: boolean): Part {
+  const unwrap = (parsed: unknown) =>
+    unwrapRoot ? unwrapValue(parsed) : parsed;
   try {
-    return { data: JSON.parse(text) };
+    return { data: unwrap(JSON.parse(text)) };
   } catch {
     try {
-      return { data: parsePartialJson(text) };
+      return { data: unwrap(parsePartialJson(text)) };
     } catch {
       return { text };
     }
@@ -415,12 +426,14 @@ function toJsonData(text: string): Part {
  * Converts an OpenAI Response into Genkit response data.
  * @param response The Response to convert.
  * @param jsonMode Whether the response text is expected to be JSON.
+ * @param unwrapRoot Whether to unwrap a schema root wrapped for the host.
  * @returns The converted Genkit GenerateResponseData object.
  * @throws GenkitError if the response failed or asks for a tool call.
  */
 export function fromOpenAIResponse(
   response: OpenAIResponse,
-  jsonMode = false
+  jsonMode = false,
+  unwrapRoot = false
 ): GenerateResponseData {
   // Returning a failed response as an empty completion would hide the failure
   // entirely: the message object is present, so genkit's validation passes.
@@ -444,7 +457,9 @@ export function fromOpenAIResponse(
       for (const contentItem of item.content ?? []) {
         if (contentItem.type === 'output_text') {
           content.push(
-            jsonMode ? toJsonData(contentItem.text) : { text: contentItem.text }
+            jsonMode
+              ? toJsonData(contentItem.text, unwrapRoot)
+              : { text: contentItem.text }
           );
         } else if (contentItem.type === 'refusal') {
           refused = true;
@@ -493,7 +508,7 @@ export function fromOpenAIResponse(
 export function openAIResponsesModelRunner(
   name: string,
   defaultClient: OpenAI,
-  pluginOptions?: Omit<PluginOptions, 'apiKey'>
+  pluginOptions?: Omit<PluginOptions, 'apiKey'> & InternalModelOptions
 ) {
   return async (
     request: GenerateRequest,
@@ -512,7 +527,7 @@ export function openAIResponsesModelRunner(
     );
     try {
       const response = await client.responses.create(
-        toOpenAIResponsesRequestBody(name, request),
+        toOpenAIResponsesRequestBody(name, request, pluginOptions),
         // The SDK's default timeout is 10 minutes and this runner is
         // synchronous, so long `pro` runs can need a larger `timeout`.
         {
@@ -522,7 +537,8 @@ export function openAIResponsesModelRunner(
       );
       const converted = fromOpenAIResponse(
         response,
-        request.output?.format === 'json'
+        request.output?.format === 'json',
+        needsRootWrapper(request, pluginOptions)
       );
       // INTERIM (slice 2 replaces this): the Responses event protocol is not
       // mapped yet, so a streaming caller gets the completed response
