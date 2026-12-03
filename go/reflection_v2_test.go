@@ -138,23 +138,22 @@ func startRuntime(t *testing.T, g *Genkit, m *fakeManager) (context.Context, fun
 	// Spans carry real trace ids via the Direct instrumentation configured in
 	// TestMain; no OpenTelemetry SDK involved.
 
-	ctx, cancel := context.WithCancel(context.Background())
-	errCh := make(chan error, 1)
-	startedCh := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 
-	go startReflectionServerV2(ctx, g, reflectionServerV2Options{URL: m.url, Name: "test-app"}, errCh, startedCh)
-
-	select {
-	case err := <-errCh:
-		cancel()
+	srv, err := startReflectionServerV2(ctx, g, reflectionServerV2Options{URL: m.url, Name: "test-app"})
+	if err != nil {
 		t.Fatalf("runtime failed to start: %v", err)
-	case <-startedCh:
-	case <-time.After(2 * time.Second):
-		cancel()
-		t.Fatal("timed out waiting for runtime startup")
 	}
 
-	return ctx, cancel
+	stop := func() {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer shutdownCancel()
+		if err := srv.shutdown(shutdownCtx); err != nil {
+			t.Errorf("reflection V2 shutdown error: %v", err)
+		}
+	}
+	return context.Background(), stop
 }
 
 func TestReflectionServerV2_Register(t *testing.T) {
@@ -224,17 +223,44 @@ func TestReflectionServerV2_RegisterHandshakeTelemetry(t *testing.T) {
 // startRuntimeWithSecret is startRuntime with a reflection secret configured.
 func startRuntimeWithSecret(t *testing.T, g *Genkit, m *fakeManager, secret string) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	errCh := make(chan error, 1)
-	startedCh := make(chan struct{})
-	go startReflectionServerV2(ctx, g, reflectionServerV2Options{URL: m.url, Secret: secret}, errCh, startedCh)
-	select {
-	case err := <-errCh:
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	srv, err := startReflectionServerV2(ctx, g, reflectionServerV2Options{URL: m.url, Secret: secret})
+	if err != nil {
 		t.Fatalf("runtime failed to start: %v", err)
-	case <-startedCh:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for runtime startup")
+	}
+	t.Cleanup(func() {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer shutdownCancel()
+		if err := srv.shutdown(shutdownCtx); err != nil {
+			t.Errorf("reflection V2 shutdown error: %v", err)
+		}
+	})
+}
+
+func TestReflectionServerV2_InitAndClose(t *testing.T) {
+	m := newFakeManager(t)
+	defer m.close()
+
+	isolateReflectionEnv(t)
+	t.Setenv("GENKIT_ENV", "dev")
+	t.Setenv("GENKIT_REFLECTION_V2_SERVER", m.url)
+
+	initCtx, cancelInit := context.WithCancel(context.Background())
+	g, err := Init(initCtx)
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(func() { _ = g.Close() })
+
+	// Canceling the startup context must not disconnect the V2 session.
+	cancelInit()
+
+	conn := m.waitForConnection(t)
+	m.ackRegister(t, context.Background(), conn)
+
+	if err := g.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
 	}
 }
 

@@ -98,36 +98,22 @@ func TestReflectionServer(t *testing.T) {
 		devEnvWithoutInitServer(t)
 		g := MustInit(context.Background())
 
-		errCh := make(chan error, 1)
-		serverStartCh := make(chan struct{})
-
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-
-		srv := startReflectionServer(ctx, g, reflectionConfig{
+		srv, err := startReflectionServer(context.Background(), g, reflectionConfig{
 			mode: reflectionV1,
 			host: defaultReflectionHost,
 			port: defaultReflectionPort,
-		}, errCh, serverStartCh)
-		if srv == nil {
-			t.Fatal("failed to start reflection server")
-		}
-
-		select {
-		case err := <-errCh:
-			t.Fatalf("server failed to start: %v", err)
-		case <-serverStartCh:
-			// Server started successfully
-		case <-time.After(5 * time.Second):
-			t.Fatal("timeout waiting for server to start")
+		})
+		if err != nil {
+			t.Fatalf("failed to start reflection server: %v", err)
 		}
 
 		if _, err := os.Stat(srv.RuntimeFilePath); err != nil {
 			t.Errorf("runtime file not created: %v", err)
 		}
 
-		cancel()
-		time.Sleep(100 * time.Millisecond)
+		if err := srv.shutdown(context.Background()); err != nil {
+			t.Fatalf("shutdown failed: %v", err)
+		}
 
 		if _, err := os.Stat(srv.RuntimeFilePath); !os.IsNotExist(err) {
 			t.Error("runtime file was not cleaned up")
@@ -138,21 +124,20 @@ func TestReflectionServer(t *testing.T) {
 		devEnvWithoutInitServer(t)
 		g := MustInit(context.Background())
 
-		errCh := make(chan error, 1)
-		serverStartCh := make(chan struct{})
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-
-		srv := startReflectionServer(ctx, g, reflectionConfig{
+		srv, err := startReflectionServer(context.Background(), g, reflectionConfig{
 			mode:   reflectionV1,
 			host:   defaultReflectionHost,
 			port:   0,
 			pinned: true,
-		}, errCh, serverStartCh)
-		if srv == nil {
-			t.Fatalf("failed to start reflection server: %v", <-errCh)
+		})
+		if err != nil {
+			t.Fatalf("failed to start reflection server: %v", err)
 		}
-		<-serverStartCh
+		t.Cleanup(func() {
+			if err := srv.shutdown(context.Background()); err != nil {
+				t.Errorf("shutdown failed: %v", err)
+			}
+		})
 
 		data, err := os.ReadFile(srv.RuntimeFilePath)
 		if err != nil {
@@ -182,17 +167,16 @@ func TestReflectionServer(t *testing.T) {
 
 		isolateReflectionEnv(t)
 		g := MustInit(context.Background())
-		errCh := make(chan error, 1)
-		srv := startReflectionServer(context.Background(), g, reflectionConfig{
+		srv, err := startReflectionServer(context.Background(), g, reflectionConfig{
 			mode:   reflectionV1,
 			host:   defaultReflectionHost,
 			port:   port,
 			pinned: true,
-		}, errCh, make(chan struct{}))
+		})
 		if srv != nil {
 			t.Fatal("expected startup to fail on a taken pinned port")
 		}
-		if err := <-errCh; err == nil {
+		if err == nil {
 			t.Fatal("expected an error")
 		}
 	})
@@ -219,11 +203,12 @@ func TestWithReflectionPort(t *testing.T) {
 
 		isolateReflectionEnv(t)
 		t.Setenv("GENKIT_ENV", "dev")
-		// Cancelling the Init context shuts the server down and removes its
-		// runtime file, so nothing outlives the test.
-		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
-		MustInit(ctx, WithReflectionPort(port))
+		g := MustInit(context.Background(), WithReflectionPort(port))
+		t.Cleanup(func() {
+			if err := g.Close(); err != nil {
+				t.Errorf("Close() error = %v", err)
+			}
+		})
 
 		res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/__health", port))
 		if err != nil {
@@ -239,6 +224,97 @@ func TestWithReflectionPort(t *testing.T) {
 			}
 		}()
 		MustInit(context.Background(), WithReflectionPort(-1))
+	})
+}
+
+func TestGenkitLifecycle(t *testing.T) {
+	freePort := func(t *testing.T) int {
+		t.Helper()
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		l.Close()
+		return port
+	}
+
+	t.Run("init context cancellation does not stop reflection server; Close does", func(t *testing.T) {
+		isolateReflectionEnv(t)
+		t.Setenv("GENKIT_ENV", "dev")
+		port := freePort(t)
+
+		initCtx, cancelInit := context.WithCancel(context.Background())
+		g, err := Init(initCtx, WithReflectionPort(port))
+		if err != nil {
+			t.Fatalf("Init() error = %v", err)
+		}
+		t.Cleanup(func() { _ = g.Close() })
+
+		// Canceling the init context (e.g., a startup timeout) must not tear
+		// down the running reflection server.
+		cancelInit()
+
+		url := fmt.Sprintf("http://127.0.0.1:%d/api/__health", port)
+		res, err := http.Get(url)
+		if err != nil {
+			t.Fatalf("reflection server stopped after initCtx cancel: %v", err)
+		}
+		res.Body.Close()
+
+		if err := g.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		// Close is idempotent.
+		if err := g.Close(); err != nil {
+			t.Fatalf("second Close() error = %v", err)
+		}
+
+		// Server must no longer accept connections immediately after Close.
+		if res, err := http.Get(url); err == nil {
+			res.Body.Close()
+			t.Fatal("reflection server still reachable after Close")
+		}
+	})
+
+	t.Run("Init fails when startup context is already canceled", func(t *testing.T) {
+		isolateReflectionEnv(t)
+		t.Setenv("GENKIT_ENV", "dev")
+		port := freePort(t)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		g, err := Init(ctx, WithReflectionPort(port))
+		if err == nil {
+			_ = g.Close()
+			t.Fatal("expected Init to fail with canceled context")
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Init error = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("Close and Shutdown are safe on nil and when reflection is off", func(t *testing.T) {
+		var nilG *Genkit
+		if err := nilG.Close(); err != nil {
+			t.Errorf("(*Genkit)(nil).Close() = %v, want nil", err)
+		}
+		if err := nilG.Shutdown(context.Background()); err != nil {
+			t.Errorf("(*Genkit)(nil).Shutdown() = %v, want nil", err)
+		}
+
+		isolateReflectionEnv(t)
+		g, err := Init(context.Background())
+		if err != nil {
+			t.Fatalf("Init() error = %v", err)
+		}
+		if err := g.Shutdown(context.Background()); err != nil {
+			t.Errorf("Shutdown() = %v, want nil", err)
+		}
+		if err := g.Close(); err != nil {
+			t.Errorf("Close() after Shutdown() = %v, want nil", err)
+		}
 	})
 }
 

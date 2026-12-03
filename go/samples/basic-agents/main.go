@@ -97,6 +97,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
 	// Each define function registers an agent and returns it, paired with
 	// the optional hooks the CLI needs to drive it (see agentEntry). The

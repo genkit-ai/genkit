@@ -19,6 +19,9 @@ package main
 import (
 	"context"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -56,11 +59,14 @@ type textMenuQuestionInput struct {
 }
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.VertexAI{}))
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
 	model := genkit.LookupModel(g, "vertexai/gemini-flash-latest")
 

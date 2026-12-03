@@ -74,6 +74,7 @@ func main() {
     if err != nil {
         log.Fatal(err)
     }
+    defer g.Close()
 
     answer, err := genkit.GenerateText(ctx, g,
         ai.WithModelName("googleai/gemini-flash-latest"),

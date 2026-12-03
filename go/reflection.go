@@ -64,6 +64,7 @@ type reflectionServer struct {
 	*http.Server
 	RuntimeFilePath string            // Path to the runtime file that was written at startup.
 	activeActions   *activeActionsMap // Tracks active actions for cancellation support.
+	serveDone       chan struct{}     // Closed when Serve returns.
 }
 
 // activeAction represents an in-flight action that can be cancelled.
@@ -117,37 +118,41 @@ func (s *reflectionServer) runtimeID() string {
 // (0 lets the OS pick); otherwise the next free port at or above cfg.port is
 // used. The listener is returned rather than closed and re-bound, so there is
 // no window for another process to take the port.
-func listenReflection(cfg reflectionConfig) (net.Listener, error) {
+func listenReflection(ctx context.Context, cfg reflectionConfig) (net.Listener, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var lc net.ListenConfig
 	if cfg.pinned {
 		// A chosen port is a contract with whoever chose it: bind exactly that
 		// port or fail. Shifting to the next free one would leave them talking
 		// to a dead port.
-		return net.Listen("tcp", net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port)))
+		return lc.Listen(ctx, "tcp", net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port)))
 	}
 	end := min(cfg.port+99, 65535)
 	for port := cfg.port; port <= end; port++ {
-		if l, err := net.Listen("tcp", net.JoinHostPort(cfg.host, strconv.Itoa(port))); err == nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if l, err := lc.Listen(ctx, "tcp", net.JoinHostPort(cfg.host, strconv.Itoa(port))); err == nil {
 			return l, nil
 		}
 	}
 	return nil, fmt.Errorf("no available port found in range %d-%d", cfg.port, end)
 }
 
-// startReflectionServer starts the Reflection API server using cfg, which the
-// caller resolved from the environment. A pinned port is bound exactly; when
-// it is not pinned the next available port starting at cfg.port is used.
-func startReflectionServer(ctx context.Context, g *Genkit, cfg reflectionConfig, errCh chan<- error, serverStartCh chan<- struct{}) *reflectionServer {
+// startReflectionServer binds and starts the Reflection API server using cfg.
+// ctx bounds startup only; the returned server runs until shutdown is called.
+func startReflectionServer(ctx context.Context, g *Genkit, cfg reflectionConfig) (*reflectionServer, error) {
 	if g == nil {
-		errCh <- fmt.Errorf("nil Genkit provided")
-		return nil
+		return nil, fmt.Errorf("nil Genkit provided")
 	}
 
 	// Listen before anything records the address: with port 0 only the
 	// listener knows the real port, and the runtime file must point at it.
-	listener, err := listenReflection(cfg)
+	listener, err := listenReflection(ctx, cfg)
 	if err != nil {
-		errCh <- fmt.Errorf("failed to create listener: %w", err)
-		return nil
+		return nil, fmt.Errorf("failed to create listener: %w", err)
 	}
 
 	s := &reflectionServer{
@@ -155,6 +160,7 @@ func startReflectionServer(ctx context.Context, g *Genkit, cfg reflectionConfig,
 			Addr: listener.Addr().String(),
 		},
 		activeActions: newActiveActionsMap(),
+		serveDone:     make(chan struct{}),
 	}
 	s.Handler = requireReflectionSecret(cfg.secret, serveMux(g, s))
 	if cfg.secret == "" && !isLoopbackHost(cfg.host) {
@@ -170,45 +176,36 @@ func startReflectionServer(ctx context.Context, g *Genkit, cfg reflectionConfig,
 	if api.CurrentEnvironment() == api.EnvironmentDev {
 		if err := s.writeRuntimeFile(advertisedReflectionAddr(s.Addr), cfg.secret); err != nil {
 			listener.Close()
-			errCh <- fmt.Errorf("failed to write runtime file: %w", err)
-			return nil
+			return nil, fmt.Errorf("failed to write runtime file: %w", err)
 		}
 	}
 
-	serverCtx, cancel := context.WithCancel(context.Background())
-
 	go func() {
+		defer close(s.serveDone)
 		slog.Info("reflection server listening", "addr", s.Addr)
-		close(serverStartCh)
-
-		if err := s.Serve(listener); err != nil && err != http.ErrServerClosed {
-			errCh <- err
+		if err := s.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("reflection server error", "error", err)
 		}
-		// If the server shuts down unexpectedly, this will trigger the cleanup.
-		cancel()
 	}()
 
-	go func() {
-		// Blocks here until the context is done or the server crashes.
+	return s, nil
+}
+
+// shutdown drains the reflection HTTP server, waits for Serve to exit, and
+// removes the runtime discovery file.
+func (s *reflectionServer) shutdown(ctx context.Context) error {
+	shutdownErr := s.Shutdown(ctx)
+	if s.serveDone != nil {
 		select {
+		case <-s.serveDone:
 		case <-ctx.Done():
-		case <-serverCtx.Done():
-			return
+			if shutdownErr == nil {
+				shutdownErr = ctx.Err()
+			}
 		}
-
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-
-		if err := s.Shutdown(shutdownCtx); err != nil {
-			slog.Error("reflection server shutdown error", "error", err)
-		}
-
-		if err := s.cleanupRuntimeFile(); err != nil {
-			slog.Error("failed to cleanup runtime file", "error", err)
-		}
-	}()
-
-	return s
+	}
+	cleanupErr := s.cleanupRuntimeFile()
+	return errors.Join(shutdownErr, cleanupErr)
 }
 
 // writeRuntimeFile writes a file describing the runtime to the project root.
@@ -270,6 +267,9 @@ func (s *reflectionServer) cleanupRuntimeFile() error {
 
 	content, err := os.ReadFile(s.RuntimeFilePath)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return fmt.Errorf("failed to read runtime file: %w", err)
 	}
 
@@ -279,7 +279,7 @@ func (s *reflectionServer) cleanupRuntimeFile() error {
 	}
 
 	if data.PID == os.Getpid() {
-		if err := os.Remove(s.RuntimeFilePath); err != nil {
+		if err := os.Remove(s.RuntimeFilePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("failed to remove runtime file: %w", err)
 		}
 		slog.Debug("runtime file cleaned up", "path", s.RuntimeFilePath)

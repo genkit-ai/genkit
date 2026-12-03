@@ -18,6 +18,9 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
@@ -26,12 +29,14 @@ import (
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	g, err := genkit.Init(ctx, genkit.WithPlugins(&modelgarden.Anthropic{}))
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
 	// Define a simple flow that generates jokes about a given topic
 	genkit.DefineFlow(g, "jokesFlow", func(ctx context.Context, input string) (string, error) {

@@ -76,6 +76,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
 	genkit.DefineFlow(g, "jokesFlow", func(ctx context.Context, input JokeRequest) (string, error) {
 		joke, err := genkit.GenerateText(ctx, g, ai.WithModel(model), ai.WithPrompt("Share a joke about %s.", input.Topic))

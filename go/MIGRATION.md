@@ -227,6 +227,38 @@ A prompt or partial file that cannot be read or parsed used to be logged and
 skipped. Now the directory loaders, and so `Init`, stop and return an error
 that names the file.
 
+## `genkit.Init` does not install signal handlers; close with `Close` or `Shutdown`
+
+In v1, `genkit.Init` called `signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)`
+and discarded the cancel function, leaking a signal watcher per call and
+intercepting process signals behind the caller's back. It also tied the
+reflection server's lifetime to the `Init` context and shut it down in an
+unawaited goroutine.
+
+In v2, `Init` does not touch OS signals and uses `ctx` only for startup (plugin
+initialization and initial reflection bind or dial). Manage signals in `main`
+and call `Close` (5-second drain) or `Shutdown(ctx)` to drain the reflection
+server and remove its runtime discovery file before exit.
+
+```go
+// v1: Init intercepted SIGINT/SIGTERM and tied reflection to ctx
+ctx := context.Background()
+g := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+
+// v2: main owns signals; Close/Shutdown owns reflection teardown
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+if err != nil {
+	log.Fatal(err)
+}
+defer g.Close()
+```
+
+Programs that relied on canceling the `Init` context to stop the reflection
+server (such as tests) should call `g.Close()` or `g.Shutdown(ctx)` instead.
+
 ## `Plugin.Init` returns an error
 
 For plugin authors. `api.Plugin.Init` returns `([]api.Action, error)`, and

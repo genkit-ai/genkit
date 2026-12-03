@@ -21,16 +21,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"iter"
 	"log/slog"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/core/schema"
@@ -51,6 +50,10 @@ var genkitCtxKey = base.NewContextKey[*Genkit]()
 // configureLoggingOnce guards configureLogging: Init may run more than once
 // (commonly in tests), but log handlers must only be installed once.
 var configureLoggingOnce sync.Once
+
+// defaultShutdownTimeout bounds [Genkit.Close] when the caller does not supply
+// a shutdown context, matching the reflection server's drain budget.
+const defaultShutdownTimeout = 5 * time.Second
 
 // configureLogging applies GENKIT_LOG_LEVEL to the console handler and, when a
 // telemetry server is reachable, wires trace and log export to it (logs are
@@ -99,7 +102,8 @@ func FromContext(ctx context.Context) *Genkit {
 // configuration, and core functionalities. It serves as the central hub for
 // defining and managing Genkit resources like flows, models, tools, and prompts.
 //
-// A Genkit instance is created using [Init].
+// A Genkit instance is created using [Init] and stopped with [Genkit.Close] or
+// [Genkit.Shutdown].
 type Genkit struct {
 	reg *registry.Registry // Registry for actions, values, and other resources.
 
@@ -107,7 +111,13 @@ type Genkit struct {
 	// ListActions failed, so that a failure the Dev UI polls into is logged
 	// once at warning level rather than on every poll.
 	listFailing sync.Map
+
+	// reflectionMu guards reflectionStop so Close/Shutdown runs it at most once.
+	reflectionMu   sync.Mutex
+	reflectionStop func(context.Context) error
 }
+
+var _ io.Closer = (*Genkit)(nil)
 
 // genkitOptions are options for configuring the Genkit instance.
 type genkitOptions struct {
@@ -262,13 +272,16 @@ func WithReflectionPort(port int) GenkitOption {
 // ([WithPromptDir]), and configures other settings like the default model
 // ([WithDefaultModel]).
 //
-// During local development (when the `GENKIT_ENV` environment variable is set to `dev`),
-// Init also starts the Reflection API server as a background goroutine. This server
-// provides metadata about registered actions and is used by developer tools.
-// By default, it listens on port 3100.
+// During local development (when `GENKIT_ENV=dev` or
+// `GENKIT_REFLECTION_ENABLED=true` is set), Init also starts the Reflection API
+// server in the background so developer tools can discover and invoke registered
+// actions. By default, it probes upward from port 3100.
 //
-// The provided context should handle application shutdown signals (like SIGINT, SIGTERM)
-// to ensure graceful termination of background processes, including the reflection server.
+// The provided context bounds initialization only (plugin setup and initial
+// reflection bind or dial); Init does not install OS signal handlers and does
+// not tie the reflection server's lifetime to ctx. Call [Genkit.Close] or
+// [Genkit.Shutdown] to drain the reflection server and remove its runtime
+// discovery file cleanly on exit.
 //
 // Init returns an error, and no [Genkit], when any part of initialization
 // fails: an option, a plugin's Init, a prompt file, or the reflection server.
@@ -284,7 +297,7 @@ func WithReflectionPort(port int) GenkitOption {
 //		"log"
 //
 //		"github.com/genkit-ai/genkit-go/v2/ai"
-//		"github.com/genkit-ai/genkit-go/v2"
+//		genkit "github.com/genkit-ai/genkit-go/v2"
 //		"github.com/genkit-ai/genkit-go/plugins/googlegenai" // Example plugin
 //	)
 //
@@ -294,12 +307,13 @@ func WithReflectionPort(port int) GenkitOption {
 //		// Assumes a prompt file at ./prompts/jokePrompt.prompt
 //		g, err := genkit.Init(ctx,
 //			genkit.WithPlugins(&googlegenai.GoogleAI{}),
-//			genkit.WithDefaultModel("googleai/gemini-3-flash-preview"),
+//			genkit.WithDefaultModel("googleai/gemini-flash-latest"),
 //			genkit.WithPromptDir("./prompts"),
 //		)
 //		if err != nil {
 //			log.Fatalf("genkit.Init failed: %v", err)
 //		}
+//		defer g.Close()
 //
 //		// Generate text using the default model
 //		funFact, err := genkit.GenerateText(ctx, g, ai.WithPrompt("Tell me a fake fun fact!"))
@@ -326,7 +340,10 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	// initialization failure on this goroutine comes back as an error.
 	defer func() {
 		if rec := recover(); rec != nil {
-			g = nil
+			if g != nil {
+				_ = g.Close()
+				g = nil
+			}
 			if e, ok := rec.(error); ok {
 				err = fmt.Errorf("genkit.Init: %w", e)
 			} else {
@@ -334,8 +351,6 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 			}
 		}
 	}()
-
-	ctx, _ = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 
 	start := time.Now()
 
@@ -404,62 +419,21 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	r.RegisterValue(api.ExperimentalKey, gOpts.Experimental)
 
 	if reflectCfg.enabled() {
-		errCh := make(chan error, 1)
-		serverStartCh := make(chan struct{})
-		// startupErrCh carries the startup outcome to the select below. The
-		// supervisor goroutine is the sole reader of errCh, so a post-startup
-		// serve error can never be mistaken for a startup failure here, and a
-		// startup failure never strands the supervisor waiting on a start
-		// signal that will not come.
-		startupErrCh := make(chan error, 1)
-
 		if reflectCfg.mode == reflectionV2 {
-			// V2: connect to the CLI's WebSocket server.
-			go startReflectionServerV2(ctx, g, reflectionServerV2Options{
+			srv, err := startReflectionServerV2(ctx, g, reflectionServerV2Options{
 				URL:    reflectCfg.v2URL,
 				Secret: reflectCfg.secret,
-			}, errCh, serverStartCh)
-		} else {
-			// V1: start an HTTP reflection server. Startup errors arrive on
-			// errCh; success closes serverStartCh.
-			go startReflectionServer(ctx, g, reflectCfg, errCh, serverStartCh)
-		}
-
-		go func() {
-			select {
-			case <-serverStartCh:
-				startupErrCh <- nil
-				select {
-				case err := <-errCh:
-					if err != nil {
-						logger.Error(ctx, "reflection server error", "error", err)
-					}
-				case <-ctx.Done():
-				}
-			case err := <-errCh:
-				// Both channels can be ready when the server fails right
-				// after starting; started-then-failed is a runtime error,
-				// not a startup failure.
-				select {
-				case <-serverStartCh:
-					startupErrCh <- nil
-					if err != nil {
-						logger.Error(ctx, "reflection server error", "error", err)
-					}
-				default:
-					startupErrCh <- err
-				}
-			case <-ctx.Done():
-			}
-		}()
-
-		select {
-		case err := <-startupErrCh:
+			})
 			if err != nil {
 				return nil, fmt.Errorf("genkit.Init: reflection server startup failed: %w", err)
 			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
+			g.reflectionStop = srv.shutdown
+		} else {
+			srv, err := startReflectionServer(ctx, g, reflectCfg)
+			if err != nil {
+				return nil, fmt.Errorf("genkit.Init: reflection server startup failed: %w", err)
+			}
+			g.reflectionStop = srv.shutdown
 		}
 	}
 
@@ -469,6 +443,33 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 		"duration", time.Since(start).Round(time.Millisecond))
 
 	return g, nil
+}
+
+// Shutdown gracefully stops background resources owned by g, including the
+// Reflection API server and its runtime discovery file, waiting until shutdown
+// finishes or ctx expires. Calling Shutdown more than once is a no-op.
+func (g *Genkit) Shutdown(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
+	g.reflectionMu.Lock()
+	stop := g.reflectionStop
+	g.reflectionStop = nil
+	g.reflectionMu.Unlock()
+
+	if stop != nil {
+		return stop(ctx)
+	}
+	return nil
+}
+
+// Close gracefully stops background resources owned by g using a 5-second drain
+// timeout. It satisfies [io.Closer] for one-line cleanup (`defer g.Close()`).
+// Use [Genkit.Shutdown] to supply a custom timeout or deadline.
+func (g *Genkit) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+	defer cancel()
+	return g.Shutdown(ctx)
 }
 
 // MustInit is like [Init] but panics if initialization fails. It suits tests,
