@@ -18,12 +18,15 @@ package firebase
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 
 	"firebase.google.com/go/v4/auth"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
@@ -32,11 +35,47 @@ import (
 // AuthContext is the verified Firebase ID token of an authenticated request.
 type AuthContext = *auth.Token
 
-// AuthKey is the context key under which [AuthMiddleware] stores the verified
-// Firebase ID token. Its name is "auth": Dotprompt templates read the token's
-// JSON fields as {{@auth.uid}}, and [AuthKey.FromContext] also reads an auth
-// payload supplied as JSON by the Dev UI or the CLI (--context).
-var AuthKey = genkit.NewContextKey[AuthContext]("auth")
+// authContextName is the action context entry that holds the verified token.
+const authContextName = "auth"
+
+// standardClaims are the JWT claims that [auth.Token] holds in its own fields;
+// every other claim belongs in [auth.Token.Claims].
+var standardClaims = []string{"iss", "aud", "exp", "iat", "sub", "uid"}
+
+// AuthFromContext returns the verified Firebase ID token that [AuthMiddleware]
+// added to ctx. For a run from the Dev UI or the CLI (--context), it decodes
+// the "auth" JSON object instead, the way the Admin SDK decodes a token: the
+// standard claims fill the token's fields and the rest go into Claims. ok is
+// false when ctx carries no auth object.
+func AuthFromContext(ctx context.Context) (token AuthContext, ok bool) {
+	switch v := core.FromContext(ctx)[authContextName].(type) {
+	case *auth.Token:
+		return v, v != nil
+	case map[string]any:
+		return tokenFromJSON(v)
+	}
+	return nil, false
+}
+
+// tokenFromJSON builds a token from a decoded JSON object.
+func tokenFromJSON(m map[string]any) (*auth.Token, bool) {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, false
+	}
+	token := &auth.Token{}
+	if err := json.Unmarshal(b, token); err != nil {
+		return nil, false
+	}
+	if token.UID == "" {
+		token.UID = token.Subject
+	}
+	token.Claims = maps.Clone(m)
+	for _, c := range standardClaims {
+		delete(token.Claims, c)
+	}
+	return token, true
+}
 
 // AuthPolicy validates an authenticated request. Returning a non-nil error
 // rejects the request; use [status.PublicErrorf] to control the client-visible
@@ -50,8 +89,13 @@ type AuthClient interface {
 
 // AuthMiddleware returns standard [net/http] middleware that verifies the
 // Firebase ID token in the Authorization Bearer header, runs policy (if
-// non-nil), and attaches the verified token to the request context under
-// [AuthKey]. It logs each rejection with its full error and answers with
+// non-nil), and adds the verified token to the request's action context as
+// "auth". Flows and tools read it with [AuthFromContext]. Dotprompt templates
+// read the token's JSON fields, such as {{@auth.uid}}, {{@auth.exp}}, and
+// {{@auth.firebase.sign_in_provider}}; custom claims (Token.Claims) are not
+// JSON fields, so templates do not see them.
+//
+// It logs each rejection with its full error and answers with
 // [genkithttp.WriteError], which hides non-public detail from the client.
 func AuthMiddleware(ctx context.Context, g *genkit.Genkit, policy AuthPolicy) (func(http.Handler) http.Handler, error) {
 	f, err := resolvePlugin(g)
@@ -107,7 +151,7 @@ func authMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) htt
 				}
 			}
 
-			ctx := AuthKey.WithValue(r.Context(), token)
+			ctx := core.WithActionContextValue(r.Context(), authContextName, token)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

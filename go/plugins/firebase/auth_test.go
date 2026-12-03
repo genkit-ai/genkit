@@ -26,7 +26,9 @@ import (
 
 	"firebase.google.com/go/v4/auth"
 
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/google/go-cmp/cmp"
 )
 
 type fakeAuthClient struct {
@@ -89,7 +91,7 @@ func TestAuthMiddleware(t *testing.T) {
 		}
 	})
 
-	t.Run("valid token attaches AuthKey and enforces policy", func(t *testing.T) {
+	t.Run("valid token reaches the handler and enforces policy", func(t *testing.T) {
 		want := &auth.Token{UID: "user-42"}
 		var gotUID string
 		mw := authMiddleware(fakeAuthClient{token: want}, func(ctx context.Context, tok AuthContext, r *http.Request) error {
@@ -99,9 +101,9 @@ func TestAuthMiddleware(t *testing.T) {
 			return nil
 		})
 		h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tok, ok := AuthKey.FromContext(r.Context())
+			tok, ok := AuthFromContext(r.Context())
 			if !ok {
-				t.Fatal("AuthKey not present in context")
+				t.Fatal("AuthFromContext found no token")
 			}
 			gotUID = tok.UID
 			w.WriteHeader(http.StatusOK)
@@ -136,6 +138,38 @@ func TestAuthMiddleware(t *testing.T) {
 		}
 		if !strings.Contains(w.Body.String(), "email not verified") {
 			t.Errorf("body = %q, want public message", w.Body.String())
+		}
+	})
+}
+
+func TestAuthFromContext(t *testing.T) {
+	t.Run("decodes a Dev UI auth object with its custom claims", func(t *testing.T) {
+		ctx := core.WithActionContext(context.Background(), core.ActionContext{
+			"auth": map[string]any{"sub": "user-42", "exp": float64(1733265000), "email": "ada@example.com"},
+		})
+		got, ok := AuthFromContext(ctx)
+		if !ok {
+			t.Fatal("AuthFromContext found no token")
+		}
+		want := &auth.Token{
+			Subject: "user-42",
+			UID:     "user-42",
+			Expires: 1733265000,
+			Claims:  map[string]any{"email": "ada@example.com"},
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("token mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("reports no token when the auth entry is missing or not an object", func(t *testing.T) {
+		for _, ctx := range []context.Context{
+			context.Background(),
+			core.WithActionContextValue(context.Background(), "auth", "not-an-object"),
+		} {
+			if tok, ok := AuthFromContext(ctx); ok {
+				t.Errorf("AuthFromContext = %v, true; want nil, false", tok)
+			}
 		}
 	})
 }

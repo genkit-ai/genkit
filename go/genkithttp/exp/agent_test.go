@@ -187,22 +187,24 @@ func TestAgentRoutes(t *testing.T) {
 	})
 }
 
+// uidCtxKey carries the user that test middleware authenticated.
+type uidCtxKey struct{}
+
 type ctxRecordingStore struct {
 	inner       *localstore.InMemorySessionStore[any]
-	key         genkit.ContextKey[string]
 	lastSaveUID atomic.Value
 	lastGetUID  atomic.Value
 }
 
 func (s *ctxRecordingStore) SaveSnapshot(ctx context.Context, snapshotID string, fn func(existing *aix.SessionSnapshot[any]) (*aix.SessionSnapshot[any], error)) (*aix.SessionSnapshot[any], error) {
-	if uid, ok := s.key.FromContext(ctx); ok {
+	if uid, ok := ctx.Value(uidCtxKey{}).(string); ok {
 		s.lastSaveUID.Store(uid)
 	}
 	return s.inner.SaveSnapshot(ctx, snapshotID, fn)
 }
 
 func (s *ctxRecordingStore) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[any], error) {
-	if uid, ok := s.key.FromContext(ctx); ok {
+	if uid, ok := ctx.Value(uidCtxKey{}).(string); ok {
 		s.lastGetUID.Store(uid)
 	}
 	return s.inner.GetSnapshot(ctx, snapshotID)
@@ -215,11 +217,9 @@ func (s *ctxRecordingStore) GetLatestSnapshot(ctx context.Context, sessionID str
 func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithExperimental())
 	var modelCalls atomic.Int64
-	userKey := genkit.NewContextKey[string]("uid")
 
 	recStore := &ctxRecordingStore{
 		inner: localstore.NewInMemorySessionStore[any](),
-		key:   userKey,
 	}
 
 	genkit.DefineModel(g, "test/echo", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
@@ -229,7 +229,7 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 			if last.Role == ai.RoleUser && strings.Contains(last.Text(), "fail") {
 				return nil, status.Errorf(status.ErrResourceExhausted, "model on fire")
 			}
-			uid, _ := userKey.FromContext(ctx)
+			uid, _ := ctx.Value(uidCtxKey{}).(string)
 			if cb != nil {
 				_ = cb(ctx, &ai.ModelResponseChunk{Content: []*ai.Part{ai.NewTextPart("chunk")}})
 			}
@@ -264,7 +264,7 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 				return
 			}
 			uid := strings.TrimPrefix(tok, "Bearer ")
-			next.ServeHTTP(w, r.WithContext(userKey.WithValue(r.Context(), uid)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), uidCtxKey{}, uid)))
 		})
 	}
 	handler := requireAuth(apiMux)

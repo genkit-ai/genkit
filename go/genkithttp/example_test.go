@@ -46,15 +46,16 @@ func ExampleNewHandler() {
 	// Output: {"result":"Hello, Ada"}
 }
 
+// userKey carries the authenticated user in a request context.
+type userKey struct{}
+
 // This example rejects unauthenticated requests in standard HTTP middleware
 // and stores the caller in the request context for the flow to read.
 func ExampleWriteError() {
 	g := genkit.MustInit(context.Background())
 
-	userKey := genkit.NewContextKey[string]("user")
-
 	whoamiFlow := genkit.DefineFlow(g, "whoami", func(ctx context.Context, _ struct{}) (string, error) {
-		user, _ := userKey.FromContext(ctx)
+		user, _ := ctx.Value(userKey{}).(string)
 		return user, nil
 	})
 
@@ -65,7 +66,7 @@ func ExampleWriteError() {
 				genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(userKey.WithValue(r.Context(), user)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 		})
 	}
 

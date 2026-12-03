@@ -946,8 +946,8 @@ middleware:
 | `server.Start(ctx, addr, mux)` (`plugins/server`) | `http.ListenAndServe` or your own `http.Server` |
 | `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
 | `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
-| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `genkit.NewContextKey[T]` |
-| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` + `firebase.AuthKey` |
+| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `core.WithActionContextValue` |
+| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` + `firebase.AuthFromContext(ctx)` |
 
 **Before:**
 
@@ -965,8 +965,6 @@ log.Fatal(server.Start(ctx, "127.0.0.1:8080", mux))
 **After:**
 
 ```go
-var userKey = genkit.NewContextKey[User]("auth")
-
 func requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, err := verifyToken(r.Context(), r.Header.Get("Authorization"))
@@ -974,7 +972,7 @@ func requireAuth(next http.Handler) http.Handler {
 			genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(userKey.WithValue(r.Context(), user)))
+		next.ServeHTTP(w, r.WithContext(core.WithActionContextValue(r.Context(), "auth", user)))
 	})
 }
 
@@ -994,12 +992,13 @@ library such as `github.com/rs/cors`, and allow `genkithttp.DefaultAllowedHeader
 and expose `genkithttp.DefaultExposedHeaders()` so clients can send and read
 the Genkit headers.
 
-`genkit.NewContextKey[T](name)` reads typed values set by HTTP middleware via
-`WithValue`, and falls back to decoding `name` from `core.FromContext(ctx)`
-when flows run through the Dev UI or CLI `--context`. `WithValue` also puts the
-value's JSON form in the action context under `name`, so Dotprompt templates
-read it as `{{@name}}` (for example `{{@auth.uid}}`). Plain Go
-`context.WithValue` continues to work natively.
+`core.WithActionContextValue(ctx, name, v)` adds `v` to the action context,
+where the Dev UI and CLI `--context` also put values. Flows read it from
+`core.FromContext(ctx)[name]`, and Dotprompt templates read it as `{{@name}}`,
+addressing a struct's fields by their JSON names (`{{@auth.uid}}`). A run
+from the Dev UI holds decoded JSON there instead of your Go type, so a flow
+that reads the value handles both, as `firebase.AuthFromContext` does. For a
+value that only Go code reads, use plain `context.WithValue`.
 
 ## Smaller changes
 

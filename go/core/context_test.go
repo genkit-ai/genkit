@@ -64,6 +64,23 @@ func TestWithActionContext(t *testing.T) {
 	})
 }
 
+func TestWithActionContextValue(t *testing.T) {
+	parent := WithActionContext(context.Background(), ActionContext{"tenant": "acme"})
+	child := WithActionContextValue(parent, "auth", "ada")
+
+	want := ActionContext{"tenant": "acme", "auth": "ada"}
+	if diff := cmp.Diff(want, FromContext(child)); diff != "" {
+		t.Errorf("child action context mismatch (-want +got):\n%s", diff)
+	}
+	// Middleware adding a value must not change what its caller's context holds.
+	if diff := cmp.Diff(ActionContext{"tenant": "acme"}, FromContext(parent)); diff != "" {
+		t.Errorf("parent action context changed (-want +got):\n%s", diff)
+	}
+	if got := FromContext(WithActionContextValue(context.Background(), "k", 1)); got["k"] != 1 {
+		t.Errorf("value on an empty context = %v, want 1", got["k"])
+	}
+}
+
 func TestFromContext(t *testing.T) {
 	t.Run("returns nil when no action context", func(t *testing.T) {
 		ctx := context.Background()

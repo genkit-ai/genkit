@@ -717,15 +717,17 @@ func TestHandler_ClientDisconnectLogging(t *testing.T) {
 	}
 }
 
+// tenantCtxKey carries the tenant that test middleware authenticated.
+type tenantCtxKey struct{}
+
 type tenantStreamManager struct {
-	inner     streaming.StreamManager
-	tenantKey genkit.ContextKey[string]
-	mu        sync.Mutex
-	owners    map[string]string
+	inner  streaming.StreamManager
+	mu     sync.Mutex
+	owners map[string]string
 }
 
 func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (streaming.StreamInput, error) {
-	tenant, _ := m.tenantKey.FromContext(ctx)
+	tenant, _ := ctx.Value(tenantCtxKey{}).(string)
 	m.mu.Lock()
 	m.owners[streamID] = tenant
 	m.mu.Unlock()
@@ -733,7 +735,7 @@ func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (stream
 }
 
 func (m *tenantStreamManager) Subscribe(ctx context.Context, streamID string) (<-chan streaming.StreamEvent, func(), error) {
-	tenant, _ := m.tenantKey.FromContext(ctx)
+	tenant, _ := ctx.Value(tenantCtxKey{}).(string)
 	m.mu.Lock()
 	owner, ok := m.owners[streamID]
 	m.mu.Unlock()
@@ -757,16 +759,15 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		})
 
 	t.Run("emits stream ID, replays on reconnect, enforces tenant context, returns 204 on unknown", func(t *testing.T) {
-		tenantKey := genkit.NewContextKey[string]("tenant")
 		inner := streaming.NewInMemoryStreamManager()
 		defer inner.Close()
-		sm := &tenantStreamManager{inner: inner, tenantKey: tenantKey, owners: map[string]string{}}
+		sm := &tenantStreamManager{inner: inner, owners: map[string]string{}}
 
 		h := NewHandler(streamingFlow, withStreamManager(sm), withHeartbeat(0))
 
 		// First request as tenant-A.
 		req1 := httptest.NewRequest(http.MethodPost, "/durable?stream=true", strings.NewReader(`{"data":"ab"}`))
-		req1 = req1.WithContext(tenantKey.WithValue(req1.Context(), "tenant-A"))
+		req1 = req1.WithContext(context.WithValue(req1.Context(), tenantCtxKey{}, "tenant-A"))
 		w1 := httptest.NewRecorder()
 		h.ServeHTTP(w1, req1)
 
@@ -785,7 +786,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		// Reconnect as tenant-B -> 403 PERMISSION_DENIED.
 		reqForbidden := httptest.NewRequest(http.MethodPost, "/durable?stream=true", nil)
 		reqForbidden.Header.Set(HeaderStreamID, streamID)
-		reqForbidden = reqForbidden.WithContext(tenantKey.WithValue(reqForbidden.Context(), "tenant-B"))
+		reqForbidden = reqForbidden.WithContext(context.WithValue(reqForbidden.Context(), tenantCtxKey{}, "tenant-B"))
 		wForbidden := httptest.NewRecorder()
 		h.ServeHTTP(wForbidden, reqForbidden)
 		if wForbidden.Code != http.StatusForbidden {
@@ -795,7 +796,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		// Reconnect as tenant-A -> replays all chunks + result.
 		req2 := httptest.NewRequest(http.MethodPost, "/durable?stream=true", nil)
 		req2.Header.Set(HeaderStreamID, streamID)
-		req2 = req2.WithContext(tenantKey.WithValue(req2.Context(), "tenant-A"))
+		req2 = req2.WithContext(context.WithValue(req2.Context(), tenantCtxKey{}, "tenant-A"))
 		w2 := httptest.NewRecorder()
 		h.ServeHTTP(w2, req2)
 		if w2.Code != http.StatusOK || w2.Body.String() != wantBody {
@@ -974,13 +975,12 @@ func TestHandler_ContextPropagation(t *testing.T) {
 	type user struct {
 		UID string `json:"uid"`
 	}
-	userKey := genkit.NewContextKey[user]("auth")
 
 	tool := genkit.DefineTool(g, "readCtxTool", "reads context values",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			u, ok := userKey.FromContext(ctx)
+			u, ok := core.FromContext(ctx)["auth"].(user)
 			if !ok {
-				return "", errors.New("missing userKey")
+				return "", errors.New("missing auth in the action context")
 			}
 			plain, _ := ctx.Value(plainKey{}).(string)
 			return u.UID + ":" + plain, nil
@@ -990,11 +990,11 @@ func TestHandler_ContextPropagation(t *testing.T) {
 		return tool.Run(ctx, struct{}{})
 	})
 
-	// Standard HTTP middleware populates both plain context.WithValue and genkit.ContextKey.
+	// Standard HTTP middleware sets a plain context value and an action context value.
 	mw := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := context.WithValue(r.Context(), plainKey{}, "plain-val")
-			ctx = userKey.WithValue(ctx, user{UID: "u-99"})
+			ctx = core.WithActionContextValue(ctx, "auth", user{UID: "u-99"})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -1009,18 +1009,5 @@ func TestHandler_ContextPropagation(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"u-99:plain-val"`) {
 		t.Errorf("body = %q, want u-99:plain-val", w.Body.String())
-	}
-
-	// Verify Dev UI / reflection fallback through ActionContext when running flow directly.
-	devCtx := core.WithActionContext(context.Background(), core.ActionContext{
-		"auth": map[string]any{"uid": "dev-ui-user"},
-	})
-	devCtx = context.WithValue(devCtx, plainKey{}, "dev")
-	got, err := flow.Run(devCtx, "go")
-	if err != nil {
-		t.Fatalf("flow.Run(devCtx): %v", err)
-	}
-	if got != "dev-ui-user:dev" {
-		t.Errorf("got %q, want %q", got, "dev-ui-user:dev")
 	}
 }
