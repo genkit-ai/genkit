@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-import type { HttpErrorWireFormat } from '../core/error.js';
+import { getErrorMessage, type HttpErrorWireFormat } from '../core/error.js';
+import { logger } from '../core/logging.js';
 
 /** The frames of the Genkit streaming protocol, each sent as `data: <json>`. */
 export type SseFrame =
@@ -47,11 +48,46 @@ export class SseStream {
     });
   }
 
+  /**
+   * Throws if the frame is not JSON-serializable (e.g. a BigInt), before
+   * anything is enqueued.
+   */
   send(frame: SseFrame): void {
     if (this.finished) return;
+    // `JSON.stringify` drops `undefined` values, and `{}` is not a valid
+    // frame. A void result or undefined chunk goes out as `null` instead.
+    const wire: SseFrame =
+      'result' in frame
+        ? { result: frame.result ?? null }
+        : 'message' in frame
+          ? { message: frame.message ?? null }
+          : frame;
     this.controller.enqueue(
-      encoder.encode(`data: ${JSON.stringify(frame)}\n\n`)
+      encoder.encode(`data: ${JSON.stringify(wire)}\n\n`)
     );
+  }
+
+  /**
+   * Sends the final frame and closes. If that frame can't be serialized, an
+   * INTERNAL error frame is sent in its place, so the response always ends
+   * with a frame the client understands.
+   */
+  end(frame: SseFrame): void {
+    try {
+      this.send(frame);
+    } catch (e) {
+      logger.error(
+        `Failed to serialize the final stream frame: ${getErrorMessage(e)}`
+      );
+      this.send({
+        error: {
+          status: 'INTERNAL',
+          message: 'Failed to serialize the stream result.',
+        },
+      });
+    } finally {
+      this.close();
+    }
   }
 
   close(): void {
