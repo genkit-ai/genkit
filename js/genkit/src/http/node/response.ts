@@ -30,6 +30,12 @@ export async function sendWebResponse(
   res: ServerResponse,
   response: Response
 ): Promise<void> {
+  // The client may have left while the handler was still working. 'close'
+  // has already fired then, so nothing below would ever cancel the body.
+  if (res.closed || res.destroyed) {
+    await response.body?.cancel().catch(() => {});
+    return;
+  }
   res.statusCode = response.status;
   if (response.statusText) res.statusMessage = response.statusText;
   writeHeaders(res, response.headers);
@@ -43,7 +49,8 @@ export async function sendWebResponse(
   res.flushHeaders();
 
   const reader = response.body.getReader();
-  const closed = closedPromise(res);
+  let fullyRead = false;
+  // Unblocks a pending read when the client disconnects mid-stream.
   const onClose = () => {
     if (!res.writableFinished) reader.cancel().catch(() => {});
   };
@@ -51,17 +58,12 @@ export async function sendWebResponse(
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      if (!res.write(value)) {
-        // Back-pressure: wait until the socket drains or goes away.
-        const drained = await Promise.race([
-          new Promise<true>((resolve) =>
-            res.once('drain', () => resolve(true))
-          ),
-          closed.then(() => false),
-        ]);
-        if (!drained) return;
+      if (done) {
+        fullyRead = true;
+        break;
       }
+      // Back-pressure: wait until the socket drains or goes away.
+      if (!res.write(value) && !(await waitForDrain(res))) return;
     }
     res.end();
   } catch (e) {
@@ -69,6 +71,9 @@ export async function sendWebResponse(
     if (!res.destroyed) res.destroy(e instanceof Error ? e : undefined);
   } finally {
     res.off('close', onClose);
+    // Any early exit stops the producer (a streaming action, a durable
+    // stream subscriber). A no-op if the body already errored.
+    if (!fullyRead) reader.cancel().catch(() => {});
   }
 }
 
@@ -83,7 +88,22 @@ function writeHeaders(res: ServerResponse, headers: Headers): void {
   if (cookies.length) res.setHeader('set-cookie', cookies);
 }
 
-function closedPromise(res: ServerResponse): Promise<void> {
-  if (res.closed) return Promise.resolve();
-  return new Promise((resolve) => res.once('close', () => resolve()));
+/**
+ * Resolves `true` once `res` drains, or `false` if it closes first. Each
+ * call removes the listener that lost, so long streams don't pile them up.
+ */
+function waitForDrain(res: ServerResponse): Promise<boolean> {
+  if (res.closed || res.destroyed) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onDrain = () => {
+      res.off('close', onClose);
+      resolve(true);
+    };
+    const onClose = () => {
+      res.off('drain', onDrain);
+      resolve(false);
+    };
+    res.once('drain', onDrain);
+    res.once('close', onClose);
+  });
 }

@@ -51,18 +51,24 @@ export type NodeHandler = (
  * createServer(toNodeHandler(api)).listen(8080);
  * ```
  *
- * Without `next`, requests the router doesn't handle get a plain-text 404.
+ * Without `next`, a router answers requests it doesn't handle itself: a
+ * plain-text 404, with CORS headers (and preflight) when CORS is on.
  * Client disconnects abort the action through `request.signal` and, for
  * streaming responses, by cancelling the body.
  */
 export function toNodeHandler(
   handler: GenkitRouter | FetchHandler
 ): NodeHandler {
-  // A router resolves to `undefined` on a miss, so the request can fall
-  // through to `next`; a single handler answers everything.
-  const handle: (request: Request) => Promise<Response | undefined> =
-    typeof handler === 'function' ? handler : (r) => handler.handle(r);
   return (req, res, next) => {
+    // With `next`, a router miss resolves to `undefined` so the request can
+    // fall through; without it, `fetch` applies the router's own miss
+    // handling. A single handler answers everything.
+    const handle: (request: Request) => Promise<Response | undefined> =
+      typeof handler === 'function'
+        ? handler
+        : next
+          ? handler.handle
+          : handler.fetch;
     void serveRequest(handle, req, res, next);
   };
 }
@@ -102,7 +108,9 @@ async function serveRequest(
   try {
     await sendWebResponse(res, response);
   } catch (e) {
-    // E.g. a header value Node rejects.
+    // E.g. a header value Node rejects, before the body was read: stop the
+    // producer behind it. A no-op if the body is already locked.
+    response.body?.cancel().catch(() => {});
     fail(e, res, next);
   }
 }

@@ -71,8 +71,11 @@ export async function serve(
     });
   });
 
+  const onAbort = () => void close().catch(() => {});
   let closing: Promise<void> | undefined;
   const close = () => {
+    // Don't keep this server reachable from a long-lived, shared signal.
+    signal?.removeEventListener('abort', onAbort);
     closing ??= new Promise<void>((resolve, reject) => {
       // Idle keep-alive connections are closed right away; active requests
       // (e.g. a long stream) are allowed to finish.
@@ -87,9 +90,7 @@ export async function serve(
     await close();
     signal.throwIfAborted();
   }
-  signal?.addEventListener('abort', () => void close().catch(() => {}), {
-    once: true,
-  });
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   const url = serverUrl(server, host, port);
   logger.debug(`Genkit server listening on ${url}`);
