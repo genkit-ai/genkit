@@ -14,7 +14,11 @@
  * limitations under the License.
  */
 
-import type { TraceData, TraceQueryFilter } from '@genkit-ai/tools-common';
+import type {
+  LogQueryResponse,
+  TraceData,
+  TraceQueryFilter,
+} from '@genkit-ai/tools-common';
 import { logger } from '@genkit-ai/tools-common/utils';
 import { SpanKind, SpanStatusCode, context, trace } from '@opentelemetry/api';
 import { SeverityNumber } from '@opentelemetry/api-logs';
@@ -45,6 +49,7 @@ import {
   startTelemetryServer,
   stopTelemetryApi,
 } from '../src/index.js';
+import type { TraceQueryResponse } from '../src/types.js';
 import { sleep, span } from './utils.js';
 
 const TRACE_ID = '1234';
@@ -240,7 +245,7 @@ describe('local-file-store', () => {
 
     const getResp = await fetch(`${url}/api/traces`);
     expect(getResp.status).toBe(200);
-    const tracesResponse = await getResp.json();
+    const tracesResponse = (await getResp.json()) as TraceQueryResponse;
     expect(tracesResponse.traces).toEqual(wantTraces.reverse());
   });
 
@@ -276,7 +281,7 @@ describe('local-file-store', () => {
       `${url}/api/traces?filter=${encodeURI(JSON.stringify(filter))}`
     );
     expect(getResp.status).toBe(200);
-    const tracesResponse = await getResp.json();
+    const tracesResponse = (await getResp.json()) as TraceQueryResponse;
     expect(tracesResponse.traces).toEqual(wantTraces.reverse());
   });
 
@@ -305,7 +310,7 @@ describe('local-file-store', () => {
 
     const respP1 = await fetch(`${url}/api/traces?limit=${pageSize}`);
     expect(respP1.status).toBe(200);
-    const tracesResponseP1 = await respP1.json();
+    const tracesResponseP1 = (await respP1.json()) as TraceQueryResponse;
     expect(tracesResponseP1.traces).toEqual(
       wantTraces.slice(wantTraces.length - pageSize).reverse()
     );
@@ -315,7 +320,7 @@ describe('local-file-store', () => {
       `${url}/api/traces?limit=${pageSize}&continuationToken=${tracesResponseP1.continuationToken}`
     );
     expect(respP2.status).toBe(200);
-    const tracesResponseP2 = await respP2.json();
+    const tracesResponseP2 = (await respP2.json()) as TraceQueryResponse;
     expect(tracesResponseP2.traces).toEqual(
       wantTraces
         .slice(wantTraces.length - pageSize * 2, wantTraces.length - pageSize)
@@ -1259,7 +1264,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(traceId);
     expect(Object.keys(trace.spans)).toHaveLength(1);
     const span = Object.values(trace.spans)[0] as any;
@@ -1315,7 +1320,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(traceId);
     expect(Object.keys(trace.spans)).toHaveLength(2);
     const span1 = trace.spans['childSpanId1'];
@@ -1386,7 +1391,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceIdHex}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(traceIdHex);
     expect(trace.spans[spanIdHex].spanId).toBe(spanIdHex);
     expect(trace.spans[spanIdHex].displayName).toBe('span1');
@@ -1449,7 +1454,7 @@ describe('otlp-endpoint', () => {
 
     const getResp = await fetch(`${url}/api/traces/${traceIdHex}/logs`);
     expect(getResp.status).toBe(200);
-    const { logs } = await getResp.json();
+    const { logs } = (await getResp.json()) as LogQueryResponse;
     expect(logs).toHaveLength(1);
     expect(logs[0].traceId).toBe(traceIdHex);
     expect(logs[0].spanId).toBe(spanIdHex);
@@ -1491,7 +1496,7 @@ describe('otlp-endpoint', () => {
     }
 
     const tracesResp = await fetch(`${url}/api/traces`);
-    const { traces } = await tracesResp.json();
+    const { traces } = (await tracesResp.json()) as TraceQueryResponse;
     expect(traces).toEqual([]);
 
     const jsonRes = await fetch(`${url}/api/otlp/v1/metrics`, {
@@ -1686,7 +1691,7 @@ describe('otlp-endpoint', () => {
       `${url}/api/traces/${rootSpanContext.traceId}`
     );
     expect(getTraceRes.status).toBe(200);
-    const savedTrace = await getTraceRes.json();
+    const savedTrace = (await getTraceRes.json()) as TraceData;
     expect(savedTrace.traceId).toBe(rootSpanContext.traceId);
 
     const savedRoot = savedTrace.spans[rootSpanContext.spanId];
@@ -1722,15 +1727,15 @@ describe('otlp-endpoint', () => {
       `${url}/api/traces/${rootSpanContext.traceId}/logs`
     );
     expect(getLogsRes.status).toBe(200);
-    const { logs } = await getLogsRes.json();
+    const { logs } = (await getLogsRes.json()) as LogQueryResponse;
     expect(logs).toHaveLength(1);
     expect(logs[0].traceId).toBe(childSpanContext.traceId);
     expect(logs[0].spanId).toBe(childSpanContext.spanId);
     expect(logs[0].severityNumber).toBe(SeverityNumber.INFO);
     expect(logs[0].severityText).toBe('INFO');
     expect(logs[0].body).toBe('inference operation details');
-    expect(logs[0].attributes['gen_ai.system']).toBe('google_genai');
-    expect(logs[0].attributes['gen_ai.request.temperature']).toBe(0.5);
+    expect(logs[0].attributes?.['gen_ai.system']).toBe('google_genai');
+    expect(logs[0].attributes?.['gen_ai.request.temperature']).toBe(0.5);
     expect(logs[0].instrumentationLibrary).toEqual({
       name: 'otel-sdk-logger',
       version: '1.2.3',
@@ -1816,7 +1821,7 @@ describe('otlp-endpoint (with parent)', () => {
 
     const getResp = await fetch(`${url}/api/traces/${parentTraceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(parentTraceId);
     expect(Object.keys(trace.spans)).toHaveLength(1);
     const span = Object.values(trace.spans)[0] as any;
@@ -1878,7 +1883,7 @@ describe('otlp-endpoint (with parent)', () => {
 
     const getResp = await fetch(`${url}/api/traces/${parentTraceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(parentTraceId);
     expect(Object.keys(trace.spans)).toHaveLength(2);
     const span1 = trace.spans['childSpanId1'];
@@ -1969,7 +1974,7 @@ describe('otlp-endpoint (with parent)', () => {
 
     const getResp = await fetch(`${url}/api/traces/${parentTraceId}`);
     expect(getResp.status).toBe(200);
-    const trace = await getResp.json();
+    const trace = (await getResp.json()) as TraceData;
     expect(trace.traceId).toBe(parentTraceId);
     expect(Object.keys(trace.spans)).toHaveLength(2);
     expect(trace.spans['childSpanId1']).toBeTruthy();

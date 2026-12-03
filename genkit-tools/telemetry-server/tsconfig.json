@@ -3,6 +3,7 @@
   "compilerOptions": {
     "outDir": "lib",
     "typeRoots": ["./node_modules/@types"],
+    "types": ["node"],
     "rootDir": "src"
   },
   "include": ["src"]
