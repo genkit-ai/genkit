@@ -18,6 +18,9 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -25,7 +28,8 @@ import (
 )
 
 func main() {
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	// Mistral and Codestral MaaS are served from us-central1. Override Location
 	// if your project has Mistral enabled in a different region.
@@ -35,6 +39,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
 	// Define a flow that uses Mistral Small to list three interesting facts.
 	genkit.DefineFlow(g, "mistralFlow", func(ctx context.Context, input string) (string, error) {

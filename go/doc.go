@@ -35,6 +35,7 @@ Initialize Genkit with a plugin to connect to an AI provider:
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
 Generate text with a simple prompt:
 
@@ -298,6 +299,9 @@ server that powers the Genkit Developer UI:
 Then run the Dev UI to inspect flows, test prompts, and view traces:
 
 	$ npx genkit start -- go run main.go
+
+Call [Genkit.Close] (or [Genkit.Shutdown] with a custom context) to drain the
+reflection server and delete its runtime discovery file cleanly on exit.
 
 The Dev UI provides:
   - Interactive flow testing with input/output inspection

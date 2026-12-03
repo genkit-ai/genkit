@@ -142,6 +142,9 @@ type reflectionServerV2 struct {
 	// secret, which stops the session loop from reconnecting into a refusal
 	// loop.
 	authRejected atomic.Bool
+
+	sessionCancel context.CancelFunc
+	sessionDone   chan struct{}
 }
 
 // reflectionServerV2Options configures the V2 reflection client.
@@ -154,12 +157,12 @@ type reflectionServerV2Options struct {
 }
 
 // startReflectionServerV2 connects to the CLI's WebSocket server and spawns
-// a goroutine that handles incoming reflection requests. Reconnects with
-// exponential backoff on connection loss until ctx is cancelled.
-func startReflectionServerV2(ctx context.Context, g *Genkit, opts reflectionServerV2Options, errCh chan<- error, serverStartCh chan<- struct{}) *reflectionServerV2 {
+// a goroutine that handles incoming reflection requests. ctx bounds only the
+// initial dial; the session reconnects with exponential backoff on connection
+// loss until shutdown is called.
+func startReflectionServerV2(ctx context.Context, g *Genkit, opts reflectionServerV2Options) (*reflectionServerV2, error) {
 	if g == nil {
-		errCh <- fmt.Errorf("nil Genkit provided")
-		return nil
+		return nil, fmt.Errorf("nil Genkit provided")
 	}
 
 	runtimeID := os.Getenv("GENKIT_RUNTIME_ID")
@@ -174,18 +177,40 @@ func startReflectionServerV2(ctx context.Context, g *Genkit, opts reflectionServ
 		runtimeID:     runtimeID,
 		pending:       map[string]chan pendingResponse{},
 		bidiSessions:  map[string]*bidiSession{},
+		sessionDone:   make(chan struct{}),
 	}
 
-	// Initial connect so startup errors surface via errCh. Reconnects after
-	// this are internal and logged.
+	// Initial connect uses the startup ctx so startup errors surface directly.
+	// Reconnects after this use the server's own session context until shutdown.
 	if err := s.connect(ctx); err != nil {
-		errCh <- fmt.Errorf("failed to connect to reflection V2 server at %s: %w", opts.URL, err)
+		return nil, fmt.Errorf("failed to connect to reflection V2 server at %s: %w", opts.URL, err)
+	}
+
+	sessionCtx, sessionCancel := context.WithCancel(context.Background())
+	s.sessionCancel = sessionCancel
+
+	go func() {
+		defer close(s.sessionDone)
+		s.session(sessionCtx)
+	}()
+	return s, nil
+}
+
+// shutdown cancels the V2 reflection session and waits for its loop to exit
+// or ctx to expire.
+func (s *reflectionServerV2) shutdown(ctx context.Context) error {
+	if s.sessionCancel != nil {
+		s.sessionCancel()
+	}
+	if s.sessionDone == nil {
 		return nil
 	}
-	close(serverStartCh)
-
-	go s.session(ctx)
-	return s
+	select {
+	case <-s.sessionDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // connect opens a new WebSocket connection and stores it on s. Safe to call
@@ -218,8 +243,12 @@ func (s *reflectionServerV2) session(ctx context.Context) {
 		// Clean up any pending responses so callers don't block forever.
 		s.drainPending(fmt.Errorf("connection closed"))
 
-		// Close the previous connection (best-effort) before attempting reconnect.
-		_ = s.conn.Close(websocket.StatusNormalClosure, "reconnecting")
+		// Close the previous connection (best-effort) before exiting or reconnecting.
+		reason := "reconnecting"
+		if ctx.Err() != nil {
+			reason = "shutdown"
+		}
+		_ = s.conn.Close(websocket.StatusNormalClosure, reason)
 
 		if ctx.Err() != nil {
 			return
@@ -243,6 +272,9 @@ func (s *reflectionServerV2) session(ctx context.Context) {
 		}
 
 		if err := s.connect(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			slog.Debug("reflection V2: reconnect failed", "error", err)
 			attempt++
 			continue
