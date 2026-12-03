@@ -141,7 +141,9 @@ const api = genkitRouter({
   .addAgent(taskAgent, demo)
   .addAgent(orchestratorAgent, demo)
   .addAgent(commanderAgent, demo)
-  .addAgent(tripPlannerAgent, demo)
+  // definePromptAgent names the action after the prompt ('tripPlanner'), but
+  // the web UI calls /api/tripPlannerAgent.
+  .addAgent(tripPlannerAgent, { ...demo, path: '/tripPlannerAgent' })
   .addAgent(codingAgent, demo)
   // Workspace browser for the coding agent UI.
   .add(listWorkspaceFiles, { ...demo, path: '/workspace/files' })
