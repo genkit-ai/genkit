@@ -40,6 +40,7 @@ import {
   type ModelReference,
   type PromptConfig,
   type PromptGenerateOptions,
+  type PromptStreamOptions,
   type ToolAction,
   type ToolConfig,
 } from './ai/index.js';
@@ -326,7 +327,7 @@ export class Genkit extends GenkitAI implements HasRegistry {
 
     executablePrompt.stream = (
       input?: InferInput<I>,
-      opts?: PromptGenerateOptions<O, CustomOptions>
+      opts?: PromptStreamOptions<O, CustomOptions>
     ): GenerateStreamResponse<InferOutput<O>> => {
       let channel = new Channel<GenerateResponseChunk>();
 

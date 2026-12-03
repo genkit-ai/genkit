@@ -25,6 +25,7 @@ import {
   action,
   backgroundAction,
   defineAction,
+  isBackgroundAction,
   registerBackgroundAction,
   z,
   type Action,
@@ -129,7 +130,7 @@ export type DefineModelOptions<
   CustomOptionsSchema extends GenkitSchema = GenkitSchema,
 > = {
   name: string;
-  /** Known version names for this model, e.g. `gemini-1.0-pro-001`. */
+  /** Known version names for this model, e.g. `gemini-3.6-flash-001`. */
   versions?: string[];
   /** Capabilities this model supports. */
   supports?: ModelInfo['supports'];
@@ -469,26 +470,51 @@ function getPartCounts(parts: Part[]): PartCounts {
 
 /**
  * Union type for all the ways a model can be specified: by name string,
- * {@link ModelAction}, or {@link ModelReference}.
+ * {@link ModelAction}, {@link BackgroundModelAction}, or {@link ModelReference}.
  */
 export type ModelArgument<CustomOptions extends GenkitSchema = GenkitSchema> =
-  ModelAction<CustomOptions> | ModelReference<CustomOptions> | string;
+  | ModelAction<CustomOptions>
+  | BackgroundModelAction<CustomOptions>
+  | ModelReference<CustomOptions>
+  | string;
+
+/**
+ * The action a background model registers under `/background-model/`: it
+ * takes a {@link GenerateRequest} and starts an operation.
+ */
+export type BackgroundModelStartAction = BackgroundModelAction['startAction'];
 
 /** The result of resolving a {@link ModelArgument} to a concrete action, config, and version. */
 export interface ResolvedModel<
   CustomOptions extends GenkitSchema = GenkitSchema,
 > {
-  modelAction: ModelAction;
+  /**
+   * A {@link ModelAction} for a regular call, or the start action of a
+   * background model when resolved with `background: true`.
+   */
+  modelAction: ModelAction | BackgroundModelStartAction;
   config?: InferOutput<CustomOptions>;
   version?: string;
+}
+
+/** Options for {@link resolveModel}. */
+export interface ResolveModelOptions {
+  /**
+   * Resolve a background model (`/background-model/...`) instead of a regular
+   * one (`/model/...`). Exactly one of the two is looked up, never both: the
+   * same name can be registered as either, and the caller picks.
+   */
+  background?: boolean;
+  warnDeprecated?: boolean;
 }
 
 export async function resolveModel<C extends GenkitSchema = GenkitSchema>(
   registry: Registry,
   model: ModelArgument<C> | undefined,
-  options?: { warnDeprecated?: boolean }
+  options?: ResolveModelOptions
 ): Promise<ResolvedModel<C>> {
-  let out: ResolvedModel<C>;
+  const background = options?.background ?? false;
+  let out: ResolvedModel<C> | undefined;
   let modelId: string;
 
   if (!model) {
@@ -502,15 +528,24 @@ export async function resolveModel<C extends GenkitSchema = GenkitSchema>(
   }
   if (typeof model === 'string') {
     modelId = model;
-    out = { modelAction: await lookupModel(registry, model) };
+    out = await lookupModel(registry, model, background);
+  } else if (isBackgroundModelAction(model)) {
+    modelId = model.__action.name;
+    assertModelKind(modelId, 'background-model', background);
+    out = { modelAction: model.startAction };
   } else if (model.hasOwnProperty('__action')) {
-    modelId = (model as ModelAction).__action.name;
-    out = { modelAction: model as ModelAction };
+    const action = model as ModelAction;
+    modelId = action.__action.name;
+    // A registered background model looked up by key is its start action,
+    // with actionType `background-model`.
+    assertModelKind(modelId, action.__action.actionType, background);
+    out = { modelAction: action };
   } else {
     const ref = model as ModelReference<any>;
     modelId = ref.name;
-    out = {
-      modelAction: await lookupModel(registry, ref.name),
+    const found = await lookupModel(registry, ref.name, background);
+    out = found && {
+      ...found,
       config: {
         ...ref.config,
       },
@@ -518,10 +553,12 @@ export async function resolveModel<C extends GenkitSchema = GenkitSchema>(
     };
   }
 
-  if (!out.modelAction) {
+  if (!out?.modelAction) {
     throw new GenkitError({
       status: 'NOT_FOUND',
-      message: `Model '${modelId}' not found`,
+      message: background
+        ? `Background model '${modelId}' not found. If it is a regular model, drop \`background: true\`.`
+        : `Model '${modelId}' not found. If it is a background model, pass \`background: true\`.`,
     });
   }
 
@@ -537,12 +574,51 @@ export async function resolveModel<C extends GenkitSchema = GenkitSchema>(
   return out;
 }
 
-async function lookupModel(
+/**
+ * Typed wrapper over {@link isBackgroundAction}: the core guard narrows to an
+ * untyped `BackgroundAction`, which would intersect with every member of the
+ * {@link ModelArgument} union.
+ */
+function isBackgroundModelAction<C extends GenkitSchema>(
+  model: ModelArgument<C>
+): model is BackgroundModelAction<C> {
+  return isBackgroundAction(model);
+}
+
+/** Throws when a model action of `actionType` is used in the other mode. */
+function assertModelKind(
+  name: string,
+  actionType: string | undefined,
+  background: boolean
+) {
+  const isBackground = actionType === 'background-model';
+  if (isBackground === background) return;
+  throw new GenkitError({
+    status: 'INVALID_ARGUMENT',
+    message: isBackground
+      ? `Model '${name}' is a background model. Pass \`background: true\` to call it.`
+      : `Model '${name}' is not a background model. Drop \`background: true\` to call it.`,
+  });
+}
+
+async function lookupModel<C extends GenkitSchema>(
   registry: Registry,
-  model: string
-): Promise<ModelAction> {
-  return (
-    (await registry.lookupAction(`/model/${model}`)) ||
-    (await registry.lookupAction(`/background-model/${model}`))
-  );
+  name: string,
+  background: boolean
+): Promise<ResolvedModel<C> | undefined> {
+  // `lookupAction` is typed as always returning an action, but resolves to
+  // undefined when nothing is registered under the key.
+  const lookup: Promise<ResolvedModel['modelAction'] | undefined> = background
+    ? registry.lookupAction<
+        typeof GenerateRequestSchema,
+        typeof OperationSchema,
+        BackgroundModelStartAction
+      >(`/background-model/${name}`)
+    : registry.lookupAction<
+        typeof GenerateRequestSchema,
+        typeof GenerateResponseSchema,
+        ModelAction
+      >(`/model/${name}`);
+  const modelAction = await lookup;
+  return modelAction ? { modelAction } : undefined;
 }

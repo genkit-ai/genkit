@@ -126,6 +126,7 @@ describe('background model', () => {
 
     await ai.generate({
       model: 'test-background-model-2',
+      background: true,
       prompt: 'hello',
       context: testContext,
     });

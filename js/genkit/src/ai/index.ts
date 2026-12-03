@@ -36,7 +36,6 @@ export {
   GenerationBlockedError,
   GenerationResponseError,
   generate,
-  generateOperation,
   generateStream,
   toGenerateRequest,
   type GenerateOptions,
@@ -101,6 +100,7 @@ export {
   type PromptAction,
   type PromptConfig,
   type PromptGenerateOptions,
+  type PromptStreamOptions,
 } from './prompt.js';
 export {
   ResourceInputSchema,

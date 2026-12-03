@@ -59,8 +59,8 @@ Suitable for applications leveraging Google Cloud's AI infrastructure.
 
 **Authentication Methods:**
 
--   **Application Default Credentials (ADC):** The standard method for most platform use cases, especially in production. It uses the credentials from the environment (e.g., service account on GCP, user credentials from `gcloud auth application-default login` locally). This method requires a Google Cloud Project with billing enabled and the Gemini Enterprise Agent Platform API enabled.
--   **Platform Express Mode:** A streamlined way to try out many features using just an API key, without needing to set up billing or full project configurations. This is ideal for quick experimentation and has generous free tier quotas. [Learn More about Express Mode](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview).
+- **Application Default Credentials (ADC):** The standard method for most platform use cases, especially in production. It uses the credentials from the environment (e.g., service account on GCP, user credentials from `gcloud auth application-default login` locally). This method requires a Google Cloud Project with billing enabled and the Gemini Enterprise Agent Platform API enabled.
+- **Platform Express Mode:** A streamlined way to try out many features using just an API key, without needing to set up billing or full project configurations. This is ideal for quick experimentation and has generous free tier quotas. [Learn More about Express Mode](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview).
 
 ```typescript
 import { genkit } from 'genkit';
@@ -81,7 +81,7 @@ const ai = genkit({
 });
 ```
 
-*Note: When using Express Mode, you do not provide `projectId` and `location` in the plugin config.*
+_Note: When using Express Mode, you do not provide `projectId` and `location` in the plugin config._
 
 ### Using Both Gemini API (`googleAI`) and the Gemini Enterprise Agent Platform (`vertexAI`)
 
@@ -92,10 +92,7 @@ import { genkit } from 'genkit';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
 
 const ai = genkit({
-  plugins: [
-    googleAI(),
-    vertexAI()
-  ],
+  plugins: [googleAI(), vertexAI()],
 });
 ```
 
@@ -106,6 +103,7 @@ Access models and embedders through the configured plugin instance (`googleAI` o
 ### Text Generation (Gemini)
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -123,6 +121,7 @@ console.log(response.text());
 ```
 
 **With `vertexAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -142,6 +141,7 @@ console.log(response.text());
 ### Text Embedding
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -157,6 +157,7 @@ const embeddings = await ai.embed({
 ```
 
 **With `vertexAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -186,7 +187,9 @@ const response = await ai.generate({
       media: { url: 'https://www.youtube.com/watch?v=QO30-W3b_vw' },
       metadata: { processing: 'agentic' },
     },
-    { text: 'What happens in this video? List the main moments with timestamps.' },
+    {
+      text: 'What happens in this video? List the main moments with timestamps.',
+    },
   ],
 });
 ```
@@ -198,6 +201,7 @@ questions. `response.usage.custom.toolUseTokens` counts the tokens loaded.
 ### Image Generation
 
 **With `googleAI` (Gemini Image):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -215,6 +219,7 @@ const generatedImage = response.media;
 ```
 
 **With `vertexAI` (Gemini Image):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -234,6 +239,7 @@ const generatedImage = response.media;
 ### Video Generation
 
 **With `googleAI` (Gemini Omni):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -244,7 +250,8 @@ const ai = genkit({
 
 const response = await ai.generate({
   model: googleAI.model('gemini-omni-1.1-flash'),
-  prompt: 'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
+  prompt:
+    'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
   config: {
     videoFormat: { aspectRatio: '16:9', resolution: '720p' },
   },
@@ -275,6 +282,7 @@ const video = response.media;
 - Tools aren't supported.
 
 **With `vertexAI` (Veo):**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -285,7 +293,9 @@ const ai = genkit({
 
 let { operation } = await ai.generate({
   model: vertexAI.model('veo-3.1-lite-generate-001'),
-  prompt: 'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
+  background: true,
+  prompt:
+    'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
 });
 
 // The generation is asynchronous and returns an operation.
@@ -301,6 +311,7 @@ while (!operation?.done) {
 ### Music Generation (Lyria)
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -318,6 +329,7 @@ const generatedAudio = response.media;
 ```
 
 **With `vertexAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -337,6 +349,7 @@ const generatedAudio = response.media;
 ### Text-to-Speech
 
 **With `googleAI`:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -402,6 +415,7 @@ const audio = (await response).media;
 ### Autonomous Agents (Deep Research & Antigravity)
 
 **Deep Research:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -410,7 +424,9 @@ const ai = genkit({ plugins: [googleAI()] });
 
 let { operation } = await ai.generate({
   model: googleAI.model('deep-research-preview-04-2026'),
-  prompt: 'Analyze global semiconductor market trends. Include graphics showing market share changes.',
+  background: true,
+  prompt:
+    'Analyze global semiconductor market trends. Include graphics showing market share changes.',
 });
 
 // Deep Research runs asynchronously. Poll until complete.
@@ -423,6 +439,7 @@ while (!operation?.done) {
 ```
 
 **Antigravity:**
+
 ```typescript
 import { genkit } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
@@ -543,8 +560,8 @@ However, if your code directly inspects the underlying provider payload via `res
 
 ## Key Differences
 
--   **`googleAI`**: Easier setup for smaller projects, great for prototyping with Google AI Studio. Uses API keys.
--   **`vertexAI`**: Enterprise-ready, integrates with Google Cloud IAM and other core enterprise security features. Offers a broader range of models and enterprise capabilities, fine-tuning, and more robust governance. Express Mode provides a low-friction entry point using an API key.
+- **`googleAI`**: Easier setup for smaller projects, great for prototyping with Google AI Studio. Uses API keys.
+- **`vertexAI`**: Enterprise-ready, integrates with Google Cloud IAM and other core enterprise security features. Offers a broader range of models and enterprise capabilities, fine-tuning, and more robust governance. Express Mode provides a low-friction entry point using an API key.
 
 Choose the interface based on your project's scale, infrastructure, and feature requirements.
 
@@ -554,11 +571,11 @@ The sources for this package are in the main [Genkit](https://github.com/genkit-
 
 ## Links
 
--  **Documentation:** [https://genkit.dev/docs/plugins/google-genai/](https://genkit.dev/docs/plugins/google-genai)
--   **Source Code:** [https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai](https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai)
--   **Google AI Studio:** [https://aistudio.google.com/](https://aistudio.google.com/)
--   **Gemini Enterprise Agent Platform:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform)
--   **Express Mode Overview:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview)
+- **Documentation:** [https://genkit.dev/docs/plugins/google-genai/](https://genkit.dev/docs/plugins/google-genai)
+- **Source Code:** [https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai](https://github.com/genkit-ai/genkit/tree/main/js/plugins/google-genai)
+- **Google AI Studio:** [https://aistudio.google.com/](https://aistudio.google.com/)
+- **Gemini Enterprise Agent Platform:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform)
+- **Express Mode Overview:** [https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview)
 
 ## License
 

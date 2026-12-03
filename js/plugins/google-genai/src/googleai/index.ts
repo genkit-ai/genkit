@@ -90,7 +90,9 @@ async function resolver(
   switch (actionType) {
     case 'model':
       if (deepResearch.isDeepResearchModelName(actionName)) {
-        // A background model. Do not define it here.
+        // Background-only models: resolved under 'background-model'.
+        // `generate()` without `background: true` reports them not found
+        // (with a hint) instead of defining them as Gemini models.
         return undefined;
       } else if (actionName.startsWith('imagen-')) {
         // Otherwise these would resolve as Gemini models and fail with a

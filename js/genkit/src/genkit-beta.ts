@@ -16,15 +16,12 @@
 
 import {
   CommittedTurnError,
-  GenerateOptions,
-  GenerateResponseData,
   SessionRunner,
   defineAgent,
   defineCustomAgent,
   defineInterrupt,
   definePromptAgent,
   defineResource,
-  generateOperation,
   type Agent,
   type AgentConfig,
   type AgentFn,
@@ -53,11 +50,7 @@ import {
 } from './ai/session.js';
 
 import { applyPatch, diff } from './ai/json-patch.js';
-import {
-  type GenkitSchema,
-  type InferInput,
-  type Operation,
-} from './core/index.js';
+import { type GenkitSchema, type InferInput } from './core/index.js';
 import type { Formatter } from './formats.js';
 import { Genkit, type GenkitOptions } from './genkit.js';
 
@@ -172,7 +165,7 @@ export class GenkitBeta extends Genkit {
    * ```ts
    * const myAgent = ai.defineAgent({
    *   name: 'myAgent',
-   *   model: 'googleai/gemini-2.5-flash',
+   *   model: 'googleai/gemini-flash-latest',
    *   system: 'Talk like a pirate.',
    *   tools: [weatherTool],
    *   store: new FileSessionStore('./.snapshots'),
@@ -243,30 +236,6 @@ export class GenkitBeta extends Genkit {
     config: InterruptConfig<I, O>
   ): ToolAction<I, O> {
     return defineInterrupt(this.registry, config);
-  }
-
-  /**
-   * Starts a generate operation for long running generation models, typically for
-   * video and complex audio generation.
-   *
-   * See {@link GenerateOptions} for detailed information about available options.
-   *
-   * ```ts
-   * const operation = await ai.generateOperation({
-   *   model: vertexAI.model('veo-3.1-generate-001'),
-   *   prompt: 'A banana riding a bicycle.',
-   * });
-   * ```
-   *
-   * The status of the operation and final result can be obtained using {@link Genkit.checkOperation}.
-   */
-  generateOperation<
-    O extends GenkitSchema = GenkitSchema,
-    CustomOptions extends GenkitSchema = GenkitSchema,
-  >(
-    opts: GenerateOptions<O, CustomOptions>
-  ): Promise<Operation<GenerateResponseData>> {
-    return generateOperation(this.registry, opts);
   }
 
   /**

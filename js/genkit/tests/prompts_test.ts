@@ -669,7 +669,8 @@ describe('definePrompt', () => {
 
       const response = hi({ name: 'Genkit' });
       await assert.rejects(response, {
-        message: "NOT_FOUND: Model 'modelThatDoesNotExist' not found",
+        message:
+          "NOT_FOUND: Model 'modelThatDoesNotExist' not found. If it is a background model, pass `background: true`.",
       });
     });
   });
