@@ -32,7 +32,7 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "genkit": "workspace:^",
-    "fastify": "^4.26.0 || ^5.0.0"
+    "fastify": "^5.0.0"
   },
   "devDependencies": {
     "fastify": "^5.0.0",
