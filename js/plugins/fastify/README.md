@@ -27,7 +27,6 @@ import { fastifyHandler } from '@genkit-ai/fastify';
 import { googleAI } from '@genkit-ai/google-genai';
 import Fastify from 'fastify';
 import { genkit, z } from 'genkit';
-import { genkitRouter } from 'genkit/http';
 
 const ai = genkit({ plugins: [googleAI()] });
 

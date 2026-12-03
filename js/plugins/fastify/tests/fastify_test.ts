@@ -76,10 +76,13 @@ describe('fastifyHandler(action)', () => {
   let release: ReturnType<typeof gate>;
   /** Resolves with whether the flow saw its abort signal fire. */
   let aborted: ReturnType<typeof gate<boolean>>;
+  /** Opened once `abortableFlow` is running. */
+  let started: ReturnType<typeof gate>;
 
   beforeEach(async () => {
     release = gate();
     aborted = gate<boolean>();
+    started = gate();
     ai = genkit({});
     const echoModel = defineEchoModel(ai);
 
@@ -124,6 +127,7 @@ describe('fastifyHandler(action)', () => {
       { name: 'abortableFlow', streamSchema: z.string() },
       async (_, { sendChunk, abortSignal }) => {
         sendChunk('started');
+        started.open();
         await new Promise((resolve) => {
           const timer = setTimeout(resolve, 5000);
           abortSignal.addEventListener('abort', () => {
@@ -178,6 +182,16 @@ describe('fastifyHandler(action)', () => {
     app.post('/streamingFlow', fastifyHandler(streamingFlow, { public: true }));
     app.post('/gatedFlow', fastifyHandler(gatedFlow, { public: true }));
     app.post('/abortableFlow', fastifyHandler(abortableFlow, { public: true }));
+    // A header Node refuses to write makes the hijacked send fail up front.
+    app.post(
+      '/badHeaderStream',
+      {
+        onRequest: async (_req, reply) => {
+          reply.header('x-bad', 'line\nbreak');
+        },
+      },
+      fastifyHandler(abortableFlow, { public: true })
+    );
     app.post('/failingStream', fastifyHandler(failingStream, { public: true }));
     app.post('/withInit', fastifyHandler(withInit, { public: true }));
     app.post(
@@ -245,6 +259,18 @@ describe('fastifyHandler(action)', () => {
         method: 'POST',
         headers: { 'content-type': 'text/plain' },
         body: 'hello',
+      });
+      assert.strictEqual(res.status, 400);
+      assert.strictEqual((await res.json()).status, 'INVALID_ARGUMENT');
+    });
+
+    it('rejects a JSON string primitive body with 400', async () => {
+      // Fastify's JSON parser turns this into the JS string '{"data":null}',
+      // which must not be parsed a second time and run the action.
+      const res = await fetch(`${url}/voidInput`, {
+        method: 'POST',
+        headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+        body: JSON.stringify(JSON.stringify({ data: null })),
       });
       assert.strictEqual(res.status, 400);
       assert.strictEqual((await res.json()).status, 'INVALID_ARGUMENT');
@@ -428,9 +454,22 @@ describe('fastifyHandler(action)', () => {
         abortSignal: controller.signal,
       });
       // Let the request reach the flow before disconnecting.
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await started.promise;
       controller.abort();
       await assert.rejects(call);
+      assert.strictEqual(await aborted.promise, true);
+    });
+
+    it('answers 500 and stops the action when a stream cannot be sent', async () => {
+      const res = await fetch(`${url}/badHeaderStream`, {
+        method: 'POST',
+        headers: {
+          accept: 'text/event-stream',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ data: null }),
+      });
+      assert.strictEqual(res.status, 500);
       assert.strictEqual(await aborted.promise, true);
     });
   });

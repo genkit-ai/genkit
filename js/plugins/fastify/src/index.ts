@@ -91,7 +91,7 @@ export function fastifyHandler<
     const response = await handle(
       toWebRequest(request.raw, {
         signal: abort.signal,
-        body: parsedBody(request.body),
+        body: parsedBody(request.body, request.headers['content-type']),
       })
     );
     if (!response) return reply.callNotFound();
@@ -116,6 +116,9 @@ export function fastifyHandler<
       // Fastify's error handling is bypassed after hijack(), so don't leave
       // the socket hanging (e.g. on a header value Node rejects).
       request.log.error(e, 'Genkit streaming response failed');
+      // writeHead(500).end() finishes normally, so the 'close' listener won't
+      // abort; cancel the body to stop the action / stream subscription.
+      void response.body?.cancel().catch(() => {});
       if (reply.raw.headersSent) reply.raw.destroy();
       else reply.raw.writeHead(500).end();
     }
@@ -126,7 +129,9 @@ export function fastifyHandler<
 function isEventStream(response: Response): boolean {
   return (
     response.body !== null &&
-    (response.headers.get('content-type') ?? '').startsWith('text/event-stream')
+    (response.headers.get('content-type') ?? '')
+      .toLowerCase()
+      .startsWith('text/event-stream')
   );
 }
 
@@ -145,9 +150,25 @@ function requireOptions<I extends GenkitSchema>(
  * Fastify has already consumed the request stream by the time a handler
  * runs, so the body is always taken from `request.body`. A missing body
  * becomes an empty one, which the Genkit handler rejects with 400.
+ *
+ * Fastify's JSON parser accepts top-level string primitives, so a JSON body
+ * of `"{\"data\":1}"` arrives as the JS string `{"data":1}`. Re-encode it so
+ * the Genkit handler sees the string primitive (and rejects it) instead of
+ * parsing it a second time. Strings from other content types (text/plain)
+ * are the raw body and pass through.
  */
-function parsedBody(body: unknown): ParsedBody {
-  if (typeof body === 'string') return body;
+function parsedBody(
+  body: unknown,
+  contentType: string | undefined
+): ParsedBody {
+  if (typeof body === 'string') {
+    return isJsonContentType(contentType) ? JSON.stringify(body) : body;
+  }
   if (typeof body === 'object' && body !== null) return body;
   return body === undefined ? '' : JSON.stringify(body);
+}
+
+function isJsonContentType(contentType: string | undefined): boolean {
+  const mime = (contentType ?? '').split(';')[0].trim().toLowerCase();
+  return mime === 'application/json' || mime.endsWith('+json');
 }
