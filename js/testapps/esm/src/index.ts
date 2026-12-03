@@ -32,6 +32,7 @@ import {
 } from '@genkit-ai/mcp';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
+import { genkitRouter as betaGenkitRouter } from 'genkit/beta/http';
 import { actionHandler, genkitRouter } from 'genkit/http';
 import { serve, toNodeHandler } from 'genkit/http/node';
 import { ollama } from 'genkitx-ollama';
@@ -63,4 +64,5 @@ export const ai = genkit({
 const hello = ai.defineFlow('hello', () => 'hello');
 actionHandler(hello, { public: true });
 toNodeHandler(genkitRouter().add(hello, { public: true }));
+toNodeHandler(betaGenkitRouter().add(hello, { public: true }));
 serve;
