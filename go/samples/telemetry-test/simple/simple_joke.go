@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
@@ -66,14 +67,14 @@ func main() {
 	fmt.Println("Test with:")
 	fmt.Println(`curl -X POST http://localhost:3400/jokeFlow -H 'Content-Type: application/json' -d '{"data": "cats"}'`)
 
-	mux := genkithttp.NewMux()
+	mux := http.NewServeMux()
 	for _, flow := range genkit.ListFlows(g) {
 		fmt.Printf("Registered flow: %s\n", flow.Name())
-		genkithttp.HandleAction(mux, flow)
+		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 
 	fmt.Println("\nStarting server on http://127.0.0.1:3400...")
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:3400", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:3400", mux); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
 }

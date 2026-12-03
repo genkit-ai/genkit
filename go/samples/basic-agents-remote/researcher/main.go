@@ -26,6 +26,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"net/http"
 	"os"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
@@ -34,7 +35,6 @@ import (
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
@@ -66,9 +66,11 @@ func main() {
 		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
-	mux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
-	genkithttpx.HandleAgent(mux, researcher)
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8081", mux); err != nil {
+	mux := http.NewServeMux()
+	for _, rt := range genkithttpx.AgentRoutes("/agents/researcher", researcher) {
+		mux.Handle(rt.Pattern(), rt.Handler)
+	}
+	if err := http.ListenAndServe("127.0.0.1:8081", mux); err != nil {
 		log.Fatal(err)
 	}
 }

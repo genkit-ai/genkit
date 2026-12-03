@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,11 +39,17 @@ import (
 
 var requestID atomic.Int64
 
-// NewHandler returns an [http.Handler] serving a single Genkit action (flow,
-// model, prompt, agent, etc.) over the Genkit HTTP wire protocol (unary JSON +
-// SSE). Panics if a is nil or any option is invalid.
+// NewHandler returns an [http.Handler] that serves the action a (a flow,
+// prompt, model, agent, or any other action) over the Genkit HTTP wire
+// protocol: a POST with a {"data": ...} body gets a {"result": ...} JSON
+// response, or an SSE stream when the client asks for one. It panics if a is
+// nil or an option is invalid.
+//
+// Mount it on any router at the path of your choice:
+//
+//	mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
 func NewHandler(a api.Action, opts ...HandlerOption) http.Handler {
-	if a == nil {
+	if isNil(a) {
 		panic("genkithttp.NewHandler: action is nil")
 	}
 	cfg := defaultHandlerConfig()
@@ -61,6 +68,16 @@ type actionHandler struct {
 	action api.Action
 	key    string
 	cfg    handlerConfig
+}
+
+// isNil reports whether a is nil, including a typed nil pointer in the
+// interface.
+func isNil(a api.Action) bool {
+	if a == nil {
+		return true
+	}
+	v := reflect.ValueOf(a)
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 func newActionHandler(a api.Action, cfg handlerConfig) *actionHandler {
@@ -89,7 +106,7 @@ func (h *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stream, err := WantsStream(r)
+	stream, err := wantsStream(r)
 	if err != nil {
 		h.handlePreStreamError(ctx, w, r, err, start)
 		return
@@ -104,7 +121,7 @@ func (h *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	body, err := DecodeRequest(w, r, h.cfg.maxBodyBytes)
+	body, err := decodeRequest(w, r, h.cfg.maxBodyBytes)
 	if err != nil {
 		h.handlePreStreamError(ctx, w, r, err, start)
 		return
@@ -133,7 +150,7 @@ func (h *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveUnary(actionCtx, w, r, body, start)
 }
 
-func (h *actionHandler) serveUnary(ctx context.Context, w http.ResponseWriter, r *http.Request, body *Request, start time.Time) {
+func (h *actionHandler) serveUnary(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
 	res, err := wire.RunActionWithOptionalInit(ctx, h.action, body.Data, body.Init, nil)
 	if res.TraceID != "" {
 		w.Header().Set(HeaderTraceID, res.TraceID)
@@ -145,39 +162,39 @@ func (h *actionHandler) serveUnary(ctx context.Context, w http.ResponseWriter, r
 		h.handlePreStreamError(ctx, w, r, err, start)
 		return
 	}
-	if err := WriteResult(w, res.Output); err != nil {
+	if err := writeResult(w, res.Output); err != nil {
 		logger.Debug(ctx, "failed to write unary result", "error", err)
 		return
 	}
 	logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 }
 
-func (h *actionHandler) serveStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *Request, start time.Time) {
-	sse := NewSSEWriter(w)
-	defer sse.Close()
+func (h *actionHandler) serveStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
+	sse := newSSEWriter(w)
+	defer sse.stopHeartbeat()
 
 	var startOnce sync.Once
 	startSSE := func(traceID, spanID string) {
 		startOnce.Do(func() {
 			_ = sse.startWithTraceHeaders(traceID, spanID)
-			sse.StartHeartbeat(h.cfg.heartbeat)
+			sse.startHeartbeat(h.cfg.heartbeat)
 		})
 	}
 
 	actionCtx := tracing.WithTelemetryCallback(ctx, startSSE)
 	cb := func(_ context.Context, msg json.RawMessage) error {
-		return sse.WriteMessage(msg)
+		return sse.writeMessage(msg)
 	}
 
 	res, err := wire.RunActionWithOptionalInit(actionCtx, h.action, body.Data, body.Init, cb)
-	sse.Close()
+	sse.stopHeartbeat()
 
 	if err != nil {
 		if clientDisconnected(ctx, err) {
 			h.logDisconnect(ctx, r, err, start)
 			return
 		}
-		if !sse.Started() {
+		if !sse.isStarted() {
 			if res.TraceID != "" {
 				w.Header().Set(HeaderTraceID, res.TraceID)
 			}
@@ -193,19 +210,19 @@ func (h *actionHandler) serveStream(ctx context.Context, w http.ResponseWriter, 
 
 	// Ensure trace headers are set even for custom actions that did not invoke
 	// the telemetry callback during execution.
-	if !sse.Started() && (res.TraceID != "" || res.SpanID != "") {
+	if !sse.isStarted() && (res.TraceID != "" || res.SpanID != "") {
 		startSSE(res.TraceID, res.SpanID)
-		sse.Close()
+		sse.stopHeartbeat()
 	}
 
-	if err := sse.WriteResult(res.Output); err != nil {
+	if err := sse.writeResult(res.Output); err != nil {
 		logger.Debug(ctx, "failed to write SSE result", "error", err)
 		return
 	}
 	logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 }
 
-func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *Request, start time.Time) {
+func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
 	streamID := uuid.New().String()
 	durableStream, err := h.cfg.streamManager.Open(ctx, streamID)
 	if err != nil {
@@ -214,7 +231,7 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 	}
 
 	w.Header().Set(HeaderStreamID, streamID)
-	sse := NewSSEWriter(w)
+	sse := newSSEWriter(w)
 
 	// Detach execution from the HTTP request lifecycle while preserving request
 	// values (auth, logger, telemetry), bounded by WithStreamTimeout.
@@ -228,7 +245,7 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 	startSSE := func(traceID, spanID string) {
 		startOnce.Do(func() {
 			_ = sse.startWithTraceHeaders(traceID, spanID)
-			sse.StartHeartbeat(h.cfg.heartbeat)
+			sse.startHeartbeat(h.cfg.heartbeat)
 		})
 	}
 	runCtx = tracing.WithTelemetryCallback(runCtx, startSSE)
@@ -247,7 +264,7 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 
 		cb := func(_ context.Context, msg json.RawMessage) error {
 			_ = durableStream.Write(runCtx, msg)
-			_ = sse.WriteMessage(msg)
+			_ = sse.writeMessage(msg)
 			return nil
 		}
 
@@ -262,9 +279,9 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 
 	select {
 	case outcome := <-done:
-		sse.Close()
+		sse.stopHeartbeat()
 		if outcome.err != nil {
-			if !sse.Started() {
+			if !sse.isStarted() {
 				w.Header().Del(HeaderStreamID)
 				if outcome.res.TraceID != "" {
 					w.Header().Set(HeaderTraceID, outcome.res.TraceID)
@@ -278,11 +295,11 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 			h.handleMidStreamError(ctx, sse, r, outcome.err, start)
 			return
 		}
-		if !sse.Started() && (outcome.res.TraceID != "" || outcome.res.SpanID != "") {
+		if !sse.isStarted() && (outcome.res.TraceID != "" || outcome.res.SpanID != "") {
 			startSSE(outcome.res.TraceID, outcome.res.SpanID)
-			sse.Close()
+			sse.stopHeartbeat()
 		}
-		if err := sse.WriteResult(outcome.res.Output); err != nil {
+		if err := sse.writeResult(outcome.res.Output); err != nil {
 			logger.Debug(ctx, "failed to write SSE result", "error", err)
 			return
 		}
@@ -294,6 +311,14 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 		// to stream into durable storage up to streamTimeout.
 		sse.detach()
 		h.logDisconnect(ctx, r, ctx.Err(), start)
+		// No client is left to receive a failure of the detached run, so
+		// report it here once it ends.
+		detachedReq := r.WithContext(context.WithoutCancel(ctx))
+		go func() {
+			if outcome := <-done; outcome.err != nil {
+				h.reportError(detachedReq, "detached stream failed", outcome.err, start)
+			}
+		}()
 	}
 }
 
@@ -310,14 +335,14 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 	defer unsubscribe()
 
 	w.Header().Set(HeaderStreamID, streamID)
-	sse := NewSSEWriter(w)
-	defer sse.Close()
+	sse := newSSEWriter(w)
+	defer sse.stopHeartbeat()
 
-	if err := sse.Start(); err != nil {
+	if err := sse.start(); err != nil {
 		logger.Debug(ctx, "failed to start SSE stream", "error", err)
 		return
 	}
-	sse.StartHeartbeat(h.cfg.heartbeat)
+	sse.startHeartbeat(h.cfg.heartbeat)
 
 	for {
 		select {
@@ -331,25 +356,29 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 			}
 			switch event.Type {
 			case streaming.StreamEventChunk:
-				if err := sse.WriteMessage(event.Chunk); err != nil {
+				if err := sse.writeMessage(event.Chunk); err != nil {
 					logger.Debug(ctx, "failed to write SSE chunk", "error", err)
 					return
 				}
 			case streaming.StreamEventDone:
-				sse.Close()
-				if err := sse.WriteResult(event.Output); err != nil {
+				sse.stopHeartbeat()
+				if err := sse.writeResult(event.Output); err != nil {
 					logger.Debug(ctx, "failed to write SSE result", "error", err)
 					return
 				}
 				logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 				return
 			case streaming.StreamEventError:
-				sse.Close()
+				// The run that failed reported this error when it ended;
+				// replaying it to a reconnecting client is not a new failure.
+				sse.stopHeartbeat()
 				streamErr := event.Err
 				if streamErr == nil {
 					streamErr = errors.New("unknown error")
 				}
-				h.handleMidStreamError(ctx, sse, r, streamErr, start)
+				if err := sse.writeError(streamErr); err != nil {
+					logger.Debug(ctx, "failed to write SSE error", "error", err)
+				}
 				return
 			}
 		}
@@ -361,28 +390,26 @@ func (h *actionHandler) handlePreStreamError(ctx context.Context, w http.Respons
 		h.logDisconnect(ctx, r, err, start)
 		return
 	}
-	logger.Error(ctx, "request failed",
-		"method", r.Method,
-		"path", r.URL.Path,
-		"duration", time.Since(start).Round(time.Millisecond),
-		"error", err)
-	if h.cfg.onError != nil {
-		h.cfg.onError(ctx, r, err)
-	}
-	h.cfg.encodeError(w, r, err)
+	h.reportError(r, "request failed", err, start)
+	WriteError(w, err)
 }
 
-func (h *actionHandler) handleMidStreamError(ctx context.Context, sse *SSEWriter, r *http.Request, err error, start time.Time) {
-	logger.Error(ctx, "streaming request failed",
+func (h *actionHandler) handleMidStreamError(ctx context.Context, sse *sseWriter, r *http.Request, err error, start time.Time) {
+	h.reportError(r, "streaming request failed", err, start)
+	if werr := sse.writeError(err); werr != nil {
+		logger.Debug(ctx, "failed to write SSE error", "error", werr)
+	}
+}
+
+// reportError logs err and passes it to the WithOnError callback.
+func (h *actionHandler) reportError(r *http.Request, msg string, err error, start time.Time) {
+	logger.Error(r.Context(), msg,
 		"method", r.Method,
 		"path", r.URL.Path,
 		"duration", time.Since(start).Round(time.Millisecond),
 		"error", err)
 	if h.cfg.onError != nil {
-		h.cfg.onError(ctx, r, err)
-	}
-	if werr := sse.WriteError(err); werr != nil {
-		logger.Debug(ctx, "failed to write SSE error", "error", werr)
+		h.cfg.onError(r, err)
 	}
 }
 

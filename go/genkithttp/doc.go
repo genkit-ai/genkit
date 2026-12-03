@@ -15,45 +15,47 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
-Package genkithttp serves Genkit actions over HTTP using standard [net/http]
-handlers, speaking the Genkit HTTP wire protocol (unary JSON and Server-Sent
+Package genkithttp serves Genkit actions over HTTP with standard [net/http]
+handlers that speak the Genkit HTTP wire protocol (unary JSON and Server-Sent
 Events streaming).
 
-Because every surface builds directly on [http.Handler], it works out of the
-box with the standard library [http.ServeMux] as well as third-party routers
-such as Chi, Gin, and Echo — with no framework-specific plugins required.
+The package is not a web framework. [NewHandler] returns an [http.Handler],
+and you keep your own router, middleware, and server: the standard library
+[http.ServeMux], Chi, Gin, Echo, or any other.
 
 # Serving Actions
 
-Mount a single action with [NewHandler]:
+Mount one handler per action, at the path of your choice:
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /hello", genkithttp.NewHandler(helloFlow))
+	mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
+	for _, flow := range genkit.ListFlows(g) {
+		mux.Handle("POST /api/"+flow.Name(), genkithttp.NewHandler(flow))
+	}
+	log.Fatal(http.ListenAndServe(":8080", mux))
 
-Mount multiple actions (and experimental agents via
-[github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent]) on a [Mux]:
+Other routers take the same handler:
 
-	api := genkithttp.NewMux()
-	genkithttp.HandleAction(api, storyFlow)
-	genkithttp.HandleAction(api, jokeFlow)
+	r.Method("POST", "/story", genkithttp.NewHandler(storyFlow))          // Chi
+	r.POST("/story", gin.WrapH(genkithttp.NewHandler(storyFlow)))         // Gin
+	e.POST("/story", echo.WrapHandler(genkithttp.NewHandler(storyFlow)))  // Echo
 
-	mux := http.NewServeMux()
-	mux.Handle("/api/", http.StripPrefix("/api", requireAuth(api)))
-
-	handler := genkithttp.CORS(genkithttp.CORSOptions{
-		AllowedOrigins: []string{"https://myapp.dev"},
-	})(mux)
-	log.Fatal(genkithttp.ListenAndServe(ctx, "", handler))
-
-Use [Mux.Routes] when you prefer native per-route registration in a router
-like Gin or Echo.
+To serve an agent together with its snapshot routes, and for durable
+streaming, see package [github.com/genkit-ai/genkit-go/v2/genkithttp/exp].
 
 # Authentication and Request Context
 
-Authentication and request-scoped values flow through standard HTTP middleware
-into [http.Request.Context]. Use [WriteError] inside auth middleware to emit
-wire-compatible Genkit JSON error responses, and [genkit.NewContextKey] when
-you also want typed context values to read from Dev UI / CLI --context JSON.
+Authentication and other request-scoped values reach actions through standard
+HTTP middleware that sets values on [http.Request.Context]. Reject a request
+with [WriteError] so clients get the same error shape as from the handler.
+Store a value with a [github.com/genkit-ai/genkit-go/v2.ContextKey] to also
+make it available to Dotprompt templates and to Dev UI / CLI --context runs.
+
+# CORS
+
+Use the CORS middleware of your router or a library such as
+github.com/rs/cors. Add [DefaultAllowedHeaders] to its allowed request headers
+and [DefaultExposedHeaders] to its exposed response headers.
 
 # Wire Protocol
 
@@ -61,12 +63,12 @@ Every action endpoint accepts HTTP POST requests with a JSON body of the form
 {"data": <input>} (and optional "init" for bidirectional actions):
 
   - Unary requests return 200 OK with {"result": <output>}.
-  - Streaming requests (triggered by ?stream=true or an Accept header
-    containing text/event-stream) return SSE frames:
+  - Streaming requests (?stream=true, or an Accept header that lists
+    text/event-stream, when ?stream is absent) return SSE frames:
     data: {"message": <chunk>}, followed by data: {"result": <output>} or
     data: {"error": {"status": "<STATUS>", "message": "<MSG>"}}.
-  - Responses include X-Genkit-Trace-Id and X-Genkit-Span-Id headers on both
-    unary and streaming calls.
+  - Responses include [HeaderTraceID] and [HeaderSpanID] on both unary and
+    streaming calls.
   - Outside GENKIT_ENV=dev, internal error messages not constructed with
     [status.PublicErrorf] are redacted to generic status labels.
 */

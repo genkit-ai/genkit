@@ -75,7 +75,10 @@ func (s *nonAbortableStore[S]) SaveSnapshot(ctx context.Context, snapshotID stri
 	return s.inner.SaveSnapshot(ctx, snapshotID, fn)
 }
 
-func routePatterns(routes []genkithttp.Route) []string {
+// Every typed agent satisfies the interface AgentRoutes takes.
+var _ genkithttpx.Agent = (*aix.Agent[struct{}])(nil)
+
+func routePatterns(routes []genkithttpx.Route) []string {
 	out := make([]string, len(routes))
 	for i, r := range routes {
 		out[i] = r.Pattern()
@@ -83,7 +86,13 @@ func routePatterns(routes []genkithttp.Route) []string {
 	return out
 }
 
-func TestHandleAgent_RoutesAndOptions(t *testing.T) {
+func mount(mux *http.ServeMux, routes []genkithttpx.Route) {
+	for _, rt := range routes {
+		mux.Handle(rt.Pattern(), rt.Handler)
+	}
+}
+
+func TestAgentRoutes(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithExperimental())
 	genkit.DefineModel(g, "test/echo", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -105,99 +114,75 @@ func TestHandleAgent_RoutesAndOptions(t *testing.T) {
 	nonAbortAgent := genkitx.DefineAgent(g, "nonAbortAgent", aix.InlinePrompt{ai.WithModelName("test/echo")},
 		aix.WithSessionStore[any](&nonAbortableStore[any]{inner: localstore.NewInMemorySessionStore[any]()}))
 
-	t.Run("client-managed registers turn route only", func(t *testing.T) {
-		m := genkithttp.NewMux()
-		genkithttpx.HandleAgent(m, clientAgent)
-
+	t.Run("client-managed has the turn route only", func(t *testing.T) {
 		want := []string{"POST /clientAgent"}
-		if got := routePatterns(m.Routes()); !slices.Equal(got, want) {
+		if got := routePatterns(genkithttpx.AgentRoutes("/clientAgent", clientAgent)); !slices.Equal(got, want) {
 			t.Errorf("routes = %v, want %v", got, want)
 		}
 	})
 
-	t.Run("abortable store-backed registers turn + all companions", func(t *testing.T) {
-		m := genkithttp.NewMux(genkithttp.WithBasePath("/api"))
-		genkithttpx.HandleAgent(m, serverAgent)
-
+	t.Run("abortable store has the turn route and all companions", func(t *testing.T) {
 		want := []string{
 			"POST /api/serverAgent",
 			"POST /api/serverAgent/getSnapshot",
 			"POST /api/serverAgent/waitForSnapshot",
 			"POST /api/serverAgent/abort",
 		}
-		if got := routePatterns(m.Routes()); !slices.Equal(got, want) {
+		if got := routePatterns(genkithttpx.AgentRoutes("/api/serverAgent", serverAgent)); !slices.Equal(got, want) {
 			t.Errorf("routes = %v, want %v", got, want)
 		}
 	})
 
-	t.Run("non-abortable store-backed omits abort route", func(t *testing.T) {
-		m := genkithttp.NewMux()
-		genkithttpx.HandleAgent(m, nonAbortAgent)
-
+	t.Run("non-abortable store has no abort route", func(t *testing.T) {
 		want := []string{
 			"POST /nonAbortAgent",
 			"POST /nonAbortAgent/getSnapshot",
 			"POST /nonAbortAgent/waitForSnapshot",
 		}
-		if got := routePatterns(m.Routes()); !slices.Equal(got, want) {
+		if got := routePatterns(genkithttpx.AgentRoutes("/nonAbortAgent", nonAbortAgent)); !slices.Equal(got, want) {
 			t.Errorf("routes = %v, want %v", got, want)
 		}
 	})
 
-	t.Run("Hide options and WithPath control mounted routes", func(t *testing.T) {
-		m := genkithttp.NewMux()
-		genkithttpx.HandleAgent(m, serverAgent,
-			genkithttpx.WithPath("/chat"),
-			genkithttpx.HideGetSnapshot(),
-			genkithttpx.HideWaitForSnapshot(),
-		)
-		want := []string{"POST /chat", "POST /chat/abort"}
-		if got := routePatterns(m.Routes()); !slices.Equal(got, want) {
+	t.Run("root path matches only the root on a ServeMux", func(t *testing.T) {
+		routes := genkithttpx.AgentRoutes("/", serverAgent)
+		want := []string{"POST /{$}", "POST /getSnapshot", "POST /waitForSnapshot", "POST /abort"}
+		if got := routePatterns(routes); !slices.Equal(got, want) {
 			t.Errorf("routes = %v, want %v", got, want)
 		}
-
-		m2 := genkithttp.NewMux()
-		genkithttpx.HandleAgent(m2, serverAgent,
-			genkithttpx.WithPath("/"),
-			genkithttpx.HideAbort(),
-		)
-		want2 := []string{"POST /", "POST /getSnapshot", "POST /waitForSnapshot"}
-		if got := routePatterns(m2.Routes()); !slices.Equal(got, want2) {
-			t.Errorf("root routes = %v, want %v", got, want2)
+		mux := http.NewServeMux()
+		mount(mux, routes)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/other", strings.NewReader(`{"data":{}}`)))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("POST /other status = %d, want 404", w.Code)
 		}
 	})
 
-	t.Run("WithRouteOptions applies StreamManager only to turn route", func(t *testing.T) {
+	t.Run("stream manager applies to the turn route only", func(t *testing.T) {
 		sm := streaming.NewInMemoryStreamManager()
 		defer sm.Close()
 
-		m := genkithttp.NewMux()
-		genkithttpx.HandleAgent(m, serverAgent,
-			genkithttpx.WithRouteOptions(
-				genkithttp.WithStreamManager(sm),
-				genkithttp.WithHeartbeat(0),
-			),
-		)
+		mux := http.NewServeMux()
+		mount(mux, genkithttpx.AgentRoutes("/serverAgent", serverAgent, genkithttpx.WithStreamManager(sm)))
 
-		// Primary turn route receives X-Genkit-Stream-Id on SSE.
 		turnReq := httptest.NewRequest(http.MethodPost, "/serverAgent?stream=true",
 			strings.NewReader(`{"data":{"message":{"role":"user","content":[{"text":"hi"}]}}}`))
 		wTurn := httptest.NewRecorder()
-		m.ServeHTTP(wTurn, turnReq)
+		mux.ServeHTTP(wTurn, turnReq)
 		if wTurn.Code != http.StatusOK {
 			t.Fatalf("turn status = %d, body = %s", wTurn.Code, wTurn.Body.String())
 		}
 		if wTurn.Header().Get(genkithttp.HeaderStreamID) == "" {
-			t.Error("expected X-Genkit-Stream-Id on primary turn route")
+			t.Error("expected X-Genkit-Stream-Id on the turn route")
 		}
 
-		// Companion route does NOT open a durable stream.
 		snapReq := httptest.NewRequest(http.MethodPost, "/serverAgent/getSnapshot?stream=true",
 			strings.NewReader(`{"data":{"snapshotId":"nope"}}`))
 		wSnap := httptest.NewRecorder()
-		m.ServeHTTP(wSnap, snapReq)
-		if wSnap.Header().Get(genkithttp.HeaderStreamID) != "" {
-			t.Errorf("companion route unexpectedly set X-Genkit-Stream-Id = %q", wSnap.Header().Get(genkithttp.HeaderStreamID))
+		mux.ServeHTTP(wSnap, snapReq)
+		if got := wSnap.Header().Get(genkithttp.HeaderStreamID); got != "" {
+			t.Errorf("companion route set X-Genkit-Stream-Id = %q, want none", got)
 		}
 	})
 }
@@ -227,7 +212,7 @@ func (s *ctxRecordingStore) GetLatestSnapshot(ctx context.Context, sessionID str
 	return s.inner.GetLatestSnapshot(ctx, sessionID)
 }
 
-func TestHandleAgent_EndToEndLifecycleAndAuth(t *testing.T) {
+func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithExperimental())
 	var modelCalls atomic.Int64
 	userKey := genkit.NewContextKey[string]("uid")
@@ -265,12 +250,12 @@ func TestHandleAgent_EndToEndLifecycleAndAuth(t *testing.T) {
 	ctxAgent := genkitx.DefineAgent(g, "agentCtx", aix.InlinePrompt{ai.WithModelName("test/echo")},
 		aix.WithSessionStore[any](recStore))
 
-	apiMux := genkithttp.NewMux(genkithttp.WithBasePath("/api"))
-	genkithttpx.HandleAgent(apiMux, clientAgent)
-	genkithttpx.HandleAgent(apiMux, serverAgent)
-	genkithttpx.HandleAgent(apiMux, ctxAgent)
+	apiMux := http.NewServeMux()
+	mount(apiMux, genkithttpx.AgentRoutes("/api/agentClient", clientAgent))
+	mount(apiMux, genkithttpx.AgentRoutes("/api/agentServer", serverAgent))
+	mount(apiMux, genkithttpx.AgentRoutes("/api/agentCtx", ctxAgent))
 
-	// Wrapping Mux with auth middleware protects turn AND all companion routes.
+	// Wrapping the mux with auth middleware protects the turn and all companion routes.
 	requireAuth := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tok := r.Header.Get("Authorization")
@@ -445,7 +430,7 @@ func TestHandleAgent_EndToEndLifecycleAndAuth(t *testing.T) {
 	})
 }
 
-func TestHandleAgent_Panics(t *testing.T) {
+func TestAgentRoutes_Panics(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithExperimental())
 	genkit.DefineModel(g, "test/echo", &ai.ModelOptions{},
 		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -457,15 +442,15 @@ func TestHandleAgent_Panics(t *testing.T) {
 		name string
 		fn   func()
 	}{
-		{"nil mux", func() { genkithttpx.HandleAgent(nil, agent) }},
-		{"nil agent", func() { genkithttpx.HandleAgent[any](genkithttp.NewMux(), nil) }},
-		{"invalid path", func() { genkithttpx.HandleAgent(genkithttp.NewMux(), agent, genkithttpx.WithPath("bad")) }},
-		{"trailing slash path", func() { genkithttpx.HandleAgent(genkithttp.NewMux(), agent, genkithttpx.WithPath("/bad/")) }},
-		{"duplicate mount", func() {
-			m := genkithttp.NewMux()
-			genkithttpx.HandleAgent(m, agent)
-			genkithttpx.HandleAgent(m, agent)
-		}},
+		{"nil agent", func() { genkithttpx.AgentRoutes("/a", nil) }},
+		{"typed nil agent", func() { genkithttpx.AgentRoutes("/a", (*aix.Agent[any])(nil)) }},
+		{"empty path", func() { genkithttpx.AgentRoutes("", agent) }},
+		{"relative path", func() { genkithttpx.AgentRoutes("bad", agent) }},
+		{"trailing slash", func() { genkithttpx.AgentRoutes("/bad/", agent) }},
+		{"double slash", func() { genkithttpx.AgentRoutes("/a//b", agent) }},
+		{"pattern wildcard", func() { genkithttpx.AgentRoutes("/a/{id}", agent) }},
+		{"whitespace", func() { genkithttpx.AgentRoutes("/a b", agent) }},
+		{"negative stream timeout", func() { genkithttpx.AgentRoutes("/a", agent, genkithttpx.WithStreamTimeout(-1)) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

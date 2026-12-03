@@ -45,12 +45,14 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	firebasex "github.com/genkit-ai/genkit-go/plugins/firebase/exp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
 func main() {
@@ -105,9 +107,9 @@ func main() {
 
 	// Set up HTTP server with durable streaming enabled.
 	// Completed streams are kept for 10 minutes before cleanup.
-	mux := genkithttp.NewMux()
-	genkithttp.HandleAction(mux, countdown, genkithttp.WithStreamManager(sm))
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8088", mux); err != nil {
+	mux := http.NewServeMux()
+	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown, genkithttpx.WithStreamManager(sm)))
+	if err := http.ListenAndServe("127.0.0.1:8088", mux); err != nil {
 		log.Fatal(err)
 	}
 }

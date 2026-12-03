@@ -18,13 +18,13 @@ package middlewarex
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
@@ -51,9 +51,11 @@ func findSystem(msgs []*ai.Message) *ai.Message {
 // agents.
 func serveAgents[S any](t *testing.T, agents ...*aix.Agent[S]) string {
 	t.Helper()
-	mux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
+	mux := http.NewServeMux()
 	for _, a := range agents {
-		genkithttpx.HandleAgent(mux, a)
+		for _, rt := range genkithttpx.AgentRoutes("/agents/"+a.Name(), a) {
+			mux.Handle(rt.Pattern(), rt.Handler)
+		}
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

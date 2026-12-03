@@ -46,6 +46,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 
@@ -55,7 +56,6 @@ import (
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
@@ -105,9 +105,11 @@ func main() {
 	)
 
 	// Mount only the orchestrator; the researcher runs on its own service.
-	mux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
-	genkithttpx.HandleAgent(mux, orchestrator)
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", mux); err != nil {
+	mux := http.NewServeMux()
+	for _, rt := range genkithttpx.AgentRoutes("/agents/orchestrator", orchestrator) {
+		mux.Handle(rt.Pattern(), rt.Handler)
+	}
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

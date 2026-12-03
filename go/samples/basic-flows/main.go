@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 
@@ -197,10 +198,10 @@ func main() {
 			return fmt.Sprintf("done: %d, streamed: %d times", count, i), nil
 		})
 
-	mux := genkithttp.NewMux()
+	mux := http.NewServeMux()
 	for _, flow := range genkit.ListFlows(g) {
-		genkithttp.HandleAction(mux, flow)
+		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 	fmt.Println("Starting server on http://127.0.0.1:8080 ...")
-	log.Fatal(genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", mux))
+	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 }

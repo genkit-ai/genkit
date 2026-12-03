@@ -15,9 +15,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
-Package exp provides experimental HTTP routing helpers built on top of
-[github.com/genkit-ai/genkit-go/v2/genkithttp] for serving experimental Genkit
-primitives such as agents.
+Package exp holds the experimental parts of
+[github.com/genkit-ai/genkit-go/v2/genkithttp]: serving agents with their
+snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager]).
+Its API can change in a minor release.
 
 It is commonly imported under the alias genkithttpx:
 
@@ -26,10 +27,15 @@ It is commonly imported under the alias genkithttpx:
 		genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	)
 
-	api := genkithttp.NewMux()
-	genkithttpx.HandleAgent(api, weatherAgent)
+	mux := http.NewServeMux()
+	for _, rt := range genkithttpx.AgentRoutes("/agents/weather", weatherAgent) {
+		mux.Handle(rt.Pattern(), rt.Handler)
+	}
+	mux.Handle("POST /countdown", genkithttp.NewHandler(countdownFlow,
+		genkithttpx.WithStreamManager(streaming.NewInMemoryStreamManager()),
+	))
 
-Keeping agent HTTP routing in this experimental subpackage decouples stable
-[genkithttp] from [github.com/genkit-ai/genkit-go/v2/ai/exp].
+Routers other than [http.ServeMux] take [Route.Method], [Route.Path], and
+[Route.Handler] directly.
 */
 package exp

@@ -50,6 +50,8 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
+	"strings"
 
 	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
@@ -141,12 +143,34 @@ condition, humidity). Feel free to add a Button (e.g. "Refresh") when useful.`),
 	// remoteAgent({ url: '/api/uiAgent' }) talks to, plus its companion
 	// endpoints (/getSnapshot, /waitForSnapshot, and /abort), wrapped with
 	// permissive CORS so the browser can reach it during `pnpm dev`.
-	apiMux := genkithttp.NewMux(genkithttp.WithBasePath("/api"))
-	genkithttpx.HandleAgent(apiMux, uiAgent)
-	handler := genkithttp.CORS(genkithttp.CORSOptions{})(apiMux)
+	mux := http.NewServeMux()
+	for _, rt := range genkithttpx.AgentRoutes("/api/uiAgent", uiAgent) {
+		mux.Handle(rt.Pattern(), rt.Handler)
+	}
 
 	log.Print("A2UI agent server listening on http://localhost:8080 (POST /api/uiAgent)")
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", handler); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", allowAnyOrigin(mux)); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// allowAnyOrigin lets the web UI, which `pnpm dev` serves from another port,
+// call the agent from the browser. It allows every origin, so it suits local
+// development only; in production use your router's CORS middleware or a
+// library such as github.com/rs/cors with your own origins.
+func allowAnyOrigin(next http.Handler) http.Handler {
+	allowed := strings.Join(genkithttp.DefaultAllowedHeaders(), ", ")
+	exposed := strings.Join(genkithttp.DefaultExposedHeaders(), ", ")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Expose-Headers", exposed)
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+			h.Set("Access-Control-Allow-Headers", allowed)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

@@ -32,29 +32,30 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
-// Standard Genkit HTTP headers.
+// Headers of the Genkit HTTP wire protocol.
 const (
-	HeaderTraceID  = "X-Genkit-Trace-Id"
-	HeaderSpanID   = "X-Genkit-Span-Id"
+	// HeaderTraceID carries the trace ID of the action run on every response.
+	HeaderTraceID = "X-Genkit-Trace-Id"
+	// HeaderSpanID carries the root span ID of the action run on every response.
+	HeaderSpanID = "X-Genkit-Span-Id"
+	// HeaderStreamID names a durable stream: the handler sets it on the
+	// response, and a client sends it back to reconnect (see the
+	// genkithttp/exp package's WithStreamManager).
 	HeaderStreamID = "X-Genkit-Stream-Id"
 )
 
-// DefaultAllowedHeaders returns a fresh slice of request headers required by
-// Genkit clients: Content-Type, Accept, Authorization, X-Genkit-Stream-Id.
+// DefaultAllowedHeaders returns the request headers that Genkit clients send,
+// for the allowed-headers list of a CORS middleware: Content-Type, Accept,
+// Authorization, and [HeaderStreamID]. Each call returns a new slice.
 func DefaultAllowedHeaders() []string {
 	return []string{"Content-Type", "Accept", "Authorization", HeaderStreamID}
 }
 
-// DefaultExposedHeaders returns a fresh slice of response headers exposed to
-// browser clients: X-Genkit-Trace-Id, X-Genkit-Span-Id, X-Genkit-Stream-Id.
+// DefaultExposedHeaders returns the response headers that Genkit clients read,
+// for the exposed-headers list of a CORS middleware: [HeaderTraceID],
+// [HeaderSpanID], and [HeaderStreamID]. Each call returns a new slice.
 func DefaultExposedHeaders() []string {
 	return []string{HeaderTraceID, HeaderSpanID, HeaderStreamID}
-}
-
-// Request represents the Genkit HTTP wire request body.
-type Request struct {
-	Data json.RawMessage `json:"data"`
-	Init json.RawMessage `json:"init,omitempty"`
 }
 
 // httpStatusError overrides the HTTP status code written by [WriteError] while
@@ -67,16 +68,16 @@ type httpStatusError struct {
 func (e *httpStatusError) Error() string { return e.err.Error() }
 func (e *httpStatusError) Unwrap() error { return e.err }
 
-// DecodeRequest decodes a Genkit wire request body with an optional byte size
+// decodeRequest decodes a Genkit wire request body with an optional byte size
 // limit. Passing maxBytes <= 0 disables the size limit. Handles chunked and
 // HTTP/2 requests (where r.ContentLength == -1) as well as empty bodies.
 //
 // Exceeding maxBytes returns an error wrapping [*http.MaxBytesError], which
 // [WriteError] maps to HTTP 413 Payload Too Large. Malformed JSON returns a
 // public INVALID_ARGUMENT error (HTTP 400).
-func DecodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*Request, error) {
+func decodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*wire.Request, error) {
 	if r.Body == nil || r.Body == http.NoBody {
-		return &Request{}, nil
+		return &wire.Request{}, nil
 	}
 	body := r.Body
 	defer body.Close()
@@ -84,10 +85,10 @@ func DecodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*Req
 		body = http.MaxBytesReader(w, body, maxBytes)
 	}
 
-	var req Request
+	var req wire.Request
 	if err := json.NewDecoder(body).Decode(&req); err != nil {
 		if errors.Is(err, io.EOF) {
-			return &Request{}, nil
+			return &wire.Request{}, nil
 		}
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -98,23 +99,25 @@ func DecodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*Req
 	return &req, nil
 }
 
-// WantsStream reports whether the client requested SSE streaming via
-// "?stream=true" or an Accept header containing media type "text/event-stream".
-// Returns an INVALID_ARGUMENT error if "?stream" has an invalid boolean value.
-func WantsStream(r *http.Request) (bool, error) {
+// wantsStream reports whether the client asked for an SSE stream. An explicit
+// "?stream=<bool>" decides; without it, an Accept header that lists
+// text/event-stream with a nonzero quality does. An invalid "?stream" value
+// is an INVALID_ARGUMENT error.
+func wantsStream(r *http.Request) (bool, error) {
 	if s := r.URL.Query().Get("stream"); s != "" {
 		b, err := strconv.ParseBool(s)
 		if err != nil {
 			return false, status.PublicErrorf(status.ErrInvalidArgument, "invalid stream query parameter: %w", err)
 		}
-		if b {
-			return true, nil
-		}
+		return b, nil
 	}
 	for _, headerVal := range r.Header.Values("Accept") {
 		for part := range strings.SplitSeq(headerVal, ",") {
-			mediaType, _, _ := strings.Cut(part, ";")
-			if strings.EqualFold(strings.TrimSpace(mediaType), "text/event-stream") {
+			mediaType, params, _ := strings.Cut(part, ";")
+			if !strings.EqualFold(strings.TrimSpace(mediaType), "text/event-stream") {
+				continue
+			}
+			if !acceptQualityIsZero(params) {
 				return true, nil
 			}
 		}
@@ -122,8 +125,22 @@ func WantsStream(r *http.Request) (bool, error) {
 	return false, nil
 }
 
-// WriteResult writes a 200 OK JSON response: {"result": result}.
-func WriteResult(w http.ResponseWriter, result any) error {
+// acceptQualityIsZero reports whether the media-range parameters of an Accept
+// header entry set q=0, which RFC 9110 defines as "not acceptable".
+func acceptQualityIsZero(params string) bool {
+	for p := range strings.SplitSeq(params, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+			continue
+		}
+		q, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return err == nil && q == 0
+	}
+	return false
+}
+
+// writeResult writes a 200 OK JSON response: {"result": result}.
+func writeResult(w http.ResponseWriter, result any) error {
 	data, err := json.Marshal(struct {
 		Result any `json:"result"`
 	}{Result: normalizeRawMessage(result)})
@@ -139,10 +156,13 @@ func WriteResult(w http.ResponseWriter, result any) error {
 	return err
 }
 
-// WriteError writes a redacted Genkit wire error JSON response with the HTTP
-// status derived from status.Of(err).HTTPCode() (or 413 for
-// [*http.MaxBytesError]). Safe for direct use inside standard HTTP auth
-// middleware.
+// WriteError writes err as a Genkit wire error response: a JSON body
+// {"status": "<STATUS>", "message": "<MSG>"} with the HTTP status of
+// status.Of(err), or 413 for an [*http.MaxBytesError]. Outside GENKIT_ENV=dev,
+// the message of an error not made with [status.PublicErrorf] is replaced by
+// a generic label. Use it in HTTP middleware, such as an auth check, that
+// rejects a request before it reaches a [NewHandler] handler, so clients get
+// the same error shape.
 func WriteError(w http.ResponseWriter, err error) {
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
@@ -192,10 +212,10 @@ func normalizeRawMessage(v any) any {
 	return v
 }
 
-// SSEWriter writes Genkit Server-Sent Events frames to an [http.ResponseWriter]
+// sseWriter writes Genkit Server-Sent Events frames to an [http.ResponseWriter]
 // using [http.ResponseController] for flushing and write-deadline clearing.
 // All methods are safe for concurrent use.
-type SSEWriter struct {
+type sseWriter struct {
 	w        http.ResponseWriter
 	rc       *http.ResponseController
 	mu       sync.Mutex
@@ -207,33 +227,31 @@ type SSEWriter struct {
 	hbDone chan struct{}
 }
 
-// NewSSEWriter returns a new [SSEWriter] targeting w. Headers are not written
-// until [SSEWriter.Start] or the first write method is called, allowing callers
-// to set response headers (such as [HeaderTraceID], [HeaderSpanID], or
-// [HeaderStreamID]) beforehand.
-func NewSSEWriter(w http.ResponseWriter) *SSEWriter {
-	return &SSEWriter{
+// newSSEWriter returns an sseWriter for w. It writes no headers until start
+// or the first write, so callers can set response headers first.
+func newSSEWriter(w http.ResponseWriter) *sseWriter {
+	return &sseWriter{
 		w:  w,
 		rc: http.NewResponseController(w),
 	}
 }
 
-// Started reports whether SSE response headers have been committed.
-func (s *SSEWriter) Started() bool {
+// isStarted reports whether the SSE response headers are written.
+func (s *sseWriter) isStarted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.started
 }
 
-// Start commits the HTTP 200 SSE headers, clears the response write deadline if
-// supported, and flushes. Calling Start more than once is a no-op.
-func (s *SSEWriter) Start() error {
+// start writes the HTTP 200 SSE headers, clears the response write deadline if
+// supported, and flushes. Later calls do nothing.
+func (s *sseWriter) start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.startLocked()
 }
 
-func (s *SSEWriter) startWithTraceHeaders(traceID, spanID string) error {
+func (s *sseWriter) startWithTraceHeaders(traceID, spanID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.detached || s.started {
@@ -248,7 +266,7 @@ func (s *SSEWriter) startWithTraceHeaders(traceID, spanID string) error {
 	return s.startLocked()
 }
 
-func (s *SSEWriter) startLocked() error {
+func (s *sseWriter) startLocked() error {
 	if s.detached || s.started {
 		return nil
 	}
@@ -262,33 +280,33 @@ func (s *SSEWriter) startLocked() error {
 	return ignoreUnsupported(s.rc.Flush())
 }
 
-// WriteMessage writes a streaming chunk frame: `data: {"message": <msg>}\n\n`
+// writeMessage writes a streaming chunk frame: `data: {"message": <msg>}\n\n`
 // and flushes.
-func (s *SSEWriter) WriteMessage(msg any) error {
+func (s *sseWriter) writeMessage(msg any) error {
 	return s.writeEvent(struct {
 		Message any `json:"message"`
 	}{Message: normalizeRawMessage(msg)})
 }
 
-// WriteResult writes the final result frame: `data: {"result": <result>}\n\n`
+// writeResult writes the final result frame: `data: {"result": <result>}\n\n`
 // and flushes.
-func (s *SSEWriter) WriteResult(result any) error {
+func (s *sseWriter) writeResult(result any) error {
 	return s.writeEvent(struct {
 		Result any `json:"result"`
 	}{Result: normalizeRawMessage(result)})
 }
 
-// WriteError writes a redacted error frame:
+// writeError writes a redacted error frame:
 // `data: {"error": {"status": "<STATUS>", "message": "<MSG>"}}\n\n` and flushes.
-func (s *SSEWriter) WriteError(err error) error {
+func (s *sseWriter) writeError(err error) error {
 	msg, code := clientError(err)
 	return s.writeEvent(wire.ErrorResponse{
 		Error: &wire.Error{Status: code, Message: msg},
 	})
 }
 
-// WriteComment writes an SSE comment line (`: <comment>\n\n`) and flushes.
-func (s *SSEWriter) WriteComment(comment string) error {
+// writeKeepalive writes the SSE comment frame `: keepalive\n\n` and flushes.
+func (s *sseWriter) writeKeepalive() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.detached {
@@ -297,13 +315,13 @@ func (s *SSEWriter) WriteComment(comment string) error {
 	if err := s.startLocked(); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(s.w, ": %s\n\n", comment); err != nil {
+	if _, err := io.WriteString(s.w, ": keepalive\n\n"); err != nil {
 		return err
 	}
 	return ignoreUnsupported(s.rc.Flush())
 }
 
-func (s *SSEWriter) writeEvent(v any) error {
+func (s *sseWriter) writeEvent(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -322,9 +340,9 @@ func (s *SSEWriter) writeEvent(v any) error {
 	return ignoreUnsupported(s.rc.Flush())
 }
 
-// StartHeartbeat begins sending `: keepalive\n\n` comment frames every interval
-// until [SSEWriter.Close] is called. Values <= 0 are a no-op.
-func (s *SSEWriter) StartHeartbeat(interval time.Duration) {
+// startHeartbeat sends a keepalive frame every interval until stopHeartbeat
+// or detach. An interval <= 0 does nothing.
+func (s *sseWriter) startHeartbeat(interval time.Duration) {
 	if interval <= 0 {
 		return
 	}
@@ -350,7 +368,7 @@ func (s *SSEWriter) StartHeartbeat(interval time.Duration) {
 		for {
 			select {
 			case <-ticker.C:
-				if err := s.WriteComment("keepalive"); err != nil {
+				if err := s.writeKeepalive(); err != nil {
 					return
 				}
 			case <-stopCh:
@@ -360,9 +378,9 @@ func (s *SSEWriter) StartHeartbeat(interval time.Duration) {
 	}()
 }
 
-// Close stops any active heartbeat goroutine and waits for it to exit.
-// It is safe to call multiple times.
-func (s *SSEWriter) Close() {
+// stopHeartbeat stops the keepalive goroutine, if any, and waits for it to
+// exit. It is safe to call more than once.
+func (s *sseWriter) stopHeartbeat() {
 	s.hbMu.Lock()
 	stopCh := s.stopHB
 	doneCh := s.hbDone
@@ -380,11 +398,11 @@ func (s *SSEWriter) Close() {
 // stops any active heartbeat goroutine. Used when a durable stream's HTTP
 // client disconnects so the detached action goroutine never touches w after
 // ServeHTTP returns.
-func (s *SSEWriter) detach() {
+func (s *sseWriter) detach() {
 	s.mu.Lock()
 	s.detached = true
 	s.mu.Unlock()
-	s.Close()
+	s.stopHeartbeat()
 }
 
 func ignoreUnsupported(err error) error {

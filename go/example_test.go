@@ -231,16 +231,14 @@ func ExampleListFlows_httpServer() {
 	})
 
 	// Create HTTP handlers for all flows
-	mux := genkithttp.NewMux()
+	mux := http.NewServeMux()
 	for _, flow := range genkit.ListFlows(g) {
-		genkithttp.HandleAction(mux, flow)
+		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
+		fmt.Println("POST /" + flow.Name())
 	}
-
-	// The mux now has:
-	// - POST /echo
-	// - POST /reverse
-	fmt.Printf("Registered %d flow handlers\n", len(mux.Routes()))
-	// Output: Registered 2 flow handlers
+	// Unordered output:
+	// POST /echo
+	// POST /reverse
 }
 
 // This example demonstrates using genkithttp.NewHandler to expose a single flow

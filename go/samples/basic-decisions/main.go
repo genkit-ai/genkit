@@ -91,6 +91,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 	"sync"
 
@@ -341,11 +342,11 @@ func main() {
 	DefineToolPick(g)
 
 	// Serve every flow over HTTP.
-	mux := genkithttp.NewMux()
+	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		genkithttp.HandleAction(mux, a)
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

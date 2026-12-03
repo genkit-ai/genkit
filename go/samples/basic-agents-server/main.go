@@ -100,6 +100,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
@@ -111,7 +112,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/genai"
@@ -177,18 +177,21 @@ func main() {
 		},
 	)
 
-	// HandleAgent mounts each agent and its applicable companion routes under
-	// the Mux base path:
+	// AgentRoutes returns each agent's turn route and the companion routes
+	// the agent supports:
 	//
 	//     POST /agents/chat                     one turn per request
 	//     POST /agents/chat/getSnapshot         read a snapshot by ID
 	//     POST /agents/chat/waitForSnapshot     block until a snapshot settles
 	//     POST /agents/chat/abort               abort background work
 	//     POST /agents/statelessChat            one turn per request
-	apiMux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
-	genkithttpx.HandleAgent(apiMux, chatAgent)
-	genkithttpx.HandleAgent(apiMux, statelessChatAgent)
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", apiMux); err != nil {
+	mux := http.NewServeMux()
+	for _, a := range []genkithttpx.Agent{chatAgent, statelessChatAgent} {
+		for _, rt := range genkithttpx.AgentRoutes("/agents/"+a.Name(), a) {
+			mux.Handle(rt.Pattern(), rt.Handler)
+		}
+	}
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

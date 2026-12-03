@@ -63,9 +63,9 @@ func main() {
 		return fmt.Sprintf("done %d, streamed: %d times", count, i), nil
 	})
 
-	mux := genkithttp.NewMux()
+	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		genkithttp.HandleAction(mux, a)
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	log.Fatal(http.ListenAndServe("127.0.0.1:3400", mux))
 }

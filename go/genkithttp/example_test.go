@@ -19,27 +19,15 @@ package genkithttp_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
-
-func ExampleNewMux() {
-	g := genkit.MustInit(context.Background())
-
-	greetFlow := genkit.DefineFlow(g, "greet", func(ctx context.Context, name string) (string, error) {
-		return fmt.Sprintf("Hello, %s!", name), nil
-	})
-
-	api := genkithttp.NewMux(genkithttp.WithBasePath("/api"))
-	genkithttp.HandleAction(api, greetFlow)
-
-	for _, rt := range api.Routes() {
-		fmt.Println(rt.Pattern())
-	}
-	// Output: POST /api/greet
-}
 
 func ExampleNewHandler() {
 	g := genkit.MustInit(context.Background())
@@ -50,6 +38,49 @@ func ExampleNewHandler() {
 
 	mux := http.NewServeMux()
 	mux.Handle("POST /hello", genkithttp.NewHandler(helloFlow))
-	fmt.Println("Mounted POST /hello")
-	// Output: Mounted POST /hello
+
+	req := httptest.NewRequest(http.MethodPost, "/hello", strings.NewReader(`{"data": "Ada"}`))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	fmt.Print(rec.Body.String())
+	// Output: {"result":"Hello, Ada"}
+}
+
+// This example rejects unauthenticated requests in standard HTTP middleware
+// and stores the caller in the request context for the flow to read.
+func ExampleWriteError() {
+	g := genkit.MustInit(context.Background())
+
+	userKey := genkit.NewContextKey[string]("user")
+
+	whoamiFlow := genkit.DefineFlow(g, "whoami", func(ctx context.Context, _ struct{}) (string, error) {
+		user, _ := userKey.FromContext(ctx)
+		return user, nil
+	})
+
+	requireUser := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			user := r.Header.Get("X-User")
+			if user == "" {
+				genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(userKey.WithValue(r.Context(), user)))
+		})
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("POST /whoami", requireUser(genkithttp.NewHandler(whoamiFlow)))
+
+	for _, user := range []string{"", "ada"} {
+		req := httptest.NewRequest(http.MethodPost, "/whoami", strings.NewReader(`{"data": {}}`))
+		req.Header.Set("X-User", user)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		body, _ := io.ReadAll(rec.Body)
+		fmt.Print(rec.Code, " ", string(body))
+	}
+	// Output:
+	// 401 {"status":"UNAUTHENTICATED","message":"sign in required"}
+	// 200 {"result":"ada"}
 }

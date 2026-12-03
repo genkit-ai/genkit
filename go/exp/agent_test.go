@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -31,7 +32,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
@@ -83,9 +83,11 @@ func TestLookupAgent(t *testing.T) {
 // serveAgents mounts agents under /agents and returns the test server's base URL.
 func serveAgents[S any](t *testing.T, agents ...*aix.Agent[S]) string {
 	t.Helper()
-	mux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
+	mux := http.NewServeMux()
 	for _, a := range agents {
-		genkithttpx.HandleAgent(mux, a)
+		for _, rt := range genkithttpx.AgentRoutes("/agents/"+a.Name(), a) {
+			mux.Handle(rt.Pattern(), rt.Handler)
+		}
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

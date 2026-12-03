@@ -14,10 +14,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package genkithttp_test
+package genkithttp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,7 +37,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
-	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
@@ -61,9 +59,9 @@ func TestNewHandler_PanicsOnInvalidArgs(t *testing.T) {
 		name string
 		fn   func()
 	}{
-		{"nil action", func() { genkithttp.NewHandler(nil) }},
-		{"negative heartbeat", func() { genkithttp.NewHandler(flow, genkithttp.WithHeartbeat(-time.Second)) }},
-		{"negative stream timeout", func() { genkithttp.NewHandler(flow, genkithttp.WithStreamTimeout(-time.Second)) }},
+		{"nil action", func() { NewHandler(nil) }},
+		{"negative heartbeat", func() { NewHandler(flow, withHeartbeat(-time.Second)) }},
+		{"negative stream timeout", func() { NewHandler(flow, withStreamTimeout(-time.Second)) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,7 +86,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("unary POST with valid JSON returns 200 and trace headers", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow)
+		h := NewHandler(echoFlow)
 		req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"data":"hello"}`))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -103,10 +101,10 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 		if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
 			t.Errorf("Content-Type = %q, want application/json", ct)
 		}
-		if resp.Header.Get(genkithttp.HeaderTraceID) == "" {
+		if resp.Header.Get(HeaderTraceID) == "" {
 			t.Error("missing X-Genkit-Trace-Id header on unary response")
 		}
-		if resp.Header.Get(genkithttp.HeaderSpanID) == "" {
+		if resp.Header.Get(HeaderSpanID) == "" {
 			t.Error("missing X-Genkit-Span-Id header on unary response")
 		}
 		var out struct {
@@ -121,7 +119,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("chunked / HTTP2 request body (ContentLength == -1) decodes properly", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow)
+		h := NewHandler(echoFlow)
 		req := httptest.NewRequest(http.MethodPost, "/echo", io.NopCloser(strings.NewReader(`{"data":"chunked-payload"}`)))
 		req.ContentLength = -1
 		w := httptest.NewRecorder()
@@ -139,7 +137,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("empty bodies succeed", func(t *testing.T) {
-		h := genkithttp.NewHandler(emptyFlow)
+		h := NewHandler(emptyFlow)
 		for _, tc := range []struct {
 			name string
 			body io.Reader
@@ -163,7 +161,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("oversized body exceeding WithMaxBodyBytes returns 413", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow, genkithttp.WithMaxBodyBytes(16))
+		h := NewHandler(echoFlow, WithMaxBodyBytes(16))
 		req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"data":"this payload is way over 16 bytes"}`))
 		w := httptest.NewRecorder()
 
@@ -179,7 +177,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("WithMaxBodyBytes(0) disables limit", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow, genkithttp.WithMaxBodyBytes(0))
+		h := NewHandler(echoFlow, WithMaxBodyBytes(0))
 		big := strings.Repeat("a", 1024)
 		req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"data":"`+big+`"}`))
 		w := httptest.NewRecorder()
@@ -191,7 +189,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("malformed JSON returns 400 INVALID_ARGUMENT", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow)
+		h := NewHandler(echoFlow)
 		req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"data":invalid}`))
 		w := httptest.NewRecorder()
 
@@ -207,7 +205,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("non-POST methods return 405 with Allow: POST", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow)
+		h := NewHandler(echoFlow)
 		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 			t.Run(method, func(t *testing.T) {
 				req := httptest.NewRequest(method, "/echo", nil)
@@ -229,7 +227,7 @@ func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	})
 
 	t.Run("init on non-bidi flow returns 400 before SSE", func(t *testing.T) {
-		h := genkithttp.NewHandler(echoFlow)
+		h := NewHandler(echoFlow)
 		for _, stream := range []bool{false, true} {
 			req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"data":"hi","init":{"k":"v"}}`))
 			if stream {
@@ -259,7 +257,7 @@ func TestHandler_BidiInitEnvelope(t *testing.T) {
 			}
 			return "done", nil
 		})
-	h := genkithttp.NewHandler(bidi)
+	h := NewHandler(bidi)
 
 	t.Run("unary with init", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"data":"hi","init":{"prefix":">> "}}`))
@@ -347,7 +345,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 		})
 
 	t.Run("Accept and query negotiation", func(t *testing.T) {
-		h := genkithttp.NewHandler(streamFlow)
+		h := NewHandler(streamFlow)
 		triggers := []struct {
 			name   string
 			url    string
@@ -392,10 +390,10 @@ func TestHandler_SSEStreaming(t *testing.T) {
 					t.Errorf("Transfer-Encoding header set to %q, must be empty", got)
 				}
 				// Trace headers must be set on SSE responses too.
-				if resp.Header.Get(genkithttp.HeaderTraceID) == "" {
+				if resp.Header.Get(HeaderTraceID) == "" {
 					t.Error("missing X-Genkit-Trace-Id header on SSE response")
 				}
-				if resp.Header.Get(genkithttp.HeaderSpanID) == "" {
+				if resp.Header.Get(HeaderSpanID) == "" {
 					t.Error("missing X-Genkit-Span-Id header on SSE response")
 				}
 
@@ -408,7 +406,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 	})
 
 	t.Run("invalid stream query param returns 400", func(t *testing.T) {
-		h := genkithttp.NewHandler(streamFlow)
+		h := NewHandler(streamFlow)
 		req := httptest.NewRequest(http.MethodPost, "/letters?stream=nope", strings.NewReader(`{"data":"a"}`))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -418,7 +416,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 	})
 
 	t.Run("flushes and clears write deadline through wrapped ResponseWriter", func(t *testing.T) {
-		h := genkithttp.NewHandler(streamFlow, genkithttp.WithHeartbeat(0))
+		h := NewHandler(streamFlow, withHeartbeat(0))
 		inner := &trackingResponseWriter{ResponseRecorder: httptest.NewRecorder()}
 		wrapped := &wrappedResponseWriter{inner: inner}
 
@@ -445,7 +443,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 				return "done", nil
 			})
 
-		h := genkithttp.NewHandler(slowFlow, genkithttp.WithHeartbeat(15*time.Millisecond))
+		h := NewHandler(slowFlow, withHeartbeat(15*time.Millisecond))
 		req := httptest.NewRequest(http.MethodPost, "/slow?stream=true", strings.NewReader(`{"data":"go"}`))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -459,7 +457,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 		}
 	})
 
-	t.Run("mid-stream error emits SSE error frame and invokes OnError without ErrorEncoder", func(t *testing.T) {
+	t.Run("mid-stream error emits SSE error frame and invokes OnError", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
 		sentinel := errors.New("secret database credentials failed")
 		failFlow := genkit.DefineStreamingFlow(g, "midStreamFail",
@@ -469,15 +467,10 @@ func TestHandler_SSEStreaming(t *testing.T) {
 			})
 
 		var onErrCalled error
-		encoderCalled := false
-		h := genkithttp.NewHandler(failFlow,
-			genkithttp.WithHeartbeat(0),
-			genkithttp.WithOnError(func(_ context.Context, _ *http.Request, err error) {
+		h := NewHandler(failFlow,
+			withHeartbeat(0),
+			WithOnError(func(_ *http.Request, err error) {
 				onErrCalled = err
-			}),
-			genkithttp.WithErrorEncoder(func(w http.ResponseWriter, r *http.Request, err error) {
-				encoderCalled = true
-				genkithttp.WriteError(w, err)
 			}),
 		)
 
@@ -487,9 +480,6 @@ func TestHandler_SSEStreaming(t *testing.T) {
 
 		if w.Code != http.StatusOK {
 			t.Errorf("status = %d, want 200 (headers already committed)", w.Code)
-		}
-		if encoderCalled {
-			t.Error("ErrorEncoder must not be invoked for mid-stream errors")
 		}
 		if !errors.Is(onErrCalled, sentinel) {
 			t.Errorf("OnError got %v, want original unredacted %v", onErrCalled, sentinel)
@@ -539,7 +529,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				var observed error
-				h := genkithttp.NewHandler(tc.flow, genkithttp.WithOnError(func(_ context.Context, _ *http.Request, err error) {
+				h := NewHandler(tc.flow, WithOnError(func(_ *http.Request, err error) {
 					observed = err
 				}))
 				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"data":"x"}`))
@@ -566,7 +556,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 
 	t.Run("public error preserves status and message", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
-		h := genkithttp.NewHandler(publicFlow)
+		h := NewHandler(publicFlow)
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"data":"x"}`))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -582,7 +572,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 
 	t.Run("dev environment preserves full internal message", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "dev")
-		h := genkithttp.NewHandler(unclassifiedFlow)
+		h := NewHandler(unclassifiedFlow)
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"data":"x"}`))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -596,7 +586,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
 
 		w := httptest.NewRecorder()
-		genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
+		WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("status = %d, want 401", w.Code)
 		}
@@ -607,7 +597,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 		// Typed nil *status.Error must never report 200 OK.
 		var typedNil *status.Error
 		w2 := httptest.NewRecorder()
-		genkithttp.WriteError(w2, error(typedNil))
+		WriteError(w2, error(typedNil))
 		if w2.Code != http.StatusInternalServerError {
 			t.Errorf("typed nil status = %d, want 500", w2.Code)
 		}
@@ -617,22 +607,9 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 
 		// MaxBytesError -> 413.
 		w3 := httptest.NewRecorder()
-		genkithttp.WriteError(w3, &http.MaxBytesError{Limit: 10})
+		WriteError(w3, &http.MaxBytesError{Limit: 10})
 		if w3.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("MaxBytesError status = %d, want 413", w3.Code)
-		}
-	})
-
-	t.Run("WithErrorEncoder overrides pre-stream error formatting", func(t *testing.T) {
-		h := genkithttp.NewHandler(publicFlow, genkithttp.WithErrorEncoder(func(w http.ResponseWriter, _ *http.Request, err error) {
-			w.WriteHeader(http.StatusTeapot)
-			_, _ = w.Write([]byte("custom:" + err.Error()))
-		}))
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"data":"x"}`))
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
-		if w.Code != http.StatusTeapot || w.Body.String() != "custom:upgrade to pro plan" {
-			t.Errorf("got status=%d body=%q", w.Code, w.Body.String())
 		}
 	})
 }
@@ -702,7 +679,7 @@ func TestHandler_ClientDisconnectLogging(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(prev) })
 
 			started := make(chan struct{})
-			h := genkithttp.NewHandler(defineFlow(fmt.Sprintf("disconnect%d", i), tt.selfCancel, started), genkithttp.WithHeartbeat(0))
+			h := NewHandler(defineFlow(fmt.Sprintf("disconnect%d", i), tt.selfCancel, started), withHeartbeat(0))
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -785,7 +762,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		defer inner.Close()
 		sm := &tenantStreamManager{inner: inner, tenantKey: tenantKey, owners: map[string]string{}}
 
-		h := genkithttp.NewHandler(streamingFlow, genkithttp.WithStreamManager(sm), genkithttp.WithHeartbeat(0))
+		h := NewHandler(streamingFlow, withStreamManager(sm), withHeartbeat(0))
 
 		// First request as tenant-A.
 		req1 := httptest.NewRequest(http.MethodPost, "/durable?stream=true", strings.NewReader(`{"data":"ab"}`))
@@ -793,11 +770,11 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		w1 := httptest.NewRecorder()
 		h.ServeHTTP(w1, req1)
 
-		streamID := w1.Header().Get(genkithttp.HeaderStreamID)
+		streamID := w1.Header().Get(HeaderStreamID)
 		if streamID == "" {
 			t.Fatal("missing X-Genkit-Stream-Id header")
 		}
-		if w1.Header().Get(genkithttp.HeaderTraceID) == "" {
+		if w1.Header().Get(HeaderTraceID) == "" {
 			t.Error("missing X-Genkit-Trace-Id header on durable stream")
 		}
 		wantBody := "data: {\"message\":\"a\"}\n\ndata: {\"message\":\"b\"}\n\ndata: {\"result\":\"ab-done\"}\n\n"
@@ -807,7 +784,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 
 		// Reconnect as tenant-B -> 403 PERMISSION_DENIED.
 		reqForbidden := httptest.NewRequest(http.MethodPost, "/durable?stream=true", nil)
-		reqForbidden.Header.Set(genkithttp.HeaderStreamID, streamID)
+		reqForbidden.Header.Set(HeaderStreamID, streamID)
 		reqForbidden = reqForbidden.WithContext(tenantKey.WithValue(reqForbidden.Context(), "tenant-B"))
 		wForbidden := httptest.NewRecorder()
 		h.ServeHTTP(wForbidden, reqForbidden)
@@ -817,7 +794,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 
 		// Reconnect as tenant-A -> replays all chunks + result.
 		req2 := httptest.NewRequest(http.MethodPost, "/durable?stream=true", nil)
-		req2.Header.Set(genkithttp.HeaderStreamID, streamID)
+		req2.Header.Set(HeaderStreamID, streamID)
 		req2 = req2.WithContext(tenantKey.WithValue(req2.Context(), "tenant-A"))
 		w2 := httptest.NewRecorder()
 		h.ServeHTTP(w2, req2)
@@ -827,7 +804,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 
 		// Unknown stream ID -> 204 No Content.
 		req3 := httptest.NewRequest(http.MethodPost, "/durable?stream=true", nil)
-		req3.Header.Set(genkithttp.HeaderStreamID, "unknown-id")
+		req3.Header.Set(HeaderStreamID, "unknown-id")
 		w3 := httptest.NewRecorder()
 		h.ServeHTTP(w3, req3)
 		if w3.Code != http.StatusNoContent {
@@ -835,7 +812,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		}
 	})
 
-	t.Run("enforces WithStreamTimeout on detached run after client disconnect", func(t *testing.T) {
+	t.Run("bounds a detached run by its timeout and reports its failure once", func(t *testing.T) {
 		started := make(chan struct{})
 		var timedOut atomic.Bool
 		finished := make(chan struct{})
@@ -854,10 +831,12 @@ func TestHandler_DurableStreaming(t *testing.T) {
 
 		sm := streaming.NewInMemoryStreamManager()
 		defer sm.Close()
-		h := genkithttp.NewHandler(hangingFlow,
-			genkithttp.WithStreamManager(sm),
-			genkithttp.WithStreamTimeout(60*time.Millisecond),
-			genkithttp.WithHeartbeat(10*time.Millisecond),
+		reported := make(chan error, 2)
+		h := NewHandler(hangingFlow,
+			withStreamManager(sm),
+			withStreamTimeout(60*time.Millisecond),
+			withHeartbeat(10*time.Millisecond),
+			WithOnError(func(_ *http.Request, err error) { reported <- err }),
 		)
 
 		reqCtx, cancelReq := context.WithCancel(context.Background())
@@ -887,6 +866,35 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		}
 		if !timedOut.Load() {
 			t.Error("expected detached flow context to fail with context.DeadlineExceeded")
+		}
+
+		// No client is left to receive the failure, so the handler reports it.
+		select {
+		case err := <-reported:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("OnError got %v, want context.DeadlineExceeded", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("failure of the detached run was not reported to OnError")
+		}
+
+		// A reconnect replays the stored error to the client without
+		// reporting the same failure again.
+		streamID := w.Header().Get(HeaderStreamID)
+		if streamID == "" {
+			t.Fatal("missing X-Genkit-Stream-Id header")
+		}
+		rreq := httptest.NewRequest(http.MethodPost, "/hang?stream=true", nil)
+		rreq.Header.Set(HeaderStreamID, streamID)
+		rw := httptest.NewRecorder()
+		h.ServeHTTP(rw, rreq)
+		if !strings.Contains(rw.Body.String(), `data: {"error":`) {
+			t.Errorf("reconnect body = %q, want an SSE error frame", rw.Body.String())
+		}
+		select {
+		case err := <-reported:
+			t.Errorf("reconnect reported the stored error again: %v", err)
+		default:
 		}
 	})
 }
@@ -923,7 +931,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 		})
 	}
 
-	h := mw(genkithttp.NewHandler(flow))
+	h := mw(NewHandler(flow))
 	req := httptest.NewRequest(http.MethodPost, "/ctxFlow", strings.NewReader(`{"data":"go"}`))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -947,60 +955,4 @@ func TestHandler_ContextPropagation(t *testing.T) {
 	if got != "dev-ui-user:dev" {
 		t.Errorf("got %q, want %q", got, "dev-ui-user:dev")
 	}
-}
-
-func TestLowLevelWireHelpers(t *testing.T) {
-	t.Run("WriteResult encodes JSON result envelope", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		if err := genkithttp.WriteResult(w, map[string]int{"n": 7}); err != nil {
-			t.Fatalf("WriteResult: %v", err)
-		}
-		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" {
-			t.Errorf("status=%d ct=%q", w.Code, w.Header().Get("Content-Type"))
-		}
-		if strings.TrimSpace(w.Body.String()) != `{"result":{"n":7}}` {
-			t.Errorf("body = %q", w.Body.String())
-		}
-	})
-
-	t.Run("SSEWriter frames messages, comments, result, and error", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		sse := genkithttp.NewSSEWriter(w)
-		defer sse.Close()
-
-		if err := sse.WriteComment("hello"); err != nil {
-			t.Fatal(err)
-		}
-		if err := sse.WriteMessage("chunk"); err != nil {
-			t.Fatal(err)
-		}
-		if err := sse.WriteResult(42); err != nil {
-			t.Fatal(err)
-		}
-		want := ": hello\n\ndata: {\"message\":\"chunk\"}\n\ndata: {\"result\":42}\n\n"
-		if w.Body.String() != want {
-			t.Errorf("got:\n%q\nwant:\n%q", w.Body.String(), want)
-		}
-	})
-
-	t.Run("DecodeRequest reads bytes without Content-Length", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/", io.NopCloser(bytes.NewBufferString(`{"data":[1,2]}`)))
-		req.ContentLength = -1
-		got, err := genkithttp.DecodeRequest(httptest.NewRecorder(), req, 1024)
-		if err != nil {
-			t.Fatalf("DecodeRequest: %v", err)
-		}
-		if string(got.Data) != `[1,2]` {
-			t.Errorf("Data = %s, want [1,2]", got.Data)
-		}
-	})
-
-	t.Run("WantsStream reports false for non-streaming request", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/flow", nil)
-		req.Header.Set("Accept", "application/json")
-		want, err := genkithttp.WantsStream(req)
-		if err != nil || want {
-			t.Errorf("WantsStream = (%v, %v), want (false, nil)", want, err)
-		}
-	})
 }

@@ -19,151 +19,128 @@ package exp
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"reflect"
 	"strings"
 
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
-// AgentOption configures [HandleAgent].
-type AgentOption interface {
-	applyAgent(*agentConfig) error
+// Agent is an agent that [AgentRoutes] can serve: the agent action itself and
+// its snapshot companion actions. [github.com/genkit-ai/genkit-go/v2/ai/exp.Agent]
+// implements it for every state type.
+type Agent interface {
+	api.Action
+	// GetSnapshotAction returns the action that reads a snapshot, or nil.
+	GetSnapshotAction() api.Action
+	// WaitForSnapshotAction returns the action that waits for a snapshot to
+	// settle, or nil.
+	WaitForSnapshotAction() api.Action
+	// AbortAction returns the action that aborts a detached invocation, or nil.
+	AbortAction() api.Action
 }
 
-type agentConfig struct {
-	path                string
-	pathSet             bool
-	hideGetSnapshot     bool
-	hideWaitForSnapshot bool
-	hideAbort           bool
-	routeOpts           []genkithttp.RouteOption
+// Route is one HTTP route of an agent's serving layout. Mount it on any
+// router: Handler is a plain [http.Handler].
+type Route struct {
+	// Method is always "POST".
+	Method string
+	// Path is the route path, such as "/agents/chat/getSnapshot".
+	Path string
+	// Handler serves the route.
+	Handler http.Handler
 }
 
-type agentOptionFunc func(*agentConfig) error
-
-func (f agentOptionFunc) applyAgent(c *agentConfig) error { return f(c) }
-
-// WithPath overrides the base path where [HandleAgent] mounts the agent
-// (default: "/" + agent.Name()). Must start with "/" and not end with "/"
-// unless "/". Companion routes are mounted at <path>/getSnapshot,
-// <path>/waitForSnapshot, and <path>/abort.
-func WithPath(path string) AgentOption {
-	return agentOptionFunc(func(c *agentConfig) error {
-		if path == "" {
-			return errors.New("route path must not be empty")
-		}
-		if !strings.HasPrefix(path, "/") {
-			return fmt.Errorf("route path %q must start with \"/\"", path)
-		}
-		if len(path) > 1 && strings.HasSuffix(path, "/") {
-			return fmt.Errorf("route path %q must not end with \"/\"", path)
-		}
-		c.path = path
-		c.pathSet = true
-		return nil
-	})
+// Pattern returns the route as an [http.ServeMux] pattern, such as
+// "POST /agents/chat". For the root path it returns "POST /{$}", which
+// matches "/" only.
+func (r Route) Pattern() string {
+	if r.Path == "/" {
+		return r.Method + " /{$}"
+	}
+	return r.Method + " " + r.Path
 }
 
-// HideGetSnapshot prevents [HandleAgent] from mounting the <base>/getSnapshot
-// companion route even when the agent has a session store.
-func HideGetSnapshot() AgentOption {
-	return agentOptionFunc(func(c *agentConfig) error {
-		c.hideGetSnapshot = true
-		return nil
-	})
-}
-
-// HideWaitForSnapshot prevents [HandleAgent] from mounting the
-// <base>/waitForSnapshot companion route even when the agent has a session
-// store.
-func HideWaitForSnapshot() AgentOption {
-	return agentOptionFunc(func(c *agentConfig) error {
-		c.hideWaitForSnapshot = true
-		return nil
-	})
-}
-
-// HideAbort prevents [HandleAgent] from mounting the <base>/abort companion
-// route even when the agent's session store supports abort.
-func HideAbort() AgentOption {
-	return agentOptionFunc(func(c *agentConfig) error {
-		c.hideAbort = true
-		return nil
-	})
-}
-
-// WithRouteOptions forwards [genkithttp.RouteOption] values (such as
-// [genkithttp.WithStreamManager], [genkithttp.WithMaxBodyBytes],
-// [genkithttp.WithHeartbeat], and [genkithttp.WithOnError]) to the mounted
-// agent routes. [genkithttp.WithStreamManager] applies only to the primary turn
-// route; companion routes are always served without a stream manager.
-func WithRouteOptions(opts ...genkithttp.RouteOption) AgentOption {
-	return agentOptionFunc(func(c *agentConfig) error {
-		c.routeOpts = append(c.routeOpts, opts...)
-		return nil
-	})
-}
-
-// HandleAgent mounts an agent's turn route and applicable companion routes on m:
-//   - POST <base>                 (always — runs one turn, unary or SSE)
-//   - POST <base>/getSnapshot     (if agent.GetSnapshotAction() != nil, unless [HideGetSnapshot])
-//   - POST <base>/waitForSnapshot (if agent.WaitForSnapshotAction() != nil, unless [HideWaitForSnapshot])
-//   - POST <base>/abort           (if agent.AbortAction() != nil, unless [HideAbort])
+// AgentRoutes returns the HTTP routes that serve agent a at path:
 //
-// Default <base> is "/" + agent.Name() (overridable via [WithPath]).
-// Panics if m is nil, agent is nil, any option is invalid, or any route path
-// conflicts with an existing route on m.
-func HandleAgent[S any](m *genkithttp.Mux, agent *aix.Agent[S], opts ...AgentOption) {
-	if m == nil {
-		panic("genkithttp/exp.HandleAgent: mux is nil")
+//	POST <path>                  runs one turn (JSON or SSE)
+//	POST <path>/getSnapshot      reads a snapshot      (server-managed agents)
+//	POST <path>/waitForSnapshot  waits for a snapshot  (server-managed agents)
+//	POST <path>/abort            aborts detached work  (stores that support it)
+//
+// A route is present only when the agent has the matching companion action.
+// opts apply to every route, except that [WithStreamManager] applies only to
+// the turn route. Mount the routes on any router:
+//
+//	for _, rt := range genkithttpx.AgentRoutes("/agents/chat", chatAgent) {
+//		mux.Handle(rt.Pattern(), rt.Handler)
+//	}
+//
+// path must start with "/", must not end with "/" unless it is "/", and must
+// not contain "//", whitespace, or any of "?#{}". AgentRoutes panics if path
+// is invalid, a is nil, or an option is invalid.
+func AgentRoutes(path string, a Agent, opts ...genkithttp.HandlerOption) []Route {
+	if err := validatePath(path); err != nil {
+		panic(fmt.Errorf("genkithttp/exp.AgentRoutes: %w", err))
 	}
-	if agent == nil {
-		panic("genkithttp/exp.HandleAgent: agent is nil")
+	if isNil(a) {
+		panic("genkithttp/exp.AgentRoutes: agent is nil")
 	}
 
-	var cfg agentConfig
-	for _, opt := range opts {
-		if opt == nil {
+	routes := []Route{{
+		Method:  http.MethodPost,
+		Path:    path,
+		Handler: genkithttp.NewHandler(a, opts...),
+	}}
+
+	// Companion routes answer in one response; a durable stream manager
+	// belongs to the turn route only.
+	compOpts := append(opts[:len(opts):len(opts)], WithStreamManager(nil))
+	companions := []struct {
+		suffix string
+		action api.Action
+	}{
+		{"/getSnapshot", a.GetSnapshotAction()},
+		{"/waitForSnapshot", a.WaitForSnapshotAction()},
+		{"/abort", a.AbortAction()},
+	}
+	base := strings.TrimSuffix(path, "/")
+	for _, c := range companions {
+		if isNil(c.action) {
 			continue
 		}
-		if err := opt.applyAgent(&cfg); err != nil {
-			panic(fmt.Errorf("genkithttp/exp.HandleAgent: %w", err))
-		}
+		routes = append(routes, Route{
+			Method:  http.MethodPost,
+			Path:    base + c.suffix,
+			Handler: genkithttp.NewHandler(c.action, compOpts...),
+		})
 	}
+	return routes
+}
 
-	basePath := cfg.path
-	if !cfg.pathSet {
-		basePath = "/" + agent.Name()
+func validatePath(path string) error {
+	switch {
+	case path == "":
+		return errors.New("path must not be empty")
+	case !strings.HasPrefix(path, "/"):
+		return fmt.Errorf("path %q must start with \"/\"", path)
+	case len(path) > 1 && strings.HasSuffix(path, "/"):
+		return fmt.Errorf("path %q must not end with \"/\"", path)
+	case strings.Contains(path, "//"):
+		return fmt.Errorf("path %q must not contain \"//\"", path)
+	case strings.ContainsAny(path, "?#{} \t\r\n"):
+		return fmt.Errorf("path %q must not contain whitespace or any of \"?#{}\"", path)
 	}
+	return nil
+}
 
-	turnOpts := make([]genkithttp.RouteOption, 0, len(cfg.routeOpts)+1)
-	turnOpts = append(turnOpts, cfg.routeOpts...)
-	turnOpts = append(turnOpts, genkithttp.WithPath(basePath))
-	genkithttp.HandleAction(m, agent, turnOpts...)
-
-	mountCompanion := func(suffix string, action api.Action) {
-		if action == nil {
-			return
-		}
-		path := basePath + suffix
-		if basePath == "/" {
-			path = suffix
-		}
-		compOpts := make([]genkithttp.RouteOption, 0, len(cfg.routeOpts)+2)
-		compOpts = append(compOpts, cfg.routeOpts...)
-		// Durable stream managers apply only to the primary turn route.
-		compOpts = append(compOpts, genkithttp.WithStreamManager(nil), genkithttp.WithPath(path))
-		genkithttp.HandleAction(m, action, compOpts...)
+// isNil reports whether v is nil, including a typed nil pointer in an
+// interface.
+func isNil(v any) bool {
+	if v == nil {
+		return true
 	}
-
-	if !cfg.hideGetSnapshot {
-		mountCompanion("/getSnapshot", agent.GetSnapshotAction())
-	}
-	if !cfg.hideWaitForSnapshot {
-		mountCompanion("/waitForSnapshot", agent.WaitForSnapshotAction())
-	}
-	if !cfg.hideAbort {
-		mountCompanion("/abort", agent.AbortAction())
-	}
+	rv := reflect.ValueOf(v)
+	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }

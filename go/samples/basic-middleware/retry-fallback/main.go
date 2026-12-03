@@ -49,6 +49,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -110,11 +111,11 @@ func main() {
 			return text, nil
 		})
 
-	mux := genkithttp.NewMux()
+	mux := http.NewServeMux()
 	for _, a := range genkit.ListFlows(g) {
-		genkithttp.HandleAction(mux, a)
+		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
-	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }
