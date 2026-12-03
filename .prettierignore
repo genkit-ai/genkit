@@ -3,6 +3,8 @@
 .prettierrc.yaml
 docs/*
 genkit-tools/genkit-schema.json
+# Written by `pnpm lint:baseline` (dependency-cruiser), keep its formatting.
+js/genkit/.dependency-cruiser-known-violations.json
 go/
 pnpm-lock.yaml
 public/

@@ -19,7 +19,7 @@
     "build": "genversion -esf src/core/__codegen/version.ts && rimraf ./lib && tsc",
     "build:watch": "tsc --watch",
     "genversion": "genversion -esf src/core/__codegen/version.ts",
-    "lint": "depcruise src tests --config .dependency-cruiser.cjs --ignore-known",
+    "lint": "node scripts/depcruise.mjs src tests --config .dependency-cruiser.cjs --ignore-known",
     "lint:baseline": "depcruise src tests --config .dependency-cruiser.cjs --baseline --baseline-mode shrink-only",
     "test": "pnpm lint && tsc -p tsconfig.test.json && node --import tsx --test \"tests/**/*_test.ts\"",
     "test:watch": "node --watch --import tsx --test \"tests/**/*_test.ts\"",

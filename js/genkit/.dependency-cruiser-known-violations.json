@@ -4,7 +4,10 @@
     "from": "src/ai/generate.ts",
     "to": "src/ai/generate/action.ts",
     "unresolvedTo": "./generate/action.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -12,11 +15,17 @@
     "cycle": [
       {
         "name": "src/ai/generate/action.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -25,7 +34,10 @@
     "from": "src/ai/generate.ts",
     "to": "src/ai/generate/middleware.ts",
     "unresolvedTo": "./generate/middleware.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -33,15 +45,24 @@
     "cycle": [
       {
         "name": "src/ai/generate/middleware.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/genkit-ai.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -50,7 +71,10 @@
     "from": "src/ai/generate.ts",
     "to": "src/ai/generate/response.ts",
     "unresolvedTo": "./generate/response.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -58,11 +82,17 @@
     "cycle": [
       {
         "name": "src/ai/generate/response.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -71,7 +101,10 @@
     "from": "src/ai/generate.ts",
     "to": "src/ai/model.ts",
     "unresolvedTo": "./model.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -79,15 +112,24 @@
     "cycle": [
       {
         "name": "src/ai/model.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate/action.ts",
-        "dependencyTypes": ["local", "export"]
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
       },
       {
         "name": "src/ai/generate.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -96,7 +138,10 @@
     "from": "src/ai/generate.ts",
     "to": "src/ai/prompt.ts",
     "unresolvedTo": "./prompt.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -104,11 +149,17 @@
     "cycle": [
       {
         "name": "src/ai/prompt.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -117,7 +168,10 @@
     "from": "src/ai/generate/action.ts",
     "to": "src/ai/generate/middleware.ts",
     "unresolvedTo": "./middleware.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -125,19 +179,31 @@
     "cycle": [
       {
         "name": "src/ai/generate/middleware.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/genkit-ai.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate/action.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -146,7 +212,10 @@
     "from": "src/ai/generate/action.ts",
     "to": "src/ai/model.ts",
     "unresolvedTo": "../model.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -154,11 +223,17 @@
     "cycle": [
       {
         "name": "src/ai/model.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate/action.ts",
-        "dependencyTypes": ["local", "export"]
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
       }
     ]
   },
@@ -167,7 +242,10 @@
     "from": "src/ai/generate/middleware.ts",
     "to": "src/ai/model.ts",
     "unresolvedTo": "../model.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -175,15 +253,24 @@
     "cycle": [
       {
         "name": "src/ai/model.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/ai/generate/action.ts",
-        "dependencyTypes": ["local", "export"]
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
       },
       {
         "name": "src/ai/generate/middleware.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -192,7 +279,10 @@
     "from": "src/core/action.ts",
     "to": "src/core/context.ts",
     "unresolvedTo": "./context.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -200,11 +290,17 @@
     "cycle": [
       {
         "name": "src/core/context.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/action.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -213,7 +309,10 @@
     "from": "src/core/background-action.ts",
     "to": "src/core/registry.ts",
     "unresolvedTo": "./registry.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -221,11 +320,17 @@
     "cycle": [
       {
         "name": "src/core/registry.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/background-action.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -234,7 +339,10 @@
     "from": "src/core/dynamic-action-provider.ts",
     "to": "src/core/registry.ts",
     "unresolvedTo": "./registry.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -242,11 +350,17 @@
     "cycle": [
       {
         "name": "src/core/registry.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/dynamic-action-provider.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -255,7 +369,10 @@
     "from": "src/core/index.ts",
     "to": "src/core/reflection.ts",
     "unresolvedTo": "./reflection.js",
-    "dependencyTypes": ["local", "export"],
+    "dependencyTypes": [
+      "local",
+      "export"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -263,11 +380,17 @@
     "cycle": [
       {
         "name": "src/core/reflection.ts",
-        "dependencyTypes": ["local", "export"]
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
       },
       {
         "name": "src/core/index.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -276,7 +399,10 @@
     "from": "src/core/reflection-v2.ts",
     "to": "src/core/index.ts",
     "unresolvedTo": "./index.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -284,15 +410,24 @@
     "cycle": [
       {
         "name": "src/core/index.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/reflection.ts",
-        "dependencyTypes": ["local", "export"]
+        "dependencyTypes": [
+          "local",
+          "export"
+        ]
       },
       {
         "name": "src/core/reflection-v2.ts",
-        "dependencyTypes": ["local", "dynamic-import"]
+        "dependencyTypes": [
+          "local",
+          "dynamic-import"
+        ]
       }
     ]
   },
@@ -301,7 +436,10 @@
     "from": "src/core/tracing/direct-instrumentation.ts",
     "to": "src/core/logging.ts",
     "unresolvedTo": "../logging.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -309,15 +447,24 @@
     "cycle": [
       {
         "name": "src/core/logging.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/tracing/instrumentation.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/tracing/direct-instrumentation.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -326,7 +473,10 @@
     "from": "src/core/tracing/direct-instrumentation.ts",
     "to": "src/core/tracing/telemetry-server.ts",
     "unresolvedTo": "./telemetry-server.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -334,19 +484,31 @@
     "cycle": [
       {
         "name": "src/core/tracing/telemetry-server.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/logging.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/tracing/instrumentation.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/tracing/direct-instrumentation.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   },
@@ -355,7 +517,10 @@
     "from": "src/core/tracing/instrumentation.ts",
     "to": "src/core/tracing/telemetry-server.ts",
     "unresolvedTo": "./telemetry-server.js",
-    "dependencyTypes": ["local", "import"],
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
     "rule": {
       "severity": "error",
       "name": "no-circular"
@@ -363,15 +528,24 @@
     "cycle": [
       {
         "name": "src/core/tracing/telemetry-server.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/logging.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       },
       {
         "name": "src/core/tracing/instrumentation.ts",
-        "dependencyTypes": ["local", "import"]
+        "dependencyTypes": [
+          "local",
+          "import"
+        ]
       }
     ]
   }
