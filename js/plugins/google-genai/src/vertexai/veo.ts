@@ -132,7 +132,6 @@ const VEO_INFO: ModelInfo = {
     tools: false,
     systemRole: false,
     output: ['media'],
-    longRunning: true,
   },
 };
 

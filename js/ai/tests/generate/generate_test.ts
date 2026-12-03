@@ -2387,10 +2387,9 @@ describe('generateOperation', () => {
     registry.apiStability = 'beta';
   });
 
-  function defineBkgModel(name: string, longRunning?: boolean) {
+  it('returns the operation of a background model', async () => {
     defineBackgroundModel(registry, {
-      name,
-      supports: { longRunning },
+      name: 'bkgModel',
       async start() {
         return { id: 'op-1' };
       },
@@ -2398,10 +2397,6 @@ describe('generateOperation', () => {
         return operation;
       },
     });
-  }
-
-  it('returns the operation of a model that supports long-running operations', async () => {
-    defineBkgModel('bkgModel', true);
 
     const operation = await generateOperation(registry, {
       model: 'bkgModel',
@@ -2412,11 +2407,14 @@ describe('generateOperation', () => {
     assert.strictEqual(operation.action, '/background-model/bkgModel');
   });
 
-  it('rejects a model without long-running support', async () => {
-    defineBkgModel('plainBkgModel');
+  it('rejects a regular model', async () => {
+    defineModel(registry, { name: 'plainModel' }, async () => ({
+      message: { role: 'model', content: [{ text: 'hi' }] },
+      finishReason: 'stop',
+    }));
 
     await assert.rejects(
-      generateOperation(registry, { model: 'plainBkgModel', prompt: 'go' }),
+      generateOperation(registry, { model: 'plainModel', prompt: 'go' }),
       (err: unknown) =>
         err instanceof GenkitError &&
         err.status === 'INVALID_ARGUMENT' &&

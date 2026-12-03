@@ -105,7 +105,6 @@ const DEEP_RESEARCH_INFO: ModelInfo = {
     toolChoice: false,
     systemRole: false,
     output: ['text', 'media'],
-    longRunning: true,
   },
 };
 

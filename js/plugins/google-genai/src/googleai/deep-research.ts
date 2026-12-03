@@ -170,7 +170,6 @@ const DEEP_RESEARCH_INFO: ModelInfo = {
     toolChoice: false,
     systemRole: false,
     output: ['text'],
-    longRunning: true,
   },
 };
 
@@ -197,7 +196,6 @@ const ADVANCED_DEEP_RESEARCH_INFO: ModelInfo = {
     toolChoice: false,
     systemRole: false,
     output: ['text', 'media'],
-    longRunning: true,
   },
 };
 
