@@ -70,7 +70,10 @@
     "genkit-ui",
     "lib",
     "src",
-    "*"
+    "*",
+    "!scripts",
+    "!.dependency-cruiser.cjs",
+    "!.dependency-cruiser-known-violations.json"
   ],
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
