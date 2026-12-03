@@ -219,12 +219,6 @@ export class Runner extends BaseRunner<RunnerTypes> {
     modelName: string,
     request: GenerateRequest<typeof AnthropicConfigSchema>
   ): MessageCreateParamsNonStreaming {
-    if (request.output?.format && request.output.format !== 'text') {
-      throw new Error(
-        `Only text output format is supported for Claude models currently`
-      );
-    }
-
     const { system, messages } = this.toAnthropicMessages(request.messages);
     const mappedModelName =
       request.config?.version ?? checkModelName(modelName);
@@ -263,6 +257,8 @@ export class Runner extends BaseRunner<RunnerTypes> {
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
       ...restConfig,
+      // After restConfig so the schema format is not overwritten.
+      output_config: this.toAnthropicOutputConfig(request),
     };
 
     return removeUndefinedProperties(body);
@@ -272,12 +268,6 @@ export class Runner extends BaseRunner<RunnerTypes> {
     modelName: string,
     request: GenerateRequest<typeof AnthropicConfigSchema>
   ): MessageCreateParamsStreaming {
-    if (request.output?.format && request.output.format !== 'text') {
-      throw new Error(
-        `Only text output format is supported for Claude models currently`
-      );
-    }
-
     const { system, messages } = this.toAnthropicMessages(request.messages);
     const mappedModelName =
       request.config?.version ?? checkModelName(modelName);
@@ -318,6 +308,8 @@ export class Runner extends BaseRunner<RunnerTypes> {
       tools: request.tools?.map((tool) => this.toAnthropicTool(tool)),
       thinking: thinkingConfig,
       ...restConfig,
+      // After restConfig so the schema format is not overwritten.
+      output_config: this.toAnthropicOutputConfig(request),
     };
 
     return removeUndefinedProperties(body);

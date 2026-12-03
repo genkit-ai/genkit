@@ -183,6 +183,21 @@ describe('trajectory span-parser helpers', () => {
         message: 'Deadline exceeded',
       });
     });
+
+    it.each([
+      { name: 'cancelled -> aborted', raw: 'cancelled', expected: 'aborted' },
+      { name: 'undefined -> undefined', raw: undefined, expected: undefined },
+      {
+        name: 'unrecognized -> unknown',
+        raw: 'content_filter',
+        expected: 'unknown',
+      },
+    ])('normalizes finishReason ($name)', ({ raw, expected }) => {
+      const span = makeModelSpan(
+        raw === undefined ? {} : { finishReason: raw }
+      );
+      expect(getModelOutputData(span).finishReason).toBe(expected);
+    });
   });
 
   describe('isExcludedFromTrajectory', () => {

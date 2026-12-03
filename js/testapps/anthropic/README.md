@@ -12,6 +12,7 @@ src/
     webp.ts           - WEBP image handling demonstration
     pdf.ts            - PDF document processing examples
     vision.ts         - Image/vision analysis examples
+    structured_output.ts - Structured (JSON) output examples
     attention-first-page.pdf - Sample PDF file for testing
     sample-image.png  - Sample image file for vision demo
   beta/
@@ -43,6 +44,7 @@ src/
 - `pnpm run dev:stable:pdf` – Start Dev UI for PDF document processing demo.
 - `pnpm run dev:stable:vision` – Start Dev UI for image/vision analysis demo.
 - `pnpm run dev:stable:prompt-caching` – Start Dev UI for prompt caching demo.
+- `pnpm run dev:stable:structured-output` – Start Dev UI for structured output demo.
 
 ## Flows
 
@@ -79,5 +81,9 @@ Each source file defines flows that can be invoked from the Dev UI or the Genkit
 - `stable-prompt-caching-image` – Caches prompts that combine text and an image.
 - `stable-prompt-caching-pdf` – Caches prompts including PDF file content.
 - `stable-prompt-caching-with-tool-call` – Demonstrates caching with tool-assisted prompts.
+
+### Structured Output
+- `anthropic-stable-generate-person-json` – Generates a person object that matches a schema.
+- `anthropic-stable-generate-person-json-stream` – Streams a person object that matches a schema.
 
 Example: `genkit flow:run anthropic-stable-hello`
