@@ -403,6 +403,21 @@ function toFinishInfo(response: OpenAIResponse): {
 const TOOL_CALL_ITEM_TYPES = new Set(['function_call', 'custom_tool_call']);
 
 /**
+ * Records of tools OpenAI ran itself whose caller-visible result arrives in the
+ * message item alongside them, so they are safe to skip. Every other item type
+ * either asks the caller to act (`local_shell_call`, `computer_call`,
+ * `mcp_approval_request`, ...) or carries output of its own
+ * (`image_generation_call`), and skipping it would lose that silently.
+ */
+const SKIPPABLE_ITEM_TYPES = new Set([
+  'web_search_call',
+  'file_search_call',
+  'code_interpreter_call',
+  'mcp_call',
+  'mcp_list_tools',
+]);
+
+/**
  * Best-effort conversion of json-mode output text into a data part. A response
  * truncated by `max_output_tokens` or a content filter can end with partial
  * JSON, which must surface through the finish reason rather than as a
@@ -428,7 +443,8 @@ function toJsonData(text: string, unwrapRoot: boolean): Part {
  * @param jsonMode Whether the response text is expected to be JSON.
  * @param unwrapRoot Whether to unwrap a schema root wrapped for the host.
  * @returns The converted Genkit GenerateResponseData object.
- * @throws GenkitError if the response failed or asks for a tool call.
+ * @throws GenkitError if the response failed or has an output item that
+ * cannot be skipped or converted.
  */
 export function fromOpenAIResponse(
   response: OpenAIResponse,
@@ -471,9 +487,12 @@ export function fromOpenAIResponse(
         status: 'UNIMPLEMENTED',
         message: `Tool calling is not yet supported on the OpenAI Responses API transport; the model returned a '${item.type}' item.`,
       });
+    } else if (!SKIPPABLE_ITEM_TYPES.has(item.type)) {
+      throw new GenkitError({
+        status: 'UNIMPLEMENTED',
+        message: `The OpenAI Responses API transport does not support '${item.type}' output items.`,
+      });
     }
-    // Records of tools OpenAI ran itself (`web_search_call`, `mcp_call`, ...);
-    // the caller-visible result arrives in the message item alongside them.
   }
 
   const finish = refused

@@ -690,6 +690,63 @@ describe('fromOpenAIResponse', () => {
     );
   });
 
+  test.each([
+    {
+      id: 'lsc_1',
+      type: 'local_shell_call',
+      call_id: 'call_1',
+      status: 'completed',
+      action: { type: 'exec', command: ['ls'], env: {} },
+    },
+    {
+      id: 'cu_1',
+      type: 'computer_call',
+      call_id: 'call_1',
+      status: 'completed',
+      action: { type: 'screenshot' },
+      pending_safety_checks: [],
+    },
+    {
+      id: 'mcpr_1',
+      type: 'mcp_approval_request',
+      server_label: 'docs',
+      name: 'search',
+      arguments: '{}',
+    },
+    {
+      id: 'ig_1',
+      type: 'image_generation_call',
+      status: 'completed',
+      result: 'aGVsbG8=',
+    },
+    { id: 'x_1', type: 'some_future_call' },
+  ])('rejects a response with a $type item', (item) => {
+    const response = fakeResponse({ output: [item as any] });
+
+    expect(() => fromOpenAIResponse(response)).toThrow(
+      expect.objectContaining({
+        status: 'UNIMPLEMENTED',
+        message: expect.stringContaining(item.type),
+      })
+    );
+  });
+
+  test.each([
+    'web_search_call',
+    'file_search_call',
+    'code_interpreter_call',
+    'mcp_call',
+    'mcp_list_tools',
+  ])('skips a %s record', (type) => {
+    const response = fakeResponse({
+      output: [{ id: 'x_1', type } as any, ...textResponse('done').output],
+    });
+
+    expect(fromOpenAIResponse(response).message?.content).toStrictEqual([
+      { text: 'done' },
+    ]);
+  });
+
   test('skips records of tools OpenAI ran itself', () => {
     const response = fakeResponse({
       output: [
@@ -1022,6 +1079,38 @@ describe('openAI plugin routing', () => {
     expect(
       Object.keys(openAI.model('gpt-5.4-pro').configSchema!.shape)
     ).toContain('transport');
+  });
+
+  test('rejects a reply that only asks the caller to run a shell command', async () => {
+    const plugin = openAI({ apiKey: 'key' });
+    const action = await plugin.model('codex-mini-latest');
+    server.setNextResponse({
+      body: fakeResponse({
+        model: 'codex-mini-latest',
+        output: [
+          {
+            id: 'lsc_1',
+            type: 'local_shell_call',
+            call_id: 'call_1',
+            status: 'completed',
+            action: { type: 'exec', command: ['ls'], env: {} },
+          },
+        ],
+      }),
+    });
+
+    await expect(
+      action({
+        messages: [{ role: 'user', content: [{ text: 'list files' }] }],
+        config: { tools: [{ type: 'local_shell' }] },
+      })
+    ).rejects.toMatchObject({
+      status: 'UNIMPLEMENTED',
+      message: expect.stringContaining('local_shell_call'),
+    });
+    expect(server.requests[server.requests.length - 1].body.tools).toEqual([
+      { type: 'local_shell' },
+    ]);
   });
 
   test('sends dual-transport models to the Chat Completions endpoint', async () => {

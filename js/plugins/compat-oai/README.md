@@ -39,7 +39,7 @@ These models are served only over OpenAI's Responses API and are routed there au
 
 - Calls are synchronous (non-background). Long `pro` runs can exceed the SDK default timeout; pass `config: { timeout: <ms> }` to raise it.
 - `store` defaults to `false`. A raw `previous_response_id` can chain off an earlier stored response, but a `store: false` response cannot be chained from later.
-- Function tools are not supported yet; raw `tools`/`tool_choice` config passes through, but a returned function call throws `UNIMPLEMENTED`.
+- Function tools are not supported yet; raw `tools`/`tool_choice` config passes through, but a returned function call, or any other output item that asks the caller to act or carries its own output (such as `local_shell_call` or `image_generation_call`), throws `UNIMPLEMENTED`.
 - Streaming delivers the completed response as a single chunk for now.
 - `temperature`/`topP` are passed through; reasoning models may reject non-default values.
 
