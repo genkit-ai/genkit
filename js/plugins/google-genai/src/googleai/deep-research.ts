@@ -32,6 +32,7 @@ import {
   toInteractionTool,
 } from '../common/interaction-converters.js';
 import { InteractionTool } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { cleanSchema, isKnownKey } from '../common/utils.js';
 import {
   cancelInteraction,
@@ -88,7 +89,7 @@ export const DeepResearchConfigSchema = z
       )
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+      .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
       .describe('The modalities to be used in response.')
       .optional(),
     visualization: z
@@ -177,17 +178,8 @@ export type KnownModels = keyof typeof KNOWN_MODELS; // For autocomplete
 // Models we no longer suggest, but that still work: they still resolve and
 // are still registered as actions, but aren't in the KnownModels type, so
 // they don't show up in autocomplete. Set `stage` on each one (keeping the
-// default `supports`).
-const HIDDEN_MODELS = {
-  // Deprecated; the shutdown date was Oct 23 2026 (changelog, Oct 8 2026),
-  // but it still accepted requests on Oct 27 2026. Remove it once the server
-  // returns 404. Replaced by deep-research-preview-04-2026 and
-  // deep-research-max-preview-04-2026.
-  'deep-research-pro-preview-12-2025': commonRef(
-    'deep-research-pro-preview-12-2025',
-    { ...GENERIC_MODEL.info, stage: 'deprecated' }
-  ),
-} as const;
+// default `supports`). Remove a model once the server returns 404 for it.
+const HIDDEN_MODELS = {} as const;
 
 const ALL_MODELS = {
   ...HIDDEN_MODELS,

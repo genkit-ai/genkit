@@ -26,6 +26,7 @@ import {
   toGeminiSafetySettings,
   toImagenPredictRequest,
   toLyriaPredictRequest,
+  toVeoLocation,
   toVeoMedia,
   toVeoModel,
   toVeoOperationRequest,
@@ -709,6 +710,27 @@ describe('Vertex AI Converters', () => {
       };
       const result = toVeoModel(op);
       assert.strictEqual(result, 'veo-1.0');
+    });
+  });
+
+  describe('toVeoLocation', () => {
+    it('extracts the location from the operation name', () => {
+      assert.strictEqual(
+        toVeoLocation({
+          id: 'projects/p/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/123',
+        }),
+        'us-central1'
+      );
+      assert.strictEqual(
+        toVeoLocation({
+          id: 'projects/p/locations/global/publishers/google/models/veo-3.1-generate-001/operations/123',
+        }),
+        'global'
+      );
+    });
+
+    it('returns undefined when the name has no location', () => {
+      assert.strictEqual(toVeoLocation({ id: 'operations/abcdef' }), undefined);
     });
   });
 
