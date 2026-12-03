@@ -147,7 +147,7 @@ describe('Llama request conversion', () => {
     ]);
   });
 
-  it('should keep zero config values and drop unset ones', () => {
+  it('should keep zero and false config values and drop unset ones', () => {
     const genkitRequest: GenerateRequest<typeof LlamaConfigSchema> = {
       messages: [{ role: 'user', content: [{ text: 'Hello' }] }],
       config: {
@@ -158,6 +158,7 @@ describe('Llama request conversion', () => {
         presencePenalty: 0,
         seed: 0,
         topLogProbs: 0,
+        logProbs: false,
         stopSequences: [],
       },
     };
@@ -172,6 +173,7 @@ describe('Llama request conversion', () => {
       presence_penalty: 0,
       seed: 0,
       top_logprobs: 0,
+      logprobs: false,
     });
   });
 });

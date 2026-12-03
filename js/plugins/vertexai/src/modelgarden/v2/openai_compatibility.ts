@@ -358,7 +358,7 @@ export function toRequestBody(
     const value = bodyRecord[key];
     const isEmpty = Array.isArray(value)
       ? !value.length
-      : !value && value !== 0;
+      : value === undefined || value === null;
     if (isEmpty) delete bodyRecord[key];
   }
   return body;
