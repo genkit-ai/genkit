@@ -24,6 +24,7 @@ import {
   defineAction,
   defineActionAsync,
 } from '../src/action.js';
+import { GenkitError } from '../src/error.js';
 import { initNodeFeatures } from '../src/node.js';
 import { Registry } from '../src/registry.js';
 import { configureInstrumentation } from '../src/tracing.js';
@@ -441,6 +442,28 @@ describe('action schema checks', () => {
           async () => null
         ),
       /inputSchema of tool "legacy" is not supported: found a zod v3 schema/
+    );
+  });
+
+  it('rejects the removed use option', () => {
+    // A config built in a variable skips the excess property check, so a
+    // stale `use` key type-checks and has to be caught at runtime.
+    const config = {
+      name: 'withUse',
+      actionType: 'tool' as const,
+      use: [
+        async (req: unknown, next: (req?: unknown) => Promise<unknown>) =>
+          next(req),
+      ],
+    };
+    assert.throws(
+      () => action(config, async () => null),
+      (e: GenkitError) => {
+        assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+        assert.match(e.message, /'use' is no longer supported/);
+        assert.match(e.message, /tool "withUse"/);
+        return true;
+      }
     );
   });
 });

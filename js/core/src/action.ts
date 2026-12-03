@@ -19,6 +19,7 @@ import * as z from 'zod';
 import { getAsyncContext } from './async-context.js';
 import { Channel, lazy } from './async.js';
 import { getContext, runWithContext, type ActionContext } from './context.js';
+import { GenkitError } from './error.js';
 import type { ActionType, Registry } from './registry.js';
 import {
   assertGenkitSchema,
@@ -390,6 +391,18 @@ export function action<
     typeof config.name === 'string'
       ? config.name
       : `${config.name.pluginId}/${config.name.actionId}`;
+  // Action-level middleware was removed. Typed callers get a compile error,
+  // but plain JS and configs built in a variable would otherwise lose their
+  // middleware silently.
+  if ('use' in config && config.use !== undefined) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        `'use' is no longer supported in action config (${config.actionType} ` +
+        `"${actionName}"). Wrap the action function yourself, or for models ` +
+        `pass generate middleware in generate({ use: [...] }).`,
+    });
+  }
   // Fail early, naming the action, for schemas genkit can't use (typically a
   // plugin bundling zod v3).
   for (const key of [
