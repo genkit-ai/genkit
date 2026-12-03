@@ -10,3 +10,10 @@
 
 - Run `pnpm format` from the repo root to apply Prettier formatting and add missing `Copyright <year> Google LLC` Apache-2.0 headers (`pnpm format:check` to verify; `go fmt -C go ./...` for Go).
 - Use Conventional Commit and PR headers (`<= 120` chars, non-empty scope per `commitlint.config.js`) with scopes prefixed by the workspace directory, e.g. `fix(js/ai): ...`, `fix(genkit-tools/cli): ...`, or `feat(go/ai): ...`.
+
+## pnpm Workspaces & Catalogs
+
+- **Edit shared versions in `pnpm-workspace.yaml`**: In workspaces with a `catalog:` (`genkit-tools/`), bump shared dependencies under `catalog:` in `<workspace>/pnpm-workspace.yaml` and run `pnpm install` rather than replacing `"catalog:"` in individual `package.json` files.
+- **Do not use `"catalog:"` in `samples/`**: Sample `package.json` files must keep explicit semver ranges so users can copy-paste a sample and run `npm i` standalone.
+- **Avoid `pnpm update --no-save` under `catalogMode: prefer`**: It can write extra `catalogs:` entries to `pnpm-lock.yaml` without updating `pnpm-workspace.yaml`, causing CI to fail with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`.
+- **Verify frozen lockfile**: After any dependency or lockfile edit (including rebase conflict resolution), run `pnpm install --frozen-lockfile` in that workspace before pushing, and keep `minimumReleaseAge` intact.
