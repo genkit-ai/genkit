@@ -20,7 +20,9 @@ import type {
   SpanData,
   ToolDefinition,
   TraceData,
+  Trajectory,
   TrajectoryBundle,
+  TrajectoryStep,
 } from '../../../src/types/index.js';
 import { makeSpan, makeTrace } from '../trace.js';
 
@@ -622,4 +624,233 @@ export const MOCK_HITL_INTERRUPT_TRACE: TraceData = makeTrace(
     }),
   ],
   { traceId: 'trace-hitl', startTime: 100, endTime: 300 }
+);
+
+/** Builds a minimal valid `TrajectoryStep` for unit tests. */
+export function makeStep(
+  overrides: Partial<TrajectoryStep> = {}
+): TrajectoryStep {
+  return {
+    stepId: 's1',
+    stepNumber: 1,
+    source: 'agent',
+    startTime: 110,
+    endTime: 190,
+    content: [],
+    actions: [],
+    ...overrides,
+  };
+}
+
+/** Builds a minimal valid `TrajectoryBundle` with optional root overrides and child trajectories. */
+export function makeBundle(
+  rootId: string,
+  overrides: Partial<Trajectory> = {},
+  extraTrajectories: Record<string, Trajectory> = {},
+  sessionId?: string
+): TrajectoryBundle {
+  return {
+    rootTrajectoryId: rootId,
+    ...(sessionId ? { sessionId } : {}),
+    trajectories: {
+      [rootId]: {
+        trajectoryId: rootId,
+        status: 'success',
+        tools: [],
+        steps: [],
+        startTime: 100,
+        endTime: 200,
+        ...overrides,
+      },
+      ...extraTrajectories,
+    },
+  };
+}
+
+/** Builds a single-step interrupted `TrajectoryBundle` for session merge tests. */
+export function makeInterruptedBundle(rootId = 't1'): TrajectoryBundle {
+  return makeBundle(rootId, {
+    status: 'interrupted',
+    finishReason: 'interrupted',
+    startTime: 100,
+    endTime: 200,
+    steps: [
+      makeStep({
+        finishReason: 'interrupted',
+        actions: [
+          {
+            actionId: 'a1',
+            name: 'approve',
+            type: 'tool',
+            status: 'interrupted',
+            interrupt: true,
+          },
+        ],
+      }),
+    ],
+  });
+}
+
+/** Turn 1 of a multi-trace session (`sess-multi`). */
+export const MOCK_SESSION_TURN_1_TRACE: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-1',
+      name: 'weatherAgent',
+      sessionId: 'sess-multi',
+      startTime: 100,
+      endTime: 300,
+    }),
+    makeTurnSpan({
+      spanId: 'turn-1',
+      parentSpanId: 'agent-1',
+      turn: 1,
+      startTime: 105,
+      endTime: 295,
+    }),
+    makeModelSpan({
+      spanId: 'm1',
+      parentSpanId: 'turn-1',
+      startTime: 110,
+      endTime: 280,
+      messages: [
+        { role: 'system', content: [{ text: 'Be concise.' }] },
+        { role: 'user', content: [{ text: 'Hi' }] },
+      ],
+      tools: [{ name: 'getWeather', description: 'Gets weather' }],
+      outputMessage: {
+        role: 'model',
+        content: [{ text: 'Hello!' }],
+      },
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    }),
+  ],
+  { traceId: 'trace-1', startTime: 100, endTime: 300 }
+);
+
+/** Turn 2 of a multi-trace session (`sess-multi`), reusing `turn-1` spanId. */
+export const MOCK_SESSION_TURN_2_TRACE: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-2',
+      name: 'weatherAgent',
+      sessionId: 'sess-multi',
+      startTime: 400,
+      endTime: 700,
+    }),
+    makeTurnSpan({
+      spanId: 'turn-1',
+      parentSpanId: 'agent-2',
+      turn: 1,
+      startTime: 405,
+      endTime: 695,
+    }),
+    makeModelSpan({
+      spanId: 'm2',
+      parentSpanId: 'turn-1',
+      startTime: 410,
+      endTime: 680,
+      messages: [
+        {
+          role: 'user',
+          content: [{ text: 'Hi' }],
+          metadata: { _genkit_history: true },
+        },
+        {
+          role: 'model',
+          content: [{ text: 'Hello!' }],
+          metadata: { _genkit_history: true },
+        },
+        { role: 'user', content: [{ text: 'Weather in NYC?' }] },
+      ],
+      tools: [
+        { name: 'getWeather', description: 'Gets weather' },
+        { name: 'getTime', description: 'Gets local time' },
+      ],
+      outputMessage: {
+        role: 'model',
+        content: [{ text: 'Sunny in NYC.' }],
+      },
+      usage: { inputTokens: 25, outputTokens: 8, totalTokens: 33 },
+    }),
+  ],
+  { traceId: 'trace-2', startTime: 400, endTime: 700 }
+);
+
+/** Turn 1 of a multi-trace session (`sess-sub`) before subagent delegation. */
+export const MOCK_SESSION_SUBAGENT_TRACE_1: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-1',
+      name: 'coordinator',
+      sessionId: 'sess-sub',
+      startTime: 100,
+      endTime: 200,
+    }),
+    makeModelSpan({
+      spanId: 'm1',
+      parentSpanId: 'agent-1',
+      startTime: 110,
+      endTime: 190,
+      messages: [{ role: 'user', content: [{ text: 'Start' }] }],
+      outputMessage: { role: 'model', content: [{ text: 'Ready.' }] },
+    }),
+  ],
+  { traceId: 'trace-1', startTime: 100, endTime: 200 }
+);
+
+/** Turn 2 of a multi-trace session (`sess-sub`) delegating to `sub-helper`. */
+export const MOCK_SESSION_SUBAGENT_TRACE_2: TraceData = makeTrace(
+  [
+    makeAgentSpan({
+      spanId: 'agent-2',
+      name: 'coordinator',
+      sessionId: 'sess-sub',
+      startTime: 300,
+      endTime: 600,
+    }),
+    makeModelSpan({
+      spanId: 'm2',
+      parentSpanId: 'agent-2',
+      startTime: 310,
+      endTime: 360,
+      messages: [{ role: 'user', content: [{ text: 'Delegate' }] }],
+      outputMessage: {
+        role: 'model',
+        content: [
+          {
+            toolRequest: {
+              ref: 'sub-call',
+              name: 'delegate_to_helper',
+              input: {},
+            },
+          },
+        ],
+      },
+    }),
+    makeToolSpan({
+      spanId: 'delegate-tool',
+      parentSpanId: 'agent-2',
+      name: 'delegate_to_helper',
+      startTime: 370,
+      endTime: 550,
+      output: { ok: true },
+    }),
+    makeAgentSpan({
+      spanId: 'sub-helper',
+      parentSpanId: 'delegate-tool',
+      name: 'helper',
+      startTime: 380,
+      endTime: 540,
+    }),
+    makeModelSpan({
+      spanId: 'sub-m1',
+      parentSpanId: 'sub-helper',
+      startTime: 390,
+      endTime: 530,
+      messages: [{ role: 'user', content: [{ text: 'Help' }] }],
+      outputMessage: { role: 'model', content: [{ text: 'Done.' }] },
+    }),
+  ],
+  { traceId: 'trace-2', startTime: 300, endTime: 600 }
 );
