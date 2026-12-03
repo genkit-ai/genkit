@@ -33,9 +33,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
@@ -46,8 +46,8 @@ type HandlerOption interface {
 
 // handlerOptions are options for an action HTTP handler.
 type handlerOptions struct {
-	ContextProviders []core.ContextProvider  // Providers for action context that may be used during runtime.
-	StreamManager    streaming.StreamManager // Optional manager for durable stream storage.
+	ContextProviders []core.ContextProvider // Providers for action context that may be used during runtime.
+	StreamManager    corex.StreamManager    // Optional manager for durable stream storage.
 }
 
 func (o *handlerOptions) applyHandler(opts *handlerOptions) error {
@@ -56,7 +56,7 @@ func (o *handlerOptions) applyHandler(opts *handlerOptions) error {
 
 	if o.StreamManager != nil {
 		if opts.StreamManager != nil {
-			return errors.New("cannot set StreamManager more than once (WithStreamManager)")
+			return errors.New("cannot set StreamManager more than once (genkitx.WithStreamManager)")
 		}
 		opts.StreamManager = o.StreamManager
 	}
@@ -73,12 +73,10 @@ func WithContextProviders(ctxProviders ...core.ContextProvider) HandlerOption {
 	return &handlerOptions{ContextProviders: ctxProviders}
 }
 
-// WithStreamManager enables durable streaming with the provided StreamManager.
-// When enabled, streaming responses include an x-genkit-stream-id header that clients
-// can use to reconnect to in-progress or completed streams.
-//
-// EXPERIMENTAL: This API is subject to change.
-func WithStreamManager(manager streaming.StreamManager) HandlerOption {
+// withStreamManager enables durable streaming with the provided StreamManager.
+// genkitx.WithStreamManager exposes it through genkitbridge.WithStreamManager,
+// so the stable API names no experimental type.
+func withStreamManager(manager corex.StreamManager) HandlerOption {
 	return &handlerOptions{StreamManager: manager}
 }
 
@@ -356,7 +354,7 @@ func runWithStreaming(ctx context.Context, w http.ResponseWriter, run runJSONFun
 // original client disconnects, the flow continues running and writing to durable
 // storage. This allows other clients to subscribe to the stream and receive the
 // remaining chunks and final result.
-func runWithDurableStreaming(ctx context.Context, w http.ResponseWriter, run runJSONFunc, sm streaming.StreamManager, input json.RawMessage) error {
+func runWithDurableStreaming(ctx context.Context, w http.ResponseWriter, run runJSONFunc, sm corex.StreamManager, input json.RawMessage) error {
 	streamID := uuid.New().String()
 
 	durableStream, err := sm.Open(ctx, streamID)
@@ -420,11 +418,11 @@ func runWithDurableStreaming(ctx context.Context, w http.ResponseWriter, run run
 }
 
 // subscribeToStream subscribes to an existing durable stream and writes events to the HTTP response.
-func subscribeToStream(ctx context.Context, w http.ResponseWriter, sm streaming.StreamManager, streamID string) error {
+func subscribeToStream(ctx context.Context, w http.ResponseWriter, sm corex.StreamManager, streamID string) error {
 	events, unsubscribe, err := sm.Subscribe(ctx, streamID)
 	if err != nil {
 		// Subscribe's contract is any NOT_FOUND error, not the in-tree
-		// streaming.ErrStreamNotFound sentinel specifically, so match on the
+		// corex.ErrStreamNotFound sentinel specifically, so match on the
 		// status: a third-party StreamManager returning a plain NOT_FOUND
 		// gets the 204 that resuming clients key on, not a 404.
 		if status.Of(err) == status.NotFound {
@@ -442,19 +440,19 @@ func subscribeToStream(ctx context.Context, w http.ResponseWriter, sm streaming.
 
 	for event := range events {
 		switch event.Type {
-		case streaming.StreamEventChunk:
+		case corex.StreamEventChunk:
 			if err := writeSSEMessage(w, event.Chunk); err != nil {
 				return err
 			}
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
-		case streaming.StreamEventDone:
+		case corex.StreamEventDone:
 			if err := writeSSEResult(w, event.Output); err != nil {
 				return err
 			}
 			return nil
-		case streaming.StreamEventError:
+		case corex.StreamEventError:
 			streamErr := event.Err
 			if streamErr == nil {
 				streamErr = errors.New("unknown error")

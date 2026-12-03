@@ -32,8 +32,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
@@ -579,9 +579,9 @@ func TestDurableStreamingHandlerFunc(t *testing.T) {
 		})
 
 	t.Run("returns stream ID header", func(t *testing.T) {
-		sm := streaming.NewInMemoryStreamManager()
+		sm := corex.NewInMemoryStreamManager()
 		defer sm.Close()
-		handlerFunc := HandlerFunc(streamingFlow, WithStreamManager(sm))
+		handlerFunc := HandlerFunc(streamingFlow, withStreamManager(sm))
 
 		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"hi"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -615,9 +615,9 @@ data: {"result":"hi-done"}
 	})
 
 	t.Run("subscribe to completed stream", func(t *testing.T) {
-		sm := streaming.NewInMemoryStreamManager()
+		sm := corex.NewInMemoryStreamManager()
 		defer sm.Close()
-		handlerFunc := HandlerFunc(streamingFlow, WithStreamManager(sm))
+		handlerFunc := HandlerFunc(streamingFlow, withStreamManager(sm))
 
 		// First request - run the stream to completion
 		req1 := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"ab"}`))
@@ -667,9 +667,9 @@ data: {"result":"ab-done"}
 	})
 
 	t.Run("subscribe to non-existent stream returns 204", func(t *testing.T) {
-		sm := streaming.NewInMemoryStreamManager()
+		sm := corex.NewInMemoryStreamManager()
 		defer sm.Close()
-		handlerFunc := HandlerFunc(streamingFlow, WithStreamManager(sm))
+		handlerFunc := HandlerFunc(streamingFlow, withStreamManager(sm))
 
 		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"data":"test"}`))
 		req.Header.Set("Content-Type", "application/json")

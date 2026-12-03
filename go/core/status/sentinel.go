@@ -96,7 +96,7 @@ var (
 
 // Framework-level sentinels for failures the action machinery raises. Domain
 // sentinels live with the package that raises them (see ai.ErrModelNotFound,
-// streaming.ErrStreamNotFound, and friends).
+// corex.ErrStreamNotFound, and friends).
 var (
 	// ErrInvalidSchema means an action's declared input or output schema could
 	// not be resolved or compiled. The schema itself is wrong, not the value.

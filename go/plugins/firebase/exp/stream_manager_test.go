@@ -25,8 +25,8 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 	"google.golang.org/api/iterator"
 )
 
@@ -386,12 +386,12 @@ func TestFirestoreStreamManager_Subscribe(t *testing.T) {
 				goto verify
 			}
 			switch event.Type {
-			case streaming.StreamEventChunk:
+			case corex.StreamEventChunk:
 				chunks = append(chunks, event.Chunk)
-			case streaming.StreamEventDone:
+			case corex.StreamEventDone:
 				finalOutput = event.Output
 				goto verify
-			case streaming.StreamEventError:
+			case corex.StreamEventError:
 				t.Fatalf("Unexpected error: %v", event.Err)
 			}
 		case <-timeout:
@@ -441,7 +441,7 @@ func TestFirestoreStreamManager_SubscribeErrorStatusPreserved(t *testing.T) {
 		if !ok {
 			t.Fatal("Channel closed unexpectedly")
 		}
-		if event.Type != streaming.StreamEventError {
+		if event.Type != corex.StreamEventError {
 			t.Fatalf("Expected error event, got %v", event.Type)
 		}
 		publicErr, ok := event.Err.(*status.Error)
@@ -516,7 +516,7 @@ func TestFirestoreStreamManager_Timeout(t *testing.T) {
 				t.Fatal("Channel closed without timeout error")
 				return
 			}
-			if event.Type == streaming.StreamEventError {
+			if event.Type == corex.StreamEventError {
 				publicErr, ok := event.Err.(*status.Error)
 				if !ok || !publicErr.Public {
 					t.Fatalf("Expected a public *status.Error, got %T: %v", event.Err, event.Err)

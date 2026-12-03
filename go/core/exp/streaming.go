@@ -14,14 +14,17 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package streaming provides experimental durable streaming APIs for Genkit.
+// Package corex holds experimental core APIs. Import it as corex.
+//
+// It provides durable streaming: a [StreamManager] keeps the chunks and the
+// result of a streamed action run, so that a client that loses its connection
+// can subscribe again and receive the stream from the start.
+// [InMemoryStreamManager] keeps streams in memory for one instance. Serve a
+// flow with one through genkitx.WithStreamManager.
 //
 // APIs in this package are under active development and may change in any
-// minor version release. Use with caution in production environments.
-//
-// When these APIs stabilize, they will be moved to their parent packages
-// (e.g., core and genkit) and these exports will be deprecated.
-package streaming
+// minor version release. When an API is stable, it moves to core.
+package corex
 
 import (
 	"context"
@@ -143,10 +146,10 @@ func (o *streamManagerOptions) applyInMemoryStreamManager(opts *streamManagerOpt
 	}
 }
 
-// WithTTL sets the time-to-live for completed streams.
+// WithStreamTTL sets the time-to-live for completed streams.
 // Streams that have completed (done or error) will be cleaned up after this duration.
 // Default is 5 minutes.
-func WithTTL(ttl time.Duration) StreamManagerOption {
+func WithStreamTTL(ttl time.Duration) StreamManagerOption {
 	return &streamManagerOptions{TTL: ttl}
 }
 

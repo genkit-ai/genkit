@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package streaming
+package corex
 
 import (
 	"context"
@@ -555,8 +555,8 @@ func TestInMemoryStreamManager_Unsubscribe(t *testing.T) {
 	}
 }
 
-func TestInMemoryStreamManager_WithTTL(t *testing.T) {
-	m := NewInMemoryStreamManager(WithTTL(10 * time.Millisecond))
+func TestInMemoryStreamManager_WithStreamTTL(t *testing.T) {
+	m := NewInMemoryStreamManager(WithStreamTTL(10 * time.Millisecond))
 	defer m.Close()
 
 	if m.ttl != 10*time.Millisecond {
@@ -652,7 +652,7 @@ func TestInMemoryStreamManager_Close(t *testing.T) {
 }
 
 func TestInMemoryStreamManager_CleanupExpiredStreams(t *testing.T) {
-	m := NewInMemoryStreamManager(WithTTL(10 * time.Millisecond))
+	m := NewInMemoryStreamManager(WithStreamTTL(10 * time.Millisecond))
 	defer m.Close()
 
 	ctx := context.Background()
@@ -684,7 +684,7 @@ func TestInMemoryStreamManager_CleanupExpiredStreams(t *testing.T) {
 }
 
 func TestInMemoryStreamManager_OpenStreamsNotCleanedUp(t *testing.T) {
-	m := NewInMemoryStreamManager(WithTTL(10 * time.Millisecond))
+	m := NewInMemoryStreamManager(WithStreamTTL(10 * time.Millisecond))
 	defer m.Close()
 
 	ctx := context.Background()

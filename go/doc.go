@@ -319,11 +319,11 @@ Expose flows as HTTP endpoints for production deployment using [Handler]:
 
 Handlers support streaming responses via Server-Sent Events when the client
 sends Accept: text/event-stream. For durable streaming that survives reconnects,
-use [WithStreamManager]:
+use the experimental genkitx.WithStreamManager:
 
 	mux.HandleFunc("POST /countdown", genkit.Handler(countdown,
-		genkit.WithStreamManager(streaming.NewInMemoryStreamManager(
-			streaming.WithTTL(10*time.Minute),
+		genkitx.WithStreamManager(corex.NewInMemoryStreamManager(
+			corex.WithStreamTTL(10*time.Minute),
 		)),
 	))
 

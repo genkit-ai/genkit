@@ -936,3 +936,28 @@ import aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 
 opt := aix.WithSessionStore(store)
 ```
+
+## Durable streaming is in `core/exp` and `genkitx`
+
+The durable streaming types move from `core/x/streaming` to `core/exp`,
+imported as `corex`, and `WithStreamManager` moves from `genkit` to
+`genkitx`. The stable `genkit` package no longer names an experimental type,
+so a change to durable streaming cannot change a stable signature.
+
+| v1 | v2 |
+| --- | --- |
+| `github.com/firebase/genkit/go/core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/core/exp` (`corex`) |
+| `streaming.StreamManager`, `streaming.NewInMemoryStreamManager`, and the other types | Same names in `corex` |
+| `streaming.WithTTL` | `corex.WithStreamTTL` |
+| `genkit.WithStreamManager` | `genkitx.WithStreamManager` |
+
+```go
+// v1
+genkit.Handler(countdown, genkit.WithStreamManager(
+	streaming.NewInMemoryStreamManager(streaming.WithTTL(10*time.Minute))))
+// v2
+genkit.Handler(countdown, genkitx.WithStreamManager(
+	corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))))
+```
+
+`genkitx.WithStreamManager` does not require `genkit.WithExperimental`.

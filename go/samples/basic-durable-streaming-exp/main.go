@@ -24,7 +24,7 @@
 // replayed before live updates resume. Reconnect after the run has finished and
 // the whole stream comes back, final result included.
 //
-// The stream manager lives in core/x/streaming, whose API is still in preview,
+// The stream manager lives in core/exp (corex), whose API is still in preview,
 // which is what the -exp in this sample's name marks.
 //
 // Run it:
@@ -65,7 +65,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 type (
@@ -124,7 +125,7 @@ func main() {
 	// flow without it leaves the flow itself unchanged and the stream ordinary.
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /countdown", genkit.Handler(countdown,
-		genkit.WithStreamManager(streaming.NewInMemoryStreamManager(streaming.WithTTL(10*time.Minute))),
+		genkitx.WithStreamManager(corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))),
 	))
 	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
