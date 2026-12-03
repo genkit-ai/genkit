@@ -961,3 +961,31 @@ genkit.Handler(countdown, genkitx.WithStreamManager(
 ```
 
 `genkitx.WithStreamManager` does not require `genkit.WithExperimental`.
+
+## `genkitx.DefineStreamingFlow` is removed
+
+The channel-based streaming flow is removed. Use `genkit.DefineStreamingFlow`,
+which streams through a callback:
+
+```go
+// v1
+genkitx.DefineStreamingFlow(g, "countdown",
+	func(ctx context.Context, n int, out chan<- int) (string, error) {
+		for i := n; i > 0; i-- {
+			out <- i
+		}
+		return "liftoff", nil
+	})
+// v2
+genkit.DefineStreamingFlow(g, "countdown",
+	func(ctx context.Context, n int, send func(context.Context, int) error) (string, error) {
+		for i := n; i > 0; i-- {
+			if err := send(ctx, i); err != nil {
+				return "", err
+			}
+		}
+		return "liftoff", nil
+	})
+```
+
+`genkitx.StreamingFunc` is removed with it.

@@ -30,10 +30,9 @@ import (
 // experimental guard runs before anything else, so the nil prompt/func is never
 // dereferenced.
 var constructors = map[string]func(g *genkit.Genkit){
-	"DefineAgent":         func(g *genkit.Genkit) { DefineAgent[any](g, "a", nil) },
-	"DefinePromptAgent":   func(g *genkit.Genkit) { DefinePromptAgent[any](g, "a") },
-	"DefineCustomAgent":   func(g *genkit.Genkit) { DefineCustomAgent[any](g, "a", nil) },
-	"DefineStreamingFlow": func(g *genkit.Genkit) { DefineStreamingFlow[any, any, any](g, "f", nil) },
+	"DefineAgent":       func(g *genkit.Genkit) { DefineAgent[any](g, "a", nil) },
+	"DefinePromptAgent": func(g *genkit.Genkit) { DefinePromptAgent[any](g, "a") },
+	"DefineCustomAgent": func(g *genkit.Genkit) { DefineCustomAgent[any](g, "a", nil) },
 }
 
 // TestExperimentalGate pins the contract that the experimental surface is
@@ -58,14 +57,12 @@ func TestExperimentalGate(t *testing.T) {
 	})
 
 	t.Run("opens the gate with WithExperimental", func(t *testing.T) {
-		// DefineStreamingFlow has no model or prompt dependency, so once the
-		// guard passes it constructs cleanly: a good proxy for "the gate opened".
 		g := genkit.MustInit(context.Background(), genkit.WithExperimental())
-		flow := DefineStreamingFlow(g, "test/gated", func(ctx context.Context, n int, stream chan<- int) (string, error) {
-			return "ok", nil
-		})
-		if flow == nil {
-			t.Fatal("DefineStreamingFlow returned nil with genkit.WithExperimental() set")
-		}
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("guard panicked with genkit.WithExperimental() set: %v", r)
+			}
+		}()
+		requireExperimental(g, "test")
 	})
 }

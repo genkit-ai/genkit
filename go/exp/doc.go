@@ -36,9 +36,9 @@ can churn without touching genkit's stable namespace. It currently provides:
     package only lays out which paths map to which actions, so the routing
     layer can evolve without touching genkit's stable surface.
 
-  - A channel-based streaming flow constructor, [DefineStreamingFlow]: an
-    alternative to the callback-based [genkit.DefineStreamingFlow] for logic
-    that is more naturally expressed by writing chunks to a channel.
+  - Durable streaming for [genkit.Handler]: [WithStreamManager] keeps each
+    streamed run in a stream manager from core/exp, so a client can
+    reconnect to it.
 
 Every constructor here requires opting in: initialize Genkit with
 [genkit.WithExperimental], or the constructors panic with a message explaining
