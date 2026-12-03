@@ -24,6 +24,7 @@ import (
 	"firebase.google.com/go/v4/auth"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
@@ -31,10 +32,10 @@ import (
 // AuthContext is the verified Firebase ID token of an authenticated request.
 type AuthContext = *auth.Token
 
-// AuthKey is the typed context key under which [AuthMiddleware] stores the
-// verified Firebase ID token. Because it is registered under the name "auth",
-// [AuthKey.FromContext] also reads auth payloads supplied via Dev UI / CLI
-// --context JSON.
+// AuthKey is the context key under which [AuthMiddleware] stores the verified
+// Firebase ID token. Its name is "auth": Dotprompt templates read the token's
+// JSON fields as {{@auth.uid}}, and [AuthKey.FromContext] also reads an auth
+// payload supplied as JSON by the Dev UI or the CLI (--context).
 var AuthKey = genkit.NewContextKey[AuthContext]("auth")
 
 // AuthPolicy validates an authenticated request. Returning a non-nil error
@@ -50,7 +51,8 @@ type AuthClient interface {
 // AuthMiddleware returns standard [net/http] middleware that verifies the
 // Firebase ID token in the Authorization Bearer header, runs policy (if
 // non-nil), and attaches the verified token to the request context under
-// [AuthKey]. Rejections are written with [genkithttp.WriteError].
+// [AuthKey]. It logs each rejection with its full error and answers with
+// [genkithttp.WriteError], which hides non-public detail from the client.
 func AuthMiddleware(ctx context.Context, g *genkit.Genkit, policy AuthPolicy) (func(http.Handler) http.Handler, error) {
 	f, err := resolvePlugin(g)
 	if err != nil {
@@ -66,15 +68,25 @@ func AuthMiddleware(ctx context.Context, g *genkit.Genkit, policy AuthPolicy) (f
 func authMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// reject logs err, whose detail the client may not see, and
+			// answers with the redacted wire error.
+			reject := func(err error) {
+				logger.Error(r.Context(), "auth rejected request",
+					"method", r.Method,
+					"path", r.URL.Path,
+					"error", err)
+				genkithttp.WriteError(w, err)
+			}
+
 			authHeader := r.Header.Get("Authorization")
 			if authHeader == "" {
-				genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "authorization header is required but not provided"))
+				reject(status.PublicErrorf(status.ErrUnauthenticated, "authorization header is required but not provided"))
 				return
 			}
 
 			const bearerPrefix = "bearer "
 			if !strings.HasPrefix(strings.ToLower(authHeader), bearerPrefix) {
-				genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "invalid authorization header format"))
+				reject(status.PublicErrorf(status.ErrUnauthenticated, "invalid authorization header format"))
 				return
 			}
 
@@ -83,14 +95,14 @@ func authMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) htt
 			if err != nil {
 				// Not public: the Admin SDK's text can name the project (an audience
 				// claim mismatch quotes the expected project ID). The caller gets
-				// UNAUTHENTICATED; the detail stays server-side outside GENKIT_ENV=dev.
-				genkithttp.WriteError(w, status.Errorf(status.ErrUnauthenticated, "error verifying ID token: %w", err))
+				// UNAUTHENTICATED; the detail goes to the log and to GENKIT_ENV=dev.
+				reject(status.Errorf(status.ErrUnauthenticated, "error verifying ID token: %w", err))
 				return
 			}
 
 			if policy != nil {
 				if err := policy(r.Context(), token, r); err != nil {
-					genkithttp.WriteError(w, err)
+					reject(err)
 					return
 				}
 			}

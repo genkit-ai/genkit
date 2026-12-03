@@ -18,7 +18,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -39,87 +38,7 @@ func FromContext(ctx context.Context) ActionContext {
 	return val.(ActionContext)
 }
 
-// ActionContext is the runtime context for an Action, populated by the
-// reflection server (Dev UI / CLI --context) and Dotprompt rendering.
+// ActionContext is the runtime context for an Action: named values that
+// Dotprompt templates read as {{@name}}. The Dev UI and the CLI (--context)
+// fill it, and so does storing a value with a genkit.ContextKey.
 type ActionContext = map[string]any
-
-// contextKeyToken is a unique unexported non-zero-sized allocation identifying
-// a [ContextKey]. It must have non-zero size so Go allocates distinct addresses
-// for every [NewContextKey] call rather than reusing runtime.zerobase.
-type contextKeyToken struct {
-	_ byte
-}
-
-// contextKeyValue wraps a typed value stored in a [context.Context] so that a
-// stored nil interface value is distinguishable from an absent key.
-type contextKeyValue[T any] struct {
-	val T
-}
-
-// ContextKey is a typed key for storing and retrieving request-scoped values in
-// a [context.Context], with an automatic fallback to [FromContext] (the Dev UI /
-// CLI --context map) for seamless local development and Dotprompt
-// interoperability.
-//
-// Construct keys once at package level with [NewContextKey].
-type ContextKey[T any] struct {
-	name string
-	key  *contextKeyToken
-}
-
-// NewContextKey returns a unique typed [ContextKey] associated with name.
-// When [ContextKey.FromContext] does not find a value stored via
-// [ContextKey.WithValue] and name is non-empty, it falls back to looking up
-// name in [FromContext] and JSON-unmarshaling the entry into T.
-func NewContextKey[T any](name string) ContextKey[T] {
-	return ContextKey[T]{
-		name: name,
-		key:  new(contextKeyToken),
-	}
-}
-
-// Name returns the fallback key name used for [ActionContext] lookups.
-func (k ContextKey[T]) Name() string {
-	return k.name
-}
-
-// WithValue attaches val to ctx under this typed key with zero JSON overhead.
-// Panics if k was not constructed with [NewContextKey].
-func (k ContextKey[T]) WithValue(ctx context.Context, val T) context.Context {
-	if k.key == nil {
-		panic("core.ContextKey.WithValue: zero ContextKey; construct with NewContextKey")
-	}
-	return context.WithValue(ctx, k.key, contextKeyValue[T]{val: val})
-}
-
-// FromContext retrieves the typed value associated with k from ctx.
-//
-// Lookup order:
-//  1. Fast path: a typed value stored via [ContextKey.WithValue].
-//  2. Dev/reflection fallback: if [FromContext] contains k.name, returns it
-//     directly when already of type T, or JSON-roundtrips it into T.
-func (k ContextKey[T]) FromContext(ctx context.Context) (T, bool) {
-	if k.key != nil {
-		if v, ok := ctx.Value(k.key).(contextKeyValue[T]); ok {
-			return v.val, true
-		}
-	}
-	if k.name != "" {
-		if actionCtx := FromContext(ctx); actionCtx != nil {
-			if raw, exists := actionCtx[k.name]; exists {
-				if v, ok := raw.(T); ok {
-					return v, true
-				}
-				b, err := json.Marshal(raw)
-				if err == nil {
-					var v T
-					if err := json.Unmarshal(b, &v); err == nil {
-						return v, true
-					}
-				}
-			}
-		}
-	}
-	var zero T
-	return zero, false
-}
