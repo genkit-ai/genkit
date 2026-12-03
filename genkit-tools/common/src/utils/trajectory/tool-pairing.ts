@@ -30,6 +30,11 @@ import {
   shortToolName,
 } from '../trace.js';
 import {
+  resolveInTraceInterruptResume,
+  resolveToolInterrupt,
+  type ResumeDecision,
+} from './interrupts.js';
+import {
   extractSpanRuntimeError,
   getTurnContext,
   normalizeParts,
@@ -40,10 +45,12 @@ import {
 
 /**
  * A `toolResponse` part extracted from `role: 'tool'` messages in model inputs,
- * used as a fallback output source when pairing an earlier `toolRequest`.
+ * used as a fallback output source and interrupt-resume signal when pairing an earlier `toolRequest`.
  */
 export interface ToolResponseEntry {
   part: ToolResponsePart;
+  /** True if metadata marks this response as fulfilling an interrupted tool request. */
+  resumed?: boolean;
 }
 
 /** Shared mutable pairing state while projecting a trajectory. */
@@ -51,6 +58,7 @@ export interface ToolPairingContext {
   trajectorySpans: TrajectorySpans;
   claimedToolSpanIds: Set<string>;
   toolResponses: ToolResponseEntry[];
+  resumeDecisions: ResumeDecision[];
 }
 
 /**
@@ -79,7 +87,14 @@ export function collectToolResponses(
         const key = `${part.toolResponse.ref || ''}:${part.toolResponse.name}:${JSON.stringify(part.toolResponse.output)}`;
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
-        responses.push({ part: part as ToolResponsePart });
+        responses.push({
+          part: part as ToolResponsePart,
+          resumed: Boolean(
+            part.metadata?.['interruptResponse'] ||
+            (msg.metadata?.['resumed'] &&
+              part.metadata?.['source'] !== 'pending')
+          ),
+        });
       }
     }
   }
@@ -120,6 +135,21 @@ function parseToolSpanResult(span?: NestedSpanData): {
   return parsed !== undefined ? { output: parsed } : {};
 }
 
+function matchesToolSpanName(
+  span: NestedSpanData,
+  reqShortName: string,
+  subagentByToolSpanId: ReadonlyMap<string, string>
+): boolean {
+  const tsName = shortToolName(getSpanName(span));
+  if (tsName === reqShortName) return true;
+  if (subagentByToolSpanId.has(span.spanId)) {
+    const normTs = tsName.replace(/^delegate_to_/, '');
+    const normReq = reqShortName.replace(/^delegate_to_/, '');
+    return Boolean(normTs && normTs === normReq);
+  }
+  return false;
+}
+
 function claimMatchingToolSpan(
   reqShortName: string,
   modelSpan: NestedSpanData,
@@ -127,28 +157,39 @@ function claimMatchingToolSpan(
   turnIndex: number,
   ctx: ToolPairingContext
 ): NestedSpanData | undefined {
-  const { toolSpans, parentMap } = ctx.trajectorySpans;
-  const nameMatched = toolSpans.filter(
+  const { toolSpans, subagentByToolSpanId, parentMap } = ctx.trajectorySpans;
+  const unclaimed = toolSpans.filter(
     (ts) =>
       !ctx.claimedToolSpanIds.has(ts.spanId) &&
-      shortToolName(getSpanName(ts)) === reqShortName
+      ts.attributes?.['genkit:metadata:resumed'] === undefined
+  );
+  const exactMatched = unclaimed.filter(
+    (ts) => shortToolName(getSpanName(ts)) === reqShortName
+  );
+  const subagentMatched = unclaimed.filter(
+    (ts) =>
+      shortToolName(getSpanName(ts)) !== reqShortName &&
+      matchesToolSpanName(ts, reqShortName, subagentByToolSpanId)
   );
 
-  const matched =
-    nameMatched.find(
+  const pickBest = (candidates: NestedSpanData[]) =>
+    candidates.find(
       (ts) =>
         ts.startTime >= modelSpan.startTime &&
         (!nextModelSpan || ts.startTime <= nextModelSpan.startTime)
     ) ??
-    nameMatched.find(
+    candidates.find(
       (ts) => getTurnContext(ts, parentMap).turnIndex === turnIndex
     );
 
+  const matched = pickBest(exactMatched) ?? pickBest(subagentMatched);
   if (matched) ctx.claimedToolSpanIds.add(matched.spanId);
   return matched;
 }
 
 function classifyToolAction(
+  subtrajectoryId: string | undefined,
+  isInterrupted: boolean,
   matchedSpan: NestedSpanData | undefined,
   matchedResp: ToolResponseEntry | undefined
 ): {
@@ -156,17 +197,20 @@ function classifyToolAction(
   status: TrajectoryStatus;
   error?: RuntimeError;
 } {
+  const type: TrajectoryAction['type'] = subtrajectoryId ? 'subagent' : 'tool';
+
+  if (isInterrupted) return { type, status: 'interrupted' };
   if (matchedSpan && getSpanStatus(matchedSpan) === '✖') {
     return {
-      type: 'tool',
+      type,
       status: 'error',
       error: extractSpanRuntimeError(matchedSpan, 'Tool execution failed'),
     };
   }
   if ((matchedSpan && !matchedSpan.endTime) || (!matchedSpan && !matchedResp)) {
-    return { type: 'tool', status: 'in-progress' };
+    return { type, status: 'in-progress' };
   }
-  return { type: 'tool', status: 'success' };
+  return { type, status: 'success' };
 }
 
 /** Pairs all `toolRequest` parts of a model step into `TrajectoryAction` records. */
@@ -224,18 +268,61 @@ function buildSingleToolAction(
   const spanInput = parseSpanJson(matchedSpan?.attributes?.['genkit:input']);
   const spanResult = parseToolSpanResult(matchedSpan);
   const input = req.input !== undefined ? req.input : spanInput;
-  const output =
+  let output =
     spanResult.output !== undefined
       ? spanResult.output
       : matchedResp?.part.toolResponse.output;
   const respContent = Array.isArray(matchedResp?.part.toolResponse.content)
     ? normalizeParts(matchedResp.part.toolResponse.content)
     : undefined;
-  const content =
+  let content =
     spanResult.content ??
     (respContent && respContent.length > 0 ? respContent : undefined);
 
-  const { type, status, error } = classifyToolAction(matchedSpan, matchedResp);
+  const rawErr = matchedSpan?.attributes?.['genkit:error'];
+  const errAttr =
+    (typeof rawErr === 'string' ? rawErr : undefined) ||
+    matchedSpan?.status?.message;
+  const { isInterrupted, interrupt } = resolveToolInterrupt({
+    reqPart,
+    modelSpan,
+    parentMap: ctx.trajectorySpans.parentMap,
+    matchedToolSpan: matchedSpan,
+    toolSpanErrAttr: errAttr,
+    finishReason,
+    actionOutput: matchedResp?.resumed ? undefined : output,
+  });
+
+  const subtrajectoryId = matchedSpan
+    ? ctx.trajectorySpans.subagentByToolSpanId.get(matchedSpan.spanId)
+    : undefined;
+  const { type, status, error } = classifyToolAction(
+    subtrajectoryId,
+    isInterrupted,
+    matchedSpan,
+    matchedResp
+  );
+
+  let resume: TrajectoryAction['resume'] | undefined;
+  if (isInterrupted) {
+    const resolved = resolveInTraceInterruptResume({
+      reqRef: req.ref,
+      reqShortName,
+      resumeDecisions: ctx.resumeDecisions,
+      toolSpans: ctx.trajectorySpans.toolSpans,
+      claimedToolSpanIds: ctx.claimedToolSpanIds,
+      actionOutput: output,
+      actionContent: content,
+    });
+    resume = resolved.resumeInfo;
+    output = resolved.resolvedOutput;
+    content = resolved.resolvedContent;
+    if (resolved.restartedSpan) {
+      const restarted = parseToolSpanResult(resolved.restartedSpan);
+      output ??= restarted.output;
+      content ??= restarted.content;
+    }
+  }
 
   const startTime = matchedSpan?.startTime;
   const endTime = matchedSpan?.endTime || undefined;
@@ -252,5 +339,8 @@ function buildSingleToolAction(
     ...(error ? { error } : {}),
     ...(startTime !== undefined ? { startTime } : {}),
     ...(endTime !== undefined ? { endTime } : {}),
+    ...(subtrajectoryId ? { subtrajectoryId } : {}),
+    ...(interrupt !== undefined ? { interrupt } : {}),
+    ...(resume ? { resume } : {}),
   };
 }
