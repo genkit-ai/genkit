@@ -22,7 +22,7 @@ It demonstrates everything the transport supports end-to-end:
 Browser (useChat + GenkitChatTransport)
         │  POST  (Genkit streamFlow protocol, SSE)
         ▼
-Next.js catch-all Route Handler  (genkitRouter().addAgent from genkit/http)
+Next.js catch-all Route Handler  (genkitRouter().addAgent from genkit/beta/http)
         │
         ▼
 Genkit Agent  (defineAgent, tools, interrupts, InMemorySessionStore)
@@ -97,11 +97,11 @@ const { messages, status, sendMessage } = useChat({ transport });
 ```
 
 The server side is one catch-all route that serves the Genkit agents with
-`genkitRouter` from `genkit/http`:
+`genkitRouter` from `genkit/beta/http`:
 
 ```ts
 // app/api/chat/[...genkit]/route.ts
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 import { bankingAgent, weatherAgent } from '@/lib/agents';
 
 const api = genkitRouter({ basePath: '/api/chat' })

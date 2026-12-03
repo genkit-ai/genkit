@@ -61,7 +61,8 @@ The `genkit` package also provides subpath imports for specific functionality:
 | `genkit`             | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types                             |
 | `genkit/beta`        | Beta features including interrupts (`defineInterrupt`)                                                          |
 | `genkit/beta/client` | Client-side helpers (`runFlow`, `streamFlow`)                                                                   |
-| `genkit/http`        | Serve actions and agents over HTTP, fetch-native (`actionHandler`, `genkitRouter`)                              |
+| `genkit/http`        | Serve actions over HTTP, fetch-native (`actionHandler`, `genkitRouter`)                                         |
+| `genkit/beta/http`   | `genkit/http` plus `addAgent` for serving agents                                                                |
 | `genkit/http/node`   | Node bridge for `genkit/http` (`serve`, `toNodeHandler`)                                                        |
 | `genkit/middleware`  | Generate middleware (`retry`, `foldToolResponseContent`, `simulateConstrainedGeneration`, `generateMiddleware`) |
 | `genkit/plugin`      | Plugin authoring utilities (`model`, `embedder`, etc.)                                                          |

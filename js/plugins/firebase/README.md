@@ -50,7 +50,7 @@ This plugin provides two `StreamManager` implementations for durable streaming:
 *   `FirestoreStreamManager`: Persists stream state in Google Firestore.
 *   `RtdbStreamManager`: Persists stream state in the Firebase Realtime Database.
 
-You can pass these to any `genkit/http` route (`actionHandler`, `genkitRouter().add`, `addAgent`) to make your flow streams durable: clients can reconnect to an in-flight stream with its stream id.
+You can pass these to any `genkit/http` route (`actionHandler`, `genkitRouter().add`, or `addAgent` from `genkit/beta/http`) to make your flow streams durable: clients can reconnect to an in-flight stream with its stream id.
 
 ### Usage
 

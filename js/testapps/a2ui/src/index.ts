@@ -19,7 +19,7 @@
  *
  * Defines a "generative UI" agent with `ai.defineAgent`; the whole A2UI
  * integration is the `a2ui()` middleware in `use`. The agent is served over
- * HTTP with `genkitRouter().addAgent()` from `genkit/http`, and the browser
+ * HTTP with `genkitRouter().addAgent()` from `genkit/beta/http`, and the browser
  * talks to it with `remoteAgent` from `genkit/beta/client`. Session state
  * (history) is server-managed by the agent's `InMemorySessionStore`.
  */
@@ -32,7 +32,7 @@ import express from 'express';
 import { existsSync } from 'fs';
 import { z } from 'genkit';
 import { InMemorySessionStore, genkit } from 'genkit/beta';
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 import { toNodeHandler } from 'genkit/http/node';
 import { logger } from 'genkit/logging';
 import { join } from 'path';

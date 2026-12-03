@@ -45,7 +45,7 @@ npm install @genkit-ai/vercel-ai
 // app/api/chat/[...genkit]/route.ts  (Next.js App Router example)
 import { googleAI } from '@genkit-ai/google-genai';
 import { genkit } from 'genkit/beta';
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 
 const ai = genkit({ plugins: [googleAI()] });
 
@@ -70,7 +70,7 @@ Or with Express:
 
 ```ts
 import express from 'express';
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 import { toNodeHandler } from 'genkit/http/node';
 
 const api = genkitRouter().addAgent(weatherAgent, {

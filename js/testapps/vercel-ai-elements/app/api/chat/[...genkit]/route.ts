@@ -15,7 +15,7 @@
  */
 
 import { bankingAgent, weatherAgent } from '@/lib/agents';
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 
 // One catch-all route serves both agents. `addAgent` mounts each agent's turn
 // route plus the getSnapshot / waitForSnapshot / abort routes its session

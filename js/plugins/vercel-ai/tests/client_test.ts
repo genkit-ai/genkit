@@ -19,7 +19,7 @@ import * as assert from 'assert';
 import express from 'express';
 import { z } from 'genkit';
 import { genkit, InMemorySessionStore } from 'genkit/beta';
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 import { toNodeHandler } from 'genkit/http/node';
 import type {
   GenerateRequest,
