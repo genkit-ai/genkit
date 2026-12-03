@@ -18,7 +18,8 @@ import { Channel, createTask } from '../core/async.js';
 import { GenkitError } from '../core/error.js';
 import { errorFromBody } from './errors.js';
 
-const __flowStreamDelimiter = '\n\n';
+// SSE events end with a blank line; servers and proxies may use LF or CRLF.
+const __flowStreamDelimiter = /\r?\n\r?\n/;
 
 /**
  * Invoke and stream response from a deployed flow.
@@ -153,10 +154,10 @@ async function __flowRunEnvelope<O, S>({
   while (true) {
     const { done, value } = await reader.read();
     buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    let end: number;
-    while ((end = buffer.indexOf(__flowStreamDelimiter)) !== -1) {
-      const frame = readFrame(buffer.substring(0, end));
-      buffer = buffer.substring(end + __flowStreamDelimiter.length);
+    let match: RegExpExecArray | null;
+    while ((match = __flowStreamDelimiter.exec(buffer)) !== null) {
+      const frame = readFrame(buffer.substring(0, match.index));
+      buffer = buffer.substring(match.index + match[0].length);
       if (frame.kind === 'chunk') {
         sendChunk(frame.value as S);
       } else if (frame.kind === 'result') {
@@ -302,7 +303,11 @@ export async function runFlow<O = any, Init = any>({
   } catch {
     wrapped = undefined;
   }
-  if (typeof wrapped !== 'object' || wrapped === null) {
+  if (
+    typeof wrapped !== 'object' ||
+    wrapped === null ||
+    Array.isArray(wrapped)
+  ) {
     throw new GenkitError({
       status: 'UNKNOWN',
       message: 'Unknown response format.',

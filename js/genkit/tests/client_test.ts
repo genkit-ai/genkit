@@ -24,13 +24,14 @@ import {
 } from '../src/client/index.js';
 import { GenkitError as GenkitErrorFromGenkit } from '../src/index.js';
 
-/** A Response streaming `body` in one piece. */
-function streamResponse(body: string): Response {
+/** A Response streaming `body`, one network chunk per string. */
+function streamResponse(body: string | string[]): Response {
   const encoder = new TextEncoder();
+  const parts = typeof body === 'string' ? [body] : body;
   return new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode(body));
+        for (const part of parts) controller.enqueue(encoder.encode(part));
         controller.close();
       },
     }),
@@ -192,10 +193,19 @@ describe('client errors', () => {
         (e) => e instanceof GenkitErrorFromGenkit
       );
     });
+
+    it('rejects a top-level array as an unknown response format', async () => {
+      respond = () => jsonResponse([]);
+      await assertGenkitError(runFlow({ url: '/flow' }), {
+        status: 'UNKNOWN',
+        message: 'Unknown response format.',
+        detail: '[]',
+      });
+    });
   });
 
   describe('streamFlow', () => {
-    async function collect(body: string) {
+    async function collect(body: string | string[]) {
       respond = () => streamResponse(body);
       const res = streamFlow({ url: '/flow' });
       const chunks: unknown[] = [];
@@ -266,6 +276,18 @@ describe('client errors', () => {
           'event: x\ndata: {"message":\ndata: 2}\n\n' +
           'data: {"result":"ok"}\n\n'
       );
+      assert.equal(await output, 'ok');
+      await done;
+      assert.deepEqual(chunks, [1, 2]);
+    });
+
+    it('splits CRLF-delimited frames, also across chunk boundaries', async () => {
+      const { chunks, output, done } = await collect([
+        'data: {"message":1}\r\n\r\ndata: {"mess',
+        'age":2}\r\n',
+        '\r',
+        '\ndata: {"result":"ok"}\r\n\r\n',
+      ]);
       assert.equal(await output, 'ok');
       await done;
       assert.deepEqual(chunks, [1, 2]);
