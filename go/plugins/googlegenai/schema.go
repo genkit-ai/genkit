@@ -15,6 +15,15 @@ import (
 // toGeminiSchema translates a map representing a standard JSON schema to a more
 // limited [genai.Schema].
 func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) (*genai.Schema, error) {
+	return convertSchema(originalSchema, genkitSchema, map[string]bool{})
+}
+
+// convertSchema is [toGeminiSchema]; resolving holds the $refs being expanded
+// on the current path. [genai.Schema] has no references, so each $ref is
+// inlined, and one that points back into a definition it is already inside is
+// cut to an open object rather than expanded forever. That is the schema
+// genkit used to infer for a recursive Go type.
+func convertSchema(originalSchema map[string]any, genkitSchema map[string]any, resolving map[string]bool) (*genai.Schema, error) {
 	// this covers genkitSchema == nil and {}
 	// genkitSchema will be {} if it's any
 	if len(genkitSchema) == 0 {
@@ -25,11 +34,16 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 		if !ok {
 			return nil, status.Errorf(status.ErrInvalidSchema, "invalid $ref value: not a string")
 		}
+		if resolving[ref] {
+			return &genai.Schema{Type: genai.TypeObject}, nil
+		}
 		s, err := resolveRef(originalSchema, ref)
 		if err != nil {
 			return nil, err
 		}
-		return toGeminiSchema(originalSchema, s)
+		resolving[ref] = true
+		defer delete(resolving, ref)
+		return convertSchema(originalSchema, s, resolving)
 	}
 
 	// Handle "anyOf" subschemas by finding the first valid schema definition.
@@ -56,7 +70,7 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 			if description, ok := genkitSchema["description"]; ok {
 				subSchema["description"] = description
 			}
-			res, err := toGeminiSchema(originalSchema, subSchema)
+			res, err := convertSchema(originalSchema, subSchema, resolving)
 			if err == nil && res != nil && res.Type != "" {
 				return res, nil
 			}
@@ -160,7 +174,7 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 		schema.Enum = castToStringArray(v)
 	}
 	if v, ok := genkitSchema["items"]; ok {
-		items, err := toGeminiSchema(originalSchema, v.(map[string]any))
+		items, err := convertSchema(originalSchema, v.(map[string]any), resolving)
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +183,7 @@ func toGeminiSchema(originalSchema map[string]any, genkitSchema map[string]any) 
 	if val, ok := genkitSchema["properties"]; ok {
 		props := map[string]*genai.Schema{}
 		for k, v := range val.(map[string]any) {
-			p, err := toGeminiSchema(originalSchema, v.(map[string]any))
+			p, err := convertSchema(originalSchema, v.(map[string]any), resolving)
 			if err != nil {
 				return nil, err
 			}
