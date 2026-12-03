@@ -28,17 +28,13 @@ import fs from 'fs';
 import {
   Document,
   MessageSchema,
+  generateMiddleware,
   genkit,
   tool,
   z,
-  type GenerateResponseData,
   type MediaPart,
 } from 'genkit/beta';
 import { logger } from 'genkit/logging';
-import {
-  simulateConstrainedGeneration,
-  type ModelMiddleware,
-} from 'genkit/model';
 import { genkitPlugin } from 'genkit/plugin';
 import { Allow, parse } from 'partial-json';
 
@@ -273,12 +269,15 @@ export const jokeWithOutputFlow = ai.defineFlow(
   async (input, { sendChunk }) => {
     const llmResponse = await ai.generate({
       model: googleAI.model(input.modelName),
+      // Asks for JSON via prompt instructions instead of the model's native
+      // constrained decoding.
       output: {
         format: 'json',
         schema: outputSchema,
+        constrained: false,
+        instructions: true,
       },
       prompt: `Tell a long joke about ${input.subject}.`,
-      use: [simulateConstrainedGeneration()],
       onChunk: (c) => sendChunk(c.output),
     });
     return { ...llmResponse.output! };
@@ -800,21 +799,27 @@ ai.defineFlow('streamFromCustomModel', async (_, { sendChunk }) => {
   return (await response).text;
 });
 
-const blockingMiddleware: ModelMiddleware = async (req, next) => {
-  logger.warn(
-    'blockingMiddleware invoked: request blocked due to policy violation.'
-  );
-  return {
-    finishReason: 'blocked',
-    finishMessage: `Model input violated policies: further processing blocked.`,
-  } as GenerateResponseData;
-};
+// Blocks every model call, to show how a blocked response surfaces.
+const blockingMiddleware = generateMiddleware(
+  { name: 'blockingMiddleware' },
+  () => ({
+    model: async () => {
+      logger.warn(
+        'blockingMiddleware invoked: request blocked due to policy violation.'
+      );
+      return {
+        finishReason: 'blocked',
+        finishMessage: `Model input violated policies: further processing blocked.`,
+      };
+    },
+  })
+);
 
 ai.defineFlow('blockingMiddleware', async () => {
   const { text } = await ai.generate({
     prompt: 'hi',
     model: 'hiModel',
-    use: [blockingMiddleware],
+    use: [blockingMiddleware()],
   });
   return text;
 });
