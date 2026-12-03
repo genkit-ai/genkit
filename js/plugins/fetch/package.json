@@ -41,12 +41,12 @@
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "get-port": "^5.1.0",
-    "@types/node": "^22.15.3",
+    "get-port": "catalog:",
+    "@types/node": "catalog:",
     "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",

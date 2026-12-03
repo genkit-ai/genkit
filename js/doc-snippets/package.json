@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@types/data-urls": "^3.0.4",
-    "rimraf": "^6.0.1",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
   }
 }

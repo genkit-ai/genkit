@@ -33,7 +33,7 @@
     "@angular/cli": "^21.2.27",
     "@angular/compiler-cli": "^21.2.0",
     "@types/express": "^5.0.1",
-    "@types/node": "^22.0.0",
+    "@types/node": "catalog:",
     "typescript": "^5.9.3"
   }
 }

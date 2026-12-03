@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

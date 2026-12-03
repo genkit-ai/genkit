@@ -46,14 +46,14 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
+    "@types/node": "catalog:",
     "firebase": "^11.5.0",
-    "firebase-tools": "^13.13.2",
+    "firebase-tools": "catalog:",
     "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2",
-    "vitest": "^4.1.0"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",

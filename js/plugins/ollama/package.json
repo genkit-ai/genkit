@@ -38,10 +38,10 @@
     "ollama": "^0.5.9"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2"
+    "@types/node": "catalog:",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
