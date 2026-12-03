@@ -72,6 +72,7 @@ describe('Vertex AI Utils', () => {
 
     delete process.env.GCLOUD_PROJECT;
     delete process.env.GCLOUD_LOCATION;
+    delete process.env.GOOGLE_CLOUD_LOCATION;
     delete process.env.FIREBASE_CONFIG;
     delete process.env.GCLOUD_SERVICE_ACCOUNT_CREDS;
     delete process.env.VERTEX_API_KEY;
@@ -110,6 +111,18 @@ describe('Vertex AI Utils', () => {
         assert.ok(options.authClient);
         sinon.assert.calledOnce(mockAuthClass);
         sinon.assert.notCalled(authInstance.getProjectId);
+      });
+
+      it('should use GOOGLE_CLOUD_LOCATION for multi-regional options', async () => {
+        process.env.GCLOUD_PROJECT = 'env-project';
+        process.env.GOOGLE_CLOUD_LOCATION = 'eu';
+        const options = (await getDerivedOptions(
+          undefined,
+          mockAuthClass as any
+        )) as any;
+        assert.strictEqual(options.kind, 'multi-regional');
+        assert.strictEqual(options.projectId, 'env-project');
+        assert.strictEqual(options.location, 'eu');
       });
 
       it('should use GCLOUD_LOCATION for multi-regional options', async () => {
@@ -172,6 +185,38 @@ describe('Vertex AI Utils', () => {
         const authOptions = mockAuthClass.lastCall.args[0];
         assert.strictEqual(authOptions.projectId, 'env-project');
         sinon.assert.notCalled(authInstance.getProjectId);
+      });
+
+      it('should use GOOGLE_CLOUD_LOCATION when no location option is given', async () => {
+        process.env.GCLOUD_PROJECT = 'env-project';
+        process.env.GOOGLE_CLOUD_LOCATION = 'europe-west1';
+        const options = (await getDerivedOptions(
+          undefined,
+          mockAuthClass as any
+        )) as RegionalClientOptions;
+        assert.strictEqual(options.kind, 'regional');
+        assert.strictEqual(options.location, 'europe-west1');
+        assert.strictEqual(options.locationDefaulted, undefined);
+      });
+
+      it('should prefer GOOGLE_CLOUD_LOCATION over GCLOUD_LOCATION', async () => {
+        process.env.GCLOUD_PROJECT = 'env-project';
+        process.env.GOOGLE_CLOUD_LOCATION = 'europe-west1';
+        process.env.GCLOUD_LOCATION = 'asia-east1';
+        const options = (await getDerivedOptions(
+          undefined,
+          mockAuthClass as any
+        )) as RegionalClientOptions;
+        assert.strictEqual(options.location, 'europe-west1');
+      });
+
+      it('should prefer the location option over GOOGLE_CLOUD_LOCATION', async () => {
+        process.env.GOOGLE_CLOUD_LOCATION = 'europe-west1';
+        const options = (await getDerivedOptions(
+          { projectId: 'p', location: 'asia-east1' },
+          mockAuthClass as any
+        )) as RegionalClientOptions;
+        assert.strictEqual(options.location, 'asia-east1');
       });
 
       it('marks the location as defaulted when none is set', async () => {
@@ -311,6 +356,20 @@ describe('Vertex AI Utils', () => {
     });
 
     describe('Global Options', () => {
+      for (const envVar of ['GOOGLE_CLOUD_LOCATION', 'GCLOUD_LOCATION']) {
+        it(`should use global options when ${envVar} is global`, async () => {
+          process.env.GCLOUD_PROJECT = 'env-project';
+          process.env[envVar] = 'global';
+          const options = (await getDerivedOptions(
+            undefined,
+            mockAuthClass as any
+          )) as GlobalClientOptions;
+          assert.strictEqual(options.kind, 'global');
+          assert.strictEqual(options.location, 'global');
+          assert.strictEqual(options.projectId, 'env-project');
+        });
+      }
+
       it('should use global options when location is global', async () => {
         const pluginOptions: VertexPluginOptions = {
           location: 'global',

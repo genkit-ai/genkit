@@ -115,6 +115,16 @@ export async function getDerivedOptions(
   }
 
   // If we got here then we're relying on environment variables.
+  if (
+    (process.env.GOOGLE_CLOUD_LOCATION || process.env.GCLOUD_LOCATION) ===
+    'global'
+  ) {
+    return await getGlobalDerivedOptions(
+      await getAuthClientInternal(),
+      await getProjectIdInternal(),
+      options
+    );
+  }
   // Try multi-regional first, it's very narrowly defined location
   try {
     const multiRegionalOptions = await getMultiRegionalDerivedOptions(
@@ -252,11 +262,14 @@ async function getMultiRegionalDerivedOptions(
   projectId: string,
   options?: VertexPluginOptions
 ): Promise<MultiRegionalClientOptions> {
-  const location = options?.location || process.env.GCLOUD_LOCATION;
+  const location =
+    options?.location ||
+    process.env.GOOGLE_CLOUD_LOCATION ||
+    process.env.GCLOUD_LOCATION;
 
   if (!location) {
     throw new Error(
-      `VertexAI Plugin is missing the 'location' configuration. Please set the 'GCLOUD_LOCATION' environment variable or explicitly pass 'location' into genkit config.`
+      `VertexAI Plugin is missing the 'location' configuration. Please set the 'GOOGLE_CLOUD_LOCATION' or 'GCLOUD_LOCATION' environment variable or explicitly pass 'location' into genkit config.`
     );
   }
   if (!isMultiRegionalLocation(location)) {
@@ -289,7 +302,10 @@ async function getRegionalDerivedOptions(
   // TODO(V2): Default to 'global' for every model. For now only models on
   // the Interactions API (only on global and the us/eu multi-regions) use
   // global when the location is defaulted (see `locationDefaulted`).
-  const chosenLocation = options?.location || process.env.GCLOUD_LOCATION;
+  const chosenLocation =
+    options?.location ||
+    process.env.GOOGLE_CLOUD_LOCATION ||
+    process.env.GCLOUD_LOCATION;
   const location = chosenLocation || 'us-central1';
   if (!location) {
     throw new Error(

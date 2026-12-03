@@ -130,8 +130,9 @@ export interface RegionalClientOptions extends BaseClientOptions {
   apiKey?: string; // In addition to regular auth
   /**
    * True when `location` is the built-in default (`us-central1`), i.e. no
-   * location was set in the plugin options or `GCLOUD_LOCATION`. Models on
-   * the Interactions API then use `global` instead.
+   * location was set in the plugin options, `GOOGLE_CLOUD_LOCATION` or
+   * `GCLOUD_LOCATION`. Models on the Interactions API then use `global`
+   * instead.
    */
   locationDefaulted?: boolean;
 }
