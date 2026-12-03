@@ -45,7 +45,6 @@ export {
 } from './http/handler.js';
 export {
   genkitRouter,
-  type AgentRouteOptions,
   type GenkitRouter,
   type GenkitRouterOptions,
   type OptionalAccess,

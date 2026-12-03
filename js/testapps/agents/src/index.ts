@@ -15,7 +15,7 @@
  */
 
 import express from 'express';
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 import { toNodeHandler } from 'genkit/http/node';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

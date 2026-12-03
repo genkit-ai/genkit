@@ -19,16 +19,21 @@
 // strips types without checking.
 
 import {
+  genkitRouter as genkitBetaRouter,
+  type AgentRouteOptions,
+  type GenkitBetaRouter,
+} from '../../src/beta-http.js';
+import {
   InMemorySessionStore,
   InMemoryStreamManager,
   genkit as genkitBeta,
 } from '../../src/beta.js';
 import { apiKey, type ContextProvider } from '../../src/context.js';
+import { toNodeHandler } from '../../src/http-node.js';
 import {
   actionHandler,
   genkitRouter,
   type Access,
-  type AgentRouteOptions,
   type FetchHandler,
   type GenkitRouter,
 } from '../../src/http.js';
@@ -170,17 +175,29 @@ const weatherAgent = betaAi.defineCustomAgent<{ city: string }>(
   async () => ({ artifacts: [] })
 );
 
+// `addAgent` is beta: only the `genkit/beta/http` router has it.
+export function stableRouterHasNoAddAgent() {
+  // @ts-expect-error addAgent is only on the genkit/beta/http router.
+  genkitRouter({ contextProvider: bearerAuth }).addAgent(weatherAgent);
+  // @ts-expect-error not even after add().
+  genkitRouter().add(helloFlow, { public: true }).addAgent(weatherAgent, {
+    public: true,
+  });
+}
+
 // Agents follow the same access rules as actions; one choice covers the turn
 // and every companion route.
 export function addAgentAccess() {
-  const open = genkitRouter();
+  const open = genkitBetaRouter();
   // @ts-expect-error options are required without a default provider.
   open.addAgent(weatherAgent);
   // @ts-expect-error hide flags are not an access choice.
   open.addAgent(weatherAgent, { hideAbort: true });
   // @ts-expect-error contextProvider and public are exclusive.
   open.addAgent(weatherAgent, { contextProvider: bearerAuth, public: true });
-  const a: GenkitRouter<false> = open
+  // @ts-expect-error add() keeps its access rules on the beta router.
+  open.add(helloFlow);
+  const a: GenkitBetaRouter<false> = open
     .addAgent(weatherAgent, { public: true })
     .addAgent(weatherAgent, {
       contextProvider: bearerAuth,
@@ -191,10 +208,23 @@ export function addAgentAccess() {
       streamManager: new InMemoryStreamManager(),
     });
 
-  const b: GenkitRouter<true> = genkitRouter({ contextProvider: bearerAuth })
-    .addAgent(weatherAgent)
-    .addAgent(weatherAgent, { path: '/pub', public: true })
-    .add(helloFlow);
   const options: AgentRouteOptions = { path: '/x', hideAbort: true };
-  return { a, b, options };
+  return { a, options };
+}
+
+// The chain stays beta after add(), and a beta router is still a
+// GenkitRouter, so Node bridges and adapters accept it.
+export function betaRouterChain() {
+  const api = genkitBetaRouter({ contextProvider: bearerAuth })
+    .add(helloFlow)
+    .addAgent(weatherAgent)
+    .add(helloFlow, { path: '/pub', public: true })
+    .addAgent(weatherAgent, { path: '/w' });
+  const beta: GenkitBetaRouter<true> = api;
+  const stable: GenkitRouter<true> = api;
+  const loose: GenkitRouter = genkitBetaRouter().add(helloFlow, {
+    public: true,
+  });
+  toNodeHandler(api);
+  return { beta, stable, loose };
 }
