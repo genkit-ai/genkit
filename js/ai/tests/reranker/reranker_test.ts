@@ -19,7 +19,13 @@ import { initNodeFeatures } from '@genkit-ai/core/node';
 import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { defineReranker, rerank, reranker } from '../../src/reranker';
+import {
+  defineReranker,
+  rerank,
+  reranker,
+  rerankerRef,
+  type RerankerParams,
+} from '../../src/reranker';
 import { Document } from '../../src/retriever';
 
 initNodeFeatures();
@@ -30,6 +36,42 @@ describe('reranker', () => {
     beforeEach(() => {
       registry = new Registry();
     });
+    it('resolves a reranker reference without optional info', async () => {
+      defineReranker(
+        registry,
+        { name: 'local' },
+        async (_query, documents) => ({
+          documents: documents.map((document) => ({
+            ...document,
+            metadata: { score: 1 },
+          })),
+        })
+      );
+
+      const documents = [Document.fromText('one')];
+      const result = await rerank(registry, {
+        reranker: rerankerRef({ name: 'local' }),
+        query: 'example',
+        documents,
+      });
+
+      assert.equal(result.length, 1);
+      assert.equal(result[0].text, 'one');
+    });
+
+    it('reports an unresolved reranker when a JavaScript caller passes a nullish value', async () => {
+      for (const value of [null, undefined]) {
+        await assert.rejects(
+          rerank(registry, {
+            reranker: value as unknown as RerankerParams['reranker'],
+            query: 'example',
+            documents: [Document.fromText('one')],
+          }),
+          { name: 'Error', message: 'Unable to resolve the reranker' }
+        );
+      }
+    });
+
     it('reranks documents based on custom logic', async () => {
       const customReranker = defineReranker(
         registry,

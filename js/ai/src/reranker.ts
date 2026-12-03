@@ -195,15 +195,16 @@ export async function rerank<CustomOptions extends z.ZodTypeAny>(
   registry: Registry,
   params: RerankerParams<CustomOptions>
 ): Promise<Array<RankedDocument>> {
+  const selector = params.reranker;
   let reranker: RerankerAction<CustomOptions>;
-  if (typeof params.reranker === 'string') {
-    reranker = await registry.lookupAction(`/reranker/${params.reranker}`);
-  } else if (Object.hasOwnProperty.call(params.reranker, 'info')) {
-    reranker = await registry.lookupAction(`/reranker/${params.reranker.name}`);
+  if (typeof selector === 'string') {
+    reranker = await registry.lookupAction(`/reranker/${selector}`);
+  } else if (typeof selector === 'object' && selector !== null) {
+    reranker = await registry.lookupAction(`/reranker/${selector.name}`);
   } else {
-    reranker = params.reranker as RerankerAction<CustomOptions>;
+    reranker = selector;
   }
-  if (!reranker) {
+  if (typeof reranker !== 'function') {
     throw new Error('Unable to resolve the reranker');
   }
   const response = await reranker({
