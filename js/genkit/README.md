@@ -411,10 +411,10 @@ const res = await chat.send('Weather in Tokyo?');
 console.log(res.text);
 ```
 
-On the server, `addAgent` mounts the agent at `url` along with the companion routes its session store supports, so `remoteAgent` can read, wait for, and stop background tasks:
+On the server, `addAgent` mounts the agent at `url` along with the companion routes its session store supports, so `remoteAgent` can read, wait for, and stop background tasks. Like agents, `addAgent` is beta, so it comes from `genkit/beta/http` (a superset of `genkit/http`):
 
 ```ts
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 
 // One context provider covers the turn and all companion routes.
 const api = genkitRouter({ basePath: '/api', contextProvider: auth }).addAgent(weatherAgent);

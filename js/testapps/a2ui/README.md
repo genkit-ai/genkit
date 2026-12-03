@@ -6,7 +6,7 @@ streams generative **A2UI** surfaces, rendered live in the browser with the
 
 - **Backend** (`src/index.ts`): an `ai.defineAgent({ use: [a2ui()], store })`
   agent with a `getWeather` tool, served over HTTP with
-  `genkitRouter().addAgent()` (from `genkit/http`) at `/api/uiAgent`.
+  `genkitRouter().addAgent()` (from `genkit/beta/http`) at `/api/uiAgent`.
 - **Frontend** (`web/`) — a tiny Vite + Lit chat UI that talks to the agent with
   `remoteAgent` from `genkit/beta/client` and renders each surface via
   `@a2ui/web_core`'s `MessageProcessor`.
