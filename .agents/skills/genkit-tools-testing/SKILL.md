@@ -8,7 +8,8 @@ description: Guide for writing and reviewing Vitest unit tests (*.test.ts) in ge
 ## 1. Test Structure & Philosophy
 
 - **One behavior per test**: Keep each `it(...)` block focused on a single behavior following `arrange -> act -> assert` with a clear, behavior-driven description. Split tests that assert multiple independent functions or behaviors.
-- **Keep `arrange` blocks minimal**: Only specify input fields relevant to the behavior under test and rely on builder defaults for the rest. When a thin wrapper delegates to an already-tested unit, verify wiring with a concise integration test and test edge cases directly against the underlying unit.
+- **Keep `arrange` blocks minimal**: Only specify input fields relevant to the behavior under test and rely on builder defaults for the rest.
+- **Test edge cases at the right layer**: When a thin wrapper delegates to an already-tested unit, verify wiring with a concise integration test and test edge cases directly against the underlying unit.
 - **Prefer single structured assertions**: Use one `toMatchObject` / `toEqual` assertion on structured outputs instead of scattering field-by-field `expect(...)` calls on the same object, and avoid asserting incidental ordering (e.g. `Object.keys(...)` insertion order) when order isn't part of the contract.
 - **Parameterized variations (`it.each`)**: Use `it.each` when verifying the same behavior across multiple input variations and a table meaningfully reduces duplication:
   - Prefer **separate `it(...)` blocks** when cases exercise distinct behaviors or branches, need different setup or assertions, or are simple enough that `it.each` adds more indirection than clarity.
@@ -18,4 +19,6 @@ description: Guide for writing and reviewing Vitest unit tests (*.test.ts) in ge
 ## 2. File Layout & Shared Fixtures
 
 - **Mirror `src/` in `tests/`**: Place tests in `tests/<subpath>/<name>.test.ts` (kebab-case) mirroring `src/<subpath>/<name>.ts`.
-- **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides) and large fixture constants in a sibling `mock_data.ts` (or `testing/mock_data.ts`) rather than embedding verbose inline objects inside `*.test.ts` — whether shared across files or repeated within a single suite.
+- **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides) and large fixture constants outside `*.test.ts` rather than embedding verbose inline objects — whether shared across files or repeated within a single suite:
+  - Use a sibling `mock_data.ts` for fixtures and builders scoped to a single test directory.
+  - Use `tests/utils/<name>.ts` (or `tests/utils.ts` in small packages) for builders and helpers shared across multiple test directories.
