@@ -304,17 +304,23 @@ export function resolveToolInterrupt(params: {
     : { isInterrupted: false };
 }
 
-function claimRestartedToolSpan(
+/** Claims the first unclaimed restarted tool span matching `reqShortName` (preferring spans at or after `afterTimestamp`). */
+export function claimRestartedToolSpan(
   reqShortName: string,
   toolSpans: NestedSpanData[],
-  claimedToolSpanIds: Set<string>
+  claimedToolSpanIds: Set<string>,
+  afterTimestamp?: number
 ): NestedSpanData | undefined {
-  const restartedSpan = toolSpans.find(
+  const candidates = toolSpans.filter(
     (ts) =>
       !claimedToolSpanIds.has(ts.spanId) &&
       ts.attributes?.['genkit:metadata:resumed'] !== undefined &&
       shortToolName(getSpanName(ts)) === reqShortName
   );
+  const restartedSpan =
+    (afterTimestamp !== undefined
+      ? candidates.find((ts) => ts.startTime >= afterTimestamp)
+      : undefined) ?? candidates[0];
   if (restartedSpan) {
     claimedToolSpanIds.add(restartedSpan.spanId);
   }
@@ -330,6 +336,7 @@ export function resolveInTraceInterruptResume(params: {
   claimedToolSpanIds: Set<string>;
   actionOutput: unknown;
   actionContent: Part[] | undefined;
+  afterTimestamp?: number;
 }): {
   resumeInfo?: TrajectoryAction['resume'];
   resolvedOutput: unknown;
@@ -342,6 +349,7 @@ export function resolveInTraceInterruptResume(params: {
     resumeDecisions,
     toolSpans,
     claimedToolSpanIds,
+    afterTimestamp,
   } = params;
   let resolvedOutput = params.actionOutput;
   let resolvedContent = params.actionContent;
@@ -359,7 +367,12 @@ export function resolveInTraceInterruptResume(params: {
   resolvedContent ??= decision.content;
   const restartedSpan =
     decision.strategy === 'restart'
-      ? claimRestartedToolSpan(reqShortName, toolSpans, claimedToolSpanIds)
+      ? claimRestartedToolSpan(
+          reqShortName,
+          toolSpans,
+          claimedToolSpanIds,
+          afterTimestamp
+        )
       : undefined;
 
   return {
