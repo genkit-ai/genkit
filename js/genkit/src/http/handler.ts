@@ -302,13 +302,13 @@ async function runStreaming(
     .then(
       async ({ result }) => {
         resolveTrace(undefined);
-        await durable?.done(result);
+        await settleDurable(() => durable?.done(result));
         sse.send({ result });
         sse.close();
       },
       async (e: unknown) => {
         resolveTrace(undefined);
-        await durable?.error(e);
+        await settleDurable(() => durable?.error(e));
         logStreamError(e, abort.signal.aborted);
         sse.send({ error: getCallableJSON(e) });
         sse.close();
@@ -325,6 +325,24 @@ async function runStreaming(
   };
   if (durable) headers['x-genkit-stream-id'] = durable.id;
   return new Response(sse.body, { status: 200, headers });
+}
+
+/**
+ * Writes the final event to a durable stream. A stream manager failure (e.g.
+ * a store timeout) is logged rather than thrown so the live client still gets
+ * its final frame and the response closes. Resubscribers may then miss the
+ * end of the stream; that is the stream manager's failure to report.
+ */
+async function settleDurable(
+  settle: () => Promise<void> | undefined
+): Promise<void> {
+  try {
+    await settle();
+  } catch (e) {
+    logger.error(
+      `Failed to write the final event to the durable stream: ${getErrorMessage(e)}`
+    );
+  }
 }
 
 /** A stream manager stream, written in order through a task queue. */

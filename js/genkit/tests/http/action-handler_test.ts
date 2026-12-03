@@ -783,6 +783,48 @@ describe('actionHandler', () => {
       );
     });
 
+    it('still ends the live stream when the stream manager fails to finish', async () => {
+      const failingManager = () => {
+        const manager = new InMemoryStreamManager();
+        const open = manager.open.bind(manager);
+        manager.open = async (streamId) => {
+          const stream = await open(streamId);
+          return {
+            ...stream,
+            write: (chunk) => stream.write(chunk),
+            done: async () => {
+              throw new Error('store timed out');
+            },
+            error: async () => {
+              throw new Error('store timed out');
+            },
+          };
+        };
+        return manager;
+      };
+
+      const okUrl = serve(
+        '/counter',
+        actionHandler(defineCounter(), {
+          public: true,
+          streamManager: failingManager(),
+        })
+      );
+      const ok = streamFlow<string, number>({ url: okUrl, input: 2 });
+      assert.deepStrictEqual(await collect(ok.stream), [1, 2]);
+      assert.strictEqual(await ok.output, 'counted to 2');
+
+      const flow = ai.defineFlow('failing', async () => {
+        throw new UserFacingError('ABORTED', 'gave up');
+      });
+      const failUrl = serve(
+        '/failing',
+        actionHandler(flow, { public: true, streamManager: failingManager() })
+      );
+      const err = await rejection(streamFlow({ url: failUrl }).output);
+      assert.strictEqual(err.status, 'ABORTED');
+    });
+
     it('still checks access before resubscribing', async () => {
       const handler = actionHandler(defineCounter(), {
         contextProvider: openSesame,
