@@ -441,7 +441,8 @@ export function calculateRequestOptions(
  * All other overrides (e.g. `location`, `apiVersion`) are read from
  * `context.config`, which is where `checkOperation`/`cancelOperation` fold
  * their top-level `config` option. This lets callers write
- * `ai.checkOperation(op, { config: { location } })`.
+ * `operation.check({ config: { location } })`. Operation handles returned by
+ * `generate()` already pass the original call's context and config.
  *
  * All context-derived values take precedence over whatever is already in
  * `clientOptions`.

@@ -1,0 +1,303 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import {
+  GenkitError,
+  StatusNameSchema,
+  type Operation,
+  type StatusName,
+} from '../core/index.js';
+import type { Registry } from '../core/registry.js';
+import { cancelOperation } from './cancel-operation.js';
+import { checkOperation } from './check-operation.js';
+import { runtimeErrorOf } from './generate/errors.js';
+import { GenerateResponse } from './generate/response.js';
+import type { MessageParser } from './message.js';
+import type { GenerateRequest, GenerateResponseData } from './model.js';
+import { mergeConfig, type OperationOptions } from './operation.js';
+
+/** Default delay between status checks in {@link OperationHandle.wait}. */
+export const DEFAULT_POLL_INTERVAL_MS = 5_000;
+
+/** Options for {@link OperationHandle.wait}. */
+export interface WaitOptions extends OperationOptions {
+  /**
+   * Gives up after this many milliseconds with a `DEADLINE_EXCEEDED`
+   * {@link GenkitError} whose `detail.operation` is the latest snapshot. The
+   * remote operation keeps running. Unbounded by default.
+   */
+  timeout?: number;
+  /** Milliseconds between status checks. Defaults to 5000. */
+  pollInterval?: number;
+  /**
+   * Stops polling and rejects with the signal's reason. Like `timeout`, it
+   * does not cancel the remote operation: use {@link OperationHandle.cancel}
+   * for that.
+   */
+  abortSignal?: AbortSignal;
+  /**
+   * With `false`, an operation that finished with an error, or a response
+   * that fails validation, resolves with a {@link GenerateResponse} that
+   * reports it on `error` instead of rejecting, as with `generate()`.
+   * Defaults to the `throwOnError` of the `generate()` call that started the
+   * operation. Timeouts and aborts always reject: the operation has not
+   * finished, so there is no response to report on.
+   */
+  throwOnError?: boolean;
+}
+
+/**
+ * In-memory state shared by every snapshot of one operation. It is never
+ * serialized: {@link OperationHandle.toJSON} returns only the operation data.
+ */
+export interface OperationHandleInit<O> {
+  registry: Registry;
+  /**
+   * Defaults for every `check`/`cancel`/`wait`, e.g. the `context` and
+   * `config` of the `generate()` call that started the operation. A per-call
+   * `context` replaces the default; a per-call `config` merges over it.
+   */
+  defaults?: OperationOptions;
+  /** The request that started the operation, for validation and `messages`. */
+  request?: GenerateRequest;
+  /** Parses `output.output` with the request's output format. */
+  parser?: MessageParser<O>;
+  throwOnError?: boolean;
+}
+
+/**
+ * One snapshot of a background model operation, with helpers to poll,
+ * cancel, and wait for it.
+ *
+ * Snapshots are immutable: {@link check} and {@link cancel} return a new
+ * handle and never update this one. {@link toJSON} returns plain
+ * {@link Operation} data for storage; restore it with `ai.operation(data)`.
+ *
+ * ```ts
+ * const { operation } = await ai.generate({
+ *   model: vertexAI.model('veo-3.1-lite-generate-001'),
+ *   prompt: 'A banana riding a bicycle.',
+ *   background: true,
+ * });
+ * const response = await operation!.wait({ timeout: 10 * 60_000 });
+ * console.log(response.media?.url);
+ * ```
+ */
+export class OperationHandle<O = unknown> implements Operation<
+  GenerateResponse<O>
+> {
+  readonly id: string;
+  /** Key of the background model action that owns the operation. */
+  readonly action: string;
+  readonly done: boolean;
+  /**
+   * The result once `done`, as a {@link GenerateResponse} whose `operation`
+   * is this handle. Unlike the one {@link wait} resolves to, it is not
+   * validated: a blocked or empty response shows up here as is.
+   */
+  readonly output?: GenerateResponse<O>;
+  readonly error?: Operation['error'];
+  readonly metadata?: Record<string, any>;
+
+  readonly #data: Operation<GenerateResponseData>;
+  readonly #init: OperationHandleInit<O>;
+
+  /**
+   * Prefer `ai.operation(data)` to restore a handle: it checks that `data`
+   * belongs to a background model.
+   */
+  constructor(
+    data: Operation<GenerateResponseData>,
+    init: OperationHandleInit<O>
+  ) {
+    if (!data.action) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `Operation '${data.id}' is missing 'action', the background model that started it.`,
+      });
+    }
+    this.#data = data;
+    this.#init = init;
+    this.id = data.id;
+    this.action = data.action;
+    this.done = data.done ?? false;
+    this.error = data.error;
+    this.metadata = data.metadata;
+    if (data.output) {
+      this.output = this.#toResponse(data.output);
+      this.output.operation = this;
+    }
+  }
+
+  /** Fetches the latest status. Never throws for an operation that failed. */
+  async check(options?: OperationOptions): Promise<OperationHandle<O>> {
+    const next = await checkOperation(
+      this.#init.registry,
+      this.#data,
+      this.#runOptions(options)
+    );
+    return new OperationHandle<O>(next, this.#init);
+  }
+
+  /** Requests cancellation and returns the resulting snapshot. */
+  async cancel(options?: OperationOptions): Promise<OperationHandle<O>> {
+    const next = await cancelOperation(
+      this.#init.registry,
+      this.#data,
+      this.#runOptions(options)
+    );
+    return new OperationHandle<O>(next, this.#init);
+  }
+
+  /**
+   * Polls until the operation is done and resolves to its response, checked
+   * the way `generate()` checks one: a blocked response, one without a
+   * message, or output that does not match the schema rejects. An operation
+   * that finished with an error rejects with a {@link GenkitError} carrying
+   * the error's status (`UNKNOWN` if it has none) and the final snapshot on
+   * `detail.operation`. The response's `operation` is the final snapshot.
+   */
+  async wait(options?: WaitOptions): Promise<GenerateResponse<O>> {
+    const {
+      timeout,
+      pollInterval = DEFAULT_POLL_INTERVAL_MS,
+      abortSignal,
+      throwOnError = this.#init.throwOnError,
+      ...checkOptions
+    } = options ?? {};
+    const deadline = timeout === undefined ? Infinity : Date.now() + timeout;
+    abortSignal?.throwIfAborted();
+    let op: OperationHandle<O> = this;
+    while (!op.done) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw deadlineExceeded(op, timeout);
+      // Capped at the deadline so the last check lands on it rather than
+      // giving up a full interval early.
+      await sleep(Math.min(pollInterval, remaining), abortSignal);
+      op = await op.check(checkOptions);
+      abortSignal?.throwIfAborted();
+    }
+    return op.#settle(throwOnError);
+  }
+
+  /** Plain operation data for storage and the wire. Context is not included. */
+  toJSON(): Operation<GenerateResponseData> {
+    return { ...this.#data };
+  }
+
+  #runOptions(options?: OperationOptions): OperationOptions {
+    const defaults = this.#init.defaults;
+    return {
+      ...defaults,
+      ...options,
+      // A per-call context replaces the default one (it may carry different
+      // credentials); config overrides merge key by key, so
+      // `check({ config: { location } })` keeps e.g. a default `baseUrl`.
+      context: options?.context ?? defaults?.context,
+      config: mergeConfig(defaults?.config, options?.config),
+    };
+  }
+
+  #toResponse(data: GenerateResponseData): GenerateResponse<O> {
+    return new GenerateResponse<O>(data, {
+      request: data.request ?? this.#init.request,
+      parser: this.#init.parser,
+    });
+  }
+
+  /** The final response of a done operation, validated like `generate()`. */
+  #settle(throwOnError: boolean | undefined): GenerateResponse<O> {
+    if (this.error) {
+      const error = new GenkitError({
+        status: operationErrorStatus(this.error),
+        message: this.error.message,
+        detail: { operation: this.toJSON() },
+      });
+      if (throwOnError !== false) throw error;
+      const runtimeError = runtimeErrorOf(error);
+      const partial = new GenerateResponse<O>(
+        {
+          finishReason: 'failed',
+          finishMessage: runtimeError.message,
+          error: runtimeError,
+        },
+        { request: this.#init.request, parser: this.#init.parser }
+      );
+      partial.operation = this;
+      return partial;
+    }
+
+    // A fresh response, not `this.output`: validation may set `error` on it,
+    // and `operation` is attached only after validation, since
+    // `assertValid()` accepts any response that carries one.
+    const response = this.#toResponse(this.#data.output ?? {});
+    let invalid: unknown;
+    try {
+      response.assertValid();
+      // Background models don't run the tool loop; tool requests come back
+      // to the caller as with `returnToolRequests`, so skip the schema check.
+      if (response.toolRequests.length === 0) response.assertValidSchema();
+    } catch (e) {
+      invalid = e;
+    }
+    response.operation = this;
+    if (invalid !== undefined) {
+      if (throwOnError !== false) throw invalid;
+      response.error = runtimeErrorOf(invalid);
+    }
+    return response;
+  }
+}
+
+/** Reports whether `value` is an {@link OperationHandle}. */
+export function isOperationHandle(value: unknown): value is OperationHandle {
+  return value instanceof OperationHandle;
+}
+
+function operationErrorStatus(error: Operation['error']): StatusName {
+  const parsed = StatusNameSchema.safeParse(error?.status);
+  return parsed.success ? parsed.data : 'UNKNOWN';
+}
+
+function deadlineExceeded(
+  op: OperationHandle<unknown>,
+  timeout: number | undefined
+): GenkitError {
+  return new GenkitError({
+    status: 'DEADLINE_EXCEEDED',
+    message: `Operation '${op.id}' did not finish within ${timeout}ms. It is still running: wait again, check it later, or cancel it.`,
+    detail: { operation: op.toJSON() },
+  });
+}
+
+/** `setTimeout` as a promise that rejects with the signal's reason on abort. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}

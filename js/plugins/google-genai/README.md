@@ -291,21 +291,17 @@ const ai = genkit({
   plugins: [vertexAI()],
 });
 
-let { operation } = await ai.generate({
+const { operation } = await ai.generate({
   model: vertexAI.model('veo-3.1-lite-generate-001'),
   background: true,
   prompt:
     'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
 });
 
-// The generation is asynchronous and returns an operation.
-// You must poll the operation until it completes.
-while (!operation?.done) {
-  await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  operation = await ai.checkOperation(operation!);
-}
-
-// Once complete, the generated video is available in `operation.output`.
+// The generation is asynchronous: `operation` is a handle to poll it.
+// wait() checks every 5 seconds until it completes, then returns the
+// response (or throws if the operation failed).
+const { media } = await operation!.wait({ timeout: 10 * 60_000 });
 ```
 
 ### Music Generation (Lyria)
@@ -422,20 +418,26 @@ import { googleAI } from '@genkit-ai/google-genai';
 
 const ai = genkit({ plugins: [googleAI()] });
 
-let { operation } = await ai.generate({
+const { operation } = await ai.generate({
   model: googleAI.model('deep-research-preview-04-2026'),
   background: true,
   prompt:
     'Analyze global semiconductor market trends. Include graphics showing market share changes.',
 });
 
-// Deep Research runs asynchronously. Poll until complete.
-while (!operation?.done) {
-  await new Promise((resolve) => setTimeout(resolve, LONG_POLL_INTERVAL_MS));
-  operation = await ai.checkOperation(operation!);
-}
+// Deep Research runs asynchronously. wait() polls until it completes.
+const { text } = await operation!.wait({ pollInterval: 30_000 });
 
-// Once complete, the research report is available in `operation.output`.
+// To poll manually instead (e.g. to report progress), check() returns a
+// new snapshot:
+//   let op = operation!;
+//   while (!op.done) {
+//     await new Promise((resolve) => setTimeout(resolve, 30_000));
+//     op = await op.check();
+//   }
+//
+// To resume in another process, store `operation.toJSON()` and restore it
+// with `ai.operation(saved)`.
 ```
 
 **Antigravity:**

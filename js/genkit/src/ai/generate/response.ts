@@ -14,12 +14,7 @@
  * limitations under the License.
  */
 
-import { Operation } from '../../core/index.js';
 import { parseSchema } from '../../core/schema.js';
-import {
-  GenerationBlockedError,
-  GenerationResponseError,
-} from '../generate.js';
 import { Message, type MessageParser } from '../message.js';
 import type {
   GenerateRequest,
@@ -30,6 +25,8 @@ import type {
   RuntimeError,
   ToolRequestPart,
 } from '../model.js';
+import type { OperationHandle } from '../operation-handle.js';
+import { GenerationBlockedError, GenerationResponseError } from './errors.js';
 
 /**
  * GenerateResponse is the result from a `generate()` call and contains one or
@@ -69,8 +66,12 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   metadata?: Record<string, unknown>;
   /** The request that generated this response. */
   request?: GenerateRequest;
-  /** Model generation long running operation. */
-  operation?: Operation<GenerateResponseData>;
+  /**
+   * The background operation, for a `generate({ background: true })` call
+   * and for the response its `wait()` resolves to. Serializes as plain
+   * operation data.
+   */
+  operation?: OperationHandle<O>;
   /** Name of the model used. */
   model?: string;
   /** The parser for output parsing of this response. */
@@ -114,7 +115,8 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
     this.raw = response.raw;
     this.metadata = response.metadata;
     this.request = options?.request;
-    this.operation = response?.operation;
+    // `response.operation` is plain data and needs a registry to become a
+    // handle, so the caller that has one (`generate()`) attaches it.
   }
 
   /**
@@ -247,7 +249,7 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       raw: this.raw,
       metadata: this.metadata,
       request: this.request,
-      operation: this.operation,
+      operation: this.operation?.toJSON(),
     };
     if (!out.finishMessage) delete out.finishMessage;
     if (!out.error) delete out.error;

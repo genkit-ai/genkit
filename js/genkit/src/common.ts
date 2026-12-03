@@ -32,12 +32,14 @@ export {
   ModelReferenceSchema,
   ModelRequestSchema,
   ModelResponseSchema,
+  OperationHandle,
   PartSchema,
   RoleSchema,
   ToolInterruptError,
   embedderActionMetadata,
   embedderRef,
   generateMiddleware,
+  isOperationHandle,
   modelActionMetadata,
   modelRef,
   resource,
@@ -91,6 +93,7 @@ export {
   type ToolRequestPart,
   type ToolResponse,
   type ToolResponsePart,
+  type WaitOptions,
 } from './ai/index.js';
 export { tool } from './ai/tool.js';
 export {

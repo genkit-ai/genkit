@@ -70,3 +70,19 @@ export function toRunOptions(
     },
   };
 }
+
+/**
+ * Shallow-merges operation config overrides, later ones winning key by key.
+ * Anything that isn't a plain object (e.g. `undefined`) is skipped.
+ */
+export function mergeConfig(
+  ...configs: unknown[]
+): Record<string, any> | undefined {
+  let merged: Record<string, any> | undefined;
+  for (const config of configs) {
+    if (config && typeof config === 'object' && !Array.isArray(config)) {
+      merged = { ...merged, ...config };
+    }
+  }
+  return merged;
+}
