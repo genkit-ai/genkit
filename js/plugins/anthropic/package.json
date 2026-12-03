@@ -35,12 +35,12 @@
     "@anthropic-ai/sdk": "^0.97.1"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
+    "@types/node": "catalog:",
     "check-node-version": "^4.2.1",
     "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",

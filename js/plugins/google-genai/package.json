@@ -34,7 +34,7 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "google-auth-library": "^9.14.2",
+    "google-auth-library": "catalog:",
     "jsonpath-plus": "^10.3.0"
   },
   "peerDependencies": {
@@ -42,12 +42,12 @@
   },
   "devDependencies": {
     "@types/jsonpath-plus": "^5.0.5",
-    "@types/node": "^22.15.3",
+    "@types/node": "catalog:",
     "@types/sinon": "^17.0.4",
-    "rimraf": "^6.0.1",
+    "rimraf": "catalog:",
     "sinon": "^21.0.0",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",

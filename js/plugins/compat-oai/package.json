@@ -24,16 +24,16 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "openai": "^4.95.0"
+    "openai": "catalog:"
   },
   "peerDependencies": {
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
-    "typescript": "^7.0.2",
-    "rimraf": "^6.0.1",
-    "vitest": "^4.1.0"
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "rimraf": "catalog:",
+    "vitest": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",

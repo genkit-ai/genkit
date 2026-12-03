@@ -41,11 +41,11 @@
   },
   "devDependencies": {
     "@opentelemetry/sdk-trace-base": "^2.11.0",
-    "@types/node": "^22.15.3",
+    "@types/node": "catalog:",
     "genkit": "workspace:*",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",

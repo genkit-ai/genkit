@@ -73,14 +73,14 @@
   "devDependencies": {
     "@ai-sdk/react": "^3.0.0",
     "@genkit-ai/express": "workspace:*",
-    "ai": "^6.0.192",
-    "@types/express": "^4.17.21",
-    "@types/node": "^22.15.3",
-    "express": "^4.21.1",
-    "get-port": "^5.1.0",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2"
+    "ai": "catalog:",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
+    "express": "catalog:",
+    "get-port": "catalog:",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "engines": {
     "node": ">=22.12"

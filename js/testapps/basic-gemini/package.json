@@ -17,14 +17,14 @@
   "dependencies": {
     "@genkit-ai/google-genai": "workspace:*",
     "@genkit-ai/middleware": "workspace:*",
-    "@google/genai": "^1.30.0",
+    "@google/genai": "catalog:",
     "genkit": "workspace:*",
-    "wav": "^1.0.2"
+    "wav": "catalog:"
   },
   "devDependencies": {
-    "@types/wav": "^1.0.4",
+    "@types/wav": "catalog:",
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

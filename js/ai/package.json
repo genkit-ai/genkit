@@ -31,27 +31,27 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@genkit-ai/core": "workspace:*",
-    "@types/node": "^22.15.3",
-    "colorette": "^2.0.20",
-    "dotprompt": "^1.1.1",
+    "@types/node": "catalog:",
+    "colorette": "catalog:",
+    "dotprompt": "catalog:",
     "handlebars": "^4.7.8",
     "json5": "^2.2.3",
     "node-fetch": "^3.3.2",
-    "partial-json": "^0.1.7",
+    "partial-json": "catalog:",
     "uri-templates": "^0.2.0",
-    "uuid": "^10.0.0"
+    "uuid": "catalog:"
   },
   "peerDependencies": {
     "zod": "^4.2.0"
   },
   "devDependencies": {
     "@types/uri-templates": "^0.1.34",
-    "@types/uuid": "^9.0.6",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
-    "typescript": "^7.0.2",
+    "@types/uuid": "catalog:",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
     "yaml": "^2.7.0",
-    "zod": "^4.6.7"
+    "zod": "catalog:"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
