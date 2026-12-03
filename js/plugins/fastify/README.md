@@ -87,10 +87,10 @@ The returned context is available to the flow as `context.auth`.
 
 ### Many actions and agents with a router
 
-Build a `genkitRouter` and mount it on a wildcard route. Fastify keeps the full URL, so give the router a `basePath` that matches the route prefix:
+Build a `genkitRouter` and mount it on a wildcard route. Fastify keeps the full URL, so give the router a `basePath` that matches the route prefix. `addAgent` is beta, so this example imports the router from `genkit/beta/http`; for flows and models only, `genkit/http` works the same way:
 
 ```ts
-import { genkitRouter } from 'genkit/http';
+import { genkitRouter } from 'genkit/beta/http';
 
 const api = genkitRouter({ basePath: '/api', contextProvider: bearerAuth })
   .add(helloFlow, { public: true }) // POST /api/hello

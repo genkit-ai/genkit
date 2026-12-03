@@ -29,8 +29,8 @@ import {
   runFlow,
   streamFlow,
 } from 'genkit/beta/client';
+import { genkitRouter } from 'genkit/beta/http';
 import type { ContextProvider } from 'genkit/context';
-import { genkitRouter } from 'genkit/http';
 import type { GenerateResponseChunkData, ModelAction } from 'genkit/model';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fastifyHandler } from '../src/index.js';
