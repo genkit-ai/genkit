@@ -10,6 +10,7 @@ import (
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core/status"
+	"github.com/firebase/genkit/go/internal/base"
 	"github.com/firebase/genkit/go/plugins/internal/uri"
 	"google.golang.org/genai"
 )
@@ -28,14 +29,19 @@ func toGeminiTools(inTools []*ai.ToolDefinition) ([]*genai.Tool, error) {
 		if !validToolName(t.Name) {
 			return nil, status.Errorf(status.ErrInvalidArgument, `invalid tool name: %q, must start with a letter or an underscore, must be alphanumeric, underscores, dots or dashes with a max length of 64 chars`, t.Name)
 		}
-		inputSchema, err := toGeminiSchema(t.InputSchema, t.InputSchema)
-		if err != nil {
-			return nil, err
-		}
 		fd := &genai.FunctionDeclaration{
 			Name:        t.Name,
-			Parameters:  inputSchema,
 			Description: t.Description,
+		}
+		// As for output, a recursive schema goes to Gemini as it is.
+		if base.IsRecursiveSchema(t.InputSchema) {
+			fd.ParametersJsonSchema = t.InputSchema
+		} else {
+			inputSchema, err := toGeminiSchema(t.InputSchema, t.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+			fd.Parameters = inputSchema
 		}
 		functions = append(functions, fd)
 	}

@@ -39,10 +39,24 @@ import (
 // every object, accepts only {} there. Output deeper than that then fails
 // validation against the original schema if the type has required fields.
 func InlineSchemaRefs(schema map[string]any) map[string]any {
+	out, _ := inlineSchemaRefs(schema)
+	return out
+}
+
+// IsRecursiveSchema reports whether schema has a reference into its
+// definitions that leads back to itself, which [InlineSchemaRefs] has to cut.
+func IsRecursiveSchema(schema map[string]any) bool {
+	_, recursive := inlineSchemaRefs(schema)
+	return recursive
+}
+
+// inlineSchemaRefs is [InlineSchemaRefs], and also reports whether any
+// recursion was cut.
+func inlineSchemaRefs(schema map[string]any) (map[string]any, bool) {
 	defs, _ := schema["$defs"].(map[string]any)
 	legacy, _ := schema["definitions"].(map[string]any)
 	if len(defs) == 0 && len(legacy) == 0 {
-		return schema
+		return schema, false
 	}
 	// lookup reports whether ref points into the definitions, and the schema
 	// it points to, which is nil when there is none.
@@ -60,6 +74,7 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 	}
 
 	expanding := map[string]bool{}
+	recursive := false
 	var inline func(v any, root bool) any
 	inline = func(v any, root bool) any {
 		switch v := v.(type) {
@@ -67,6 +82,7 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 			if ref, ok := v["$ref"].(string); ok {
 				if def, ok := lookup(ref); ok {
 					if expanding[ref] {
+						recursive = true
 						return open()
 					}
 					// A ref to a definition that does not exist would point at
@@ -119,7 +135,7 @@ func InlineSchemaRefs(schema map[string]any) map[string]any {
 			return v
 		}
 	}
-	return inline(schema, true).(map[string]any)
+	return inline(schema, true).(map[string]any), recursive
 }
 
 // resolvePointer follows the JSON Pointer segments in pointer, as they appear

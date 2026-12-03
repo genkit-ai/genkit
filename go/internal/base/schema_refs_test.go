@@ -97,3 +97,21 @@ func TestInlineSchemaRefs(t *testing.T) {
 		}
 	})
 }
+
+func TestIsRecursiveSchema(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/$defs/Node"}}},"$defs":{"Node":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/$defs/Node"}}}}}}`: true,
+		`{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"}}},"B":{"type":"object","properties":{"a":{"$ref":"#/$defs/A"}}}}}`:                                         true,
+		`{"type":"object","properties":{"a":{"$ref":"#/$defs/P"},"b":{"$ref":"#/$defs/P"}},"$defs":{"P":{"type":"number"}}}`:                                                                                 false,
+		`{"type":"object","properties":{"a":{"$ref":"#/$defs/Missing"}},"$defs":{"P":{"type":"number"}}}`:                                                                                                    false,
+		`{"type":"object","properties":{"a":{"type":"string"}}}`:                                                                                                                                             false,
+	} {
+		var schema map[string]any
+		if err := json.Unmarshal([]byte(in), &schema); err != nil {
+			t.Fatal(err)
+		}
+		if got := IsRecursiveSchema(schema); got != want {
+			t.Errorf("IsRecursiveSchema(%s) = %v, want %v", in, got, want)
+		}
+	}
+}
