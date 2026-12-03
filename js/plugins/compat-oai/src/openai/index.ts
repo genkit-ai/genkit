@@ -80,8 +80,6 @@ const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /realtime/,
   /^gpt-live/,
   /(^|-)audio(-|$)/,
-  /-pro(-|$)/,
-  /codex/,
   /^gpt-5\.6-cyber/,
   /rosalind/,
   /^gpt-daybreak-/,
@@ -90,6 +88,10 @@ const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /deep-research/,
   /^sora/,
 ];
+
+// Pro and codex ids are not served on Chat Completions. The curated
+// Responses-only ones are listed as Responses models instead.
+const CHAT_UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [/-pro(-|$)/, /codex/];
 
 /** Model an `ft:` id was tuned from, so its suffix can't change its kind. */
 function baseId(id: string): string {
@@ -169,6 +171,12 @@ function createResolver(pluginOptions: PluginOptions) {
 function filterOpenAiModels(model: OpenAI.Model): boolean {
   const base = baseId(model.id);
   if (UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))) {
+    return false;
+  }
+  if (
+    !isResponsesOnlyModelName(model.id) &&
+    CHAT_UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))
+  ) {
     return false;
   }
   // Other image ids (gpt-image-2*, chatgpt-image-latest) aren't served yet and
