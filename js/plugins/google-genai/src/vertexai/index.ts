@@ -85,7 +85,9 @@ async function resolver(
         veo.isVeoModelName(actionName) ||
         deepResearch.isDeepResearchModelName(actionName)
       ) {
-        // These are background models. Do not define them here.
+        // Background-only models: resolved under 'background-model'.
+        // `generate()` without `background: true` reports them not found
+        // (with a hint) instead of defining them as Gemini models.
         return undefined;
       } else {
         return gemini.defineModel(actionName, clientOptions, pluginOptions);

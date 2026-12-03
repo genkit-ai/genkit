@@ -293,6 +293,11 @@ export function backgroundAction<
   O extends GenkitSchema,
   S extends GenkitSchema = GenkitSchema,
 >(config: BackgroundActionParams<I, O, S>): BackgroundAction<I, O> {
+  // Read at call time: registering under a plugin namespace renames the start
+  // action, and `operation.action` must point at the registered key for
+  // `checkOperation`/`cancelOperation` to find it.
+  const startActionKey = () =>
+    `/${config.actionType}/${startAction.__action.name}`;
   const startAction = action(
     {
       actionType: config.actionType,
@@ -311,7 +316,7 @@ export function backgroundAction<
     },
     async (input, options) => {
       const operation = await config.start(input, options);
-      operation.action = `/${config.actionType}/${config.name}`;
+      operation.action = startActionKey();
       return operation;
     }
   );
@@ -332,7 +337,7 @@ export function backgroundAction<
     },
     async (input, options) => {
       const operation = await config.check(input, options);
-      operation.action = `/${config.actionType}/${config.name}`;
+      operation.action = startActionKey();
       return operation;
     }
   );
@@ -363,7 +368,7 @@ export function backgroundAction<
           });
         }
         const operation = await config.cancel(input, options);
-        operation.action = `/${config.actionType}/${config.name}`;
+        operation.action = startActionKey();
         return operation;
       }
     );

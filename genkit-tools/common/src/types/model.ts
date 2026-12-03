@@ -454,8 +454,10 @@ export const GenerateActionOutputConfig = z.object({
 });
 
 export const GenerateActionOptionsSchema = z.object({
-  /** A model name (e.g. `vertexai/gemini-1.0-pro`). */
+  /** A model name (e.g. `googleai/gemini-flash-latest`). */
   model: z.string().optional(),
+  /** When true, `model` is resolved as a background model and the response carries an `operation` instead of a message. Defaults to false. */
+  background: z.boolean().optional(),
   /** Retrieved documents to be used as context for this generation. */
   docs: z.array(DocumentDataSchema).optional(),
   /** Conversation history for multi-turn prompting when supported by the underlying model. */

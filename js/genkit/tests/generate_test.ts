@@ -25,7 +25,12 @@ import {
 } from '../src/ai/index.js';
 import { ModelAction } from '../src/ai/model.js';
 import { genkit, resource, tool, type GenkitBeta } from '../src/beta.js';
-import { Operation, z, type JSONSchema7 } from '../src/core/index.js';
+import {
+  GenkitError,
+  Operation,
+  z,
+  type JSONSchema7,
+} from '../src/core/index.js';
 import {
   defineEchoModel,
   defineProgrammableModel,
@@ -1534,6 +1539,7 @@ describe('generate', () => {
 
       const { operation } = await ai.generate({
         model: 'bkg-model',
+        background: true,
         prompt: 'call the tool',
         tools: ['testTool'],
       });
@@ -1542,6 +1548,135 @@ describe('generate', () => {
       assert.deepStrictEqual(operation, {
         action: '/background-model/bkg-model',
         id: '123',
+      });
+    });
+
+    describe('explicit background mode', () => {
+      const startedOp = { id: '123' };
+
+      function defineBkgModel(name = 'bkg-model') {
+        return ai.defineBackgroundModel({
+          name,
+          async start() {
+            return { ...startedOp };
+          },
+          async check(operation) {
+            return operation;
+          },
+        });
+      }
+
+      it('does not fall back to a background model without the flag', async () => {
+        defineBkgModel();
+
+        await assert.rejects(
+          ai.generate({ model: 'bkg-model', prompt: 'hi' }),
+          (e: GenkitError) => {
+            assert.strictEqual(e.status, 'NOT_FOUND');
+            assert.match(e.message, /pass `background: true`/);
+            return true;
+          }
+        );
+      });
+
+      it('does not fall back to a regular model with the flag', async () => {
+        await assert.rejects(
+          ai.generate({
+            model: 'programmableModel',
+            prompt: 'hi',
+            background: true,
+          }),
+          (e: GenkitError) => {
+            assert.strictEqual(e.status, 'NOT_FOUND');
+            assert.match(e.message, /drop `background: true`/);
+            return true;
+          }
+        );
+      });
+
+      it('resolves a name registered as both kinds per the flag', async () => {
+        ai.defineModel({ name: 'dual' }, async () => ({
+          message: { role: 'model', content: [{ text: 'regular' }] },
+          finishReason: 'stop',
+        }));
+        defineBkgModel('dual');
+
+        const regular = await ai.generate({ model: 'dual', prompt: 'hi' });
+        assert.strictEqual(regular.text, 'regular');
+        assert.strictEqual(regular.operation, undefined);
+
+        const { operation, text } = await ai.generate({
+          model: 'dual',
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+        assert.strictEqual(operation?.action, '/background-model/dual');
+        assert.strictEqual(text, '');
+      });
+
+      it('accepts a background model action', async () => {
+        const bkg = defineBkgModel();
+
+        const { operation } = await ai.generate({
+          model: bkg,
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+      });
+
+      it('rejects a model action used in the wrong mode', async () => {
+        const bkg = defineBkgModel();
+        const regular = ai.defineModel({ name: 'regular' }, async () => ({
+          message: { role: 'model', content: [{ text: 'regular' }] },
+        }));
+
+        await assert.rejects(ai.generate({ model: bkg, prompt: 'hi' }), {
+          status: 'INVALID_ARGUMENT',
+        });
+        await assert.rejects(
+          ai.generate({ model: regular, prompt: 'hi', background: true }),
+          { status: 'INVALID_ARGUMENT' }
+        );
+      });
+
+      it('rejects streaming a background call', async () => {
+        defineBkgModel();
+
+        await assert.rejects(
+          ai.generate({
+            model: 'bkg-model',
+            prompt: 'hi',
+            background: true,
+            onChunk: () => {},
+          }),
+          { status: 'INVALID_ARGUMENT' }
+        );
+        // Excluded by the types too; the runtime check covers JS callers.
+        const { response } = ai.generateStream({
+          model: 'bkg-model',
+          prompt: 'hi',
+          // @ts-expect-error `background` is not a stream option
+          background: true,
+        });
+        await assert.rejects(response, { status: 'INVALID_ARGUMENT' });
+      });
+
+      it('runs a prompt in background mode per call', async () => {
+        defineBkgModel();
+        const prompt = ai.definePrompt({
+          name: 'bkgPrompt',
+          model: 'bkg-model',
+          prompt: 'hi',
+        });
+
+        const { operation } = await prompt({}, { background: true });
+        assert.strictEqual(operation?.id, '123');
+
+        // @ts-expect-error `background` is not a stream option
+        const { response } = prompt.stream({}, { background: true });
+        await assert.rejects(response, { status: 'INVALID_ARGUMENT' });
       });
     });
 

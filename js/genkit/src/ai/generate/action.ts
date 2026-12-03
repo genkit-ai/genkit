@@ -56,10 +56,10 @@ import {
   type GenerateRequestSchema,
   type GenerateResponseChunkData,
   type GenerateResponseData,
-  type ModelAction,
   type ModelInfo,
   type ModelRequest,
   type Part,
+  type ResolvedModel,
   type Role,
   type RuntimeError,
 } from '../model.js';
@@ -209,9 +209,10 @@ async function resolveParameters(
   request: GenerateActionOptions
 ) {
   const [model, tools, resources, format] = await Promise.all([
-    resolveModel(registry, request.model, { warnDeprecated: true }).then(
-      (r) => r.modelAction
-    ),
+    resolveModel(registry, request.model, {
+      background: request.background,
+      warnDeprecated: true,
+    }).then((r) => r.modelAction),
     resolveTools(registry, request.tools),
     resolveResources(registry, request.resources),
     resolveFormat(registry, request.output),
@@ -700,23 +701,18 @@ async function generateActionTurn(
     })
   );
 
-  if (model.__action.actionType === 'background-model') {
-    response = new GenerateResponse(
+  // A background model's start action returns the operation it started, which
+  // is the whole result: no message to validate, no tool loop.
+  if (rawRequest.background) {
+    return new GenerateResponse(
       { operation: modelResponse },
-      {
-        request,
-        parser,
-      }
-    );
-  } else {
-    response = new GenerateResponse(modelResponse, {
-      request,
-      parser,
-    });
+      { request, parser }
+    ).toJSON();
   }
-  if (model.__action.actionType === 'background-model') {
-    return response.toJSON();
-  }
+  response = new GenerateResponse(modelResponse, {
+    request,
+    parser,
+  });
 
   // Throw an error if the response is not usable. The response is the
   // partial, with the model's own finish reason and the classified failure.
@@ -1094,7 +1090,7 @@ async function actionToGenerateRequest(
   options: GenerateActionOptions,
   resolvedTools: ToolAction[] | undefined,
   resolvedFormat: Formatter | undefined,
-  model: ModelAction
+  model: ResolvedModel['modelAction']
 ): Promise<GenerateRequest> {
   const modelInfo = model.__action.metadata?.model as ModelInfo;
   if (

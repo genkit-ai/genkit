@@ -17,8 +17,6 @@
 import { Channel } from '../core/async.js';
 import {
   GenkitError,
-  Operation,
-  assertUnstable,
   isAction,
   runWithContext,
   sentinelNoopStreamingCallback,
@@ -127,8 +125,30 @@ export interface GenerateOptions<
   O extends GenkitSchema = GenkitSchema,
   CustomOptions extends GenkitSchema = GenkitSchema,
 > {
-  /** A model name (e.g. `vertexai/gemini-1.0-pro`) or reference. */
+  /** A model name (e.g. `googleai/gemini-flash-latest`) or reference. */
   model?: ModelArgument<CustomOptions>;
+  /**
+   * Runs the model as a background (long running) operation. `model` is
+   * resolved as a background model only, and the response carries an
+   * `operation` to poll with `checkOperation()` instead of a message:
+   *
+   * ```ts
+   * let { operation } = await ai.generate({
+   *   model: googleAI.model('deep-research-preview-04-2026'),
+   *   prompt: 'Research the history of the bicycle.',
+   *   background: true,
+   * });
+   * while (!operation?.done) {
+   *   await new Promise((r) => setTimeout(r, 5000));
+   *   operation = await ai.checkOperation(operation!);
+   * }
+   * ```
+   *
+   * Defaults to `false`: `model` is resolved as a regular model only. The
+   * tool loop, structured output parsing and streaming do not apply to a
+   * background call.
+   */
+  background?: boolean;
   /** The system prompt to be included in the generate request. Can be a string for a simple text prompt or one or more parts for multi-modal prompts (subject to model support). */
   system?: string | Part | Part[];
   /** The prompt for which to generate a response. Can be a string for a simple text prompt or one or more parts for multi-modal prompts. */
@@ -666,6 +686,14 @@ export async function generate<
     resolvedOptions.resources
   );
   const streamingCallback = stripNoop(resolvedOptions.onChunk);
+  if (resolvedOptions.background && streamingCallback) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        'Background generation does not stream: drop `onChunk`, or use ' +
+        '`generate()` instead of `generateStream()`.',
+    });
+  }
 
   const resolvedMiddleware = await resolveMiddleware(registry, middlewareRefs);
   maybeRegisterDynamicMiddlewareTools(registry, resolvedMiddleware);
@@ -703,38 +731,6 @@ export async function generate<
     request: response.request ?? request,
     parser: resolvedFormat?.handler(request.output?.schema).parseMessage,
   });
-}
-
-export async function generateOperation<
-  O extends GenkitSchema = GenkitSchema,
-  CustomOptions extends GenkitSchema = GenkitSchema,
->(
-  registry: Registry,
-  options:
-    | GenerateOptions<O, CustomOptions>
-    | PromiseLike<GenerateOptions<O, CustomOptions>>
-): Promise<Operation<GenerateResponseData>> {
-  assertUnstable(registry, 'beta', 'generateOperation is a beta feature.');
-
-  options = await options;
-  const resolvedModel = await resolveModel(registry, options.model);
-  if (
-    !resolvedModel.modelAction.__action.metadata?.model.supports?.longRunning
-  ) {
-    throw new GenkitError({
-      status: 'INVALID_ARGUMENT',
-      message: `Model '${resolvedModel.modelAction.__action.name}' does not support long running operations.`,
-    });
-  }
-
-  const { operation } = await generate(registry, options);
-  if (!operation) {
-    throw new GenkitError({
-      status: 'FAILED_PRECONDITION',
-      message: `Model '${resolvedModel.modelAction.__action.name}' did not return an operation.`,
-    });
-  }
-  return operation;
 }
 
 export function maybeRegisterDynamicMiddlewareTools(
@@ -781,7 +777,9 @@ export async function toGenerateActionOptions<
 ): Promise<GenerateActionOptions> {
   let resolvedModel: ResolvedModel<CustomOptions> | undefined;
   if (options.model) {
-    resolvedModel = await resolveModel(registry, options.model);
+    resolvedModel = await resolveModel(registry, options.model, {
+      background: options.background,
+    });
   }
   const tools = await toolsToActionRefs(registry, options.tools);
   const resources = await resourcesToActionRefs(registry, options.resources);
@@ -808,6 +806,9 @@ export async function toGenerateActionOptions<
 
   const params: GenerateActionOptions = {
     model: resolvedModel?.modelAction.__action.name,
+    // Only set when true, so regular requests (and their traces) look the
+    // same as before the field existed.
+    ...(options.background ? { background: true } : {}),
     messages: messages,
     tools,
     resources,
@@ -915,11 +916,14 @@ async function resolveFullResourceNames(
   throw new Error(`Unable to resolve resource: ${name}`);
 }
 
-/** Options for {@link Genkit.generateStream}. Same as {@link GenerateOptions}. */
+/**
+ * Options for {@link Genkit.generateStream}. Same as {@link GenerateOptions},
+ * minus `background`: a background call returns an operation, not a stream.
+ */
 export type GenerateStreamOptions<
   O extends GenkitSchema = GenkitSchema,
   CustomOptions extends GenkitSchema = GenkitSchema,
-> = GenerateOptions<O, CustomOptions>;
+> = Omit<GenerateOptions<O, CustomOptions>, 'background'>;
 
 /** The return type of {@link Genkit.generateStream}, providing both a stream of chunks and the final response. */
 export interface GenerateStreamResponse<O = unknown> {
@@ -933,8 +937,8 @@ export function generateStream<
 >(
   registry: Registry,
   options:
-    | GenerateOptions<O, CustomOptions>
-    | PromiseLike<GenerateOptions<O, CustomOptions>>
+    | GenerateStreamOptions<O, CustomOptions>
+    | PromiseLike<GenerateStreamOptions<O, CustomOptions>>
 ): GenerateStreamResponse<InferOutput<O>> {
   assertGenerateOptionsObject(options, 'generateStream');
   const channel = new Channel<GenerateResponseChunk>();
