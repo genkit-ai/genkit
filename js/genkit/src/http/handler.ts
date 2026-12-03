@@ -138,7 +138,7 @@ export async function handleActionRequest(
   }
   const streamId = request.headers.get('x-genkit-stream-id');
   if (options.streamManager && streamId) {
-    return resubscribe(options.streamManager, streamId);
+    return resubscribe(options.streamManager, streamId, request.signal);
   }
   return runStreaming(
     action,
@@ -303,21 +303,23 @@ async function runStreaming(
       async ({ result }) => {
         resolveTrace(undefined);
         await settleDurable(() => durable?.done(result));
-        sse.send({ result });
-        sse.close();
+        sse.end({ result });
       },
       async (e: unknown) => {
         resolveTrace(undefined);
         await settleDurable(() => durable?.error(e));
         logStreamError(e, abort.signal.aborted);
-        sse.send({ error: getCallableJSON(e) });
-        sse.close();
+        sse.end({ error: getCallableJSON(e) });
       }
     )
     .catch((e: unknown) => {
       logger.error(`Error in streaming handler: ${getErrorMessage(e)}`);
     })
-    .finally(() => requestSignal.removeEventListener('abort', clientGone));
+    .finally(() => {
+      requestSignal.removeEventListener('abort', clientGone);
+      // A no-op unless something above threw before ending the stream.
+      sse.close();
+    });
 
   const headers: Record<string, string> = {
     ...SSE_HEADERS,
@@ -375,46 +377,60 @@ async function openDurableStream(
   };
 }
 
-/** Replays a durable stream (from the start) to a reconnecting client. */
+/**
+ * Replays a durable stream (from the start) to a reconnecting client. The
+ * subscription is detached when the client aborts the request or cancels
+ * the body; the run itself is unaffected.
+ */
 async function resubscribe(
   streamManager: StreamManager,
-  streamId: string
+  streamId: string,
+  requestSignal: AbortSignal
 ): Promise<Response> {
-  const subscription: { unsubscribe?: () => void; cancelled: boolean } = {
-    cancelled: false,
+  let unsubscribe: (() => void) | undefined;
+  let detached = false;
+  const detach = () => {
+    if (detached) return;
+    detached = true;
+    requestSignal.removeEventListener('abort', onAbort);
+    unsubscribe?.();
   };
-  // Cancelling only detaches this subscriber; the run itself is unaffected.
-  const sse = new SseStream(() => {
-    subscription.cancelled = true;
-    subscription.unsubscribe?.();
-  });
+  const onAbort = () => {
+    detach();
+    sse.close();
+  };
+  const sse = new SseStream(detach);
+  // Ending normally needs no unsubscribe, only the listener cleanup.
+  const finish = () => requestSignal.removeEventListener('abort', onAbort);
+  if (requestSignal.aborted) onAbort();
+  else requestSignal.addEventListener('abort', onAbort, { once: true });
   try {
-    const { unsubscribe } = await streamManager.subscribe<unknown, unknown>(
+    const subscription = await streamManager.subscribe<unknown, unknown>(
       streamId,
       {
         onChunk: (chunk) => sse.send({ message: chunk }),
         onDone: (result) => {
-          sse.send({ result });
-          sse.close();
+          finish();
+          sse.end({ result });
         },
         onError: (e) => {
+          finish();
           logStreamError(e, false);
-          sse.send({ error: getCallableJSON(e) });
-          sse.close();
+          sse.end({ error: getCallableJSON(e) });
         },
       }
     );
-    subscription.unsubscribe = unsubscribe;
-    if (subscription.cancelled) unsubscribe();
+    unsubscribe = subscription.unsubscribe;
+    if (detached) unsubscribe();
   } catch (e) {
+    finish();
     if (e instanceof StreamNotFoundError) {
       return new Response(null, { status: 204 });
     }
     // Other failures (e.g. DEADLINE_EXCEEDED from a stalled stream) are
     // reported in-band like any stream failure.
     logStreamError(e, false);
-    sse.send({ error: getCallableJSON(e) });
-    sse.close();
+    sse.end({ error: getCallableJSON(e) });
   }
   return new Response(sse.body, {
     status: 200,

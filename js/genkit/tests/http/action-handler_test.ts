@@ -529,6 +529,44 @@ describe('actionHandler', () => {
       await assert.rejects(output);
     });
 
+    it('sends a void result and undefined chunks as null', async () => {
+      const flow = ai.defineFlow('voidFlow', async (_, { sendChunk }) => {
+        sendChunk(undefined);
+      });
+      const handler = actionHandler(flow, { public: true });
+      const response = await handler(
+        post('/voidFlow', '{"data":null}', { Accept: 'text/event-stream' })
+      );
+      assert.strictEqual(
+        await response.text(),
+        'data: {"message":null}\n\n' + 'data: {"result":null}\n\n'
+      );
+
+      const url = serve('/voidFlow', handler);
+      const { stream, output } = streamFlow<void, undefined>({ url });
+      assert.deepStrictEqual(await collect(stream), [null]);
+      assert.strictEqual(await output, null);
+    });
+
+    it('ends the stream with INTERNAL when the result is not serializable', async () => {
+      const flow = ai.defineFlow(
+        'bigint',
+        async (): Promise<unknown> => undefined
+      );
+      // A custom action can return anything; JSON.stringify throws on BigInt.
+      flow.run = async () => ({
+        result: 10n,
+        telemetry: { traceId: '', spanId: '' },
+      });
+      const response = await actionHandler(flow, { public: true })(
+        post('/bigint', '{"data":null}', { Accept: 'text/event-stream' })
+      );
+      assert.strictEqual(
+        await response.text(),
+        'data: {"error":{"status":"INTERNAL","message":"Failed to serialize the stream result."}}\n\n'
+      );
+    });
+
     it('hides the message of other errors in the error frame', async () => {
       const flow = ai.defineFlow('brokenStream', async () => {
         throw new Error('secret');
@@ -737,6 +775,63 @@ describe('actionHandler', () => {
       const err = await rejection(again.output);
       assert.strictEqual(err.status, 'ABORTED');
       assert.strictEqual(err.originalMessage, 'gave up');
+    });
+
+    it('detaches a resubscriber when its request is aborted', async () => {
+      const release = signal();
+      const flow = ai.defineFlow(
+        { name: 'gated', streamSchema: z.string() },
+        async (_, { sendChunk }) => {
+          sendChunk('before');
+          await release.promise;
+          return 'done';
+        }
+      );
+      const streamManager = new InMemoryStreamManager();
+      let unsubscribed = 0;
+      const subscribe = streamManager.subscribe.bind(streamManager);
+      streamManager.subscribe = async (streamId, callbacks) => {
+        const { unsubscribe } = await subscribe(streamId, callbacks);
+        return {
+          unsubscribe: () => {
+            unsubscribed++;
+            unsubscribe();
+          },
+        };
+      };
+      const url = serve(
+        '/gated',
+        actionHandler(flow, { public: true, streamManager })
+      );
+      const first = streamFlow<string, string>({ url });
+      const streamId = await first.streamId;
+      assert.ok(streamId);
+
+      // Aborted mid-stream: the subscription is dropped.
+      const controller = new AbortController();
+      const aborted = streamFlow<string, string>({
+        url,
+        streamId,
+        abortSignal: controller.signal,
+      });
+      assert.strictEqual(await aborted.streamId, streamId);
+      aborted.output.catch(() => {});
+      collect(aborted.stream).catch(() => {});
+      controller.abort();
+      assert.strictEqual(unsubscribed, 1);
+
+      // Aborted after the stream ended: the listener is already gone.
+      const lateController = new AbortController();
+      const late = streamFlow<string, string>({
+        url,
+        streamId,
+        abortSignal: lateController.signal,
+      });
+      release.fire();
+      assert.strictEqual(await late.output, 'done');
+      assert.strictEqual(await first.output, 'done');
+      lateController.abort();
+      assert.strictEqual(unsubscribed, 1);
     });
 
     it('answers an unknown stream id with 204', async () => {
