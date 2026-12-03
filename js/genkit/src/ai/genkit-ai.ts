@@ -43,6 +43,8 @@ import {
   type GenerateStreamOptions,
   type GenerateStreamResponse,
 } from './generate.js';
+import { type GenerateResponseData } from './model.js';
+import { OperationHandle, isOperationHandle } from './operation-handle.js';
 import { type OperationOptions } from './operation.js';
 import { Session, getCurrentSession } from './session.js';
 
@@ -154,7 +156,10 @@ export class GenkitAI {
   }
 
   /**
-   * Checks the status of of a given operation. Returns a new operation which will contain the updated status.
+   * Checks the status of a background operation and returns the new
+   * snapshot. An {@link OperationHandle} (what `generate({ background: true })`
+   * returns) gets a handle back and reuses the context and config of the call
+   * that started it; plain {@link Operation} data gets plain data back.
    *
    * ```ts
    * let { operation } = await ai.generate({
@@ -169,9 +174,10 @@ export class GenkitAI {
    * }
    * ```
    *
-   * Critical configuration (e.g. `baseUrl`) and secrets (e.g. `apiKey`) that
-   * can't be inferred from the operation can be supplied at call time. Config
-   * overrides go in the top-level `config`, secrets go in `context`:
+   * `operation.wait()` does the polling for you. Critical configuration (e.g.
+   * `baseUrl`) and secrets (e.g. `apiKey`) that can't be inferred from the
+   * operation can be supplied at call time. Config overrides go in the
+   * top-level `config`, secrets go in `context`:
    *
    * ```ts
    * operation = await ai.checkOperation(operation, {
@@ -179,19 +185,23 @@ export class GenkitAI {
    *   context: { secrets: { apiKey: '...' } },
    * });
    * ```
-   *
-   * @param operation
-   * @returns
    */
-  checkOperation<T>(
-    operation: Operation<T>,
+  checkOperation<Op extends Operation>(
+    operation: Op,
     options?: OperationOptions
-  ): Promise<Operation<T>> {
-    return checkOperation(this.registry, operation, options);
+  ): Promise<Op> {
+    if (isOperationHandle(operation)) {
+      // Safe: a handle's `check()` returns a handle of the same type.
+      return operation.check(options) as Promise<Op & OperationHandle>;
+    }
+    // Safe: background actions return the operation they were given, updated.
+    return checkOperation(this.registry, operation, options) as Promise<Op>;
   }
 
   /**
-   * Cancels a given operation. Returns a new operation which will contain the updated status.
+   * Cancels a background operation and returns the new snapshot. Like
+   * {@link checkOperation}, a handle gets a handle back and plain data gets
+   * plain data back.
    *
    * Critical configuration (e.g. `baseUrl`) and secrets (e.g. `apiKey`) that
    * can't be inferred from the operation can be supplied at call time. Config
@@ -203,15 +213,51 @@ export class GenkitAI {
    *   context: { secrets: { apiKey: '...' } },
    * });
    * ```
-   *
-   * @param operation
-   * @returns
    */
-  cancelOperation<T>(
-    operation: Operation<T>,
+  cancelOperation<Op extends Operation>(
+    operation: Op,
     options?: OperationOptions
-  ): Promise<Operation<T>> {
-    return cancelOperation(this.registry, operation, options);
+  ): Promise<Op> {
+    if (isOperationHandle(operation)) {
+      // Safe: a handle's `cancel()` returns a handle of the same type.
+      return operation.cancel(options) as Promise<Op & OperationHandle>;
+    }
+    // Safe: background actions return the operation they were given, updated.
+    return cancelOperation(this.registry, operation, options) as Promise<Op>;
+  }
+
+  /**
+   * Restores an {@link OperationHandle} from operation data saved with
+   * `operation.toJSON()`, e.g. to keep waiting in another request or process.
+   * Context and config are not part of the data, so supply them again. The
+   * restored handle has no output parser: `text`, `media` and `message` work,
+   * but `output` is not parsed with the original request's format.
+   *
+   * ```ts
+   * await db.save(operation.id, operation.toJSON());
+   * // ...later, anywhere:
+   * const restored = ai.operation(await db.load(id), {
+   *   context: { secrets: { apiKey } },
+   * });
+   * const response = await restored.wait({ timeout: 10 * 60_000 });
+   * ```
+   */
+  operation(
+    data: Operation<GenerateResponseData>,
+    options?: OperationOptions
+  ): OperationHandle {
+    // Plain data only: a handle's `output` is a GenerateResponse, not data.
+    const plain = isOperationHandle(data) ? data.toJSON() : data;
+    if (!plain.action?.startsWith('/background-model/')) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `ai.operation() restores background model operations, got action '${plain.action}'.`,
+      });
+    }
+    return new OperationHandle(plain, {
+      registry: this.registry,
+      defaults: options,
+    });
   }
 
   /**

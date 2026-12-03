@@ -17,7 +17,7 @@
 import { googleAI, type UrlCitation } from '@genkit-ai/google-genai';
 import { fallback, retry } from '@genkit-ai/middleware';
 import * as fs from 'fs';
-import { Document, genkit, z, type MediaPart } from 'genkit';
+import { Document, OperationSchema, genkit, z, type MediaPart } from 'genkit';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import {
@@ -47,16 +47,21 @@ ai.defineFlow('deep-research-visualization', async (_, { sendChunk }) => {
 
   if (!operation) throw new Error('No operation returned');
 
+  // Manual polling, for when you want to act on each status update. Each
+  // check() returns a new snapshot; `operation.wait()` does this loop for you.
   while (!operation.done) {
     sendChunk('check status of operation ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
+    await new Promise((resolve) => setTimeout(resolve, 30_000));
+    operation = await operation.check();
+  }
+  if (operation.error) {
+    throw new Error('failed to deep research: ' + operation.error.message);
   }
   return operation.output?.message?.content;
 });
 
-ai.defineFlow('deep-research-code-execution', async (_, { sendChunk }) => {
-  let { operation } = await ai.generate({
+ai.defineFlow('deep-research-code-execution', async () => {
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
@@ -72,12 +77,8 @@ ai.defineFlow('deep-research-code-execution', async (_, { sendChunk }) => {
 
   if (!operation) throw new Error('No operation returned');
 
-  while (!operation.done) {
-    sendChunk('check status of operation ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-  return operation.output?.message?.content;
+  const response = await operation.wait({ pollInterval: 30_000 });
+  return response.message?.content;
 });
 
 // The MCP flows below need the URL of an MCP server, passed as `serverUrl`.
@@ -105,8 +106,7 @@ ai.defineFlow(
           serverUrl?: string;
           allowedTools?: string[];
         }
-      | undefined,
-    { sendChunk }
+      | undefined
   ) => {
     const prompt =
       input?.prompt ??
@@ -114,7 +114,7 @@ ai.defineFlow(
     const serverUrl = requireMcpServerUrl(input?.serverUrl);
     const allowedTools = input?.allowedTools ?? ['analyze_data'];
 
-    let { operation } = await ai.generate({
+    const { operation } = await ai.generate({
       model: googleAI.model('deep-research-preview-04-2026'),
       background: true,
       prompt,
@@ -133,13 +133,8 @@ ai.defineFlow(
 
     if (!operation) throw new Error('No operation returned');
 
-    while (!operation.done) {
-      sendChunk('check status of operation ' + operation.id);
-      operation = await ai.checkOperation(operation);
-      await new Promise((resolve) => setTimeout(resolve, 30000));
-    }
-
-    return operation.output?.message?.content;
+    const response = await operation.wait({ pollInterval: 30_000 });
+    return response.message?.content;
   }
 );
 
@@ -153,8 +148,7 @@ ai.defineFlow(
           mode?: 'auto' | 'any' | 'none' | 'validated';
           tools?: string[];
         }
-      | undefined,
-    { sendChunk }
+      | undefined
   ) => {
     const prompt =
       input?.prompt ??
@@ -163,7 +157,7 @@ ai.defineFlow(
     const mode = input?.mode ?? 'validated';
     const tools = input?.tools ?? ['analyze_data'];
 
-    let { operation } = await ai.generate({
+    const { operation } = await ai.generate({
       model: googleAI.model('deep-research-preview-04-2026'),
       background: true,
       prompt,
@@ -182,13 +176,8 @@ ai.defineFlow(
 
     if (!operation) throw new Error('No operation returned');
 
-    while (!operation.done) {
-      sendChunk('check status of operation ' + operation.id);
-      operation = await ai.checkOperation(operation);
-      await new Promise((resolve) => setTimeout(resolve, 30000));
-    }
-
-    return operation.output?.message?.content;
+    const response = await operation.wait({ pollInterval: 30_000 });
+    return response.message?.content;
   }
 );
 
@@ -1618,8 +1607,8 @@ ai.defineFlow('embed-multimodal', async () => {
 });
 
 // Deep research example
-ai.defineFlow('deep-research', async (_, { sendChunk }) => {
-  let { operation } = await ai.generate({
+ai.defineFlow('deep-research', async () => {
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
@@ -1630,18 +1619,14 @@ ai.defineFlow('deep-research', async (_, { sendChunk }) => {
     throw new Error('Expected the model to return an operation');
   }
 
-  while (!operation.done) {
-    sendChunk('check status of operation ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-
-  if (operation.error) {
-    sendChunk('Error: ' + operation.error.message);
-    throw new Error('failed to deep research: ' + operation.error.message);
-  }
-
-  return operation.output?.message?.content.find((p) => !!p.text)?.text;
+  // Polls until done. Rejects if the operation fails or the response is
+  // unusable (blocked, empty), like generate() does, and with
+  // DEADLINE_EXCEEDED after `timeout` (the operation keeps running).
+  const { text } = await operation.wait({
+    pollInterval: 30_000,
+    timeout: 60 * 60_000,
+  });
+  return text;
 });
 
 // Background is a per-call execution mode, not part of the prompt: the same
@@ -1657,8 +1642,8 @@ const compareProtocolsPrompt = ai.definePrompt({
     'Compare the differences between {{a}} and {{b}}. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
 });
 
-ai.defineFlow('deep-research-prompt', async (_, { sendChunk }) => {
-  let { operation } = await compareProtocolsPrompt(
+ai.defineFlow('deep-research-prompt', async () => {
+  const { operation } = await compareProtocolsPrompt(
     { a: 'TCP', b: 'UDP' },
     { background: true }
   );
@@ -1667,26 +1652,16 @@ ai.defineFlow('deep-research-prompt', async (_, { sendChunk }) => {
     throw new Error('Expected the model to return an operation');
   }
 
-  while (!operation.done) {
-    sendChunk('check status of operation ' + operation.id);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-    operation = await ai.checkOperation(operation);
-  }
-
-  if (operation.error) {
-    throw new Error('failed to deep research: ' + operation.error.message);
-  }
-
-  return operation.output?.message?.content.find((p) => !!p.text)?.text;
+  const { text } = await operation.wait({ pollInterval: 30_000 });
+  return text;
 });
 
 // An example of overriding the apiKey used by the Deep Research background
 // model at call time via options.context.secrets.apiKey, rather than
-// relying on the plugin-configured apiKey. Because Deep Research is also a
-// background model, the same context must be supplied on both the initial
-// ai.generate() call and every subsequent ai.checkOperation() call.
-ai.defineFlow('deep-research-apikey-override', async (_, { sendChunk }) => {
-  let { operation } = await ai.generate({
+// relying on the plugin-configured apiKey. The operation handle keeps the
+// context of the ai.generate() call, so its checks use the same key.
+ai.defineFlow('deep-research-apikey-override', async () => {
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
@@ -1702,26 +1677,45 @@ ai.defineFlow('deep-research-apikey-override', async (_, { sendChunk }) => {
     throw new Error('Expected the model to return an operation');
   }
 
-  while (!operation.done) {
-    sendChunk('check status of operation ' + operation.id);
-    operation = await ai.checkOperation(operation, {
-      context: { secrets: { apiKey: process.env.CUSTOM_KEY } },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-
-  if (operation.error) {
-    sendChunk('Error: ' + operation.error.message);
-    throw new Error('failed to deep research: ' + operation.error.message);
-  }
-
-  return operation.output?.message?.content.find((p) => !!p.text)?.text;
+  const { text } = await operation.wait({ pollInterval: 30_000 });
+  return text;
 });
+
+// Persisting an operation and resuming it elsewhere (another request, a
+// worker, after a restart). Run `deep-research-start`, then pass its output to
+// `deep-research-resume`.
+ai.defineFlow(
+  { name: 'deep-research-start', outputSchema: OperationSchema },
+  async () => {
+    const { operation } = await ai.generate({
+      model: googleAI.model('deep-research-preview-04-2026'),
+      background: true,
+      prompt:
+        'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
+    });
+    if (!operation) {
+      throw new Error('Expected the model to return an operation');
+    }
+    // Plain, JSON-safe data: store it in a database, a queue message, etc.
+    return operation.toJSON();
+  }
+);
+
+ai.defineFlow(
+  { name: 'deep-research-resume', inputSchema: OperationSchema },
+  async (saved) => {
+    // Context and config are not part of the saved data. Pass them again if
+    // the original call used any, e.g. `{ context: { secrets: { apiKey } } }`.
+    const operation = ai.operation(saved);
+    const { text } = await operation.wait({ pollInterval: 30_000 });
+    return text;
+  }
+);
 
 ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
   // 1. First turn: Initial comparison with specific requirements
   sendChunk('--- Turn 1: Initial Research ---');
-  let { operation } = await ai.generate({
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     messages: [
@@ -1747,26 +1741,14 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
 
   if (!operation) throw new Error('No operation returned');
 
-  while (!operation.done) {
-    sendChunk('Turn 1 status: ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-
-  if (operation.error) {
-    throw new Error('Turn 1 failed: ' + operation.error.message);
-  }
-
-  const response1 = operation.output?.message?.content.find(
-    (p) => !!p.text
-  )?.text;
-  sendChunk('Turn 1 Response: ' + response1);
+  const response1 = await operation.wait({ pollInterval: 30_000 });
+  sendChunk('Turn 1 Response: ' + response1.text);
 
   // 2. Second turn: Follow up using the previous interaction ID
   sendChunk('\n--- Turn 2: Follow up ---');
   const interactionId = operation.id;
 
-  let { operation: op2 } = await ai.generate({
+  const { operation: op2 } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     messages: [
@@ -1786,27 +1768,18 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
 
   if (!op2) throw new Error('No operation returned for turn 2');
 
-  while (!op2.done) {
-    sendChunk('Turn 2 status: ' + op2.id);
-    op2 = await ai.checkOperation(op2);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-
-  if (op2.error) {
-    throw new Error('Turn 2 failed: ' + op2.error.message);
-  }
-
-  return op2.output?.message?.content.find((p) => !!p.text)?.text;
+  const response2 = await op2.wait({ pollInterval: 30_000 });
+  return response2.text;
 });
 
 // Deep Research with several built-in tools at once, from `config.tools`.
 // Any tool given replaces the agent's defaults, so Google Search, URL context
 // and code execution are listed alongside file search.
-ai.defineFlow('deep-research-combined-tools', async (_, { sendChunk }) => {
+ai.defineFlow('deep-research-combined-tools', async () => {
   const storeName = await createFileSearchStore();
   await uploadBlobToFileSearchStore(storeName);
 
-  let { operation } = await ai.generate({
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
@@ -1826,25 +1799,17 @@ ai.defineFlow('deep-research-combined-tools', async (_, { sendChunk }) => {
     throw new Error('Expected the model to return an operation');
   }
 
-  while (!operation.done) {
-    sendChunk('check status of operation ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
+  try {
+    const response = await operation.wait({ pollInterval: 30_000 });
+    return response.message?.content;
+  } finally {
+    await deleteFileSearchStore(storeName);
   }
-
-  await deleteFileSearchStore(storeName);
-
-  if (operation.error) {
-    sendChunk('Error: ' + operation.error.message);
-    throw new Error('failed to deep research: ' + operation.error.message);
-  }
-
-  return operation.output?.message?.content;
 });
 
 ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
   sendChunk('--- Turn 1: Requesting a Plan ---');
-  let { operation } = await ai.generate({
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt: 'I want to research the history of artificial intelligence.',
@@ -1857,27 +1822,15 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
 
   if (!operation) throw new Error('No operation returned');
 
-  while (!operation.done) {
-    sendChunk('Turn 1 status: ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-
-  if (operation.error) {
-    throw new Error('Turn 1 failed: ' + operation.error.message);
-  }
-
-  const response1 = operation.output?.message?.content.find(
-    (p) => !!p.text
-  )?.text;
-  sendChunk('Proposed Plan: ' + response1);
+  const plan = await operation.wait({ pollInterval: 30_000 });
+  sendChunk('Proposed Plan: ' + plan.text);
 
   sendChunk('\n--- Turn 2: Approving and Executing Plan ---');
   const interactionId = operation.id;
 
   // A stored interaction can only be continued by the agent that created it
   // (the server returns 400 "belongs to a different agent" otherwise).
-  let { operation: op2 } = await ai.generate({
+  const { operation: op2 } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt: 'Looks great! Proceed with the research.',
@@ -1890,22 +1843,13 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
 
   if (!op2) throw new Error('No operation returned for turn 2');
 
-  while (!op2.done) {
-    sendChunk('Turn 2 status: ' + op2.id);
-    op2 = await ai.checkOperation(op2);
-    await new Promise((resolve) => setTimeout(resolve, 30000));
-  }
-
-  if (op2.error) {
-    throw new Error('Turn 2 failed: ' + op2.error.message);
-  }
-
-  return op2.output?.message?.content;
+  const response = await op2.wait({ pollInterval: 30_000 });
+  return response.message?.content;
 });
 
 // Deep research cancel example
 ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
-  let { operation } = await ai.generate({
+  const { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
@@ -1922,10 +1866,10 @@ ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
 
   sendChunk('Cancelling operation: ' + operation.id);
 
-  const canceledOp = await ai.cancelOperation(operation);
+  const canceledOp = await operation.cancel();
   sendChunk('Operation cancelled');
 
-  return JSON.stringify(canceledOp, null, 2);
+  return canceledOp.toJSON();
 });
 
 // Lyria music generation

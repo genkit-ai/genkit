@@ -1544,11 +1544,9 @@ describe('generate', () => {
         tools: ['testTool'],
       });
 
-      delete (operation as any).latencyMs;
-      assert.deepStrictEqual(operation, {
-        action: '/background-model/bkg-model',
-        id: '123',
-      });
+      assert.strictEqual(operation?.id, '123');
+      assert.strictEqual(operation?.action, '/background-model/bkg-model');
+      assert.strictEqual(operation?.done, false);
     });
 
     describe('explicit background mode', () => {

@@ -71,9 +71,8 @@ import {
 import {
   abortReason,
   callerStopped as loopCallerStopped,
-  statusOf,
 } from './generate/action.js';
-import { withoutPayloads } from './generate/resolve-tool-requests.js';
+import { statusOf, withoutPayloads } from './generate/errors.js';
 import { diff, type JsonPatch } from './json-patch.js';
 import { MessageData } from './model-types.js';
 import { type ToolRequestPart, type ToolResponsePart } from './parts.js';
