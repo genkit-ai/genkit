@@ -921,14 +921,84 @@ A background model sets the error with `status.Errorf`:
 op.Error = status.Errorf(status.ErrUnavailable, "render failed: %s", msg)
 ```
 
+## HTTP serving moves to `genkithttp` and `genkithttp/exp`
+
+The HTTP action handlers, server helper, route builders, and custom context
+providers are replaced by two framework-agnostic `net/http` packages:
+
+- `github.com/genkit-ai/genkit-go/v2/genkithttp` (`package genkithttp`) for
+  serving actions, routing (`Mux`, `HandleAction`), CORS middleware (`CORS`),
+  graceful standalone serving (`ListenAndServe`), and low-level wire helpers
+  (`WriteError`, `WriteResult`, `DecodeRequest`, `WantsStream`, `SSEWriter`).
+- `github.com/genkit-ai/genkit-go/v2/genkithttp/exp` (`package exp`, commonly
+  aliased `genkithttpx`) for mounting experimental agents and their snapshot
+  companion routes (`HandleAgent`).
+
+| v1 / earlier v2 | v2 (`genkithttp`) |
+| --- | --- |
+| `genkit.Handler(a, opts...)` | `genkithttp.NewHandler(a, opts...)` |
+| `genkit.HandlerFunc(a, opts...)` | Removed; use `genkithttp.NewHandler` with `WithOnError` / `WithErrorEncoder` |
+| `genkit.WithStreamManager(sm)` | `genkithttp.WithStreamManager(sm)` |
+| `server.Start(ctx, addr, mux)` (`plugins/server`) | `genkithttp.ListenAndServe(ctx, addr, handler, opts...)` |
+| `genkitx.AgentRoutes`, `AllAgentRoutes`, `FlowRoutes`, `AllFlowRoutes`, `Route` | `genkithttp.NewMux`, `genkithttp.HandleAction`, `genkithttpx.HandleAgent`, `(*genkithttp.Mux).Routes` |
+| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `genkit.NewContextKey[T]` |
+| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` + `firebase.AuthKey` |
+
+**Before:**
+
+```go
+mux := http.NewServeMux()
+mux.HandleFunc("POST /story", genkit.Handler(storyFlow,
+	genkit.WithContextProviders(authProvider),
+))
+for _, r := range genkitx.AllAgentRoutes(g) {
+	mux.HandleFunc(r.Pattern(), r.Handler())
+}
+log.Fatal(server.Start(ctx, "127.0.0.1:8080", mux))
+```
+
+**After:**
+
+```go
+var userKey = genkit.NewContextKey[User]("auth")
+
+func requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, err := verifyToken(r.Context(), r.Header.Get("Authorization"))
+		if err != nil {
+			genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(userKey.WithValue(r.Context(), user)))
+	})
+}
+
+api := genkithttp.NewMux()
+genkithttp.HandleAction(api, storyFlow)
+genkithttpx.HandleAgent(api, chatAgent)
+
+mux := http.NewServeMux()
+mux.Handle("/api/", http.StripPrefix("/api", requireAuth(api)))
+
+handler := genkithttp.CORS(genkithttp.CORSOptions{
+	AllowedOrigins: []string{"https://myapp.dev"},
+})(mux)
+log.Fatal(genkithttp.ListenAndServe(ctx, "", handler))
+```
+
+`genkit.NewContextKey[T](name)` reads typed values set by HTTP middleware via
+`WithValue` with zero JSON overhead, and falls back to decoding `name` from
+`core.FromContext(ctx)` when flows run through the Dev UI or CLI `--context`.
+Plain Go `context.WithValue` continues to work natively.
+
 ## Smaller changes
 
 - **`api.Registry` is sealed.** Only Genkit implements it, so Genkit can add
   a method to it in a minor release. A test that needs a registry calls
   `genkit.Init`.
-- **`WithPlugins` and `WithContextProviders` accumulate.** A second option
-  adds to the first instead of making `genkit.Init` return an error or
-  `genkit.Handler` panic, so a helper can extend a base option list.
+- **`WithPlugins` accumulates.** A second `genkit.WithPlugins` option adds to
+  the first instead of making `genkit.Init` return an error, so a helper can
+  extend a base option list.
 - **A nil model or embedder sets nothing.** `ai.WithModel` and
   `ai.WithEmbedder` ignore the nil `*ai.Model`, `*ai.BackgroundModel`, or
   `*ai.Embedder` of a lookup that found nothing. It no longer replaces a model

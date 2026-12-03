@@ -18,13 +18,14 @@ package middlewarex
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
 var ctx = context.Background()
@@ -45,14 +46,14 @@ func findSystem(msgs []*ai.Message) *ai.Message {
 	return nil
 }
 
-// serveAgents serves every agent registered with g over HTTP with the
-// AllAgentRoutes layout and returns the server's base URL, so a test can
-// reach those agents from another Genkit instance as remote agents.
-func serveAgents(t *testing.T, g *genkit.Genkit) string {
+// serveAgents mounts agents under /agents and returns the server's base URL,
+// so a test can reach those agents from another Genkit instance as remote
+// agents.
+func serveAgents[S any](t *testing.T, agents ...*aix.Agent[S]) string {
 	t.Helper()
-	mux := http.NewServeMux()
-	for _, r := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(r.Pattern(), r.Handler())
+	mux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
+	for _, a := range agents {
+		genkithttpx.HandleAgent(mux, a)
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

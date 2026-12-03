@@ -26,6 +26,7 @@ import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
 // This example shows basic initialization and flow definition.
@@ -230,21 +231,21 @@ func ExampleListFlows_httpServer() {
 	})
 
 	// Create HTTP handlers for all flows
-	mux := http.NewServeMux()
+	mux := genkithttp.NewMux()
 	for _, flow := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+flow.Name(), genkit.Handler(flow))
+		genkithttp.HandleAction(mux, flow)
 	}
 
 	// The mux now has:
 	// - POST /echo
 	// - POST /reverse
-	fmt.Printf("Registered %d flow handlers\n", len(genkit.ListFlows(g)))
+	fmt.Printf("Registered %d flow handlers\n", len(mux.Routes()))
 	// Output: Registered 2 flow handlers
 }
 
-// This example demonstrates using Handler to expose a single flow
+// This example demonstrates using genkithttp.NewHandler to expose a single flow
 // as an HTTP endpoint.
-func ExampleHandler() {
+func Example_httpHandler() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -257,7 +258,7 @@ func ExampleHandler() {
 
 	// Create an HTTP handler for the flow
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /greet", genkit.Handler(greetFlow))
+	mux.Handle("POST /greet", genkithttp.NewHandler(greetFlow))
 
 	// The handler accepts JSON: {"data": "World"}
 	// and returns JSON: {"result": "Hello, World!"}

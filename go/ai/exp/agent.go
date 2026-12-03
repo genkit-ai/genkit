@@ -795,7 +795,8 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 // Agent is a bidirectional streaming agent with automatic snapshot management.
 //
 // Agent implements [api.BidiAction], so generic transports accept it directly
-// (e.g. pass it to genkit.Handler to serve it over HTTP, one turn per request).
+// (e.g. mount it with genkithttpx.HandleAgent or genkithttp.NewHandler to serve
+// it over HTTP, one turn per request).
 // [Agent.Run], [Agent.RunText], and [Agent.Connect] are typed conveniences
 // over the same underlying action.
 //
@@ -836,9 +837,10 @@ func (a *Agent[State]) Name() string {
 // client-managed (no [SessionStore] configured): there is no server-side
 // snapshot to fetch.
 //
-// Use it to expose snapshot polling over a transport (e.g. mount it with
-// genkit.Handler next to the agent itself); local Go code should use
-// [Agent.GetSnapshot], which applies the configured state transform.
+// Use it to expose snapshot polling over a transport (e.g. via
+// genkithttpx.HandleAgent or genkithttp.NewHandler next to the agent itself);
+// local Go code should use [Agent.GetSnapshot], which applies the configured
+// state transform.
 func (a *Agent[State]) GetSnapshotAction() api.Action {
 	return a.getSnapshot
 }
@@ -851,10 +853,11 @@ func (a *Agent[State]) GetSnapshotAction() api.Action {
 // until it settles. It returns nil when the agent is client-managed (no
 // [SessionStore] configured).
 //
-// Use it to expose following a detached invocation over a transport (e.g.
-// mount it with genkit.Handler next to the agent itself), so a remote caller
-// waits in one request instead of a read per tick; local Go code should use
-// [Agent.WaitForSnapshot], which applies the configured state transform.
+// Use it to expose following a detached invocation over a transport (e.g. via
+// genkithttpx.HandleAgent or genkithttp.NewHandler next to the agent itself),
+// so a remote caller waits in one request instead of a read per tick; local Go
+// code should use [Agent.WaitForSnapshot], which applies the configured state
+// transform.
 func (a *Agent[State]) WaitForSnapshotAction() api.Action {
 	return a.wait
 }
@@ -865,8 +868,8 @@ func (a *Agent[State]) WaitForSnapshotAction() api.Action {
 // [AgentAbortResponse]). It returns nil when the agent has no
 // [SessionStore] or the store does not implement [SnapshotSubscriber].
 //
-// Use it to expose aborting over a transport (e.g. mount it with
-// genkit.Handler next to the agent itself); local Go code aborts with
+// Use it to expose aborting over a transport (e.g. via genkithttpx.HandleAgent
+// or genkithttp.NewHandler next to the agent itself); local Go code aborts with
 // [Agent.Abort]; a store-only caller uses this companion action.
 func (a *Agent[State]) AbortAction() api.Action {
 	return a.abort
@@ -1256,7 +1259,7 @@ func newCustomAgent[State any](
 				ctx = cfg.contextFunc(ctx)
 			}
 			// A transport serving this agent to a client marks ctx (see
-			// genkit.Handler); the output it returns then keeps internal
+			// genkithttp.NewHandler); the output it returns then keeps internal
 			// error text off the wire.
 			served := wire.ServesAction(ctx, key)
 			rt, err := newAgentRuntime(ctx, name, cfg, in, inCh, outCh)

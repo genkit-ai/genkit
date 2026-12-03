@@ -47,11 +47,10 @@ import (
 // (e.g. [aix.WithSessionStore], [aix.WithStateTransform]); pass an explicit
 // [State] only when no typed option is provided.
 //
-// The returned agent is an [api.BidiAction]; pass it to [genkit.Handler] to
-// serve it over HTTP, one turn per request. Server-managed agents also
-// register companion actions for the snapshot lifecycle; serve them
-// alongside the agent via [aix.Agent.GetSnapshotAction] and
-// [aix.Agent.AbortAction].
+// The returned agent is an [api.BidiAction]; mount it on a
+// [github.com/genkit-ai/genkit-go/v2/genkithttp.Mux] with
+// [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent] to serve it
+// (and its snapshot companion actions) over HTTP, one turn per request.
 //
 // For full control over the per-turn loop, use [DefineCustomAgent].
 //
@@ -143,7 +142,9 @@ func DefinePromptAgent[State any](
 // client sends the next message.
 //
 // Like [DefineAgent], the returned agent is an [api.BidiAction] servable
-// via [genkit.Handler], with companion actions on [aix.Agent.GetSnapshotAction]
+// via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent] (or
+// [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
+// actions on [aix.Agent.GetSnapshotAction], [aix.Agent.WaitForSnapshotAction],
 // and [aix.Agent.AbortAction].
 //
 // For agents backed by a prompt, use [DefineAgent] (inline prompt) or
@@ -204,14 +205,13 @@ func DefineCustomAgent[State any](
 // DefineRemoteAgent registers an agent that a Genkit app in Go, JS, or Dart
 // serves over HTTP and returns its [aix.AgentHandle]. It is
 // [aix.NewRemoteAgent] followed by [aix.AgentHandle.Register]: url is the
-// agent's turn route in the [AgentRoutes] layout (e.g.
-// "https://billing.internal/agents/billing"), and opts configure the HTTP
-// client, headers, and route URLs and declare what the agent supports.
+// agent's turn route (e.g. "https://billing.internal/agents/billing"), and opts
+// configure the HTTP client, headers, and route URLs and declare what the agent
+// supports.
 //
 // Once registered, the agent resolves by name like one defined in this
 // process: the agents middleware delegates to it with an [aix.AgentRef], and
-// the Dev UI can call it. [AllAgentRoutes] does not serve it, so this app does
-// not expose the other service's agent with its own credentials.
+// the Dev UI can call it.
 //
 // Declare the agent's capabilities with [aix.WithAgentMetadata] and its
 // description with [aix.WithDescription]. Without metadata, callers treat its
@@ -254,7 +254,9 @@ func LookupAgent(g *genkit.Genkit, name string) *aix.AgentHandle {
 // ListAgents returns a slice of all [api.Action] instances that represent
 // agents registered with the Genkit instance g. Like [genkit.ListFlows], this
 // is useful for introspection or for dynamically exposing agent endpoints in an
-// HTTP server; an agent served via [genkit.Handler] runs one turn per request.
+// HTTP server; an agent served via
+// [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler] runs one turn per
+// request.
 func ListAgents(g *genkit.Genkit) []api.Action {
 	reg := genkitbridge.RegistryOf(g)
 	agents := []api.Action{}

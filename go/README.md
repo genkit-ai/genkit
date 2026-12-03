@@ -375,18 +375,16 @@ chatAgent := genkitx.DefineAgent(g, "chat",
 
 ### Serve Agents over HTTP
 
-`AllAgentRoutes` serves every agent, one turn per request:
+`genkithttpx.HandleAgent` mounts an agent and its companion routes on a `genkithttp.Mux`:
 
 ```go
-mux := http.NewServeMux()
-for _, r := range genkitx.AllAgentRoutes(g) {
-    mux.HandleFunc(r.Pattern(), r.Handler())
-}
+api := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
+genkithttpx.HandleAgent(api, chatAgent)
 // POST /agents/chat                   one turn (?stream=true for SSE)
 // POST /agents/chat/getSnapshot       read a snapshot
 // POST /agents/chat/waitForSnapshot   wait for a snapshot to settle
 // POST /agents/chat/abort             abort background work
-if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", api); err != nil {
     log.Fatal(err)
 }
 ```
@@ -738,15 +736,15 @@ storyFlow := genkit.DefineStreamingFlow(g, "story",
 )
 
 mux := http.NewServeMux()
-mux.HandleFunc("POST /story", genkit.Handler(storyFlow))
-log.Fatal(http.ListenAndServe(":8080", mux))
+mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
+log.Fatal(genkithttp.ListenAndServe(ctx, ":8080", mux))
 ```
 
 ```bash
 curl -N "http://localhost:8080/story?stream=true" -d '{"data": "a robot who paints"}'
 ```
 
-`genkit.Handler` returns a standard `http.HandlerFunc`, so it works with Gin, Echo, Chi, or any router. [`genkitx.WithStreamManager`](https://genkit.dev/docs/go/durable-streaming/) lets clients reconnect to a stream *(preview)*.
+`genkithttp.NewHandler` and `genkithttp.Mux` implement `http.Handler`, so they work with `net/http`, Chi, Gin, Echo, or any router. [`genkithttp.WithStreamManager`](https://genkit.dev/docs/go/durable-streaming/) lets clients reconnect to a stream *(preview)*.
 
 [Docs](https://genkit.dev/docs/go/flows/) &middot; [Example](samples/basic/main.go) &middot; [Durable streaming example](samples/basic-durable-streaming-exp/main.go)
 

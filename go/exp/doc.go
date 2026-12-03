@@ -24,21 +24,11 @@ can churn without touching genkit's stable namespace. It currently provides:
     prompt sourced from the registry), and [DefineCustomAgent] (full control
     over the per-turn loop), plus [ListAgents] for introspection. An agent is a
     stateful, multi-turn conversational action built on bidirectional streaming;
-    serve one with [genkit.Handler] or the route builders below.
+    serve one over HTTP with
+    [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent].
     [DefineRemoteAgent] registers an agent that another Genkit app serves this
     way, so it resolves by name like one defined here.
 
-  - An HTTP route layout for serving agents and flows: the [Route] value and
-    the [AgentRoutes] / [AllAgentRoutes] / [FlowRoutes] / [AllFlowRoutes]
-    builders. Range over the routes and wire each onto an [http.ServeMux] (or
-    any router) with [Route.Pattern] and [Route.Handler]. The handlers
-    themselves come from the stable genkit package ([genkit.Handler]); this
-    package only lays out which paths map to which actions, so the routing
-    layer can evolve without touching genkit's stable surface.
-
-  - Durable streaming for [genkit.Handler]: [WithStreamManager] keeps each
-    streamed run in a stream manager from core/exp, so a client can
-    reconnect to it.
 
 Every constructor here requires opting in: initialize Genkit with
 [genkit.WithExperimental], or the constructors panic with a message explaining

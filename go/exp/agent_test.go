@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -32,6 +31,8 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
 func TestLookupAgent(t *testing.T) {
@@ -79,13 +80,12 @@ func TestLookupAgent(t *testing.T) {
 	})
 }
 
-// serveAgents serves every agent registered with g over HTTP with the
-// AllAgentRoutes layout and returns the server's base URL.
-func serveAgents(t *testing.T, g *genkit.Genkit) string {
+// serveAgents mounts agents under /agents and returns the test server's base URL.
+func serveAgents[S any](t *testing.T, agents ...*aix.Agent[S]) string {
 	t.Helper()
-	mux := http.NewServeMux()
-	for _, r := range AllAgentRoutes(g) {
-		mux.HandleFunc(r.Pattern(), r.Handler())
+	mux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
+	for _, a := range agents {
+		genkithttpx.HandleAgent(mux, a)
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -112,9 +112,9 @@ func TestDefineRemoteAgent(t *testing.T) {
 	ctx := context.Background()
 
 	server := genkit.MustInit(ctx, genkit.WithExperimental())
-	DefineCustomAgent(server, "echo", countingEcho,
+	echoAgent := DefineCustomAgent(server, "echo", countingEcho,
 		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
-	DefineCustomAgent(server, "broken",
+	brokenAgent := DefineCustomAgent(server, "broken",
 		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
 			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
 				return nil, errors.New("dial 10.0.0.7:5432: password rejected")
@@ -122,7 +122,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 			return nil, err
 		},
 		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
-	base := serveAgents(t, server)
+	base := serveAgents(t, echoAgent, brokenAgent)
 
 	client := genkit.MustInit(ctx, genkit.WithExperimental())
 	meta := &aix.AgentMetadata{StateManagement: aix.AgentStateManagementServer, Abortable: true}

@@ -311,23 +311,25 @@ The Dev UI provides:
 
 # HTTP Server Integration
 
-Expose flows as HTTP endpoints for production deployment using [Handler]:
+Expose flows as HTTP endpoints for production deployment using package
+[github.com/genkit-ai/genkit-go/v2/genkithttp]:
 
-	mux := http.NewServeMux()
+	api := genkithttp.NewMux()
 	for _, flow := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+flow.Name(), genkit.Handler(flow))
+		genkithttp.HandleAction(api, flow)
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", api); err != nil {
 		log.Fatal(err)
 	}
 
 Handlers support streaming responses via Server-Sent Events when the client
-sends Accept: text/event-stream. For durable streaming that survives reconnects,
-use the experimental genkitx.WithStreamManager:
+sends Accept: text/event-stream or ?stream=true. For durable streaming that
+survives reconnects, use [genkithttp.WithStreamManager]:
 
-	mux.HandleFunc("POST /countdown", genkit.Handler(countdown,
-		genkitx.WithStreamManager(corex.NewInMemoryStreamManager(
-			corex.WithStreamTTL(10*time.Minute),
+	mux := http.NewServeMux()
+	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown,
+		genkithttp.WithStreamManager(streaming.NewInMemoryStreamManager(
+			streaming.WithTTL(10*time.Minute),
 		)),
 	))
 

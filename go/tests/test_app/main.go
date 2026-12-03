@@ -27,6 +27,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
 func main() {
@@ -62,9 +63,9 @@ func main() {
 		return fmt.Sprintf("done %d, streamed: %d times", count, i), nil
 	})
 
-	mux := http.NewServeMux()
+	mux := genkithttp.NewMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		genkithttp.HandleAction(mux, a)
 	}
 	log.Fatal(http.ListenAndServe("127.0.0.1:3400", mux))
 }

@@ -42,12 +42,11 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
 // JokeRequest is what the jokes flow takes. A struct rather than a bare
@@ -117,11 +116,11 @@ func main() {
 	)
 
 	// Serve every flow over HTTP.
-	mux := http.NewServeMux()
+	mux := genkithttp.NewMux()
 	for _, a := range genkit.ListFlows(g) {
-		mux.HandleFunc("POST /"+a.Name(), genkit.Handler(a))
+		genkithttp.HandleAction(mux, a)
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

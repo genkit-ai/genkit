@@ -42,6 +42,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
 type streamingCallback[Stream any] = func(context.Context, Stream) error
@@ -844,7 +845,7 @@ func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawM
 		ctx = tracing.WithTelemetryLabels(ctx, telemetryAttributes)
 	}
 
-	res, err := runActionWithOptionalInit(ctx, action, input, init, cb)
+	res, err := wire.RunActionWithOptionalInit(ctx, action, input, init, cb)
 	if err != nil {
 		return &runActionResponse{Telemetry: telemetry{TraceID: res.TraceID}}, err
 	}
@@ -854,33 +855,16 @@ func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawM
 	}, nil
 }
 
-// checkInitSupported rejects an init payload aimed at an action that cannot
-// accept one: it returns INVALID_ARGUMENT when init carries a value and the
-// action is not bidi, and nil otherwise. Transports call it before committing
-// to a response shape (e.g. before writing SSE headers) so the rejection
-// surfaces as a proper request error on every path.
-func checkInitSupported(a api.Action, init json.RawMessage) error {
-	if base.HasJSONValue(init) {
-		if _, ok := a.(api.BidiAction); !ok {
-			return status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
+func parseBoolQueryParam(r *http.Request, name string) (bool, error) {
+	b := false
+	if s := r.URL.Query().Get(name); s != "" {
+		var err error
+		b, err = strconv.ParseBool(s)
+		if err != nil {
+			return false, status.PublicErrorf(status.ErrInvalidArgument, "%w", err)
 		}
 	}
-	return nil
-}
-
-// runActionWithOptionalInit runs an action through its JSON surface,
-// dispatching to the bidi one-shot path when init carries a value. Init on a
-// non-bidi action is rejected with INVALID_ARGUMENT. Shared by the reflection
-// servers and the HTTP action handler so the init-acceptance contract stays
-// in one place.
-func runActionWithOptionalInit(ctx context.Context, a api.Action, input, init json.RawMessage, cb streamingCallback[json.RawMessage]) (api.RunResult, error) {
-	if err := checkInitSupported(a, init); err != nil {
-		return api.RunResult{}, err
-	}
-	if bidi, ok := a.(api.BidiAction); ok && base.HasJSONValue(init) {
-		return bidi.RunBidiJSON(ctx, input, cb, &api.BidiJSONOptions{Init: init})
-	}
-	return a.RunJSON(ctx, input, cb)
+	return b, nil
 }
 
 // writeJSON writes a JSON-marshaled value to the response writer.

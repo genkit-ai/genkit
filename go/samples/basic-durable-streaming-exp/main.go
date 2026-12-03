@@ -60,13 +60,11 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
 type (
@@ -123,11 +121,11 @@ func main() {
 	// streams in memory and drops a finished one 10 minutes later, so a
 	// reconnect works for that long and a restart loses them all. Serving the
 	// flow without it leaves the flow itself unchanged and the stream ordinary.
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /countdown", genkit.Handler(countdown,
-		genkitx.WithStreamManager(corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))),
-	))
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	mux := genkithttp.NewMux()
+	genkithttp.HandleAction(mux, countdown,
+		genkithttp.WithStreamManager(corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))),
+	)
+	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

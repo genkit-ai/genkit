@@ -13,7 +13,6 @@ require (
 	github.com/genkit-ai/genkit-go/plugins/ollama v0.0.0-00010101000000-000000000000
 	github.com/genkit-ai/genkit-go/plugins/otelgenai v0.0.0-00010101000000-000000000000
 	github.com/genkit-ai/genkit-go/plugins/postgresql v0.0.0-00010101000000-000000000000
-	github.com/genkit-ai/genkit-go/plugins/server v0.0.0-00010101000000-000000000000
 	github.com/genkit-ai/genkit-go/plugins/systemone v0.0.0-00010101000000-000000000000
 	github.com/genkit-ai/genkit-go/plugins/vertexai v0.0.0-00010101000000-000000000000
 	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
@@ -157,8 +156,6 @@ replace github.com/genkit-ai/genkit-go/plugins/ollama => ../plugins/ollama
 replace github.com/genkit-ai/genkit-go/plugins/otelgenai => ../plugins/otelgenai
 
 replace github.com/genkit-ai/genkit-go/plugins/postgresql => ../plugins/postgresql
-
-replace github.com/genkit-ai/genkit-go/plugins/server => ../plugins/server
 
 replace github.com/genkit-ai/genkit-go/plugins/systemone => ../plugins/systemone
 

@@ -117,7 +117,7 @@ func WithAgentMetadata(meta *AgentMetadata) RemoteAgentOption {
 // --- NewRemoteAgent ---
 
 // NewRemoteAgent returns a handle to an agent that a Genkit app serves over
-// HTTP, in Go (the genkitx package's AgentRoutes layout), JS, or Dart. url
+// HTTP, in Go (via genkithttp/exp.HandleAgent), JS, or Dart. url
 // is the agent's turn route (e.g. "https://billing.internal/agents/billing");
 // the snapshot companions are at url+"/getSnapshot", url+"/waitForSnapshot",
 // and url+"/abort", unless [WithRouteURLs] puts them elsewhere. It performs no
@@ -228,7 +228,7 @@ const (
 )
 
 // httpTransport reaches an agent that a Genkit app serves over HTTP, through
-// the routes of the genkitx package's AgentRoutes layout, speaking the
+// the routes mounted by genkithttp/exp.HandleAgent, speaking the
 // wire format in internal/wire.
 type httpTransport struct {
 	name    string
@@ -558,9 +558,9 @@ func olderGenkitError(mediaType string, body []byte) bool {
 // to the agent through the handle's transport. Such an agent action runs the
 // inputs of an invocation one after another, each as its own turn on the
 // transport, and carries the session from one turn to the next; a detach
-// applies to the input that carries it. Serving layouts that list every agent
-// (the genkitx package's AllAgentRoutes) skip it, so a server does not
-// expose another service's agent with its own credentials.
+// applies to the input that carries it. The descriptor carries
+// [wire.RemoteAgentMetadataKey] so tooling can distinguish remote proxies from
+// locally defined agents.
 //
 // Like every registration, it panics if r already holds an agent by the same
 // name.

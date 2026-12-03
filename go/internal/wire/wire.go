@@ -15,8 +15,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package wire holds the HTTP wire format that the action handler (package
-// genkit) serves and the remote agent client (package ai/exp) speaks, so the
-// two sides share one definition and cannot drift apart.
+// genkithttp) serves and the remote agent client (package ai/exp) speaks, so
+// the two sides share one definition and cannot drift apart.
 //
 // A request is a POST whose body is a [Request]. A non-streaming response is a
 // [ResultResponse] on success and an [Error] on failure, with the HTTP status
@@ -31,6 +31,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Request is the body of a POST to an action.
@@ -107,4 +108,32 @@ func WithServedAction(ctx context.Context, key string) context.Context {
 func ServesAction(ctx context.Context, key string) bool {
 	k, _ := ctx.Value(servedActionKey{}).(string)
 	return k != "" && k == key
+}
+
+// CheckInitSupported rejects an init payload aimed at an action that cannot
+// accept one: it returns INVALID_ARGUMENT when init carries a value and the
+// action is not bidi, and nil otherwise. Transports call it before committing
+// to a response shape (e.g. before writing SSE headers) so the rejection
+// surfaces as a proper request error on every path.
+func CheckInitSupported(a api.Action, init json.RawMessage) error {
+	if base.HasJSONValue(init) {
+		if _, ok := a.(api.BidiAction); !ok {
+			return status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
+		}
+	}
+	return nil
+}
+
+// RunActionWithOptionalInit runs an action through its JSON surface,
+// dispatching to the bidi one-shot path when init carries a value. Init on a
+// non-bidi action is rejected with INVALID_ARGUMENT. Shared by the reflection
+// servers and genkithttp so the init-acceptance contract stays in one place.
+func RunActionWithOptionalInit(ctx context.Context, a api.Action, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+	if err := CheckInitSupported(a, init); err != nil {
+		return api.RunResult{}, err
+	}
+	if bidi, ok := a.(api.BidiAction); ok && base.HasJSONValue(init) {
+		return bidi.RunBidiJSON(ctx, input, cb, &api.BidiJSONOptions{Init: init})
+	}
+	return a.RunJSON(ctx, input, cb)
 }

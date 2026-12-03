@@ -100,19 +100,19 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/postgresql"
 	postgresqlx "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/genai"
 )
@@ -159,7 +159,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("creating session store: %v", err)
 	}
-	genkitx.DefineAgent(g, "chat",
+	chatAgent := genkitx.DefineAgent(g, "chat",
 		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
@@ -170,31 +170,25 @@ func main() {
 	// "statelessChat" keeps no state on the server: each response carries
 	// the full conversation state and the client round-trips it on the next
 	// request. This suits deployments where the server must stay stateless.
-	genkitx.DefineAgent[any](g, "statelessChat",
+	statelessChatAgent := genkitx.DefineAgent[any](g, "statelessChat",
 		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
 		},
 	)
 
-	// AllAgentRoutes lays out a default HTTP surface for every registered
-	// agent, following each one's capabilities, so the store-backed and
-	// client-managed agents can be served side by side from one call:
+	// HandleAgent mounts each agent and its applicable companion routes under
+	// the Mux base path:
 	//
 	//     POST /agents/chat                     one turn per request
 	//     POST /agents/chat/getSnapshot         read a snapshot by ID
 	//     POST /agents/chat/waitForSnapshot     block until a snapshot settles
 	//     POST /agents/chat/abort               abort background work
 	//     POST /agents/statelessChat            one turn per request
-	//
-	// route.Pattern() is its "METHOD /path" and route.Handler() builds the
-	// genkit.Handler, so any router works the same way. For a subset use
-	// genkitx.AgentRoutes(agent), and for flows genkitx.AllFlowRoutes(g).
-	mux := http.NewServeMux()
-	for _, route := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(route.Pattern(), route.Handler())
-	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	apiMux := genkithttp.NewMux(genkithttp.WithBasePath("/agents"))
+	genkithttpx.HandleAgent(apiMux, chatAgent)
+	genkithttpx.HandleAgent(apiMux, statelessChatAgent)
+	if err := genkithttp.ListenAndServe(ctx, "127.0.0.1:8080", apiMux); err != nil {
 		log.Fatal(err)
 	}
 }
