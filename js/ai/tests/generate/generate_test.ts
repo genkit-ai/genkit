@@ -32,6 +32,7 @@ import {
   GenerationBlockedError,
   GenerationResponseError,
   generate,
+  generateOperation,
   generateStream,
   normalizeMiddleware,
   toGenerateActionOptions,
@@ -41,6 +42,7 @@ import {
 import { defineGenerateAction } from '../../src/generate/action.js';
 import { generateMiddleware } from '../../src/generate/middleware.js';
 import {
+  defineBackgroundModel,
   defineModel,
   type GenerateResponseData,
   type ModelAction,
@@ -2373,6 +2375,50 @@ describe('normalizeMiddleware', () => {
         name: 'GenkitError',
         status: 'INVALID_ARGUMENT',
       }
+    );
+  });
+});
+
+describe('generateOperation', () => {
+  let registry: Registry;
+
+  beforeEach(() => {
+    registry = new Registry();
+    registry.apiStability = 'beta';
+  });
+
+  it('returns the operation of a background model', async () => {
+    defineBackgroundModel(registry, {
+      name: 'bkgModel',
+      async start() {
+        return { id: 'op-1' };
+      },
+      async check(operation) {
+        return operation;
+      },
+    });
+
+    const operation = await generateOperation(registry, {
+      model: 'bkgModel',
+      prompt: 'go',
+    });
+
+    assert.strictEqual(operation.id, 'op-1');
+    assert.strictEqual(operation.action, '/background-model/bkgModel');
+  });
+
+  it('rejects a regular model', async () => {
+    defineModel(registry, { name: 'plainModel' }, async () => ({
+      message: { role: 'model', content: [{ text: 'hi' }] },
+      finishReason: 'stop',
+    }));
+
+    await assert.rejects(
+      generateOperation(registry, { model: 'plainModel', prompt: 'go' }),
+      (err: unknown) =>
+        err instanceof GenkitError &&
+        err.status === 'INVALID_ARGUMENT' &&
+        err.message.includes('does not support long running operations')
     );
   });
 });

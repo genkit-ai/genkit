@@ -714,9 +714,8 @@ export async function generateOperation<
 
   options = await options;
   const resolvedModel = await resolveModel(registry, options.model);
-  if (
-    !resolvedModel.modelAction.__action.metadata?.model.supports?.longRunning
-  ) {
+  // Only background models (defineBackgroundModel) return operations.
+  if (resolvedModel.modelAction.__action.actionType !== 'background-model') {
     throw new GenkitError({
       status: 'INVALID_ARGUMENT',
       message: `Model '${resolvedModel.modelAction.__action.name}' does not support long running operations.`,
