@@ -53,7 +53,7 @@ initNodeFeatures();
 
 // These Zod schemas mirror the canonical definitions in
 // genkit-tools/common/src/types/agents-conformance.ts. We define them
-// locally here because js/ai does not depend on genkit-tools/common.
+// locally here because genkit does not depend on genkit-tools/common.
 
 const OutputAssertionsSchema = z.object({
   message: z.any().optional(),
