@@ -587,6 +587,22 @@ describe('generate', () => {
     });
   });
 
+  it('rejects the removed docs option', async () => {
+    // Options built in a variable skip the excess property check, so a stale
+    // `docs` key type-checks and has to be caught at runtime.
+    const options = {
+      model: 'echo',
+      prompt: 'What is the capital?',
+      docs: [{ content: [{ text: 'Paris is the capital of France.' }] }],
+    };
+    await assert.rejects(generate(registry, options), (e: GenkitError) => {
+      assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+      assert.match(e.message, /'docs' is no longer supported in generate/);
+      assert.match(e.message, /prompt or messages yourself/);
+      return true;
+    });
+  });
+
   describe('generateStream', () => {
     it('should stream out chunks', async () => {
       const registry = new Registry();

@@ -14,7 +14,12 @@
  * limitations under the License.
  */
 
-import { runWithContext, z, type ActionContext } from '@genkit-ai/core';
+import {
+  GenkitError,
+  runWithContext,
+  z,
+  type ActionContext,
+} from '@genkit-ai/core';
 import { initNodeFeatures } from '@genkit-ai/core/node';
 import { Registry } from '@genkit-ai/core/registry';
 import { toJsonSchema } from '@genkit-ai/core/schema';
@@ -768,6 +773,36 @@ describe('prompt', () => {
       greet.render({ name: 1 } as never),
       /Schema validation failed/
     );
+  });
+
+  it('rejects the removed docs option', async () => {
+    const docs = [{ content: [{ text: 'Paris is the capital of France.' }] }];
+    // Config built in a variable skips the excess property check.
+    const config = { name: 'withDocs', model: 'echoModel', prompt: 'hi', docs };
+    assert.throws(
+      () => definePrompt(registry, config),
+      (e: GenkitError) => {
+        assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+        assert.match(
+          e.message,
+          /'docs' is no longer supported in definePrompt/
+        );
+        return true;
+      }
+    );
+
+    // Call-time options reach generate, which rejects them too.
+    const prompt = definePrompt(registry, {
+      name: 'callTimeDocs',
+      model: 'echoModel',
+      prompt: 'hi',
+    });
+    const callOptions = { config: { temperature: 0.5 }, docs };
+    await assert.rejects(prompt({}, callOptions), (e: GenkitError) => {
+      assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+      assert.match(e.message, /'docs' is no longer supported in generate/);
+      return true;
+    });
   });
 
   it('metadata is correctly populated', async () => {

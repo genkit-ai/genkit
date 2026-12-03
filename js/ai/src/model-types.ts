@@ -96,7 +96,12 @@ export const ModelInfoSchema = z.object({
       output: z.array(z.string()).optional(),
       /** Model supports output in these content types. */
       contentType: z.array(z.string()).optional(),
-      /** Model can natively support document-based context grounding. */
+      /**
+       * Model can natively support document-based context grounding.
+       *
+       * @deprecated Has no effect in Genkit JS (nothing reads it). Kept for
+       * schema parity with other Genkit SDKs.
+       */
       context: z.boolean().optional(),
       /** Model can natively support constrained generation. */
       constrained: z.enum(['none', 'all', 'no-tools']).optional(),

@@ -567,6 +567,26 @@ function invalidMiddlewareError(fn: { name: string }): GenkitError {
 }
 
 /**
+ * Rejects the removed `docs` option. Typed callers get a compile error, but
+ * plain JS callers and options built in a variable or spread from another
+ * object would otherwise have their retrieved context dropped silently.
+ *
+ * @param options Generate options or prompt config to check.
+ * @param where Name of the API for the error message, e.g. `generate`.
+ */
+export function assertNoDocsOption(options: object, where: string): void {
+  if ('docs' in options && options.docs !== undefined) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        `'docs' is no longer supported in ${where} options. Inject the ` +
+        `document content into the prompt or messages yourself, e.g. ` +
+        `append docs.map((d) => d.text).join('\\n') to the prompt.`,
+    });
+  }
+}
+
+/**
  * Generate calls a generative model based on the provided prompt and configuration. If
  * `history` is provided, the generation will include a conversation history in its
  * request. If `tools` are provided, the generate method will automatically resolve
@@ -627,6 +647,7 @@ export async function generate<
   const resolvedOptions: GenerateOptions<O, CustomOptions> = {
     ...rawOptions,
   };
+  assertNoDocsOption(resolvedOptions, 'generate');
   const resolvedFormat = await resolveFormat(registry, resolvedOptions.output);
 
   registry = Registry.withParent(registry);

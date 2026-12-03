@@ -39,6 +39,7 @@ import { existsSync, readFileSync, readdirSync } from 'fs';
 import type Handlebars from 'handlebars';
 import { basename, join, resolve } from 'path';
 import {
+  assertNoDocsOption,
   generate,
   generateStream,
   toGenerateActionOptions,
@@ -224,6 +225,7 @@ export function definePrompt<
   registry: Registry,
   options: PromptConfig<I, O, CustomOptions>
 ): ExecutablePrompt<InferInput<I>, O, CustomOptions> {
+  assertNoDocsOption(options, 'definePrompt');
   return definePromptAsync(
     registry,
     `${options.name}${options.variant ? `.${options.variant}` : ''}`,
