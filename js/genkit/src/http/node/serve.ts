@@ -77,9 +77,16 @@ export async function serve(
       // Idle keep-alive connections are closed right away; active requests
       // (e.g. a long stream) are allowed to finish.
       server.close((err) => (err ? reject(err) : resolve()));
+      server.closeIdleConnections();
     });
     return closing;
   };
+  // The signal may have fired while listening, before the listener below
+  // exists. Treat that like a signal that was aborted up front.
+  if (signal?.aborted) {
+    await close();
+    signal.throwIfAborted();
+  }
   signal?.addEventListener('abort', () => void close().catch(() => {}), {
     once: true,
   });

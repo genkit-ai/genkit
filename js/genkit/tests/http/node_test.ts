@@ -20,7 +20,12 @@ import express, {
   type Response as ExpressResponse,
   type NextFunction,
 } from 'express';
-import { createServer, type Server } from 'node:http';
+import {
+  Agent,
+  createServer,
+  request as httpRequest,
+  type Server,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { GenkitError, runFlow, streamFlow } from '../../src/client/index.js';
@@ -202,6 +207,44 @@ describe('genkit/http/node', () => {
       await assert.rejects(
         serve(genkitRouter(), { port: 0, signal: AbortSignal.abort() })
       );
+    });
+
+    it('rejects and frees the port when the signal aborts while listening', async () => {
+      const port = await freePort();
+      const controller = new AbortController();
+      const pending = serve(genkitRouter(), {
+        port,
+        host: '127.0.0.1',
+        signal: controller.signal,
+      });
+      controller.abort();
+      await assert.rejects(pending, { name: 'AbortError' });
+      // The port is free again, so nothing is left listening.
+      const again = await serve(genkitRouter(), { port, host: '127.0.0.1' });
+      cleanup.push(() => again.close());
+      assert.strictEqual(again.url, `http://127.0.0.1:${port}`);
+    });
+
+    it('close() does not wait for idle keep-alive connections', async () => {
+      const { url, close } = await serve(genkitRouter(), {
+        port: 0,
+        host: '127.0.0.1',
+      });
+      const agent = new Agent({ keepAlive: true });
+      try {
+        // Leaves an idle keep-alive socket open on the server.
+        await new Promise<void>((resolve, reject) => {
+          httpRequest(`${url}/nope`, { method: 'POST', agent }, (res) => {
+            res.resume();
+            res.on('end', resolve);
+          })
+            .on('error', reject)
+            .end('{}');
+        });
+        await close();
+      } finally {
+        agent.destroy();
+      }
     });
   });
 
