@@ -47,10 +47,10 @@ import (
 // (e.g. [aix.WithSessionStore], [aix.WithStateTransform]); pass an explicit
 // [State] only when no typed option is provided.
 //
-// The returned agent is an [api.BidiAction]; mount it on a
-// [github.com/genkit-ai/genkit-go/v2/genkithttp.Mux] with
-// [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent] to serve it
-// (and its snapshot companion actions) over HTTP, one turn per request.
+// The returned agent is an [api.BidiAction]; mount the routes that
+// [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns to
+// serve it (and its snapshot companion actions) over HTTP, one turn per
+// request.
 //
 // For full control over the per-turn loop, use [DefineCustomAgent].
 //
@@ -142,7 +142,7 @@ func DefinePromptAgent[State any](
 // client sends the next message.
 //
 // Like [DefineAgent], the returned agent is an [api.BidiAction] servable
-// via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent] (or
+// via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] (or
 // [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
 // actions on [aix.Agent.GetSnapshotAction], [aix.Agent.WaitForSnapshotAction],
 // and [aix.Agent.AbortAction].
@@ -251,12 +251,12 @@ func LookupAgent(g *genkit.Genkit, name string) *aix.AgentHandle {
 	return aix.LookupAgent(genkitbridge.RegistryOf(g), name)
 }
 
-// ListAgents returns a slice of all [api.Action] instances that represent
-// agents registered with the Genkit instance g. Like [genkit.ListFlows], this
-// is useful for introspection or for dynamically exposing agent endpoints in an
-// HTTP server; an agent served via
-// [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler] runs one turn per
-// request.
+// ListAgents returns the actions of all agents registered with g, sorted by
+// name, for introspection. The list includes proxies for agents in other
+// services (see [aix.AgentHandle.Register]), which call those services with
+// this app's credentials. To serve agents over HTTP, pass each agent you
+// define to [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes]
+// rather than serving this list.
 func ListAgents(g *genkit.Genkit) []api.Action {
 	reg := genkitbridge.RegistryOf(g)
 	agents := []api.Action{}

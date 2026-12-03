@@ -69,7 +69,7 @@ type AgentHandle struct {
 // with [NewAgentHandle].
 //
 // The methods mirror the agent's served routes (see genkithttp/exp's
-// HandleAgent) and take the wire types, so a field added to a request reaches
+// AgentRoutes) and take the wire types, so a field added to a request reaches
 // every transport without a new method. Snapshot operations live in the
 // optional [SnapshotTransport].
 //

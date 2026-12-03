@@ -24,8 +24,8 @@ can churn without touching genkit's stable namespace. It currently provides:
     prompt sourced from the registry), and [DefineCustomAgent] (full control
     over the per-turn loop), plus [ListAgents] for introspection. An agent is a
     stateful, multi-turn conversational action built on bidirectional streaming;
-    serve one over HTTP with
-    [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.HandleAgent].
+    serve one over HTTP with the routes that
+    [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns.
     [DefineRemoteAgent] registers an agent that another Genkit app serves this
     way, so it resolves by name like one defined here.
 

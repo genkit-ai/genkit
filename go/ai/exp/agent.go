@@ -795,7 +795,7 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 // Agent is a bidirectional streaming agent with automatic snapshot management.
 //
 // Agent implements [api.BidiAction], so generic transports accept it directly
-// (e.g. mount it with genkithttpx.HandleAgent or genkithttp.NewHandler to serve
+// (e.g. mount it with genkithttpx.AgentRoutes or genkithttp.NewHandler to serve
 // it over HTTP, one turn per request).
 // [Agent.Run], [Agent.RunText], and [Agent.Connect] are typed conveniences
 // over the same underlying action.
@@ -838,7 +838,7 @@ func (a *Agent[State]) Name() string {
 // snapshot to fetch.
 //
 // Use it to expose snapshot polling over a transport (e.g. via
-// genkithttpx.HandleAgent or genkithttp.NewHandler next to the agent itself);
+// genkithttpx.AgentRoutes or genkithttp.NewHandler next to the agent itself);
 // local Go code should use [Agent.GetSnapshot], which applies the configured
 // state transform.
 func (a *Agent[State]) GetSnapshotAction() api.Action {
@@ -854,7 +854,7 @@ func (a *Agent[State]) GetSnapshotAction() api.Action {
 // [SessionStore] configured).
 //
 // Use it to expose following a detached invocation over a transport (e.g. via
-// genkithttpx.HandleAgent or genkithttp.NewHandler next to the agent itself),
+// genkithttpx.AgentRoutes or genkithttp.NewHandler next to the agent itself),
 // so a remote caller waits in one request instead of a read per tick; local Go
 // code should use [Agent.WaitForSnapshot], which applies the configured state
 // transform.
@@ -868,7 +868,7 @@ func (a *Agent[State]) WaitForSnapshotAction() api.Action {
 // [AgentAbortResponse]). It returns nil when the agent has no
 // [SessionStore] or the store does not implement [SnapshotSubscriber].
 //
-// Use it to expose aborting over a transport (e.g. via genkithttpx.HandleAgent
+// Use it to expose aborting over a transport (e.g. via genkithttpx.AgentRoutes
 // or genkithttp.NewHandler next to the agent itself); local Go code aborts with
 // [Agent.Abort]; a store-only caller uses this companion action.
 func (a *Agent[State]) AbortAction() api.Action {

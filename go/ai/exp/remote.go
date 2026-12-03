@@ -117,7 +117,7 @@ func WithAgentMetadata(meta *AgentMetadata) RemoteAgentOption {
 // --- NewRemoteAgent ---
 
 // NewRemoteAgent returns a handle to an agent that a Genkit app serves over
-// HTTP, in Go (via genkithttp/exp.HandleAgent), JS, or Dart. url
+// HTTP, in Go (via genkithttp/exp.AgentRoutes), JS, or Dart. url
 // is the agent's turn route (e.g. "https://billing.internal/agents/billing");
 // the snapshot companions are at url+"/getSnapshot", url+"/waitForSnapshot",
 // and url+"/abort", unless [WithRouteURLs] puts them elsewhere. It performs no
@@ -228,7 +228,7 @@ const (
 )
 
 // httpTransport reaches an agent that a Genkit app serves over HTTP, through
-// the routes mounted by genkithttp/exp.HandleAgent, speaking the
+// the routes that genkithttp/exp.AgentRoutes returns, speaking the
 // wire format in internal/wire.
 type httpTransport struct {
 	name    string

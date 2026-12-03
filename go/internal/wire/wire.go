@@ -88,8 +88,9 @@ const SSEDataPrefix = "data: "
 
 // RemoteAgentMetadataKey is the action descriptor metadata key that marks an
 // agent action as a proxy for an agent in another process (see
-// AgentHandle.Register in ai/exp). Serving layouts skip such actions, so a
-// server does not expose another service's agent with its own credentials.
+// AgentHandle.Register in ai/exp). Code that serves every registered agent
+// skips such actions, so a server does not expose another service's agent
+// with its own credentials.
 const RemoteAgentMetadataKey = "remoteAgent"
 
 type servedActionKey struct{}

@@ -924,23 +924,28 @@ op.Error = status.Errorf(status.ErrUnavailable, "render failed: %s", msg)
 ## HTTP serving moves to `genkithttp` and `genkithttp/exp`
 
 The HTTP action handlers, server helper, route builders, and custom context
-providers are replaced by two framework-agnostic `net/http` packages:
+providers are replaced by two `net/http` packages. They serve Genkit actions
+and leave routing, CORS, auth, and server lifecycle to your router and its
+middleware:
 
 - `github.com/genkit-ai/genkit-go/v2/genkithttp` (`package genkithttp`) for
-  serving actions, routing (`Mux`, `HandleAction`), CORS middleware (`CORS`),
-  graceful standalone serving (`ListenAndServe`), and low-level wire helpers
-  (`WriteError`, `WriteResult`, `DecodeRequest`, `WantsStream`, `SSEWriter`).
+  serving one action (`NewHandler`, `WithMaxBodyBytes`, `WithOnError`),
+  writing Genkit error bodies from middleware (`WriteError`), and the wire
+  header names (`HeaderTraceID`, `HeaderSpanID`, `HeaderStreamID`,
+  `DefaultAllowedHeaders`, `DefaultExposedHeaders`).
 - `github.com/genkit-ai/genkit-go/v2/genkithttp/exp` (`package exp`, commonly
-  aliased `genkithttpx`) for mounting experimental agents and their snapshot
-  companion routes (`HandleAgent`).
+  aliased `genkithttpx`) for experimental features: an agent's turn and
+  snapshot companion routes (`AgentRoutes`) and durable streaming
+  (`WithStreamManager`, `WithStreamTimeout`).
 
-| v1 / earlier v2 | v2 (`genkithttp`) |
+| v1 / earlier v2 | v2 |
 | --- | --- |
 | `genkit.Handler(a, opts...)` | `genkithttp.NewHandler(a, opts...)` |
-| `genkit.HandlerFunc(a, opts...)` | Removed; use `genkithttp.NewHandler` with `WithOnError` / `WithErrorEncoder` |
-| `genkit.WithStreamManager(sm)` | `genkithttp.WithStreamManager(sm)` |
-| `server.Start(ctx, addr, mux)` (`plugins/server`) | `genkithttp.ListenAndServe(ctx, addr, handler, opts...)` |
-| `genkitx.AgentRoutes`, `AllAgentRoutes`, `FlowRoutes`, `AllFlowRoutes`, `Route` | `genkithttp.NewMux`, `genkithttp.HandleAction`, `genkithttpx.HandleAgent`, `(*genkithttp.Mux).Routes` |
+| `genkit.HandlerFunc(a, opts...)` | Removed; use `genkithttp.NewHandler` with `WithOnError` |
+| `genkit.WithStreamManager(sm)` | `genkithttpx.WithStreamManager(sm)` |
+| `server.Start(ctx, addr, mux)` (`plugins/server`) | `http.ListenAndServe` or your own `http.Server` |
+| `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
+| `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
 | `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `genkit.NewContextKey[T]` |
 | `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` + `firebase.AuthKey` |
 
@@ -973,23 +978,28 @@ func requireAuth(next http.Handler) http.Handler {
 	})
 }
 
-api := genkithttp.NewMux()
-genkithttp.HandleAction(api, storyFlow)
-genkithttpx.HandleAgent(api, chatAgent)
+api := http.NewServeMux()
+api.Handle("POST /story", genkithttp.NewHandler(storyFlow))
+for _, rt := range genkithttpx.AgentRoutes("/chat", chatAgent) {
+	api.Handle(rt.Pattern(), rt.Handler)
+}
 
 mux := http.NewServeMux()
 mux.Handle("/api/", http.StripPrefix("/api", requireAuth(api)))
-
-handler := genkithttp.CORS(genkithttp.CORSOptions{
-	AllowedOrigins: []string{"https://myapp.dev"},
-})(mux)
-log.Fatal(genkithttp.ListenAndServe(ctx, "", handler))
+log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 ```
 
+For browser clients, wrap the handler in your router's CORS middleware or a
+library such as `github.com/rs/cors`, and allow `genkithttp.DefaultAllowedHeaders()`
+and expose `genkithttp.DefaultExposedHeaders()` so clients can send and read
+the Genkit headers.
+
 `genkit.NewContextKey[T](name)` reads typed values set by HTTP middleware via
-`WithValue` with zero JSON overhead, and falls back to decoding `name` from
-`core.FromContext(ctx)` when flows run through the Dev UI or CLI `--context`.
-Plain Go `context.WithValue` continues to work natively.
+`WithValue`, and falls back to decoding `name` from `core.FromContext(ctx)`
+when flows run through the Dev UI or CLI `--context`. `WithValue` also puts the
+value's JSON form in the action context under `name`, so Dotprompt templates
+read it as `{{@name}}` (for example `{{@auth.uid}}`). Plain Go
+`context.WithValue` continues to work natively.
 
 ## Smaller changes
 
