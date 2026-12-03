@@ -89,6 +89,7 @@ describe('isResponsesOnlyModelName', () => {
   test('matches any suffixed form of a base name', () => {
     expect(isResponsesOnlyModelName('o3-pro-2025-06-10')).toBe(true);
     expect(isResponsesOnlyModelName('gpt-5-pro-2025-10-06')).toBe(true);
+    expect(isResponsesOnlyModelName('gpt-5.4-pro-2026-03-05')).toBe(true);
     expect(isResponsesOnlyModelName('gpt-5.1-codex-max-2026-01-01')).toBe(true);
     expect(isResponsesOnlyModelName('gpt-5-pro-preview')).toBe(true);
     expect(isResponsesOnlyModelName('o3-pro-anything')).toBe(true);
@@ -1006,6 +1007,21 @@ describe('openAI plugin routing', () => {
     // Constrained generation is native here, so the schema must not have been
     // simulated by appending it to the prompt.
     expect(JSON.stringify(sent.body.input)).not.toContain('colour');
+  });
+
+  test('sends gpt-5.4-pro to the Responses endpoint', async () => {
+    const plugin = openAI({ apiKey: 'key' });
+    const action = await plugin.model('gpt-5.4-pro');
+    server.setNextResponse({ body: textResponse('ok') });
+
+    await action({ messages: [{ role: 'user', content: [{ text: 'hi' }] }] });
+
+    expect(server.requests[server.requests.length - 1].url).toBe(
+      '/v1/responses'
+    );
+    expect(
+      Object.keys(openAI.model('gpt-5.4-pro').configSchema!.shape)
+    ).toContain('transport');
   });
 
   test('sends dual-transport models to the Chat Completions endpoint', async () => {

@@ -57,6 +57,8 @@
     "gpt-5-pro-2025-10-06",
     "gpt-5.2-pro",
     "gpt-5.2-pro-2025-12-11",
+    "gpt-5.4-pro",
+    "gpt-5.4-pro-2026-03-05",
     "gpt-5.5-pro",
     "gpt-5.5-pro-2026-04-23",
     "o3-pro",
@@ -64,8 +66,6 @@
     "gpt-5.3-codex"
   ],
   "hidden": [
-    "gpt-5.4-pro",
-    "gpt-5.4-pro-2026-03-05",
     "gpt-5.6-cyber",
     "gpt-6-rosalind",
     "gpt-rosalind-research",

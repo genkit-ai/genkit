@@ -33,6 +33,7 @@ import {
 export const RESPONSES_ONLY_MODELS = [
   'gpt-5-pro',
   'gpt-5.2-pro',
+  'gpt-5.4-pro',
   'gpt-5.5-pro',
   'gpt-5-codex',
   'gpt-5.1-codex',
@@ -131,6 +132,7 @@ export function openAIResponsesModelRef(params: {
 export const SUPPORTED_RESPONSES_MODELS = {
   'gpt-5-pro': openAIResponsesModelRef({ name: 'gpt-5-pro' }),
   'gpt-5.2-pro': openAIResponsesModelRef({ name: 'gpt-5.2-pro' }),
+  'gpt-5.4-pro': openAIResponsesModelRef({ name: 'gpt-5.4-pro' }),
   'gpt-5.5-pro': openAIResponsesModelRef({ name: 'gpt-5.5-pro' }),
   'gpt-5-codex': openAIResponsesModelRef({ name: 'gpt-5-codex' }),
   'gpt-5.1-codex': openAIResponsesModelRef({ name: 'gpt-5.1-codex' }),
