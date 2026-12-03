@@ -262,6 +262,13 @@ describe('genkitRouter', () => {
       assert.strictEqual(response.status, 200);
     });
 
+    it('handle is bound', async () => {
+      const { handle } = genkitRouter().add(defineEcho(), { public: true });
+      const response = await handle(request('/echo', { body: '{"data":"x"}' }));
+      assert.strictEqual(response?.status, 200);
+      assert.strictEqual(await handle(request('/nope', {})), undefined);
+    });
+
     it('answers other methods on a route with 405', async () => {
       const api = genkitRouter().add(defineEcho(), { public: true });
       for (const method of ['GET', 'OPTIONS']) {
@@ -341,6 +348,19 @@ describe('genkitRouter', () => {
             { contextProvider: openSesame, public: true },
           ]),
         /sets both contextProvider and public: true/
+      );
+    });
+
+    it('throws at creation when the default contextProvider is not a function', () => {
+      assert.throws(
+        () =>
+          Reflect.apply(genkitRouter, undefined, [
+            { contextProvider: 'secret' },
+          ]),
+        {
+          message:
+            'genkitRouter(): contextProvider must be a function, got string.',
+        }
       );
     });
   });
@@ -561,6 +581,24 @@ describe('genkitRouter', () => {
           response.headers.get('location'),
           `${BASE}/elsewhere`
         );
+        assert.strictEqual(
+          response.headers.get('access-control-allow-origin'),
+          'https://a.dev'
+        );
+      });
+
+      it('re-wraps a null-body status without its body', async () => {
+        // Stands in for a runtime whose fetch() hands back a 204 with an
+        // (empty) body stream and immutable headers, which `new Response`
+        // refuses to copy as is.
+        const proxied = new Response('');
+        Object.defineProperty(proxied, 'status', { value: 204 });
+        Object.defineProperty(proxied, 'headers', {
+          value: Response.redirect(`${BASE}/x`, 302).headers,
+        });
+        const response = await withCors(cors, req, async () => proxied);
+        assert.strictEqual(response.status, 204);
+        assert.strictEqual(response.body, null);
         assert.strictEqual(
           response.headers.get('access-control-allow-origin'),
           'https://a.dev'

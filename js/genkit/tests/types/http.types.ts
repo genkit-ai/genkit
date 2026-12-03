@@ -123,6 +123,20 @@ export function routerWithDefault(): GenkitRouter<true> {
     .add(helloFlow, { path: '/d', contextProvider: apiKey('secret') });
 }
 
+// A plain `GenkitRouter` (either kind, e.g. a helper's parameter) may lack a
+// default provider, so it requires an access choice. Both kinds are
+// assignable to it.
+export function mountOnAnyRouter(api: GenkitRouter) {
+  // @ts-expect-error options are required.
+  api.add(helloFlow);
+  // @ts-expect-error a path is not an access choice.
+  api.add(helloFlow, { path: '/x' });
+  api.add(helloFlow, { public: true, path: '/y' });
+  api.add(helloFlow, { contextProvider: bearerAuth, path: '/z' });
+  mountOnAnyRouter(genkitRouter());
+  mountOnAnyRouter(genkitRouter({ contextProvider: bearerAuth }));
+}
+
 // Route providers see the action's input type, like `actionHandler`.
 export function routeProviderInputIsTyped() {
   genkitRouter().add(helloFlow, {

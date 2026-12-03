@@ -155,7 +155,10 @@ function addHeaders(
   try {
     applyHeaders(target.headers, entries);
   } catch {
-    target = new Response(response.body, {
+    // `new Response` throws if a null-body status (204, 205, 304) is given
+    // a body, even an empty stream.
+    const body = NULL_BODY_STATUSES.has(response.status) ? null : response.body;
+    target = new Response(body, {
       status: response.status,
       statusText: response.statusText,
       headers: response.headers,
@@ -164,6 +167,8 @@ function addHeaders(
   }
   return target;
 }
+
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 function applyHeaders(target: Headers, entries: [string, string][]): void {
   for (const [name, value] of entries) {

@@ -68,13 +68,13 @@ export type OptionalAccess<I extends GenkitSchema = GenkitSchema> =
 
 /**
  * Route options are required, with an access choice, unless the router has a
- * default provider.
+ * default provider. Non-distributive on purpose: a `GenkitRouter<boolean>`
+ * (the default type argument, e.g. a helper's parameter type) may not have a
+ * default, so it requires an access choice too.
  */
-export type RouteArgs<
-  HasDefault extends boolean,
-  I extends GenkitSchema,
-  O,
-> = HasDefault extends true
+export type RouteArgs<HasDefault extends boolean, I extends GenkitSchema, O> = [
+  HasDefault,
+] extends [true]
   ? [options?: OptionalAccess<I> & O]
   : [options: Access<I> & O];
 
@@ -129,13 +129,14 @@ export interface GenkitRouter<HasDefault extends boolean = boolean> {
   readonly fetch: FetchHandler;
   /**
    * Like {@link GenkitRouter.fetch}, but resolves to `undefined` when no
-   * route matches, so the caller can fall through to its own routes.
+   * route matches, so the caller can fall through to its own routes. Bound,
+   * like `fetch`.
    *
    * ```ts
    * Deno.serve(async (req) => (await api.handle(req)) ?? myRoutes(req));
    * ```
    */
-  handle(request: Request): Promise<Response | undefined>;
+  readonly handle: (request: Request) => Promise<Response | undefined>;
   /** Mounted routes, in the order they were added. For logging and tests. */
   readonly routes: readonly RouteInfo[];
 }
@@ -194,6 +195,17 @@ class Router<HasDefault extends boolean> implements GenkitRouter<HasDefault> {
 
   constructor(options: GenkitRouterOptions) {
     this.basePath = normalizeBasePath(options.basePath);
+    // Per-route providers are checked at `add()`; check the default here so
+    // a plain JS caller passing e.g. a string fails at construction rather
+    // than with a 403 on every request.
+    if (
+      options.contextProvider !== undefined &&
+      typeof options.contextProvider !== 'function'
+    ) {
+      throw new Error(
+        `genkitRouter(): contextProvider must be a function, got ${typeof options.contextProvider}.`
+      );
+    }
     this.defaultProvider = options.contextProvider;
     this.cors = options.cors ? resolveCors(options.cors) : undefined;
   }
@@ -251,13 +263,14 @@ class Router<HasDefault extends boolean> implements GenkitRouter<HasDefault> {
     this.routeList.push(info);
   }
 
-  handle(request: Request): Promise<Response | undefined> {
+  // Arrow properties, so `api.handle` and `api.fetch` can be passed without
+  // binding.
+  readonly handle = (request: Request): Promise<Response | undefined> => {
     const route = this.match(request);
     if (!route) return Promise.resolve(undefined);
     return this.respond(request, () => this.run(route, request));
-  }
+  };
 
-  // An arrow property, so `api.fetch` can be passed without binding.
   readonly fetch: FetchHandler = (request) => {
     const route = this.match(request);
     // CORS covers misses too (including their preflight), so browser code on
