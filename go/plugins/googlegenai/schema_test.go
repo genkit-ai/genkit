@@ -5,6 +5,7 @@ package googlegenai
 
 import (
 	"encoding/json"
+	"github.com/firebase/genkit/go/ai"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -282,5 +283,54 @@ func TestToGeminiSchemaRecursiveRefInGoBuiltAnyOf(t *testing.T) {
 	}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("toGeminiSchema() diff (-want +got):\n%s", diff)
+	}
+}
+
+// A recursive schema goes to Gemini as a JSON schema, which keeps its $defs,
+// rather than as a [genai.Schema], which would cut it short.
+func TestRecursiveSchemasSentAsJSONSchema(t *testing.T) {
+	node := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"kids": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/Node"}}},
+	}
+	recursive := map[string]any{"$ref": "#/$defs/Node", "$defs": map[string]any{"Node": node}}
+	flat := map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}}
+
+	for _, tc := range []struct {
+		name   string
+		schema map[string]any
+		native bool
+	}{
+		{"recursive", recursive, true},
+		{"not recursive", flat, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gcc, err := toGeminiRequestFromRaw(&ai.ModelRequest{
+				Output: &ai.ModelOutputConfig{Constrained: true, Format: "json", Schema: tc.schema},
+				Tools:  []*ai.ToolDefinition{{Name: "save", InputSchema: tc.schema}},
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fd := gcc.Tools[0].FunctionDeclarations[0]
+			if tc.native {
+				if gcc.ResponseSchema != nil || fd.Parameters != nil {
+					t.Errorf("got a genai.Schema for a recursive schema")
+				}
+				if diff := cmp.Diff(tc.schema, gcc.ResponseJsonSchema); diff != "" {
+					t.Errorf("ResponseJsonSchema diff (-want +got):\n%s", diff)
+				}
+				if diff := cmp.Diff(tc.schema, fd.ParametersJsonSchema); diff != "" {
+					t.Errorf("ParametersJsonSchema diff (-want +got):\n%s", diff)
+				}
+				return
+			}
+			if gcc.ResponseJsonSchema != nil || fd.ParametersJsonSchema != nil {
+				t.Errorf("got a JSON schema for a schema without recursion")
+			}
+			if gcc.ResponseSchema == nil || fd.Parameters == nil {
+				t.Errorf("missing genai.Schema")
+			}
+		})
 	}
 }
