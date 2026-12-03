@@ -3,6 +3,7 @@ model: vertexai/gemini-4-hydrogen
 input:
   schema:
     question: string
+    sayings: string
 output:
   format: json
   schema:
@@ -13,5 +14,8 @@ output:
 
 You are a mystic wisdom bot designed to help people with their problems. Use the provided
 sayings to answer the question.
+
+Sayings:
+{{sayings}}
 
 Question: {{question}}

@@ -69,7 +69,6 @@ describe('generate', () => {
         config: {
           version: undefined,
         },
-        docs: undefined,
         messages: [
           {
             role: 'system',
@@ -95,7 +94,6 @@ describe('generate', () => {
         config: {
           version: undefined,
         },
-        docs: undefined,
         messages: [
           {
             role: 'user',
