@@ -56,7 +56,7 @@ export function fastifyHandler<
  * ```ts
  * const api = genkitRouter({ basePath: '/api', contextProvider: bearerAuth })
  *   .add(helloFlow, { public: true })
- *   .addAgent(weatherAgent);
+ *   .add(storyFlow);
  *
  * app.all('/api/*', fastifyHandler(api));
  * ```
