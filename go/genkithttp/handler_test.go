@@ -829,11 +829,11 @@ func TestHandler_DurableStreaming(t *testing.T) {
 				return "", ctx.Err()
 			})
 
-		sm := streaming.NewInMemoryStreamManager()
-		defer sm.Close()
+		inner := streaming.NewInMemoryStreamManager()
+		defer inner.Close()
 		reported := make(chan error, 2)
 		h := NewHandler(hangingFlow,
-			withStreamManager(sm),
+			withStreamManager(ctxHonoringStreamManager{inner}),
 			withStreamTimeout(60*time.Millisecond),
 			withHeartbeat(10*time.Millisecond),
 			WithOnError(func(_ *http.Request, err error) { reported <- err }),
@@ -879,12 +879,17 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		}
 
 		// A reconnect replays the stored error to the client without
-		// reporting the same failure again.
+		// reporting the same failure again. The store rejects writes on a done
+		// context, so the error frame proves the end was recorded after the
+		// run's deadline passed.
 		streamID := w.Header().Get(HeaderStreamID)
 		if streamID == "" {
 			t.Fatal("missing X-Genkit-Stream-Id header")
 		}
-		rreq := httptest.NewRequest(http.MethodPost, "/hang?stream=true", nil)
+		// Without a recorded end the reconnect would wait forever.
+		rctx, cancelR := context.WithTimeout(context.Background(), time.Second)
+		defer cancelR()
+		rreq := httptest.NewRequestWithContext(rctx, http.MethodPost, "/hang?stream=true", nil)
 		rreq.Header.Set(HeaderStreamID, streamID)
 		rw := httptest.NewRecorder()
 		h.ServeHTTP(rw, rreq)
@@ -897,6 +902,69 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		default:
 		}
 	})
+}
+
+func TestHandler_DurableStreamingPanic(t *testing.T) {
+	g := genkit.MustInit(context.Background())
+	panicking := genkit.DefineStreamingFlow(g, "panickingDurable",
+		func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
+			panic("boom")
+		})
+
+	sm := streaming.NewInMemoryStreamManager()
+	defer sm.Close()
+	reported := make(chan error, 1)
+	h := NewHandler(panicking,
+		withStreamManager(sm),
+		withHeartbeat(0),
+		WithOnError(func(_ *http.Request, err error) { reported <- err }),
+	)
+
+	// The run executes on its own goroutine, so a panic that escaped it would
+	// end the test binary rather than fail this request.
+	req := httptest.NewRequest(http.MethodPost, "/panic?stream=true", strings.NewReader(`{"data":"x"}`))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	select {
+	case err := <-reported:
+		if !errors.Is(err, status.ErrPanic) {
+			t.Errorf("OnError got %v, want status.ErrPanic", err)
+		}
+	default:
+		t.Fatal("the panic was not reported to OnError")
+	}
+	if !strings.Contains(w.Body.String(), `"error":`) {
+		t.Errorf("body = %q, want an error", w.Body.String())
+	}
+}
+
+// ctxHonoringStreamManager rejects writes on a done context, as a
+// network-backed store such as Firestore does.
+type ctxHonoringStreamManager struct{ streaming.StreamManager }
+
+func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (streaming.StreamInput, error) {
+	in, err := m.StreamManager.Open(ctx, streamID)
+	if err != nil {
+		return nil, err
+	}
+	return ctxHonoringStreamInput{in}, nil
+}
+
+type ctxHonoringStreamInput struct{ streaming.StreamInput }
+
+func (in ctxHonoringStreamInput) Done(ctx context.Context, output json.RawMessage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return in.StreamInput.Done(ctx, output)
+}
+
+func (in ctxHonoringStreamInput) Error(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
+	return in.StreamInput.Error(ctx, err)
 }
 
 func TestHandler_ContextPropagation(t *testing.T) {

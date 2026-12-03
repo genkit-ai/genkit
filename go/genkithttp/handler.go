@@ -268,11 +268,23 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 			return nil
 		}
 
-		res, runErr := wire.RunActionWithOptionalInit(runCtx, h.action, body.Data, body.Init, cb)
+		res, runErr := h.runRecovered(runCtx, body, cb)
+
+		// runCtx is done when the run hit its timeout, and a store that honors
+		// the context would then drop the terminal event, leaving reconnecting
+		// clients without an end to the stream. Record it on a fresh deadline
+		// that keeps the request's values.
+		finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(runCtx), streamFinishTimeout)
+		var finishErr error
 		if runErr != nil {
-			_ = durableStream.Error(runCtx, runErr)
+			finishErr = durableStream.Error(finishCtx, runErr)
 		} else {
-			_ = durableStream.Done(runCtx, res.Output)
+			finishErr = durableStream.Done(finishCtx, res.Output)
+		}
+		cancelFinish()
+		if finishErr != nil {
+			logger.Error(finishCtx, "failed to record the end of a durable stream",
+				"streamID", streamID, "error", finishErr)
 		}
 		done <- runOutcome{res: res, err: runErr}
 	}()
@@ -320,6 +332,18 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 			}
 		}()
 	}
+}
+
+// runRecovered runs the action and turns a panic into an error. A durable run
+// executes on its own goroutine, outside net/http's per-request recovery, so
+// an unrecovered panic would end the process.
+func (h *actionHandler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res api.RunResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = status.Errorf(status.ErrPanic, "panic in action %q: %v", h.action.Name(), p)
+		}
+	}()
+	return wire.RunActionWithOptionalInit(ctx, h.action, body.Data, body.Init, cb)
 }
 
 func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWriter, r *http.Request, streamID string, start time.Time) {

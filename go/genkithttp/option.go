@@ -29,6 +29,10 @@ const (
 	defaultMaxBodyBytes  int64 = 10 << 20 // 10 MiB
 	defaultHeartbeat           = 15 * time.Second
 	defaultStreamTimeout       = 10 * time.Minute
+
+	// streamFinishTimeout bounds the write that records how a durable run
+	// ended, which happens after the run's own deadline may have passed.
+	streamFinishTimeout = 10 * time.Second
 )
 
 // HandlerOption configures a handler created by [NewHandler].
