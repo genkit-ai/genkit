@@ -493,12 +493,12 @@ func toAnthropicTools(provider string, tools []*ai.ToolDefinition) ([]anthropic.
 		// without it, with its definitions, unless it asked for strict.
 		// Otherwise definitions are inlined, since ToolInputSchemaParam would
 		// drop $defs, and any recursion is cut to an open object.
-		keepRefs := base.IsRecursiveSchema(t.InputSchema) && !(strict && strictSet)
-		inputSchema := t.InputSchema
+		inlined, recursive := base.InlineSchemaRefsAndReport(t.InputSchema)
+		keepRefs := recursive && !(strict && strictSet)
+		inputSchema := inlined
 		if keepRefs {
+			inputSchema = t.InputSchema
 			strict = false
-		} else {
-			inputSchema = base.InlineSchemaRefs(inputSchema)
 		}
 		if len(inputSchema) == 0 {
 			inputSchema = map[string]any{"type": "object", "properties": map[string]any{}}

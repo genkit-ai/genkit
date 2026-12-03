@@ -39,20 +39,20 @@ import (
 // every object, accepts only {} there. Output deeper than that then fails
 // validation against the original schema if the type has required fields.
 func InlineSchemaRefs(schema map[string]any) map[string]any {
-	out, _ := inlineSchemaRefs(schema)
+	out, _ := InlineSchemaRefsAndReport(schema)
 	return out
 }
 
 // IsRecursiveSchema reports whether schema has a reference into its
 // definitions that leads back to itself, which [InlineSchemaRefs] has to cut.
 func IsRecursiveSchema(schema map[string]any) bool {
-	_, recursive := inlineSchemaRefs(schema)
+	_, recursive := InlineSchemaRefsAndReport(schema)
 	return recursive
 }
 
-// inlineSchemaRefs is [InlineSchemaRefs], and also reports whether any
-// recursion was cut.
-func inlineSchemaRefs(schema map[string]any) (map[string]any, bool) {
+// InlineSchemaRefsAndReport is [InlineSchemaRefs], and also reports whether
+// any recursion was cut, for callers that need both.
+func InlineSchemaRefsAndReport(schema map[string]any) (map[string]any, bool) {
 	defs, _ := schema["$defs"].(map[string]any)
 	legacy, _ := schema["definitions"].(map[string]any)
 	if len(defs) == 0 && len(legacy) == 0 {
