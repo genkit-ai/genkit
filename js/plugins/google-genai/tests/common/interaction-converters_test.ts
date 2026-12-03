@@ -1520,6 +1520,117 @@ describe('Interaction Converters', () => {
       });
     });
 
+    it('keeps MCP header names as given', () => {
+      const result = toInteractionConfigTool({
+        mcpServer: {
+          url: 'https://mcp.example.com',
+          headers: { Authorization: 'Bearer x', 'X-Api-Key': 'k' },
+        },
+      });
+      assert.deepStrictEqual(result, {
+        type: 'mcp_server',
+        url: 'https://mcp.example.com',
+        headers: { Authorization: 'Bearer x', 'X-Api-Key': 'k' },
+      });
+    });
+
+    it("keeps a passed-through tool's nested values as given", () => {
+      const parameters = {
+        type: 'object',
+        properties: { userName: { type: 'string' } },
+        required: ['userName'],
+      };
+      const result = toInteractionConfigTool({
+        type: 'function',
+        name: 'lookup',
+        parameters,
+        deferLoading: true,
+      });
+      assert.deepStrictEqual(result, {
+        type: 'function',
+        name: 'lookup',
+        parameters,
+        defer_loading: true,
+      });
+    });
+
+    it('converts nested retrieval configs to snake_case', () => {
+      const ragCorpus = 'projects/p/locations/global/ragCorpora/c';
+      const snakeCase = {
+        retrieval_types: ['rag_store'],
+        rag_store_config: {
+          rag_resources: [{ rag_corpus: ragCorpus, rag_file_ids: ['f1'] }],
+          similarity_top_k: 3,
+          rag_retrieval_config: {
+            top_k: 3,
+            filter: { vector_distance_threshold: 0.3 },
+          },
+        },
+      };
+      const expected = { type: 'retrieval', ...snakeCase };
+      assert.deepStrictEqual(
+        toInteractionConfigTool({
+          retrieval: {
+            retrievalTypes: ['rag_store'],
+            ragStoreConfig: {
+              ragResources: [{ ragCorpus, ragFileIds: ['f1'] }],
+              similarityTopK: 3,
+              ragRetrievalConfig: {
+                topK: 3,
+                filter: { vectorDistanceThreshold: 0.3 },
+              },
+            },
+          },
+        }),
+        expected
+      );
+      assert.deepStrictEqual(
+        toInteractionConfigTool({ retrieval: snakeCase }),
+        expected
+      );
+    });
+
+    it("keeps retrieval custom_config keys as given (the provider's own)", () => {
+      assert.deepStrictEqual(
+        toInteractionConfigTool({
+          retrieval: {
+            retrievalTypes: ['exa_ai_search', 'parallel_ai_search'],
+            exaAiSearchConfig: {
+              apiKey: 'k',
+              customConfig: { numResults: 2, includeDomains: ['a.com'] },
+            },
+            parallel_ai_search_config: {
+              custom_config: { maxResults: 1 },
+            },
+          },
+        }),
+        {
+          type: 'retrieval',
+          retrieval_types: ['exa_ai_search', 'parallel_ai_search'],
+          exa_ai_search_config: {
+            api_key: 'k',
+            custom_config: { numResults: 2, includeDomains: ['a.com'] },
+          },
+          parallel_ai_search_config: {
+            custom_config: { maxResults: 1 },
+          },
+        }
+      );
+    });
+
+    it('sends snake_case input unchanged', () => {
+      const tool = {
+        type: 'mcp_server',
+        url: 'https://mcp.example.com',
+        allowed_tools: [{ mode: 'validated', tools: ['a'] }],
+      };
+      assert.deepStrictEqual(toInteractionConfigTool(tool), tool);
+      assert.deepStrictEqual(
+        toInteractionConfigTool({ googleMaps: { enable_widget: true } }),
+        { type: 'google_maps', enable_widget: true }
+      );
+    });
+
     it('should handle mcpServer tool configuration and normalize string array allowed_tools to objects', () => {
       const tool = {
         mcpServer: {
