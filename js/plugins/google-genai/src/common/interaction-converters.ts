@@ -153,6 +153,30 @@ export function toInteractionTool(tool: ToolDefinition): InteractionTool {
 }
 
 /**
+ * Converts a `retrieval` tool config's keys to snake_case at every level.
+ * The server accepts only the snake_case names, nested ones included
+ * (`rag_store_config.rag_resources`, `rag_retrieval_config.top_k`; camelCase
+ * gets 400 "Unknown parameter"). The exception is `custom_config` (Exa and
+ * Parallel search): its keys are the search provider's own parameters,
+ * forwarded as given, so its value is kept unchanged.
+ */
+function toRetrievalSnakeCase(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(toRetrievalSnakeCase);
+  }
+  if (!isObject(value)) {
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value)) {
+    const snakeKey = camelToSnakeCase(key);
+    result[snakeKey] =
+      snakeKey === 'custom_config' ? inner : toRetrievalSnakeCase(inner);
+  }
+  return result;
+}
+
+/**
  * Converts a built-in tool from `config.tools` (e.g. `{ googleSearch: {} }`,
  * `{ mcpServer: {...} }`, or a tool that names its own `type`) to the
  * Interactions tool format.
@@ -161,7 +185,9 @@ export function toInteractionTool(tool: ToolDefinition): InteractionTool {
  * names). Values are sent as given, including nested objects: some hold
  * keys chosen by the user, such as MCP `headers` or a function's
  * `parameters` schema, and converting those would break input that's
- * already correct.
+ * already correct. `retrieval` is the exception: its nested configs are
+ * API objects too, so they're converted all the way down (see
+ * {@link toRetrievalSnakeCase}).
  */
 export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
   if (!isObject(toolRaw)) {
@@ -276,9 +302,10 @@ export function toInteractionConfigTool(toolRaw: unknown): InteractionTool {
         `Invalid configuration for retrieval tool: Expected object or true, got ${typeof config}`
       );
     }
+    const converted = toRetrievalSnakeCase(config);
     return {
       type: 'retrieval',
-      ...toSnakeCaseKeys(config),
+      ...(isObject(converted) ? converted : {}),
     };
   }
   if ('mcpServer' in tool) {

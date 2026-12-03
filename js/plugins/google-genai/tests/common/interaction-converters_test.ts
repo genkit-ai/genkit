@@ -1554,6 +1554,70 @@ describe('Interaction Converters', () => {
       });
     });
 
+    it('converts nested retrieval configs to snake_case', () => {
+      const ragCorpus = 'projects/p/locations/global/ragCorpora/c';
+      const snakeCase = {
+        retrieval_types: ['rag_store'],
+        rag_store_config: {
+          rag_resources: [{ rag_corpus: ragCorpus, rag_file_ids: ['f1'] }],
+          similarity_top_k: 3,
+          rag_retrieval_config: {
+            top_k: 3,
+            filter: { vector_distance_threshold: 0.3 },
+          },
+        },
+      };
+      const expected = { type: 'retrieval', ...snakeCase };
+      assert.deepStrictEqual(
+        toInteractionConfigTool({
+          retrieval: {
+            retrievalTypes: ['rag_store'],
+            ragStoreConfig: {
+              ragResources: [{ ragCorpus, ragFileIds: ['f1'] }],
+              similarityTopK: 3,
+              ragRetrievalConfig: {
+                topK: 3,
+                filter: { vectorDistanceThreshold: 0.3 },
+              },
+            },
+          },
+        }),
+        expected
+      );
+      assert.deepStrictEqual(
+        toInteractionConfigTool({ retrieval: snakeCase }),
+        expected
+      );
+    });
+
+    it("keeps retrieval custom_config keys as given (the provider's own)", () => {
+      assert.deepStrictEqual(
+        toInteractionConfigTool({
+          retrieval: {
+            retrievalTypes: ['exa_ai_search', 'parallel_ai_search'],
+            exaAiSearchConfig: {
+              apiKey: 'k',
+              customConfig: { numResults: 2, includeDomains: ['a.com'] },
+            },
+            parallel_ai_search_config: {
+              custom_config: { maxResults: 1 },
+            },
+          },
+        }),
+        {
+          type: 'retrieval',
+          retrieval_types: ['exa_ai_search', 'parallel_ai_search'],
+          exa_ai_search_config: {
+            api_key: 'k',
+            custom_config: { numResults: 2, includeDomains: ['a.com'] },
+          },
+          parallel_ai_search_config: {
+            custom_config: { maxResults: 1 },
+          },
+        }
+      );
+    });
+
     it('sends snake_case input unchanged', () => {
       const tool = {
         type: 'mcp_server',
