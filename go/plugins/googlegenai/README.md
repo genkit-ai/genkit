@@ -176,7 +176,7 @@ Genkit automatically discovers available models supported by the [Go GenAI SDK](
 Commonly used models include:
 
 - **Gemini Series**: `gemini-flash-latest`, `gemini-3.7-flash`, `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`
-- **Veo Series**: `veo-3.1-generate-preview`
+- **Veo Series** (Vertex AI only): `veo-3.1-generate-001`
 
 > **Note:** You can use any model ID supported by the underlying SDK. For a complete and up-to-date list of models and their specific capabilities, refer to the [Google Generative AI models documentation](https://ai.google.dev/gemini-api/docs/models). On Vertex AI, see the [Vertex AI model documentation](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models).
 
@@ -599,35 +599,30 @@ that still serves one.
 
 ## Video Models
 
-The Google AI plugin provides access to video generation capabilities through the Veo models.
+The Vertex AI plugin provides video generation through the Veo models.
+
+Google retired Veo on the Gemini API
+([deprecations](https://aistudio.google.com/docs/deprecations)), so a
+`googleai/veo-*` model fails with `UNIMPLEMENTED` before it sends a request.
+Use the `vertexai/` models below.
 
 ### Available Models
 
 **Veo 3.1 Series**:
 
-- `veo-3.1-generate-preview`
-- `veo-3.1-fast-generate-preview`
+- `vertexai/veo-3.1-generate-001`
+- `vertexai/veo-3.1-fast-generate-001`
+- `vertexai/veo-3.1-lite-generate-001`
 
 ### Usage
 
 Veo operations are long-running and support multiple generation modes.
 
-#### Backend-Specific Considerations
+#### Output Format (Video URLs vs. Raw Bytes)
 
-The output format and behavior of Veo differ depending on whether you are using the **Google AI** or **Vertex AI** backend.
-
-##### Model Names
-
-Ensure you use the correct provider prefix:
-- **Google AI**: `googleai/veo-3.1-generate-preview`
-- **Vertex AI**: `vertexai/veo-3.1-generate-preview`
-
-##### Output Format (Video URLs vs. Raw Bytes)
-
-Depending on the backend and configuration, the generated video will be returned as either a remote URI or as raw bytes encoded in a base64 data URI.
-
-- **Google AI**: Typically returns a public URI for the video. To download it via HTTP, you must append your API key to the URL: `https://.../video.mp4?key=YOUR_API_KEY`.
-- **Vertex AI**: Can return a Cloud Storage URI (`gs://...`) if configured, but by default often returns **raw video bytes**. The Genkit plugin automatically encodes these raw bytes as a **base64 data URI** in the message's text field.
+The generated video comes back either as a Cloud Storage URI (`gs://...`),
+when `OutputGCSURI` is set in the config, or by default as **raw video bytes**.
+The plugin encodes raw bytes as a **base64 data URI** in the media part.
 
 Your application should be prepared to handle both formats. For example, to save the output directly to a file:
 
@@ -635,20 +630,20 @@ Your application should be prepared to handle both formats. For example, to save
 for _, part := range op.Output.Message.Content {
     if part.IsMedia() {
         if strings.HasPrefix(part.Text, "data:video/mp4;base64,") {
-            // Handle base64 encoded bytes (Common for Vertex AI default)
+            // Handle base64 encoded bytes (the default)
             data := strings.TrimPrefix(part.Text, "data:video/mp4;base64,")
             b, _ := base64.StdEncoding.DecodeString(data)
             os.WriteFile("video.mp4", b, 0644)
         } else {
-            // Handle remote URI (Common for Google AI or Vertex AI with GCS)
-            // You would typically use an HTTP client or Google Cloud Storage client here
+            // Handle a Cloud Storage URI (set by OutputGCSURI)
+            // You would typically use a Google Cloud Storage client here
             fmt.Printf("Video available at URI: %s\n", part.Text)
         }
     }
 }
 ```
 
-##### Safety Filtering (RAI)
+#### Safety Filtering (RAI)
 
 Veo has strict safety policies. If a prompt triggers a safety filter, the operation will complete but return no video. In this case:
 
@@ -662,7 +657,7 @@ Generate a video from a text description.
 
 ```go
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("googleai/veo-3.1-generate-preview"),
+    ai.WithModelName("vertexai/veo-3.1-generate-001"),
     ai.WithMessages(ai.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
     ai.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio:     "16:9",
@@ -687,7 +682,7 @@ Animate a static image using a text prompt.
 imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("googleai/veo-3.1-generate-preview"),
+    ai.WithModelName("vertexai/veo-3.1-generate-001"),
     ai.WithMessages(ai.NewUserMessage(
         ai.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
         imagePart,
@@ -706,10 +701,10 @@ Edit or transform an existing video.
 
 ```go
 // Provide the URI of a Veo-generated video to edit
-videoPart := ai.NewMediaPart("video/mp4", "https://generativelanguage.googleapis.com/...")
+videoPart := ai.NewMediaPart("video/mp4", "gs://my-bucket/previous-output.mp4")
 
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("googleai/veo-3.1-generate-preview"),
+    ai.WithModelName("vertexai/veo-3.1-generate-001"),
     ai.WithMessages(ai.NewUserMessage(
         ai.NewTextPart("Change the video style to be a cartoon from 1950."),
         videoPart,
