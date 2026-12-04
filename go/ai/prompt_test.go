@@ -1132,6 +1132,63 @@ func TestDefinePrompt_WithMiddlewareMetadata(t *testing.T) {
 	}
 }
 
+func TestDefinePrompt_DefaultInputMetadata(t *testing.T) {
+	reg := registry.New()
+	input := InputOutput{Text: "default text"}
+	DefinePrompt(reg, "default-input", WithPrompt("Hello, {{text}}!"), WithInputType(input))
+
+	prompt := LookupPrompt(reg, "default-input")
+	if prompt == nil {
+		t.Fatalf("Prompt was not registered")
+	}
+
+	promptMetadata, ok := prompt.(api.Action).Desc().Metadata["prompt"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt'] to be a map")
+	}
+	inputMetadata, ok := promptMetadata["input"].(map[string]any)
+	if !ok {
+		t.Fatalf("Expected Metadata['prompt']['input'] to be a map")
+	}
+
+	// The DevUI and the dotprompt frontmatter read the default from input.default.
+	want := map[string]any{"text": "default text"}
+	if diff := cmp.Diff(want, inputMetadata["default"]); diff != "" {
+		t.Errorf("input.default mismatch (-want +got):\n%s", diff)
+	}
+	// Existing renderers read the top-level key; keep it for compatibility.
+	if diff := cmp.Diff(want, promptMetadata["defaultInput"]); diff != "" {
+		t.Errorf("defaultInput mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestLoadPromptFromSource_DefaultInputMetadata(t *testing.T) {
+	source := `---
+input:
+  schema:
+    text: string
+  default:
+    text: "from file"
+---
+Hello, {{text}}!
+`
+	reg := registry.New()
+	prompt, err := LoadPromptFromSource(reg, source, "file-default", "")
+	if err != nil {
+		t.Fatalf("LoadPromptFromSource failed: %v", err)
+	}
+
+	promptMetadata := prompt.(api.Action).Desc().Metadata["prompt"].(map[string]any)
+	inputMetadata := promptMetadata["input"].(map[string]any)
+	want := map[string]any{"text": "from file"}
+	if diff := cmp.Diff(want, inputMetadata["default"]); diff != "" {
+		t.Errorf("input.default mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, promptMetadata["defaultInput"]); diff != "" {
+		t.Errorf("defaultInput mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestDefinePrompt_WithMiddlewareFunc(t *testing.T) {
 	reg := newTestRegistry(t)
 	m := defineFakeModel(t, reg, fakeModelConfig{})

@@ -142,12 +142,21 @@ func DefinePrompt(r api.Registry, name string, opts ...PromptOption) Prompt {
 		panic(fmt.Errorf("ai.DefinePrompt: error processing middleware: %w", err))
 	}
 
+	// The DevUI and the dotprompt frontmatter read a prompt's default input
+	// from input.default. Keep the top-level defaultInput too: Render and
+	// existing consumers still read it, and removing it would be a breaking
+	// change to the reflection metadata.
+	inputMetadata := map[string]any{"schema": p.InputSchema}
+	if !base.IsNil(p.DefaultInput) {
+		inputMetadata["default"] = p.DefaultInput
+	}
+
 	promptMetadata := map[string]any{
 		"name":         baseName,
 		"description":  p.Description,
 		"model":        modelName,
 		"config":       p.Config,
-		"input":        map[string]any{"schema": p.InputSchema},
+		"input":        inputMetadata,
 		"output":       map[string]any{"schema": p.OutputSchema},
 		"defaultInput": p.DefaultInput,
 		"tools":        tools,
