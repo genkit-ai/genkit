@@ -23,13 +23,25 @@ import { startManager } from '../utils/manager-utils.js';
 function redirectStdoutToFile(logFile: string) {
   const myLogFileStream = fs.createWriteStream(logFile);
 
-  const originalStdout = process.stdout.write;
-  function writeStdout(...args: any[]) {
-    (originalStdout as any).apply(process.stdout, args);
-    (myLogFileStream.write as any)(...args);
-  }
+  const originalStdout = process.stdout.write.bind(process.stdout);
+  const writeStdout: typeof process.stdout.write = (
+    chunk: string | Uint8Array,
+    encodingOrCb?: BufferEncoding | ((err?: Error | null) => void),
+    cb?: (err?: Error | null) => void
+  ): boolean => {
+    if (typeof encodingOrCb === 'function') {
+      myLogFileStream.write(chunk);
+      return originalStdout(chunk, encodingOrCb);
+    }
+    if (encodingOrCb !== undefined) {
+      myLogFileStream.write(chunk, encodingOrCb);
+      return originalStdout(chunk, encodingOrCb, cb);
+    }
+    myLogFileStream.write(chunk);
+    return cb ? originalStdout(chunk, cb) : originalStdout(chunk);
+  };
 
-  process.stdout.write = writeStdout as any;
+  process.stdout.write = writeStdout;
   process.stderr.write = process.stdout.write;
 }
 
