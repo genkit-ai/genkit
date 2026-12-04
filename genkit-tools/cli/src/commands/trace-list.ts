@@ -155,7 +155,7 @@ export const traceList = new Command('trace:list')
           `\nTip: Use "genkit trace:get <traceId>" to view full trace details.`
         );
       } catch (e) {
-        logger.error(`Error listing traces: ${e}`);
+        logger.error(`Error listing traces: ${String(e)}`);
         process.exitCode = 1;
       }
     };

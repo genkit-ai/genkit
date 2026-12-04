@@ -442,7 +442,7 @@ export async function waitForActionKeys(
       }
     } catch (e) {
       // The actions endpoint may not be ready yet; keep polling.
-      logger.debug(`Polling for actions failed, will retry: ${e}`);
+      logger.debug(`Polling for actions failed, will retry: ${String(e)}`);
     }
 
     if (Date.now() >= deadline) {

@@ -93,7 +93,7 @@ export const uiStart = new Command('ui:start')
     try {
       await startAndWaitUntilHealthy(port, serversDir);
     } catch (error) {
-      logger.error(`Failed to start Genkit Developer UI: ${error}`);
+      logger.error(`Failed to start Genkit Developer UI: ${String(error)}`);
       return;
     }
     try {

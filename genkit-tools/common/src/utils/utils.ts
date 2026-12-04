@@ -310,7 +310,7 @@ export async function removeToolsInfoFile(
     await fs.unlink(filePath);
     logger.debug(`Removed unhealthy toolsInfo file ${fileName} from manager.`);
   } catch (error) {
-    logger.debug(`Failed to delete toolsInfo file: ${error}`);
+    logger.debug(`Failed to delete toolsInfo file: ${String(error)}`);
   }
 }
 

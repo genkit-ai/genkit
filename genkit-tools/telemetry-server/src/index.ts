@@ -413,7 +413,7 @@ export async function startTelemetryServer(params: {
 
         sendOtlpOk();
       } catch (err) {
-        logger.error(`Error processing OTLP payload: ${err}`);
+        logger.error(`Error processing OTLP payload: ${String(err)}`);
         response.status(500).json({
           code: 13, // INTERNAL
           message:

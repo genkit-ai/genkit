@@ -738,7 +738,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
             requestId: id,
           });
         } catch (e) {
-          logger.error(`Error streaming input: ${e}`);
+          logger.error(`Error streaming input: ${String(e)}`);
         }
       })();
     }
