@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { TraceData } from '@genkit-ai/tools-common';
+import type { AtifMediaFile, TraceData } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import {
   extractSessionIdFromTrace,
@@ -22,6 +22,7 @@ import {
   extractTrajectoryFromTraces,
   findProjectRoot,
   logger,
+  toAtifTrajectory,
 } from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
 import { Command, Option } from 'commander';
@@ -37,8 +38,8 @@ const SESSION_TRACE_PAGE_LIMIT = 100;
  * Options for the `trace:get` CLI command.
  */
 export interface TraceGetOptions {
-  /** Output format: 'tree' (default for raw traces) or 'json' (default with --trajectory). */
-  format?: 'tree' | 'json';
+  /** Output format: 'tree' (default for raw traces), 'json' (default with --trajectory), or 'atif' (with --trajectory). */
+  format?: 'tree' | 'json' | 'atif';
   /** If true, preserves raw base64 data instead of sanitizing them with placeholders. */
   keepBase64?: boolean;
   /** If true, extracts and outputs an agent trajectory instead of raw trace data. */
@@ -122,6 +123,40 @@ async function writeTextOutput(
   writeStderr(`Wrote output to ${outputPath}`);
 }
 
+async function writeAtifOutput(
+  trajectoryJson: string,
+  mediaFiles: AtifMediaFile[],
+  outputPath?: string
+): Promise<void> {
+  if (!outputPath) {
+    writeStdout(trajectoryJson);
+    return;
+  }
+  const resolvedOutput = path.resolve(outputPath);
+  const outputDir = path.dirname(resolvedOutput);
+  await fs.mkdir(outputDir, { recursive: true });
+
+  // Write sidecar media files before the main JSON so a media write failure
+  // never leaves an incomplete ATIF export on disk.
+  for (const file of mediaFiles) {
+    const mediaTarget = path.resolve(outputDir, file.path);
+    const relative = path.relative(outputDir, mediaTarget);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new Error(`Invalid ATIF media file path: '${file.path}'`);
+    }
+    await fs.mkdir(path.dirname(mediaTarget), { recursive: true });
+    await fs.writeFile(mediaTarget, file.data);
+  }
+
+  await fs.writeFile(resolvedOutput, trajectoryJson, 'utf-8');
+
+  const mediaNote =
+    mediaFiles.length > 0
+      ? ` (with ${mediaFiles.length} media file${mediaFiles.length === 1 ? '' : 's'})`
+      : '';
+  writeStderr(`Wrote ATIF trajectory to ${outputPath}${mediaNote}`);
+}
+
 /** Command to get a trace or extract its agent trajectory. */
 export const traceGet = new Command('trace:get')
   .description('get a trace by id')
@@ -130,7 +165,7 @@ export const traceGet = new Command('trace:get')
     new Option(
       '-f, --format <format>',
       'output format (default: "tree", or "json" with --trajectory)'
-    ).choices(['tree', 'json'])
+    ).choices(['tree', 'json', 'atif'])
   )
   .option('--keep-base64', 'do not strip base64 data URLs in output', false)
   .option(
@@ -151,10 +186,16 @@ export const traceGet = new Command('trace:get')
       return;
     }
 
+    if (!options.trajectory && options.format === 'atif') {
+      logger.error("Format 'atif' requires --trajectory.");
+      process.exitCode = 1;
+      return;
+    }
+
     const format = options.format ?? (options.trajectory ? 'json' : 'tree');
     if (options.trajectory && format === 'tree') {
       logger.error(
-        "Format 'tree' is not supported with --trajectory. Use '--format json'."
+        "Format 'tree' is not supported with --trajectory. Use '--format json' or '--format atif'."
       );
       process.exitCode = 1;
       return;
@@ -179,10 +220,24 @@ export const traceGet = new Command('trace:get')
             traces.length > 1
               ? extractTrajectoryFromTraces(traces)
               : extractTrajectoryFromTrace(traces[0]);
-          await writeTextOutput(
-            JSON.stringify(bundle, undefined, 2),
-            options.output
-          );
+          if (format === 'atif') {
+            const agentVersion =
+              manager.getMostRecentRuntime?.()?.genkitVersion;
+            const { trajectory, mediaFiles } = toAtifTrajectory(bundle, {
+              agentVersion,
+              externalizeMedia: Boolean(options.output),
+            });
+            await writeAtifOutput(
+              JSON.stringify(trajectory, undefined, 2),
+              mediaFiles,
+              options.output
+            );
+          } else {
+            await writeTextOutput(
+              JSON.stringify(bundle, undefined, 2),
+              options.output
+            );
+          }
           return;
         }
 
