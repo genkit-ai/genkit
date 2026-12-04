@@ -51,11 +51,7 @@ export default defineConfig(
     files: ['*/src/**/*.ts', '*/tests/**/*.ts'],
     languageOptions: {
       parserOptions: {
-        project: [
-          './cli/tsconfig.test.json',
-          './common/tsconfig.test.json',
-          './telemetry-server/tsconfig.test.json',
-        ],
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
