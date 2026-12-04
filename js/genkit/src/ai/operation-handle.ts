@@ -17,13 +17,15 @@
 import {
   GenkitError,
   StatusNameSchema,
+  getErrorMessage,
   type Operation,
   type StatusName,
 } from '../core/index.js';
+import { logger } from '../core/logging.js';
 import type { Registry } from '../core/registry.js';
 import { cancelOperation } from './cancel-operation.js';
 import { checkOperation } from './check-operation.js';
-import { runtimeErrorOf } from './generate/errors.js';
+import { TRANSIENT_STATUSES, runtimeErrorOf } from './generate/errors.js';
 import { GenerateResponse } from './generate/response.js';
 import type { MessageParser } from './message.js';
 import type { GenerateRequest, GenerateResponseData } from './model.js';
@@ -57,6 +59,40 @@ export interface WaitOptions extends OperationOptions {
    * finished, so there is no response to report on.
    */
   throwOnError?: boolean;
+  /**
+   * Retries a status check that fails with a transient error (a network
+   * failure, or a `GenkitError` with one of `statuses`), so one blip doesn't
+   * end a long wait. On by default; `false` rejects on the first failure.
+   * This is about the check call itself: an operation that finished with an
+   * error is never retried.
+   */
+  retry?: WaitRetryOptions | false;
+}
+
+/**
+ * Retry policy for failed status checks in {@link OperationHandle.wait}. Same
+ * option names as the `retry` middleware.
+ */
+export interface WaitRetryOptions {
+  /**
+   * Consecutive failed checks to retry before rejecting with the last error.
+   * A successful check resets the count. Defaults to 3.
+   */
+  maxRetries?: number;
+  /**
+   * `GenkitError` statuses to retry. Errors that aren't a `GenkitError` (e.g.
+   * `fetch failed`) are always retried. Defaults to `UNAVAILABLE`,
+   * `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`, `ABORTED` and `INTERNAL`.
+   */
+  statuses?: StatusName[];
+  /** Delay before the first retry. Defaults to the poll interval. */
+  initialDelayMs?: number;
+  /** Upper bound for the delay. Defaults to 60000. */
+  maxDelayMs?: number;
+  /** Multiplies the delay after each retry. Defaults to 2. */
+  backoffFactor?: number;
+  /** Disables the random extra delay (up to the delay itself). */
+  noJitter?: boolean;
 }
 
 /**
@@ -169,6 +205,9 @@ export class OperationHandle<O = unknown> implements Operation<
    * that finished with an error rejects with a {@link GenkitError} carrying
    * the error's status (`UNKNOWN` if it has none) and the final snapshot on
    * `detail.operation`. The response's `operation` is the final snapshot.
+   *
+   * A check that fails with a transient error is retried with backoff (see
+   * {@link WaitOptions.retry}); other check failures reject with the error.
    */
   async wait(options?: WaitOptions): Promise<GenerateResponse<O>> {
     const {
@@ -176,6 +215,7 @@ export class OperationHandle<O = unknown> implements Operation<
       pollInterval = DEFAULT_POLL_INTERVAL_MS,
       abortSignal,
       throwOnError = this.#init.throwOnError,
+      retry,
       ...checkOptions
     } = options ?? {};
     if (!(pollInterval > 0)) {
@@ -185,16 +225,34 @@ export class OperationHandle<O = unknown> implements Operation<
         message: `wait() needs a positive 'pollInterval', got ${pollInterval}.`,
       });
     }
+    const policy = retryPolicy(retry, pollInterval);
     const deadline = timeout === undefined ? Infinity : Date.now() + timeout;
     abortSignal?.throwIfAborted();
     let op: OperationHandle<O> = this;
+    let failures = 0;
+    let lastError: unknown;
+    let delay = pollInterval;
     while (!op.done) {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw deadlineExceeded(op, timeout);
+      if (remaining <= 0) throw deadlineExceeded(op, timeout, lastError);
       // Capped at the deadline so the last check lands on it rather than
       // giving up a full interval early.
-      await sleep(Math.min(pollInterval, remaining), abortSignal);
-      op = await op.check(checkOptions);
+      await sleep(Math.min(delay, remaining), abortSignal);
+      try {
+        op = await op.check(checkOptions);
+        failures = 0;
+        lastError = undefined;
+        delay = pollInterval;
+      } catch (e) {
+        abortSignal?.throwIfAborted();
+        if (failures >= policy.maxRetries || !isRetryable(e, policy)) throw e;
+        delay = retryDelay(policy, failures, e);
+        failures++;
+        lastError = e;
+        logger.warn(
+          `Checking operation '${op.id}' failed, retry ${failures} of ${policy.maxRetries} in ${Math.round(delay)}ms: ${getErrorMessage(e)}`
+        );
+      }
       abortSignal?.throwIfAborted();
     }
     return op.#settle(throwOnError);
@@ -287,13 +345,80 @@ function operationErrorStatus(error: Operation['error']): StatusName {
 
 function deadlineExceeded(
   op: OperationHandle<unknown>,
-  timeout: number | undefined
+  timeout: number | undefined,
+  lastError: unknown
 ): GenkitError {
   return new GenkitError({
     status: 'DEADLINE_EXCEEDED',
     message: `Operation '${op.id}' did not finish within ${timeout}ms. It is still running: wait again, check it later, or cancel it.`,
     detail: { operation: op.toJSON() },
+    // Set when the deadline hit while retrying a failed check.
+    ...(lastError !== undefined && { cause: lastError }),
   });
+}
+
+type RetryPolicy = Required<Omit<WaitRetryOptions, 'statuses'>> & {
+  statuses: readonly StatusName[];
+};
+
+function retryPolicy(
+  retry: WaitRetryOptions | false | undefined,
+  pollInterval: number
+): RetryPolicy {
+  const {
+    maxRetries = 3,
+    statuses = TRANSIENT_STATUSES,
+    // Longer than the retry middleware's 1s: a status check is cheap and
+    // idempotent, and riding out a short outage matters more for a wait that
+    // may run for many minutes.
+    initialDelayMs = pollInterval,
+    maxDelayMs = 60_000,
+    backoffFactor = 2,
+    noJitter = false,
+  } = retry === false ? { maxRetries: 0 } : (retry ?? {});
+  if (!(maxRetries >= 0)) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `wait() needs a 'retry.maxRetries' of 0 or more, got ${maxRetries}.`,
+    });
+  }
+  return {
+    maxRetries,
+    statuses,
+    initialDelayMs,
+    maxDelayMs,
+    backoffFactor,
+    noJitter,
+  };
+}
+
+function isRetryable(error: unknown, policy: RetryPolicy): boolean {
+  if (error instanceof GenkitError)
+    return policy.statuses.includes(error.status);
+  // A deliberate stop, not a transient failure.
+  const name = (error as { name?: unknown } | undefined)?.name;
+  return name !== 'AbortError' && name !== 'TimeoutError';
+}
+
+/** Exponential backoff with jitter, honoring a provider's `Retry-After`. */
+function retryDelay(
+  policy: RetryPolicy,
+  attempt: number,
+  error: unknown
+): number {
+  let delay = Math.min(
+    policy.initialDelayMs * Math.pow(policy.backoffFactor, attempt),
+    policy.maxDelayMs
+  );
+  if (!policy.noJitter) delay += delay * Math.random();
+  const retryAfterMs =
+    error instanceof GenkitError
+      ? error.responseMetadata?.retryAfterMs
+      : undefined;
+  // Retry-After wins over maxDelayMs: retrying sooner would just fail again.
+  return retryAfterMs !== undefined
+    ? Math.max(Math.min(delay, policy.maxDelayMs), retryAfterMs)
+    : Math.min(delay, policy.maxDelayMs);
 }
 
 /** `setTimeout` as a promise that rejects with the signal's reason on abort. */

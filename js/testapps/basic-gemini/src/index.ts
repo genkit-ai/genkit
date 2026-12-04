@@ -1621,10 +1621,13 @@ ai.defineFlow('deep-research', async () => {
 
   // Polls until done. Rejects if the operation fails or the response is
   // unusable (blocked, empty), like generate() does, and with
-  // DEADLINE_EXCEEDED after `timeout` (the operation keeps running).
+  // DEADLINE_EXCEEDED after `timeout` (the operation keeps running). A check
+  // that fails with a transient error (network, UNAVAILABLE, ...) is retried
+  // with backoff; `retry` tunes that (3 consecutive retries by default).
   const { text } = await operation.wait({
     pollInterval: 30_000,
     timeout: 60 * 60_000,
+    retry: { maxRetries: 5 },
   });
   return text;
 });

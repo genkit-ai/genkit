@@ -94,6 +94,7 @@ export {
   type ToolResponse,
   type ToolResponsePart,
   type WaitOptions,
+  type WaitRetryOptions,
 } from './ai/index.js';
 export { tool } from './ai/tool.js';
 export {
