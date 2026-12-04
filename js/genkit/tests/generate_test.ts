@@ -1661,6 +1661,17 @@ describe('generate', () => {
           background: true,
         });
         await assert.rejects(response, { status: 'INVALID_ARGUMENT' });
+        // Checked before the model resolves, so a missing model reports the
+        // bad combination rather than NOT_FOUND.
+        await assert.rejects(
+          ai.generate({
+            model: 'no-such-model',
+            prompt: 'hi',
+            background: true,
+            onChunk: () => {},
+          }),
+          { status: 'INVALID_ARGUMENT', message: /does not stream/ }
+        );
       });
 
       it('runs a prompt in background mode per call', async () => {

@@ -665,6 +665,17 @@ export async function generate<
     ...rawOptions,
   };
   assertNoDocsOption(resolvedOptions, 'generate');
+  // Before any resolution, so a bad combination fails fast and the same way
+  // whether or not the model exists.
+  const streamingCallback = stripNoop(resolvedOptions.onChunk);
+  if (resolvedOptions.background && streamingCallback) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        'Background generation does not stream: drop `onChunk`, or use ' +
+        '`generate()` instead of `generateStream()`.',
+    });
+  }
   const resolvedFormat = await resolveFormat(registry, resolvedOptions.output);
 
   registry = Registry.withParent(registry);
@@ -685,15 +696,6 @@ export async function generate<
     registry,
     resolvedOptions.resources
   );
-  const streamingCallback = stripNoop(resolvedOptions.onChunk);
-  if (resolvedOptions.background && streamingCallback) {
-    throw new GenkitError({
-      status: 'INVALID_ARGUMENT',
-      message:
-        'Background generation does not stream: drop `onChunk`, or use ' +
-        '`generate()` instead of `generateStream()`.',
-    });
-  }
 
   const resolvedMiddleware = await resolveMiddleware(registry, middlewareRefs);
   maybeRegisterDynamicMiddlewareTools(registry, resolvedMiddleware);
