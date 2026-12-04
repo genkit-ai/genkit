@@ -68,7 +68,7 @@ export const traceGet = new Command('trace:get')
           writeStdout(formatTraceTree(processedTrace));
         }
       } catch (e) {
-        logger.error(`Error retrieving trace: ${e}`);
+        logger.error(`Error retrieving trace: ${String(e)}`);
         process.exitCode = 1;
       }
     };

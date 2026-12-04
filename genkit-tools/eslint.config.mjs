@@ -69,6 +69,10 @@ export default defineConfig(
       '@typescript-eslint/no-redundant-type-constituents': 'error',
       '@typescript-eslint/no-deprecated': 'error',
       '@typescript-eslint/no-base-to-string': 'error',
+      '@typescript-eslint/restrict-template-expressions': [
+        'error',
+        { allowNumber: true, allowBoolean: true },
+      ],
     },
   },
   {
