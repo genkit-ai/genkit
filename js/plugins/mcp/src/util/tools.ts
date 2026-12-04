@@ -170,16 +170,20 @@ function registerTool(
         metadata: { mcp: { _meta: tool._meta || {} } },
         multipart: true as const,
       },
-      async (args, { context }) => {
+      async (args, { context, abortSignal }) => {
         logger.debug(
           `[MCP] Calling MCP tool '${params.serverName}/${tool.name}' with arguments`,
           JSON.stringify(args)
         );
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: args,
-          _meta: context?.mcp?._meta,
-        });
+        const result = await client.callTool(
+          {
+            name: tool.name,
+            arguments: args,
+            _meta: context?.mcp?._meta,
+          },
+          undefined,
+          { signal: abortSignal }
+        );
         if (params.rawToolResponses) return { output: result };
         return processMultipartResult(result as CallToolResult);
       }
@@ -193,16 +197,20 @@ function registerTool(
         outputSchema: z.any(),
         metadata: { mcp: { _meta: tool._meta || {} } },
       },
-      async (args, { context }) => {
+      async (args, { context, abortSignal }) => {
         logger.debug(
           `[MCP] Calling MCP tool '${params.serverName}/${tool.name}' with arguments`,
           JSON.stringify(args)
         );
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: args,
-          _meta: context?.mcp?._meta,
-        });
+        const result = await client.callTool(
+          {
+            name: tool.name,
+            arguments: args,
+            _meta: context?.mcp?._meta,
+          },
+          undefined,
+          { signal: abortSignal }
+        );
         if (params.rawToolResponses) return result;
         return processResult(result as CallToolResult);
       }
@@ -247,15 +255,19 @@ function createDynamicTool<Multipart extends boolean = false>(
         metadata: { mcp: { _meta: tool._meta || {} } },
         multipart: true as const,
       },
-      async (args, { context }) => {
+      async (args, { context, abortSignal }) => {
         logger.debug(
           `[MCP] calling tool '${params.serverName}/${tool.name}' in host '${params.name}'`
         );
-        const result = await client.callTool({
-          name: tool.name,
-          arguments: args,
-          _meta: context?.mcp?._meta,
-        });
+        const result = await client.callTool(
+          {
+            name: tool.name,
+            arguments: args,
+            _meta: context?.mcp?._meta,
+          },
+          undefined,
+          { signal: abortSignal }
+        );
         if (params.rawToolResponses) return { output: result };
         return processMultipartResult(result as CallToolResult);
       }
@@ -270,15 +282,19 @@ function createDynamicTool<Multipart extends boolean = false>(
       outputSchema: z.any(),
       metadata: { mcp: { _meta: tool._meta || {} } },
     },
-    async (args, { context }) => {
+    async (args, { context, abortSignal }) => {
       logger.debug(
         `[MCP] calling tool '${params.serverName}/${tool.name}' in host '${params.name}'`
       );
-      const result = await client.callTool({
-        name: tool.name,
-        arguments: args,
-        _meta: context?.mcp?._meta,
-      });
+      const result = await client.callTool(
+        {
+          name: tool.name,
+          arguments: args,
+          _meta: context?.mcp?._meta,
+        },
+        undefined,
+        { signal: abortSignal }
+      );
       if (params.rawToolResponses) return result as CallToolResult;
       return processResult(result as CallToolResult);
     }
