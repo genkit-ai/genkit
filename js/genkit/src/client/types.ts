@@ -17,7 +17,7 @@
 /**
  * Type-only re-exports of the agent/generate contract types used by the agent
  * client. Kept type-only so the browser-safe client pulls in no runtime code
- * from `src/ai` (enforced by tests/layering_test.ts).
+ * from `src/ai` (enforced by .dependency-cruiser.cjs).
  *
  * @module beta/client/types
  */
