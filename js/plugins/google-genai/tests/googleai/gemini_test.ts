@@ -2444,30 +2444,6 @@ describe('Google AI Gemini', () => {
         );
       });
 
-      it('simulates constrained generation for TTS models', async () => {
-        const model = defineModel(
-          'gemini-2.5-flash-preview-tts',
-          defaultPluginOptions
-        );
-        mockFetchResponse(defaultApiResponse);
-        await model.run(constrainedJsonRequest);
-
-        const apiRequest: GenerateContentRequest = JSON.parse(
-          fetchStub.lastCall.args[1].body
-        );
-        assert.deepStrictEqual(apiRequest.generationConfig, {
-          responseModalities: ['AUDIO'],
-        });
-        const lastMessage = apiRequest.contents[apiRequest.contents.length - 1];
-        assert.ok(
-          lastMessage.parts.some((part) =>
-            part.text?.includes(
-              'Output should be in JSON format and conform to the following schema'
-            )
-          )
-        );
-      });
-
       it('defaults responseModalities to TEXT, IMAGE for image models', async () => {
         const model = defineModel(
           'gemini-2.5-flash-image',
@@ -2732,48 +2708,6 @@ describe('Google AI Gemini', () => {
       assert.strictEqual(supports?.constrained, 'none');
       assert.strictEqual(supports?.multiturn, true);
       assert.strictEqual(supports?.media, true);
-    });
-  });
-
-  describe('image model capabilities', () => {
-    // fetchStub and mockFetchResponse come from the outer describe.
-    it('asks for JSON in the prompt instead of sending a schema for gemini-nano-banana-2.1', async () => {
-      const imageModel = defineModel(
-        'gemini-nano-banana-2.1',
-        defaultPluginOptions
-      );
-      mockFetchResponse(defaultApiResponse);
-      // Only the request matters here; the mocked response isn't an
-      // Interaction, so ignore how it's parsed.
-      await imageModel
-        .run({
-          messages: [{ role: 'user', content: [{ text: 'Name a landmark' }] }],
-          output: {
-            format: 'json',
-            contentType: 'application/json',
-            constrained: true,
-            schema: {
-              type: 'object',
-              properties: { name: { type: 'string' } },
-            },
-          },
-        })
-        .catch(() => undefined);
-
-      sinon.assert.calledOnce(fetchStub);
-      const apiRequest: CreateInteractionRequest = JSON.parse(
-        fetchStub.lastCall.args[1].body
-      );
-      // Only the image model's default outputs: no JSON text entry or schema.
-      assert.deepStrictEqual(apiRequest.response_format, [
-        { type: 'text' },
-        { type: 'image' },
-      ]);
-      assert.ok(
-        JSON.stringify(apiRequest.input).includes(
-          'Output should be in JSON format and conform to the following schema'
-        )
-      );
     });
   });
 });

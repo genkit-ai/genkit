@@ -56,17 +56,17 @@ This reference documents the following packages:
 
 The `genkit` package also provides subpath imports for specific functionality:
 
-| Import                    | Purpose                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| `genkit`                  | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types |
-| `genkit/beta`             | Beta features including interrupts (`defineInterrupt`)                              |
-| `genkit/beta/client`      | Client-side helpers (`runFlow`, `streamFlow`)                                       |
-| `genkit/model/middleware` | Model middleware (`foldToolResponseContent`, `validateSupport`, etc.)               |
-| `genkit/plugin`           | Plugin authoring utilities (`model`, `embedder`, etc.)                              |
-| `genkit/model`            | Model types and helpers                                                             |
-| `genkit/embedder`         | Embedder types                                                                      |
-| `genkit/tool`             | Tool types                                                                          |
-| `genkit/schema`           | Schema utilities                                                                    |
+| Import               | Purpose                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `genkit`             | Main entry — `Genkit` class, `generate`, `defineFlow`, `defineTool`, schemas, types                             |
+| `genkit/beta`        | Beta features including interrupts (`defineInterrupt`)                                                          |
+| `genkit/beta/client` | Client-side helpers (`runFlow`, `streamFlow`)                                                                   |
+| `genkit/middleware`  | Generate middleware (`retry`, `foldToolResponseContent`, `simulateConstrainedGeneration`, `generateMiddleware`) |
+| `genkit/plugin`      | Plugin authoring utilities (`model`, `embedder`, etc.)                                                          |
+| `genkit/model`       | Model types and helpers                                                                                         |
+| `genkit/embedder`    | Embedder types                                                                                                  |
+| `genkit/tool`        | Tool types                                                                                                      |
+| `genkit/schema`      | Schema utilities                                                                                                |
 
 ## Key Features
 
