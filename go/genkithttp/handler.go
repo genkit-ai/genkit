@@ -30,10 +30,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
@@ -379,12 +379,12 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 				return
 			}
 			switch event.Type {
-			case streaming.StreamEventChunk:
+			case corex.StreamEventChunk:
 				if err := sse.writeMessage(event.Chunk); err != nil {
 					logger.Debug(ctx, "failed to write SSE chunk", "error", err)
 					return
 				}
-			case streaming.StreamEventDone:
+			case corex.StreamEventDone:
 				sse.stopHeartbeat()
 				if err := sse.writeResult(event.Output); err != nil {
 					logger.Debug(ctx, "failed to write SSE result", "error", err)
@@ -392,7 +392,7 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 				}
 				logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 				return
-			case streaming.StreamEventError:
+			case corex.StreamEventError:
 				// The run that failed reported this error when it ended;
 				// replaying it to a reconnecting client is not a new failure.
 				sse.stopHeartbeat()

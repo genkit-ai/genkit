@@ -329,8 +329,8 @@ survives reconnects, use
 [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.WithStreamManager]:
 
 	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown,
-		genkithttpx.WithStreamManager(streaming.NewInMemoryStreamManager(
-			streaming.WithTTL(10*time.Minute),
+		genkithttpx.WithStreamManager(corex.NewInMemoryStreamManager(
+			corex.WithStreamTTL(10*time.Minute),
 		)),
 	))
 

@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp_test
+package genkithttpx_test
 
 import (
 	"context"
@@ -32,8 +32,8 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
@@ -160,7 +160,7 @@ func TestAgentRoutes(t *testing.T) {
 	})
 
 	t.Run("stream manager applies to the turn route only", func(t *testing.T) {
-		sm := streaming.NewInMemoryStreamManager()
+		sm := corex.NewInMemoryStreamManager()
 		defer sm.Close()
 
 		mux := http.NewServeMux()

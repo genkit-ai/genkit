@@ -24,12 +24,12 @@ package httpbridge
 import (
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 )
 
 // StreamManagerOption returns a genkithttp.HandlerOption that sets the
 // handler's durable stream manager.
-var StreamManagerOption func(sm streaming.StreamManager) any
+var StreamManagerOption func(sm corex.StreamManager) any
 
 // StreamTimeoutOption returns a genkithttp.HandlerOption that bounds a
 // durable run.

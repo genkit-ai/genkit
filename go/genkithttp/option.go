@@ -21,7 +21,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/httpbridge"
 )
 
@@ -41,7 +41,7 @@ type HandlerOption interface {
 }
 
 type handlerConfig struct {
-	streamManager streaming.StreamManager
+	streamManager corex.StreamManager
 	maxBodyBytes  int64
 	heartbeat     time.Duration
 	streamTimeout time.Duration
@@ -62,9 +62,9 @@ func (f handlerOptionFunc) applyHandler(c *handlerConfig) error { return f(c) }
 
 func init() {
 	// The experimental genkithttp/exp package builds its durable-streaming
-	// options from these, so the experimental streaming.StreamManager type
+	// options from these, so the experimental corex.StreamManager type
 	// stays out of this package's exported API.
-	httpbridge.StreamManagerOption = func(sm streaming.StreamManager) any { return withStreamManager(sm) }
+	httpbridge.StreamManagerOption = func(sm corex.StreamManager) any { return withStreamManager(sm) }
 	httpbridge.StreamTimeoutOption = func(d time.Duration) any { return withStreamTimeout(d) }
 }
 
@@ -91,7 +91,7 @@ func WithOnError(fn func(r *http.Request, err error)) HandlerOption {
 // withStreamManager enables durable, resumable streaming through
 // [HeaderStreamID]. nil disables it. Exported as
 // genkithttp/exp.WithStreamManager.
-func withStreamManager(sm streaming.StreamManager) HandlerOption {
+func withStreamManager(sm corex.StreamManager) HandlerOption {
 	return handlerOptionFunc(func(c *handlerConfig) error {
 		c.streamManager = sm
 		return nil

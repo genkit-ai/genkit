@@ -14,12 +14,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package exp
+package genkithttpx
 
 import (
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/internal/httpbridge"
 )
@@ -30,7 +30,7 @@ import (
 // connection sends the same request again with that header to replay the
 // stream and follow it to the end. The run itself goes on after the client
 // disconnects, bounded by [WithStreamTimeout]. nil turns durable streaming off.
-func WithStreamManager(sm streaming.StreamManager) genkithttp.HandlerOption {
+func WithStreamManager(sm corex.StreamManager) genkithttp.HandlerOption {
 	return httpbridge.StreamManagerOption(sm).(genkithttp.HandlerOption)
 }
 

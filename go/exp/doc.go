@@ -29,7 +29,6 @@ can churn without touching genkit's stable namespace. It currently provides:
     [DefineRemoteAgent] registers an agent that another Genkit app serves this
     way, so it resolves by name like one defined here.
 
-
 Every constructor here requires opting in: initialize Genkit with
 [genkit.WithExperimental], or the constructors panic with a message explaining
 how to enable them. The opt-in is the acknowledgement that these features are in

@@ -15,14 +15,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /*
-Package exp holds the experimental parts of
+Package genkithttpx holds the experimental parts of
 [github.com/genkit-ai/genkit-go/v2/genkithttp]: serving agents with their
 snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager]).
 Its API can change in a minor release.
 
-It is commonly imported under the alias genkithttpx:
-
 	import (
+		corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 		"github.com/genkit-ai/genkit-go/v2/genkithttp"
 		genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	)
@@ -32,10 +31,10 @@ It is commonly imported under the alias genkithttpx:
 		mux.Handle(rt.Pattern(), rt.Handler)
 	}
 	mux.Handle("POST /countdown", genkithttp.NewHandler(countdownFlow,
-		genkithttpx.WithStreamManager(streaming.NewInMemoryStreamManager()),
+		genkithttpx.WithStreamManager(corex.NewInMemoryStreamManager()),
 	))
 
 Routers other than [http.ServeMux] take [Route.Method], [Route.Path], and
 [Route.Handler] directly.
 */
-package exp
+package genkithttpx

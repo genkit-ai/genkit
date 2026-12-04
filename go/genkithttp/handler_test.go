@@ -35,8 +35,8 @@ import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
+	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/x/streaming"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
@@ -721,12 +721,12 @@ func TestHandler_ClientDisconnectLogging(t *testing.T) {
 type tenantCtxKey struct{}
 
 type tenantStreamManager struct {
-	inner  streaming.StreamManager
+	inner  corex.StreamManager
 	mu     sync.Mutex
 	owners map[string]string
 }
 
-func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (streaming.StreamInput, error) {
+func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (corex.StreamInput, error) {
 	tenant, _ := ctx.Value(tenantCtxKey{}).(string)
 	m.mu.Lock()
 	m.owners[streamID] = tenant
@@ -734,7 +734,7 @@ func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (stream
 	return m.inner.Open(ctx, streamID)
 }
 
-func (m *tenantStreamManager) Subscribe(ctx context.Context, streamID string) (<-chan streaming.StreamEvent, func(), error) {
+func (m *tenantStreamManager) Subscribe(ctx context.Context, streamID string) (<-chan corex.StreamEvent, func(), error) {
 	tenant, _ := ctx.Value(tenantCtxKey{}).(string)
 	m.mu.Lock()
 	owner, ok := m.owners[streamID]
@@ -759,7 +759,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		})
 
 	t.Run("emits stream ID, replays on reconnect, enforces tenant context, returns 204 on unknown", func(t *testing.T) {
-		inner := streaming.NewInMemoryStreamManager()
+		inner := corex.NewInMemoryStreamManager()
 		defer inner.Close()
 		sm := &tenantStreamManager{inner: inner, owners: map[string]string{}}
 
@@ -830,7 +830,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 				return "", ctx.Err()
 			})
 
-		inner := streaming.NewInMemoryStreamManager()
+		inner := corex.NewInMemoryStreamManager()
 		defer inner.Close()
 		reported := make(chan error, 2)
 		h := NewHandler(hangingFlow,
@@ -912,7 +912,7 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 			panic("boom")
 		})
 
-	sm := streaming.NewInMemoryStreamManager()
+	sm := corex.NewInMemoryStreamManager()
 	defer sm.Close()
 	reported := make(chan error, 1)
 	h := NewHandler(panicking,
@@ -942,9 +942,9 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 
 // ctxHonoringStreamManager rejects writes on a done context, as a
 // network-backed store such as Firestore does.
-type ctxHonoringStreamManager struct{ streaming.StreamManager }
+type ctxHonoringStreamManager struct{ corex.StreamManager }
 
-func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (streaming.StreamInput, error) {
+func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (corex.StreamInput, error) {
 	in, err := m.StreamManager.Open(ctx, streamID)
 	if err != nil {
 		return nil, err
@@ -952,7 +952,7 @@ func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (st
 	return ctxHonoringStreamInput{in}, nil
 }
 
-type ctxHonoringStreamInput struct{ streaming.StreamInput }
+type ctxHonoringStreamInput struct{ corex.StreamInput }
 
 func (in ctxHonoringStreamInput) Done(ctx context.Context, output json.RawMessage) error {
 	if err := ctx.Err(); err != nil {
