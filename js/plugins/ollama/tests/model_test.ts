@@ -99,6 +99,203 @@ describe('ollama models', () => {
     assert.ok(result.text === 'The weather is sunny');
   });
 
+  it('should successfully return tool call response when streaming', async () => {
+    const get_current_weather = ai.defineTool(
+      {
+        name: 'get_current_weather',
+        description: 'gets weather',
+        inputSchema: z.object({ format: z.string(), location: z.string() }),
+      },
+      async () => {
+        return MAGIC_WORD;
+      }
+    );
+
+    const { response, stream } = ai.generateStream({
+      model: 'ollama/test-model',
+      prompt: 'Hello',
+      tools: [get_current_weather],
+    });
+
+    const chunks: string[] = [];
+    for await (const chunk of stream) {
+      if (chunk.text) {
+        chunks.push(chunk.text);
+      }
+    }
+
+    const result = await response;
+    assert.strictEqual(result.text, 'The weather is sunny');
+    assert.ok(chunks.join('').includes('The weather is sunny'));
+  });
+
+  it('should gracefully ignore final metadata-only chunk when streaming', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/chat')) {
+        const ndjson =
+          JSON.stringify({
+            model: 'llama3.2',
+            message: { role: 'assistant', content: 'Hello ' },
+            done: false,
+          }) +
+          '\n' +
+          JSON.stringify({
+            model: 'llama3.2',
+            message: { role: 'assistant', content: 'world' },
+            done: false,
+          }) +
+          '\n' +
+          JSON.stringify({
+            model: 'llama3.2',
+            done: true,
+            done_reason: 'stop',
+            total_duration: 123456,
+          }) +
+          '\n';
+        return new Response(ndjson);
+      }
+      throw new Error('Unknown API endpoint');
+    };
+
+    try {
+      const { response, stream } = ai.generateStream({
+        model: 'ollama/test-model',
+        prompt: 'Hi',
+      });
+
+      const chunks: string[] = [];
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          chunks.push(chunk.text);
+        }
+      }
+
+      const result = await response;
+      assert.strictEqual(result.text, 'Hello world');
+      assert.strictEqual(chunks.join(''), 'Hello world');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('should buffer partial NDJSON lines split across stream chunks', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/chat')) {
+        const line1 = JSON.stringify({
+          model: 'llama3.2',
+          message: { role: 'assistant', content: 'Hello ' },
+          done: false,
+        });
+        const line2 = JSON.stringify({
+          model: 'llama3.2',
+          message: { role: 'assistant', content: 'from split chunks' },
+          done: false,
+        });
+        const line3 = JSON.stringify({
+          model: 'llama3.2',
+          done: true,
+          done_reason: 'stop',
+        });
+        const fullPayload = `${line1}\n${line2}\n${line3}\n`;
+        const splitAt1 = Math.floor(line1.length / 2);
+        const splitAt2 = line1.length + 1 + Math.floor(line2.length / 2);
+        const encoder = new TextEncoder();
+
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode(fullPayload.slice(0, splitAt1)));
+            controller.enqueue(
+              encoder.encode(fullPayload.slice(splitAt1, splitAt2))
+            );
+            controller.enqueue(encoder.encode(fullPayload.slice(splitAt2)));
+            controller.close();
+          },
+        });
+        return new Response(body);
+      }
+      throw new Error('Unknown API endpoint');
+    };
+
+    try {
+      const { response, stream } = ai.generateStream({
+        model: 'ollama/test-model',
+        prompt: 'Hi',
+      });
+
+      const chunks: string[] = [];
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          chunks.push(chunk.text);
+        }
+      }
+
+      const result = await response;
+      assert.strictEqual(result.text, 'Hello from split chunks');
+      assert.strictEqual(chunks.join(''), 'Hello from split chunks');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('should preserve text alongside tool_calls in the same message', async () => {
+    const originalFetch = global.fetch;
+    const capturedRequests: any[] = [];
+    global.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/chat')) {
+        const body = init?.body ? JSON.parse(init.body as string) : undefined;
+        capturedRequests.push(body);
+        if (init?.body && JSON.stringify(init.body).includes(MAGIC_WORD)) {
+          return new Response(JSON.stringify(MOCK_END_RESPONSE));
+        }
+        return new Response(
+          JSON.stringify({
+            ...MOCK_TOOL_CALL_RESPONSE,
+            message: {
+              ...MOCK_TOOL_CALL_RESPONSE.message,
+              content: 'Checking the weather...',
+            },
+          })
+        );
+      }
+      throw new Error('Unknown API endpoint');
+    };
+
+    try {
+      const get_current_weather = ai.defineTool(
+        {
+          name: 'get_current_weather',
+          description: 'gets weather',
+          inputSchema: z.object({ format: z.string(), location: z.string() }),
+        },
+        async () => {
+          return MAGIC_WORD;
+        }
+      );
+
+      const result = await ai.generate({
+        model: 'ollama/test-model',
+        prompt: 'Hello',
+        tools: [get_current_weather],
+      });
+
+      assert.strictEqual(result.text, 'The weather is sunny');
+      assert.strictEqual(capturedRequests.length, 2);
+
+      const assistantToolMsg = capturedRequests[1].messages.find(
+        (m: any) => m.role === 'assistant' && m.tool_calls?.length > 0
+      );
+      assert.ok(assistantToolMsg);
+      assert.strictEqual(assistantToolMsg.content, 'Checking the weather...');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   it('should throw for primitive tools', async () => {
     const get_current_weather = ai.defineTool(
       {
