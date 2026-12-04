@@ -14,14 +14,11 @@
  * limitations under the License.
  */
 
+// Browser-safe (re-exported by `genkit/beta/client`): keep runtime imports
+// to zod-free modules.
 import type { Registry } from './registry.js';
-import {
-  StatusNameSchema,
-  httpStatusCode,
-  type StatusName,
-} from './statusTypes.js';
+import { httpStatusCode, type StatusName } from './statusNames.js';
 
-export { StatusNameSchema };
 export type { StatusName };
 
 export interface HttpErrorWireFormat {
@@ -40,6 +37,8 @@ export interface ErrorResponseMetadata {
   retryAfterMs?: number;
   /** Raw HTTP response headers, if available. */
   headers?: Record<string, string>;
+  /** The HTTP status code of the response, if available. */
+  httpStatus?: number;
 }
 
 /**

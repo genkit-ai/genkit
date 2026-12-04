@@ -28,6 +28,7 @@
  * @module agent-core
  */
 
+import { GenkitError } from '../core/error.js';
 import type {
   AgentInit,
   AgentInput,
@@ -397,9 +398,9 @@ export class AgentError<State = unknown> extends Error {
  * Error contract: a turn the agent itself failed should resolve `output` with
  * `finishReason: 'failed'` (and `error`), which surfaces as an
  * {@link AgentError}. Transport-level failures (network, auth, ...) may reject
- * `output` / throw from `stream`; an error message of the form
- * `STATUS: message` (ex. `UNAUTHENTICATED: bad token`) populates
- * `AgentError.status`.
+ * `output` / throw from `stream`; a `GenkitError`'s `status` populates
+ * `AgentError.status` (for other errors, a message of the form
+ * `STATUS: message`, ex. `UNAUTHENTICATED: bad token`, does).
  */
 export interface AgentTransport<Opts extends object = never> {
   /**
@@ -1358,9 +1359,18 @@ export class AgentChatImpl<
     if (e instanceof AgentError) {
       return e;
     }
-    const message = e instanceof Error ? e.message : String(e);
-    const match = /^([A-Z_]+):/.exec(message);
-    const status = match ? match[1] : 'UNKNOWN';
+    let status: string;
+    let message: string;
+    if (e instanceof GenkitError) {
+      // `originalMessage` is the message without the `STATUS: ` prefix.
+      status = e.status;
+      message = e.originalMessage;
+    } else {
+      // Other errors may still name a status as a `STATUS: message` prefix.
+      message = e instanceof Error ? e.message : String(e);
+      const match = /^([A-Z_]+):/.exec(message);
+      status = match ? match[1] : 'UNKNOWN';
+    }
     const raw: AgentOutput<State> = {
       finishReason: 'failed' as AgentFinishReason,
       error: { status, message },
