@@ -70,3 +70,24 @@ export function toRunOptions(
     },
   };
 }
+
+/**
+ * Shallow-merges operation config overrides, later ones winning key by key.
+ * Anything that isn't a plain object (e.g. `undefined`) is skipped, and so
+ * are `undefined` values, so an unset key (request configs often carry e.g.
+ * `version: undefined`) never clears an earlier one.
+ */
+export function mergeConfig(
+  ...configs: unknown[]
+): Record<string, any> | undefined {
+  let merged: Record<string, any> | undefined;
+  for (const config of configs) {
+    if (config && typeof config === 'object' && !Array.isArray(config)) {
+      merged ??= {};
+      for (const [key, value] of Object.entries(config)) {
+        if (value !== undefined) merged[key] = value;
+      }
+    }
+  }
+  return merged;
+}

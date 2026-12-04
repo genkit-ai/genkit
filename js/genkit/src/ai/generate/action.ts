@@ -17,10 +17,8 @@
 import {
   ActionRunOptions,
   GenkitError,
-  StatusNameSchema,
   StreamingCallback,
   defineAction,
-  getErrorMessage,
   inheritSpanMarks,
   stripUndefinedProps,
   type Action,
@@ -38,8 +36,6 @@ import {
 import type { Formatter } from '../formats/types.js';
 import {
   GenerateResponse,
-  GenerationAbortedError,
-  GenerationResponseError,
   maybeRegisterDynamicMiddlewareTools,
   normalizeMiddleware,
 } from '../generate.js';
@@ -61,7 +57,6 @@ import {
   type Part,
   type ResolvedModel,
   type Role,
-  type RuntimeError,
 } from '../model.js';
 import {
   findMatchingResource,
@@ -70,11 +65,15 @@ import {
 } from '../resource.js';
 import { resolveTools, toToolDefinition, type ToolAction } from '../tool.js';
 import { GenerateResponseChunk } from './chunk.js';
+import {
+  GenerationAbortedError,
+  GenerationResponseError,
+  runtimeErrorOf,
+} from './errors.js';
 import { GenerateMiddlewareDef, resolveMiddleware } from './middleware.js';
 import {
   ToolFailureError,
   assertValidToolNames,
-  errorDetailsOf,
   resolveResumeOption,
   resolveToolRequests,
 } from './resolve-tool-requests.js';
@@ -702,12 +701,10 @@ async function generateActionTurn(
   );
 
   // A background model's start action returns the operation it started, which
-  // is the whole result: no message to validate, no tool loop.
+  // is the whole result: no message to validate, no tool loop. It stays plain
+  // data here; `generate()` wraps it in an `OperationHandle`.
   if (rawRequest.background) {
-    return new GenerateResponse(
-      { operation: modelResponse },
-      { request, parser }
-    ).toJSON();
+    return { usage: {}, request, operation: modelResponse };
   }
   response = new GenerateResponse(modelResponse, {
     request,
@@ -880,59 +877,6 @@ export function abortReason(
     status: 'CANCELLED',
     message: reason === undefined ? message : String(reason),
   });
-}
-
-/**
- * Classifies a failure's cause as a status: a GenkitError's own, the status a
- * cancellation or timeout implies, otherwise INTERNAL.
- */
-export function statusOf(
-  cause: unknown,
-  abortSignal?: AbortSignal
-): StatusName {
-  if (cause instanceof GenkitError) return cause.status;
-  const c = cause as { name?: unknown; status?: unknown } | undefined;
-  if (
-    typeof c?.status === 'string' &&
-    StatusNameSchema.safeParse(c.status).success
-  ) {
-    return c.status as StatusName;
-  }
-  if (c?.name === 'TimeoutError') return 'DEADLINE_EXCEEDED';
-  if (c?.name === 'AbortError') return 'CANCELLED';
-  if (abortSignal?.aborted) {
-    return (abortSignal.reason as { name?: unknown } | undefined)?.name ===
-      'TimeoutError'
-      ? 'DEADLINE_EXCEEDED'
-      : 'CANCELLED';
-  }
-  return 'INTERNAL';
-}
-
-/** The cause's own text, without the status prefix a GenkitError adds. */
-function messageOf(cause: unknown): string {
-  if (cause instanceof GenkitError) return cause.originalMessage;
-  if (cause instanceof Error) return cause.message;
-  const message = (cause as { message?: unknown } | undefined)?.message;
-  return typeof message === 'string' ? message : getErrorMessage(cause);
-}
-
-/**
- * The structured error a partial response carries beside its finish message:
- * the cause classified, so a consumer reading the response as data branches on
- * a status rather than a string. Its details are the cause's own, without the
- * request or response payloads a nested loop error carries.
- */
-function runtimeErrorOf(
-  cause: unknown,
-  abortSignal?: AbortSignal
-): RuntimeError {
-  const details = errorDetailsOf(cause);
-  return {
-    status: statusOf(cause, abortSignal),
-    message: messageOf(cause),
-    ...(details !== undefined && { details }),
-  };
 }
 
 /**

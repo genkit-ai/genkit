@@ -22,6 +22,7 @@ import {
 } from '../core/index.js';
 import { logger } from '../core/logging.js';
 import { injectInstructions } from './formats/index.js';
+import { TRANSIENT_STATUSES } from './generate/errors.js';
 import {
   generateMiddleware,
   type GenerateMiddleware,
@@ -102,13 +103,7 @@ export const RetryOptionsSchema = z.looseObject({
 /** Options for the {@link retry} middleware. */
 export type RetryOptions = z.infer<typeof RetryOptionsSchema>;
 
-const DEFAULT_RETRY_STATUSES: StatusName[] = [
-  'UNAVAILABLE',
-  'DEADLINE_EXCEEDED',
-  'RESOURCE_EXHAUSTED',
-  'ABORTED',
-  'INTERNAL',
-];
+const DEFAULT_RETRY_STATUSES: StatusName[] = [...TRANSIENT_STATUSES];
 
 /**
  * Error names that should never be retried, even when the error is not a GenkitError.
