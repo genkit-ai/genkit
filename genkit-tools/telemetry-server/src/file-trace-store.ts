@@ -32,6 +32,20 @@ const MAX_TRACES = 1000;
 const MAX_INDEX_FILES = 10;
 const MAX_LIST_ATTR_LENGTH = 1000;
 
+function toIndexString(val: unknown): string {
+  if (val === undefined || val === null) {
+    return String(val);
+  }
+  if (
+    typeof val === 'string' ||
+    typeof val === 'number' ||
+    typeof val === 'boolean'
+  ) {
+    return String(val);
+  }
+  return JSON.stringify(val) || '';
+}
+
 /**
  * Implementation of trace store that persists traces on local disk.
  */
@@ -380,8 +394,11 @@ export class Index {
     const indexData = {
       id: traceData.traceId,
     } as Record<string, string | number>;
-    indexData['type'] =
-      `${rootSpan?.attributes?.['genkit:metadata:subtype'] || rootSpan?.attributes?.['genkit:type'] || 'UNKNOWN'}`;
+    indexData['type'] = toIndexString(
+      rootSpan?.attributes?.['genkit:metadata:subtype'] ||
+        rootSpan?.attributes?.['genkit:type'] ||
+        'UNKNOWN'
+    );
     if (rootSpan?.startTime) {
       indexData['start'] = rootSpan.startTime;
     }
@@ -398,13 +415,13 @@ export class Index {
       rootSpan?.attributes?.['genkit:metadata:agent:sessionId'] ||
       rootSpan?.attributes?.['session.id'];
     if (sessionId) {
-      indexData['sessionId'] = `${sessionId}`;
+      indexData['sessionId'] = toIndexString(sessionId);
     }
 
     Object.keys(rootSpan?.attributes ?? {})
       .filter((k) => k.startsWith('genkitx:'))
       .forEach((k) => {
-        indexData[k] = `${rootSpan!.attributes[k]}`;
+        indexData[k] = toIndexString(rootSpan!.attributes[k]);
       });
 
     try {

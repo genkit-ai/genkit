@@ -17,7 +17,7 @@
 import EventEmitter from 'events';
 import getPort, { portNumbers } from 'get-port';
 import path from 'path';
-import type { WebSocket } from 'ws';
+import type { RawData, WebSocket } from 'ws';
 import { WebSocketServer } from 'ws';
 import type { Action, RunActionResponse } from '../types/action.js';
 import { RunActionResponseSchema } from '../types/action.js';
@@ -85,6 +85,12 @@ function registerRejectedMessage(
     `If you started the runtime yourself, pass it ${REFLECTION_SECRET_ENV} (see --write-env-file).\n` +
     SKIP_CHECK_HINT
   );
+}
+
+function rawDataToString(data: RawData): string {
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
 }
 
 interface JsonRpcRequest {
@@ -263,7 +269,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
       ws.on('message', (data) => {
         try {
-          const message = JSON.parse(data.toString()) as JsonRpcMessage;
+          const message = JSON.parse(rawDataToString(data)) as JsonRpcMessage;
           this.handleMessage(ws, message);
         } catch (error) {
           logger.error('Failed to parse WebSocket message:', error);
