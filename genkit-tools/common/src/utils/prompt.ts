@@ -21,7 +21,7 @@ import type { PromptFrontmatter } from '../types/prompt.js';
 function toFrontmatterSchema(config?: {
   schema?: unknown;
   jsonSchema?: unknown;
-}): unknown | undefined {
+}): unknown {
   const schema = config?.jsonSchema ?? config?.schema;
   return schema && typeof schema === 'object' ? schema : undefined;
 }

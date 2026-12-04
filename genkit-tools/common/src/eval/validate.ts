@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Ajv, type ErrorObject, type JSONSchemaType } from 'ajv';
+import { Ajv, type AnySchema, type ErrorObject } from 'ajv';
 import addFormats from 'ajv-formats';
 import type { BaseRuntimeManager } from '../manager/index.js';
 import {
@@ -28,7 +28,7 @@ import { getModelInput } from '../utils/index.js';
 import { getDatasetStore } from './index.js';
 
 // Setup for AJV
-type JSONSchema = JSONSchemaType<any> | any;
+type JSONSchema = AnySchema;
 
 /**
  * Validate given data against a target action. Intended to be used via the
