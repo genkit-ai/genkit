@@ -63,7 +63,7 @@ export {
 };
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/model-types.ts!
+// IMPORTANT: Keep this file in sync with js/genkit/src/ai/model-types.ts!
 //
 
 /**

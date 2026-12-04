@@ -41,4 +41,4 @@ export {
   type ToolFn,
   type ToolRespondOptions,
   type ToolResponseSchema,
-} from '@genkit-ai/ai/tool';
+} from './ai/tool.js';

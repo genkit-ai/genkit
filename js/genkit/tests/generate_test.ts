@@ -14,18 +14,18 @@
  * limitations under the License.
  */
 
+import * as assert from 'assert';
+import { beforeEach, describe, it } from 'node:test';
 import {
   generateMiddleware,
   interrupt,
   modelRef,
   type GenerateResponseChunkData,
   type MessageData,
-} from '@genkit-ai/ai';
-import { ModelAction } from '@genkit-ai/ai/model';
-import { Operation, z, type JSONSchema7 } from '@genkit-ai/core';
-import * as assert from 'assert';
-import { beforeEach, describe, it } from 'node:test';
+} from '../src/ai/index.js';
+import { ModelAction } from '../src/ai/model.js';
 import { genkit, resource, tool, type GenkitBeta } from '../src/beta.js';
+import { Operation, z, type JSONSchema7 } from '../src/core/index.js';
 import {
   defineEchoModel,
   defineProgrammableModel,

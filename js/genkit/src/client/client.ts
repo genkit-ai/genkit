@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Channel, createTask } from '@genkit-ai/core/async';
+import { Channel, createTask } from '../core/async.js';
 
 const __flowStreamDelimiter = '\n\n';
 

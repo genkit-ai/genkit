@@ -20,15 +20,15 @@ import {
   type AgentTransport,
   type SnapshotLookup,
   type WaitForSnapshotOptions,
-} from '@genkit-ai/ai/agent-core';
+} from '../ai/agent-core.js';
 
 import type {
   AgentInit,
   AgentInput,
   AgentOutput,
   AgentStreamChunk,
-} from '@genkit-ai/ai';
-import type { SessionSnapshot } from '@genkit-ai/ai/session';
+} from '../ai/index.js';
+import type { SessionSnapshot } from '../ai/session.js';
 import { HttpStatusError, runFlow, streamFlow } from './client.js';
 
 // Re-export the transport-agnostic agent-client surface, including the pieces
@@ -48,11 +48,11 @@ export {
   type DetachedTask,
   type SnapshotLookup,
   type WaitForSnapshotOptions,
-} from '@genkit-ai/ai/agent-core';
+} from '../ai/agent-core.js';
 
 // Re-export the JSON Patch helper so apps can apply a chunk's `customPatch` to
 // their own locally tracked copy of the agent's custom state.
-export { applyPatch, type JsonPatch } from '@genkit-ai/ai/json-patch';
+export { applyPatch, type JsonPatch } from '../ai/json-patch.js';
 
 /**
  * Options for {@link remoteAgent}.

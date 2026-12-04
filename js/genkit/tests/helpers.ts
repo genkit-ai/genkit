@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import type { MessageData } from '@genkit-ai/ai';
-import type { DefineModelOptions, ModelAction } from '@genkit-ai/ai/model';
-import type { StreamingCallback } from '@genkit-ai/core';
+import type { MessageData } from '../src/ai/index.js';
+import type { DefineModelOptions, ModelAction } from '../src/ai/model.js';
+import type { StreamingCallback } from '../src/core/index.js';
 import type { Genkit } from '../src/genkit.js';
 import type {
   GenerateRequest,
