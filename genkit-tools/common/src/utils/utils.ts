@@ -127,7 +127,9 @@ export function projectNameFromGenkitFilePath(filePath: string): string {
  * Maps a filename to a Genkit SDK runtime if it is a recognized marker file.
  */
 function matchRuntimeMarker(file: string, isFile: boolean): Runtime {
-  if (!isFile) return undefined;
+  if (!isFile) {
+    return undefined;
+  }
   if (path.extname(file) === '.go' || file === 'go.mod') {
     return 'go';
   }
@@ -156,7 +158,9 @@ export async function detectRuntime(directory: string): Promise<Runtime> {
     const entries = await fs.readdir(directory, { withFileTypes: true });
     for (const entry of entries) {
       const runtime = matchRuntimeMarker(entry.name, entry.isFile());
-      if (runtime) return runtime;
+      if (runtime) {
+        return runtime;
+      }
     }
     await fs.access(path.join(directory, 'package.json'));
     return 'nodejs';
@@ -174,7 +178,9 @@ export function detectRuntimeSync(directory: string): Runtime {
     const entries = fsSync.readdirSync(directory, { withFileTypes: true });
     for (const entry of entries) {
       const runtime = matchRuntimeMarker(entry.name, entry.isFile());
-      if (runtime) return runtime;
+      if (runtime) {
+        return runtime;
+      }
     }
     fsSync.accessSync(path.join(directory, 'package.json'));
     return 'nodejs';

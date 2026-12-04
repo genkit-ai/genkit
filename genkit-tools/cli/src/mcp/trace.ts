@@ -47,7 +47,9 @@ export function defineTraceTools(server: McpServer, options: McpToolOptions) {
         opts,
         options.projectRoot
       );
-      if (typeof rootOrError !== 'string') return rootOrError;
+      if (typeof rootOrError !== 'string') {
+        return rootOrError;
+      }
       const { traceId } = opts;
 
       try {

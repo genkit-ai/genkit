@@ -73,7 +73,9 @@ export function collectToolResponses(
   const seenKeys = new Set<string>();
 
   for (const input of inputs) {
-    if (!input) continue;
+    if (!input) {
+      continue;
+    }
     const messages =
       'messages' in input && input.messages
         ? input.messages
@@ -81,11 +83,17 @@ export function collectToolResponses(
           ? [input.message]
           : [];
     for (const msg of messages) {
-      if (msg?.role !== 'tool' || !Array.isArray(msg.content)) continue;
+      if (msg?.role !== 'tool' || !Array.isArray(msg.content)) {
+        continue;
+      }
       for (const part of msg.content) {
-        if (!part?.toolResponse) continue;
+        if (!part?.toolResponse) {
+          continue;
+        }
         const key = `${part.toolResponse.ref || ''}:${part.toolResponse.name}:${JSON.stringify(part.toolResponse.output)}`;
-        if (seenKeys.has(key)) continue;
+        if (seenKeys.has(key)) {
+          continue;
+        }
         seenKeys.add(key);
         responses.push({
           part: part,
@@ -155,7 +163,9 @@ function matchesToolSpanName(
   subagentByToolSpanId: ReadonlyMap<string, string>
 ): boolean {
   const tsName = shortToolName(getSpanName(span));
-  if (tsName === reqShortName) return true;
+  if (tsName === reqShortName) {
+    return true;
+  }
   if (subagentByToolSpanId.has(span.spanId)) {
     const normTs = tsName.replace(/^delegate_to_/, '');
     const normReq = reqShortName.replace(/^delegate_to_/, '');
@@ -197,7 +207,9 @@ function claimMatchingToolSpan(
     );
 
   const matched = pickBest(exactMatched) ?? pickBest(subagentMatched);
-  if (matched) ctx.claimedToolSpanIds.add(matched.spanId);
+  if (matched) {
+    ctx.claimedToolSpanIds.add(matched.spanId);
+  }
   return matched;
 }
 
@@ -213,7 +225,9 @@ function classifyToolAction(
 } {
   const type: TrajectoryAction['type'] = subtrajectoryId ? 'subagent' : 'tool';
 
-  if (isInterrupted) return { type, status: 'interrupted' };
+  if (isInterrupted) {
+    return { type, status: 'interrupted' };
+  }
   if (matchedSpan && getSpanStatus(matchedSpan) === '✖') {
     return {
       type,
@@ -236,10 +250,14 @@ export function pairStepToolActions(
   finishReason: string | undefined,
   ctx: ToolPairingContext
 ): TrajectoryAction[] {
-  if (!Array.isArray(toolRequestParts)) return [];
+  if (!Array.isArray(toolRequestParts)) {
+    return [];
+  }
   return toolRequestParts
     .map((part, idx) => {
-      if (!part?.toolRequest) return null;
+      if (!part?.toolRequest) {
+        return null;
+      }
       return buildSingleToolAction(
         part,
         idx,

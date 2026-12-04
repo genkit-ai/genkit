@@ -45,7 +45,9 @@ function pruneSpanSubtree(
   node: NestedSpanData,
   exclude: (span: NestedSpanData) => boolean
 ): NestedSpanData | undefined {
-  if (exclude(node)) return undefined;
+  if (exclude(node)) {
+    return undefined;
+  }
   if (node.spans?.length) {
     node.spans = node.spans.filter((child) =>
       Boolean(pruneSpanSubtree(child, exclude))
@@ -59,7 +61,9 @@ export function stackTraceSpans(
   trace: TraceData,
   options?: StackTraceSpansOptions
 ): NestedSpanData | undefined {
-  if (!trace.spans || Object.keys(trace.spans).length === 0) return undefined;
+  if (!trace.spans || Object.keys(trace.spans).length === 0) {
+    return undefined;
+  }
   let rootSpan: NestedSpanData | undefined = undefined;
 
   const treeSpans: Map<string, NestedSpanData> = new Map();
@@ -87,7 +91,9 @@ export function stackTraceSpans(
 
   // Sort children by start times for each span.
   treeSpans.forEach((span) => {
-    if (span.spans) sortSpansChronologically(span.spans);
+    if (span.spans) {
+      sortSpansChronologically(span.spans);
+    }
   });
 
   return rootSpan && options?.exclude
@@ -118,12 +124,19 @@ export function getSpanStatus(span: SpanData): string {
   const attrs = span.attributes || {};
   const state = attrs['genkit:state'] as string;
   if (state) {
-    if (state.toLowerCase() === 'success') return '✔';
-    if (state.toLowerCase() === 'error' || state.toLowerCase() === 'failed')
+    if (state.toLowerCase() === 'success') {
+      return '✔';
+    }
+    if (state.toLowerCase() === 'error' || state.toLowerCase() === 'failed') {
       return '✖';
+    }
   }
-  if (span.status?.code === 1 || span.status?.code === 0) return '✔';
-  if (span.status?.code === 2) return '✖';
+  if (span.status?.code === 1 || span.status?.code === 0) {
+    return '✔';
+  }
+  if (span.status?.code === 2) {
+    return '✖';
+  }
   return '';
 }
 
@@ -135,10 +148,14 @@ export function getSpanStatus(span: SpanData): string {
 export function parseSpanJson<T = unknown>(
   val: unknown
 ): T | string | undefined {
-  if (val === undefined || val === null) return undefined;
+  if (val === undefined || val === null) {
+    return undefined;
+  }
   if (typeof val === 'string') {
     const trimmed = val.trim();
-    if (!trimmed) return undefined;
+    if (!trimmed) {
+      return undefined;
+    }
     try {
       return JSON.parse(trimmed) as T;
     } catch {
@@ -199,7 +216,9 @@ export function isToolSpan(span: SpanData): boolean {
  * Strips Genkit's leading action-type prefix (e.g. `/agent/`, `/model/`, `/tool/`) from a span/action name.
  */
 export function cleanActionName(rawName?: string): string {
-  if (!rawName) return '';
+  if (!rawName) {
+    return '';
+  }
   return rawName.replace(
     /^\/(agent|flow|tool\.v2|tool|prompt|model|background-model|util)\//,
     ''
@@ -210,7 +229,9 @@ export function cleanActionName(rawName?: string): string {
  * Extracts the short tool name, stripping any leading action prefix and slash-delimited namespace.
  */
 export function shortToolName(rawName?: string): string {
-  if (!rawName) return '';
+  if (!rawName) {
+    return '';
+  }
   const cleaned = cleanActionName(rawName);
   const lastSlash = cleaned.lastIndexOf('/');
   return lastSlash >= 0 ? cleaned.substring(lastSlash + 1) : cleaned;
@@ -244,7 +265,9 @@ function getSpanDepth(span: SpanData, spans: Record<string, SpanData>): number {
 export function extractSessionIdFromTrace(
   trace?: TraceData
 ): string | undefined {
-  if (!trace?.spans) return undefined;
+  if (!trace?.spans) {
+    return undefined;
+  }
   const spans = trace.spans;
   const candidates = Object.values(spans).flatMap((span) => {
     const sid = getSpanSessionId(span);

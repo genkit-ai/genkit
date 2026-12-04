@@ -37,7 +37,9 @@ export function toFrontmatterOutput(output?: {
   jsonSchema?: unknown;
   schema?: unknown;
 }): PromptFrontmatter['output'] | undefined {
-  if (!output) return undefined;
+  if (!output) {
+    return undefined;
+  }
   const result: NonNullable<PromptFrontmatter['output']> = {};
   if (output.format === 'text') {
     result.format = 'text';
@@ -62,7 +64,9 @@ export function toFrontmatterInput(input?: {
   jsonSchema?: unknown;
   default?: unknown;
 }): PromptFrontmatter['input'] | undefined {
-  if (!input) return undefined;
+  if (!input) {
+    return undefined;
+  }
   const result: NonNullable<PromptFrontmatter['input']> = {
     schema: toFrontmatterSchema(input),
     default: input.default,

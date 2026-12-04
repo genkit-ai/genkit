@@ -421,7 +421,9 @@ function decodeStatus(bytes: Uint8Array): NonNullable<OtlpSpan['status']> {
     switch (fieldNumber) {
       case 2: {
         const msg = reader.readString(wireType);
-        if (msg) message = msg;
+        if (msg) {
+          message = msg;
+        }
         break;
       }
       case 3:
@@ -708,13 +710,24 @@ export function decodeOtlpProtobuf(
 }
 
 export function fromOtlpValue(value: OtlpValue): unknown {
-  if (!value) return undefined;
-  if (value.stringValue !== undefined) return value.stringValue;
-  if (value.intValue !== undefined) return value.intValue;
-  if (value.boolValue !== undefined) return value.boolValue;
-  if (value.doubleValue !== undefined) return value.doubleValue;
-  if (value.arrayValue !== undefined)
+  if (!value) {
+    return undefined;
+  }
+  if (value.stringValue !== undefined) {
+    return value.stringValue;
+  }
+  if (value.intValue !== undefined) {
+    return value.intValue;
+  }
+  if (value.boolValue !== undefined) {
+    return value.boolValue;
+  }
+  if (value.doubleValue !== undefined) {
+    return value.doubleValue;
+  }
+  if (value.arrayValue !== undefined) {
     return (value.arrayValue.values ?? []).map(fromOtlpValue);
+  }
   if (value.kvlistValue !== undefined) {
     const obj: Record<string, unknown> = {};
     for (const kv of value.kvlistValue.values ?? []) {
@@ -725,12 +738,16 @@ export function fromOtlpValue(value: OtlpValue): unknown {
     }
     return obj;
   }
-  if (value.bytesValue !== undefined) return value.bytesValue;
+  if (value.bytesValue !== undefined) {
+    return value.bytesValue;
+  }
   return undefined;
 }
 
 function toMillis(nano: string | undefined): number {
-  if (!nano) return 0;
+  if (!nano) {
+    return 0;
+  }
   const parsed = parseInt(nano, 10);
   return Number.isNaN(parsed) ? 0 : Math.round(parsed / 1_000_000);
 }
@@ -858,7 +875,9 @@ function toLogRecordData(
 
 export function logDataFromOtlp(otlpData: OtlpPayload): LogRecordData[] {
   const logs: LogRecordData[] = [];
-  if (!otlpData.resourceLogs) return logs;
+  if (!otlpData.resourceLogs) {
+    return logs;
+  }
 
   otlpData.resourceLogs.forEach((resourceLog) => {
     (resourceLog.scopeLogs ?? []).forEach((scopeLog) => {

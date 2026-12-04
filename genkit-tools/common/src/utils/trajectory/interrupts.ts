@@ -47,7 +47,9 @@ export interface ResumeDecision {
 
 function toRespondDecision(part?: Part): ResumeDecision | undefined {
   const tr = part?.toolResponse;
-  if (!tr || typeof tr.name !== 'string') return undefined;
+  if (!tr || typeof tr.name !== 'string') {
+    return undefined;
+  }
   const content = Array.isArray(tr.content)
     ? normalizeParts(tr.content)
     : undefined;
@@ -66,9 +68,13 @@ function toRestartDecision(
   fallbackToInput = false
 ): ResumeDecision | undefined {
   const tr = part?.toolRequest;
-  if (!tr || typeof tr.name !== 'string') return undefined;
+  if (!tr || typeof tr.name !== 'string') {
+    return undefined;
+  }
   const resumedMeta = part?.metadata?.['resumed'];
-  if (!fallbackToInput && resumedMeta === undefined) return undefined;
+  if (!fallbackToInput && resumedMeta === undefined) {
+    return undefined;
+  }
   return {
     name: tr.name,
     ref: tr.ref,
@@ -82,18 +88,24 @@ export function extractResumeDecisionsFromInput(
   input?: ParsedSpanInput
 ): ResumeDecision[] {
   const resume = input && 'resume' in input ? input.resume : undefined;
-  if (!resume || typeof resume !== 'object') return [];
+  if (!resume || typeof resume !== 'object') {
+    return [];
+  }
   const decisions: ResumeDecision[] = [];
   if (Array.isArray(resume.respond)) {
     for (const part of resume.respond) {
       const dec = toRespondDecision(part);
-      if (dec) decisions.push(dec);
+      if (dec) {
+        decisions.push(dec);
+      }
     }
   }
   if (Array.isArray(resume.restart)) {
     for (const part of resume.restart) {
       const dec = toRestartDecision(part, true);
-      if (dec) decisions.push(dec);
+      if (dec) {
+        decisions.push(dec);
+      }
     }
   }
   return decisions;
@@ -109,20 +121,30 @@ function extractMessageResumeDecisions(messages?: MessageData[]): {
   const explicit: ResumeDecision[] = [];
   const resumedToolFallbacks: ResumeDecision[] = [];
   for (const msg of messages) {
-    if (!Array.isArray(msg?.content)) continue;
+    if (!Array.isArray(msg?.content)) {
+      continue;
+    }
     const isResumedToolMsg =
       msg.role === 'tool' && Boolean(msg.metadata?.['resumed']);
     for (const part of msg.content) {
-      if (part?.metadata?.['source'] === 'pending') continue;
+      if (part?.metadata?.['source'] === 'pending') {
+        continue;
+      }
       if (msg.role === 'tool' && part?.metadata?.['interruptResponse']) {
         const dec = toRespondDecision(part);
-        if (dec) explicit.push(dec);
+        if (dec) {
+          explicit.push(dec);
+        }
       } else if (isResumedToolMsg) {
         const dec = toRespondDecision(part);
-        if (dec) resumedToolFallbacks.push(dec);
+        if (dec) {
+          resumedToolFallbacks.push(dec);
+        }
       } else if (msg.role === 'model') {
         const dec = toRestartDecision(part);
-        if (dec) explicit.push(dec);
+        if (dec) {
+          explicit.push(dec);
+        }
       }
     }
   }
@@ -146,7 +168,9 @@ export function collectScopeResumeDecisions(
   };
 
   for (const input of inputs) {
-    if (!input) continue;
+    if (!input) {
+      continue;
+    }
     for (const dec of extractResumeDecisionsFromInput(input)) {
       pushUnique(dec);
     }
@@ -185,7 +209,9 @@ function findInAncestors<T>(
     );
     if (out) {
       const match = mapper(out);
-      if (match !== undefined) return match;
+      if (match !== undefined) {
+        return match;
+      }
     }
     curr = parentMap.get(curr.spanId);
   }
@@ -361,7 +387,9 @@ export function resolveInTraceInterruptResume(params: {
     (d) => d.ref,
     (d) => d.name
   );
-  if (!decision) return { resolvedOutput, resolvedContent };
+  if (!decision) {
+    return { resolvedOutput, resolvedContent };
+  }
 
   resolvedOutput ??= decision.output;
   resolvedContent ??= decision.content;

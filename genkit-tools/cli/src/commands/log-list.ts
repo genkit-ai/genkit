@@ -129,14 +129,20 @@ export const logList = new Command('log:list')
             const attributes = formatAttributes(log.attributes);
 
             writeStdout(`ID:       ${id}`);
-            if (!options.traceId && log.traceId)
+            if (!options.traceId && log.traceId) {
               writeStdout(`Trace ID: ${log.traceId}`);
-            if (!options.spanId && log.spanId)
+            }
+            if (!options.spanId && log.spanId) {
               writeStdout(`Span ID:  ${log.spanId}`);
+            }
             writeStdout(`Severity: ${severity}`);
             writeStdout(`Time:     ${time}`);
-            if (message) writeStdout(`Message:  ${message}`);
-            if (attributes) writeStdout(`Attrs:    ${attributes}`);
+            if (message) {
+              writeStdout(`Message:  ${message}`);
+            }
+            if (attributes) {
+              writeStdout(`Attrs:    ${attributes}`);
+            }
 
             writeStdout('---');
           });
@@ -158,7 +164,9 @@ export const logList = new Command('log:list')
   });
 
 function formatBody(value: unknown): string {
-  if (value === undefined || value === null) return '';
+  if (value === undefined || value === null) {
+    return '';
+  }
   let strValue: string;
   if (
     typeof value === 'string' ||
@@ -182,7 +190,9 @@ function formatBody(value: unknown): string {
 function formatAttributes(
   attributes: Record<string, unknown> | undefined
 ): string {
-  if (!attributes || Object.keys(attributes).length === 0) return '';
+  if (!attributes || Object.keys(attributes).length === 0) {
+    return '';
+  }
   const pairs = Object.entries(attributes).map(([key, value]) => {
     let strValue: string;
     if (typeof value === 'object' && value !== null) {

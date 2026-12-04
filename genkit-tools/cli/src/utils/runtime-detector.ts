@@ -51,7 +51,9 @@ export interface CLIRuntimeInfo {
  * @returns true if the file exists, false otherwise
  */
 function safeExistsSync(path: string | undefined): boolean {
-  if (!path) return false;
+  if (!path) {
+    return false;
+  }
   try {
     return existsSync(path);
   } catch {

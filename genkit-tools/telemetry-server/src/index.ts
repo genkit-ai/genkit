@@ -58,7 +58,9 @@ export function parseIntParam(
   if (typeof value !== 'string' && typeof value !== 'number') {
     return defaultValue;
   }
-  if (value === '') return defaultValue;
+  if (value === '') {
+    return defaultValue;
+  }
   const parsed = Number.parseInt(String(value), 10);
   return Number.isNaN(parsed) ? defaultValue : parsed;
 }

@@ -36,7 +36,9 @@ const parseBooleanConfig = (value: string): boolean => {
   } catch {
     // Fall through to validation error below.
   }
-  if (typeof o !== 'boolean') throw new Error('Expected boolean');
+  if (typeof o !== 'boolean') {
+    throw new Error('Expected boolean');
+  }
   return o;
 };
 

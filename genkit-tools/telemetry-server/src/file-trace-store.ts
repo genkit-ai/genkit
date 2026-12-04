@@ -130,7 +130,9 @@ export class LocalFileTraceStore implements TraceStore {
       const hasRootSpan = !!Object.values(trace.spans).find(
         (s) => !s.parentSpanId
       );
-      if (!hasRootSpan) continue;
+      if (!hasRootSpan) {
+        continue;
+      }
       this.index.add(trace);
     }
     logger.info(
@@ -293,7 +295,9 @@ export class LocalFileTraceStore implements TraceStore {
 }
 
 function trucateTraceDetails(t?: TraceData): TraceData | undefined {
-  if (!t) return t;
+  if (!t) {
+    return t;
+  }
 
   const { spans: originalSpans, ...restOfTrace } = t;
 
@@ -497,7 +501,9 @@ function isFilterMatch(
   d: Record<string, string | number>,
   filter?: TraceQueryFilter
 ): boolean {
-  if (!filter) return true;
+  if (!filter) {
+    return true;
+  }
   const { eq, neq, gt, gte, lt, lte, contains } = filter;
   if (eq) {
     for (const k of Object.keys(eq)) {
@@ -505,8 +511,9 @@ function isFilterMatch(
       const val = d[k];
       if (
         Array.isArray(filterVal) ? !filterVal.includes(val) : val !== filterVal
-      )
+      ) {
         return false;
+      }
     }
   }
   if (neq) {
@@ -515,45 +522,58 @@ function isFilterMatch(
       const val = d[k];
       if (
         Array.isArray(filterVal) ? filterVal.includes(val) : val === filterVal
-      )
+      ) {
         return false;
+      }
     }
   }
   if (gt) {
     for (const k of Object.keys(gt)) {
       const val = d[k];
-      if (typeof val !== 'number' || val <= gt[k]) return false;
+      if (typeof val !== 'number' || val <= gt[k]) {
+        return false;
+      }
     }
   }
   if (gte) {
     for (const k of Object.keys(gte)) {
       const val = d[k];
-      if (typeof val !== 'number' || val < gte[k]) return false;
+      if (typeof val !== 'number' || val < gte[k]) {
+        return false;
+      }
     }
   }
   if (lt) {
     for (const k of Object.keys(lt)) {
       const val = d[k];
-      if (typeof val !== 'number' || val >= lt[k]) return false;
+      if (typeof val !== 'number' || val >= lt[k]) {
+        return false;
+      }
     }
   }
   if (lte) {
     for (const k of Object.keys(lte)) {
       const val = d[k];
-      if (typeof val !== 'number' || val > lte[k]) return false;
+      if (typeof val !== 'number' || val > lte[k]) {
+        return false;
+      }
     }
   }
   if (contains) {
     for (const k of Object.keys(contains)) {
       const filterVal = contains[k];
       const val = d[k];
-      if (typeof val !== 'string') return false;
+      if (typeof val !== 'string') {
+        return false;
+      }
       const match = Array.isArray(filterVal)
         ? filterVal.some((fv) =>
             val.toLowerCase().includes(`${fv}`.toLowerCase())
           )
         : val.toLowerCase().includes(`${filterVal}`.toLowerCase());
-      if (!match) return false;
+      if (!match) {
+        return false;
+      }
     }
   }
   return true;

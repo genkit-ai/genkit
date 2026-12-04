@@ -226,8 +226,12 @@ export function makeTrace(
     keyedSpans[span.spanId] = overrides.traceId
       ? { ...span, traceId }
       : { ...span };
-    if (span.startTime < minStart) minStart = span.startTime;
-    if (span.endTime > maxEnd) maxEnd = span.endTime;
+    if (span.startTime < minStart) {
+      minStart = span.startTime;
+    }
+    if (span.endTime > maxEnd) {
+      maxEnd = span.endTime;
+    }
   }
 
   return {

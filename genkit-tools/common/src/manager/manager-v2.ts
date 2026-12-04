@@ -88,8 +88,12 @@ function registerRejectedMessage(
 }
 
 function rawDataToString(data: RawData): string {
-  if (Buffer.isBuffer(data)) return data.toString('utf8');
-  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  if (Buffer.isBuffer(data)) {
+    return data.toString('utf8');
+  }
+  if (Array.isArray(data)) {
+    return Buffer.concat(data).toString('utf8');
+  }
   return Buffer.from(data).toString('utf8');
 }
 
@@ -309,7 +313,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
   }
 
   private handleMessage(ws: WebSocket, message: JsonRpcMessage) {
-    if (this.rejected.has(ws)) return;
+    if (this.rejected.has(ws)) {
+      return;
+    }
     if (this.unregistered.has(ws)) {
       // One message before authentication, and it must be `register`.
       if ('method' in message && message.method === 'register') {
@@ -328,7 +334,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
   private clearUnregistered(ws: WebSocket) {
     const timer = this.unregistered.get(ws);
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
     this.unregistered.delete(ws);
   }
 
@@ -344,8 +352,12 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
   private checkRegisterSecret(
     secret: string | undefined
   ): 'missing' | 'invalid' | undefined {
-    if (this.reflectionSecret === undefined) return undefined;
-    if (!secret) return 'missing';
+    if (this.reflectionSecret === undefined) {
+      return undefined;
+    }
+    if (!secret) {
+      return 'missing';
+    }
     return secretsEqual(secret, this.reflectionSecret) ? undefined : 'invalid';
   }
 
@@ -616,7 +628,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
   getMostRecentRuntime(): RuntimeInfo | undefined {
     const runtimes = this.listRuntimes();
-    if (runtimes.length === 0) return undefined;
+    if (runtimes.length === 0) {
+      return undefined;
+    }
     return runtimes[runtimes.length - 1];
   }
 
@@ -688,7 +702,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
   }
 
   async stop() {
-    for (const timer of this.unregistered.values()) clearTimeout(timer);
+    for (const timer of this.unregistered.values()) {
+      clearTimeout(timer);
+    }
     this.unregistered.clear();
     this.rejectedPids.clear();
     if (this.wss) {

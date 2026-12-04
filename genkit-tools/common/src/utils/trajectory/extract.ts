@@ -87,7 +87,9 @@ function findEnclosingToolSpan(
 ): NestedSpanData | undefined {
   let curr = parentMap.get(span.spanId);
   while (curr && curr.spanId !== rootSpan.spanId) {
-    if (isToolSpan(curr)) return curr;
+    if (isToolSpan(curr)) {
+      return curr;
+    }
     curr = parentMap.get(curr.spanId);
   }
   return undefined;
@@ -176,7 +178,9 @@ function collectTrajectorySpans(
 }
 
 function resolveAgentName(rootSpan: NestedSpanData): string | undefined {
-  if (isModelSpan(rootSpan) && !isAgentSpan(rootSpan)) return undefined;
+  if (isModelSpan(rootSpan) && !isAgentSpan(rootSpan)) {
+    return undefined;
+  }
   return cleanActionName(getSpanName(rootSpan)) || undefined;
 }
 
@@ -191,9 +195,13 @@ function parseTrajectoryInputs(spans: NestedSpanData[]): ParsedSpanInput[] {
 function collectTrajectoryTools(inputs: ParsedSpanInput[]): ToolDefinition[] {
   const toolsByName = new Map<string, ToolDefinition>();
   for (const input of inputs) {
-    if (!('tools' in input) || !Array.isArray(input.tools)) continue;
+    if (!('tools' in input) || !Array.isArray(input.tools)) {
+      continue;
+    }
     for (const t of input.tools) {
-      if (!t || typeof t !== 'object' || typeof t.name !== 'string') continue;
+      if (!t || typeof t !== 'object' || typeof t.name !== 'string') {
+        continue;
+      }
       if (!toolsByName.has(t.name)) {
         toolsByName.set(t.name, {
           name: t.name,
@@ -213,13 +221,17 @@ function extractInitialSystemInstructions(
   messages: MessageData[]
 ): string | undefined {
   for (const msg of messages) {
-    if (!msg?.content) continue;
+    if (!msg?.content) {
+      continue;
+    }
     if (
       msg.role === 'system' ||
       (msg.metadata?.['agentPreamble'] && msg.role !== 'user')
     ) {
       const text = extractTextFromParts(normalizeParts(msg.content));
-      if (text) return text;
+      if (text) {
+        return text;
+      }
     }
   }
   return undefined;
@@ -233,16 +245,24 @@ function tryAppendMessageStep(
   timestamp: number,
   state: TrajectoryExtractionState
 ): void {
-  if (!msg || (msg.role !== 'user' && msg.role !== 'system')) return;
-  if (isExplicitHistoryMessage(msg)) return;
+  if (!msg || (msg.role !== 'user' && msg.role !== 'system')) {
+    return;
+  }
+  if (isExplicitHistoryMessage(msg)) {
+    return;
+  }
 
   const parts = normalizeParts(msg.content).filter(
     (p) => !p.toolRequest && !p.toolResponse
   );
-  if (parts.length === 0) return;
+  if (parts.length === 0) {
+    return;
+  }
 
   const sig = `${turnIndex}:${msgIndex}:${messageSignature(msg)}`;
-  if (state.emittedMessageSigs.has(sig)) return;
+  if (state.emittedMessageSigs.has(sig)) {
+    return;
+  }
   state.emittedMessageSigs.add(sig);
 
   const stepNumber = state.steps.length + 1;
@@ -270,7 +290,9 @@ function appendNewInputSteps(
   let lastModelOrToolIdx = -1;
   for (let i = 0; i < messages.length; i++) {
     const role = messages[i]?.role;
-    if (role === 'model' || role === 'tool') lastModelOrToolIdx = i;
+    if (role === 'model' || role === 'tool') {
+      lastModelOrToolIdx = i;
+    }
   }
 
   const startIdx = lastModelOrToolIdx + 1;
@@ -281,7 +303,9 @@ function appendNewInputSteps(
 
   for (let i = startIdx; i < messages.length; i++) {
     const msg = messages[i];
-    if (msg?.metadata?.['agentPreamble'] && msg?.role === 'system') continue;
+    if (msg?.metadata?.['agentPreamble'] && msg?.role === 'system') {
+      continue;
+    }
     if (msg?.role === 'system' && state.steps.length === 0 && hasUserMsg) {
       continue;
     }
@@ -510,7 +534,9 @@ function buildTrajectory(
       state
     );
   }
-  if (trajectorySpans.modelSpans.length === 0) appendFallbackInputSteps(state);
+  if (trajectorySpans.modelSpans.length === 0) {
+    appendFallbackInputSteps(state);
+  }
 
   const agentName = resolveAgentName(rootSpan);
   const usage = aggregateUsage(state.steps.map((s) => s.usage));

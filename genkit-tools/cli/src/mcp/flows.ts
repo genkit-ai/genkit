@@ -41,7 +41,9 @@ export function defineFlowTools(server: McpServer, options: McpToolOptions) {
         opts,
         options.projectRoot
       );
-      if (typeof rootOrError !== 'string') return rootOrError;
+      if (typeof rootOrError !== 'string') {
+        return rootOrError;
+      }
 
       try {
         const runtimeManager = await options.manager.getManager(rootOrError);
@@ -99,7 +101,9 @@ export function defineFlowTools(server: McpServer, options: McpToolOptions) {
         opts,
         options.projectRoot
       );
-      if (typeof rootOrError !== 'string') return rootOrError;
+      if (typeof rootOrError !== 'string') {
+        return rootOrError;
+      }
       const { flowName, input } = opts;
 
       try {

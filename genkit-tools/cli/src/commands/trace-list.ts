@@ -27,7 +27,9 @@ import { parsePositiveInt, parseTraceStatus } from '../utils/option-parsers.js';
 import { writeStderr, writeStdout } from '../utils/output.js';
 
 function formatTruncated(val: unknown, maxLen = 100): string {
-  if (val === undefined) return '';
+  if (val === undefined) {
+    return '';
+  }
   const parsed = typeof val === 'string' ? val : JSON.stringify(val);
   return parsed.length > maxLen
     ? parsed.substring(0, maxLen - 3) + '...'
@@ -139,8 +141,12 @@ export const traceList = new Command('trace:list')
           writeStdout(`Status:   ${status}`);
           writeStdout(`Time:     ${time}`);
           writeStdout(`Duration: ${duration}`);
-          if (inputStr) writeStdout(`Input:    ${inputStr}`);
-          if (outputStr) writeStdout(`Output:   ${outputStr}`);
+          if (inputStr) {
+            writeStdout(`Input:    ${inputStr}`);
+          }
+          if (outputStr) {
+            writeStdout(`Output:   ${outputStr}`);
+          }
 
           writeStdout('---');
         });

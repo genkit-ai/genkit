@@ -206,9 +206,15 @@ function normalizeFinishReason(
   finishReason?: string,
   error?: RuntimeError
 ): FinishReason | undefined {
-  if (error || finishReason === 'failed') return 'failed';
-  if (finishReason === 'cancelled') return 'aborted';
-  if (finishReason === undefined) return undefined;
+  if (error || finishReason === 'failed') {
+    return 'failed';
+  }
+  if (finishReason === 'cancelled') {
+    return 'aborted';
+  }
+  if (finishReason === undefined) {
+    return undefined;
+  }
   const parsed = FinishReasonSchema.safeParse(finishReason);
   return parsed.success ? parsed.data : 'unknown';
 }
@@ -251,7 +257,9 @@ export function isExcludedFromTrajectory(span: SpanData): boolean {
 
 /** Extracts text from an array of Parts. */
 export function extractTextFromParts(parts: Part[] | undefined): string {
-  if (!Array.isArray(parts)) return '';
+  if (!Array.isArray(parts)) {
+    return '';
+  }
   return parts
     .map((p) => (typeof p?.text === 'string' ? p.text : ''))
     .filter(Boolean)
@@ -266,18 +274,24 @@ export function aggregateUsage(
   const result: Record<string, unknown> = {};
   const custom: Record<string, number> = {};
   for (const u of usages) {
-    if (!u) continue;
+    if (!u) {
+      continue;
+    }
     for (const [k, v] of Object.entries(u)) {
       if (typeof v === 'number') {
         result[k] = ((result[k] as number) ?? 0) + v;
       } else if (k === 'custom' && v && typeof v === 'object') {
         for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
-          if (typeof cv === 'number') custom[ck] = (custom[ck] ?? 0) + cv;
+          if (typeof cv === 'number') {
+            custom[ck] = (custom[ck] ?? 0) + cv;
+          }
         }
       }
     }
   }
-  if (Object.keys(custom).length > 0) result.custom = custom;
+  if (Object.keys(custom).length > 0) {
+    result.custom = custom;
+  }
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
@@ -298,7 +312,9 @@ export function normalizeParts(content: unknown): Part[] {
  * so repeated history messages can be deduplicated.
  */
 export function messageSignature(msg?: MessageData): string {
-  if (!msg) return '';
+  if (!msg) {
+    return '';
+  }
   const simplifiedParts = normalizeParts(msg.content).map(
     ({ metadata: _metadata, ...rest }) => rest
   );

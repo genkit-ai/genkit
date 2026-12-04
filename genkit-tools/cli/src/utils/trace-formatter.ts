@@ -122,7 +122,9 @@ function formatMessageContent(
 }
 
 function hasMessages(val: unknown): boolean {
-  if (!val || typeof val !== 'object') return false;
+  if (!val || typeof val !== 'object') {
+    return false;
+  }
 
   // Try to parse array elements directly
   if (Array.isArray(val)) {
@@ -146,7 +148,9 @@ function formatCompactValue(
   childPrefix: string = '',
   keyName?: string
 ): string[] {
-  if (val === undefined || val === null) return [];
+  if (val === undefined || val === null) {
+    return [];
+  }
 
   // 1. Matches MessageSchema -> format as Message
   const msgRes = MessageSchema.safeParse(val);
@@ -180,7 +184,9 @@ function formatCompactValue(
   // 4. Array -> Recurse on items
   if (Array.isArray(val)) {
     if (val.length === 0) {
-      if (keyName) return [`${childPrefix}${keyName}: []`];
+      if (keyName) {
+        return [`${childPrefix}${keyName}: []`];
+      }
       return [];
     }
     const lines: string[] = [];
@@ -223,7 +229,9 @@ function formatCompactValue(
   const obj = val as Record<string, unknown>;
   const keys = Object.keys(obj);
   if (keys.length === 0) {
-    if (keyName) return [`${childPrefix}${keyName}: {}`];
+    if (keyName) {
+      return [`${childPrefix}${keyName}: {}`];
+    }
     return [];
   }
 
@@ -237,7 +245,9 @@ function formatCompactValue(
 
   if (containsSpecial) {
     for (const [k, v] of Object.entries(obj)) {
-      if (v === undefined || v === null) continue;
+      if (v === undefined || v === null) {
+        continue;
+      }
       lines.push(...formatCompactValue(v, propPrefix, k));
     }
   } else {
@@ -271,9 +281,15 @@ function renderSpanTree(
     span.spanId;
 
   let header = `${prefix}${connector}${name}`;
-  if (type) header += ` (${type})`;
-  if (duration) header += ` [${duration}]`;
-  if (status) header += ` ${status}`;
+  if (type) {
+    header += ` (${type})`;
+  }
+  if (duration) {
+    header += ` [${duration}]`;
+  }
+  if (status) {
+    header += ` ${status}`;
+  }
 
   lines.push(header);
 
@@ -286,8 +302,12 @@ function renderSpanTree(
     | { type: 'input' | 'output'; data: unknown }
     | { type: 'child'; data: NestedSpanData }
   )[] = [];
-  if (rawInput !== undefined) items.push({ type: 'input', data: rawInput });
-  if (rawOutput !== undefined) items.push({ type: 'output', data: rawOutput });
+  if (rawInput !== undefined) {
+    items.push({ type: 'input', data: rawInput });
+  }
+  if (rawOutput !== undefined) {
+    items.push({ type: 'output', data: rawOutput });
+  }
   children.forEach((c) => items.push({ type: 'child', data: c }));
 
   items.forEach((item, index) => {
@@ -334,7 +354,9 @@ function renderSpanTree(
 export function formatTraceTree(trace: TraceData): string {
   const lines: string[] = [];
   lines.push(`Trace ID: ${trace.traceId}`);
-  if (trace.displayName) lines.push(`Name:     ${trace.displayName}`);
+  if (trace.displayName) {
+    lines.push(`Name:     ${trace.displayName}`);
+  }
   if (trace.startTime) {
     lines.push(`Time:     ${new Date(trace.startTime).toLocaleString()}`);
     if (trace.endTime) {

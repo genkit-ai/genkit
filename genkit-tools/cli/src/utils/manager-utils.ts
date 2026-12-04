@@ -355,8 +355,12 @@ export async function waitForRuntime(
       processExitedPromise,
     ]);
   } finally {
-    if (unsubscribe) unsubscribe();
-    if (timeoutId) clearTimeout(timeoutId);
+    if (unsubscribe) {
+      unsubscribe();
+    }
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
     // Suppress unhandled rejection if the process exits after waitForRuntime settles.
     void processExitedPromise?.catch(() => {});
   }
@@ -401,7 +405,9 @@ export async function waitForActionKeys(
   }: WaitForActionKeysOptions = {}
 ): Promise<void> {
   const requiredKeys = keys.filter((k) => !!k);
-  if (requiredKeys.length === 0) return;
+  if (requiredKeys.length === 0) {
+    return;
+  }
 
   const deadline = Date.now() + timeoutMs;
 
@@ -426,7 +432,9 @@ export async function waitForActionKeys(
       const actions = await manager.listActions();
       const registered = Object.keys(actions);
       const missing = requiredKeys.filter((k) => !registered.includes(k));
-      if (missing.length === 0) return;
+      if (missing.length === 0) {
+        return;
+      }
 
       if (registered.length !== lastCount) {
         // Still registering actions; reset the stability window.
