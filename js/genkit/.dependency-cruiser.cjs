@@ -54,8 +54,25 @@ module.exports = {
       comment:
         'Top-level src/*.ts files are public entry points. Internals import each other directly.',
       severity: 'error',
-      from: { path: '^src/(core|ai|client)/' },
+      from: { path: '^src/(core|ai|client|http)/' },
       to: { path: '^src/[^/]+[.]ts$' },
+    },
+    {
+      name: 'http-web-standard',
+      comment:
+        'genkit/http runs on any Fetch API runtime (Workers, Deno, Bun, edge), ' +
+        'so it must not import Node builtins. Node-only code goes in src/http/node/.',
+      severity: 'error',
+      from: { path: '^src/http([.]ts$|/)', pathNot: '^src/http/node/' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'internals-not-to-http',
+      comment:
+        'src/http serves actions over HTTP; the runtime must not depend on it.',
+      severity: 'error',
+      from: { path: '^src/(core|ai|client)/' },
+      to: { path: '^src/http/' },
     },
     {
       name: 'client-browser-safe',
