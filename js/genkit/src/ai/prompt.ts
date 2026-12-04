@@ -144,6 +144,15 @@ export type PromptGenerateOptions<
 > = Omit<GenerateOptions<O, CustomOptions>, 'prompt' | 'system'>;
 
 /**
+ * Stream options of a prompt. Same as {@link PromptGenerateOptions}, minus
+ * `background`: a background call returns an operation, not a stream.
+ */
+export type PromptStreamOptions<
+  O extends GenkitSchema = GenkitSchema,
+  CustomOptions extends GenkitSchema = GenkitSchema,
+> = Omit<PromptGenerateOptions<O, CustomOptions>, 'background'>;
+
+/**
  * A prompt that can be executed as a function.
  */
 export interface ExecutablePrompt<
@@ -174,7 +183,7 @@ export interface ExecutablePrompt<
    */
   stream(
     input?: I,
-    opts?: PromptGenerateOptions<O, CustomOptions>
+    opts?: PromptStreamOptions<O, CustomOptions>
   ): GenerateStreamResponse<InferOutput<O>>;
 
   /**
@@ -517,7 +526,7 @@ function wrapInExecutablePrompt<
 
   executablePrompt.stream = (
     input?: InferInput<I>,
-    opts?: PromptGenerateOptions<O, CustomOptions>
+    opts?: PromptStreamOptions<O, CustomOptions>
   ): GenerateStreamResponse<InferOutput<O>> => {
     return generateStream(
       wrapOpts.registry,

@@ -35,6 +35,7 @@ import {
   type GenerateMiddlewareArgument,
 } from '../../../src/ai/generate/middleware.js';
 import {
+  defineBackgroundModel,
   defineModel,
   type GenerateResponseData,
   type ModelAction,
@@ -421,6 +422,35 @@ describe('toGenerateActionOptions', () => {
     assert.strictEqual(actionOptions.output?.format, 'json');
     assert.ok(actionOptions.output?.jsonSchema);
     assert.doesNotThrow(() => JSON.stringify(actionOptions));
+  });
+
+  it('sets `background` only for background calls', async () => {
+    const registry = new Registry();
+    defineModel(registry, { name: 'dual' }, async () => ({}));
+    defineBackgroundModel(registry, {
+      name: 'dual',
+      async start() {
+        return { id: '123' };
+      },
+      async check(operation) {
+        return operation;
+      },
+    });
+
+    const regular = await toGenerateActionOptions(registry, {
+      model: 'dual',
+      prompt: 'hello',
+    });
+    assert.strictEqual(regular.model, 'dual');
+    assert.ok(!('background' in regular));
+
+    const background = await toGenerateActionOptions(registry, {
+      model: 'dual',
+      prompt: 'hello',
+      background: true,
+    });
+    assert.strictEqual(background.model, 'dual');
+    assert.strictEqual(background.background, true);
   });
 });
 

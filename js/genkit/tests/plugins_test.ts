@@ -163,6 +163,26 @@ describe('plugins', () => {
       ])
     );
   });
+
+  it('resolves only the action type picked by `background`', async () => {
+    // The plugin resolves any name as either type, so a lookup of the other
+    // type would show up as a registered action.
+    const { operation } = await ai.generate({
+      model: 'myPlugin/either',
+      prompt: 'hi',
+      background: true,
+    });
+    assert.strictEqual(operation?.id, 'abc');
+    assert.strictEqual(operation?.action, '/background-model/myPlugin/either');
+    // The action key is namespaced, so the check action can be found.
+    const checked = await ai.checkOperation(operation!);
+    assert.strictEqual(checked.action, '/background-model/myPlugin/either');
+
+    const resolved = Object.keys(await ai.registry.listActions()).filter((a) =>
+      a.endsWith('/myPlugin/either')
+    );
+    assert.deepStrictEqual(resolved, ['/background-model/myPlugin/either']);
+  });
 });
 
 describe('plugin resolve', () => {
