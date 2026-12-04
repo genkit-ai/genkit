@@ -217,7 +217,7 @@ export function makeTrace(
   spans: SpanData[],
   overrides: Partial<TraceData> = {}
 ): TraceData {
-  const traceId = overrides.traceId ?? spans[0]?.traceId ?? 'trace-1';
+  const traceId = overrides.traceId ?? spans.at(0)?.traceId ?? 'trace-1';
   const keyedSpans: Record<string, SpanData> = {};
   let minStart = Number.POSITIVE_INFINITY;
   let maxEnd = 0;

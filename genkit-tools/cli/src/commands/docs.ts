@@ -109,7 +109,9 @@ export const docsRead = new Command('docs:read')
   .action(async (filePath) => {
     try {
       const documents = await loadDocs();
-      const doc = documents[filePath];
+      const doc = Object.hasOwn(documents, filePath)
+        ? documents[filePath]
+        : undefined;
       if (!doc) {
         logger.error(`Document not found: ${filePath}`);
         process.exitCode = 1;

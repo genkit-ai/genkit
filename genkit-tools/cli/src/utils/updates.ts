@@ -69,11 +69,12 @@ interface GCSLatestResponse {
   lastUpdated: string;
   platforms: Record<
     string,
-    {
-      url: string;
-      version: string;
-      versionedUrl: string;
-    }
+    | {
+        url: string;
+        version: string;
+        versionedUrl: string;
+      }
+    | undefined
   >;
 }
 
@@ -81,9 +82,9 @@ interface GCSLatestResponse {
  * Interface for npm registry response
  */
 interface NpmRegistryResponse {
-  'dist-tags': {
-    latest: string;
-    [key: string]: string;
+  'dist-tags'?: {
+    latest?: string;
+    [key: string]: string | undefined;
   };
   versions: Record<string, unknown>;
 }
@@ -150,7 +151,7 @@ export async function getLatestVersionFromNpm(
     }
 
     throw new GenkitToolsError(
-      `Failed to fetch npm versions: ${(error as Error)?.message ?? String(error)}`
+      `Failed to fetch npm versions: ${error instanceof Error ? error.message : String(error)}`
     );
   }
 }

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import type { TraceData } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { yellow } from 'colorette';
@@ -47,7 +48,9 @@ export const traceGet = new Command('trace:get')
 
     const runAction = async (manager: BaseRuntimeManager) => {
       try {
-        const response = await manager.getTrace({ traceId });
+        const response = (await manager.getTrace({
+          traceId,
+        })) as TraceData | undefined;
         if (!response) {
           logger.error(`Trace with ID '${traceId}' not found.`);
           process.exitCode = 1;

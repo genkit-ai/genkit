@@ -201,15 +201,19 @@ function collectChildTrajectories(
 }
 
 function bundleStartTime(bundle: TrajectoryBundle): number {
-  return bundle.trajectories[bundle.rootTrajectoryId]?.startTime ?? 0;
+  return Object.hasOwn(bundle.trajectories, bundle.rootTrajectoryId)
+    ? bundle.trajectories[bundle.rootTrajectoryId].startTime
+    : 0;
 }
 
 function mergeSortedTrajectoryBundles(
   sortedBundles: TrajectoryBundle[]
 ): TrajectoryBundle {
   const validEntries = sortedBundles.flatMap((bundle) => {
-    const root = bundle.trajectories[bundle.rootTrajectoryId];
-    return root ? [{ bundle, root }] : [];
+    if (!Object.hasOwn(bundle.trajectories, bundle.rootTrajectoryId)) {
+      return [];
+    }
+    return [{ bundle, root: bundle.trajectories[bundle.rootTrajectoryId] }];
   });
 
   if (validEntries.length === 0) {
@@ -321,9 +325,7 @@ function extractTraceResumeContext(
   const spans = collectPrunedTraceSpans(trace);
   const inputs = spans
     .filter((s) => !isToolSpan(s))
-    .map((s) =>
-      parseSpanObject<ParsedSpanInput>(s.attributes?.['genkit:input'])
-    )
+    .map((s) => parseSpanObject<ParsedSpanInput>(s.attributes['genkit:input']))
     .filter((i): i is ParsedSpanInput => i !== undefined);
   const resumeDecisions = collectScopeResumeDecisions(inputs);
   if (resumeDecisions.length === 0) {
@@ -332,7 +334,7 @@ function extractTraceResumeContext(
 
   const restartedToolSpans = spans.filter(
     (s) =>
-      isToolSpan(s) && s.attributes?.['genkit:metadata:resumed'] !== undefined
+      isToolSpan(s) && s.attributes['genkit:metadata:resumed'] !== undefined
   );
   return {
     resumeDecisions,

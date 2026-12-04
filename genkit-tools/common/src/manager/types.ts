@@ -28,14 +28,14 @@ export class GenkitToolsError extends Error {
   formatError(): string {
     let msg = this.message;
     if (this.data) {
-      if (this.data?.message) {
-        msg += `Genkit Error: ${this.data?.message}`;
+      if (this.data.message) {
+        msg += `Genkit Error: ${this.data.message}`;
       }
-      if (this.data?.stack) {
-        msg += `\nStack Trace:\n${this.data?.stack}`;
+      if (this.data.stack) {
+        msg += `\nStack Trace:\n${this.data.stack}`;
       }
-      if (this.data?.details) {
-        msg += `\nDetails:\n${JSON.stringify(this.data?.details)}`;
+      if (this.data.details) {
+        msg += `\nDetails:\n${JSON.stringify(this.data.details)}`;
       }
     } else if (this.stack) {
       msg += `\nStack Trace:\n${this.stack}`;

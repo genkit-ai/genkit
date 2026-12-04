@@ -180,9 +180,7 @@ export function extractSpanRuntimeError(
     return toRuntimeError(out.error);
   }
   if (getSpanStatus(span) === '✖') {
-    const rawErrAttr = parseSpanJson<unknown>(
-      span.attributes?.['genkit:error']
-    );
+    const rawErrAttr = parseSpanJson<unknown>(span.attributes['genkit:error']);
     if (
       rawErrAttr &&
       typeof rawErrAttr === 'object' &&
@@ -224,7 +222,7 @@ function normalizeFinishReason(
  */
 export function getModelOutputData(modelSpan: SpanData): ModelOutputData {
   const out = parseSpanObject<ParsedSpanOutput>(
-    modelSpan.attributes?.['genkit:output']
+    modelSpan.attributes['genkit:output']
   );
   const candidate = out?.candidates?.[0];
   const error = extractSpanRuntimeError(
@@ -249,14 +247,16 @@ export function getModelOutputData(modelSpan: SpanData): ModelOutputData {
 export function isExcludedFromTrajectory(span: SpanData): boolean {
   const attrs = span.attributes;
   return (
-    isTruthyAttr(attrs?.['genkit:metadata:trajectory:exclude']) ||
-    PROMPT_SPAN_TYPES.has(attrs?.['genkit:metadata:subtype']) ||
-    PROMPT_SPAN_TYPES.has(attrs?.['genkit:type'])
+    isTruthyAttr(attrs['genkit:metadata:trajectory:exclude']) ||
+    PROMPT_SPAN_TYPES.has(attrs['genkit:metadata:subtype']) ||
+    PROMPT_SPAN_TYPES.has(attrs['genkit:type'])
   );
 }
 
 /** Extracts text from an array of Parts. */
-export function extractTextFromParts(parts: Part[] | undefined): string {
+export function extractTextFromParts(
+  parts: Array<Part | null | undefined> | undefined
+): string {
   if (!Array.isArray(parts)) {
     return '';
   }
@@ -277,9 +277,9 @@ export function aggregateUsage(
     if (!u) {
       continue;
     }
-    for (const [k, v] of Object.entries(u)) {
+    for (const [k, v] of Object.entries(u) as Array<[string, unknown]>) {
       if (typeof v === 'number') {
-        result[k] = ((result[k] as number) ?? 0) + v;
+        result[k] = ((result[k] as number | undefined) ?? 0) + v;
       } else if (k === 'custom' && v && typeof v === 'object') {
         for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
           if (typeof cv === 'number') {
@@ -311,7 +311,7 @@ export function normalizeParts(content: unknown): Part[] {
  * Computes a deterministic signature for a message's role and non-metadata content
  * so repeated history messages can be deduplicated.
  */
-export function messageSignature(msg?: MessageData): string {
+export function messageSignature(msg?: Partial<MessageData>): string {
   if (!msg) {
     return '';
   }

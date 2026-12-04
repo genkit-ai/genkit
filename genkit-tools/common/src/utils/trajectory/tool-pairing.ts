@@ -16,6 +16,7 @@
 
 import type { RuntimeError } from '../../types/error.js';
 import type {
+  MessageData,
   NestedSpanData,
   Part,
   ToolRequestPart,
@@ -67,7 +68,7 @@ export interface ToolPairingContext {
  * so earlier `toolRequest` steps can look ahead and pair with their responses.
  */
 export function collectToolResponses(
-  inputs: ParsedSpanInput[]
+  inputs: Array<ParsedSpanInput | null | undefined>
 ): ToolResponseEntry[] {
   const responses: ToolResponseEntry[] = [];
   const seenKeys = new Set<string>();
@@ -82,11 +83,11 @@ export function collectToolResponses(
         : 'message' in input && input.message
           ? [input.message]
           : [];
-    for (const msg of messages) {
+    for (const msg of messages as Array<MessageData | null | undefined>) {
       if (msg?.role !== 'tool' || !Array.isArray(msg.content)) {
         continue;
       }
-      for (const part of msg.content) {
+      for (const part of msg.content as Array<Part | null | undefined>) {
         if (!part?.toolResponse) {
           continue;
         }
@@ -112,8 +113,8 @@ export function collectToolResponses(
 function isToolV2Span(span: NestedSpanData): boolean {
   const attrs = span.attributes;
   return (
-    attrs?.['genkit:metadata:subtype'] === 'tool.v2' ||
-    attrs?.['genkit:type'] === 'tool.v2' ||
+    attrs['genkit:metadata:subtype'] === 'tool.v2' ||
+    attrs['genkit:type'] === 'tool.v2' ||
     getSpanName(span).startsWith('/tool.v2/')
   );
 }
@@ -136,7 +137,7 @@ export function parseToolSpanResult(span?: NestedSpanData): {
   output?: unknown;
   content?: Part[];
 } {
-  const parsed = parseSpanJson(span?.attributes?.['genkit:output']);
+  const parsed = parseSpanJson(span?.attributes['genkit:output']);
   if (
     span &&
     isToolV2Span(span) &&
@@ -185,7 +186,7 @@ function claimMatchingToolSpan(
   const unclaimed = toolSpans.filter(
     (ts) =>
       !ctx.claimedToolSpanIds.has(ts.spanId) &&
-      ts.attributes?.['genkit:metadata:resumed'] === undefined
+      ts.attributes['genkit:metadata:resumed'] === undefined
   );
   const exactMatched = unclaimed.filter(
     (ts) => shortToolName(getSpanName(ts)) === reqShortName
@@ -253,22 +254,17 @@ export function pairStepToolActions(
   if (!Array.isArray(toolRequestParts)) {
     return [];
   }
-  return toolRequestParts
-    .map((part, idx) => {
-      if (!part?.toolRequest) {
-        return null;
-      }
-      return buildSingleToolAction(
-        part,
-        idx,
-        modelSpan,
-        nextModelSpan,
-        turnIndex,
-        finishReason,
-        ctx
-      );
-    })
-    .filter((action): action is TrajectoryAction => action !== null);
+  return toolRequestParts.map((part, idx) =>
+    buildSingleToolAction(
+      part,
+      idx,
+      modelSpan,
+      nextModelSpan,
+      turnIndex,
+      finishReason,
+      ctx
+    )
+  );
 }
 
 function buildSingleToolAction(
@@ -297,7 +293,7 @@ function buildSingleToolAction(
     (r) => r.part.toolResponse.name
   );
 
-  const spanInput = parseSpanJson(matchedSpan?.attributes?.['genkit:input']);
+  const spanInput = parseSpanJson(matchedSpan?.attributes['genkit:input']);
   const spanResult = parseToolSpanResult(matchedSpan);
   const input = req.input !== undefined ? req.input : spanInput;
   let output =
@@ -311,7 +307,7 @@ function buildSingleToolAction(
     spanResult.content ??
     (respContent && respContent.length > 0 ? respContent : undefined);
 
-  const rawErr = matchedSpan?.attributes?.['genkit:error'];
+  const rawErr = matchedSpan?.attributes['genkit:error'];
   const errAttr =
     (typeof rawErr === 'string' ? rawErr : undefined) ||
     matchedSpan?.status?.message;

@@ -46,9 +46,7 @@ describe('RuntimeManagerV2', () => {
   });
 
   afterEach(async () => {
-    if (wsClient) {
-      wsClient.close();
-    }
+    (wsClient as WebSocket | undefined)?.close();
     // Clean up server
     await manager.stop();
   });

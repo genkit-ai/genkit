@@ -92,7 +92,9 @@ export const traceList = new Command('trace:list')
           filter,
         };
 
-        const response = await manager.listTraces(listRequest);
+        const response = (await manager.listTraces(listRequest)) as
+          | Partial<Awaited<ReturnType<BaseRuntimeManager['listTraces']>>>
+          | undefined;
 
         if (!response || !response.traces || response.traces.length === 0) {
           writeStderr('No traces found.');
@@ -120,7 +122,9 @@ export const traceList = new Command('trace:list')
 
           const rootSpan = stackTraceSpans(trace);
           if (rootSpan) {
-            const attrs = rootSpan.attributes || {};
+            const attrs =
+              (rootSpan.attributes as Record<string, unknown> | undefined) ??
+              {};
             status =
               (attrs['genkit:state'] as string) ||
               (rootSpan.status?.code !== undefined

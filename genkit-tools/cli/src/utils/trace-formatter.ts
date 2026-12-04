@@ -51,7 +51,7 @@ function formatPart(part: Part): FormattedPart | null {
       text: `Tool Output [${tr.name}]: ${outStr}`,
     };
   }
-  if (part.text !== undefined && part.text !== null) {
+  if (part.text !== undefined) {
     return { type: 'text', text: part.text };
   }
   if (part.media) {
@@ -272,13 +272,12 @@ function renderSpanTree(
   const connector = isLast ? '└─ ' : '├─ ';
   const childPrefix = prefix + (isLast ? '   ' : '│  ');
 
+  const attrs = (span.attributes as Record<string, unknown> | undefined) ?? {};
   const type = getSpanType(span);
   const duration = formatDuration(span.startTime, span.endTime);
   const status = getSpanStatus(span);
   const name =
-    span.displayName ||
-    (span.attributes?.['genkit:name'] as string) ||
-    span.spanId;
+    span.displayName || (attrs['genkit:name'] as string) || span.spanId;
 
   let header = `${prefix}${connector}${name}`;
   if (type) {
@@ -293,13 +292,13 @@ function renderSpanTree(
 
   lines.push(header);
 
-  const attrs = span.attributes || {};
   const rawInput = attrs['genkit:input'];
   const rawOutput = attrs['genkit:output'];
   const children = span.spans || [];
 
   const items: (
-    | { type: 'input' | 'output'; data: unknown }
+    | { type: 'input'; data: unknown }
+    | { type: 'output'; data: unknown }
     | { type: 'child'; data: NestedSpanData }
   )[] = [];
   if (rawInput !== undefined) {
@@ -339,7 +338,7 @@ function renderSpanTree(
           lines.push(`${itemPrefix}${compactOutput[i]}`);
         }
       }
-    } else if (item.type === 'child') {
+    } else {
       lines.push(...renderSpanTree(item.data, childPrefix, itemIsLast));
     }
   });
@@ -383,11 +382,13 @@ export function cleanTraceJson(
   trace: TraceData,
   keepBase64: boolean
 ): TraceData {
-  const result: TraceData = JSON.parse(JSON.stringify(trace));
-  if (result.spans) {
-    for (const spanId of Object.keys(result.spans)) {
-      const span = result.spans[spanId];
-      if (span && span.attributes) {
+  const result = JSON.parse(JSON.stringify(trace)) as TraceData;
+  const spans = result.spans as
+    Record<string, Partial<TraceData['spans'][string]> | undefined> | undefined;
+  if (spans) {
+    for (const spanId of Object.keys(spans)) {
+      const span = spans[spanId];
+      if (span?.attributes) {
         for (const [key, value] of Object.entries(span.attributes)) {
           span.attributes[key] = parseAndSanitizeJson(value, keepBase64);
         }

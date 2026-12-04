@@ -70,15 +70,15 @@ export const logList = new Command('log:list')
           filter.spanId = options.spanId;
         }
         if (options.severity) {
-          const severities: Record<string, number> = {
-            trace: 1,
-            debug: 5,
-            info: 9,
-            warn: 13,
-            error: 17,
-            fatal: 21,
-          };
-          const num = severities[options.severity.toLowerCase()];
+          const severities = new Map<string, number>([
+            ['trace', 1],
+            ['debug', 5],
+            ['info', 9],
+            ['warn', 13],
+            ['error', 17],
+            ['fatal', 21],
+          ]);
+          const num = severities.get(options.severity.toLowerCase());
           if (num !== undefined) {
             filter.severityNumber = num;
           } else {
@@ -93,7 +93,9 @@ export const logList = new Command('log:list')
           filter: Object.keys(filter).length > 0 ? filter : undefined,
         };
 
-        const response = await manager.listLogs(listRequest);
+        const response = (await manager.listLogs(listRequest)) as
+          | Partial<Awaited<ReturnType<BaseRuntimeManager['listLogs']>>>
+          | undefined;
 
         if (!response || !response.logs || response.logs.length === 0) {
           writeStderr('No logs found.');
@@ -177,7 +179,8 @@ function formatBody(value: unknown): string {
     strValue = String(value);
   } else {
     try {
-      strValue = JSON.stringify(value) ?? '[Object]';
+      const stringified = JSON.stringify(value) as string | undefined;
+      strValue = stringified ?? '[Object]';
     } catch {
       strValue = '[Object]';
     }

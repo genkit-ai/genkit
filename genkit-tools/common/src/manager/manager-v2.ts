@@ -685,10 +685,10 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
   async listValues(
     input: apis.ListValuesRequest
   ): Promise<Record<string, unknown>> {
-    const runtimeId = input?.runtimeId || this.getMostRecentRuntime()?.id;
+    const runtimeId = input.runtimeId || this.getMostRecentRuntime()?.id;
     if (!runtimeId) {
       throw new Error(
-        input?.runtimeId
+        input.runtimeId
           ? `No runtime found with ID ${input.runtimeId}.`
           : 'No runtimes found. Make sure your app is running using `genkit start -- ...`. See getting started documentation.'
       );

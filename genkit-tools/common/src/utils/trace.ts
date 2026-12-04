@@ -61,21 +61,22 @@ export function stackTraceSpans(
   trace: TraceData,
   options?: StackTraceSpansOptions
 ): NestedSpanData | undefined {
-  if (!trace.spans || Object.keys(trace.spans).length === 0) {
+  const spans = trace.spans as Record<string, SpanData> | undefined;
+  if (!spans || Object.keys(spans).length === 0) {
     return undefined;
   }
   let rootSpan: NestedSpanData | undefined = undefined;
 
   const treeSpans: Map<string, NestedSpanData> = new Map();
-  Object.values(trace.spans).forEach((span) => {
+  for (const span of Object.values(spans)) {
     treeSpans.set(span.spanId, { spans: [], ...span });
     if (!span.parentSpanId) {
       rootSpan = treeSpans.get(span.spanId);
     }
-  });
+  }
 
   // Build the tree of spans.
-  treeSpans.forEach((span) => {
+  for (const span of treeSpans.values()) {
     if (span.parentSpanId && span.spanId !== rootSpan?.spanId) {
       const parent = treeSpans.get(span.parentSpanId);
       if (parent) {
@@ -87,14 +88,14 @@ export function stackTraceSpans(
         rootSpan = span;
       }
     }
-  });
+  }
 
   // Sort children by start times for each span.
-  treeSpans.forEach((span) => {
+  for (const span of treeSpans.values()) {
     if (span.spans) {
       sortSpansChronologically(span.spans);
     }
-  });
+  }
 
   return rootSpan && options?.exclude
     ? pruneSpanSubtree(rootSpan, options.exclude)
@@ -103,7 +104,7 @@ export function stackTraceSpans(
 
 /** Extracts the display type/subtype of a span. */
 export function getSpanType(span: SpanData): string {
-  const attrs = span.attributes || {};
+  const attrs = span.attributes;
   const kind = span.spanKind;
   let kindStr = 'span';
   if (typeof kind === 'string') {
@@ -121,7 +122,7 @@ export function getSpanType(span: SpanData): string {
 
 /** Extracts the status icon ('✔', '✖', or '') of a span. */
 export function getSpanStatus(span: SpanData): string {
-  const attrs = span.attributes || {};
+  const attrs = span.attributes;
   const state = attrs['genkit:state'] as string;
   if (state) {
     if (state.toLowerCase() === 'success') {
@@ -169,7 +170,7 @@ export function parseSpanJson<T = unknown>(
 export function getSpanName(span: SpanData): string {
   return (
     span.displayName ||
-    (span.attributes?.['genkit:name'] as string | undefined) ||
+    (span.attributes['genkit:name'] as string | undefined) ||
     ''
   );
 }
@@ -177,8 +178,8 @@ export function getSpanName(span: SpanData): string {
 function hasSpanTypeOrSubtype(span: SpanData, target: string): boolean {
   const attrs = span.attributes;
   return (
-    attrs?.['genkit:metadata:subtype'] === target ||
-    attrs?.['genkit:type'] === target
+    attrs['genkit:metadata:subtype'] === target ||
+    attrs['genkit:type'] === target
   );
 }
 
@@ -239,8 +240,8 @@ export function shortToolName(rawName?: string): string {
 
 function getSpanSessionId(span: SpanData): string | undefined {
   const sid =
-    span.attributes?.['genkit:metadata:agent:sessionId'] ??
-    span.attributes?.['session.id'];
+    span.attributes['genkit:metadata:agent:sessionId'] ??
+    span.attributes['session.id'];
   return typeof sid === 'string' && sid.length > 0 ? sid : undefined;
 }
 
@@ -249,7 +250,7 @@ function getSpanDepth(span: SpanData, spans: Record<string, SpanData>): number {
   const visited = new Set<string>();
   for (
     let p = span.parentSpanId;
-    p && spans[p] && !visited.has(p);
+    p && Object.hasOwn(spans, p) && !visited.has(p);
     p = spans[p].parentSpanId
   ) {
     visited.add(p);
@@ -276,7 +277,7 @@ export function extractSessionIdFromTrace(
   candidates.sort(
     (a, b) =>
       a.depth - b.depth ||
-      (a.span.startTime ?? 0) - (b.span.startTime ?? 0) ||
+      a.span.startTime - b.span.startTime ||
       a.span.spanId.localeCompare(b.span.spanId)
   );
   return candidates[0]?.sid;

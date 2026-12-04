@@ -154,10 +154,10 @@ export class LocalFileDatasetStore implements DatasetStore {
     }
 
     const metadataMap = await this.getMetadataMap();
-    const prevMetadata = metadataMap[datasetId];
-    if (!prevMetadata) {
+    if (!Object.hasOwn(metadataMap, datasetId)) {
       throw new Error(`Update dataset failed: dataset metadata not found`);
     }
+    const prevMetadata = metadataMap[datasetId];
     const patch = this.getDatasetFromInferenceDataset(data ?? []);
     let newSize = prevMetadata.size;
     if (patch.length > 0) {

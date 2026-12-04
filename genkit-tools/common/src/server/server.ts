@@ -118,7 +118,7 @@ const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
 
       const durationMs = Date.now() - start;
       const status =
-        res.statusCode >= 200 && res.statusCode < 400 && !res.locals?.hasError
+        res.statusCode >= 200 && res.statusCode < 400 && !res.locals.hasError
           ? 'success'
           : 'failure';
 

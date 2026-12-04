@@ -134,7 +134,7 @@ describe('trace utils', () => {
 
     it('prunes excluded spans and their descendant subtrees', () => {
       const root = stackTraceSpans(PRUNE_BASELINE_TRACE, {
-        exclude: (s) => Boolean(s.attributes?.['skipMe']),
+        exclude: (s) => Boolean(s.attributes['skipMe']),
       });
 
       expect(root?.spanId).toBe('agent');

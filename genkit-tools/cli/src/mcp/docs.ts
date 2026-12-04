@@ -142,7 +142,7 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
       const content = [] as ContentBlock[];
 
       // filePaths is required by Zod schema, but check length just in case
-      if (!filePaths || !filePaths.length) {
+      if (filePaths.length === 0) {
         return {
           content: [
             {
@@ -155,8 +155,11 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
       }
 
       for (const file of filePaths) {
-        if (documents[file]) {
-          content.push({ type: 'text', text: documents[file].text });
+        const doc = Object.hasOwn(documents, file)
+          ? documents[file]
+          : undefined;
+        if (doc) {
+          content.push({ type: 'text', text: doc.text });
         } else {
           content.push({
             type: 'text',

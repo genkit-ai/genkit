@@ -32,7 +32,7 @@ type SpanOverrides = Partial<Omit<SpanData, 'attributes'>> & {
   attributes?: Record<string, unknown>;
 };
 
-function stringifyIfDefined(val: unknown): Record<string, string> {
+function stringifyIfDefined(val: unknown): { value?: string } {
   return val !== undefined ? { value: JSON.stringify(val) } : {};
 }
 

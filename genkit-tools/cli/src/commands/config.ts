@@ -67,8 +67,11 @@ config
     }
 
     const userSettings = getUserSettings();
-    if (userSettings[tag] !== undefined) {
-      writeStdout(String(userSettings[tag]));
+    const settingValue = Object.hasOwn(userSettings, tag)
+      ? userSettings[tag]
+      : undefined;
+    if (settingValue !== undefined) {
+      writeStdout(String(settingValue));
     } else {
       writeStderr(clc.italic('(unset)'));
     }

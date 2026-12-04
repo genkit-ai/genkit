@@ -71,7 +71,7 @@ function toRestartDecision(
   if (!tr || typeof tr.name !== 'string') {
     return undefined;
   }
-  const resumedMeta = part?.metadata?.['resumed'];
+  const resumedMeta = part.metadata?.['resumed'];
   if (!fallbackToInput && resumedMeta === undefined) {
     return undefined;
   }
@@ -111,7 +111,9 @@ export function extractResumeDecisionsFromInput(
   return decisions;
 }
 
-function extractMessageResumeDecisions(messages?: MessageData[]): {
+function extractMessageResumeDecisions(
+  messages?: Array<MessageData | null | undefined>
+): {
   explicit: ResumeDecision[];
   resumedToolFallbacks: ResumeDecision[];
 } {
@@ -126,11 +128,11 @@ function extractMessageResumeDecisions(messages?: MessageData[]): {
     }
     const isResumedToolMsg =
       msg.role === 'tool' && Boolean(msg.metadata?.['resumed']);
-    for (const part of msg.content) {
-      if (part?.metadata?.['source'] === 'pending') {
+    for (const part of msg.content as Array<Part | null | undefined>) {
+      if (!part || part.metadata?.['source'] === 'pending') {
         continue;
       }
-      if (msg.role === 'tool' && part?.metadata?.['interruptResponse']) {
+      if (msg.role === 'tool' && part.metadata?.['interruptResponse']) {
         const dec = toRespondDecision(part);
         if (dec) {
           explicit.push(dec);
@@ -153,7 +155,7 @@ function extractMessageResumeDecisions(messages?: MessageData[]): {
 
 /** Collects deduplicated HITL resume decisions across parsed span inputs in a scope. */
 export function collectScopeResumeDecisions(
-  inputs: ParsedSpanInput[]
+  inputs: Array<ParsedSpanInput | null | undefined>
 ): ResumeDecision[] {
   const decisions: ResumeDecision[] = [];
   const seenKeys = new Set<string>();
@@ -205,7 +207,7 @@ function findInAncestors<T>(
   while (curr && !visited.has(curr.spanId)) {
     visited.add(curr.spanId);
     const out = parseSpanObject<ParsedSpanOutput>(
-      curr.attributes?.['genkit:output']
+      curr.attributes['genkit:output']
     );
     if (out) {
       const match = mapper(out);
@@ -244,7 +246,9 @@ function findEnclosingInterruptMetadata(
     (out) => {
       const msg = out.message ?? out.candidates?.[0]?.message;
       if (Array.isArray(msg?.content)) {
-        const matchedPart = msg.content.find(
+        const matchedPart = (
+          msg.content as Array<Part | null | undefined>
+        ).find(
           (p) =>
             p?.toolRequest?.name === toolName &&
             (ref === undefined || p.toolRequest.ref === ref) &&
@@ -297,7 +301,7 @@ export function resolveToolInterrupt(params: {
   }
 
   const spanInterruptAttr = parseSpanJson(
-    matchedToolSpan?.attributes?.['genkit:metadata:interrupt']
+    matchedToolSpan?.attributes['genkit:metadata:interrupt']
   );
   if (spanInterruptAttr !== undefined) {
     return { isInterrupted: true, interrupt: spanInterruptAttr };
@@ -340,13 +344,13 @@ export function claimRestartedToolSpan(
   const candidates = toolSpans.filter(
     (ts) =>
       !claimedToolSpanIds.has(ts.spanId) &&
-      ts.attributes?.['genkit:metadata:resumed'] !== undefined &&
+      ts.attributes['genkit:metadata:resumed'] !== undefined &&
       shortToolName(getSpanName(ts)) === reqShortName
   );
   const restartedSpan =
     (afterTimestamp !== undefined
       ? candidates.find((ts) => ts.startTime >= afterTimestamp)
-      : undefined) ?? candidates[0];
+      : undefined) ?? candidates.at(0);
   if (restartedSpan) {
     claimedToolSpanIds.add(restartedSpan.spanId);
   }

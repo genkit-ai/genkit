@@ -136,7 +136,7 @@ export function defineRuntimeTools(server: McpServer, options: McpToolOptions) {
             );
             await runtimeManager.processManager.restart();
             const processPromise =
-              runtimeManager.processManager.waitForProcess?.();
+              runtimeManager.processManager.waitForProcess();
             if (options.timeout !== 0 && processPromise) {
               await waitForRuntime(
                 runtimeManager,

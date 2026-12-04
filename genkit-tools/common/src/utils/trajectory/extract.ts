@@ -186,9 +186,7 @@ function resolveAgentName(rootSpan: NestedSpanData): string | undefined {
 
 function parseTrajectoryInputs(spans: NestedSpanData[]): ParsedSpanInput[] {
   return spans
-    .map((s) =>
-      parseSpanObject<ParsedSpanInput>(s.attributes?.['genkit:input'])
-    )
+    .map((s) => parseSpanObject<ParsedSpanInput>(s.attributes['genkit:input']))
     .filter((i): i is ParsedSpanInput => Boolean(i && typeof i === 'object'));
 }
 
@@ -198,7 +196,9 @@ function collectTrajectoryTools(inputs: ParsedSpanInput[]): ToolDefinition[] {
     if (!('tools' in input) || !Array.isArray(input.tools)) {
       continue;
     }
-    for (const t of input.tools) {
+    for (const t of input.tools as Array<
+      Partial<ToolDefinition> | null | undefined
+    >) {
       if (!t || typeof t !== 'object' || typeof t.name !== 'string') {
         continue;
       }
@@ -218,7 +218,7 @@ function collectTrajectoryTools(inputs: ParsedSpanInput[]): ToolDefinition[] {
 }
 
 function extractInitialSystemInstructions(
-  messages: MessageData[]
+  messages: Array<Partial<MessageData> | null | undefined>
 ): string | undefined {
   for (const msg of messages) {
     if (!msg?.content) {
@@ -238,7 +238,7 @@ function extractInitialSystemInstructions(
 }
 
 function tryAppendMessageStep(
-  msg: MessageData,
+  msg: MessageData | null | undefined,
   msgIndex: number,
   turnIndex: number,
   spanId: string,
@@ -281,7 +281,7 @@ function tryAppendMessageStep(
 }
 
 function appendNewInputSteps(
-  messages: MessageData[],
+  messages: Array<MessageData | null | undefined>,
   turnIndex: number,
   sourceSpanId: string,
   timestamp: number,
@@ -303,7 +303,7 @@ function appendNewInputSteps(
 
   for (let i = startIdx; i < messages.length; i++) {
     const msg = messages[i];
-    if (msg?.metadata?.['agentPreamble'] && msg?.role === 'system') {
+    if (msg?.metadata?.['agentPreamble'] && msg.role === 'system') {
       continue;
     }
     if (msg?.role === 'system' && state.steps.length === 0 && hasUserMsg) {
@@ -318,7 +318,7 @@ function appendFallbackInputSteps(state: TrajectoryExtractionState): void {
   for (const span of trajectorySpans.scopeSpans) {
     const { turnIndex } = getTurnContext(span, trajectorySpans.parentMap);
     const input = parseSpanObject<ParsedSpanInput>(
-      span.attributes?.['genkit:input']
+      span.attributes['genkit:input']
     );
     const messages =
       input && 'message' in input && input.message
@@ -348,7 +348,7 @@ function resolveTrajectoryOutcome(
   error?: RuntimeError;
 } {
   const scopeOut = parseSpanObject<ParsedSpanOutput>(
-    scopeRoot.attributes?.['genkit:output']
+    scopeRoot.attributes['genkit:output']
   );
   const scopeError = extractSpanRuntimeError(
     scopeRoot,
@@ -438,7 +438,7 @@ function appendModelStep(
     state.trajectorySpans.parentMap
   );
   const input = parseSpanObject<ParsedSpanInput>(
-    modelSpan.attributes?.['genkit:input']
+    modelSpan.attributes['genkit:input']
   );
   const messages =
     input && 'messages' in input && Array.isArray(input.messages)
@@ -574,7 +574,9 @@ function buildTrajectory(
 }
 
 /** Extracts a TrajectoryBundle from a single TraceData object. */
-export function extractTrajectoryFromTrace(trace: TraceData): TrajectoryBundle {
+export function extractTrajectoryFromTrace(
+  trace?: TraceData
+): TrajectoryBundle {
   if (!trace) {
     return {
       rootTrajectoryId: 'root',

@@ -203,7 +203,7 @@ export abstract class BaseRuntimeManager {
       }
       query += `severityNumber=${filter.severityNumber}`;
     }
-    if (filter?.spanId && !filter?.traceId) {
+    if (filter?.spanId && !filter.traceId) {
       if (query !== '') {
         query += '&';
       }
@@ -534,7 +534,7 @@ export class RuntimeManager extends BaseRuntimeManager {
       : this.getMostRecentRuntime();
     if (!runtime) {
       throw new Error(
-        input?.runtimeId
+        input.runtimeId
           ? `No runtime found with ID ${input.runtimeId}.`
           : 'No runtimes found. Make sure your app is running using `genkit start -- ...`. See getting started documentation.'
       );

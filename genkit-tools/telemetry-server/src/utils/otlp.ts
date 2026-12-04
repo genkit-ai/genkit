@@ -30,10 +30,10 @@ interface OtlpValue {
   boolValue?: boolean;
   doubleValue?: number;
   arrayValue?: {
-    values: OtlpValue[];
+    values?: OtlpValue[];
   };
   kvlistValue?: {
-    values: OtlpAttribute[];
+    values?: OtlpAttribute[];
   };
   bytesValue?: string;
 }
@@ -51,7 +51,7 @@ interface OtlpSpan {
   kind: number;
   startTimeUnixNano: string;
   endTimeUnixNano: string;
-  attributes: OtlpAttribute[];
+  attributes?: OtlpAttribute[];
   droppedAttributesCount: number;
   events: unknown[];
   droppedEventsCount: number;
@@ -68,7 +68,7 @@ interface OtlpScopeSpan {
     name: string;
     version?: string;
   };
-  spans: OtlpSpan[];
+  spans?: OtlpSpan[];
 }
 
 interface OtlpResourceSpan {
@@ -76,7 +76,7 @@ interface OtlpResourceSpan {
     attributes: OtlpAttribute[];
     droppedAttributesCount: number;
   };
-  scopeSpans: OtlpScopeSpan[];
+  scopeSpans?: OtlpScopeSpan[];
 }
 
 interface OtlpLogRecord {
@@ -95,7 +95,7 @@ interface OtlpScopeLog {
     name: string;
     version?: string;
   };
-  logRecords: OtlpLogRecord[];
+  logRecords?: OtlpLogRecord[];
 }
 
 interface OtlpResourceLog {
@@ -103,7 +103,7 @@ interface OtlpResourceLog {
     attributes: OtlpAttribute[];
     droppedAttributesCount: number;
   };
-  scopeLogs: OtlpScopeLog[];
+  scopeLogs?: OtlpScopeLog[];
 }
 
 export interface OtlpPayload {
@@ -709,7 +709,7 @@ export function decodeOtlpProtobuf(
   return payload;
 }
 
-export function fromOtlpValue(value: OtlpValue): unknown {
+export function fromOtlpValue(value: OtlpValue | undefined): unknown {
   if (!value) {
     return undefined;
   }
@@ -810,28 +810,27 @@ function toSpanData(span: OtlpSpan, scope?: OtlpScopeSpan['scope']): SpanData {
 }
 
 export function traceDataFromOtlp(otlpData: OtlpPayload): TraceData[] {
-  const traces: Record<string, TraceData> = {};
+  const traces = new Map<string, TraceData>();
 
   if (otlpData.resourceSpans) {
     otlpData.resourceSpans.forEach((resourceSpan) => {
       (resourceSpan.scopeSpans ?? []).forEach((scopeSpan) => {
         (scopeSpan.spans ?? []).forEach((span) => {
-          if (!traces[span.traceId]) {
-            traces[span.traceId] = {
+          let trace = traces.get(span.traceId);
+          if (!trace) {
+            trace = {
               traceId: span.traceId,
               spans: {},
             };
+            traces.set(span.traceId, trace);
           }
-          traces[span.traceId].spans[span.spanId] = toSpanData(
-            span,
-            scopeSpan.scope
-          );
+          trace.spans[span.spanId] = toSpanData(span, scopeSpan.scope);
         });
       });
     });
   }
 
-  return Object.values(traces);
+  return Array.from(traces.values());
 }
 
 function toLogRecordData(

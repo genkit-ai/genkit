@@ -49,12 +49,15 @@ type TestCase = {
 type TestSuite = {
   model: string;
   supports?: string[];
-  tests?: TestCase[];
+  tests?: (Omit<TestCase, 'name' | 'validators'> & {
+    name?: string;
+    validators?: string[];
+  })[];
 };
 
 const getMessageText = (response: GenerateResponseData): string | undefined => {
   const message = response.message || response.candidates?.[0]?.message;
-  return message?.content?.[0]?.text;
+  return message?.content[0]?.text;
 };
 
 const getMessageContent = (response: GenerateResponseData) => {
@@ -75,7 +78,7 @@ const VALIDATORS: Record<
   (
     response: GenerateResponseData,
     arg?: string,
-    chunks?: GenerateResponseChunkData[]
+    chunks?: Partial<GenerateResponseChunkData>[]
   ) => void
 > = {
   'has-tool-request': (response, toolName) => {
@@ -578,7 +581,9 @@ async function runTest(
     for (const v of testCase.validators) {
       const [valName, ...args] = v.split(':');
       const arg = args.join(':');
-      const validator = VALIDATORS[valName];
+      const validator = Object.hasOwn(VALIDATORS, valName)
+        ? VALIDATORS[valName]
+        : undefined;
       if (!validator) {
         throw new Error(`Unknown validator: ${valName}`);
       }
@@ -616,7 +621,9 @@ async function runTestSuite(
 
   // Built-in conformance tests
   for (const support of supports) {
-    const testCase = TEST_CASES[support];
+    const testCase = Object.hasOwn(TEST_CASES, support)
+      ? TEST_CASES[support]
+      : undefined;
     if (testCase) {
       promises.push(runTest(manager, suite.model, testCase));
     } else {
@@ -757,9 +764,7 @@ export const devTestModel = new Command('dev:test-model')
         logger.error('Error running tests:', e);
         process.exitCode = 1;
       } finally {
-        if (manager) {
-          await manager.stop();
-        }
+        await manager.stop();
       }
     }
   );
