@@ -21,17 +21,34 @@
  * into Next.js, Hono, SvelteKit and other fetch-based frameworks as is.
  *
  * ```ts
- * import { actionHandler } from 'genkit/http';
+ * import { actionHandler, genkitRouter } from 'genkit/http';
  *
+ * // One action
  * export const POST = actionHandler(helloFlow, { public: true });
+ *
+ * // Many actions behind one handler
+ * export const api = genkitRouter({ basePath: '/api', contextProvider: bearerAuth })
+ *   .add(helloFlow, { public: true })
+ *   .add(storyFlow);
+ * Bun.serve({ fetch: api.fetch });
  * ```
  *
  * @module http
  */
 
 export type { Access } from './http/access.js';
+export type { CorsOptions } from './http/cors.js';
 export {
   actionHandler,
   type FetchHandler,
   type HandlerOptions,
 } from './http/handler.js';
+export {
+  genkitRouter,
+  type GenkitRouter,
+  type GenkitRouterOptions,
+  type OptionalAccess,
+  type RouteArgs,
+  type RouteInfo,
+  type RouteOptions,
+} from './http/router.js';
