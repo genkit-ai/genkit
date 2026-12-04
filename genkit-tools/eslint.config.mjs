@@ -65,6 +65,7 @@ export default defineConfig(
         'error-handling-correctness-only',
       ],
       '@typescript-eslint/only-throw-error': 'error',
+      '@typescript-eslint/prefer-promise-reject-errors': 'error',
     },
   },
   {
