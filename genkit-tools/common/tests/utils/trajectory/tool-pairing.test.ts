@@ -308,11 +308,8 @@ describe('trajectory tool-pairing helpers', () => {
       expect(actions[0]).toMatchObject({
         actionId: 'r1',
         type: expectedType,
-        ...(expectedSpanId ? { spanId: expectedSpanId } : {}),
       });
-      if (!expectedSpanId) {
-        expect(actions[0].spanId).toBeUndefined();
-      }
+      expect(actions[0].spanId).toBe(expectedSpanId);
     }
   );
 
