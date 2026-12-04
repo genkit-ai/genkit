@@ -123,10 +123,10 @@ export class OperationHandle<O = unknown> implements Operation<
     data: Operation<GenerateResponseData>,
     init: OperationHandleInit<O>
   ) {
-    if (!data.action) {
+    if (!data?.action) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
-        message: `Operation '${data.id}' is missing 'action', the background model that started it.`,
+        message: `Operation '${data?.id}' is missing 'action', the background model that started it.`,
       });
     }
     this.#data = data;
@@ -178,6 +178,13 @@ export class OperationHandle<O = unknown> implements Operation<
       throwOnError = this.#init.throwOnError,
       ...checkOptions
     } = options ?? {};
+    if (!(pollInterval > 0)) {
+      // Also catches NaN. Zero would poll the provider in a tight loop.
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `wait() needs a positive 'pollInterval', got ${pollInterval}.`,
+      });
+    }
     const deadline = timeout === undefined ? Infinity : Date.now() + timeout;
     abortSignal?.throwIfAborted();
     let op: OperationHandle<O> = this;
@@ -200,14 +207,17 @@ export class OperationHandle<O = unknown> implements Operation<
 
   #runOptions(options?: OperationOptions): OperationOptions {
     const defaults = this.#init.defaults;
+    // A per-call context replaces the default one (it may carry different
+    // credentials). Config merges key by key, so `check({ config: { location
+    // } })` keeps e.g. a default `baseUrl`. Precedence, lowest first: the
+    // default config, the chosen context's `config` (plugins apply it over
+    // the request config when starting), then the per-call `config`.
+    const context = options?.context ?? defaults?.context;
     return {
       ...defaults,
       ...options,
-      // A per-call context replaces the default one (it may carry different
-      // credentials); config overrides merge key by key, so
-      // `check({ config: { location } })` keeps e.g. a default `baseUrl`.
-      context: options?.context ?? defaults?.context,
-      config: mergeConfig(defaults?.config, options?.config),
+      context,
+      config: mergeConfig(defaults?.config, context?.config, options?.config),
     };
   }
 
@@ -221,18 +231,21 @@ export class OperationHandle<O = unknown> implements Operation<
   /** The final response of a done operation, validated like `generate()`. */
   #settle(throwOnError: boolean | undefined): GenerateResponse<O> {
     if (this.error) {
-      const error = new GenkitError({
-        status: operationErrorStatus(this.error),
-        message: this.error.message,
-        detail: { operation: this.toJSON() },
-      });
-      if (throwOnError !== false) throw error;
-      const runtimeError = runtimeErrorOf(error);
+      const status = operationErrorStatus(this.error);
+      const message = this.error.message;
+      if (throwOnError !== false) {
+        throw new GenkitError({
+          status,
+          message,
+          detail: { operation: this.toJSON() },
+        });
+      }
+      // No details: the snapshot is already on `response.operation`.
       const partial = new GenerateResponse<O>(
         {
           finishReason: 'failed',
-          finishMessage: runtimeError.message,
-          error: runtimeError,
+          finishMessage: message,
+          error: { status, message },
         },
         { request: this.#init.request, parser: this.#init.parser }
       );

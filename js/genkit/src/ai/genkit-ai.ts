@@ -246,6 +246,13 @@ export class GenkitAI {
     data: Operation<GenerateResponseData>,
     options?: OperationOptions
   ): OperationHandle {
+    // Saved data comes back untyped (a DB row, a request body), so check it.
+    if (!data || typeof data !== 'object') {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `ai.operation() expects operation data, got ${data === null ? 'null' : typeof data}.`,
+      });
+    }
     // Plain data only: a handle's `output` is a GenerateResponse, not data.
     const plain = isOperationHandle(data) ? data.toJSON() : data;
     if (!plain.action?.startsWith('/background-model/')) {

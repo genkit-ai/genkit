@@ -20,6 +20,7 @@ import {
   GenkitError,
   MediaPart,
   Operation,
+  StatusCodes,
   z,
 } from 'genkit';
 import { CandidateData, getBasicUsageStats } from 'genkit/model';
@@ -445,7 +446,13 @@ export function fromVeoOperation(
     toOp.done = fromOp.done;
   }
   if (fromOp.error) {
-    toOp.error = { message: fromOp.error.message };
+    // LRO errors carry a google.rpc.Status, whose numeric code maps to a
+    // Genkit status name. `operation.wait()` reads `status`.
+    const status: string | undefined = StatusCodes[fromOp.error.code];
+    toOp.error = {
+      message: fromOp.error.message,
+      ...(status && status !== 'OK' ? { status } : {}),
+    };
   }
 
   if (fromOp.response) {
