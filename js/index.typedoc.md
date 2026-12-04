@@ -43,14 +43,11 @@ This reference documents the following packages:
 | **[@genkit-ai/google-genai](modules/_genkit-ai_google-genai.html)** | Google AI (Gemini) model plugin.                                         |
 | **[@genkit-ai/vertexai](modules/_genkit-ai_vertexai.html)**         | Vertex AI Model Garden plugin.                                           |
 | **[@genkit-ai/firebase](modules/_genkit-ai_firebase.html)**         | Firebase integration (auth, Firestore, Cloud Functions).                 |
-| **[@genkit-ai/express](modules/_genkit-ai_express.html)**           | Serve flows as Express endpoints.                                        |
 | **[@genkit-ai/google-cloud](modules/_genkit-ai_google-cloud.html)** | Google Cloud monitoring and telemetry.                                   |
-| **[@genkit-ai/next](modules/_genkit-ai_next.html)**                 | Next.js integration.                                                     |
 | **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                | Ollama local model plugin.                                               |
 | **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                   | Model Context Protocol (MCP) plugin.                                     |
 | **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**       | Anthropic (Claude) model plugin.                                         |
 | **[@genkit-ai/compat-oai](modules/_genkit-ai_compat-oai.html)**     | OpenAI-compatible model plugin.                                          |
-| **[@genkit-ai/fetch](modules/_genkit-ai_fetch.html)**               | HTTP fetch utilities for plugins.                                        |
 | **[@genkit-ai/middleware](modules/_genkit-ai_middleware.html)**     | Model middleware plugin (retry, caching, etc.).                          |
 | **[@genkit-ai/a2ui](modules/_genkit-ai_a2ui.html)**                 | A2UI (Agent-to-UI) streaming generative UI plugin.                       |
 
