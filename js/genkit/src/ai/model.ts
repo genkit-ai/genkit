@@ -130,7 +130,7 @@ export type DefineModelOptions<
   CustomOptionsSchema extends GenkitSchema = GenkitSchema,
 > = {
   name: string;
-  /** Known version names for this model, e.g. `gemini-3.6-flash-001`. */
+  /** Known version names for this model, e.g. `gemini-flash-latest`. */
   versions?: string[];
   /** Capabilities this model supports. */
   supports?: ModelInfo['supports'];
