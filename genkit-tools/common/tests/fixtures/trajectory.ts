@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { createHash } from 'crypto';
 import type {
   GenerationUsage,
   MessageData,
@@ -1338,3 +1339,17 @@ export function makeSimpleResumeTrace(options: {
     { traceId, startTime, endTime }
   );
 }
+
+/** Minimal PNG byte payload and data URL fixtures for ATIF media tests. */
+export const MOCK_PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export const MOCK_PNG_DATA_URL = `data:image/png;base64,${MOCK_PNG_BYTES.toString('base64')}`;
+export const MOCK_PNG_SHA256 = createHash('sha256')
+  .update(MOCK_PNG_BYTES)
+  .digest('hex');
+
+/** Minimal MP3 byte payload and data URL fixtures for ATIF media tests. */
+export const MOCK_MP3_BYTES = Buffer.from([73, 68, 51, 3, 0, 0, 0, 0]);
+export const MOCK_MP3_DATA_URL = `data:audio/mp3;base64,${MOCK_MP3_BYTES.toString('base64')}`;
+export const MOCK_MP3_SHA256 = createHash('sha256')
+  .update(MOCK_MP3_BYTES)
+  .digest('hex');
