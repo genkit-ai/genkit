@@ -101,14 +101,10 @@ describe('downloadRequestMedia', () => {
     }
   });
 
-  it('enforces maxBytes on content-length and streamed body', async () => {
-    const fetchMock = mock.method(globalThis, 'fetch', async () => {
-      return new Response(Buffer.from('0123456789'), {
-        status: 200,
-        headers: { 'content-type': 'image/png' },
-      });
-    });
-
+  // readBytesWithLimit has two mutually exclusive paths: an early reject on a
+  // declared content-length, and incremental counting of a streamed body.
+  async function expectMaxBytesRejection(response: Response) {
+    const fetchMock = mock.method(globalThis, 'fetch', async () => response);
     try {
       const ai = genkit({});
       const pm = ai.defineModel({ name: 'spyModel' }, async () => ({
@@ -129,6 +125,62 @@ describe('downloadRequestMedia', () => {
     } finally {
       fetchMock.mock.restore();
     }
+  }
+
+  it('enforces maxBytes on content-length and cancels the body', async () => {
+    let cancelled = false;
+    let pulled = false;
+    // highWaterMark 0: pull only runs if the middleware actually reads.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled = true;
+          controller.enqueue(new Uint8Array(10));
+          controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    await expectMaxBytesRejection(
+      new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'content-length': '10' },
+      })
+    );
+    assert.strictEqual(cancelled, true);
+    assert.strictEqual(pulled, false);
+  });
+
+  it('enforces maxBytes on a streamed body without content-length', async () => {
+    let cancelled = false;
+    let chunksPulled = 0;
+    // An endless stream of 3-byte chunks: only stopping at the limit (5) lets
+    // this test finish. highWaterMark 0 keeps the stream from pulling ahead.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          chunksPulled++;
+          controller.enqueue(new Uint8Array(3));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 }
+    );
+
+    const response = new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+    });
+    assert.strictEqual(response.headers.get('content-length'), null);
+    await expectMaxBytesRejection(response);
+    assert.strictEqual(cancelled, true);
+    assert.strictEqual(chunksPulled, 2);
   });
 
   it('enforces maxBytes when response.body is null', async () => {

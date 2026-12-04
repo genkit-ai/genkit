@@ -18,7 +18,7 @@ import { GenkitError, z } from '@genkit-ai/core';
 import { initNodeFeatures } from '@genkit-ai/core/node';
 import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import { configureFormats } from '../src/formats/index.js';
 import { generate } from '../src/generate.js';
 import {
@@ -41,6 +41,11 @@ describe('retry', () => {
     callback();
     return 0 as unknown as NodeJS.Timeout;
   };
+
+  // Several tests stub the retry timer; restore it so stubs don't leak.
+  afterEach(() => {
+    TEST_ONLY.setRetryTimeout(setTimeout);
+  });
 
   it('does not retry on success', async () => {
     const registry = new Registry();
@@ -101,26 +106,28 @@ describe('retry', () => {
     assert.strictEqual(requestCount, 1);
   });
 
-  it('does not retry AbortError or ToolInterruptError', async () => {
-    const registry = new Registry();
-    let requestCount = 0;
-    const pm = defineModel(registry, { name: 'retryModel' }, async () => {
-      requestCount++;
-      const err = new Error('aborted');
-      err.name = 'AbortError';
-      throw err;
-    });
+  for (const name of ['AbortError', 'ToolInterruptError']) {
+    it(`does not retry ${name}`, async () => {
+      const registry = new Registry();
+      let requestCount = 0;
+      const pm = defineModel(registry, { name: 'retryModel' }, async () => {
+        requestCount++;
+        const err = new Error(`non-retryable ${name}`);
+        err.name = name;
+        throw err;
+      });
 
-    await assert.rejects(
-      generate(registry, {
-        model: pm,
-        prompt: 'test',
-        use: [retry({ maxRetries: 3 })],
-      }),
-      /aborted/
-    );
-    assert.strictEqual(requestCount, 1);
-  });
+      await assert.rejects(
+        generate(registry, {
+          model: pm,
+          prompt: 'test',
+          use: [retry({ maxRetries: 3 })],
+        }),
+        new RegExp(`non-retryable ${name}`)
+      );
+      assert.strictEqual(requestCount, 1);
+    });
+  }
 
   it('honors Retry-After metadata and exponential backoff without jitter', async () => {
     const registry = new Registry();
