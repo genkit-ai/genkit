@@ -71,15 +71,13 @@ export function enrichResultsWithScoring(
 }
 
 export function extractMetricsMetadata(evaluatorActions: Action[]) {
-  const metadata: Record<string, any> = {};
+  const metadata: Record<string, { displayName: string; definition: string }> =
+    {};
   for (const action of evaluatorActions) {
+    const evaluator = action.metadata!.evaluator as Record<string, string>;
     metadata[action.name] = {
-      displayName: (action.metadata!.evaluator as any)[
-        EVALUATOR_METADATA_KEY_DISPLAY_NAME
-      ],
-      definition: (action.metadata!.evaluator as any)[
-        EVALUATOR_METADATA_KEY_DEFINITION
-      ],
+      displayName: evaluator[EVALUATOR_METADATA_KEY_DISPLAY_NAME],
+      definition: evaluator[EVALUATOR_METADATA_KEY_DEFINITION],
     };
   }
   return metadata;

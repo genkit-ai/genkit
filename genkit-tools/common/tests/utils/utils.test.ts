@@ -26,6 +26,7 @@ import {
 } from '../../src/utils/index.js';
 import {
   formatDuration,
+  isRecord,
   parseAndSanitizeJson,
   sanitizeBase64DataUrls,
 } from '../../src/utils/utils.js';
@@ -214,7 +215,7 @@ describe('utils', () => {
           },
         ],
       };
-      const sanitized = sanitizeBase64DataUrls(obj);
+      const sanitized = sanitizeBase64DataUrls(obj) as typeof obj;
       expect(sanitized.a).toMatch(
         /data:image\/png;base64,<... \d+ B base64 data ...>/
       );
@@ -229,7 +230,7 @@ describe('utils', () => {
       const json = JSON.stringify({
         a: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
       });
-      const parsed = parseAndSanitizeJson(json);
+      const parsed = parseAndSanitizeJson(json) as { a: string };
       expect(parsed.a).toMatch(
         /data:image\/png;base64,<... \d+ B base64 data ...>/
       );
@@ -238,6 +239,21 @@ describe('utils', () => {
     it('returns original string if not valid JSON', () => {
       const str = 'not valid json';
       expect(parseAndSanitizeJson(str)).toBe(str);
+    });
+  });
+
+  describe('isRecord', () => {
+    it.each([
+      [{ a: 1 }, true],
+      [{}, true],
+      [new Error('boom'), true],
+      [null, false],
+      [undefined, false],
+      [[], false],
+      ['str', false],
+      [42, false],
+    ])('returns %j -> %s', (value, expected) => {
+      expect(isRecord(value)).toBe(expected);
     });
   });
 });
