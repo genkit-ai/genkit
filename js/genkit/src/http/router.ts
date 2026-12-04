@@ -17,6 +17,7 @@
 import type { Action } from '../core/action.js';
 import type { ContextProvider } from '../core/context.js';
 import type { GenkitSchema } from '../core/schema.js';
+import type { StreamManager } from '../core/streaming.js';
 import { resolveAccess, type Access, type ResolvedAccess } from './access.js';
 import {
   resolveCors,
@@ -171,7 +172,7 @@ export function genkitRouter(
 }
 
 /** The untyped view of route options, as plain JS callers may pass them. */
-type RouteInput = RouteOptions & {
+export type RouteInput = RouteOptions & {
   contextProvider?: ContextProvider;
   public?: boolean;
 };
@@ -183,10 +184,14 @@ interface Route {
 }
 
 /**
- * Not exported: callers only see the {@link GenkitRouter} interface, so the
- * `HasDefault` typing can't be bypassed through the class.
+ * Internal: not exported from `genkit/http`, so callers only see the
+ * {@link GenkitRouter} interface and can't bypass the `HasDefault` typing.
+ * The beta router in `./beta/router.ts` extends it with `addAgent`; `add`
+ * returns `this` so a beta chain stays beta.
  */
-class Router<HasDefault extends boolean> implements GenkitRouter<HasDefault> {
+export class Router<
+  HasDefault extends boolean,
+> implements GenkitRouter<HasDefault> {
   private readonly basePath: string;
   private readonly defaultProvider: ContextProvider | undefined;
   private readonly cors: ResolvedCors | undefined;
@@ -222,34 +227,49 @@ class Router<HasDefault extends boolean> implements GenkitRouter<HasDefault> {
   >(
     action: Action<I, O, S, any, Init>,
     ...args: RouteArgs<HasDefault, I, RouteOptions>
-  ): GenkitRouter<HasDefault> {
+  ): this {
     const options: RouteInput | undefined = args[0];
-    const path = options?.path ?? `/${action.__action.name}`;
-    validatePath(path);
-    const fullPath = this.basePath + path;
-    const access = resolveAccess(options, {
-      label: `Route '${fullPath}'`,
-      missingHint:
-        'Pass one, set public: true, or give genkitRouter() a default.',
-      defaultProvider: this.defaultProvider,
-    });
+    const fullPath = this.fullPath(options?.path ?? `/${action.__action.name}`);
+    const access = this.resolveRouteAccess(options, `Route '${fullPath}'`);
+    this.assertFree(fullPath);
     this.mount(fullPath, action, access, options?.streamManager);
     return this;
   }
 
-  /**
-   * Registers a route with an already resolved access choice. Shared by
-   * `add` and routes that mount several actions under one access choice.
-   */
-  private mount(
-    fullPath: string,
-    action: Action,
-    access: ResolvedAccess,
-    streamManager: HandlerOptions['streamManager']
-  ): void {
+  /** Validates a route path and prefixes it with `basePath`. */
+  protected fullPath(path: string): string {
+    validatePath(path);
+    return this.basePath + path;
+  }
+
+  protected resolveRouteAccess(
+    options: RouteInput | undefined,
+    label: string
+  ): ResolvedAccess {
+    return resolveAccess(options, {
+      label,
+      missingHint:
+        'Pass one, set public: true, or give genkitRouter() a default.',
+      defaultProvider: this.defaultProvider,
+    });
+  }
+
+  protected assertFree(fullPath: string): void {
     if (this.table.has(fullPath)) {
       throw new Error(`Route '${fullPath}' is already registered.`);
     }
+  }
+
+  /**
+   * Registers a route with an already validated path and resolved access
+   * choice. Shared by `add` and the beta `addAgent`.
+   */
+  protected mount(
+    fullPath: string,
+    action: Action,
+    access: ResolvedAccess,
+    streamManager: StreamManager | undefined
+  ): void {
     const info: RouteInfo = {
       path: fullPath,
       action: action.__action.name,
