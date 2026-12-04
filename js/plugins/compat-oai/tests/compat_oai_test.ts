@@ -1003,10 +1003,12 @@ describe('toOpenAITool', () => {
     });
   });
 
-  it('leaves out an empty description', () => {
-    expect(
-      toOpenAITool({ name: 'add', description: '', inputSchema }).function
-    ).not.toHaveProperty('description');
+  it('leaves out an empty or blank description', () => {
+    for (const description of ['', '  \n']) {
+      expect(
+        toOpenAITool({ name: 'add', description, inputSchema }).function
+      ).not.toHaveProperty('description');
+    }
   });
 });
 
