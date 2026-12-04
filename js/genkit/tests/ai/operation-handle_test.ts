@@ -37,10 +37,13 @@ import { genkit, type Genkit } from '../../src/index.js';
 
 type ModelOp = Operation<GenerateResponseData>;
 
-/** A background model whose `check` replays `checks` in order. */
+/**
+ * A background model whose `check` replays `checks` in order. An `Error`
+ * entry makes that check throw it.
+ */
 function defineScriptedModel(
   ai: Genkit,
-  checks: Omit<ModelOp, 'id'>[],
+  checks: (Omit<ModelOp, 'id'> | Error)[],
   opts: { cancel?: Omit<ModelOp, 'id'> } = {}
 ) {
   const calls = {
@@ -55,6 +58,7 @@ function defineScriptedModel(
     async check(op, options) {
       calls.checkContexts.push(options?.context);
       const next = checks[Math.min(calls.checks++, checks.length - 1)];
+      if (next instanceof Error) throw next;
       return { ...next, id: op.id };
     },
     async cancel(op) {
@@ -327,6 +331,128 @@ describe('OperationHandle', () => {
       const response = await done.wait({ pollInterval: 60_000 });
       assert.strictEqual(response.text, 'done');
       assert.strictEqual(calls.checks, 1);
+    });
+
+    describe('retry', () => {
+      // Fast, deterministic backoff for tests.
+      const fast = { initialDelayMs: 1, noJitter: true };
+      const unavailable = () =>
+        new GenkitError({ status: 'UNAVAILABLE', message: 'try later' });
+
+      it('retries a network failure and resolves', async () => {
+        const calls = defineScriptedModel(ai, [
+          new Error('fetch failed'),
+          unavailable(),
+          { done: true, output: textOutput('done') },
+        ]);
+        const op = await start();
+        const response = await op.wait({ pollInterval: 1, retry: fast });
+        assert.strictEqual(response.text, 'done');
+        assert.strictEqual(calls.checks, 3);
+      });
+
+      it('retries by default', async () => {
+        const calls = defineScriptedModel(ai, [
+          new Error('fetch failed'),
+          { done: true, output: textOutput('done') },
+        ]);
+        const op = await start();
+        // initialDelayMs defaults to the poll interval.
+        const response = await op.wait({ pollInterval: 1 });
+        assert.strictEqual(response.text, 'done');
+        assert.strictEqual(calls.checks, 2);
+      });
+
+      it('rejects with the last error after maxRetries consecutive failures', async () => {
+        const calls = defineScriptedModel(ai, [
+          new Error('fetch failed 1'),
+          new Error('fetch failed 2'),
+          new Error('fetch failed 3'),
+        ]);
+        const op = await start();
+        await assert.rejects(
+          op.wait({ pollInterval: 1, retry: { ...fast, maxRetries: 2 } }),
+          { message: 'fetch failed 3' }
+        );
+        assert.strictEqual(calls.checks, 3);
+      });
+
+      it('resets the failure count after a successful check', async () => {
+        const calls = defineScriptedModel(ai, [
+          new Error('fetch failed'),
+          { done: false },
+          new Error('fetch failed'),
+          { done: true, output: textOutput('done') },
+        ]);
+        const op = await start();
+        const response = await op.wait({
+          pollInterval: 1,
+          retry: { ...fast, maxRetries: 1 },
+        });
+        assert.strictEqual(response.text, 'done');
+        assert.strictEqual(calls.checks, 4);
+      });
+
+      it('does not retry other statuses', async () => {
+        const calls = defineScriptedModel(ai, [
+          new GenkitError({ status: 'PERMISSION_DENIED', message: 'no' }),
+        ]);
+        const op = await start();
+        await assert.rejects(op.wait({ pollInterval: 1, retry: fast }), {
+          status: 'PERMISSION_DENIED',
+        });
+        assert.strictEqual(calls.checks, 1);
+      });
+
+      it('retries the given statuses only', async () => {
+        const calls = defineScriptedModel(ai, [
+          new GenkitError({ status: 'NOT_FOUND', message: 'not yet' }),
+          unavailable(),
+        ]);
+        const op = await start();
+        await assert.rejects(
+          op.wait({
+            pollInterval: 1,
+            retry: { ...fast, statuses: ['NOT_FOUND'] },
+          }),
+          { status: 'UNAVAILABLE' }
+        );
+        assert.strictEqual(calls.checks, 2);
+      });
+
+      it('rejects on the first failure with retry: false', async () => {
+        const calls = defineScriptedModel(ai, [new Error('fetch failed')]);
+        const op = await start();
+        await assert.rejects(op.wait({ pollInterval: 1, retry: false }), {
+          message: 'fetch failed',
+        });
+        assert.strictEqual(calls.checks, 1);
+      });
+
+      it('times out while retrying, with the last error as the cause', async () => {
+        defineScriptedModel(ai, [new Error('fetch failed')]);
+        const op = await start();
+        await assert.rejects(
+          op.wait({
+            timeout: 30,
+            pollInterval: 1,
+            retry: { initialDelayMs: 5, backoffFactor: 1, maxRetries: 100 },
+          }),
+          (e: GenkitError) => {
+            assert.strictEqual(e.status, 'DEADLINE_EXCEEDED');
+            assert.strictEqual((e.cause as Error).message, 'fetch failed');
+            return true;
+          }
+        );
+      });
+
+      it('rejects a negative maxRetries', async () => {
+        defineScriptedModel(ai, [{ done: false }]);
+        const op = await start();
+        await assert.rejects(op.wait({ retry: { maxRetries: -1 } }), {
+          status: 'INVALID_ARGUMENT',
+        });
+      });
     });
   });
 

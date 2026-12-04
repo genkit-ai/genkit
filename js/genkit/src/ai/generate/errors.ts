@@ -29,6 +29,18 @@ import type { RuntimeError } from '../model.js';
 import type { GenerateResponse } from './response.js';
 
 /**
+ * Statuses retried by default: the call may succeed if made again. Shared by
+ * the `retry` middleware and `OperationHandle.wait()`.
+ */
+export const TRANSIENT_STATUSES: readonly StatusName[] = [
+  'UNAVAILABLE',
+  'DEADLINE_EXCEEDED',
+  'RESOURCE_EXHAUSTED',
+  'ABORTED',
+  'INTERNAL',
+];
+
+/**
  * An error that includes the partial {@link GenerateResponse} that triggered
  * it, on `detail.response`.
  *
