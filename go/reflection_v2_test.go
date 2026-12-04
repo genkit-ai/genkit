@@ -279,6 +279,26 @@ func TestReflectionServerV2_RegisterSendsSecret(t *testing.T) {
 	}
 }
 
+func TestReconnectDelay(t *testing.T) {
+	for _, tc := range []struct {
+		attempt int
+		want    time.Duration
+	}{
+		{0, 500 * time.Millisecond},
+		{1, time.Second},
+		{3, 4 * time.Second},
+		{4, 5 * time.Second},
+		// A CLI that stays down for minutes reaches attempt counts where an
+		// unbounded shift overflows into a negative delay.
+		{40, 5 * time.Second},
+		{1000, 5 * time.Second},
+	} {
+		if got := reconnectDelay(tc.attempt); got != tc.want {
+			t.Errorf("reconnectDelay(%d) = %v, want %v", tc.attempt, got, tc.want)
+		}
+	}
+}
+
 func TestReflectionServerV2_AuthRejectionStopsReconnecting(t *testing.T) {
 	m := newFakeManager(t)
 	defer m.close()
