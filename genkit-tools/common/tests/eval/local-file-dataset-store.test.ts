@@ -306,9 +306,9 @@ describe('localFileDatasetStore', () => {
     it('fails request if dataset already exists', async () => {
       fs.existsSync = vi.fn(() => true);
 
-      await expect(async () => {
-        await DatasetStore.createDataset(CREATE_DATASET_REQUEST);
-      }).rejects.toThrow();
+      await expect(
+        DatasetStore.createDataset(CREATE_DATASET_REQUEST)
+      ).rejects.toThrow();
 
       expect(fs.promises.writeFile).toHaveBeenCalledTimes(0);
     });
@@ -322,12 +322,12 @@ describe('localFileDatasetStore', () => {
       );
       fs.existsSync = vi.fn(() => false);
 
-      await expect(async () => {
-        await DatasetStore.createDataset({
+      await expect(
+        DatasetStore.createDataset({
           ...CREATE_DATASET_REQUEST,
           datasetId: 'ultracool!@#$@#$%%%!#$%datasetid',
-        });
-      }).rejects.toThrow('Invalid datasetId');
+        })
+      ).rejects.toThrow('Invalid datasetId');
     });
 
     it('does not fail if datasetId starts with capitals', async () => {
@@ -339,12 +339,12 @@ describe('localFileDatasetStore', () => {
       );
       fs.existsSync = vi.fn(() => false);
 
-      expect(async () => {
-        await DatasetStore.createDataset({
+      await expect(
+        DatasetStore.createDataset({
           ...CREATE_DATASET_REQUEST,
           datasetId: 'UltracoolId',
-        });
-      }).not.toThrow();
+        })
+      ).resolves.toBeDefined();
     });
   });
 
@@ -596,9 +596,9 @@ describe('localFileDatasetStore', () => {
     it('fails for non existing dataset', async () => {
       fs.existsSync = vi.fn(() => false);
 
-      await expect(async () => {
-        await DatasetStore.updateDataset(UPDATE_DATASET_REQUEST);
-      }).rejects.toThrow();
+      await expect(
+        DatasetStore.updateDataset(UPDATE_DATASET_REQUEST)
+      ).rejects.toThrow();
 
       expect(fs.promises.writeFile).toHaveBeenCalledTimes(0);
     });
@@ -753,27 +753,25 @@ describe('localFileDatasetStore', () => {
         Promise.resolve(JSON.stringify(metadataMap) as any)
       );
 
-      await expect(async () => {
-        await (DatasetStore as LocalFileDatasetStore).generateDatasetId(
-          'some-id'
-        );
-      }).rejects.toThrow('Dataset ID not unique');
+      await expect(
+        (DatasetStore as LocalFileDatasetStore).generateDatasetId('some-id')
+      ).rejects.toThrow('Dataset ID not unique');
     });
 
     it('throws if datasetId is too long', async () => {
-      await expect(async () => {
-        await (DatasetStore as LocalFileDatasetStore).generateDatasetId(
+      await expect(
+        (DatasetStore as LocalFileDatasetStore).generateDatasetId(
           'toolongdatasetid'.repeat(5)
-        );
-      }).rejects.toThrow('Invalid datasetId');
+        )
+      ).rejects.toThrow('Invalid datasetId');
     });
 
     it('throws if datasetId is invalid', async () => {
-      await expect(async () => {
-        await (DatasetStore as LocalFileDatasetStore).generateDatasetId(
+      await expect(
+        (DatasetStore as LocalFileDatasetStore).generateDatasetId(
           'my@#$%@#$%datasetid'
-        );
-      }).rejects.toThrow('Invalid datasetId');
+        )
+      ).rejects.toThrow('Invalid datasetId');
     });
 
     it('throws if UUID is not unique', async () => {
@@ -784,9 +782,9 @@ describe('localFileDatasetStore', () => {
         Promise.resolve(JSON.stringify(metadataMap) as any)
       );
 
-      await expect(async () => {
-        await (DatasetStore as LocalFileDatasetStore).generateDatasetId();
-      }).rejects.toThrow('Dataset ID not unique');
+      await expect(
+        (DatasetStore as LocalFileDatasetStore).generateDatasetId()
+      ).rejects.toThrow('Dataset ID not unique');
     });
   });
 });

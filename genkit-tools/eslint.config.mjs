@@ -78,9 +78,7 @@ export default defineConfig(
   },
   {
     files: ['**/*.test.ts'],
-    plugins: {
-      vitest: vitestPlugin,
-    },
+    extends: [vitestPlugin.configs.recommended],
     rules: {
       // Allow `importOriginal<typeof import('...')>()` in Vitest `vi.mock()` factories.
       '@typescript-eslint/consistent-type-imports': [
@@ -93,7 +91,6 @@ export default defineConfig(
         { fn: 'it', withinDescribe: 'it' },
       ],
       'vitest/require-top-level-describe': 'error',
-      'vitest/no-identical-title': 'error',
       'vitest/expect-expect': [
         'error',
         { assertFunctionNames: ['expect', 'assert*'] },
