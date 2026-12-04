@@ -27,7 +27,6 @@ from mcp.types import (
     CallToolResult,
     EmbeddedResource,
     ImageContent,
-    ResourceLink,
     TextContent,
     TextResourceContents,
     Tool as McpTool,
@@ -40,15 +39,15 @@ McpToolCall = Callable[[str, dict[str, Any], dict[str, Any] | None], Awaitable[C
 
 logger = get_logger(__name__)
 
-MAX_TOOL_NAME_LENGTH = 64
+_MAX_TOOL_NAME_LENGTH = 64
 """Longest function declaration name both Gemini and OpenAI accept."""
 
-TOOL_NAME_PATTERN = re.compile(r'[A-Za-z_][A-Za-z0-9_-]*')
+_TOOL_NAME_PATTERN = re.compile(r'[A-Za-z_][A-Za-z0-9_-]*')
 """What both Gemini and OpenAI accept in a function declaration name."""
 
 _TOOL_NAME_REJECTED_CHARS = re.compile(r'[^A-Za-z0-9_-]')
 
-SELECTOR_SEPARATORS = (':', '/')
+_SELECTOR_SEPARATORS = (':', '/')
 """Characters a tool selector puts around a provider name, so a name cannot hold them."""
 
 
@@ -64,7 +63,7 @@ def validate_provider_name(name: str) -> None:
     Raises:
         ValueError: If ``<name>:tool/<tool>`` would not parse as a selector.
     """
-    if name and not any(separator in name for separator in SELECTOR_SEPARATORS):
+    if name and not any(separator in name for separator in _SELECTOR_SEPARATORS):
         return
     raise ValueError(
         f'{name!r} cannot name an MCP provider: its tools are selected as '
@@ -85,7 +84,7 @@ def validate_tool_prefix(prefix: str) -> None:
         ValueError: If a name built from this prefix would be rejected by the
             model providers.
     """
-    if TOOL_NAME_PATTERN.fullmatch(prefix):
+    if _TOOL_NAME_PATTERN.fullmatch(prefix):
         return
     raise ValueError(
         f'{prefix!r} cannot prefix an MCP tool name: a function declaration name must start with a '
@@ -111,7 +110,7 @@ def mcp_tool_name(prefix: str, tool_name: str) -> str:
         The namespaced name sent to the model.
     """
     name = _TOOL_NAME_REJECTED_CHARS.sub('_', f'{prefix}_{tool_name}')
-    if not TOOL_NAME_PATTERN.fullmatch(name):
+    if not _TOOL_NAME_PATTERN.fullmatch(name):
         name = f'_{name}'
     return name
 
@@ -121,9 +120,11 @@ def call_result_to_multipart(result: CallToolResult) -> MultipartToolResponse:
 
     Text blocks are concatenated into ``output``, parsed as JSON only when the
     text begins with ``{`` or ``[``. ``structuredContent`` wins over text when
-    present. Image, audio and blob resource blocks become media parts, and a
-    resource link becomes a resource part. An error result yields an ``error``
-    output and drops any media, so the model can read the failure and retry.
+    present. Image, audio, and blob resource blocks become media parts; text
+    resource blocks append to text output; resource links are skipped since
+    Genkit Python does not expose resource actions. An error result yields an
+    ``error`` output and drops any media, so the model can read the failure and
+    retry.
 
     Args:
         result: What ``ClientSession.call_tool`` returned.
@@ -146,8 +147,6 @@ def call_result_to_multipart(result: CallToolResult) -> MultipartToolResponse:
             text_output += block.text
         elif isinstance(block, (ImageContent, AudioContent)):
             content.append(_media_part(block.mimeType, block.data))
-        elif isinstance(block, ResourceLink):
-            content.append(Part.model_validate({'resource': {'uri': str(block.uri)}}))
         elif isinstance(block, EmbeddedResource):
             resource = block.resource
             if isinstance(resource, TextResourceContents):
@@ -215,7 +214,7 @@ def mcp_tool_to_action(
             tool=tool_name,
             server_tool=tool.name,
         )
-    if len(tool_name) > MAX_TOOL_NAME_LENGTH:
+    if len(tool_name) > _MAX_TOOL_NAME_LENGTH:
         logger.warning(
             'MCP tool name is longer than most model providers accept',
             tool=tool_name,

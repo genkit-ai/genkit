@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import logging
 import signal
 import socket
 import sys
@@ -63,6 +62,7 @@ from genkit._ai._generate import (
     generate_action,
     register_middleware,
     register_tools,
+    start_generate_stream,
 )
 from genkit._ai._model import (
     Message,
@@ -93,13 +93,20 @@ from genkit._ai._prompt import (
 from genkit._ai._tools import define_interrupt
 from genkit._core._action import Action, ActionKind, FlowContext, get_current_context
 from genkit._core._background import missing_operation_error
-from genkit._core._channel import run_loop, start_stream
+from genkit._core._channel import run_loop
 from genkit._core._config_check import layer_call_config
 from genkit._core._dap import DapFn, DynamicActionProvider
 from genkit._core._environment import is_dev_environment
 from genkit._core._error import ErrorReason, GenkitError
 from genkit._core._flow import Flow
-from genkit._core._logger import configure_logging, get_logger, resolve_level
+from genkit._core._logger import (
+    REFLECTION_THREAD_NAME,
+    configure_logging,
+    get_logger,
+    has_app_uvicorn_logging,
+    quiet_log_export_logs,
+    quiet_reflection_logs,
+)
 from genkit._core._middleware import Middleware
 from genkit._core._model import (
     Document,
@@ -1205,6 +1212,7 @@ class Genkit:
                 than a background thread nobody is watching.
         """
         config = self._reflection_config
+        quiet_log_export_logs()
 
         sock: socket.socket | None = None
         if config.mode == 'v1':
@@ -1218,11 +1226,12 @@ class Genkit:
             # URL-safe host (wildcard binds as loopback, IPv6 bracketed).
             host, port = sock.getsockname()[:2]
             self._reflection_server_spec = ServerSpec(scheme='http', host=advertised_reflection_host(host), port=port)
+            quiet_reflection_logs()
 
         async def _run_server() -> None:
             if config.mode == 'v2':
                 assert config.v2_url is not None
-                await logger.adebug(f'Genkit Dev UI reflection v2 client connecting to {config.v2_url}')
+                logger.debug(f'Genkit Dev UI reflection v2 client connecting to {config.v2_url}')
                 server_v2 = ReflectionServerV2(self._registry, config.v2_url, secret=config.secret)
                 self._reflection_ready.set()
                 await server_v2.run_forever()
@@ -1242,26 +1251,29 @@ class Genkit:
                 )
 
             app = create_reflection_asgi_app(registry=self._registry, secret=config.secret)
-            level = resolve_level()
-            is_debug = level <= logging.DEBUG
-            if level <= logging.DEBUG:
-                log_level = 'debug'
-            elif level <= logging.WARNING:
-                log_level = 'warning'
-            elif level <= logging.ERROR:
-                log_level = 'error'
+            # If the application configured uvicorn loggers, leave log_config
+            # and log_level at None so uvicorn's Config doesn't re-apply
+            # dictConfig or overwrite levels; ReflectionLogFilter filters
+            # reflection records by thread. Otherwise, configure uvicorn with
+            # debug level so records reach ReflectionLogFilter (which quiets
+            # them under info and prints them under debug).
+            if has_app_uvicorn_logging():
+                uvicorn_config = uvicorn.Config(
+                    app,
+                    host=spec.host,
+                    port=spec.port,
+                    loop='asyncio',
+                    log_config=None,
+                    log_level=None,
+                )
             else:
-                log_level = 'critical'
-
-            # Pass log_level explicitly so uvicorn's internal server engine doesn't default to INFO on startup.
-            uvicorn_config = uvicorn.Config(
-                app,
-                host=spec.host,
-                port=spec.port,
-                loop='asyncio',
-                access_log=is_debug,
-                log_level=log_level,
-            )
+                uvicorn_config = uvicorn.Config(
+                    app,
+                    host=spec.host,
+                    port=spec.port,
+                    loop='asyncio',
+                    log_level='debug',
+                )
             server = ReflectionServer(uvicorn_config, ready=self._reflection_ready)
             # Dev only: the runtime file exists so a local CLI watching the
             # same filesystem can discover this runtime. Nothing is watching in
@@ -1272,7 +1284,7 @@ class Genkit:
                 if server.should_exit:
                     logger.warning(f'Reflection server at {spec.url} failed to start.')
                     return
-                await logger.adebug(f'Genkit reflection server running at {spec.url}')
+                logger.debug(f'Genkit reflection server running at {spec.url}')
                 await server_task
                 return
 
@@ -1285,7 +1297,7 @@ class Genkit:
                     return
 
                 runtime_manager.write_runtime_file()
-                await logger.adebug(f'Genkit Dev UI reflection server running at {spec.url}')
+                logger.debug(f'Genkit Dev UI reflection server running at {spec.url}')
                 await server_task
 
         def _thread_main() -> None:
@@ -1297,7 +1309,7 @@ class Genkit:
         threading.Thread(
             target=_thread_main,
             daemon=True,
-            name='genkit-reflection-server',
+            name=REFLECTION_THREAD_NAME,
         ).start()
 
     def _initialize_registry(self, model: ModelArg | None, plugins: list[Plugin] | None) -> None:
@@ -1837,12 +1849,23 @@ class Genkit:
 
         Example:
             result = ai.generate_stream(prompt='Write a haiku about rain.')
-            async for chunk in result:
+            async for chunk in result.stream:
                 print(chunk.text)
             final = await result.response
         """
+        initial_msgs: list[Message] = []
+        if not isinstance(messages, str):
+            if system:
+                initial_msgs.append(Message(role=Role.SYSTEM, content=parts_from_prompt(system)))
+            if messages:
+                initial_msgs.extend(messages)
+            if prompt:
+                initial_msgs.append(Message(role=Role.USER, content=parts_from_prompt(prompt)))
 
-        async def _run_generate(send_chunk: Callable[[ModelResponseChunk], None]) -> ModelResponse[Any]:
+        async def _run_generate(
+            send_chunk: Callable[[ModelResponseChunk], None],
+            caller_stopped: asyncio.Event,
+        ) -> ModelResponse[Any]:
             return await self._generate(
                 model=model,
                 prompt=prompt,
@@ -1865,10 +1888,11 @@ class Genkit:
                 use=use,
                 docs=docs,
                 on_chunk=send_chunk,
+                caller_stopped=caller_stopped,
             )
 
-        channel, task = start_stream(_run_generate)
-        return ModelStreamResponse[Any](stream=channel, response=task)
+        stream, task = start_generate_stream(initial_messages=initial_msgs, run=_run_generate)
+        return ModelStreamResponse[Any](stream=stream, response=task)
 
     async def _generate(
         self,
@@ -1894,6 +1918,7 @@ class Genkit:
         use: Sequence[Middleware] | None = None,
         docs: list[Document] | None = None,
         on_chunk: Callable[[ModelResponseChunk], None] | None = None,
+        caller_stopped: asyncio.Event | None = None,
     ) -> ModelResponse[Any]:
         """Fold ``ai.generate`` kwargs into engine ``options`` and run generate_action.
 
@@ -1948,6 +1973,7 @@ class Genkit:
             options,
             on_chunk=on_chunk,
             context=context,
+            caller_stopped=caller_stopped,
         )
 
     async def embed(
@@ -1973,7 +1999,7 @@ class Genkit:
             from genkit_google_genai import GoogleAI
 
             embeddings = await ai.embed(
-                embedder=GoogleAI.embedding('gemini-embedding-001'),
+                embedder=GoogleAI.embedder('gemini-embedding-001'),
                 content='Hello world',
             )
             vector = embeddings[0].embedding

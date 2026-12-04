@@ -17,4 +17,30 @@ packages:
   - 'cli'
   - 'common'
   - 'telemetry-server'
-  - 'plugins/*'
+
+# Strip internal proxy tarball URLs when resolving lockfiles locally.
+pnpmfile: ../.pnpmfile.cjs
+
+# 21-day minimum release age (in minutes) to align with Airlock soak policy.
+minimumReleaseAge: 30240
+
+catalogMode: prefer
+cleanupUnusedCatalogs: true
+
+catalog:
+  '@types/cors': ^2.8.19
+  '@types/express': ^5.0.6
+  '@types/node': ^22.20.5
+  axios: ^1.21.1
+  colorette: ^2.0.20
+  cors: ^2.8.6
+  express: ^5.3.0
+  genversion: ^3.2.0
+  get-port: ^7.2.0
+  json-schema: ^0.4.0
+  rimraf: ^6.1.4
+  typescript: ~6.0.3
+  vitest: ^5.1.0
+  yaml: ^2.9.1
+  zod: 3.25.76
+  zod-to-json-schema: ~3.25.2

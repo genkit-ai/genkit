@@ -50,6 +50,7 @@ dev = [
   "pytest-asyncio>=0.25.3",
   "pytest>=8.3.4",
   "pytest-cov>=6.0.0",
+  "pytest-xdist>=3.6.1",
   "datamodel-code-generator>=0.27.3",
   "pytest-mock>=3.14.0",
   "twine>=7.0.0",
@@ -94,10 +95,11 @@ lint = [
 # Pytest for unit testing and coverage.
 [tool.pytest.ini_options]
 addopts = [
-  "--cov",
-  #"--cov-report=", # Disable terminal report generation by pytest-cov
+  "-n",
+  "auto",
+  "--dist",
+  "worksteal",
   "-ra",
-  "-vv",
   "--import-mode=importlib",
 ]
 asyncio_default_fixture_loop_scope = "session"
@@ -124,6 +126,8 @@ omit = [
   "**/constants.py", # Typically just constants
   "**/typing.py",    # Often auto-generated or complex types
   "**/types.py",     # Often auto-generated or complex types
+  "**/tests/**",     # Unit test suites
+  "**/*_test.py",    # Standalone test modules
 ]
 source = ["packages"]
 
@@ -424,8 +428,9 @@ root = [
 [tool.pyright]
 # Typing contracts live in packages/*/tests/typecheck/: snake_case kwargs and
 # typed values that pyright, pyrefly and ty must all accept with no
-# suppressions. pyrefly project_includes and the ty override below list the
-# same directory, so a new contract file is checked by all three.
+# suppressions. The only ignores are on lines that assert a type error.
+# pyrefly project_includes and the ty override below list the same
+# directory, so a new contract file is checked by all three.
 include = ["packages/**/src", "packages/**/tests/typecheck"]
 exclude = [
   "**/__pycache__",
@@ -481,6 +486,7 @@ project_includes = [
   # Core package
   "packages/genkit/src/**/*.py",
   "packages/genkit-mcp/src/**/*.py",
+  "packages/genkit-otel/src/**/*.py",
   # Typing contracts (see [tool.pyright])
   "packages/*/tests/typecheck/**/*.py",
 ]
@@ -514,6 +520,15 @@ python_version = "3.10"
 deprecated     = "error"
 redundant-cast = "error"
 
+# Contract files that assert a type error keep a `pyrefly: ignore` on that
+# line; an unused one means the error went away, so it fails.
+[[tool.pyrefly.sub-config]]
+matches = "packages/*/tests/typecheck/**"
+[tool.pyrefly.sub-config.errors]
+deprecated     = "error"
+redundant-cast = "error"
+unused-ignore  = "error"
+
 # Downgrade unused-type-ignore to avoid noise from comments that pyright needed but ty doesn't.
 [tool.ty.rules]
 unused-type-ignore-comment = "ignore"
@@ -528,11 +543,14 @@ no-matching-overload = "ignore"
 # tests/typecheck/ also matches **/tests/** above, which mutes these two rules.
 # Contract files exist to fail on them, so turn them back on. ty applies
 # overrides in order, so this block must stay after the tests/** one.
+# A contract that asserts a type error keeps a `ty: ignore` on that line; an
+# unused one means the error went away, so it fails too.
 [[tool.ty.overrides]]
 include = ["**/tests/typecheck/**"]
 [tool.ty.overrides.rules]
 invalid-argument-type = "error"
 no-matching-overload = "error"
+unused-ignore-comment = "error"
 
 # genkit._ai._formats._schema: dict.get with str keys from JSON schema traversal.
 [[tool.ty.overrides]]

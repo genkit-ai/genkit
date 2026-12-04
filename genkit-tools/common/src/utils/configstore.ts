@@ -15,11 +15,28 @@
  */
 
 import Configstore from 'configstore';
-import { toolsPackage } from './package';
+import os from 'node:os';
+import path from 'node:path';
+import { toolsPackage } from './package.js';
 
 const USER_SETTINGS_TAG = 'userSettings';
 
-export const configstore = new Configstore(toolsPackage.name);
+// configstore v8 rejects scoped package names (containing `/`) in `id`;
+// pass `configPath` explicitly to preserve the existing config location
+// (`$XDG_CONFIG_HOME/configstore/@genkit-ai/tools-common.json`).
+const homeDirectory = os.homedir();
+const configDirectory =
+  process.env.XDG_CONFIG_HOME ||
+  (homeDirectory ? path.join(homeDirectory, '.config') : undefined);
+const configPath = configDirectory
+  ? path.join(configDirectory, 'configstore', `${toolsPackage.name}.json`)
+  : undefined;
+
+export const configstore = new Configstore(
+  'genkit-ai-tools-common',
+  undefined,
+  configPath ? { configPath } : undefined
+);
 
 export function getUserSettings(): Record<string, string | boolean | number> {
   return configstore.get(USER_SETTINGS_TAG) || {};

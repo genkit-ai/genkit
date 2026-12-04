@@ -56,12 +56,12 @@ ALL_TOOLS = [
 # assert is one the host asked for.
 LONG_TTL_MILLIS = 600_000
 
-# Long enough for a healthy test server to start and answer on a slow machine,
-# since the same timeout bounds its handshake.
-STALL_TIMEOUT_MILLIS = 3_000
+# Long enough for a healthy test server to start and answer under parallel
+# xdist load on CI runners, since the same timeout bounds its handshake.
+STALL_TIMEOUT_MILLIS = 8_000
 
 # Bounds every wait on a test server, so a regression fails rather than hangs.
-LIMIT = 15
+LIMIT = 30
 
 # Module level, so no test frame's locals can put it into a rendered traceback.
 SECRET = 'genkit-mcp-redaction-canary-7f3a'
@@ -625,6 +625,31 @@ async def test_reconnect_reports_a_server_which_cannot_be_started(tmp_path: Path
         assert list(host._clients) == ['broken']
     finally:
         await host.close()
+
+
+@pytest.mark.asyncio
+async def test_servers_sharing_a_command_are_told_apart_by_name(tmp_path: Path) -> None:
+    """Each server's error names that server, not just the command both run."""
+    host = McpHost('hosted', mcp_servers={'first': missing_server(tmp_path), 'second': missing_server(tmp_path)})
+    try:
+        for name in ('first', 'second'):
+            with pytest.raises(GenkitError, match=f"MCP connection to '{name}' .* failed"):
+                await host.reconnect(name)
+    finally:
+        await host.close()
+
+
+@pytest.mark.asyncio
+async def test_servers_sharing_a_name_and_command_are_told_apart_by_host(tmp_path: Path) -> None:
+    """Each host's error names that host, when two hosts run a server of the same name the same way."""
+    hosts = [McpHost(name, mcp_servers={'repo': missing_server(tmp_path)}) for name in ('alpha', 'beta')]
+    try:
+        for host in hosts:
+            with pytest.raises(GenkitError, match=f"MCP connection to 'repo' on host '{host.name}' .* failed"):
+                await host.reconnect('repo')
+    finally:
+        for host in hosts:
+            await host.close()
 
 
 @pytest.mark.asyncio
