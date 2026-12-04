@@ -24,6 +24,7 @@ import {
 } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import os from 'os';
 import path from 'path';
 import { version } from './version.js';
@@ -73,7 +74,7 @@ export async function maybeDownloadDocsBundle() {
         DOCS_URL
     );
   }
-  const stream = Readable.fromWeb(response.body as any);
+  const stream = Readable.fromWeb(response.body as WebReadableStream);
 
   mkdirSync(path.dirname(DOCS_BUNDLE_FILE_PATH), { recursive: true });
 
