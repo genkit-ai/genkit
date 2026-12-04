@@ -164,8 +164,13 @@ function formatCompactValue(
   }
 
   // 2. Primitive (string, number, boolean)
-  if (typeof val !== 'object') {
-    const formatted = typeof val === 'string' ? val : String(val);
+  if (
+    typeof val === 'string' ||
+    typeof val === 'number' ||
+    typeof val === 'boolean' ||
+    typeof val === 'bigint'
+  ) {
+    const formatted = String(val);
     if (keyName) {
       return [`${childPrefix}${keyName}: ${formatted}`];
     }

@@ -132,7 +132,7 @@ describe('analytics', () => {
         expect(store.get('analytics_notification')).toBe(true);
         expect(fetchSpy).toHaveBeenCalledOnce();
         const [, init] = fetchSpy.mock.calls[0];
-        expect(JSON.parse(String(init?.body))).toMatchObject({
+        expect(JSON.parse(init?.body as string)).toMatchObject({
           events: [
             {
               name: 'first_visit',

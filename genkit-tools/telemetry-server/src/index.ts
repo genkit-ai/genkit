@@ -55,10 +55,16 @@ export function parseIntParam(
   value: unknown,
   defaultValue?: number
 ): number | undefined {
-  if (value === undefined || value === null || value === '')
+  if (typeof value !== 'string' && typeof value !== 'number') {
     return defaultValue;
+  }
+  if (value === '') return defaultValue;
   const parsed = Number.parseInt(String(value), 10);
   return Number.isNaN(parsed) ? defaultValue : parsed;
+}
+
+function parseStringParam(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 /**
@@ -70,17 +76,11 @@ export function parseLogQuery(
 ): LogQuery {
   return {
     limit: parseIntParam(query.limit, 100),
-    continuationToken: query.continuationToken
-      ? query.continuationToken.toString()
-      : undefined,
-    severityText: query.severityText
-      ? query.severityText.toString()
-      : undefined,
+    continuationToken: parseStringParam(query.continuationToken),
+    severityText: parseStringParam(query.severityText),
     severityNumber: parseIntParam(query.severityNumber),
-    traceId:
-      params?.traceId ?? (query.traceId ? query.traceId.toString() : undefined),
-    spanId:
-      params?.spanId ?? (query.spanId ? query.spanId.toString() : undefined),
+    traceId: params?.traceId ?? parseStringParam(query.traceId),
+    spanId: params?.spanId ?? parseStringParam(query.spanId),
   };
 }
 
@@ -253,9 +253,7 @@ export async function startTelemetryServer(params: {
       response.json(
         await params.traceStore.list({
           limit: parseIntParam(limit, 10),
-          continuationToken: continuationToken
-            ? continuationToken.toString()
-            : undefined,
+          continuationToken: parseStringParam(continuationToken),
           filter: filter
             ? TraceQueryFilterSchema.parse(JSON.parse(filter as string))
             : undefined,
