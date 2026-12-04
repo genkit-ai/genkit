@@ -320,6 +320,7 @@ export async function waitForRuntime(
     return;
   }
 
+  let processExitedPromise: Promise<never> | undefined;
   try {
     const runtimeAddedPromise = new Promise<void>((resolve) => {
       unsubscribe = manager.onRuntimeEvent((event, rt) => {
@@ -344,10 +345,8 @@ export async function waitForRuntime(
       );
     });
 
-    const processExitedPromise = processPromise.then(
-      () =>
-        Promise.reject(new Error('Process exited before runtime was ready')),
-      (err) => Promise.reject(err)
+    processExitedPromise = processPromise.then(() =>
+      Promise.reject(new Error('Process exited before runtime was ready'))
     );
 
     await Promise.race([
@@ -358,6 +357,8 @@ export async function waitForRuntime(
   } finally {
     if (unsubscribe) unsubscribe();
     if (timeoutId) clearTimeout(timeoutId);
+    // Suppress unhandled rejection if the process exits after waitForRuntime settles.
+    void processExitedPromise?.catch(() => {});
   }
 }
 

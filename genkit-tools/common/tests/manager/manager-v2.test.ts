@@ -57,7 +57,7 @@ describe('RuntimeManagerV2', () => {
             resolve();
           } catch (err) {
             unsubscribe();
-            reject(err);
+            reject(err instanceof Error ? err : new Error(String(err)));
           }
         }
       });
