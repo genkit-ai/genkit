@@ -24,6 +24,7 @@ import {
   defineAction,
   defineActionAsync,
 } from '../src/action.js';
+import { GenkitError } from '../src/error.js';
 import { initNodeFeatures } from '../src/node.js';
 import { Registry } from '../src/registry.js';
 import { configureInstrumentation } from '../src/tracing.js';
@@ -41,41 +42,12 @@ describe('action', () => {
     spanRecorder.exportedSpans = [];
   });
 
-  it('applies middleware', async () => {
-    const act = action(
-      {
-        name: 'foo',
-        inputSchema: z.string(),
-        outputSchema: z.number(),
-        use: [
-          async (input: any, next: any) => (await next(input + 'middle1')) + 1,
-          async (input, opts, next) =>
-            (await next(input + 'middle2', opts)) + 2,
-        ],
-        actionType: 'util',
-      },
-      async (input) => {
-        return input.length;
-      }
-    );
-
-    assert.strictEqual(
-      await act('foo'),
-      20 // "foomiddle1middle2".length + 1 + 2
-    );
-  });
-
   it('returns telemetry info', async () => {
     const act = action(
       {
         name: 'foo',
         inputSchema: z.string(),
         outputSchema: z.number(),
-        use: [
-          async (input: any, next: any) => (await next(input + 'middle1')) + 1,
-          async (input, opts, next) =>
-            (await next(input + 'middle2', opts)) + 2,
-        ],
         actionType: 'util',
       },
       async (input) => {
@@ -84,10 +56,7 @@ describe('action', () => {
     );
 
     const result = await act.run('foo');
-    assert.strictEqual(
-      result.result,
-      20 // "foomiddle1middle2".length + 1 + 2
-    );
+    assert.strictEqual(result.result, 3);
     assert.strictEqual(result.telemetry !== null, true);
     assert.strictEqual(
       result.telemetry.traceId !== null && result.telemetry.traceId.length > 0,
@@ -322,29 +291,6 @@ describe('action', () => {
     assert.strictEqual(gotAbortSignal, signal);
   });
 
-  it('passes through the abort signal with middleware', async () => {
-    var gotAbortSignal;
-    const act = defineAction(
-      registry,
-      {
-        name: 'child',
-        actionType: 'custom',
-        use: [
-          async (input: any, next: any) => (await next(input + 'middle1')) + 1,
-        ],
-      },
-      async (_, ctx) => {
-        gotAbortSignal = ctx.abortSignal;
-        return `traceId=${!!ctx.trace.traceId} spanId=${!!ctx.trace.spanId}`;
-      }
-    );
-
-    const signal = new AbortController().signal;
-    await act(undefined, { abortSignal: signal });
-
-    assert.strictEqual(gotAbortSignal, signal);
-  });
-
   it('includes genkit:key in telemetry', async () => {
     const act = defineAction(
       registry,
@@ -496,6 +442,28 @@ describe('action schema checks', () => {
           async () => null
         ),
       /inputSchema of tool "legacy" is not supported: found a zod v3 schema/
+    );
+  });
+
+  it('rejects the removed use option', () => {
+    // A config built in a variable skips the excess property check, so a
+    // stale `use` key type-checks and has to be caught at runtime.
+    const config = {
+      name: 'withUse',
+      actionType: 'tool' as const,
+      use: [
+        async (req: unknown, next: (req?: unknown) => Promise<unknown>) =>
+          next(req),
+      ],
+    };
+    assert.throws(
+      () => action(config, async () => null),
+      (e: GenkitError) => {
+        assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+        assert.match(e.message, /'use' is no longer supported/);
+        assert.match(e.message, /tool "withUse"/);
+        return true;
+      }
     );
   });
 });

@@ -19,6 +19,7 @@ import * as z from 'zod';
 import { getAsyncContext } from './async-context.js';
 import { Channel, lazy } from './async.js';
 import { getContext, runWithContext, type ActionContext } from './context.js';
+import { GenkitError } from './error.js';
 import type { ActionType, Registry } from './registry.js';
 import {
   assertGenkitSchema,
@@ -340,10 +341,6 @@ export type ActionParams<
    */
   metadata?: Record<string, any>;
   /**
-   * Middleware to apply to the action.
-   */
-  use?: Middleware<InferInput<I>, InferOutput<O>, InferOutput<S>>[];
-  /**
    * Stream Zod schema.
    */
   streamSchema?: S;
@@ -376,101 +373,6 @@ export type ActionAsyncParams<
 };
 
 /**
- * Simple middleware that only modifies request/response.
- */
-export type SimpleMiddleware<I = any, O = any> = (
-  req: I,
-  next: (req?: I) => Promise<O>
-) => Promise<O>;
-
-/**
- * Middleware that has access to options (including streaming callback).
- */
-export type MiddlewareWithOptions<I = any, O = any, S = any> = (
-  req: I,
-  options: ActionRunOptions<S> | undefined,
-  next: (req?: I, options?: ActionRunOptions<S>) => Promise<O>
-) => Promise<O>;
-
-/**
- * Middleware function for actions.
- */
-export type Middleware<I = any, O = any, S = any> =
-  SimpleMiddleware<I, O> | MiddlewareWithOptions<I, O, S>;
-
-/**
- * Creates an action with provided middleware.
- */
-export function actionWithMiddleware<
-  I extends GenkitSchema,
-  O extends GenkitSchema,
-  S extends GenkitSchema = GenkitSchema,
-  Init extends GenkitSchema = GenkitSchema,
->(
-  action: Action<I, O, S, any, Init>,
-  middleware: Middleware<InferInput<I>, InferOutput<O>, InferOutput<S>>[]
-): Action<I, O, S, any, Init> {
-  const wrapped = (async (
-    req: InferInput<I>,
-    options?: ActionRunOptions<InferOutput<S>, InferInput<Init>>
-  ) => {
-    return (await wrapped.run(req, options)).result;
-  }) as Action<I, O, S, any, Init>;
-  wrapped.__action = action.__action;
-  wrapped.run = async (
-    req: InferInput<I>,
-    options?: ActionRunOptions<InferOutput<S>, InferInput<Init>>
-  ): Promise<ActionResult<InferOutput<O>>> => {
-    let telemetry: { traceId: string; spanId: string } | undefined;
-    const dispatch = async (
-      index: number,
-      req: InferInput<I>,
-      opts?: ActionRunOptions<InferOutput<S>, InferInput<Init>>
-    ): Promise<InferOutput<O>> => {
-      if (index === middleware.length) {
-        // end of the chain, call the original model action
-        const result = await action.run(req, opts);
-        telemetry = result.telemetry;
-        return result.result;
-      }
-
-      const currentMiddleware = middleware[index];
-      if (currentMiddleware.length === 3) {
-        return (
-          currentMiddleware as MiddlewareWithOptions<
-            InferInput<I>,
-            InferOutput<O>,
-            InferOutput<S>
-          >
-        )(req, opts, async (modifiedReq, modifiedOptions) =>
-          dispatch(index + 1, modifiedReq || req, modifiedOptions || opts)
-        );
-      } else if (currentMiddleware.length === 2) {
-        return (
-          currentMiddleware as SimpleMiddleware<InferInput<I>, InferOutput<O>>
-        )(req, async (modifiedReq) =>
-          dispatch(index + 1, modifiedReq || req, opts)
-        );
-      } else {
-        throw new Error('unspported middleware function shape');
-      }
-    };
-    wrapped.stream = action.stream;
-    if ((action as any as BidiAction).streamBidi) {
-      (wrapped as BidiAction<I, O, S, Init>).streamBidi = (
-        action as BidiAction<I, O, S, Init>
-      ).streamBidi;
-    }
-
-    return {
-      result: await dispatch(0, req, options),
-      telemetry: telemetry ?? { traceId: '', spanId: '' },
-    };
-  };
-  return wrapped;
-}
-
-/**
  * Creates an action with the provided config.
  */
 export function action<
@@ -489,6 +391,18 @@ export function action<
     typeof config.name === 'string'
       ? config.name
       : `${config.name.pluginId}/${config.name.actionId}`;
+  // Action-level middleware was removed. Typed callers get a compile error,
+  // but plain JS and configs built in a variable would otherwise lose their
+  // middleware silently.
+  if ('use' in config && config.use !== undefined) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        `'use' is no longer supported in action config (${config.actionType} ` +
+        `"${actionName}"). Wrap the action function yourself, or for models ` +
+        `pass generate middleware in generate({ use: [...] }).`,
+    });
+  }
   // Fail early, naming the action, for schemas genkit can't use (typically a
   // plugin bundling zod v3).
   for (const key of [
@@ -738,9 +652,6 @@ export function action<
     };
   };
 
-  if (config.use) {
-    return actionWithMiddleware(actionFn, config.use);
-  }
   return actionFn;
 }
 
