@@ -260,7 +260,7 @@ export class LocalFileDatasetStore implements DatasetStore {
 
   private async getMetadataMap(): Promise<Record<string, DatasetMetadata>> {
     if (!fs.existsSync(this.indexFile)) {
-      return Promise.resolve({} as any);
+      return {};
     }
     return await readFile(path.resolve(this.indexFile), 'utf8').then((data) =>
       JSON.parse(data)
