@@ -17,6 +17,7 @@
 import { Channel } from '../core/async.js';
 import {
   GenkitError,
+  getContext,
   isAction,
   runWithContext,
   sentinelNoopStreamingCallback,
@@ -642,17 +643,21 @@ export async function generate<
     // carry: the root registry (the per-call child holds only dynamic tools
     // and resources), plus the call's context and config, so plugins see the
     // same credentials and overrides (e.g. `secrets.apiKey`, `location`).
-    // Checks carry config in `context.config`, so the two are merged here
-    // with `context.config` winning, as plugins apply it on top of the
-    // request config when starting.
-    const contextConfig: unknown = resolvedOptions.context?.config;
+    // The ambient context is captured now: a later `wait()` may run outside
+    // the flow that started the operation. The config is the request's (it
+    // includes ModelReference config and middleware changes), merged under
+    // `context.config`, which plugins apply on top of it when starting.
+    const callContext = resolvedOptions.context ?? getContext();
     generateResponse.operation = new OperationHandle<InferOutput<O>>(
       response.operation,
       {
         registry: rootRegistry,
         defaults: {
-          context: resolvedOptions.context,
-          config: mergeConfig(resolvedOptions.config, contextConfig),
+          context: callContext,
+          config: mergeConfig(
+            generateResponse.request?.config ?? resolvedOptions.config,
+            callContext?.config
+          ),
         },
         request: generateResponse.request,
         parser,

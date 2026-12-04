@@ -21,12 +21,14 @@ import {
   GenerationResponseError,
 } from '../../src/ai/generate.js';
 import type { GenerateResponseData } from '../../src/ai/model-types.js';
+import { modelRef } from '../../src/ai/model.js';
 import {
   OperationHandle,
   isOperationHandle,
 } from '../../src/ai/operation-handle.js';
 import {
   GenkitError,
+  runWithContext,
   z,
   type ActionContext,
   type Operation,
@@ -267,9 +269,23 @@ describe('OperationHandle', () => {
       const op = await start();
       const response = await op.wait({ pollInterval: 1, throwOnError: false });
       assert.strictEqual(response.finishReason, 'failed');
-      assert.strictEqual(response.error?.status, 'UNKNOWN');
-      assert.strictEqual(response.error?.message, 'boom');
+      // No details: the snapshot is on `response.operation`, not repeated.
+      assert.deepStrictEqual(response.error, {
+        status: 'UNKNOWN',
+        message: 'boom',
+      });
       assert.strictEqual(response.operation?.error?.message, 'boom');
+    });
+
+    it('rejects a pollInterval that is not positive', async () => {
+      const calls = defineScriptedModel(ai, [{ done: false }]);
+      const op = await start();
+      for (const pollInterval of [0, -1, NaN]) {
+        await assert.rejects(op.wait({ pollInterval }), {
+          status: 'INVALID_ARGUMENT',
+        });
+      }
+      assert.strictEqual(calls.checks, 0);
     });
 
     it('times out with DEADLINE_EXCEEDED and the latest snapshot', async () => {
@@ -363,6 +379,62 @@ describe('OperationHandle', () => {
     );
   });
 
+  it('keeps the context.config of a per-call context', async () => {
+    const calls = defineScriptedModel(ai, [{ done: false }]);
+    const { operation } = await ai.generate({
+      model: 'bkg',
+      prompt: 'hi',
+      background: true,
+      config: { location: 'us-east4', apiVersion: 'v1' },
+    });
+    await operation!.check({
+      context: { config: { location: 'europe-west4' } },
+    });
+    assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+      location: 'europe-west4',
+      apiVersion: 'v1',
+    });
+  });
+
+  it('reuses the ambient context of the generate call', async () => {
+    const calls = defineScriptedModel(ai, [{ done: false }]);
+    const operation = await runWithContext(
+      { secrets: { apiKey: 'ambient' } },
+      async () => {
+        const { operation } = await ai.generate({
+          model: 'bkg',
+          prompt: 'hi',
+          background: true,
+          config: { location: 'us-east4' },
+        });
+        return operation!;
+      }
+    );
+    // Outside the flow now: the handle carries the context it started with.
+    await operation.check();
+    assert.deepStrictEqual(calls.checkContexts[0]?.secrets, {
+      apiKey: 'ambient',
+    });
+    assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+      location: 'us-east4',
+    });
+  });
+
+  it('forwards ModelReference config to check', async () => {
+    const calls = defineScriptedModel(ai, [{ done: false }]);
+    const { operation } = await ai.generate({
+      model: modelRef({ name: 'bkg', config: { location: 'us-east4' } }),
+      prompt: 'hi',
+      background: true,
+      config: { apiVersion: 'v1' },
+    });
+    await operation!.check();
+    assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+      location: 'us-east4',
+      apiVersion: 'v1',
+    });
+  });
+
   it('serializes as plain operation data', async () => {
     defineScriptedModel(ai, [{ done: true, output: textOutput('done') }]);
     const started = await ai.generate({
@@ -420,6 +492,19 @@ describe('OperationHandle', () => {
       assert.deepStrictEqual(restored.toJSON(), op.toJSON());
     });
 
+    it('merges a per-call config over the restored context.config', async () => {
+      const calls = defineScriptedModel(ai, [{ done: false }]);
+      const saved = JSON.parse(JSON.stringify(await start()));
+      const restored = ai.operation(saved, {
+        context: { config: { location: 'us-central1', apiVersion: 'v1' } },
+      });
+      await restored.check({ config: { apiVersion: 'v1beta1' } });
+      assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+        location: 'us-central1',
+        apiVersion: 'v1beta1',
+      });
+    });
+
     it('rejects operations that are not background model operations', () => {
       assert.throws(() => ai.operation({ id: 'x' }), {
         status: 'INVALID_ARGUMENT',
@@ -428,6 +513,16 @@ describe('OperationHandle', () => {
         () => ai.operation({ id: 'x', action: '/flow/something' }),
         { status: 'INVALID_ARGUMENT' }
       );
+    });
+
+    it('rejects data that is not an object', () => {
+      for (const data of [null, undefined, 'op-1']) {
+        // Saved data is untyped at runtime; simulate a bad DB row.
+        const untyped: unknown = data;
+        assert.throws(() => ai.operation(untyped as ModelOp), {
+          status: 'INVALID_ARGUMENT',
+        });
+      }
     });
   });
 
