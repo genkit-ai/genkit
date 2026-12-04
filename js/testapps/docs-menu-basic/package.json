@@ -16,9 +16,7 @@
   "license": "ISC",
   "dependencies": {
     "genkit": "workspace:*",
-    "@genkit-ai/google-genai": "workspace:*",
-    "@genkit-ai/express": "workspace:*",
-    "express": "^4.21.1"
+    "@genkit-ai/google-genai": "workspace:*"
   },
   "devDependencies": {
     "rimraf": "^6.0.1",

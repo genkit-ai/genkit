@@ -18,7 +18,6 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@genkit-ai/a2ui": "workspace:*",
-    "@genkit-ai/express": "workspace:*",
     "@genkit-ai/google-genai": "workspace:*",
     "@genkit-ai/middleware": "workspace:*",
     "cors": "^2.8.5",

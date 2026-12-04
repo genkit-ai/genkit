@@ -1,14 +1,15 @@
 # Express Integration
 
-Demonstrates integrating Genkit flows with an Express.js server — including
-authentication context, streaming responses, and the `expressHandler` utility.
+Demonstrates serving Genkit flows from an Express.js server with `genkit/http`
+and `toNodeHandler` from `genkit/http/node`, including authentication context
+and streaming responses.
 
 ## Features Demonstrated
 
 | Feature | Endpoint | Description |
 |---------|----------|-------------|
-| Flow via `expressHandler` | `POST /jokeFlow` | Genkit flow exposed via Express with auth context |
-| Flow handler (no auth) | `POST /jokeHandler` | Flow exposed without auth validation |
+| Router as middleware | `POST /jokeFlow` | `genkitRouter` with a default context provider, mounted with `app.use(toNodeHandler(api))` |
+| Single action route | `POST /jokeHandler` | `actionHandler` on its own Express route; the flow checks the user itself |
 | Direct flow invocation | `GET /jokeWithFlow` | Call a flow directly from a route handler |
 | Raw streaming | `GET /jokeStream` | Chunked transfer encoding with `ai.generate` |
 | Auth context | `Authorization` header | Token-based auth with context validation |
@@ -54,7 +55,7 @@ The Express server starts on port `5000` (or `$PORT`).
      -H "Authorization: open sesame"
    ```
 
-2. **Test without auth**:
+2. **Test the single action route** (the flow rejects anyone but `open sesame`):
    ```bash
    curl http://localhost:5000/jokeHandler?stream=true \
      -d '{"data": "banana"}' \
@@ -75,4 +76,4 @@ The Express server starts on port `5000` (or `$PORT`).
    - Authenticated requests (`open sesame`) succeed
    - Unauthenticated requests return `PERMISSION_DENIED`
    - Streaming endpoints deliver text incrementally
-   - `?stream=true` enables streaming on `expressHandler` endpoints
+   - `?stream=true` (or `Accept: text/event-stream`) streams Genkit routes as SSE

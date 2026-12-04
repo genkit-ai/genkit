@@ -19,12 +19,10 @@
   "license": "ISC",
   "dependencies": {
     "@genkit-ai/compat-oai": "workspace:*",
-    "@genkit-ai/express": "workspace:*",
     "@genkit-ai/firebase": "workspace:*",
     "@genkit-ai/google-cloud": "workspace:*",
     "@genkit-ai/google-genai": "workspace:*",
     "@genkit-ai/mcp": "workspace:*",
-    "@genkit-ai/next": "workspace:*",
     "@genkit-ai/vertexai": "workspace:*",
     "genkit": "workspace:*",
     "genkitx-ollama": "workspace:*"
