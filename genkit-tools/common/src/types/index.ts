@@ -21,6 +21,7 @@ export * from './agent.js';
 export * from './agents-conformance.js';
 export * from './analytics.js';
 export * from './apis.js';
+export * from './atif.js';
 export * from './document.js';
 export * from './env.js';
 export * from './eval.js';
