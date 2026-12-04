@@ -239,7 +239,7 @@ export class GenkitAI {
    * const restored = ai.operation(await db.load(id), {
    *   context: { secrets: { apiKey } },
    * });
-   * const response = await restored.wait({ timeout: 10 * 60_000 });
+   * const response = await restored.wait({ timeoutMs: 10 * 60_000 });
    * ```
    */
   operation(

@@ -152,7 +152,7 @@ describe('OperationHandle', () => {
         { done: true, output: textOutput('finally') },
       ]);
       const op = await start();
-      const response = await op.wait({ pollInterval: 1 });
+      const response = await op.wait({ intervalMs: 1 });
 
       assert.strictEqual(calls.checks, 3);
       assert.strictEqual(response.text, 'finally');
@@ -177,7 +177,7 @@ describe('OperationHandle', () => {
         background: true,
         output: { schema: z.object({ name: z.string(), age: z.number() }) },
       });
-      const response = await operation!.wait({ pollInterval: 1 });
+      const response = await operation!.wait({ intervalMs: 1 });
       // Typed by the schema: no cast needed.
       const age: number | undefined = response.output?.age;
       assert.strictEqual(age, 42);
@@ -194,7 +194,7 @@ describe('OperationHandle', () => {
         background: true,
         output: { schema: z.object({ name: z.string() }) },
       });
-      await assert.rejects(operation!.wait({ pollInterval: 1 }), {
+      await assert.rejects(operation!.wait({ intervalMs: 1 }), {
         status: 'INVALID_ARGUMENT',
       });
     });
@@ -207,7 +207,7 @@ describe('OperationHandle', () => {
         },
       ]);
       const op = await start();
-      await assert.rejects(op.wait({ pollInterval: 1 }), (e) => {
+      await assert.rejects(op.wait({ intervalMs: 1 }), (e) => {
         assert.ok(e instanceof GenerationBlockedError);
         assert.strictEqual(e.detail.response.finishReason, 'blocked');
         return true;
@@ -217,7 +217,7 @@ describe('OperationHandle', () => {
     it('rejects a done operation without a message', async () => {
       defineScriptedModel(ai, [{ done: true }]);
       const op = await start();
-      await assert.rejects(op.wait({ pollInterval: 1 }), (e) => {
+      await assert.rejects(op.wait({ intervalMs: 1 }), (e) => {
         assert.ok(e instanceof GenerationResponseError);
         return true;
       });
@@ -232,7 +232,7 @@ describe('OperationHandle', () => {
       ]);
       // Inherited from the generate() call.
       const op = await start({ throwOnError: false });
-      const response = await op.wait({ pollInterval: 1 });
+      const response = await op.wait({ intervalMs: 1 });
       assert.strictEqual(response.finishReason, 'blocked');
       assert.strictEqual(response.error?.status, 'FAILED_PRECONDITION');
       assert.strictEqual(response.operation?.done, true);
@@ -246,7 +246,7 @@ describe('OperationHandle', () => {
         },
       ]);
       const op = await start();
-      await assert.rejects(op.wait({ pollInterval: 1 }), (e: GenkitError) => {
+      await assert.rejects(op.wait({ intervalMs: 1 }), (e: GenkitError) => {
         assert.strictEqual(e.status, 'RESOURCE_EXHAUSTED');
         assert.strictEqual(e.originalMessage, 'quota');
         assert.deepStrictEqual(e.detail.operation, {
@@ -263,7 +263,7 @@ describe('OperationHandle', () => {
     it('defaults the status of an operation error to UNKNOWN', async () => {
       defineScriptedModel(ai, [{ done: true, error: { message: 'boom' } }]);
       const op = await start();
-      await assert.rejects(op.wait({ pollInterval: 1 }), {
+      await assert.rejects(op.wait({ intervalMs: 1 }), {
         status: 'UNKNOWN',
       });
     });
@@ -271,7 +271,7 @@ describe('OperationHandle', () => {
     it('reports an operation error on `error` with throwOnError: false', async () => {
       defineScriptedModel(ai, [{ done: true, error: { message: 'boom' } }]);
       const op = await start();
-      const response = await op.wait({ pollInterval: 1, throwOnError: false });
+      const response = await op.wait({ intervalMs: 1, throwOnError: false });
       assert.strictEqual(response.finishReason, 'failed');
       // No details: the snapshot is on `response.operation`, not repeated.
       assert.deepStrictEqual(response.error, {
@@ -281,11 +281,11 @@ describe('OperationHandle', () => {
       assert.strictEqual(response.operation?.error?.message, 'boom');
     });
 
-    it('rejects a pollInterval that is not positive', async () => {
+    it('rejects a intervalMs that is not positive', async () => {
       const calls = defineScriptedModel(ai, [{ done: false }]);
       const op = await start();
-      for (const pollInterval of [0, -1, NaN]) {
-        await assert.rejects(op.wait({ pollInterval }), {
+      for (const intervalMs of [0, -1, NaN]) {
+        await assert.rejects(op.wait({ intervalMs }), {
           status: 'INVALID_ARGUMENT',
         });
       }
@@ -298,7 +298,7 @@ describe('OperationHandle', () => {
       ]);
       const op = await start();
       await assert.rejects(
-        op.wait({ timeout: 30, pollInterval: 5 }),
+        op.wait({ timeoutMs: 30, intervalMs: 5 }),
         (e: GenkitError) => {
           assert.strictEqual(e.status, 'DEADLINE_EXCEEDED');
           assert.deepStrictEqual(e.detail.operation.metadata, {
@@ -315,7 +315,7 @@ describe('OperationHandle', () => {
       const op = await start();
       const controller = new AbortController();
       const waiting = op.wait({
-        pollInterval: 60_000,
+        intervalMs: 60_000,
         abortSignal: controller.signal,
       });
       controller.abort(new Error('stop'));
@@ -328,7 +328,7 @@ describe('OperationHandle', () => {
         { done: true, output: textOutput('done') },
       ]);
       const done = await (await start()).check();
-      const response = await done.wait({ pollInterval: 60_000 });
+      const response = await done.wait({ intervalMs: 60_000 });
       assert.strictEqual(response.text, 'done');
       assert.strictEqual(calls.checks, 1);
     });
@@ -346,7 +346,7 @@ describe('OperationHandle', () => {
           { done: true, output: textOutput('done') },
         ]);
         const op = await start();
-        const response = await op.wait({ pollInterval: 1, retry: fast });
+        const response = await op.wait({ intervalMs: 1, retry: fast });
         assert.strictEqual(response.text, 'done');
         assert.strictEqual(calls.checks, 3);
       });
@@ -358,7 +358,7 @@ describe('OperationHandle', () => {
         ]);
         const op = await start();
         // initialDelayMs defaults to the poll interval.
-        const response = await op.wait({ pollInterval: 1 });
+        const response = await op.wait({ intervalMs: 1 });
         assert.strictEqual(response.text, 'done');
         assert.strictEqual(calls.checks, 2);
       });
@@ -371,7 +371,7 @@ describe('OperationHandle', () => {
         ]);
         const op = await start();
         await assert.rejects(
-          op.wait({ pollInterval: 1, retry: { ...fast, maxRetries: 2 } }),
+          op.wait({ intervalMs: 1, retry: { ...fast, maxRetries: 2 } }),
           { message: 'fetch failed 3' }
         );
         assert.strictEqual(calls.checks, 3);
@@ -386,7 +386,7 @@ describe('OperationHandle', () => {
         ]);
         const op = await start();
         const response = await op.wait({
-          pollInterval: 1,
+          intervalMs: 1,
           retry: { ...fast, maxRetries: 1 },
         });
         assert.strictEqual(response.text, 'done');
@@ -398,7 +398,7 @@ describe('OperationHandle', () => {
           new GenkitError({ status: 'PERMISSION_DENIED', message: 'no' }),
         ]);
         const op = await start();
-        await assert.rejects(op.wait({ pollInterval: 1, retry: fast }), {
+        await assert.rejects(op.wait({ intervalMs: 1, retry: fast }), {
           status: 'PERMISSION_DENIED',
         });
         assert.strictEqual(calls.checks, 1);
@@ -412,7 +412,7 @@ describe('OperationHandle', () => {
         const op = await start();
         await assert.rejects(
           op.wait({
-            pollInterval: 1,
+            intervalMs: 1,
             retry: { ...fast, statuses: ['NOT_FOUND'] },
           }),
           { status: 'UNAVAILABLE' }
@@ -423,7 +423,7 @@ describe('OperationHandle', () => {
       it('rejects on the first failure with retry: false', async () => {
         const calls = defineScriptedModel(ai, [new Error('fetch failed')]);
         const op = await start();
-        await assert.rejects(op.wait({ pollInterval: 1, retry: false }), {
+        await assert.rejects(op.wait({ intervalMs: 1, retry: false }), {
           message: 'fetch failed',
         });
         assert.strictEqual(calls.checks, 1);
@@ -434,8 +434,8 @@ describe('OperationHandle', () => {
         const op = await start();
         await assert.rejects(
           op.wait({
-            timeout: 30,
-            pollInterval: 1,
+            timeoutMs: 30,
+            intervalMs: 1,
             retry: { initialDelayMs: 5, backoffFactor: 1, maxRetries: 100 },
           }),
           (e: GenkitError) => {
@@ -603,7 +603,7 @@ describe('OperationHandle', () => {
         context: { secrets: { apiKey: 'again' } },
       });
       assert.ok(restored instanceof OperationHandle);
-      const response = await restored.wait({ pollInterval: 1 });
+      const response = await restored.wait({ intervalMs: 1 });
       assert.strictEqual(response.text, 'restored');
       assert.deepStrictEqual(calls.checkContexts[0]?.secrets, {
         apiKey: 'again',
