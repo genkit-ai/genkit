@@ -117,6 +117,7 @@ export function toOpenAITool(tool: ToolDefinition): ChatCompletionTool {
     type: 'function',
     function: {
       name: tool.name,
+      ...(tool.description ? { description: tool.description } : {}),
       parameters: tool.inputSchema !== null ? tool.inputSchema : undefined,
     },
   };
