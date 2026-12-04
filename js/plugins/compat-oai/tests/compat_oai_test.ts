@@ -49,6 +49,7 @@ import {
   toOpenAIRequestBody,
   toOpenAIRole,
   toOpenAITextAndMedia,
+  toOpenAITool,
 } from '../src/model';
 import { FakeOpenAIServer } from './fake_openai_server';
 
@@ -979,6 +980,38 @@ describe('fromOpenAiChunkChoice', () => {
   }
 });
 
+describe('toOpenAITool', () => {
+  const inputSchema = {
+    type: 'object',
+    properties: { a: { type: 'number' } },
+  };
+
+  it('sends the description', () => {
+    expect(
+      toOpenAITool({
+        name: 'add',
+        description: 'Adds two numbers',
+        inputSchema,
+      })
+    ).toEqual({
+      type: 'function',
+      function: {
+        name: 'add',
+        description: 'Adds two numbers',
+        parameters: inputSchema,
+      },
+    });
+  });
+
+  it('leaves out an empty or blank description', () => {
+    for (const description of ['', '  \n']) {
+      expect(
+        toOpenAITool({ name: 'add', description, inputSchema }).function
+      ).not.toHaveProperty('description');
+    }
+  });
+});
+
 describe('toOpenAiRequestBody', () => {
   const testCases = [
     {
@@ -1111,6 +1144,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1208,6 +1243,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1303,6 +1340,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1398,6 +1437,8 @@ describe('toOpenAiRequestBody', () => {
             type: 'function',
             function: {
               name: 'tellAFunnyJoke',
+              description:
+                'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
               parameters: {
                 type: 'object',
                 properties: { topic: { type: 'string' } },
@@ -1552,6 +1593,8 @@ describe('toOpenAiRequestBody', () => {
           type: 'function',
           function: {
             name: 'tellAFunnyJoke',
+            description:
+              'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
             parameters: {
               type: 'object',
               properties: { topic: { type: 'string' } },
@@ -1714,6 +1757,8 @@ describe('toOpenAiRequestBody', () => {
           type: 'function',
           function: {
             name: 'tellAFunnyJoke',
+            description:
+              'Tells jokes about an input topic. Use this tool whenever user asks you to tell a joke.',
             parameters: {
               type: 'object',
               properties: { topic: { type: 'string' } },
