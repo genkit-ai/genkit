@@ -310,7 +310,7 @@ describe('localFileDatasetStore', () => {
         await DatasetStore.createDataset(CREATE_DATASET_REQUEST);
       }).rejects.toThrow();
 
-      expect(fs.promises.writeFile).toBeCalledTimes(0);
+      expect(fs.promises.writeFile).toHaveBeenCalledTimes(0);
     });
 
     it('fails if datasetId is invalid', async () => {
@@ -600,7 +600,7 @@ describe('localFileDatasetStore', () => {
         await DatasetStore.updateDataset(UPDATE_DATASET_REQUEST);
       }).rejects.toThrow();
 
-      expect(fs.promises.writeFile).toBeCalledTimes(0);
+      expect(fs.promises.writeFile).toHaveBeenCalledTimes(0);
     });
   });
 
