@@ -970,6 +970,8 @@ class GenerateActionOptions(GenkitModel):
     """Generate options with messages as list[Message] for type-safe use with ai.generate()."""
 
     model: str | None = None
+    # Mirrors the shared schema; the Python generate path doesn't run background models yet.
+    background: bool | None = None
     messages: list[Message]
     docs: list[Document] | None = None
     tools: list[str] | None = None
