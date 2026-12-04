@@ -214,7 +214,7 @@ describe('utils', () => {
           },
         ],
       };
-      const sanitized = sanitizeBase64DataUrls(obj);
+      const sanitized = sanitizeBase64DataUrls(obj) as typeof obj;
       expect(sanitized.a).toMatch(
         /data:image\/png;base64,<... \d+ B base64 data ...>/
       );
@@ -229,7 +229,7 @@ describe('utils', () => {
       const json = JSON.stringify({
         a: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
       });
-      const parsed = parseAndSanitizeJson(json);
+      const parsed = parseAndSanitizeJson(json) as { a: string };
       expect(parsed.a).toMatch(
         /data:image\/png;base64,<... \d+ B base64 data ...>/
       );
