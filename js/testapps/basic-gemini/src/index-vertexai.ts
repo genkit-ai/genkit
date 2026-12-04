@@ -1003,7 +1003,7 @@ ai.defineFlow('veo-text-prompt', async () => {
 
   // Polls every 5 seconds until the video is ready. Rejects if the operation
   // fails or finishes without a video message.
-  const { media } = await operation.wait({ timeout: 10 * 60_000 });
+  const { media } = await operation.wait({ timeoutMs: 10 * 60_000 });
   if (!media) {
     throw new Error('Failed to find the generated video');
   }
@@ -1040,7 +1040,7 @@ ai.defineFlow('veo-photo-move', async () => {
     throw new Error('Expected the model to return an operation');
   }
 
-  const { media } = await operation.wait({ timeout: 10 * 60_000 });
+  const { media } = await operation.wait({ timeoutMs: 10 * 60_000 });
   if (!media) {
     throw new Error('Failed to find the generated video');
   }
@@ -1157,7 +1157,7 @@ ai.defineFlow('veo-reference-images', async () => {
     throw new Error('Expected the model to return an operation');
   }
 
-  const { media } = await operation.wait({ timeout: 10 * 60_000 });
+  const { media } = await operation.wait({ timeoutMs: 10 * 60_000 });
   if (!media) {
     throw new Error('Failed to find the generated video');
   }
@@ -1212,8 +1212,8 @@ ai.defineFlow('deep-research', async () => {
     throw new Error('Expected the model to return an operation');
   }
   const response = await operation.wait({
-    pollInterval: 20_000,
-    timeout: 60 * 60_000,
+    intervalMs: 20_000,
+    timeoutMs: 60 * 60_000,
   });
   return response.message?.content;
 });
@@ -1234,8 +1234,8 @@ ai.defineFlow('deep-research-enterprise-search', async () => {
     throw new Error('Expected the model to return an operation');
   }
   const response = await operation.wait({
-    pollInterval: 20_000,
-    timeout: 60 * 60_000,
+    intervalMs: 20_000,
+    timeoutMs: 60 * 60_000,
   });
   return response.message?.content;
 });

@@ -41,11 +41,11 @@ export interface WaitOptions extends OperationOptions {
    * {@link GenkitError} whose `detail.operation` is the latest snapshot. The
    * remote operation keeps running. Unbounded by default.
    */
-  timeout?: number;
+  timeoutMs?: number;
   /** Milliseconds between status checks. Defaults to 5000. */
-  pollInterval?: number;
+  intervalMs?: number;
   /**
-   * Stops polling and rejects with the signal's reason. Like `timeout`, it
+   * Stops polling and rejects with the signal's reason. Like `timeoutMs`, it
    * does not cancel the remote operation: use {@link OperationHandle.cancel}
    * for that.
    */
@@ -128,7 +128,7 @@ export interface OperationHandleInit<O> {
  *   prompt: 'A banana riding a bicycle.',
  *   background: true,
  * });
- * const response = await operation!.wait({ timeout: 10 * 60_000 });
+ * const response = await operation!.wait({ timeoutMs: 10 * 60_000 });
  * console.log(response.media?.url);
  * ```
  */
@@ -211,30 +211,31 @@ export class OperationHandle<O = unknown> implements Operation<
    */
   async wait(options?: WaitOptions): Promise<GenerateResponse<O>> {
     const {
-      timeout,
-      pollInterval = DEFAULT_POLL_INTERVAL_MS,
+      timeoutMs,
+      intervalMs = DEFAULT_POLL_INTERVAL_MS,
       abortSignal,
       throwOnError = this.#init.throwOnError,
       retry,
       ...checkOptions
     } = options ?? {};
-    if (!(pollInterval > 0)) {
+    if (!(intervalMs > 0)) {
       // Also catches NaN. Zero would poll the provider in a tight loop.
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
-        message: `wait() needs a positive 'pollInterval', got ${pollInterval}.`,
+        message: `wait() needs a positive 'intervalMs', got ${intervalMs}.`,
       });
     }
-    const policy = retryPolicy(retry, pollInterval);
-    const deadline = timeout === undefined ? Infinity : Date.now() + timeout;
+    const policy = retryPolicy(retry, intervalMs);
+    const deadline =
+      timeoutMs === undefined ? Infinity : Date.now() + timeoutMs;
     abortSignal?.throwIfAborted();
     let op: OperationHandle<O> = this;
     let failures = 0;
     let lastError: unknown;
-    let delay = pollInterval;
+    let delay = intervalMs;
     while (!op.done) {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw deadlineExceeded(op, timeout, lastError);
+      if (remaining <= 0) throw deadlineExceeded(op, timeoutMs, lastError);
       // Capped at the deadline so the last check lands on it rather than
       // giving up a full interval early.
       await sleep(Math.min(delay, remaining), abortSignal);
@@ -242,7 +243,7 @@ export class OperationHandle<O = unknown> implements Operation<
         op = await op.check(checkOptions);
         failures = 0;
         lastError = undefined;
-        delay = pollInterval;
+        delay = intervalMs;
       } catch (e) {
         abortSignal?.throwIfAborted();
         if (failures >= policy.maxRetries || !isRetryable(e, policy)) throw e;
@@ -345,12 +346,12 @@ function operationErrorStatus(error: Operation['error']): StatusName {
 
 function deadlineExceeded(
   op: OperationHandle<unknown>,
-  timeout: number | undefined,
+  timeoutMs: number | undefined,
   lastError: unknown
 ): GenkitError {
   return new GenkitError({
     status: 'DEADLINE_EXCEEDED',
-    message: `Operation '${op.id}' did not finish within ${timeout}ms. It is still running: wait again, check it later, or cancel it.`,
+    message: `Operation '${op.id}' did not finish within ${timeoutMs}ms. It is still running: wait again, check it later, or cancel it.`,
     detail: { operation: op.toJSON() },
     // Set when the deadline hit while retrying a failed check.
     ...(lastError !== undefined && { cause: lastError }),
@@ -363,7 +364,7 @@ type RetryPolicy = Required<Omit<WaitRetryOptions, 'statuses'>> & {
 
 function retryPolicy(
   retry: WaitRetryOptions | false | undefined,
-  pollInterval: number
+  intervalMs: number
 ): RetryPolicy {
   const {
     maxRetries = 3,
@@ -371,7 +372,7 @@ function retryPolicy(
     // Longer than the retry middleware's 1s: a status check is cheap and
     // idempotent, and riding out a short outage matters more for a wait that
     // may run for many minutes.
-    initialDelayMs = pollInterval,
+    initialDelayMs = intervalMs,
     maxDelayMs = 60_000,
     backoffFactor = 2,
     noJitter = false,

@@ -301,7 +301,7 @@ const { operation } = await ai.generate({
 // The generation is asynchronous: `operation` is a handle to poll it.
 // wait() checks every 5 seconds until it completes, then returns the
 // response (or throws if the operation failed).
-const { media } = await operation!.wait({ timeout: 10 * 60_000 });
+const { media } = await operation!.wait({ timeoutMs: 10 * 60_000 });
 ```
 
 ### Music Generation (Lyria)
@@ -426,7 +426,7 @@ const { operation } = await ai.generate({
 });
 
 // Deep Research runs asynchronously. wait() polls until it completes.
-const { text } = await operation!.wait({ pollInterval: 30_000 });
+const { text } = await operation!.wait({ intervalMs: 30_000 });
 
 // To poll manually instead (e.g. to report progress), check() returns a
 // new snapshot:

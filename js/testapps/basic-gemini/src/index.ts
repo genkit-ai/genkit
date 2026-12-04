@@ -77,7 +77,7 @@ ai.defineFlow('deep-research-code-execution', async () => {
 
   if (!operation) throw new Error('No operation returned');
 
-  const response = await operation.wait({ pollInterval: 30_000 });
+  const response = await operation.wait({ intervalMs: 30_000 });
   return response.message?.content;
 });
 
@@ -133,7 +133,7 @@ ai.defineFlow(
 
     if (!operation) throw new Error('No operation returned');
 
-    const response = await operation.wait({ pollInterval: 30_000 });
+    const response = await operation.wait({ intervalMs: 30_000 });
     return response.message?.content;
   }
 );
@@ -176,7 +176,7 @@ ai.defineFlow(
 
     if (!operation) throw new Error('No operation returned');
 
-    const response = await operation.wait({ pollInterval: 30_000 });
+    const response = await operation.wait({ intervalMs: 30_000 });
     return response.message?.content;
   }
 );
@@ -1621,12 +1621,12 @@ ai.defineFlow('deep-research', async () => {
 
   // Polls until done. Rejects if the operation fails or the response is
   // unusable (blocked, empty), like generate() does, and with
-  // DEADLINE_EXCEEDED after `timeout` (the operation keeps running). A check
+  // DEADLINE_EXCEEDED after `timeoutMs` (the operation keeps running). A check
   // that fails with a transient error (network, UNAVAILABLE, ...) is retried
   // with backoff; `retry` tunes that (3 consecutive retries by default).
   const { text } = await operation.wait({
-    pollInterval: 30_000,
-    timeout: 60 * 60_000,
+    intervalMs: 30_000,
+    timeoutMs: 60 * 60_000,
     retry: { maxRetries: 5 },
   });
   return text;
@@ -1655,7 +1655,7 @@ ai.defineFlow('deep-research-prompt', async () => {
     throw new Error('Expected the model to return an operation');
   }
 
-  const { text } = await operation.wait({ pollInterval: 30_000 });
+  const { text } = await operation.wait({ intervalMs: 30_000 });
   return text;
 });
 
@@ -1680,7 +1680,7 @@ ai.defineFlow('deep-research-apikey-override', async () => {
     throw new Error('Expected the model to return an operation');
   }
 
-  const { text } = await operation.wait({ pollInterval: 30_000 });
+  const { text } = await operation.wait({ intervalMs: 30_000 });
   return text;
 });
 
@@ -1710,7 +1710,7 @@ ai.defineFlow(
     // Context and config are not part of the saved data. Pass them again if
     // the original call used any, e.g. `{ context: { secrets: { apiKey } } }`.
     const operation = ai.operation(saved);
-    const { text } = await operation.wait({ pollInterval: 30_000 });
+    const { text } = await operation.wait({ intervalMs: 30_000 });
     return text;
   }
 );
@@ -1744,7 +1744,7 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
 
   if (!operation) throw new Error('No operation returned');
 
-  const response1 = await operation.wait({ pollInterval: 30_000 });
+  const response1 = await operation.wait({ intervalMs: 30_000 });
   sendChunk('Turn 1 Response: ' + response1.text);
 
   // 2. Second turn: Follow up using the previous interaction ID
@@ -1771,7 +1771,7 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
 
   if (!op2) throw new Error('No operation returned for turn 2');
 
-  const response2 = await op2.wait({ pollInterval: 30_000 });
+  const response2 = await op2.wait({ intervalMs: 30_000 });
   return response2.text;
 });
 
@@ -1803,7 +1803,7 @@ ai.defineFlow('deep-research-combined-tools', async () => {
   }
 
   try {
-    const response = await operation.wait({ pollInterval: 30_000 });
+    const response = await operation.wait({ intervalMs: 30_000 });
     return response.message?.content;
   } finally {
     await deleteFileSearchStore(storeName);
@@ -1825,7 +1825,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
 
   if (!operation) throw new Error('No operation returned');
 
-  const plan = await operation.wait({ pollInterval: 30_000 });
+  const plan = await operation.wait({ intervalMs: 30_000 });
   sendChunk('Proposed Plan: ' + plan.text);
 
   sendChunk('\n--- Turn 2: Approving and Executing Plan ---');
@@ -1846,7 +1846,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
 
   if (!op2) throw new Error('No operation returned for turn 2');
 
-  const response = await op2.wait({ pollInterval: 30_000 });
+  const response = await op2.wait({ intervalMs: 30_000 });
   return response.message?.content;
 });
 
