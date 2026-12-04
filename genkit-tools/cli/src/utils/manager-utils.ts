@@ -493,8 +493,8 @@ export async function runWithManager(
 
       const result = await startDevProcessManager(
         projectRoot,
-        options!.runtimeCommand![0],
-        options!.runtimeCommand!.slice(1),
+        options.runtimeCommand![0],
+        options.runtimeCommand!.slice(1),
         {
           experimentalReflectionV2: true,
           healthCheck: true,

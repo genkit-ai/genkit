@@ -37,7 +37,7 @@ describe('flow:run and flow:batchRun validation', () => {
     vi.clearAllMocks();
     process.exitCode = undefined;
     (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
-    vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {

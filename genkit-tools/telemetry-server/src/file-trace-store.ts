@@ -243,7 +243,7 @@ export class LocalFileTraceStore implements TraceStore {
     );
 
     return {
-      traces: loadedTraces.filter((t) => !!t) as TraceData[],
+      traces: loadedTraces.filter((t): t is TraceData => !!t),
       continuationToken: searchResult.pageLastIndex
         ? `${searchResult.pageLastIndex}`
         : undefined,
@@ -305,7 +305,7 @@ function trucateTraceDetails(t?: TraceData): TraceData | undefined {
       spans[spanId] = {
         attributes: trucateLargeAttrs(originalAttributes),
         ...restOfSpan,
-      } as SpanData;
+      };
       break;
     }
   }
@@ -467,7 +467,7 @@ export class Index {
     fullData
       // We must sort the data as chronological ordering is not guaranteed between
       // different index files.
-      .sort((a, b) => (b!['start'] as number) - (a!['start'] as number));
+      .sort((a, b) => (b['start'] as number) - (a['start'] as number));
 
     // Dedupe by trace ID, keeping the most recent entry (first seen after sorting)
     // TODO: Real-time span events pollute the index with duplicates. This deduplication
@@ -506,9 +506,7 @@ function isFilterMatch(
       const filterVal = eq[k];
       const val = d[k];
       if (
-        Array.isArray(filterVal)
-          ? !filterVal.includes(val as any)
-          : val !== filterVal
+        Array.isArray(filterVal) ? !filterVal.includes(val) : val !== filterVal
       )
         return false;
     }
@@ -518,9 +516,7 @@ function isFilterMatch(
       const filterVal = neq[k];
       const val = d[k];
       if (
-        Array.isArray(filterVal)
-          ? filterVal.includes(val as any)
-          : val === filterVal
+        Array.isArray(filterVal) ? filterVal.includes(val) : val === filterVal
       )
         return false;
     }

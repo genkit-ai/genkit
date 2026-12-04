@@ -105,7 +105,7 @@ export const evalExtractData = new Command('eval:extract-data')
             return t;
           })
           .filter((t): t is TraceData => !!t)
-          .map((trace) => {
+          .map((trace): EvalInput => {
             return {
               testCaseId: generateTestCaseId(),
               input: extractors.input(trace),
@@ -116,9 +116,8 @@ export const evalExtractData = new Command('eval:extract-data')
               traceIds: Array.from(
                 new Set(Object.values(trace.spans).map((span) => span.traceId))
               ),
-            } as EvalInput;
-          })
-          .filter((result): result is EvalInput => !!result);
+            };
+          });
         batch.forEach((d) => dataset.push(d));
         if (dataset.length > maxRows) {
           dataset = dataset.splice(0, maxRows);

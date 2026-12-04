@@ -73,6 +73,7 @@ export default defineConfig(
         'error',
         { allowNumber: true, allowBoolean: true },
       ],
+      '@typescript-eslint/no-unnecessary-type-assertion': 'error',
     },
   },
   {

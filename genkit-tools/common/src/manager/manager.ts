@@ -632,7 +632,7 @@ export class RuntimeManager extends BaseRuntimeManager {
           // massage the error into a shape dev ui expects
           err.data = {
             ...parsedBuffer.error,
-            stack: (parsedBuffer.error?.details as any).stack,
+            stack: parsedBuffer.error?.details?.stack,
             data: {
               genkitErrorMessage: parsedBuffer.error?.message,
               genkitErrorDetails: parsedBuffer.error?.details,
@@ -691,7 +691,7 @@ export class RuntimeManager extends BaseRuntimeManager {
               // massage the error into a shape dev ui expects
               err.data = {
                 ...responseData.error,
-                stack: (responseData.error?.details as any).stack,
+                stack: responseData.error?.details?.stack,
                 data: {
                   genkitErrorMessage: responseData.error?.message,
                   genkitErrorDetails: responseData.error?.details,
@@ -763,7 +763,7 @@ export class RuntimeManager extends BaseRuntimeManager {
         );
         error.data = {
           message: 'Action not found or already completed',
-        } as any;
+        };
         (error.data as any).statusCode = 404;
         throw error;
       }
