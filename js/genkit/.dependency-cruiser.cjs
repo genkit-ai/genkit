@@ -14,13 +14,13 @@
  * limitations under the License.
  */
 
-// Import-boundary lint for the genkit package (`pnpm lint`, also part of
+// Import-boundary lint for the genkit package (`pnpm lint:deps`, also part of
 // `pnpm test`). It keeps the old @genkit-ai/core -> @genkit-ai/ai -> genkit
 // layering intact now that they live in one package.
 //
 // Pre-existing runtime cycles are baselined in
 // .dependency-cruiser-known-violations.json so only new ones fail. After
-// breaking a cycle, shrink the baseline with `pnpm lint:baseline`.
+// breaking a cycle, shrink the baseline with `pnpm lint:deps:baseline`.
 //
 // Note: dependency-cruiser parses with the `typescript` package and doesn't
 // support TS 7 yet, so it picks up the TS 5.x from js/package.json.

@@ -31,9 +31,15 @@ import { spawnSync } from 'node:child_process';
 const run = spawnSync('depcruise', process.argv.slice(2), {
   encoding: 'utf8',
   stdio: ['inherit', 'pipe', 'inherit'],
+  // pnpm installs .cmd shims on Windows, which need a shell to run.
+  shell: process.platform === 'win32',
 });
 if (run.error) throw run.error;
 process.stdout.write(run.stdout);
+// A non-zero exit (violations, bad config or flags) already explains itself.
+if (run.status !== 0) {
+  process.exit(run.status ?? 1);
+}
 
 const cruised = /\b(\d+) modules, \d+ dependencies cruised/.exec(run.stdout);
 if (!cruised || Number(cruised[1]) === 0) {
@@ -43,4 +49,4 @@ if (!cruised || Number(cruised[1]) === 0) {
   );
   process.exit(1);
 }
-process.exit(run.status ?? 1);
+process.exit(0);
