@@ -32,6 +32,7 @@ export class FakeOpenAIServer {
   public requests: {
     headers: http.IncomingHttpHeaders;
     body: any;
+    path: string;
     method?: string;
     url?: string;
   }[] = [];
@@ -51,6 +52,7 @@ export class FakeOpenAIServer {
       this.requests.push({
         headers: req.headers,
         body: parsedBody,
+        path: req.url ?? '',
         method: req.method,
         url: req.url,
       });
