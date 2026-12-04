@@ -292,7 +292,7 @@ export class LocalFileDatasetStore implements DatasetStore {
       }
     });
 
-    const newDataset = Array.from(datasetMap.values()) as Dataset;
+    const newDataset: Dataset = Array.from(datasetMap.values());
     await writeFile(filePath, JSON.stringify(newDataset));
     return newDataset.length;
   }

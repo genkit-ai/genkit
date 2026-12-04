@@ -94,7 +94,7 @@ export async function runNewEvaluation(
     if (dataset.length === 0) {
       throw new Error(`Dataset ${datasetId} is empty`);
     }
-    inferenceDataset = dataset as Dataset;
+    inferenceDataset = dataset;
 
     const datasetMetadatas = await datasetStore.listDatasets();
     const targetDatasetMetadata = datasetMetadatas.find(
@@ -107,7 +107,7 @@ export async function runNewEvaluation(
       ...sample,
       testCaseId: sample.testCaseId ?? generateTestCaseId(),
     }));
-    inferenceDataset = rawData as Dataset;
+    inferenceDataset = rawData;
   }
 
   logger.debug('Running inference...');

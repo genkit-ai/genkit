@@ -353,7 +353,7 @@ export function getModelInput(data: any, modelConfig: any): GenerateRequest {
           text: data,
         },
       ],
-    } as MessageData;
+    };
     return {
       messages: message ? [message] : [],
       config: modelConfig,

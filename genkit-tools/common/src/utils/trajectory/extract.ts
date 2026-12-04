@@ -396,7 +396,7 @@ function splitModelOutputParts(content: unknown): {
   const toolRequestParts: ToolRequestPart[] = [];
   for (const part of normalizeParts(content)) {
     if (part.toolRequest) {
-      toolRequestParts.push(part as ToolRequestPart);
+      toolRequestParts.push(part);
     } else if (!part.toolResponse) {
       contentParts.push(part);
     }

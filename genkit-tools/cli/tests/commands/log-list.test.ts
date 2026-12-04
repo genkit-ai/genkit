@@ -50,8 +50,8 @@ describe('log:list command', () => {
       }
     );
 
-    vi.spyOn(logger, 'info').mockImplementation((() => {}) as any);
-    vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
+    vi.spyOn(logger, 'info').mockImplementation(() => {});
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
   });

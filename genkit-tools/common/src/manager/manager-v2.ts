@@ -292,16 +292,16 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     if (this.unregistered.has(ws)) {
       // One message before authentication, and it must be `register`.
       if ('method' in message && message.method === 'register') {
-        this.handleRegister(ws, message as JsonRpcRequest);
+        this.handleRegister(ws, message);
       } else {
         this.closeUnregistered(ws, 'register required');
       }
       return;
     }
     if ('method' in message) {
-      this.handleRequest(ws, message as JsonRpcRequest);
+      this.handleRequest(ws, message);
     } else {
-      this.handleResponse(message as JsonRpcResponse);
+      this.handleResponse(message);
     }
   }
 
@@ -695,7 +695,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       this.streamCallbacks.set(id, streamingCallback);
     }
     if (onTraceId) {
-      this.traceIdCallbacks.set(id, onTraceId!);
+      this.traceIdCallbacks.set(id, onTraceId);
     }
 
     const message: JsonRpcRequest = {
@@ -711,7 +711,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
     const promise = new Promise((resolve, reject) => {
       this.pendingRequests.set(id, { method: 'runAction', resolve, reject });
-      runtime!.ws.send(JSON.stringify(message));
+      runtime.ws.send(JSON.stringify(message));
     })
       .then((result) => {
         return RunActionResponseSchema.parse(result);
@@ -728,13 +728,13 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     if (inputStream) {
       void (async () => {
         try {
-          for await (const chunk of inputStream!) {
-            this.sendNotification(runtimeId!, 'sendInputStreamChunk', {
+          for await (const chunk of inputStream) {
+            this.sendNotification(runtimeId, 'sendInputStreamChunk', {
               requestId: id,
               chunk,
             });
           }
-          this.sendNotification(runtimeId!, 'endInputStream', {
+          this.sendNotification(runtimeId, 'endInputStream', {
             requestId: id,
           });
         } catch (e) {
@@ -743,7 +743,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       })();
     }
 
-    return promise as Promise<RunActionResponse>;
+    return promise;
   }
 
   async cancelAction(input: {
