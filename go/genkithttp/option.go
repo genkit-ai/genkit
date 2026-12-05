@@ -80,7 +80,10 @@ func WithMaxBodyBytes(n int64) HandlerOption {
 // WithOnError registers a callback that receives every error the handler
 // reports to the client, unredacted, including errors sent as SSE frames
 // after a stream has started, which HTTP middleware cannot observe. r carries
-// the request context. The callback does not change what the client receives.
+// the request context. For a durable stream whose client disconnected before
+// failure, fn is invoked asynchronously after ServeHTTP has returned. The
+// callback must be safe for concurrent use and does not change what the client
+// receives.
 func WithOnError(fn func(r *http.Request, err error)) HandlerOption {
 	return handlerOptionFunc(func(c *handlerConfig) error {
 		c.onError = fn
@@ -88,8 +91,20 @@ func WithOnError(fn func(r *http.Request, err error)) HandlerOption {
 	})
 }
 
+// WithHeartbeat sets the SSE keepalive comment interval (default: 15s).
+// Passing 0 disables keepalives. A negative duration panics in [NewHandler].
+func WithHeartbeat(d time.Duration) HandlerOption {
+	return handlerOptionFunc(func(c *handlerConfig) error {
+		if d < 0 {
+			return fmt.Errorf("heartbeat duration must be >= 0, got %v", d)
+		}
+		c.heartbeat = d
+		return nil
+	})
+}
+
 // withStreamManager enables durable, resumable streaming through
-// [HeaderStreamID]. nil disables it. Exported as
+// genkithttp/exp.HeaderStreamID. nil disables it. Exported as
 // genkithttp/exp.WithStreamManager.
 func withStreamManager(sm corex.StreamManager) HandlerOption {
 	return handlerOptionFunc(func(c *handlerConfig) error {
@@ -98,7 +113,7 @@ func withStreamManager(sm corex.StreamManager) HandlerOption {
 	})
 }
 
-// withStreamTimeout bounds a durable run, which keeps going after its client
+// withStreamTimeout bounds how long a durable run continues after its client
 // disconnects. 0 means no bound. Exported as genkithttp/exp.WithStreamTimeout.
 func withStreamTimeout(d time.Duration) HandlerOption {
 	return handlerOptionFunc(func(c *handlerConfig) error {
@@ -106,17 +121,6 @@ func withStreamTimeout(d time.Duration) HandlerOption {
 			return fmt.Errorf("stream timeout must be >= 0, got %v", d)
 		}
 		c.streamTimeout = d
-		return nil
-	})
-}
-
-// withHeartbeat sets the SSE keepalive interval. 0 disables keepalives.
-func withHeartbeat(d time.Duration) HandlerOption {
-	return handlerOptionFunc(func(c *handlerConfig) error {
-		if d < 0 {
-			return fmt.Errorf("heartbeat duration must be >= 0, got %v", d)
-		}
-		c.heartbeat = d
 		return nil
 	})
 }

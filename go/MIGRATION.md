@@ -929,14 +929,16 @@ and leave routing, CORS, auth, and server lifecycle to your router and its
 middleware:
 
 - `github.com/genkit-ai/genkit-go/v2/genkithttp` (`package genkithttp`) for
-  serving one action (`NewHandler`, `WithMaxBodyBytes`, `WithOnError`),
-  writing Genkit error bodies from middleware (`WriteError`), and the wire
-  header names (`HeaderTraceID`, `HeaderSpanID`, `HeaderStreamID`,
-  `DefaultAllowedHeaders`, `DefaultExposedHeaders`).
-- `github.com/genkit-ai/genkit-go/v2/genkithttp/exp` (`package exp`, commonly
-  aliased `genkithttpx`) for experimental features: an agent's turn and
-  snapshot companion routes (`AgentRoutes`) and durable streaming
-  (`WithStreamManager`, `WithStreamTimeout`).
+  serving one action (`NewHandler` returning `*Handler` with `Shutdown`,
+  `WithMaxBodyBytes`, `WithHeartbeat`, `WithOnError`), writing Genkit error
+  bodies from middleware (`WriteError`), and the wire header names
+  (`HeaderTraceID`, `HeaderSpanID`, `DefaultAllowedHeaders`,
+  `DefaultExposedHeaders`).
+- `github.com/genkit-ai/genkit-go/v2/genkithttp/exp` (`package genkithttpx`)
+  for experimental features: an agent's turn and snapshot companion routes
+  (`AgentRoutes`, `Route`, `RouteKind`) and durable streaming
+  (`WithStreamManager`, `WithStreamTimeout`, `HeaderStreamID`,
+  `HeaderLastEventID`).
 
 | v1 / earlier v2 | v2 |
 | --- | --- |
@@ -947,7 +949,7 @@ middleware:
 | `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
 | `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
 | `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `core.WithActionContextValue` |
-| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` + `firebase.AuthFromContext(ctx)` |
+| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` (or `firebase.NewAuthMiddleware(client, policy)`) + `firebase.AuthFromContext(ctx)` |
 
 **Before:**
 

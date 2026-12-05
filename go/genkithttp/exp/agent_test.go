@@ -121,15 +121,32 @@ func TestAgentRoutes(t *testing.T) {
 		}
 	})
 
-	t.Run("abortable store has the turn route and all companions", func(t *testing.T) {
+	t.Run("abortable store has the turn route and all companions with kinds", func(t *testing.T) {
+		routes := genkithttpx.AgentRoutes("/api/serverAgent", serverAgent)
 		want := []string{
 			"POST /api/serverAgent",
 			"POST /api/serverAgent/getSnapshot",
 			"POST /api/serverAgent/waitForSnapshot",
 			"POST /api/serverAgent/abort",
 		}
-		if got := routePatterns(genkithttpx.AgentRoutes("/api/serverAgent", serverAgent)); !slices.Equal(got, want) {
+		if got := routePatterns(routes); !slices.Equal(got, want) {
 			t.Errorf("routes = %v, want %v", got, want)
+		}
+		wantKinds := []genkithttpx.RouteKind{
+			genkithttpx.RouteKindTurn,
+			genkithttpx.RouteKindGetSnapshot,
+			genkithttpx.RouteKindWaitForSnapshot,
+			genkithttpx.RouteKindAbort,
+		}
+		gotKinds := make([]genkithttpx.RouteKind, len(routes))
+		for i, r := range routes {
+			gotKinds[i] = r.Kind
+			if r.Handler == nil || r.Handler.Action() == nil {
+				t.Errorf("route %d missing concrete Handler/Action", i)
+			}
+		}
+		if !slices.Equal(gotKinds, wantKinds) {
+			t.Errorf("kinds = %v, want %v", gotKinds, wantKinds)
 		}
 	})
 
@@ -168,20 +185,22 @@ func TestAgentRoutes(t *testing.T) {
 
 		turnReq := httptest.NewRequest(http.MethodPost, "/serverAgent?stream=true",
 			strings.NewReader(`{"data":{"message":{"role":"user","content":[{"text":"hi"}]}}}`))
+		turnReq.Header.Set("Content-Type", "application/json")
 		wTurn := httptest.NewRecorder()
 		mux.ServeHTTP(wTurn, turnReq)
 		if wTurn.Code != http.StatusOK {
 			t.Fatalf("turn status = %d, body = %s", wTurn.Code, wTurn.Body.String())
 		}
-		if wTurn.Header().Get(genkithttp.HeaderStreamID) == "" {
+		if wTurn.Header().Get(genkithttpx.HeaderStreamID) == "" {
 			t.Error("expected X-Genkit-Stream-Id on the turn route")
 		}
 
 		snapReq := httptest.NewRequest(http.MethodPost, "/serverAgent/getSnapshot?stream=true",
 			strings.NewReader(`{"data":{"snapshotId":"nope"}}`))
+		snapReq.Header.Set("Content-Type", "application/json")
 		wSnap := httptest.NewRecorder()
 		mux.ServeHTTP(wSnap, snapReq)
-		if got := wSnap.Header().Get(genkithttp.HeaderStreamID); got != "" {
+		if got := wSnap.Header().Get(genkithttpx.HeaderStreamID); got != "" {
 			t.Errorf("companion route set X-Genkit-Stream-Id = %q, want none", got)
 		}
 	})
@@ -272,6 +291,9 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 	post := func(t *testing.T, path, body, token string, stream bool) (int, http.Header, string) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -407,6 +429,17 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 		}
 		if !strings.Contains(body, "modelChunk") || !strings.Contains(body, `"result"`) {
 			t.Errorf("unexpected SSE body: %s", body)
+		}
+	})
+
+	t.Run("unknown snapshot on streaming turn returns 404 before SSE headers", func(t *testing.T) {
+		code, hdr, body := post(t, "/api/agentServer",
+			turnWithInit("hello", `{"snapshotId":"does-not-exist"}`), "carol", true)
+		if code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body = %s", code, body)
+		}
+		if ct := hdr.Get("Content-Type"); strings.Contains(ct, "text/event-stream") {
+			t.Errorf("Content-Type = %q; must not commit SSE on pre-stream unknown snapshot", ct)
 		}
 	})
 

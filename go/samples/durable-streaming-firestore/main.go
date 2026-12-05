@@ -29,7 +29,8 @@
 //
 // In another terminal, start a streaming request:
 //
-//	curl -N -i -H "Accept: text/event-stream" \
+//	curl -N -i -H "Content-Type: application/json" \
+//	  -H "Accept: text/event-stream" \
 //	  -d '{"data": 5}' \
 //	  http://localhost:8088/countdown
 //
@@ -37,8 +38,7 @@
 //
 //	curl -N -H "Accept: text/event-stream" \
 //	  -H "X-Genkit-Stream-Id: <stream-id>" \
-//	  -d '{"data": 5}' \
-//	  http://localhost:8088/countdown
+//	  -X POST http://localhost:8088/countdown
 package main
 
 import (

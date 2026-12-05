@@ -22,6 +22,7 @@ import { AgentError, remoteAgent } from '../src/client/agent';
 import {
   createAgentAPI,
   remoteAgentTransport,
+  streamFlow,
   type AgentInit,
   type AgentInput,
   type AgentOutput,
@@ -831,5 +832,65 @@ describe('custom transport', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe('streamFlow SSE parsing', () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function rawSSEResponse(payload: string): Response {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(payload));
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  }
+
+  it('ignores SSE keepalive comments and id fields', async () => {
+    globalThis.fetch = (async () =>
+      rawSSEResponse(
+        ': keepalive\n\n' +
+          'id: 1\ndata: {"message":"a"}\n\n' +
+          ': keepalive\r\n\r\n' +
+          'id: 2\ndata: {"message":"b"}\n\n' +
+          'data: {"result":"done"}\n\n'
+      )) as any;
+
+    const res = streamFlow<string, string>({ url: '/api/flow', input: 'x' });
+    const chunks: string[] = [];
+    for await (const c of res.stream) {
+      chunks.push(c);
+    }
+    assert.deepEqual(chunks, ['a', 'b']);
+    assert.equal(await res.output, 'done');
+  });
+
+  it('rejects cleanly when the stream ends without a result frame', async () => {
+    globalThis.fetch = (async () =>
+      rawSSEResponse(': keepalive\n\ndata: {"message":"partial"}\n\n')) as any;
+
+    const res = streamFlow<string, string>({ url: '/api/flow', input: 'x' });
+    const chunks: string[] = [];
+    await assert.rejects(async () => {
+      for await (const c of res.stream) {
+        chunks.push(c);
+      }
+      await res.output;
+    }, /stream did not terminate correctly/);
+    assert.deepEqual(chunks, ['partial']);
   });
 });

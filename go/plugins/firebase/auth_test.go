@@ -18,14 +18,20 @@ package firebase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"firebase.google.com/go/v4/auth"
 
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/google/go-cmp/cmp"
@@ -40,9 +46,50 @@ func (f fakeAuthClient) VerifyIDToken(_ context.Context, _ string) (*auth.Token,
 	return f.token, f.err
 }
 
-func TestAuthMiddleware(t *testing.T) {
-	t.Run("missing header returns 401", func(t *testing.T) {
-		mw := authMiddleware(fakeAuthClient{}, nil)
+type authLogRecorder struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (r *authLogRecorder) Enabled(context.Context, slog.Level) bool { return true }
+func (r *authLogRecorder) Handle(_ context.Context, rec slog.Record) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.records = append(r.records, rec.Clone())
+	return nil
+}
+func (r *authLogRecorder) WithAttrs([]slog.Attr) slog.Handler { return r }
+func (r *authLogRecorder) WithGroup(string) slog.Handler      { return r }
+
+func (r *authLogRecorder) messages(level slog.Level) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, rec := range r.records {
+		if rec.Level == level {
+			out = append(out, rec.Message)
+		}
+	}
+	return out
+}
+
+func TestNewAuthMiddleware(t *testing.T) {
+	t.Run("nil client panics", func(t *testing.T) {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected panic on nil client")
+			}
+		}()
+		NewAuthMiddleware(nil, nil)
+	})
+
+	t.Run("missing header returns 401 with WWW-Authenticate and logs at debug", func(t *testing.T) {
+		rec := &authLogRecorder{}
+		prev := slog.Default()
+		slog.SetDefault(slog.New(rec))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		mw := NewAuthMiddleware(fakeAuthClient{}, nil)
 		h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Fatal("next handler should not be called")
 		}))
@@ -52,13 +99,22 @@ func TestAuthMiddleware(t *testing.T) {
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusUnauthorized)
 		}
+		if got := w.Header().Get("WWW-Authenticate"); got != "Bearer" {
+			t.Errorf("WWW-Authenticate = %q, want Bearer", got)
+		}
 		if !strings.Contains(w.Body.String(), "UNAUTHENTICATED") {
 			t.Errorf("body = %q, want UNAUTHENTICATED", w.Body.String())
 		}
+		if errs := rec.messages(slog.LevelError); len(errs) != 0 {
+			t.Errorf("expected no ERROR logs for missing header, got %v", errs)
+		}
+		if debug := rec.messages(slog.LevelDebug); !slices.Contains(debug, "auth rejected request") {
+			t.Errorf("expected DEBUG log for missing header, got %v", debug)
+		}
 	})
 
-	t.Run("invalid prefix returns 401", func(t *testing.T) {
-		mw := authMiddleware(fakeAuthClient{}, nil)
+	t.Run("invalid prefix returns 401 with WWW-Authenticate", func(t *testing.T) {
+		mw := NewAuthMiddleware(fakeAuthClient{}, nil)
 		h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Fatal("next handler should not be called")
 		}))
@@ -70,11 +126,19 @@ func TestAuthMiddleware(t *testing.T) {
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusUnauthorized)
 		}
+		if got := w.Header().Get("WWW-Authenticate"); got != "Bearer" {
+			t.Errorf("WWW-Authenticate = %q, want Bearer", got)
+		}
 	})
 
-	t.Run("verify failure redacts internal details in prod", func(t *testing.T) {
+	t.Run("verify failure redacts internal details in prod and logs at error", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
-		mw := authMiddleware(fakeAuthClient{err: errors.New("expected project acme-secret-123")}, nil)
+		rec := &authLogRecorder{}
+		prev := slog.Default()
+		slog.SetDefault(slog.New(rec))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		mw := NewAuthMiddleware(fakeAuthClient{err: errors.New("expected project acme-secret-123")}, nil)
 		h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Fatal("next handler should not be called")
 		}))
@@ -86,15 +150,32 @@ func TestAuthMiddleware(t *testing.T) {
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusUnauthorized)
 		}
+		if got := w.Header().Get("WWW-Authenticate"); got != "Bearer" {
+			t.Errorf("WWW-Authenticate = %q, want Bearer", got)
+		}
 		if strings.Contains(w.Body.String(), "acme-secret-123") {
 			t.Errorf("response leaked project ID: %q", w.Body.String())
 		}
+		if errs := rec.messages(slog.LevelError); !slices.Contains(errs, "auth rejected request") {
+			t.Errorf("expected ERROR log for verification failure, got %v", errs)
+		}
 	})
 
-	t.Run("valid token reaches the handler and enforces policy", func(t *testing.T) {
-		want := &auth.Token{UID: "user-42"}
-		var gotUID string
-		mw := authMiddleware(fakeAuthClient{token: want}, func(ctx context.Context, tok AuthContext, r *http.Request) error {
+	t.Run("valid token reaches the handler, enforces policy, and exposes custom claims to Dotprompt", func(t *testing.T) {
+		g := genkit.MustInit(context.Background())
+		prompt := genkit.DefinePrompt[struct{}](g, "authClaimsPrompt",
+			ai.WithPrompt("uid={{@auth.uid}} email={{@auth.email}} role={{@auth.role}}"),
+		)
+
+		want := &auth.Token{
+			UID: "user-42",
+			Claims: map[string]any{
+				"email": "ada@example.com",
+				"role":  "admin",
+			},
+		}
+		var gotUID, gotRendered string
+		mw := NewAuthMiddleware(fakeAuthClient{token: want}, func(r *http.Request, tok AuthContext) error {
 			if tok.UID != "user-42" {
 				return status.PublicErrorf(status.ErrPermissionDenied, "wrong user")
 			}
@@ -106,6 +187,11 @@ func TestAuthMiddleware(t *testing.T) {
 				t.Fatal("AuthFromContext found no token")
 			}
 			gotUID = tok.UID
+			opts, err := prompt.Render(r.Context(), struct{}{})
+			if err != nil {
+				t.Fatalf("prompt.Render: %v", err)
+			}
+			gotRendered = opts.Messages[0].Text()
 			w.WriteHeader(http.StatusOK)
 		}))
 
@@ -119,11 +205,15 @@ func TestAuthMiddleware(t *testing.T) {
 		if gotUID != "user-42" {
 			t.Errorf("UID = %q, want %q", gotUID, "user-42")
 		}
+		if wantRendered := "uid=user-42 email=ada@example.com role=admin"; gotRendered != wantRendered {
+			t.Errorf("rendered prompt = %q, want %q", gotRendered, wantRendered)
+		}
 	})
 
-	t.Run("policy rejection returns mapped status", func(t *testing.T) {
-		mw := authMiddleware(fakeAuthClient{token: &auth.Token{UID: "u"}}, func(ctx context.Context, tok AuthContext, r *http.Request) error {
-			return status.PublicErrorf(status.ErrPermissionDenied, "email not verified")
+	t.Run("policy rejection returns mapped status and preserves public details", func(t *testing.T) {
+		mw := NewAuthMiddleware(fakeAuthClient{token: &auth.Token{UID: "u"}}, func(r *http.Request, tok AuthContext) error {
+			return status.PublicErrorf(status.ErrPermissionDenied, "email not verified").
+				WithDetails(map[string]any{"field": "email_verified"})
 		})
 		h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Fatal("next handler should not be called")
@@ -136,8 +226,19 @@ func TestAuthMiddleware(t *testing.T) {
 		if w.Code != http.StatusForbidden {
 			t.Errorf("status = %d, want %d", w.Code, http.StatusForbidden)
 		}
-		if !strings.Contains(w.Body.String(), "email not verified") {
-			t.Errorf("body = %q, want public message", w.Body.String())
+		if got := w.Header().Get("WWW-Authenticate"); got != "" {
+			t.Errorf("WWW-Authenticate = %q on 403, want empty", got)
+		}
+		var body struct {
+			Status  string         `json:"status"`
+			Message string         `json:"message"`
+			Details map[string]any `json:"details"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal body: %v", err)
+		}
+		if body.Message != "email not verified" || body.Details["field"] != "email_verified" {
+			t.Errorf("body = %+v, want message + details", body)
 		}
 	})
 }

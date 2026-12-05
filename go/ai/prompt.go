@@ -924,35 +924,11 @@ func renderPrompt(ctx context.Context, opts promptOptions, templateText string, 
 	})
 }
 
-// templateValue returns v in the form a Dotprompt template reads. The template
-// engine resolves a struct field by its Go name, so a struct, or a pointer,
-// slice, or map holding one, becomes its JSON form, and the template addresses
-// fields by JSON name ({{@auth.uid}}). A value that is already JSON-shaped, or
-// that does not encode, is returned unchanged.
-func templateValue(v any) any {
-	switch v.(type) {
-	case nil, string, bool, float64, float32, int, int8, int16, int32, int64,
-		uint, uint8, uint16, uint32, uint64, json.Number, map[string]any, []any:
-		return v
-	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return v
-	}
-	var out any
-	if err := json.Unmarshal(b, &out); err != nil {
-		return v
-	}
-	return out
-}
-
 // renderDotpromptToMessages executes a dotprompt prompt function and converts the result to a slice of messages
 func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
 	// Prepare the context for rendering
 	templateContext := map[string]any{}
-	for name, value := range actionctx.From(ctx) {
-		templateContext[name] = templateValue(value)
-	}
+	maps.Copy(templateContext, actionctx.TemplateValues(ctx))
 
 	// Inject session state if available (accessible via {{@state.field}} in templates)
 	if state := base.PromptStateFromContext(ctx); state != nil {

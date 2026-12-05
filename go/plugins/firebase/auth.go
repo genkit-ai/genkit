@@ -42,14 +42,49 @@ const authContextName = "auth"
 // every other claim belongs in [auth.Token.Claims].
 var standardClaims = []string{"iss", "aud", "exp", "iat", "sub", "uid"}
 
+// authContextValue wraps a verified *auth.Token for storage in the action
+// context. Because [auth.Token.Claims] has a `json:"-"` tag, marshaling
+// *auth.Token directly omits custom claims (including email, email_verified,
+// and user-defined claims) from Dotprompt templates. authContextValue emits
+// both the standard token fields and custom claims as a flat JSON object,
+// matching the shape the Dev UI sends.
+type authContextValue struct {
+	token *auth.Token
+}
+
+func (a authContextValue) MarshalJSON() ([]byte, error) {
+	if a.token == nil {
+		return []byte("null"), nil
+	}
+	b, err := json.Marshal(a.token)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	for k, v := range a.token.Claims {
+		if _, exists := m[k]; !exists {
+			m[k] = v
+		}
+	}
+	return json.Marshal(m)
+}
+
 // AuthFromContext returns the verified Firebase ID token that [AuthMiddleware]
-// added to ctx. For a run from the Dev UI or the CLI (--context), it decodes
-// the "auth" JSON object instead, the way the Admin SDK decodes a token: the
-// standard claims fill the token's fields and the rest go into Claims. ok is
-// false when ctx carries no auth object.
+// or [NewAuthMiddleware] added to ctx. For a run from the Dev UI or the CLI
+// (--context), it decodes the "auth" JSON object instead, the way the Admin
+// SDK decodes a token: the standard claims fill the token's fields and the
+// rest go into Claims. ok is false when ctx carries no auth object.
 func AuthFromContext(ctx context.Context) (token AuthContext, ok bool) {
 	v, _ := core.ActionContextValue[any](ctx, authContextName)
 	switch v := v.(type) {
+	case authContextValue:
+		return v.token, v.token != nil
 	case *auth.Token:
 		return v, v != nil
 	case map[string]any:
@@ -80,24 +115,16 @@ func tokenFromJSON(m map[string]any) (*auth.Token, bool) {
 
 // AuthPolicy validates an authenticated request. Returning a non-nil error
 // rejects the request; use [status.PublicErrorf] to control the client-visible
-// status and message.
-type AuthPolicy = func(ctx context.Context, token AuthContext, r *http.Request) error
+// status and message. Read request context from r.Context().
+type AuthPolicy = func(r *http.Request, token AuthContext) error
 
 // AuthClient is a client for the Firebase Auth service.
 type AuthClient interface {
 	VerifyIDToken(context.Context, string) (*auth.Token, error)
 }
 
-// AuthMiddleware returns standard [net/http] middleware that verifies the
-// Firebase ID token in the Authorization Bearer header, runs policy (if
-// non-nil), and adds the verified token to the request's action context as
-// "auth". Flows and tools read it with [AuthFromContext]. Dotprompt templates
-// read the token's JSON fields, such as {{@auth.uid}}, {{@auth.exp}}, and
-// {{@auth.firebase.sign_in_provider}}; custom claims (Token.Claims) are not
-// JSON fields, so templates do not see them.
-//
-// It logs each rejection with its full error and answers with
-// [genkithttp.WriteError], which hides non-public detail from the client.
+// AuthMiddleware returns standard [net/http] middleware backed by the Firebase
+// plugin's auth client. See [NewAuthMiddleware] for behavior.
 func AuthMiddleware(ctx context.Context, g *genkit.Genkit, policy AuthPolicy) (func(http.Handler) http.Handler, error) {
 	f, err := resolvePlugin(g)
 	if err != nil {
@@ -107,19 +134,39 @@ func AuthMiddleware(ctx context.Context, g *genkit.Genkit, policy AuthPolicy) (f
 	if err != nil {
 		return nil, err
 	}
-	return authMiddleware(client, policy), nil
+	return NewAuthMiddleware(client, policy), nil
 }
 
-func authMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) http.Handler {
+// NewAuthMiddleware returns standard [net/http] middleware that verifies the
+// Firebase ID token in the Authorization Bearer header using client, runs
+// policy (if non-nil), and adds the verified token to the request's action
+// context as "auth". Flows and tools read it with [AuthFromContext]. Dotprompt
+// templates read both standard token fields ({{@auth.uid}}, {{@auth.exp}},
+// {{@auth.firebase.sign_in_provider}}) and custom claims ({{@auth.email}},
+// {{@auth.role}}), matching Dev UI runs.
+//
+// Client-caused public 4xx rejections log at DEBUG; verification and internal
+// errors log at ERROR. Responses use [genkithttp.WriteError], setting
+// WWW-Authenticate: Bearer on 401 Unauthorized responses. It panics if client
+// is nil.
+func NewAuthMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) http.Handler {
+	if client == nil {
+		panic("firebase.NewAuthMiddleware: client is nil")
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// reject logs err, whose detail the client may not see, and
-			// answers with the redacted wire error.
 			reject := func(err error) {
-				logger.Error(r.Context(), "auth rejected request",
+				log := logger.Error
+				if _, public := status.PublicMessage(err); public && status.Of(err).HTTPCode() < http.StatusInternalServerError {
+					log = logger.Debug
+				}
+				log(r.Context(), "auth rejected request",
 					"method", r.Method,
 					"path", r.URL.Path,
 					"error", err)
+				if status.Of(err) == status.Unauthenticated {
+					w.Header().Set("WWW-Authenticate", "Bearer")
+				}
 				genkithttp.WriteError(w, err)
 			}
 
@@ -146,13 +193,13 @@ func authMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) htt
 			}
 
 			if policy != nil {
-				if err := policy(r.Context(), token, r); err != nil {
+				if err := policy(r, token); err != nil {
 					reject(err)
 					return
 				}
 			}
 
-			ctx := core.WithActionContextValue(r.Context(), authContextName, token)
+			ctx := core.WithActionContextValue(r.Context(), authContextName, authContextValue{token: token})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

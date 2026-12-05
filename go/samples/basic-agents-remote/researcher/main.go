@@ -24,10 +24,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -70,7 +72,14 @@ func main() {
 	for _, rt := range genkithttpx.AgentRoutes("/agents/researcher", researcher) {
 		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	if err := http.ListenAndServe("127.0.0.1:8081", mux); err != nil {
+	srv := &http.Server{Addr: "127.0.0.1:8081", Handler: mux}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelShutdown()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }

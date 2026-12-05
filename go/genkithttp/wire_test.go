@@ -65,6 +65,7 @@ func TestWantsStream(t *testing.T) {
 // A chunked or HTTP/2 request has ContentLength -1 and must still be read.
 func TestDecodeRequest_UnknownContentLength(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", io.NopCloser(bytes.NewBufferString(`{"data":[1,2]}`)))
+	req.Header.Set("Content-Type", "application/json")
 	req.ContentLength = -1
 	got, err := decodeRequest(httptest.NewRecorder(), req, 1024)
 	if err != nil {
@@ -72,5 +73,46 @@ func TestDecodeRequest_UnknownContentLength(t *testing.T) {
 	}
 	if string(got.Data) != `[1,2]` {
 		t.Errorf("decodeRequest() Data = %s, want [1,2]", got.Data)
+	}
+}
+
+func TestDecodeRequest_ContentTypeAndStrictEnvelope(t *testing.T) {
+	cases := []struct {
+		name        string
+		contentType string
+		body        string
+		wantCode    int
+	}{
+		{name: "valid application/json", contentType: "application/json", body: `{"data":"ok"}`, wantCode: 0},
+		{name: "valid with charset", contentType: "application/json; charset=utf-8", body: `{"data":"ok"}`, wantCode: 0},
+		{name: "empty body needs no content type", contentType: "", body: "", wantCode: 0},
+		{name: "text/plain rejected as 415", contentType: "text/plain", body: `{"data":"ok"}`, wantCode: http.StatusUnsupportedMediaType},
+		{name: "form-urlencoded rejected as 415", contentType: "application/x-www-form-urlencoded", body: `{"data":"ok"}`, wantCode: http.StatusUnsupportedMediaType},
+		{name: "missing content-type on non-empty body rejected as 415", contentType: "", body: `{"data":"ok"}`, wantCode: http.StatusUnsupportedMediaType},
+		{name: "unknown top-level key rejected as 400", contentType: "application/json", body: `{"city":"NYC"}`, wantCode: http.StatusBadRequest},
+		{name: "trailing JSON rejected as 400", contentType: "application/json", body: `{"data":"ok"}{"extra":1}`, wantCode: http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(tc.body))
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+			_, err := decodeRequest(httptest.NewRecorder(), req, 1024)
+			if tc.wantCode == 0 {
+				if err != nil {
+					t.Fatalf("decodeRequest() unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("decodeRequest() = nil, want HTTP %d", tc.wantCode)
+			}
+			w := httptest.NewRecorder()
+			WriteError(w, err)
+			if w.Code != tc.wantCode {
+				t.Errorf("HTTP status = %d, want %d; body = %s", w.Code, tc.wantCode, w.Body.String())
+			}
+		})
 	}
 }

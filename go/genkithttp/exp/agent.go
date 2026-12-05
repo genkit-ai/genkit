@@ -41,15 +41,31 @@ type Agent interface {
 	AbortAction() api.Action
 }
 
+// RouteKind identifies which endpoint of an agent a [Route] serves.
+type RouteKind string
+
+const (
+	// RouteKindTurn runs one turn of the agent.
+	RouteKindTurn RouteKind = "turn"
+	// RouteKindGetSnapshot reads a snapshot of a server-managed agent.
+	RouteKindGetSnapshot RouteKind = "getSnapshot"
+	// RouteKindWaitForSnapshot blocks until a snapshot settles.
+	RouteKindWaitForSnapshot RouteKind = "waitForSnapshot"
+	// RouteKindAbort aborts a detached agent invocation.
+	RouteKindAbort RouteKind = "abort"
+)
+
 // Route is one HTTP route of an agent's serving layout. Mount it on any
-// router: Handler is a plain [http.Handler].
+// router: Handler is a [*genkithttp.Handler], which implements [http.Handler].
 type Route struct {
-	// Method is always "POST".
+	// Kind identifies which endpoint of the agent this route serves.
+	Kind RouteKind
+	// Method is the HTTP method for the route (such as "POST").
 	Method string
 	// Path is the route path, such as "/agents/chat/getSnapshot".
 	Path string
 	// Handler serves the route.
-	Handler http.Handler
+	Handler *genkithttp.Handler
 }
 
 // Pattern returns the route as an [http.ServeMux] pattern, such as
@@ -64,10 +80,10 @@ func (r Route) Pattern() string {
 
 // AgentRoutes returns the HTTP routes that serve agent a at path:
 //
-//	POST <path>                  runs one turn (JSON or SSE)
-//	POST <path>/getSnapshot      reads a snapshot      (server-managed agents)
-//	POST <path>/waitForSnapshot  waits for a snapshot  (server-managed agents)
-//	POST <path>/abort            aborts detached work  (stores that support it)
+//	POST <path>                  runs one turn (JSON or SSE)     [RouteKindTurn]
+//	POST <path>/getSnapshot      reads a snapshot                [RouteKindGetSnapshot]
+//	POST <path>/waitForSnapshot  waits for a snapshot            [RouteKindWaitForSnapshot]
+//	POST <path>/abort            aborts detached work            [RouteKindAbort]
 //
 // A route is present only when the agent has the matching companion action.
 // opts apply to every route, except that [WithStreamManager] applies only to
@@ -89,6 +105,7 @@ func AgentRoutes(path string, a Agent, opts ...genkithttp.HandlerOption) []Route
 	}
 
 	routes := []Route{{
+		Kind:    RouteKindTurn,
 		Method:  http.MethodPost,
 		Path:    path,
 		Handler: genkithttp.NewHandler(a, opts...),
@@ -98,12 +115,13 @@ func AgentRoutes(path string, a Agent, opts ...genkithttp.HandlerOption) []Route
 	// belongs to the turn route only.
 	compOpts := append(opts[:len(opts):len(opts)], WithStreamManager(nil))
 	companions := []struct {
+		kind   RouteKind
 		suffix string
 		action api.Action
 	}{
-		{"/getSnapshot", a.GetSnapshotAction()},
-		{"/waitForSnapshot", a.WaitForSnapshotAction()},
-		{"/abort", a.AbortAction()},
+		{RouteKindGetSnapshot, "/getSnapshot", a.GetSnapshotAction()},
+		{RouteKindWaitForSnapshot, "/waitForSnapshot", a.WaitForSnapshotAction()},
+		{RouteKindAbort, "/abort", a.AbortAction()},
 	}
 	base := strings.TrimSuffix(path, "/")
 	for _, c := range companions {
@@ -111,6 +129,7 @@ func AgentRoutes(path string, a Agent, opts ...genkithttp.HandlerOption) []Route
 			continue
 		}
 		routes = append(routes, Route{
+			Kind:    c.kind,
 			Method:  http.MethodPost,
 			Path:    base + c.suffix,
 			Handler: genkithttp.NewHandler(c.action, compOpts...),

@@ -22,21 +22,41 @@ import (
 	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/internal/httpbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/wire"
+)
+
+// Headers of the experimental durable streaming protocol. Include
+// [HeaderStreamID] and [HeaderLastEventID] in your CORS allowed headers, and
+// [HeaderStreamID] in your CORS exposed headers, when browser clients use
+// durable streaming.
+const (
+	// HeaderStreamID names a durable stream: the handler sets it on the
+	// response, and a client sends it back to reconnect.
+	HeaderStreamID = wire.HeaderStreamID
+	// HeaderLastEventID is the standard SSE resume header a reconnecting
+	// client may send with the last chunk ID it received so replay skips
+	// earlier chunks.
+	HeaderLastEventID = wire.HeaderLastEventID
 )
 
 // WithStreamManager makes a [genkithttp.NewHandler] handler's SSE streams
-// durable. The handler stores each stream in sm and returns its ID in the
-// [genkithttp.HeaderStreamID] response header. A client that loses the
-// connection sends the same request again with that header to replay the
-// stream and follow it to the end. The run itself goes on after the client
-// disconnects, bounded by [WithStreamTimeout]. nil turns durable streaming off.
+// durable. The handler stores each stream in sm (scoped per action) and
+// returns its ID in the [HeaderStreamID] response header, numbering each
+// streamed chunk with an SSE id. A client that loses the connection sends a
+// streaming request with [HeaderStreamID] (and optionally [HeaderLastEventID])
+// to replay missed chunks and follow the stream to the end. The run itself
+// continues after the client disconnects, bounded by [WithStreamTimeout]; call
+// [genkithttp.Handler.Shutdown] during process shutdown to wait for detached
+// runs to finish. nil turns durable streaming off.
 func WithStreamManager(sm corex.StreamManager) genkithttp.HandlerOption {
 	return httpbridge.StreamManagerOption(sm).(genkithttp.HandlerOption)
 }
 
 // WithStreamTimeout bounds how long a durable run (see [WithStreamManager])
-// goes on after its client disconnects. The default is 10 minutes; 0 means no
-// bound. It panics in [genkithttp.NewHandler] if d is negative.
+// continues after its client disconnects. The timer starts when the client
+// disconnects, so connected clients are not cut off. The default is 10
+// minutes; 0 means no bound. It panics in [genkithttp.NewHandler] if d is
+// negative.
 func WithStreamTimeout(d time.Duration) genkithttp.HandlerOption {
 	return httpbridge.StreamTimeoutOption(d).(genkithttp.HandlerOption)
 }

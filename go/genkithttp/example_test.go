@@ -40,6 +40,7 @@ func ExampleNewHandler() {
 	mux.Handle("POST /hello", genkithttp.NewHandler(helloFlow))
 
 	req := httptest.NewRequest(http.MethodPost, "/hello", strings.NewReader(`{"data": "Ada"}`))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	fmt.Print(rec.Body.String())
@@ -75,6 +76,7 @@ func ExampleWriteError() {
 
 	for _, user := range []string{"", "ada"} {
 		req := httptest.NewRequest(http.MethodPost, "/whoami", strings.NewReader(`{"data": {}}`))
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-User", user)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)

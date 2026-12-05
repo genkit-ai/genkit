@@ -18,16 +18,24 @@ package genkithttp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
@@ -37,18 +45,32 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
-var requestID atomic.Int64
+// durableWriteBufferSize bounds how many chunks can queue for async
+// persistence before applying backpressure to the running action.
+const durableWriteBufferSize = 64
 
-// NewHandler returns an [http.Handler] that serves the action a (a flow,
-// prompt, model, agent, or any other action) over the Genkit HTTP wire
-// protocol: a POST with a {"data": ...} body gets a {"result": ...} JSON
-// response, or an SSE stream when the client asks for one. It panics if a is
-// nil or an option is invalid.
+// Handler serves a Genkit [api.Action] over the Genkit HTTP wire protocol.
+// Construct one with [NewHandler]. It implements [http.Handler].
+type Handler struct {
+	action api.Action
+	key    string
+	cfg    handlerConfig
+
+	detachedMu    sync.Mutex
+	detachedCount int
+	detachedIdle  chan struct{}
+}
+
+// NewHandler returns a [*Handler] that serves the action a (a flow, prompt,
+// model, agent, or any other action) over the Genkit HTTP wire protocol: a
+// POST with a {"data": ...} JSON body gets a {"result": ...} JSON response, or
+// an SSE stream when the client asks for one. It panics if a is nil or an
+// option is invalid.
 //
 // Mount it on any router at the path of your choice:
 //
 //	mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
-func NewHandler(a api.Action, opts ...HandlerOption) http.Handler {
+func NewHandler(a api.Action, opts ...HandlerOption) *Handler {
 	if isNil(a) {
 		panic("genkithttp.NewHandler: action is nil")
 	}
@@ -61,13 +83,68 @@ func NewHandler(a api.Action, opts ...HandlerOption) http.Handler {
 			panic(fmt.Errorf("genkithttp.NewHandler: %w", err))
 		}
 	}
-	return newActionHandler(a, cfg)
+	return &Handler{
+		action: a,
+		key:    a.Desc().Key,
+		cfg:    cfg,
+	}
 }
 
-type actionHandler struct {
-	action api.Action
-	key    string
-	cfg    handlerConfig
+// Action returns the Genkit action served by h.
+func (h *Handler) Action() api.Action {
+	return h.action
+}
+
+// Shutdown waits for any detached durable-streaming runs started by h to
+// finish and record their terminal state, or returns ctx.Err() if ctx expires
+// first. Call it after [http.Server.Shutdown] so detached background runs do
+// not get cut off when the process exits. When no detached runs are active,
+// Shutdown returns nil immediately.
+func (h *Handler) Shutdown(ctx context.Context) error {
+	h.detachedMu.Lock()
+	if h.detachedCount == 0 {
+		h.detachedMu.Unlock()
+		return nil
+	}
+	idle := h.detachedIdle
+	h.detachedMu.Unlock()
+
+	select {
+	case <-idle:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *Handler) trackDetached() func() {
+	h.detachedMu.Lock()
+	if h.detachedCount == 0 {
+		h.detachedIdle = make(chan struct{})
+	}
+	h.detachedCount++
+	h.detachedMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.detachedMu.Lock()
+			h.detachedCount--
+			if h.detachedCount == 0 {
+				close(h.detachedIdle)
+			}
+			h.detachedMu.Unlock()
+		})
+	}
+}
+
+// scopedStreamID isolates durable stream storage keys per action so one
+// StreamManager shared across multiple handlers cannot replay another action's
+// stream. The prefix is hex-encoded so the key contains no "/" characters and
+// stays safe for stores such as Firestore.
+func (h *Handler) scopedStreamID(streamID string) string {
+	sum := sha256.Sum256([]byte(h.key))
+	return hex.EncodeToString(sum[:8]) + "-" + streamID
 }
 
 // isNil reports whether a is nil, including a typed nil pointer in the
@@ -80,18 +157,26 @@ func isNil(a api.Action) bool {
 	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
-func newActionHandler(a api.Action, cfg handlerConfig) *actionHandler {
-	return &actionHandler{
-		action: a,
-		key:    a.Desc().Key,
-		cfg:    cfg,
+// extractTraceContext attaches an incoming W3C traceparent/tracestate context
+// to r.Context() when no middleware (such as otelhttp) has already extracted
+// a valid span context.
+func extractTraceContext(r *http.Request) context.Context {
+	ctx := r.Context()
+	if trace.SpanContextFromContext(ctx).IsValid() {
+		return ctx
 	}
+	carrier := propagation.HeaderCarrier(r.Header)
+	if extracted := otel.GetTextMapPropagator().Extract(ctx, carrier); trace.SpanContextFromContext(extracted).IsValid() {
+		return extracted
+	}
+	return propagation.TraceContext{}.Extract(ctx, carrier)
 }
 
-func (h *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	log := logger.FromContext(r.Context()).With("reqId", requestID.Add(1))
-	r = r.WithContext(logger.WithContext(r.Context(), log))
-	ctx := r.Context()
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ctx := extractTraceContext(r)
+	if ctx != r.Context() {
+		r = r.WithContext(ctx)
+	}
 
 	start := time.Now()
 	logger.Debug(ctx, "request started", "method", r.Method, "path", r.URL.Path)
@@ -112,13 +197,23 @@ func (h *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Reconnect to an existing durable stream before decoding a request body,
-	// since reconnect requests may omit or send an empty body.
-	if stream {
-		if streamID := r.Header.Get(HeaderStreamID); streamID != "" && h.cfg.streamManager != nil {
-			h.subscribeToStream(ctx, w, r, streamID, start)
+	// Handle reconnects to an existing durable stream before decoding a request
+	// body, since reconnect requests may omit or send an empty body.
+	if streamID := r.Header.Get(wire.HeaderStreamID); streamID != "" {
+		if h.cfg.streamManager == nil {
+			h.handlePreStreamError(ctx, w, r,
+				status.PublicErrorf(status.ErrUnimplemented, "durable streaming is not enabled for this handler"),
+				start)
 			return
 		}
+		if !stream {
+			h.handlePreStreamError(ctx, w, r,
+				status.PublicErrorf(status.ErrInvalidArgument, "%s requires a streaming request", wire.HeaderStreamID),
+				start)
+			return
+		}
+		h.subscribeToStream(ctx, w, r, streamID, start)
+		return
 	}
 
 	body, err := decodeRequest(w, r, h.cfg.maxBodyBytes)
@@ -150,7 +245,7 @@ func (h *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveUnary(actionCtx, w, r, body, start)
 }
 
-func (h *actionHandler) serveUnary(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
+func (h *Handler) serveUnary(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
 	res, err := wire.RunActionWithOptionalInit(ctx, h.action, body.Data, body.Init, nil)
 	if res.TraceID != "" {
 		w.Header().Set(HeaderTraceID, res.TraceID)
@@ -169,19 +264,15 @@ func (h *actionHandler) serveUnary(ctx context.Context, w http.ResponseWriter, r
 	logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 }
 
-func (h *actionHandler) serveStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
+func (h *Handler) serveStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
 	sse := newSSEWriter(w)
 	defer sse.stopHeartbeat()
 
-	var startOnce sync.Once
-	startSSE := func(traceID, spanID string) {
-		startOnce.Do(func() {
-			_ = sse.startWithTraceHeaders(traceID, spanID)
-			sse.startHeartbeat(h.cfg.heartbeat)
-		})
-	}
+	// Record trace IDs without committing HTTP 200 headers yet, so validation,
+	// auth, and unknown-session failures return their real HTTP 4xx status.
+	actionCtx := tracing.WithTelemetryCallback(ctx, sse.setTraceHeaders)
+	sse.startHeartbeat(h.cfg.heartbeat)
 
-	actionCtx := tracing.WithTelemetryCallback(ctx, startSSE)
 	cb := func(_ context.Context, msg json.RawMessage) error {
 		return sse.writeMessage(msg)
 	}
@@ -210,9 +301,8 @@ func (h *actionHandler) serveStream(ctx context.Context, w http.ResponseWriter, 
 
 	// Ensure trace headers are set even for custom actions that did not invoke
 	// the telemetry callback during execution.
-	if !sse.isStarted() && (res.TraceID != "" || res.SpanID != "") {
-		startSSE(res.TraceID, res.SpanID)
-		sse.stopHeartbeat()
+	if res.TraceID != "" || res.SpanID != "" {
+		sse.setTraceHeaders(res.TraceID, res.SpanID)
 	}
 
 	if err := sse.writeResult(res.Output); err != nil {
@@ -222,58 +312,52 @@ func (h *actionHandler) serveStream(ctx context.Context, w http.ResponseWriter, 
 	logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 }
 
-func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
+func (h *Handler) serveDurableStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
 	streamID := uuid.New().String()
-	durableStream, err := h.cfg.streamManager.Open(ctx, streamID)
+	storageID := h.scopedStreamID(streamID)
+	durableStream, err := h.cfg.streamManager.Open(ctx, storageID)
 	if err != nil {
 		h.handlePreStreamError(ctx, w, r, err, start)
 		return
 	}
 
-	w.Header().Set(HeaderStreamID, streamID)
+	w.Header().Set(wire.HeaderStreamID, streamID)
 	sse := newSSEWriter(w)
 
 	// Detach execution from the HTTP request lifecycle while preserving request
-	// values (auth, logger, telemetry), bounded by WithStreamTimeout.
-	runCtx := context.WithoutCancel(ctx)
-	var cancelTimeout context.CancelFunc
-	if h.cfg.streamTimeout > 0 {
-		runCtx, cancelTimeout = context.WithTimeout(runCtx, h.cfg.streamTimeout)
-	}
-
-	var startOnce sync.Once
-	startSSE := func(traceID, spanID string) {
-		startOnce.Do(func() {
-			_ = sse.startWithTraceHeaders(traceID, spanID)
-			sse.startHeartbeat(h.cfg.heartbeat)
-		})
-	}
-	runCtx = tracing.WithTelemetryCallback(runCtx, startSSE)
+	// values (auth, logger, telemetry). WithStreamTimeout starts ticking only
+	// if and when the client disconnects.
+	detachCtx := newDetachTimeoutContext(context.WithoutCancel(ctx))
+	runCtx := tracing.WithTelemetryCallback(detachCtx, sse.setTraceHeaders)
+	sse.startHeartbeat(h.cfg.heartbeat)
 
 	type runOutcome struct {
 		res api.RunResult
 		err error
 	}
 	done := make(chan runOutcome, 1)
+	release := h.trackDetached()
+	dw := newDurableWriter(detachCtx, durableStream, streamID)
 
 	go func() {
 		defer durableStream.Close()
-		if cancelTimeout != nil {
-			defer cancelTimeout()
-		}
+		defer detachCtx.stop()
 
+		var chunkSeq atomic.Int64
 		cb := func(_ context.Context, msg json.RawMessage) error {
-			_ = durableStream.Write(runCtx, msg)
-			_ = sse.writeMessage(msg)
+			seq := chunkSeq.Add(1)
+			_ = sse.writeMessageWithID(strconv.FormatInt(seq, 10), msg)
+			dw.write(msg)
 			return nil
 		}
 
 		res, runErr := h.runRecovered(runCtx, body, cb)
+		dw.closeAndWait()
 
-		// runCtx is done when the run hit its timeout, and a store that honors
-		// the context would then drop the terminal event, leaving reconnecting
-		// clients without an end to the stream. Record it on a fresh deadline
-		// that keeps the request's values.
+		// runCtx is done when the run hit its post-disconnect timeout, and a
+		// store that honors the context would then drop the terminal event,
+		// leaving reconnecting clients without an end to the stream. Record it
+		// on a fresh deadline that keeps the request's values.
 		finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(runCtx), streamFinishTimeout)
 		var finishErr error
 		if runErr != nil {
@@ -291,10 +375,11 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 
 	select {
 	case outcome := <-done:
+		release()
 		sse.stopHeartbeat()
 		if outcome.err != nil {
 			if !sse.isStarted() {
-				w.Header().Del(HeaderStreamID)
+				w.Header().Del(wire.HeaderStreamID)
 				if outcome.res.TraceID != "" {
 					w.Header().Set(HeaderTraceID, outcome.res.TraceID)
 				}
@@ -307,9 +392,8 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 			h.handleMidStreamError(ctx, sse, r, outcome.err, start)
 			return
 		}
-		if !sse.isStarted() && (outcome.res.TraceID != "" || outcome.res.SpanID != "") {
-			startSSE(outcome.res.TraceID, outcome.res.SpanID)
-			sse.stopHeartbeat()
+		if outcome.res.TraceID != "" || outcome.res.SpanID != "" {
+			sse.setTraceHeaders(outcome.res.TraceID, outcome.res.SpanID)
 		}
 		if err := sse.writeResult(outcome.res.Output); err != nil {
 			logger.Debug(ctx, "failed to write SSE result", "error", err)
@@ -320,13 +404,17 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 	case <-ctx.Done():
 		// Client disconnected: detach from w so the background goroutine never
 		// touches the ResponseWriter after ServeHTTP returns, while continuing
-		// to stream into durable storage up to streamTimeout.
+		// to stream into durable storage bounded by WithStreamTimeout.
 		sse.detach()
+		if h.cfg.streamTimeout > 0 {
+			detachCtx.startTimeout(h.cfg.streamTimeout)
+		}
 		h.logDisconnect(ctx, r, ctx.Err(), start)
 		// No client is left to receive a failure of the detached run, so
-		// report it here once it ends.
+		// report it here once it ends and hold Shutdown until it finishes.
 		detachedReq := r.WithContext(context.WithoutCancel(ctx))
 		go func() {
+			defer release()
 			if outcome := <-done; outcome.err != nil {
 				h.reportError(detachedReq, "detached stream failed", outcome.err, start)
 			}
@@ -337,7 +425,7 @@ func (h *actionHandler) serveDurableStream(ctx context.Context, w http.ResponseW
 // runRecovered runs the action and turns a panic into an error. A durable run
 // executes on its own goroutine, outside net/http's per-request recovery, so
 // an unrecovered panic would end the process.
-func (h *actionHandler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res api.RunResult, err error) {
+func (h *Handler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res api.RunResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = status.Errorf(status.ErrPanic, "panic in action %q: %v", h.action.Name(), p)
@@ -346,8 +434,20 @@ func (h *actionHandler) runRecovered(ctx context.Context, body *wire.Request, cb
 	return wire.RunActionWithOptionalInit(ctx, h.action, body.Data, body.Init, cb)
 }
 
-func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWriter, r *http.Request, streamID string, start time.Time) {
-	events, unsubscribe, err := h.cfg.streamManager.Subscribe(ctx, streamID)
+func (h *Handler) subscribeToStream(ctx context.Context, w http.ResponseWriter, r *http.Request, streamID string, start time.Time) {
+	var afterSeq int
+	if raw := strings.TrimSpace(r.Header.Get(wire.HeaderLastEventID)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			h.handlePreStreamError(ctx, w, r,
+				status.PublicErrorf(status.ErrInvalidArgument, "invalid %s header", wire.HeaderLastEventID),
+				start)
+			return
+		}
+		afterSeq = n
+	}
+
+	events, unsubscribe, err := h.cfg.streamManager.Subscribe(ctx, h.scopedStreamID(streamID))
 	if err != nil {
 		if status.Of(err) == status.NotFound {
 			w.WriteHeader(http.StatusNoContent)
@@ -358,7 +458,7 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 	}
 	defer unsubscribe()
 
-	w.Header().Set(HeaderStreamID, streamID)
+	w.Header().Set(wire.HeaderStreamID, streamID)
 	sse := newSSEWriter(w)
 	defer sse.stopHeartbeat()
 
@@ -368,6 +468,7 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 	}
 	sse.startHeartbeat(h.cfg.heartbeat)
 
+	var chunkSeq int
 	for {
 		select {
 		case <-ctx.Done():
@@ -380,7 +481,15 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 			}
 			switch event.Type {
 			case corex.StreamEventChunk:
-				if err := sse.writeMessage(event.Chunk); err != nil {
+				chunkSeq++
+				seq := event.Index
+				if seq <= 0 {
+					seq = chunkSeq
+				}
+				if seq <= afterSeq {
+					continue
+				}
+				if err := sse.writeMessageWithID(strconv.Itoa(seq), event.Chunk); err != nil {
 					logger.Debug(ctx, "failed to write SSE chunk", "error", err)
 					return
 				}
@@ -409,7 +518,7 @@ func (h *actionHandler) subscribeToStream(ctx context.Context, w http.ResponseWr
 	}
 }
 
-func (h *actionHandler) handlePreStreamError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error, start time.Time) {
+func (h *Handler) handlePreStreamError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error, start time.Time) {
 	if clientDisconnected(ctx, err) {
 		h.logDisconnect(ctx, r, err, start)
 		return
@@ -418,7 +527,7 @@ func (h *actionHandler) handlePreStreamError(ctx context.Context, w http.Respons
 	WriteError(w, err)
 }
 
-func (h *actionHandler) handleMidStreamError(ctx context.Context, sse *sseWriter, r *http.Request, err error, start time.Time) {
+func (h *Handler) handleMidStreamError(ctx context.Context, sse *sseWriter, r *http.Request, err error, start time.Time) {
 	h.reportError(r, "streaming request failed", err, start)
 	if werr := sse.writeError(err); werr != nil {
 		logger.Debug(ctx, "failed to write SSE error", "error", werr)
@@ -428,7 +537,7 @@ func (h *actionHandler) handleMidStreamError(ctx context.Context, sse *sseWriter
 // reportError logs err and passes it to the WithOnError callback. A request
 // the server rejects on purpose (see clientCaused) logs at debug level, so bad
 // client input cannot flood the error log.
-func (h *actionHandler) reportError(r *http.Request, msg string, err error, start time.Time) {
+func (h *Handler) reportError(r *http.Request, msg string, err error, start time.Time) {
 	log := logger.Error
 	if clientCaused(err) {
 		log = logger.Debug
@@ -443,10 +552,112 @@ func (h *actionHandler) reportError(r *http.Request, msg string, err error, star
 	}
 }
 
-func (h *actionHandler) logDisconnect(ctx context.Context, r *http.Request, err error, start time.Time) {
+func (h *Handler) logDisconnect(ctx context.Context, r *http.Request, err error, start time.Time) {
 	logger.Debug(ctx, "client disconnected",
 		"method", r.Method,
 		"path", r.URL.Path,
 		"duration", time.Since(start).Round(time.Millisecond),
 		"error", err)
+}
+
+// durableWriter persists streamed chunks asynchronously in FIFO order so live
+// SSE delivery is not blocked on storage RPC latency, while guaranteeing all
+// queued chunks finish writing before Done or Error is recorded.
+type durableWriter struct {
+	chunks chan json.RawMessage
+	done   chan struct{}
+}
+
+func newDurableWriter(ctx context.Context, stream corex.StreamInput, streamID string) *durableWriter {
+	dw := &durableWriter{
+		chunks: make(chan json.RawMessage, durableWriteBufferSize),
+		done:   make(chan struct{}),
+	}
+	go func() {
+		defer close(dw.done)
+		for chunk := range dw.chunks {
+			if err := stream.Write(ctx, chunk); err != nil {
+				logger.Warn(ctx, "failed to persist durable stream chunk",
+					"streamID", streamID, "error", err)
+			}
+		}
+	}()
+	return dw
+}
+
+func (w *durableWriter) write(chunk json.RawMessage) {
+	w.chunks <- slices.Clone(chunk)
+}
+
+func (w *durableWriter) closeAndWait() {
+	close(w.chunks)
+	<-w.done
+}
+
+// detachTimeoutContext is a context whose deadline begins only when
+// startTimeout is called (on client disconnect), so a live connected stream is
+// never cut off by WithStreamTimeout while a detached run is still bounded and
+// fails with context.DeadlineExceeded.
+type detachTimeoutContext struct {
+	context.Context
+	done     chan struct{}
+	mu       sync.Mutex
+	err      error
+	deadline time.Time
+	timer    *time.Timer
+	stopped  bool
+}
+
+func newDetachTimeoutContext(parent context.Context) *detachTimeoutContext {
+	return &detachTimeoutContext{
+		Context: parent,
+		done:    make(chan struct{}),
+	}
+}
+
+func (c *detachTimeoutContext) startTimeout(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped || c.err != nil || c.timer != nil {
+		return
+	}
+	c.deadline = time.Now().Add(d)
+	c.timer = time.AfterFunc(d, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.stopped || c.err != nil {
+			return
+		}
+		c.err = context.DeadlineExceeded
+		close(c.done)
+	})
+}
+
+func (c *detachTimeoutContext) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped = true
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+}
+
+func (c *detachTimeoutContext) Deadline() (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.deadline.IsZero() {
+		return time.Time{}, false
+	}
+	return c.deadline, true
+}
+
+func (c *detachTimeoutContext) Done() <-chan struct{} {
+	return c.done
+}
+
+func (c *detachTimeoutContext) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
 }

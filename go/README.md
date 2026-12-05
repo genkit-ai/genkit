@@ -741,10 +741,10 @@ log.Fatal(http.ListenAndServe(":8080", mux))
 ```
 
 ```bash
-curl -N "http://localhost:8080/story?stream=true" -d '{"data": "a robot who paints"}'
+curl -N "http://localhost:8080/story?stream=true" -H "Content-Type: application/json" -d '{"data": "a robot who paints"}'
 ```
 
-`genkithttp.NewHandler` returns an `http.Handler`, so it works with `net/http`, Chi, Gin, Echo, or any router, and with their middleware for auth and CORS. [`genkithttpx.WithStreamManager`](https://genkit.dev/docs/go/durable-streaming/) lets clients reconnect to a stream *(preview)*.
+`genkithttp.NewHandler` returns a `*genkithttp.Handler` (implementing `http.Handler`), so it works with `net/http`, Chi, Gin, Echo, or any router, and with their middleware for auth and CORS. [`genkithttpx.WithStreamManager`](https://genkit.dev/docs/go/durable-streaming/) lets clients reconnect to a stream *(preview)*.
 
 [Docs](https://genkit.dev/docs/go/flows/) &middot; [Example](samples/basic/main.go) &middot; [Durable streaming example](samples/basic-durable-streaming-exp/main.go)
 

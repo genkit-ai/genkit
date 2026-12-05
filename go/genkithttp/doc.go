@@ -19,9 +19,10 @@ Package genkithttp serves Genkit actions over HTTP with standard [net/http]
 handlers that speak the Genkit HTTP wire protocol (unary JSON and Server-Sent
 Events streaming).
 
-The package is not a web framework. [NewHandler] returns an [http.Handler],
-and you keep your own router, middleware, and server: the standard library
-[http.ServeMux], Chi, Gin, Echo, or any other.
+The package is not a web framework. [NewHandler] returns a [*Handler]
+(which implements [http.Handler]), and you keep your own router, middleware,
+and server: the standard library [http.ServeMux], Chi, Gin, Echo, or any
+other.
 
 # Serving Actions
 
@@ -61,8 +62,9 @@ and [DefaultExposedHeaders] to its exposed response headers.
 
 # Wire Protocol
 
-Every action endpoint accepts HTTP POST requests with a JSON body of the form
-{"data": <input>} (and optional "init" for bidirectional actions):
+Every action endpoint accepts HTTP POST requests with Content-Type
+application/json and a JSON body of the form {"data": <input>} (and optional
+"init" for bidirectional actions):
 
   - Unary requests return 200 OK with {"result": <output>}.
   - Streaming requests (?stream=true, or an Accept header that lists
@@ -70,8 +72,9 @@ Every action endpoint accepts HTTP POST requests with a JSON body of the form
     data: {"message": <chunk>}, followed by data: {"result": <output>} or
     data: {"error": {"status": "<STATUS>", "message": "<MSG>"}}.
   - Responses include [HeaderTraceID] and [HeaderSpanID] on both unary and
-    streaming calls.
-  - Outside GENKIT_ENV=dev, internal error messages not constructed with
-    [status.PublicErrorf] are redacted to generic status labels.
+    streaming calls. Incoming W3C traceparent/tracestate headers are extracted
+    automatically when no outer tracing middleware has already done so.
+  - Outside GENKIT_ENV=dev, internal error messages and details not constructed
+    with [status.PublicErrorf] are redacted to generic status labels.
 */
 package genkithttp

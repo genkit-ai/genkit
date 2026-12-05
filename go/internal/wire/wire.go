@@ -59,11 +59,13 @@ type ErrorResponse struct {
 }
 
 // Error is a failure on the wire: the body of a non-streaming error response,
-// and the payload of a streaming one. It carries no details, so internal
-// failure text stays off the wire.
+// and the payload of a streaming one. Details are included only when the error
+// is public (or in the dev environment), so internal failure text stays off
+// the wire.
 type Error struct {
-	Status  status.Name `json:"status"`
-	Message string      `json:"message"`
+	Status  status.Name    `json:"status"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 // ClientMessage returns the message a client may see for err, and whether it
@@ -78,10 +80,46 @@ func ClientMessage(err error) (msg string, own bool) {
 	case public:
 		return msg, true
 	case api.CurrentEnvironment() == api.EnvironmentDev:
-		return err.Error(), true
+		if err != nil {
+			return err.Error(), true
+		}
+	}
+	if msg == "" {
+		return "internal", false
 	}
 	return msg, false
 }
+
+// ClientError returns the wire error to send a client for err. Outside
+// GENKIT_ENV=dev, non-public errors have both their message and details
+// redacted so internal diagnostics never leave the process.
+func ClientError(err error) Error {
+	code := status.Of(err)
+	if code == status.OK {
+		code = status.Internal
+	}
+	msg, own := ClientMessage(err)
+	var details map[string]any
+	if own {
+		if se := status.Convert(err); se != nil && len(se.Details) > 0 {
+			details = se.Details
+		}
+	}
+	return Error{
+		Status:  code,
+		Message: msg,
+		Details: details,
+	}
+}
+
+// Headers used by the durable streaming protocol (exported in genkithttp/exp).
+const (
+	// HeaderStreamID names a durable stream on responses and reconnect requests.
+	HeaderStreamID = "X-Genkit-Stream-Id"
+	// HeaderLastEventID is the standard SSE header a client sends on reconnect
+	// to resume after the last chunk ID it received.
+	HeaderLastEventID = "Last-Event-ID"
+)
 
 // SSEDataPrefix starts every server-sent event line the handler writes.
 const SSEDataPrefix = "data: "

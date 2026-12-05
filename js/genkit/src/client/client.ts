@@ -16,8 +16,6 @@
 
 import { Channel, createTask } from '@genkit-ai/core/async';
 
-const __flowStreamDelimiter = '\n\n';
-
 /**
  * Invoke and stream response from a deployed flow.
  *
@@ -139,17 +137,40 @@ async function __flowRunEnvelope({
   let buffer = '';
   while (true) {
     const result = await reader.read();
-    const decodedValue = decoder.decode(result.value);
+    const decodedValue = decoder.decode(result.value, { stream: !result.done });
     if (decodedValue) {
       buffer += decodedValue;
     }
-    // If buffer includes the delimiter that means we are still receiving chunks.
-    while (buffer.includes(__flowStreamDelimiter)) {
-      const chunk = JSON.parse(
-        buffer
-          .substring(0, buffer.indexOf(__flowStreamDelimiter))
-          .substring('data: '.length)
-      );
+    // Parse complete SSE events separated by a blank line (\n\n or \r\n\r\n).
+    while (true) {
+      const match = /\r?\n\r?\n/.exec(buffer);
+      if (!match) {
+        break;
+      }
+      const rawEvent = buffer.substring(0, match.index);
+      buffer = buffer.substring(match.index + match[0].length);
+
+      const dataLines: string[] = [];
+      for (const line of rawEvent.split(/\r?\n/)) {
+        if (line === '' || line.startsWith(':')) {
+          continue;
+        }
+        if (line.startsWith('data:')) {
+          dataLines.push(
+            line.startsWith('data: ') ? line.substring(6) : line.substring(5)
+          );
+        } else if (line.startsWith('error: ')) {
+          const parsed = JSON.parse(line.substring('error: '.length));
+          const errObj = parsed.error ?? parsed;
+          throw new Error(
+            `${errObj.status}: ${errObj.message}\n${errObj.details}`
+          );
+        }
+      }
+      if (dataLines.length === 0) {
+        continue;
+      }
+      const chunk = JSON.parse(dataLines.join('\n'));
       if (chunk.hasOwnProperty('message')) {
         sendChunk(chunk.message);
       } else if (chunk.hasOwnProperty('result')) {
@@ -161,9 +182,9 @@ async function __flowRunEnvelope({
       } else {
         throw new Error('unknown chunk format: ' + JSON.stringify(chunk));
       }
-      buffer = buffer.substring(
-        buffer.indexOf(__flowStreamDelimiter) + __flowStreamDelimiter.length
-      );
+    }
+    if (result.done) {
+      break;
     }
   }
   throw new Error('stream did not terminate correctly');
@@ -232,7 +253,8 @@ export async function runFlow<O = any, Init = any>({
     throw new HttpStatusError(response.status, await response.text());
   }
   const wrappedResult = (await response.json()) as
-    { result: O } | { error: unknown };
+    | { result: O }
+    | { error: unknown };
   if ('error' in wrappedResult) {
     if (typeof wrappedResult.error === 'string') {
       throw new Error(wrappedResult.error);

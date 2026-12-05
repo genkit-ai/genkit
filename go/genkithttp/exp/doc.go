@@ -17,8 +17,8 @@
 /*
 Package genkithttpx holds the experimental parts of
 [github.com/genkit-ai/genkit-go/v2/genkithttp]: serving agents with their
-snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager]).
-Its API can change in a minor release.
+snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager],
+[HeaderStreamID], [HeaderLastEventID]). Its API can change in a minor release.
 
 	import (
 		corex "github.com/genkit-ai/genkit-go/v2/core/exp"

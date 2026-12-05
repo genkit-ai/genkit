@@ -17,11 +17,13 @@
 package genkithttp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,24 +40,23 @@ const (
 	HeaderTraceID = "X-Genkit-Trace-Id"
 	// HeaderSpanID carries the root span ID of the action run on every response.
 	HeaderSpanID = "X-Genkit-Span-Id"
-	// HeaderStreamID names a durable stream: the handler sets it on the
-	// response, and a client sends it back to reconnect (see the
-	// genkithttp/exp package's WithStreamManager).
-	HeaderStreamID = "X-Genkit-Stream-Id"
 )
 
-// DefaultAllowedHeaders returns the request headers that Genkit clients send,
-// for the allowed-headers list of a CORS middleware: Content-Type, Accept,
-// Authorization, and [HeaderStreamID]. Each call returns a new slice.
+// DefaultAllowedHeaders returns the request headers that Genkit clients and
+// distributed trace propagators send, for the allowed-headers list of a CORS
+// middleware: Content-Type, Accept, Authorization, traceparent, and tracestate.
+// Each call returns a new slice. If you enable experimental durable streaming,
+// also allow genkithttp/exp.HeaderStreamID and genkithttp/exp.HeaderLastEventID.
 func DefaultAllowedHeaders() []string {
-	return []string{"Content-Type", "Accept", "Authorization", HeaderStreamID}
+	return []string{"Content-Type", "Accept", "Authorization", "traceparent", "tracestate"}
 }
 
 // DefaultExposedHeaders returns the response headers that Genkit clients read,
-// for the exposed-headers list of a CORS middleware: [HeaderTraceID],
-// [HeaderSpanID], and [HeaderStreamID]. Each call returns a new slice.
+// for the exposed-headers list of a CORS middleware: [HeaderTraceID] and
+// [HeaderSpanID]. Each call returns a new slice. If you enable experimental
+// durable streaming, also expose genkithttp/exp.HeaderStreamID.
 func DefaultExposedHeaders() []string {
-	return []string{HeaderTraceID, HeaderSpanID, HeaderStreamID}
+	return []string{HeaderTraceID, HeaderSpanID}
 }
 
 // httpStatusError overrides the HTTP status code written by [WriteError] while
@@ -72,9 +73,11 @@ func (e *httpStatusError) Unwrap() error { return e.err }
 // limit. Passing maxBytes <= 0 disables the size limit. Handles chunked and
 // HTTP/2 requests (where r.ContentLength == -1) as well as empty bodies.
 //
-// Exceeding maxBytes returns an error wrapping [*http.MaxBytesError], which
-// [WriteError] maps to HTTP 413 Payload Too Large. Malformed JSON returns a
-// public INVALID_ARGUMENT error (HTTP 400).
+// Non-empty bodies must declare Content-Type application/json; otherwise an
+// HTTP 415 Unsupported Media Type error is returned. Exceeding maxBytes
+// returns an error wrapping [*http.MaxBytesError], which [WriteError] maps to
+// HTTP 413 Payload Too Large. Malformed JSON, unknown top-level envelope
+// fields, or trailing tokens return a public INVALID_ARGUMENT error (HTTP 400).
 func decodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*wire.Request, error) {
 	if r.Body == nil || r.Body == http.NoBody {
 		return &wire.Request{}, nil
@@ -85,8 +88,8 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*wir
 		body = http.MaxBytesReader(w, body, maxBytes)
 	}
 
-	var req wire.Request
-	if err := json.NewDecoder(body).Decode(&req); err != nil {
+	br := bufio.NewReader(body)
+	if _, err := br.Peek(1); err != nil {
 		if errors.Is(err, io.EOF) {
 			return &wire.Request{}, nil
 		}
@@ -96,7 +99,50 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, maxBytes int64) (*wir
 		}
 		return nil, status.PublicErrorf(status.ErrInvalidArgument, "%w", err)
 	}
+
+	if err := checkJSONContentType(r.Header.Get("Content-Type")); err != nil {
+		return nil, err
+	}
+
+	dec := json.NewDecoder(br)
+	dec.DisallowUnknownFields()
+
+	var req wire.Request
+	if err := dec.Decode(&req); err != nil {
+		if errors.Is(err, io.EOF) {
+			return &wire.Request{}, nil
+		}
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return nil, status.PublicErrorf(status.ErrInvalidArgument, "request body too large").WithCause(maxErr)
+		}
+		return nil, status.PublicErrorf(status.ErrInvalidArgument, "%w", err)
+	}
+
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				return nil, status.PublicErrorf(status.ErrInvalidArgument, "request body too large").WithCause(maxErr)
+			}
+			return nil, status.PublicErrorf(status.ErrInvalidArgument, "%w", err)
+		}
+		return nil, status.PublicErrorf(status.ErrInvalidArgument, "request body must contain a single JSON object")
+	}
+
 	return &req, nil
+}
+
+func checkJSONContentType(ct string) error {
+	mediaType, _, err := mime.ParseMediaType(ct)
+	if err != nil || !strings.EqualFold(mediaType, "application/json") {
+		return &httpStatusError{
+			httpCode: http.StatusUnsupportedMediaType,
+			err:      status.PublicErrorf(status.ErrInvalidArgument, "Content-Type must be application/json"),
+		}
+	}
+	return nil
 }
 
 // wantsStream reports whether the client asked for an SSE stream. An explicit
@@ -157,20 +203,30 @@ func writeResult(w http.ResponseWriter, result any) error {
 }
 
 // WriteError writes err as a Genkit wire error response: a JSON body
-// {"status": "<STATUS>", "message": "<MSG>"} with the HTTP status of
-// status.Of(err), or 413 for an [*http.MaxBytesError]. Outside GENKIT_ENV=dev,
-// the message of an error not made with [status.PublicErrorf] is replaced by
-// a generic label. Use it in HTTP middleware, such as an auth check, that
-// rejects a request before it reaches a [NewHandler] handler, so clients get
-// the same error shape.
+// {"status": "<STATUS>", "message": "<MSG>", "details": ...} with the HTTP
+// status of status.Of(err), or 413 for an [*http.MaxBytesError]. Outside
+// GENKIT_ENV=dev, the message and details of an error not made with
+// [status.PublicErrorf] are redacted to a generic label. Use it in HTTP
+// middleware, such as an auth check, that rejects a request before it reaches
+// a [NewHandler] handler, so clients get the same error shape.
 func WriteError(w http.ResponseWriter, err error) {
-	var maxErr *http.MaxBytesError
-	if errors.As(err, &maxErr) {
-		writeWireError(w, http.StatusRequestEntityTooLarge, status.InvalidArgument, "request body too large")
+	if err == nil {
+		writeWireError(w, http.StatusInternalServerError, wire.Error{
+			Status:  status.Internal,
+			Message: "internal",
+		})
 		return
 	}
-	msg, code := clientError(err)
-	writeWireError(w, httpCodeOf(err, code), code, msg)
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		writeWireError(w, http.StatusRequestEntityTooLarge, wire.Error{
+			Status:  status.InvalidArgument,
+			Message: "request body too large",
+		})
+		return
+	}
+	we := wire.ClientError(err)
+	writeWireError(w, httpCodeOf(err, we.Status), we)
 }
 
 // httpCodeOf returns the HTTP status for err, whose canonical status is code.
@@ -193,23 +249,11 @@ func clientCaused(err error) bool {
 	return httpCodeOf(err, status.Of(err)) < http.StatusInternalServerError
 }
 
-func writeWireError(w http.ResponseWriter, httpCode int, code status.Name, msg string) {
+func writeWireError(w http.ResponseWriter, httpCode int, we wire.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(httpCode)
-	_ = json.NewEncoder(w).Encode(wire.Error{Status: code, Message: msg})
-}
-
-// clientError returns the message and canonical status to send a client for
-// err. Outside GENKIT_ENV=dev, non-public errors are redacted to generic
-// status labels via [wire.ClientMessage].
-func clientError(err error) (string, status.Name) {
-	code := status.Of(err)
-	if code == status.OK {
-		code = status.Internal
-	}
-	msg, _ := wire.ClientMessage(err)
-	return msg, code
+	_ = json.NewEncoder(w).Encode(we)
 }
 
 // clientDisconnected reports whether err is the cancellation caused by the HTTP
@@ -236,6 +280,8 @@ type sseWriter struct {
 	mu       sync.Mutex
 	started  bool
 	detached bool
+	traceID  string
+	spanID   string
 
 	hbMu   sync.Mutex
 	stopHB chan struct{}
@@ -243,7 +289,8 @@ type sseWriter struct {
 }
 
 // newSSEWriter returns an sseWriter for w. It writes no headers until start
-// or the first write, so callers can set response headers first.
+// or the first write, so callers can set response headers or return a
+// non-200 HTTP error if the action fails before emitting anything.
 func newSSEWriter(w http.ResponseWriter) *sseWriter {
 	return &sseWriter{
 		w:  w,
@@ -258,6 +305,23 @@ func (s *sseWriter) isStarted() bool {
 	return s.started
 }
 
+// setTraceHeaders records the trace and span IDs to emit when SSE headers are
+// committed. It does not commit headers itself, so pre-stream failures still
+// return their HTTP status code.
+func (s *sseWriter) setTraceHeaders(traceID, spanID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started || s.detached {
+		return
+	}
+	if traceID != "" {
+		s.traceID = traceID
+	}
+	if spanID != "" {
+		s.spanID = spanID
+	}
+}
+
 // start writes the HTTP 200 SSE headers, clears the response write deadline if
 // supported, and flushes. Later calls do nothing.
 func (s *sseWriter) start() error {
@@ -266,24 +330,15 @@ func (s *sseWriter) start() error {
 	return s.startLocked()
 }
 
-func (s *sseWriter) startWithTraceHeaders(traceID, spanID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.detached || s.started {
-		return nil
-	}
-	if traceID != "" {
-		s.w.Header().Set(HeaderTraceID, traceID)
-	}
-	if spanID != "" {
-		s.w.Header().Set(HeaderSpanID, spanID)
-	}
-	return s.startLocked()
-}
-
 func (s *sseWriter) startLocked() error {
 	if s.detached || s.started {
 		return nil
+	}
+	if s.traceID != "" {
+		s.w.Header().Set(HeaderTraceID, s.traceID)
+	}
+	if s.spanID != "" {
+		s.w.Header().Set(HeaderSpanID, s.spanID)
 	}
 	s.w.Header().Set("Content-Type", "text/event-stream")
 	s.w.Header().Set("Cache-Control", "no-cache, no-transform")
@@ -298,7 +353,15 @@ func (s *sseWriter) startLocked() error {
 // writeMessage writes a streaming chunk frame: `data: {"message": <msg>}\n\n`
 // and flushes.
 func (s *sseWriter) writeMessage(msg any) error {
-	return s.writeEvent(struct {
+	return s.writeEvent("", struct {
+		Message any `json:"message"`
+	}{Message: normalizeRawMessage(msg)})
+}
+
+// writeMessageWithID writes a streaming chunk frame with an SSE event ID:
+// `id: <id>\ndata: {"message": <msg>}\n\n` and flushes.
+func (s *sseWriter) writeMessageWithID(id string, msg any) error {
+	return s.writeEvent(id, struct {
 		Message any `json:"message"`
 	}{Message: normalizeRawMessage(msg)})
 }
@@ -306,18 +369,17 @@ func (s *sseWriter) writeMessage(msg any) error {
 // writeResult writes the final result frame: `data: {"result": <result>}\n\n`
 // and flushes.
 func (s *sseWriter) writeResult(result any) error {
-	return s.writeEvent(struct {
+	return s.writeEvent("", struct {
 		Result any `json:"result"`
 	}{Result: normalizeRawMessage(result)})
 }
 
 // writeError writes a redacted error frame:
-// `data: {"error": {"status": "<STATUS>", "message": "<MSG>"}}\n\n` and flushes.
+// `data: {"error": {"status": "<STATUS>", "message": "<MSG>", ...}}\n\n`
+// and flushes.
 func (s *sseWriter) writeError(err error) error {
-	msg, code := clientError(err)
-	return s.writeEvent(wire.ErrorResponse{
-		Error: &wire.Error{Status: code, Message: msg},
-	})
+	we := wire.ClientError(err)
+	return s.writeEvent("", wire.ErrorResponse{Error: &we})
 }
 
 // writeKeepalive writes the SSE comment frame `: keepalive\n\n` and flushes.
@@ -336,7 +398,7 @@ func (s *sseWriter) writeKeepalive() error {
 	return ignoreUnsupported(s.rc.Flush())
 }
 
-func (s *sseWriter) writeEvent(v any) error {
+func (s *sseWriter) writeEvent(id string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -349,8 +411,14 @@ func (s *sseWriter) writeEvent(v any) error {
 	if err := s.startLocked(); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(s.w, "%s%s\n\n", wire.SSEDataPrefix, data); err != nil {
-		return err
+	if id != "" {
+		if _, err := fmt.Fprintf(s.w, "id: %s\n%s%s\n\n", id, wire.SSEDataPrefix, data); err != nil {
+			return err
+		}
+	} else {
+		if _, err := fmt.Fprintf(s.w, "%s%s\n\n", wire.SSEDataPrefix, data); err != nil {
+			return err
+		}
 	}
 	return ignoreUnsupported(s.rc.Flush())
 }
