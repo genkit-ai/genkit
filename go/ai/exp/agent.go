@@ -1294,7 +1294,7 @@ func newCustomAgent[State any](
 		store:       cfg.store,
 		transform:   cfg.transform,
 	}
-	a.regBinder = base.NewRegisterBinder(func(r any) { a.register(r.(core.Registry)) })
+	a.regBinder = base.NewRegisterBinder(a, func(r any) { a.register(r.(core.Registry)) })
 	return a
 }
 

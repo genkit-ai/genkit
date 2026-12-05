@@ -41,10 +41,9 @@ type BackgroundModel struct {
 }
 
 func newBackgroundModelHandle(action *core.BackgroundAction[*ModelRequest, *ModelResponse]) *BackgroundModel {
-	return &BackgroundModel{
-		regBinder: base.NewRegisterBinder(func(r any) { registry.Register(r.(core.Registry), action) }),
-		action:    action,
-	}
+	h := &BackgroundModel{action: action}
+	h.regBinder = base.NewRegisterBinder(h, func(r any) { registry.Register(r.(core.Registry), action) })
+	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type

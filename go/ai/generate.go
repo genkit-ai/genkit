@@ -106,10 +106,9 @@ type Model struct {
 }
 
 func newModelHandle(action *core.Action[*ModelRequest, *ModelResponse, *ModelResponseChunk]) *Model {
-	return &Model{
-		regBinder: base.NewRegisterBinder(func(r any) { registry.Register(r.(core.Registry), action) }),
-		action:    action,
-	}
+	h := &Model{action: action}
+	h.regBinder = base.NewRegisterBinder(h, func(r any) { registry.Register(r.(core.Registry), action) })
+	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type

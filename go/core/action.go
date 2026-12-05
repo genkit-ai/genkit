@@ -212,7 +212,7 @@ func newAction[In, Out, Stream any](atype ActionType, name string, opts *ActionO
 			Metadata:     opts.Metadata,
 		},
 	}
-	a.regBinder = base.NewRegisterBinder(func(r any) { a.register(r.(Registry)) })
+	a.regBinder = base.NewRegisterBinder(a, func(r any) { a.register(r.(Registry)) })
 	return a
 }
 

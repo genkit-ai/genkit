@@ -164,7 +164,7 @@ func NewBidiAction[In, Out, Stream, Init any](
 		}),
 		bidiFn: fn,
 	}
-	b.regBinder = base.NewRegisterBinder(func(r any) { b.register(r.(Registry)) })
+	b.regBinder = base.NewRegisterBinder(b, func(r any) { b.register(r.(Registry)) })
 	// The embedded action's fn backs the promoted unary surface (Run,
 	// RunJSON): a one-shot session with the zero Init value.
 	b.Action.fn = b.oneShotFn(base.Zero[Init]())

@@ -492,7 +492,14 @@ func pluginNames(plugins []core.Plugin) []string {
 }
 
 // RegisterAction registers a [core.AnyAction] that was previously created by
-// calling NewX instead of DefineX.
+// calling NewX instead of DefineX. A Genkit primitive also registers the keys
+// that go with it, such as a background model's check and cancel actions or
+// an agent's snapshot actions. A type of your own that implements
+// [core.AnyAction] is registered under its descriptor's key.
+//
+// It panics if an action is already registered under the same key, or if
+// action is a type of your own that embeds a Genkit primitive: register the
+// primitive itself, or implement [core.AnyAction] without embedding one.
 //
 // Example:
 //

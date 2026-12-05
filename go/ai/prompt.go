@@ -52,9 +52,19 @@ import (
 // parsed into Out. A prompt whose In is an interface type, such as the
 // *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
 type Prompt[In, Out, Stream any] struct {
+	regBinder
 	action   *core.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
 	opts     promptOptions                                       // what the prompt was defined with
 	registry core.Registry
+}
+
+// newPromptHandle returns a Prompt over action, which may be nil until
+// definePrompt sets it, resolving through r. Registering the prompt registers
+// action.
+func newPromptHandle[In, Out, Stream any](action *core.Action[any, *GenerateActionOptions, struct{}], r core.Registry) *Prompt[In, Out, Stream] {
+	p := &Prompt[In, Out, Stream]{action: action, registry: r}
+	p.regBinder = base.NewRegisterBinder(p, func(reg any) { registry.Register(reg.(core.Registry), p.action) })
+	return p
 }
 
 // TextPrompt is a prompt that produces text. Execute returns the response
@@ -119,10 +129,8 @@ func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string
 		}
 	}
 
-	p := &Prompt[In, Out, Stream]{
-		registry: r,
-		opts:     *pOpts,
-	}
+	p := newPromptHandle[In, Out, Stream](nil, r)
+	p.opts = *pOpts
 
 	var modelName string
 	if pOpts.Model != nil {
@@ -228,6 +236,16 @@ type promptFallback struct {
 // alone, "main", when no other prompt has that name. That fallback logs a
 // warning and goes away in the next major version.
 func LookupPrompt(r core.Registry, name string) *TextPrompt[any] {
+	action := lookupPromptAction(r, name)
+	if action == nil {
+		return nil
+	}
+	return newPromptHandle[any, string, *ModelResponseChunk](action, r)
+}
+
+// lookupPromptAction resolves the action of the prompt named name, with the
+// file-name fallback [LookupPrompt] describes, or returns nil.
+func lookupPromptAction(r core.Registry, name string) *core.Action[any, *GenerateActionOptions, struct{}] {
 	action := registry.ResolveActionFor[any, *GenerateActionOptions, struct{}](r, core.ActionTypeExecutablePrompt, name)
 	if action == nil {
 		f, ok := r.LookupValue(promptFallbackPrefix + name).(*promptFallback)
@@ -241,10 +259,7 @@ func LookupPrompt(r core.Registry, name string) *TextPrompt[any] {
 			return nil
 		}
 	}
-	return &TextPrompt[any]{
-		action:   action,
-		registry: r,
-	}
+	return action
 }
 
 // LookupDataPrompt looks up a prompt by name, as [LookupPrompt] does, and gives
@@ -253,7 +268,11 @@ func LookupPrompt(r core.Registry, name string) *TextPrompt[any] {
 // the prompt declares; the input is validated when the prompt runs.
 // It returns nil if the prompt was not defined.
 func LookupDataPrompt[In, Out any](r core.Registry, name string) *DataPrompt[In, Out] {
-	return (*DataPrompt[In, Out])(LookupPrompt(r, name))
+	action := lookupPromptAction(r, name)
+	if action == nil {
+		return nil
+	}
+	return newPromptHandle[In, Out, Out](action, r)
 }
 
 // Execute renders the prompt with input and sends the result to the model the

@@ -125,10 +125,9 @@ type Resource struct {
 }
 
 func newResourceHandle(action *core.Action[*ResourceInput, *ResourceOutput, struct{}]) *Resource {
-	return &Resource{
-		regBinder: base.NewRegisterBinder(func(r any) { registry.Register(r.(core.Registry), action) }),
-		action:    action,
-	}
+	h := &Resource{action: action}
+	h.regBinder = base.NewRegisterBinder(h, func(r any) { registry.Register(r.(core.Registry), action) })
+	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type

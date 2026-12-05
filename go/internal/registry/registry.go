@@ -86,9 +86,16 @@ func New() *Registry {
 // [base.RegisterBinder] run their full registration hook (binding schema
 // lookup, stripping dynamic markers, and registering companion keys); any other
 // [core.AnyAction] is registered directly under its descriptor key.
+//
+// It panics if action is a type of its own that embeds a first-party
+// primitive. The registry must hold the primitive itself, because typed
+// lookups and companion keys depend on it, and holding the primitive would
+// silently drop the embedding type's own methods.
 func Register(r core.Registry, action core.AnyAction) {
 	if rb, ok := action.(base.Registerable); ok {
-		base.Register(r, rb)
+		if !base.Register(r, rb) {
+			panic(fmt.Sprintf("cannot register %T: it embeds a Genkit primitive; register the primitive itself, or implement core.AnyAction without embedding one", action))
+		}
 		return
 	}
 	r.RegisterAction(action.Desc().Key, action)

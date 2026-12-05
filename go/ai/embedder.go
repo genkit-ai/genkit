@@ -103,10 +103,9 @@ type Embedder struct {
 }
 
 func newEmbedderHandle(action *core.Action[*EmbedRequest, *EmbedResponse, struct{}]) *Embedder {
-	return &Embedder{
-		regBinder: base.NewRegisterBinder(func(r any) { registry.Register(r.(core.Registry), action) }),
-		action:    action,
-	}
+	h := &Embedder{action: action}
+	h.regBinder = base.NewRegisterBinder(h, func(r any) { registry.Register(r.(core.Registry), action) })
+	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type

@@ -18,6 +18,7 @@ package genkit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -404,6 +405,42 @@ func TestPluginCanReturnTools(t *testing.T) {
 	if out != "hi!" {
 		t.Errorf("RunRaw() = %v, want %q", out, "hi!")
 	}
+}
+
+// authedFlow embeds a flow to override how it runs.
+type authedFlow struct {
+	*core.Flow[string, string, struct{}]
+}
+
+func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context, json.RawMessage) error) (core.RunResult, error) {
+	return core.RunResult{}, errors.New("unauthorized")
+}
+
+func TestRegisterAction(t *testing.T) {
+	t.Run("a prompt registers its action in another instance", func(t *testing.T) {
+		g1 := MustInit(context.Background())
+		p := DefinePrompt[any](g1, "greet", ai.WithPrompt("hello"))
+		g2 := MustInit(context.Background())
+		RegisterAction(g2, p)
+		if LookupPrompt(g2, "greet") == nil {
+			t.Error("LookupPrompt() = nil, want the registered prompt")
+		}
+	})
+
+	t.Run("a type that embeds a primitive panics", func(t *testing.T) {
+		g := MustInit(context.Background())
+		w := authedFlow{core.NewFlow("authed", func(_ context.Context, s string) (string, error) { return s, nil })}
+		defer func() {
+			msg, _ := recover().(string)
+			if !strings.Contains(msg, "embeds a Genkit primitive") {
+				t.Errorf("recover() = %q, want a panic naming the embedded primitive", msg)
+			}
+			if a := LookupAction(g, "/flow/authed"); a != nil {
+				t.Errorf("LookupAction() = %T, want nothing registered", a)
+			}
+		}()
+		RegisterAction(g, w)
+	})
 }
 
 type namedPlugin string

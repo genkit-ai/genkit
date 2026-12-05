@@ -61,10 +61,14 @@ func NewFlow[In, Out any](name string, fn Func[In, Out]) *Flow[In, Out, struct{}
 		ctx = flowContextKey.NewContext(ctx, fc)
 		return fn(ctx, input)
 	})
-	return &Flow[In, Out, struct{}]{
-		regBinder: base.NewRegisterBinder(func(r any) { act.register(r.(Registry)) }),
-		action:    act,
-	}
+	return newFlow(act)
+}
+
+// newFlow wraps act in a Flow whose registration registers act.
+func newFlow[In, Out, Stream any](act *Action[In, Out, Stream]) *Flow[In, Out, Stream] {
+	f := &Flow[In, Out, Stream]{action: act}
+	f.regBinder = base.NewRegisterBinder(f, func(r any) { act.register(r.(Registry)) })
+	return f
 }
 
 // NewStreamingFlow creates a streaming Flow that runs fn without registering it.
@@ -79,10 +83,7 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingFunc[In, Out
 		}
 		return fn(ctx, input, cb)
 	})
-	return &Flow[In, Out, Stream]{
-		regBinder: base.NewRegisterBinder(func(r any) { act.register(r.(Registry)) }),
-		action:    act,
-	}
+	return newFlow(act)
 }
 
 // Run runs fn as a step of the current flow and returns what fn returns. It

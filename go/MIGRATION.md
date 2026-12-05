@@ -723,6 +723,12 @@ genkit.RegisterAction(g, model)
 A middleware descriptor is not an action. Register one with
 `genkit.DefineMiddleware`, or return it from a plugin's `Middlewares` method.
 
+`genkit.RegisterAction` panics for a type of your own that embeds a Genkit
+primitive, such as a struct that embeds a `*core.Flow` to override `RunJSON`.
+In v1 the promoted `Register` registered the embedded primitive and dropped the
+type's own methods without an error. Register the primitive itself, or
+implement `core.AnyAction` without embedding one.
+
 An agent from `aix.NewCustomAgent` goes to `genkit.RegisterAction`, which also
 registers its snapshot companions. Register a remote agent with
 `genkitx.DefineRemoteAgent(g, name, url, ...)` instead of

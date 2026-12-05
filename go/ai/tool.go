@@ -102,7 +102,7 @@ func newResumableToolHandle[In, Out, Res any](action core.AnyAction, reg core.Re
 		action:   action,
 		registry: reg,
 	}
-	t.regBinder = base.NewRegisterBinder(func(r any) { t.registerTool(r.(core.Registry)) })
+	t.regBinder = base.NewRegisterBinder(t, func(r any) { t.registerTool(r.(core.Registry)) })
 	return t
 }
 

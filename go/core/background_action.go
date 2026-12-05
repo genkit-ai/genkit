@@ -69,7 +69,7 @@ func newBackgroundActionBundle[In, Out any](
 		check:  check,
 		cancel: cancel,
 	}
-	b.regBinder = base.NewRegisterBinder(func(r any) { b.register(r.(Registry)) })
+	b.regBinder = base.NewRegisterBinder(b, func(r any) { b.register(r.(Registry)) })
 	return b
 }
 
