@@ -29,3 +29,38 @@ type RegistrySealed interface {
 type RegistrySeal struct{}
 
 func (RegistrySeal) sealedRegistry() {}
+
+// Registerable is implemented by Genkit primitives that bind to a registry and
+// register one or more keys (for example, a background action's start, check,
+// and cancel keys, or a tool's tool.v2 and tool keys).
+//
+// Its method is unexported here so registration never appears in public godoc
+// or public interfaces. First-party primitive structs satisfy it by embedding
+// an unexported type alias of [RegisterBinder].
+type Registerable interface {
+	register(r any)
+}
+
+// RegisterBinder implements [Registerable] by delegating to fn. Embed it via an
+// unexported alias (`type regBinder = base.RegisterBinder`) on concrete
+// primitive structs so registration stays an internal framework concern.
+type RegisterBinder struct {
+	fn func(r any)
+}
+
+// NewRegisterBinder returns a [RegisterBinder] that invokes fn when registered.
+func NewRegisterBinder(fn func(r any)) RegisterBinder {
+	return RegisterBinder{fn: fn}
+}
+
+func (b RegisterBinder) register(r any) {
+	if b.fn == nil {
+		panic("base.Register: cannot register zero-value primitive")
+	}
+	b.fn(r)
+}
+
+// Register invokes x's internal registration hook with r.
+func Register(r any, x Registerable) {
+	x.register(r)
+}

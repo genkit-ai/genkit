@@ -32,6 +32,65 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/metrics"
 )
 
+// An ActionType is the kind of an action.
+type ActionType string
+
+const (
+	ActionTypeEmbedder         ActionType = "embedder"
+	ActionTypeFlow             ActionType = "flow"
+	ActionTypeModel            ActionType = "model"
+	ActionTypeBackgroundModel  ActionType = "background-model"
+	ActionTypeExecutablePrompt ActionType = "executable-prompt"
+	ActionTypeResource         ActionType = "resource"
+	ActionTypeTool             ActionType = "tool"
+	ActionTypeToolV2           ActionType = "tool.v2"
+	ActionTypeUtil             ActionType = "util"
+	ActionTypeCustom           ActionType = "custom"
+	ActionTypeAgentSnapshot    ActionType = "agent-snapshot"
+	ActionTypeAgentWait        ActionType = "agent-wait"
+	ActionTypeAgentAbort       ActionType = "agent-abort"
+	ActionTypeCheckOperation   ActionType = "check-operation"
+	ActionTypeCancelOperation  ActionType = "cancel-operation"
+	ActionTypeAgent            ActionType = "agent"
+)
+
+// ActionDesc is a descriptor of an action.
+type ActionDesc struct {
+	Type         ActionType     `json:"type"`                   // Type of the action.
+	Key          string         `json:"key"`                    // Key of the action.
+	Name         string         `json:"name"`                   // Name of the action.
+	Description  string         `json:"description"`            // Description of the action.
+	InputSchema  map[string]any `json:"inputSchema"`            // JSON schema to validate against the action's input.
+	OutputSchema map[string]any `json:"outputSchema"`           // JSON schema to validate against the action's output.
+	StreamSchema map[string]any `json:"streamSchema,omitempty"` // JSON schema to validate against the action's outgoing streamed chunks.
+	InitSchema   map[string]any `json:"initSchema,omitempty"`   // JSON schema to validate against the action's initial configuration (bidi only).
+	Metadata     map[string]any `json:"metadata"`               // Metadata for the action.
+}
+
+// RunResult is the result of running an action through its JSON surface: the
+// output and the trace and span IDs of the run. A run that fails after its
+// span starts still has the IDs, and the output the action produced, if any.
+type RunResult struct {
+	// Output is the action's JSON-encoded output.
+	Output json.RawMessage
+	// TraceID is the ID of the trace the run was recorded in.
+	TraceID string
+	// SpanID is the ID of the run's span.
+	SpanID string
+}
+
+// AnyAction is the type-erased interface that all Genkit primitives (e.g.
+// flows, models, tools, embedders, resources, agents) implement.
+type AnyAction interface {
+	// Name returns the name of the action.
+	Name() string
+	// RunJSON runs the action with the given JSON input and streaming callback
+	// and returns the output as JSON, with the run's trace and span IDs.
+	RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error)
+	// Desc returns a descriptor of the action.
+	Desc() ActionDesc
+}
+
 // regBinder is an unexported alias of [base.RegisterBinder] embedded in
 // concrete action types so internal registration never leaks into godoc.
 type regBinder = base.RegisterBinder
@@ -434,3 +493,46 @@ func resolveActionFor[In, Out, Stream any](r Registry, atype ActionType, name st
 }
 
 var _ AnyAction = (*Action[struct{}, struct{}, struct{}])(nil)
+
+// KeyFromName creates a new action key from an action type and a name string (which may include a provider).
+func KeyFromName(typ ActionType, name string) string {
+	provider, id := ParseName(name)
+	return NewKey(typ, provider, id)
+}
+
+// NewKey creates a new action key for the given type, provider, and name.
+func NewKey(typ ActionType, provider, id string) string {
+	if provider != "" {
+		return fmt.Sprintf("/%s/%s/%s", typ, provider, id)
+	}
+	return fmt.Sprintf("/%s/%s", typ, id)
+}
+
+// ParseKey parses an action key into a type, provider, and name.
+func ParseKey(key string) (ActionType, string, string) {
+	parts := strings.Split(key, "/")
+	if len(parts) < 4 || parts[0] != "" {
+		// Return empty values if the key doesn't have the expected format.
+		return "", "", ""
+	}
+	id := strings.Join(parts[3:], "/")
+	return ActionType(parts[1]), parts[2], id
+}
+
+// NewName creates a new action name for the given provider and id.
+func NewName(provider, id string) string {
+	if provider != "" {
+		return fmt.Sprintf("%s/%s", provider, id)
+	}
+	return id
+}
+
+// ParseName parses an action name into a provider and id.
+func ParseName(name string) (string, string) {
+	parts := strings.Split(name, "/")
+	if len(parts) < 2 {
+		return "", name
+	}
+	id := strings.Join(parts[1:], "/")
+	return parts[0], id
+}

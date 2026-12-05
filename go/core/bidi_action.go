@@ -47,6 +47,61 @@ import (
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiFunc[In, Out, Stream, Init any] = func(ctx context.Context, init Init, inCh <-chan In, outCh chan<- Stream) (Out, error)
 
+// BidiJSONOptions carries the options for a JSON-encoded call to a bidi
+// action, used by both the one-shot [AnyBidiAction.RunBidiJSON] and the
+// streaming [AnyBidiAction.ConnectJSON]. It is the JSON counterpart of the
+// typed init argument. A nil value is equivalent to zero options. The struct
+// may gain fields over time; construct it by field name.
+//
+// Experimental: bidirectional streaming is experimental and subject to change.
+type BidiJSONOptions struct {
+	// Init is the JSON-encoded initial configuration for the call,
+	// decoded into the action's Init type and validated against its
+	// InitSchema. Empty or JSON-null means no init (the zero Init value).
+	Init json.RawMessage
+}
+
+// AnyBidiAction is implemented by actions that support bidirectional streaming.
+// Non-bidi actions do not implement this interface; callers may detect bidi
+// support with a type assertion. The descriptor's "bidi" metadata carries the
+// same signal for tooling that only sees serialized descriptors.
+//
+// Experimental: bidirectional streaming is experimental and subject to change.
+type AnyBidiAction interface {
+	AnyAction
+	// RunBidiJSON runs the bidi action as a single one-shot call: input is
+	// delivered as the only chunk on the input stream, outgoing chunks are
+	// forwarded to cb, and opts carries the session init. Input is required;
+	// only a streaming session can defer it past startup.
+	RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *BidiJSONOptions) (RunResult, error)
+	// ConnectJSON starts a bidirectional streaming session using
+	// JSON-encoded messages.
+	ConnectJSON(ctx context.Context, opts *BidiJSONOptions) (BidiJSONConnection, error)
+}
+
+// BidiJSONConnection is a JSON-encoded view of an active bidirectional
+// streaming session. It mirrors the typed [BidiConnection] API but works in
+// terms of json.RawMessage payloads, allowing generic transports (e.g. the
+// reflection API) to wire bidi actions without knowing their concrete types.
+//
+// Experimental: bidirectional streaming is experimental and subject to change.
+type BidiJSONConnection interface {
+	// Send encodes chunk as the action's In type and sends it to the action.
+	// A chunk that fails to decode or validate against the action's input
+	// schema fails the session: the error is returned and also becomes the
+	// session's terminal error, reported by Output. Transports that need
+	// per-chunk tolerance must validate before calling Send.
+	Send(chunk json.RawMessage) error
+	// Close signals that no more inputs will be sent.
+	Close() error
+	// Receive yields outgoing stream chunks encoded as JSON. The iterator
+	// completes when the action finishes.
+	Receive() iter.Seq2[json.RawMessage, error]
+	// Output returns the final output encoded as JSON, blocking until the
+	// action completes or the context is cancelled.
+	Output() (json.RawMessage, error)
+}
+
 // A BidiAction is a named, observable bidirectional streaming operation. It
 // receives an initial configuration of type Init when a session starts, then
 // consumes a stream of In messages while producing a stream of Stream chunks,
