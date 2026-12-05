@@ -949,7 +949,7 @@ middleware:
 | `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
 | `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
 | `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `core.WithActionContextValue` |
-| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` (or `firebase.NewAuthMiddleware(client, policy)`) + `firebase.AuthFromContext(ctx)` |
+| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` (or `firebase.NewAuthMiddleware(client, policy)`) + `firebase.AuthFromContext(ctx)`; the policy signature changes (see below) |
 
 **Before:**
 
@@ -1009,6 +1009,64 @@ flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (strin
 		return "", status.PublicErrorf(status.ErrUnauthenticated, "sign in required")
 	}
 	return "Hello, " + user.Name, nil
+})
+```
+
+## HTTP clients see stricter requests and real error statuses
+
+The handler checks requests more strictly than `genkit.Handler` did, and it
+reports errors that happen before a stream starts with their HTTP status.
+The Genkit JS client and Go remote agents need no change; a hand-written
+client or a `curl` command may:
+
+- **A non-empty body needs `Content-Type: application/json`.** Other content
+  types get `415`. Add `-H 'Content-Type: application/json'` to `curl -d`.
+- **The body is one envelope object with known fields.** Unknown top-level
+  fields (anything other than `data` and `init`) and anything after the
+  object get `400`. `genkit.Handler` ignored both.
+- **A stream that fails before its first chunk gets a 4xx or 5xx JSON
+  error.** Input validation, auth, and unknown-snapshot failures used to
+  arrive as an SSE error frame on a `200` response. A failure after the first
+  chunk is still an SSE error frame.
+- **`X-Genkit-Stream-Id` needs durable streaming.** Sent to a handler without
+  `genkithttpx.WithStreamManager`, it gets `501`; `genkit.Handler` ignored the
+  header and ran the action again. Durable stream IDs are also scoped per
+  action, so a reconnect to a stream that started before the upgrade finds
+  nothing.
+
+## Firebase auth policies get the request, not the input
+
+**v1:**
+
+```go
+policy := func(ctx context.Context, auth firebase.AuthContext, input json.RawMessage) error {
+	// could inspect the action input
+}
+```
+
+**v2:**
+
+```go
+policy := func(r *http.Request, auth firebase.AuthContext) error {
+	if auth.Firebase.SignInProvider == "anonymous" {
+		return status.PublicErrorf(status.ErrPermissionDenied, "sign in with an account")
+	}
+	return nil
+}
+```
+
+The policy runs in HTTP middleware, before the handler reads the body, so it
+cannot see the action input, and a policy that reads `r.Body` leaves the
+handler an empty body. Move a check on the input into the flow, where the
+input is typed:
+
+```go
+genkit.DefineFlow(g, "getOrder", func(ctx context.Context, in OrderRequest) (*Order, error) {
+	auth, ok := firebase.AuthFromContext(ctx)
+	if !ok || auth.UID != in.UserID {
+		return nil, status.PublicErrorf(status.ErrPermissionDenied, "not your order")
+	}
+	return loadOrder(ctx, in.OrderID)
 })
 ```
 
