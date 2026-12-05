@@ -119,8 +119,9 @@ export function getSpanStatus(span: SpanData): string {
   const state = attrs['genkit:state'] as string;
   if (state) {
     if (state.toLowerCase() === 'success') return '✔';
-    if (state.toLowerCase() === 'error' || state.toLowerCase() === 'failed')
+    if (state.toLowerCase() === 'error' || state.toLowerCase() === 'failed') {
       return '✖';
+    }
   }
   if (span.status?.code === 1 || span.status?.code === 0) return '✔';
   if (span.status?.code === 2) return '✖';

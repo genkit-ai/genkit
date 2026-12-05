@@ -505,8 +505,9 @@ function isFilterMatch(
       const val = d[k];
       if (
         Array.isArray(filterVal) ? !filterVal.includes(val) : val !== filterVal
-      )
+      ) {
         return false;
+      }
     }
   }
   if (neq) {
@@ -515,8 +516,9 @@ function isFilterMatch(
       const val = d[k];
       if (
         Array.isArray(filterVal) ? filterVal.includes(val) : val === filterVal
-      )
+      ) {
         return false;
+      }
     }
   }
   if (gt) {
