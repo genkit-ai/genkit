@@ -827,6 +827,11 @@ type Agent[State any] struct {
 	// [Agent.GetLatestSnapshot]) applies it, matching the getSnapshot companion
 	// action. Nil when none was configured.
 	transform StateTransform[State]
+	// contextFunc decorates each invocation's context before the turn loop
+	// runs. register sets it from the first registry the agent joins, to seed
+	// that registry's Genkit instance (see genkitContextSeed). Nil until then,
+	// or when the genkit package is not linked into the build.
+	contextFunc func(context.Context) context.Context
 }
 
 // Name returns the agent's registered name. This is also the name under
@@ -1043,7 +1048,15 @@ var _ core.AnyBidiAction = (*Agent[any])(nil)
 // travel to another registry as a unit. An inline-defined prompt does not
 // travel: the agent holds it directly, so execution is unaffected, but the
 // prompt action stays in the registry it was defined in.
+//
+// The first registration also seeds r's Genkit instance into each invocation,
+// so the agent's fn, prompt, tools, and middleware reach it through
+// genkit.FromContext. Like every registration, it writes to the agent without
+// synchronization: register an agent before it serves invocations.
 func (a *Agent[State]) register(r core.Registry) {
+	if a.contextFunc == nil {
+		a.contextFunc = genkitContextSeed(r)
+	}
 	// Register the wrapped bidi action under the agent key, the same way
 	// every other action registers itself; the registry holds a uniform
 	// core.AnyBidiAction that the reflection servers, ListAgents, and the route
@@ -1125,8 +1138,8 @@ func DefineAgent[State any](
 // instance into each agent invocation, so the agent's prompt, tools, and
 // middleware can retrieve it via genkit.FromContext and resolve or run other
 // actions. The instance is reconstructed from r by the genkit package through
-// the internal bridge, so the registry-level constructors below wire seeding up
-// themselves and there is no public option for it.
+// the internal bridge, so the agent's registration wires seeding up itself and
+// there is no public option for it.
 //
 // It returns nil when the genkit package is not linked into the build, leaving
 // an agent defined directly on a bare registry untouched.
@@ -1166,9 +1179,6 @@ func DefinePromptAgent[State any](
 	name string,
 	opts ...PromptAgentOption[State],
 ) *Agent[State] {
-	if seed := genkitContextSeed(r); seed != nil {
-		opts = append(opts, &agentOptions[State]{contextFunc: seed})
-	}
 	cfg := &promptAgentOptions[State]{}
 	for _, opt := range opts {
 		if err := opt.applyPromptAgent(cfg); err != nil {
@@ -1248,7 +1258,8 @@ func newCustomAgent[State any](
 		metadata["description"] = cfg.description
 	}
 	key := core.KeyFromName(core.ActionTypeAgent, name)
-	action := core.NewBidiAction(core.ActionTypeAgent, name,
+	a := &Agent[State]{store: cfg.store, transform: cfg.transform}
+	a.action = core.NewBidiAction(core.ActionTypeAgent, name,
 		&core.BidiActionOptions{Metadata: metadata},
 		func(
 			ctx context.Context,
@@ -1260,8 +1271,8 @@ func newCustomAgent[State any](
 			// Apply any context decorators (e.g. the genkit package seeding its
 			// instance) before the runtime derives the per-turn work context, so
 			// the decorated values reach each turn's prompt, tools, and middleware.
-			if cfg.contextFunc != nil {
-				ctx = cfg.contextFunc(ctx)
+			if a.contextFunc != nil {
+				ctx = a.contextFunc(ctx)
 			}
 			// A transport serving this agent to a client marks ctx (see
 			// genkithttp.NewHandler); the output it returns then keeps internal
@@ -1286,14 +1297,7 @@ func newCustomAgent[State any](
 
 	getSnapshot, wait, abort := newSnapshotActions(name, cfg.store, cfg.transform, cfg.maxSnapshotWait)
 
-	a := &Agent[State]{
-		action:      action,
-		getSnapshot: getSnapshot,
-		wait:        wait,
-		abort:       abort,
-		store:       cfg.store,
-		transform:   cfg.transform,
-	}
+	a.getSnapshot, a.wait, a.abort = getSnapshot, wait, abort
 	a.regBinder = base.NewRegisterBinder(a, func(r any) { a.register(r.(core.Registry)) })
 	return a
 }
@@ -1313,9 +1317,6 @@ func DefineCustomAgent[State any](
 	fn AgentFunc[State],
 	opts ...AgentOption[State],
 ) *Agent[State] {
-	if seed := genkitContextSeed(r); seed != nil {
-		opts = append(opts, &agentOptions[State]{contextFunc: seed})
-	}
 	a := NewCustomAgent(name, fn, opts...)
 	a.register(r)
 	return a

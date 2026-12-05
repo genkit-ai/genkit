@@ -730,7 +730,8 @@ type's own methods without an error. Register the primitive itself, or
 implement `core.AnyAction` without embedding one.
 
 An agent from `aix.NewCustomAgent` goes to `genkit.RegisterAction`, which also
-registers its snapshot companions. Register a remote agent with
+registers its snapshot companions and makes the instance available to the
+agent through `genkit.FromContext`. Register a remote agent with
 `genkitx.DefineRemoteAgent(g, name, url, ...)` instead of
 `aix.NewRemoteAgent(name, url, ...).Register(r)`. A handle from
 `aix.LookupAgent` or `Agent.Handle` names an agent that is registered already.

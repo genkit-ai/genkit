@@ -80,6 +80,25 @@ func TestLookupAgent(t *testing.T) {
 	})
 }
 
+// An agent built without a registry and registered later reaches the Genkit
+// instance through its context, as one from DefineCustomAgent does.
+func TestRegisterActionSeedsAgentContext(t *testing.T) {
+	g := genkit.MustInit(context.Background())
+	var seeded bool
+	a := aix.NewCustomAgent("seeded",
+		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
+			seeded = genkit.FromContext(ctx) != nil
+			return sess.Result(), nil
+		})
+	genkit.RegisterAction(g, a)
+	if _, err := a.RunText(context.Background(), "hi"); err != nil {
+		t.Fatalf("RunText: %v", err)
+	}
+	if !seeded {
+		t.Error("genkit.FromContext() = nil in the agent, want the instance it is registered with")
+	}
+}
+
 // serveAgents mounts agents under /agents and returns the test server's base URL.
 func serveAgents[S any](t *testing.T, agents ...*aix.Agent[S]) string {
 	t.Helper()
