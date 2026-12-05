@@ -138,7 +138,8 @@ export function model(
 export function listActions(models: Model[]): ActionMetadata[] {
   return (
     models
-      .filter((m) => m.supportedGenerationMethods.includes('embedContent'))
+      // Models without the list (e.g. genie-4) don't support embedContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('embedContent'))
       // Filter out deprecated
       .filter((m) => !m.description || !m.description.includes('deprecated'))
       .map((m) => {

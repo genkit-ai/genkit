@@ -633,7 +633,7 @@ export declare interface ImageConfig {
 }
 
 /**
- * The configuration for video generation (e.g. gemini-omni-1.1-flash).
+ * The configuration for video generation (e.g. gemini-omni-1.2-flash).
  */
 export declare interface VideoConfig {
   /** The kind of generation. Inferred from the prompt if not set. */
@@ -643,6 +643,27 @@ export declare interface VideoConfig {
     | 'reference_to_video'
     | 'edit'
     | 'extend'
+    | (string & {});
+}
+
+/**
+ * The configuration for speech-to-text (e.g. gemini-3.5-transcribe).
+ */
+export declare interface TranscriptionConfig {
+  /** BCP-47 language codes; detected automatically when not set. */
+  language_codes?: string[];
+  /** Terms to bias recognition toward. */
+  custom_vocabulary?: string[];
+  /** Verbatim (the default) or smart transcription, with its options. */
+  mode?:
+    | 'smart'
+    | 'verbatim'
+    | { type: 'smart'; source_text?: string }
+    | {
+        type: 'verbatim';
+        timestamp_granularities?: ('word' | (string & {}))[];
+        diarization_mode?: 'speaker' | (string & {});
+      }
     | (string & {});
 }
 
@@ -661,7 +682,7 @@ export declare interface ModelGenerationConfig {
   /** The tool choice for the interaction. */
   tool_choice?: string | InteractionToolChoiceConfig;
   /** The level of thought tokens that the model should generate. */
-  thinking_level?: 'minimal' | 'low' | 'medium' | 'high';
+  thinking_level?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   /** Whether to include thought summaries in the response. */
   thinking_summaries?: 'auto' | 'none';
   /** The maximum number of tokens to include in the response. */
@@ -678,6 +699,8 @@ export declare interface ModelGenerationConfig {
   image_config?: ImageConfig;
   /** Configuration for video generation. */
   video_config?: VideoConfig;
+  /** Configuration for speech-to-text. */
+  transcription_config?: TranscriptionConfig;
 }
 
 /**
