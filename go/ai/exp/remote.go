@@ -565,32 +565,10 @@ func DefineRemoteAgent(r core.Registry, name, url string, opts ...RemoteAgentOpt
 	return h
 }
 
-// register registers the agent the handle reaches with r.
-//
-// For a handle over an agent in this process ([LookupAgent], [Agent.Handle])
-// it registers the agent's own actions. For any other handle, such as one
-// from [NewRemoteAgent], it registers an agent action, plus the snapshot
-// companions the metadata allows (all three when it is unknown), that forward
-// to the agent through the handle's transport. Such an agent action runs the
-// inputs of an invocation one after another, each as its own turn on the
-// transport, and carries the session from one turn to the next; a detach
-// applies to the input that carries it. The descriptor carries
-// [wire.RemoteAgentMetadataKey] so tooling can distinguish remote proxies from
-// locally defined agents.
-//
-// Like every registration, it panics if r already holds an agent by the same
-// name.
+// register registers with r an agent action, plus the snapshot companions the
+// metadata allows (all three when it is unknown), that forward to the agent
+// through the handle's transport. See [DefineRemoteAgent], its only caller.
 func (h *AgentHandle) register(r core.Registry) {
-	if t, ok := h.transport.(*actionTransport); ok {
-		registry.Register(r, t.run)
-		for _, companion := range []core.AnyAction{t.getSnapshot, t.wait, t.abort} {
-			if companion != nil {
-				registry.Register(r, companion)
-			}
-		}
-		return
-	}
-
 	meta := h.Metadata()
 	metadata := map[string]any{wire.RemoteAgentMetadataKey: true}
 	if meta != nil {

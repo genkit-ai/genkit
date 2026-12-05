@@ -545,55 +545,40 @@ func TestRemoteAgent_WaitForSnapshot(t *testing.T) {
 	})
 }
 
-func TestAgentHandleRegistration(t *testing.T) {
+func TestDefineRemoteAgent(t *testing.T) {
 	key := func(atype core.ActionType) string { return core.KeyFromName(atype, "a") }
 
-	t.Run("an in-process handle registers the agent's own actions", func(t *testing.T) {
-		agent := DefineCustomAgent(newTestRegistry(t), "a", noopAgentFn,
-			WithSessionStore(newTestInMemStore[testState]()))
-		r := newTestRegistry(t)
-		agent.Handle().register(r)
-		if got := r.LookupAction(key(core.ActionTypeAgent)); got != core.AnyAction(agent.action) {
-			t.Errorf("registered agent action = %v, want the agent's own", got)
-		}
-		if r.LookupAction(key(core.ActionTypeAgentSnapshot)) != agent.getSnapshot {
-			t.Error("the agent's getSnapshot companion was not registered")
-		}
-	})
-
-	t.Run("a remote handle registers what its metadata allows", func(t *testing.T) {
-		for _, tc := range []struct {
-			name      string
-			meta      *AgentMetadata
-			companion []core.ActionType
-		}{
-			{"unknown", nil, []core.ActionType{core.ActionTypeAgentSnapshot, core.ActionTypeAgentWait, core.ActionTypeAgentAbort}},
-			{"client-managed", &AgentMetadata{StateManagement: AgentStateManagementClient}, nil},
-			{"server-managed", &AgentMetadata{StateManagement: AgentStateManagementServer}, []core.ActionType{core.ActionTypeAgentSnapshot, core.ActionTypeAgentWait}},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				var opts []RemoteAgentOption
-				if tc.meta != nil {
-					opts = append(opts, WithAgentMetadata(tc.meta))
+	for _, tc := range []struct {
+		name      string
+		meta      *AgentMetadata
+		companion []core.ActionType
+	}{
+		{"unknown", nil, []core.ActionType{core.ActionTypeAgentSnapshot, core.ActionTypeAgentWait, core.ActionTypeAgentAbort}},
+		{"client-managed", &AgentMetadata{StateManagement: AgentStateManagementClient}, nil},
+		{"server-managed", &AgentMetadata{StateManagement: AgentStateManagementServer}, []core.ActionType{core.ActionTypeAgentSnapshot, core.ActionTypeAgentWait}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts []RemoteAgentOption
+			if tc.meta != nil {
+				opts = append(opts, WithAgentMetadata(tc.meta))
+			}
+			r := newTestRegistry(t)
+			DefineRemoteAgent(r, "a", "https://h/agents/a", opts...)
+			run := r.LookupAction(key(core.ActionTypeAgent))
+			if run == nil || run.Desc().Metadata[wire.RemoteAgentMetadataKey] != true {
+				t.Fatalf("agent action = %v, want one marked remote", run)
+			}
+			var got []core.ActionType
+			for _, atype := range []core.ActionType{core.ActionTypeAgentSnapshot, core.ActionTypeAgentWait, core.ActionTypeAgentAbort} {
+				if r.LookupAction(key(atype)) != nil {
+					got = append(got, atype)
 				}
-				r := newTestRegistry(t)
-				DefineRemoteAgent(r, "a", "https://h/agents/a", opts...)
-				run := r.LookupAction(key(core.ActionTypeAgent))
-				if run == nil || run.Desc().Metadata[wire.RemoteAgentMetadataKey] != true {
-					t.Fatalf("agent action = %v, want one marked remote", run)
-				}
-				var got []core.ActionType
-				for _, atype := range []core.ActionType{core.ActionTypeAgentSnapshot, core.ActionTypeAgentWait, core.ActionTypeAgentAbort} {
-					if r.LookupAction(key(atype)) != nil {
-						got = append(got, atype)
-					}
-				}
-				if fmt.Sprint(got) != fmt.Sprint(tc.companion) {
-					t.Errorf("companions = %v, want %v", got, tc.companion)
-				}
-			})
-		}
-	})
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.companion) {
+				t.Errorf("companions = %v, want %v", got, tc.companion)
+			}
+		})
+	}
 }
 
 func TestAgentHandle_ForwardTurnsUsage(t *testing.T) {
