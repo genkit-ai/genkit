@@ -25,7 +25,9 @@ import (
 
 var actionCtxKey = base.NewContextKey[int]()
 
-// WithActionContext returns a new Context with Action runtime context (side channel data) value set.
+// WithActionContext returns a copy of ctx that carries actionCtx in place of
+// any action context ctx already carries. To add one value, use
+// [WithActionContextValue].
 func WithActionContext(ctx context.Context, actionCtx ActionContext) context.Context {
 	return context.WithValue(ctx, actionCtxKey, actionCtx)
 }
@@ -38,10 +40,10 @@ func WithActionContext(ctx context.Context, actionCtx ActionContext) context.Con
 // HTTP middleware uses it to pass request values, such as the caller's
 // verified identity, to flows and to Dotprompt templates, which read them
 // as {{@name}}. A struct value is read by its JSON field names
-// ({{@auth.uid}}). For a value that only Go code reads, use
-// [context.WithValue].
+// ({{@auth.uid}}). Flows read it with [ActionContextValue]. For a value that
+// only Go code reads, use [context.WithValue].
 func WithActionContextValue(ctx context.Context, name string, value any) context.Context {
-	actionCtx := maps.Clone(FromContext(ctx))
+	actionCtx := maps.Clone(ActionContextFromContext(ctx))
 	if actionCtx == nil {
 		actionCtx = ActionContext{}
 	}
@@ -49,14 +51,33 @@ func WithActionContextValue(ctx context.Context, name string, value any) context
 	return WithActionContext(ctx, actionCtx)
 }
 
-// FromContext returns the Action runtime context (side channel data) from context.
-// Treat the map as read-only; add values with [WithActionContextValue].
-func FromContext(ctx context.Context) ActionContext {
+// ActionContextFromContext returns the action context that ctx carries, or
+// nil. Treat the map as read-only; add values with [WithActionContextValue].
+// To read one value as a Go type, use [ActionContextValue].
+func ActionContextFromContext(ctx context.Context) ActionContext {
 	val := ctx.Value(actionCtxKey)
 	if val == nil {
 		return nil
 	}
 	return val.(ActionContext)
+}
+
+// ActionContextValue returns the action context value under name as a T. It
+// reports false when the value is missing, nil, or does not convert to T.
+//
+// HTTP middleware stores Go values, but the Dev UI and the CLI (--context)
+// store decoded JSON, so a value that is not already a T (or a *T) is
+// converted through JSON: an object becomes a struct, and a number becomes an
+// int. A struct of another type is not converted.
+//
+//	user, ok := core.ActionContextValue[User](ctx, "auth")
+func ActionContextValue[T any](ctx context.Context, name string) (T, bool) {
+	v, ok := ActionContextFromContext(ctx)[name]
+	if !ok || v == nil {
+		var zero T
+		return zero, false
+	}
+	return base.ConvertTo[T](v)
 }
 
 // ActionContext is the runtime context for an Action: named values that

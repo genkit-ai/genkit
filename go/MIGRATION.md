@@ -993,15 +993,28 @@ and expose `genkithttp.DefaultExposedHeaders()` so clients can send and read
 the Genkit headers.
 
 `core.WithActionContextValue(ctx, name, v)` adds `v` to the action context,
-where the Dev UI and CLI `--context` also put values. Flows read it from
-`core.FromContext(ctx)[name]`, and Dotprompt templates read it as `{{@name}}`,
-addressing a struct's fields by their JSON names (`{{@auth.uid}}`). A run
-from the Dev UI holds decoded JSON there instead of your Go type, so a flow
-that reads the value handles both, as `firebase.AuthFromContext` does. For a
-value that only Go code reads, use plain `context.WithValue`.
+where the Dev UI and CLI `--context` also put values. Flows read it with
+`core.ActionContextValue[T](ctx, name)`, which also converts the decoded JSON
+that a Dev UI run holds in place of your Go type. Dotprompt templates read it
+as `{{@name}}`, addressing a struct's fields by their JSON names
+(`{{@auth.uid}}`). For a value that only Go code reads, use plain
+`context.WithValue`.
+
+```go
+flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (string, error) {
+	user, ok := core.ActionContextValue[User](ctx, "auth")
+	if !ok {
+		return "", status.PublicErrorf(status.ErrUnauthenticated, "sign in required")
+	}
+	return "Hello, " + user.Name, nil
+})
+```
 
 ## Smaller changes
 
+- **`core.FromContext` is `core.ActionContextFromContext`.** The old name
+  did not say which context it returns, and `genkit.FromContext` returns a
+  `*Genkit`. To read one value as a Go type, use `core.ActionContextValue[T]`.
 - **`api.Registry` is sealed.** Only Genkit implements it, so Genkit can add
   a method to it in a minor release. A test that needs a registry calls
   `genkit.Init`.

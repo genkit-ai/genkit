@@ -1055,7 +1055,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 
 	tool := genkit.DefineTool(g, "readCtxTool", "reads context values",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			u, ok := core.FromContext(ctx)["auth"].(user)
+			u, ok := core.ActionContextValue[user](ctx, "auth")
 			if !ok {
 				return "", errors.New("missing auth in the action context")
 			}

@@ -230,18 +230,15 @@ For internal errors that should be logged but not exposed to users:
 
 # Context
 
-Access action context for metadata and configuration:
+The action context holds named request values, such as the caller's
+identity, that flows, tools, and Dotprompt templates ({{@name}}) read. HTTP
+middleware adds a value:
 
-	ctx := core.FromContext(ctx)
-	if ctx != nil {
-		// Access action-specific context values
-	}
+	ctx = core.WithActionContextValue(ctx, "auth", user)
 
-Set action context for nested operations:
+A flow or tool reads it as a Go type:
 
-	ctx = core.WithActionContext(ctx, core.ActionContext{
-		"requestId": requestID,
-	})
+	user, ok := core.ActionContextValue[User](ctx, "auth")
 
 For more information, see https://genkit.dev/docs/plugins
 */

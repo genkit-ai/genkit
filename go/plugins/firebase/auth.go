@@ -48,7 +48,7 @@ var standardClaims = []string{"iss", "aud", "exp", "iat", "sub", "uid"}
 // standard claims fill the token's fields and the rest go into Claims. ok is
 // false when ctx carries no auth object.
 func AuthFromContext(ctx context.Context) (token AuthContext, ok bool) {
-	switch v := core.FromContext(ctx)[authContextName].(type) {
+	switch v := core.ActionContextFromContext(ctx)[authContextName].(type) {
 	case *auth.Token:
 		return v, v != nil
 	case map[string]any:

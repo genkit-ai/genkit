@@ -1518,7 +1518,7 @@ func TestContextCompressionSummarizerCall(t *testing.T) {
 		return &ai.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: ai.FinishReasonStop}
 	}, &requests)
 	genkit.DefineModel(f.g, "test/authSummarizer", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		gotAuth = core.FromContext(ctx)["auth"]
+		gotAuth = core.ActionContextFromContext(ctx)["auth"]
 		return &ai.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: ai.FinishReasonStop}, nil
 	})
 

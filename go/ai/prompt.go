@@ -949,7 +949,7 @@ func templateValue(v any) any {
 func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
 	// Prepare the context for rendering
 	templateContext := map[string]any{}
-	for name, value := range core.FromContext(ctx) {
+	for name, value := range core.ActionContextFromContext(ctx) {
 		templateContext[name] = templateValue(value)
 	}
 
