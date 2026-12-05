@@ -22,9 +22,9 @@ import (
 	"fmt"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // EmbedderFunc embeds the documents of a request. It receives the request's
@@ -96,14 +96,22 @@ type EmbedderOptions struct {
 // for embedding, or return it from a plugin's Init for the framework to
 // register.
 //
-// It implements [api.Action].
+// It implements [core.AnyAction].
 type Embedder struct {
+	regBinder
 	action *core.Action[*EmbedRequest, *EmbedResponse, struct{}] // named, not embedded; see Model
+}
+
+func newEmbedderHandle(action *core.Action[*EmbedRequest, *EmbedResponse, struct{}]) *Embedder {
+	return &Embedder{
+		regBinder: base.NewRegisterBinder(func(r any) { registry.Register(r.(core.Registry), action) }),
+		action:    action,
+	}
 }
 
 // Pinned here so that breaking the interface fails the build at the type
 // rather than at a call site.
-var _ api.Action = (*Embedder)(nil)
+var _ core.AnyAction = (*Embedder)(nil)
 
 // Name returns the registry name of the embedder, or "" for a nil embedder.
 func (e *Embedder) Name() string {
@@ -115,26 +123,21 @@ func (e *Embedder) Name() string {
 
 func (*Embedder) embedderArg() {}
 
-// Register registers the embedder with r, making it available to lookups and
-// to the Dev UI. A plugin that returns the embedder from its Init does not
-// need to call this.
-func (e *Embedder) Register(r api.Registry) { e.action.Register(r) }
-
 // Desc returns the embedder's action descriptor: its name, schemas, and
 // metadata.
-func (e *Embedder) Desc() api.ActionDesc { return e.action.Desc() }
+func (e *Embedder) Desc() core.ActionDesc { return e.action.Desc() }
 
 // RunJSON runs the embedder with a JSON-encoded [EmbedRequest] and returns the
 // JSON-encoded [EmbedResponse]. The framework calls it to serve the embedder;
 // application code calls [Embedder.Embed].
-func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
 	return e.action.RunJSON(ctx, input, cb)
 }
 
 // NewEmbedder creates an unregistered [Embedder]: return it from a
-// plugin's Init for the framework to register, or call
-// [Embedder.Register] directly. Applications should define embedders
-// with [genkit.DefineEmbedder].
+// plugin's Init for the framework to register, or register it with
+// genkit.RegisterAction. Applications should define embedders with
+// genkit.DefineEmbedder.
 //
 // Config is the embedder's typed configuration; it is usually inferred from
 // fn's signature. The framework deserializes the request's raw options into
@@ -163,7 +166,7 @@ func NewEmbedder[Config any](
 	o.Supports = cloneEmbedderSupports(o.Supports)
 
 	configSchema, inputSchema := actionConfigSchemas[Config](o.ConfigSchema, EmbedRequest{}, "options")
-	metadata := actionMetadata(api.ActionTypeEmbedder, map[string]any{
+	metadata := actionMetadata(core.ActionTypeEmbedder, map[string]any{
 		// TODO: This should be under "embedder" but JS has it as "info".
 		"info": map[string]any{
 			"label":      o.Label,
@@ -176,23 +179,21 @@ func NewEmbedder[Config any](
 		"embedder": map[string]any{"customOptions": configSchema},
 	}, o.Metadata)
 
-	return &Embedder{
-		action: core.NewAction(api.ActionTypeEmbedder, name, &core.ActionOptions{
-			Metadata:    metadata,
-			InputSchema: inputSchema,
-		}, typedConfigFn(func(r *EmbedRequest) *any { return &r.Options }, fn)),
-	}
+	return newEmbedderHandle(core.NewAction(core.ActionTypeEmbedder, name, &core.ActionOptions{
+		Metadata:    metadata,
+		InputSchema: inputSchema,
+	}, typedConfigFn(func(r *EmbedRequest) *any { return &r.Options }, fn)))
 }
 
 // LookupEmbedder looks up a registered [Embedder] by name.
 // It will try to resolve the embedder dynamically if the embedder is not found.
 // It returns nil if the embedder was not resolved.
-func LookupEmbedder(r api.Registry, name string) *Embedder {
-	action := core.ResolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](r, api.ActionTypeEmbedder, name)
+func LookupEmbedder(r core.Registry, name string) *Embedder {
+	action := registry.ResolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](r, core.ActionTypeEmbedder, name)
 	if action == nil {
 		return nil
 	}
-	return &Embedder{action}
+	return newEmbedderHandle(action)
 }
 
 // Embed runs the given [Embedder].
@@ -205,7 +206,7 @@ func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse
 }
 
 // Embed invokes the embedder with provided options.
-func Embed(ctx context.Context, r api.Registry, opts ...EmbedderOption) (*EmbedResponse, error) {
+func Embed(ctx context.Context, r core.Registry, opts ...EmbedderOption) (*EmbedResponse, error) {
 	embedOpts := &embedderOptions{}
 	for _, opt := range opts {
 		opt.applyEmbedder(embedOpts)

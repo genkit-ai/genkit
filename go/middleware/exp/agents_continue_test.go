@@ -26,10 +26,9 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 )
 
 // flakyStore wraps an in-memory session store so a test can fail or rewrite
@@ -42,7 +41,7 @@ type flakyStore struct {
 	// failSave fails SaveSnapshot for exactly the given snapshot IDs.
 	failSave map[string]error
 	// getHook, when set, may replace the outcome of any GetSnapshot.
-	getHook func(id string, snap *aix.SessionSnapshot[any], err error) (*aix.SessionSnapshot[any], error)
+	getHook func(id string, snap *genkitx.SessionSnapshot[any], err error) (*genkitx.SessionSnapshot[any], error)
 }
 
 func newFlakyStore() *flakyStore {
@@ -62,13 +61,13 @@ func (s *flakyStore) setSaveFailure(id string, err error) {
 	s.failSave[id] = err
 }
 
-func (s *flakyStore) setGetHook(hook func(id string, snap *aix.SessionSnapshot[any], err error) (*aix.SessionSnapshot[any], error)) {
+func (s *flakyStore) setGetHook(hook func(id string, snap *genkitx.SessionSnapshot[any], err error) (*genkitx.SessionSnapshot[any], error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.getHook = hook
 }
 
-func (s *flakyStore) SaveSnapshot(ctx context.Context, snapshotID string, fn func(*aix.SessionSnapshot[any]) (*aix.SessionSnapshot[any], error)) (*aix.SessionSnapshot[any], error) {
+func (s *flakyStore) SaveSnapshot(ctx context.Context, snapshotID string, fn func(*genkitx.SessionSnapshot[any]) (*genkitx.SessionSnapshot[any], error)) (*genkitx.SessionSnapshot[any], error) {
 	s.mu.Lock()
 	err := s.failSave[snapshotID]
 	s.mu.Unlock()
@@ -82,7 +81,7 @@ func (s *flakyStore) SaveSnapshot(ctx context.Context, snapshotID string, fn fun
 // reads exactly as it shapes full ones, then drops the state. The embedded
 // store's own capability is promoted and would otherwise answer the
 // runtime's metadata-only reads around the hook.
-func (s *flakyStore) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[any], error) {
+func (s *flakyStore) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[any], error) {
 	snap, err := s.GetSnapshot(ctx, snapshotID)
 	if snap != nil {
 		snap.State = nil
@@ -90,7 +89,7 @@ func (s *flakyStore) GetSnapshotMetadata(ctx context.Context, snapshotID string)
 	return snap, err
 }
 
-func (s *flakyStore) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[any], error) {
+func (s *flakyStore) GetSnapshot(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[any], error) {
 	snap, err := s.InMemorySessionStore.GetSnapshot(ctx, snapshotID)
 	s.mu.Lock()
 	hook := s.getHook
@@ -105,16 +104,16 @@ func (s *flakyStore) GetSnapshot(ctx context.Context, snapshotID string) (*aix.S
 // runs one delegation to commit a conversation, and plants a dead worker's
 // pending row on top of it. It returns the dead task's handle and the
 // committed (parent) snapshot ID.
-func seedDeadKeeperTask(t *testing.T, g *genkit.Genkit, store aix.SessionStore[any], keeperModel *ai.Model) (deadTask, committedID string) {
+func seedDeadKeeperTask(t *testing.T, g *genkit.Genkit, store genkitx.SessionStore[any], keeperModel *ai.Model) (deadTask, committedID string) {
 	t.Helper()
 	genkitx.DefineAgent[any](g, "keeper",
-		aix.InlinePrompt{ai.WithModel(keeperModel)},
-		aix.WithSessionStore[any](store),
+		genkitx.InlinePrompt{ai.WithModel(keeperModel)},
+		genkitx.WithSessionStore[any](store),
 	)
 	first, err := genkit.Generate(ctx, g,
 		ai.WithModel(delegateOnceModel(t, g, "test/seed", "delegate_to_keeper", "start X")),
 		ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,12 +192,12 @@ func TestAgentsContinueRetriesFailedTask(t *testing.T) {
 
 	var seen [][]*ai.Message
 	genkitx.DefineAgent[any](g, "flaky",
-		aix.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 1, "recovered", &seen))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 1, "recovered", &seen))},
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := delegateThenResumeModel(t, g, "test/orch", "delegate_to_flaky", "continue_task", "try X", "")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "flaky"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}
 
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
 	if err != nil {
@@ -206,7 +205,7 @@ func TestAgentsContinueRetriesFailedTask(t *testing.T) {
 	}
 
 	failures := delegationResponses(t, resp.History(), "delegate_to_flaky")
-	if len(failures) != 1 || failures[0].Status != string(aix.SnapshotStatusFailed) {
+	if len(failures) != 1 || failures[0].Status != string(genkitx.SnapshotStatusFailed) {
 		t.Fatalf("expected 1 failed delegation, got %+v", failures)
 	}
 	if !strings.Contains(failures[0].Response, "continue_task") {
@@ -220,7 +219,7 @@ func TestAgentsContinueRetriesFailedTask(t *testing.T) {
 	if resumes[0].Response != "recovered" {
 		t.Errorf("resume Response = %q, want %q", resumes[0].Response, "recovered")
 	}
-	if resumes[0].Status != string(aix.SnapshotStatusCompleted) || !strings.HasPrefix(resumes[0].TaskID, "flaky:") {
+	if resumes[0].Status != string(genkitx.SnapshotStatusCompleted) || !strings.HasPrefix(resumes[0].TaskID, "flaky:") {
 		t.Errorf("resume result not stamped as a completed task: %+v", resumes[0])
 	}
 
@@ -241,12 +240,12 @@ func TestAgentsContinueWithInstructionsSteersRetry(t *testing.T) {
 
 	var seen [][]*ai.Message
 	genkitx.DefineAgent[any](g, "flaky",
-		aix.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 1, "steered", &seen))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 1, "steered", &seen))},
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := delegateThenResumeModel(t, g, "test/orch", "delegate_to_flaky", "continue_task", "try X", "skip the flaky source")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "flaky"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}
 
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
 	if err != nil {
@@ -281,8 +280,8 @@ func TestAgentsContinueCompletedTask(t *testing.T) {
 
 	var seen [][]*ai.Message
 	genkitx.DefineAgent[any](g, "helper",
-		aix.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/helper", 0, "answered", &seen))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/helper", 0, "answered", &seen))},
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Delegate, try an instructions-less resume (refused), then follow up.
@@ -308,7 +307,7 @@ func TestAgentsContinueCompletedTask(t *testing.T) {
 	// MaxDelegations pins the refusal's slot refund: the delegation and the
 	// corrected follow-up spend the two slots, so the instructions-less
 	// refusal in between must return the one it reserved.
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "helper"}}, MaxDelegations: 2}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "helper"}}, MaxDelegations: 2}
 
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
 	if err != nil {
@@ -321,7 +320,7 @@ func TestAgentsContinueCompletedTask(t *testing.T) {
 	if !strings.Contains(resumes[0].Response, "already completed") {
 		t.Errorf("expected the instructions-less resume to be refused, got %q", resumes[0].Response)
 	}
-	if resumes[1].Response != "answered" || resumes[1].Status != string(aix.SnapshotStatusCompleted) {
+	if resumes[1].Response != "answered" || resumes[1].Status != string(genkitx.SnapshotStatusCompleted) {
 		t.Errorf("expected the follow-up to settle, got %+v", resumes[1])
 	}
 	if len(seen) != 2 {
@@ -342,8 +341,8 @@ func TestAgentsContinueCarriesLabel(t *testing.T) {
 	// follows the handle onto the continuation's result.
 	g := newTestGenkit(t)
 	genkitx.DefineAgent[any](g, "flaky",
-		aix.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky-label", 1, "recovered", nil))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky-label", 1, "recovered", nil))},
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 	orch := toolModel(t, g, "test/orch-label2", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 		if _, ok := lastDelegationOutput(req.Messages, "continue_task"); ok {
@@ -356,7 +355,7 @@ func TestAgentsContinueCarriesLabel(t *testing.T) {
 			Input: map[string]any{"task": "try X", "name": "second-try"}}), nil
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "flaky"}}}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,12 +375,12 @@ func TestAgentsContinueCountsAgainstCap(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "flaky",
-		aix.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 99, "", nil))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 99, "", nil))},
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := delegateThenResumeModel(t, g, "test/orch", "delegate_to_flaky", "continue_task", "try X", "")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "flaky"}}, MaxDelegations: 1}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}, MaxDelegations: 1}
 
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
 	if err != nil {
@@ -414,7 +413,7 @@ func TestAgentsContinueExpiredRecoversCommittedProgress(t *testing.T) {
 			Input: map[string]any{"taskId": deadTask, "instructions": "continue"}}), nil
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,8 +429,8 @@ func TestAgentsContinueExpiredRecoversCommittedProgress(t *testing.T) {
 	if err != nil || fenced == nil {
 		t.Fatalf("read fenced row: %v", err)
 	}
-	if fenced.Status != aix.SnapshotStatusAborting {
-		t.Errorf("fenced row status = %q, want %q", fenced.Status, aix.SnapshotStatusAborting)
+	if fenced.Status != genkitx.SnapshotStatusAborting {
+		t.Errorf("fenced row status = %q, want %q", fenced.Status, genkitx.SnapshotStatusAborting)
 	}
 
 	// The recovered run saw the committed conversation plus the instructions.
@@ -453,10 +452,10 @@ func TestAgentsContinueExpiredWithNothingSavedRefused(t *testing.T) {
 
 	store := localstore.NewInMemorySessionStore[any]()
 	genkitx.DefineAgent[any](g, "keeper",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/keeper", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{ai.WithModel(toolModel(t, g, "test/keeper", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			return textResp(req, "unused"), nil
 		}))},
-		aix.WithSessionStore[any](store),
+		genkitx.WithSessionStore[any](store),
 	)
 
 	pending, err := saveDeadPendingRow(store, "sess-dead", "")
@@ -472,7 +471,7 @@ func TestAgentsContinueExpiredWithNothingSavedRefused(t *testing.T) {
 		return toolReqResp(req, &ai.ToolRequest{Name: "continue_task", Input: map[string]any{"taskId": deadTask}}), nil
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,14 +488,14 @@ func TestAgentsContinueExpiredWithNothingSavedRefused(t *testing.T) {
 // saveDeadPendingRow writes a dead worker's pending row the way the detach
 // handler mints one: created now (newer than every committed row in the
 // session) with a heartbeat that went stale.
-func saveDeadPendingRow(store aix.SnapshotWriter[any], sessionID, parentID string) (*aix.SessionSnapshot[any], error) {
+func saveDeadPendingRow(store genkitx.SnapshotWriter[any], sessionID, parentID string) (*genkitx.SessionSnapshot[any], error) {
 	now := time.Now()
 	stale := now.Add(-10 * time.Minute)
-	return store.SaveSnapshot(ctx, "", func(_ *aix.SessionSnapshot[any]) (*aix.SessionSnapshot[any], error) {
-		return &aix.SessionSnapshot[any]{
+	return store.SaveSnapshot(ctx, "", func(_ *genkitx.SessionSnapshot[any]) (*genkitx.SessionSnapshot[any], error) {
+		return &genkitx.SessionSnapshot[any]{
 			SessionID:   sessionID,
 			ParentID:    parentID,
-			Status:      aix.SnapshotStatusPending,
+			Status:      genkitx.SnapshotStatusPending,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 			HeartbeatAt: &stale,
@@ -519,7 +518,7 @@ func TestAgentsContinueExpiredFinishedParentRequiresInstructions(t *testing.T) {
 		return toolReqResp(req, &ai.ToolRequest{Name: "continue_task", Input: map[string]any{"taskId": deadTask}}), nil
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,8 +535,8 @@ func TestAgentsContinueInBackground(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "flaky",
-		aix.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 1, "recovered later", nil))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.InlinePrompt{ai.WithModel(failNTimesModel(t, g, "test/flaky", 1, "recovered later", nil))},
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -554,14 +553,14 @@ func TestAgentsContinueInBackground(t *testing.T) {
 		}
 		return toolReqResp(req, &ai.ToolRequest{Name: "delegate_to_flaky", Input: map[string]any{"task": "try X"}}), nil
 	})
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "flaky"}}, Async: true}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}, Async: true}
 
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resumes := delegationResponses(t, resp.History(), "continue_task")
-	if len(resumes) != 1 || resumes[0].Status != string(aix.SnapshotStatusPending) {
+	if len(resumes) != 1 || resumes[0].Status != string(genkitx.SnapshotStatusPending) {
 		t.Fatalf("expected a pending background resume, got %+v", resumes)
 	}
 	if !strings.HasPrefix(resumes[0].TaskID, "flaky:") {
@@ -574,7 +573,7 @@ func TestAgentsContinueInBackground(t *testing.T) {
 		t.Fatalf("expected 1 wait result, got %d", len(outs))
 	}
 	waited = decodeToolOutput[backgroundTasksResult](t, outs[0])
-	if len(waited.Tasks) != 1 || waited.Tasks[0].Status != string(aix.SnapshotStatusCompleted) {
+	if len(waited.Tasks) != 1 || waited.Tasks[0].Status != string(genkitx.SnapshotStatusCompleted) {
 		t.Fatalf("expected the background resume to complete, got %+v", waited.Tasks)
 	}
 	if waited.Tasks[0].Response != "recovered later" {
@@ -609,7 +608,7 @@ func TestAgentsContinueExpiredFenceFailureRefusesAndRefunds(t *testing.T) {
 		}
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -643,8 +642,8 @@ func TestAgentsContinueExpiredDeadEndsKeepTheSlot(t *testing.T) {
 			// The pre-read sees the dead pending row; the fence flips it to
 			// aborting; the re-read then finds it gone, which the companion
 			// action reports as NOT_FOUND.
-			store.setGetHook(func(id string, snap *aix.SessionSnapshot[any], err error) (*aix.SessionSnapshot[any], error) {
-				if id == pendingID && snap != nil && snap.Status == aix.SnapshotStatusAborting {
+			store.setGetHook(func(id string, snap *genkitx.SessionSnapshot[any], err error) (*genkitx.SessionSnapshot[any], error) {
+				if id == pendingID && snap != nil && snap.Status == genkitx.SnapshotStatusAborting {
 					return nil, nil
 				}
 				return snap, err
@@ -666,7 +665,7 @@ func TestAgentsContinueExpiredDeadEndsKeepTheSlot(t *testing.T) {
 				return textResp(req, "done"), nil
 			})
 			resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-				ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
+				ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -691,7 +690,7 @@ func TestAgentsContinueParentReadBlipRefundsSlot(t *testing.T) {
 	g := newTestGenkit(t)
 	store := newFlakyStore()
 	deadTask, committedID := seedDeadKeeperTask(t, g, store, failNTimesModel(t, g, "test/keeper", 0, "kept going", nil))
-	store.setGetHook(func(id string, snap *aix.SessionSnapshot[any], err error) (*aix.SessionSnapshot[any], error) {
+	store.setGetHook(func(id string, snap *genkitx.SessionSnapshot[any], err error) (*genkitx.SessionSnapshot[any], error) {
 		if id == committedID {
 			return nil, errors.New("parent read blip")
 		}
@@ -712,7 +711,7 @@ func TestAgentsContinueParentReadBlipRefundsSlot(t *testing.T) {
 		}
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,8 +739,8 @@ func TestAgentsContinueExpiredWindingDownRefusesAndRefunds(t *testing.T) {
 	pendingID := strings.TrimPrefix(deadTask, "keeper:")
 	// While the hook is set, any read of the fenced row reports a fresh
 	// heartbeat: the aborting row as a live worker's beats keep it.
-	store.setGetHook(func(id string, snap *aix.SessionSnapshot[any], err error) (*aix.SessionSnapshot[any], error) {
-		if id == pendingID && err == nil && snap != nil && snap.Status == aix.SnapshotStatusAborting {
+	store.setGetHook(func(id string, snap *genkitx.SessionSnapshot[any], err error) (*genkitx.SessionSnapshot[any], error) {
+		if id == pendingID && err == nil && snap != nil && snap.Status == genkitx.SnapshotStatusAborting {
 			fresh := *snap
 			now := time.Now()
 			fresh.HeartbeatAt = &now
@@ -766,7 +765,7 @@ func TestAgentsContinueExpiredWindingDownRefusesAndRefunds(t *testing.T) {
 		}
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -793,12 +792,12 @@ func TestAgentsContinueExpiredCompletedFinalizeGetsInstructionsGate(t *testing.T
 	pendingID := strings.TrimPrefix(deadTask, "keeper:")
 	// After the fence flips the raw row, reads report the worker's completed
 	// finalize having landed instead.
-	store.setGetHook(func(id string, snap *aix.SessionSnapshot[any], err error) (*aix.SessionSnapshot[any], error) {
-		if id == pendingID && err == nil && snap != nil && snap.Status == aix.SnapshotStatusAborting {
+	store.setGetHook(func(id string, snap *genkitx.SessionSnapshot[any], err error) (*genkitx.SessionSnapshot[any], error) {
+		if id == pendingID && err == nil && snap != nil && snap.Status == genkitx.SnapshotStatusAborting {
 			done := *snap
-			done.Status = aix.SnapshotStatusCompleted
-			done.FinishReason = aix.AgentFinishReasonStop
-			done.State = &aix.SessionState[any]{Messages: []*ai.Message{ai.NewUserTextMessage("finished")}}
+			done.Status = genkitx.SnapshotStatusCompleted
+			done.FinishReason = genkitx.AgentFinishReasonStop
+			done.State = &genkitx.SessionState[any]{Messages: []*ai.Message{ai.NewUserTextMessage("finished")}}
 			done.HeartbeatAt = nil
 			return &done, nil
 		}
@@ -813,7 +812,7 @@ func TestAgentsContinueExpiredCompletedFinalizeGetsInstructionsGate(t *testing.T
 		return textResp(req, "done"), nil
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(deadTask)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -835,11 +834,11 @@ func TestAgentsAbortingTaskReportsAndRefusesContinue(t *testing.T) {
 		t.Fatalf("read committed snapshot: %v", err)
 	}
 	now := time.Now()
-	aborting, err := store.SaveSnapshot(ctx, "", func(_ *aix.SessionSnapshot[any]) (*aix.SessionSnapshot[any], error) {
-		return &aix.SessionSnapshot[any]{
+	aborting, err := store.SaveSnapshot(ctx, "", func(_ *genkitx.SessionSnapshot[any]) (*genkitx.SessionSnapshot[any], error) {
+		return &genkitx.SessionSnapshot[any]{
 			SessionID:   committed.SessionID,
 			ParentID:    committed.SnapshotID,
-			Status:      aix.SnapshotStatusAborting,
+			Status:      genkitx.SnapshotStatusAborting,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 			HeartbeatAt: &now,
@@ -869,7 +868,7 @@ func TestAgentsAbortingTaskReportsAndRefusesContinue(t *testing.T) {
 		}
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithMessages(launchMessages(task)...), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "keeper"}}, Async: true, MaxDelegations: 1}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, Async: true, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -878,8 +877,8 @@ func TestAgentsAbortingTaskReportsAndRefusesContinue(t *testing.T) {
 		t.Fatalf("expected 1 check response, got %d", len(checks))
 	}
 	res := decodeToolOutput[backgroundTasksResult](t, checks[0])
-	if len(res.Tasks) != 1 || res.Tasks[0].Status != string(aix.SnapshotStatusAborting) || !strings.Contains(res.Tasks[0].Error, "winding down") {
-		t.Errorf("check report = %+v, want status %q with the winding-down explanation", res.Tasks, aix.SnapshotStatusAborting)
+	if len(res.Tasks) != 1 || res.Tasks[0].Status != string(genkitx.SnapshotStatusAborting) || !strings.Contains(res.Tasks[0].Error, "winding down") {
+		t.Errorf("check report = %+v, want status %q with the winding-down explanation", res.Tasks, genkitx.SnapshotStatusAborting)
 	}
 	continues := delegationResponses(t, resp.History(), "continue_task")
 	if len(continues) != 1 || !strings.Contains(continues[0].Response, "winding down") {
@@ -904,22 +903,22 @@ func TestAgentsInterruptedTaskNotContinuable(t *testing.T) {
 	t.Cleanup(release)
 
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-gate:
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
 				sess.AddMessages(ai.NewModelTextMessage("need a human"))
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonInterrupted}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonInterrupted}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := toolModel(t, g, "test/orch-interrupt", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
@@ -942,7 +941,7 @@ func TestAgentsInterruptedTaskNotContinuable(t *testing.T) {
 		}
 	})
 	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+		ai.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -955,7 +954,7 @@ func TestAgentsInterruptedTaskNotContinuable(t *testing.T) {
 		t.Fatalf("expected 1 task report, got %+v", res.Tasks)
 	}
 	got := res.Tasks[0]
-	if got.Status != string(aix.SnapshotStatusFailed) || !strings.Contains(got.Error, "interrupted") {
+	if got.Status != string(genkitx.SnapshotStatusFailed) || !strings.Contains(got.Error, "interrupted") {
 		t.Errorf("report = %+v, want a failed status explained as an interrupt", got)
 	}
 	if strings.Contains(got.Error, "continue it with") {

@@ -16,7 +16,7 @@
 
 package base
 
-// RegistrySealed is embedded in api.Registry so that only this module can
+// RegistrySealed is embedded in core.Registry so that only this module can
 // implement it: its method is unexported here, and code outside the module
 // cannot import this package to embed [RegistrySeal]. Genkit can then add a
 // method to the registry in a minor release.

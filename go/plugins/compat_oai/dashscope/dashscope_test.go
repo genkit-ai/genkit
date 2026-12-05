@@ -29,7 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -687,7 +687,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	var listed *api.ActionDesc
+	var listed *core.ActionDesc
 	gotDescs, err := plugin.ListActions(ctx)
 	if err != nil {
 		t.Fatal(err)

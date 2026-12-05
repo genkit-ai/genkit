@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
@@ -51,7 +51,7 @@ func TestModelTypedConfig(t *testing.T) {
 		gotReqConfig = req.Config
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 	})
-	m.Register(r)
+	registry.Register(r, m)
 
 	tests := []struct {
 		name    string
@@ -105,7 +105,7 @@ func TestModelConfigNormalizedBeforeBuiltins(t *testing.T) {
 	}, func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 	})
-	m.Register(r)
+	registry.Register(r, m)
 
 	req := &ModelRequest{
 		Messages: []*Message{NewUserMessage(NewMediaPart("image/png", "data:image/png;base64,aGk="))},
@@ -133,8 +133,8 @@ func TestModelActionMetadata(t *testing.T) {
 	if got := metadata["custom"]; got != "value" {
 		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
 	}
-	if got := metadata["type"]; got != api.ActionTypeModel {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, api.ActionTypeModel)
+	if got := metadata["type"]; got != core.ActionTypeModel {
+		t.Errorf(`Metadata["type"] = %v, want %v`, got, core.ActionTypeModel)
 	}
 	if _, ok := metadata["model"].(map[string]any); !ok {
 		t.Errorf(`Metadata["model"] = %v, want the built model info map`, metadata["model"])
@@ -157,8 +157,8 @@ func TestEmbedderActionMetadata(t *testing.T) {
 	if got := metadata["custom"]; got != "value" {
 		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
 	}
-	if got := metadata["type"]; got != api.ActionTypeEmbedder {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, api.ActionTypeEmbedder)
+	if got := metadata["type"]; got != core.ActionTypeEmbedder {
+		t.Errorf(`Metadata["type"] = %v, want %v`, got, core.ActionTypeEmbedder)
 	}
 	if _, ok := metadata["info"].(map[string]any); !ok {
 		t.Errorf(`Metadata["info"] = %v, want the built embedder info map`, metadata["info"])
@@ -194,8 +194,8 @@ func TestBackgroundModelActionMetadata(t *testing.T) {
 	if got := metadata["shared"]; got != "outer" {
 		t.Errorf(`Metadata["shared"] = %v, want the top-level Metadata to win`, got)
 	}
-	if got := metadata["type"]; got != api.ActionTypeBackgroundModel {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, api.ActionTypeBackgroundModel)
+	if got := metadata["type"]; got != core.ActionTypeBackgroundModel {
+		t.Errorf(`Metadata["type"] = %v, want %v`, got, core.ActionTypeBackgroundModel)
 	}
 	if _, ok := metadata["model"].(map[string]any); !ok {
 		t.Errorf(`Metadata["model"] = %v, want the built model info map`, metadata["model"])
@@ -212,7 +212,7 @@ func TestBackgroundModelConfigValidation(t *testing.T) {
 		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
 			return op, nil
 		})
-	bm.Register(r)
+	registry.Register(r, bm)
 
 	// A config that violates the inferred schema is rejected by input
 	// validation at the action boundary, before conversion.
@@ -244,7 +244,7 @@ func TestModelVersionWithTypedConfig(t *testing.T) {
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
-	m.Register(r)
+	registry.Register(r, m)
 
 	req := &ModelRequest{
 		Messages: []*Message{NewUserTextMessage("hi")},
@@ -296,7 +296,7 @@ func TestInferredConfigSchemaToleratesNulls(t *testing.T) {
 		func(ctx context.Context, req *ModelRequest, cfg nilableConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
-	m.Register(r)
+	registry.Register(r, m)
 
 	generate := func(config any) error {
 		_, err := m.Generate(context.Background(), &ModelRequest{
@@ -382,7 +382,7 @@ func TestPartialConfigNotRequired(t *testing.T) {
 		func(ctx context.Context, req *ModelRequest, cfg strictFieldConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
-	m.Register(r)
+	registry.Register(r, m)
 
 	req := &ModelRequest{
 		Messages: []*Message{NewUserTextMessage("hi")},
@@ -415,7 +415,7 @@ func TestPointerConfigNilStaysNil(t *testing.T) {
 			gotReqConfig = req.Config
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
-	m.Register(r)
+	registry.Register(r, m)
 
 	req := &ModelRequest{Messages: []*Message{NewUserTextMessage("hi")}}
 	if _, err := m.Generate(context.Background(), req, nil); err != nil {
@@ -454,7 +454,7 @@ func TestCallerRequestNotMutated(t *testing.T) {
 		func(ctx context.Context, req *ModelRequest, cfg testTypedConfig, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok"), Request: req}, nil
 		})
-	m.Register(r)
+	registry.Register(r, m)
 
 	raw := map[string]any{"temperature": 0.5}
 	req := &ModelRequest{Messages: []*Message{NewUserTextMessage("hi")}, Config: raw}
@@ -556,7 +556,7 @@ func TestEmbedderTypedConfig(t *testing.T) {
 		gotReqOptions = req.Options
 		return &EmbedResponse{}, nil
 	})
-	e.Register(r)
+	registry.Register(r, e)
 
 	req := &EmbedRequest{Options: map[string]any{"maxTokens": 7}}
 	if _, err := e.Embed(context.Background(), req); err != nil {

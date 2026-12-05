@@ -23,7 +23,6 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
@@ -75,7 +74,7 @@ func TestArtifactsWriteThenRead(t *testing.T) {
 	})
 
 	builder := genkitx.DefineAgent[any](g, "builder",
-		aix.InlinePrompt{ai.WithModel(model), ai.WithSystem("be a builder"), ai.WithUse(&Artifacts{})},
+		genkitx.InlinePrompt{ai.WithModel(model), ai.WithSystem("be a builder"), ai.WithUse(&Artifacts{})},
 	)
 
 	out, err := builder.RunText(ctx, "make a report")
@@ -111,9 +110,9 @@ func TestArtifactsSystemPromptListing(t *testing.T) {
 	// A custom agent seeds an artifact, then generates with the Artifacts
 	// middleware so the listing reflects the seeded artifact.
 	lister := genkitx.DefineCustomAgent[any](g, "lister",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
-				resp.SendArtifact(&aix.Artifact{
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+				resp.SendArtifact(&genkitx.Artifact{
 					Name:  "notes.md",
 					Parts: []*ai.Part{ai.NewTextPart("some notes here")},
 				})
@@ -124,12 +123,12 @@ func TestArtifactsSystemPromptListing(t *testing.T) {
 				); err != nil {
 					return nil, err
 				}
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{Message: ai.NewModelTextMessage("listed")}, nil
+			return &genkitx.AgentResult{Message: ai.NewModelTextMessage("listed")}, nil
 		},
 	)
 

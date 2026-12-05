@@ -21,8 +21,9 @@ import (
 	"encoding/json"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // BackgroundModel is a model that runs long operations in the background,
@@ -31,17 +32,24 @@ import (
 // with [LookupBackgroundModel]. Return it from a plugin's Init for the
 // framework to register.
 //
-// It implements [api.Action], which lets a plugin resolver return the whole
+// It implements [core.AnyAction], which lets a plugin resolver return the whole
 // model as the resolved action (googlegenai's resolveAction does this), and
-// the three component actions register together through
-// [BackgroundModel.Register].
+// the three component actions register together.
 type BackgroundModel struct {
+	regBinder
 	action *core.BackgroundAction[*ModelRequest, *ModelResponse] // named, not embedded; see Model
+}
+
+func newBackgroundModelHandle(action *core.BackgroundAction[*ModelRequest, *ModelResponse]) *BackgroundModel {
+	return &BackgroundModel{
+		regBinder: base.NewRegisterBinder(func(r any) { registry.Register(r.(core.Registry), action) }),
+		action:    action,
+	}
 }
 
 // Pinned here so that breaking the interface fails the build at the type
 // rather than during plugin resolution.
-var _ api.Action = (*BackgroundModel)(nil)
+var _ core.AnyAction = (*BackgroundModel)(nil)
 
 // Name returns the registry name of the background model, or "" for a nil
 // background model.
@@ -54,18 +62,13 @@ func (b *BackgroundModel) Name() string {
 
 func (*BackgroundModel) modelArg() {}
 
-// Register registers the model's start, check, and cancel actions with r. The
-// cancel action is registered only if the model supports cancellation. A
-// plugin that returns the model from its Init does not need to call this.
-func (b *BackgroundModel) Register(r api.Registry) { b.action.Register(r) }
-
 // Desc returns the start action's descriptor: its name, schemas, and metadata.
-func (b *BackgroundModel) Desc() api.ActionDesc { return b.action.Desc() }
+func (b *BackgroundModel) Desc() core.ActionDesc { return b.action.Desc() }
 
 // RunJSON starts an operation from a JSON-encoded [ModelRequest] and returns
 // the JSON-encoded [ModelOperation]. The framework calls it to serve the
 // model; application code calls [BackgroundModel.Start].
-func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
 	return b.action.RunJSON(ctx, input, cb)
 }
 
@@ -134,19 +137,19 @@ type BackgroundModelOptions struct {
 
 // LookupBackgroundModel looks up a registered [BackgroundModel] by name.
 // It returns nil if the background model was not found.
-func LookupBackgroundModel(r api.Registry, name string) *BackgroundModel {
-	key := api.KeyFromName(api.ActionTypeBackgroundModel, name)
+func LookupBackgroundModel(r core.Registry, name string) *BackgroundModel {
+	key := core.KeyFromName(core.ActionTypeBackgroundModel, name)
 	action := core.LookupBackgroundAction[*ModelRequest, *ModelResponse](r, key)
 	if action == nil {
 		return nil
 	}
-	return &BackgroundModel{action}
+	return newBackgroundModelHandle(action)
 }
 
 // NewBackgroundModel creates an unregistered [BackgroundModel]:
-// return it from a plugin's Init for the framework to register, or call
-// [BackgroundModel.Register] directly. Applications should define
-// background models with [genkit.DefineBackgroundModel].
+// return it from a plugin's Init for the framework to register, or register it
+// with genkit.RegisterAction. Applications should define background models
+// with genkit.DefineBackgroundModel.
 //
 // Config is the model's typed configuration; it is usually inferred from
 // startFn's signature. See [NewModel] for how the request's config
@@ -181,7 +184,7 @@ func NewBackgroundModel[Config any](
 
 	// The top-level Metadata wins over the embedded ModelOptions.Metadata on
 	// key conflicts.
-	metadata := modelActionMetadata(api.ActionTypeBackgroundModel, &o.ModelOptions, configSchema, o.ModelOptions.Metadata, o.Metadata)
+	metadata := modelActionMetadata(core.ActionTypeBackgroundModel, &o.ModelOptions, configSchema, o.ModelOptions.Metadata, o.Metadata)
 
 	typedStartFn := func(ctx context.Context, req *ModelRequest) (*ModelOperation, error) {
 		// req.Config was normalized to the exact Config type by
@@ -197,7 +200,7 @@ func NewBackgroundModel[Config any](
 
 	// normalizeConfig runs outermost so that the built-in wrappers and the
 	// start function all see the typed, converted config on the request.
-	fn := core.ChainMiddleware(
+	fn := chainModelMiddleware(
 		normalizeConfig[Config](name, o.Versions),
 		simulateSystemPrompt(mopts, nil),
 		augmentWithContext(mopts, nil),
@@ -224,17 +227,17 @@ func NewBackgroundModel[Config any](
 			description = ""
 		}
 	}
-	return &BackgroundModel{core.NewBackgroundAction(api.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
+	return newBackgroundModelHandle(core.NewBackgroundAction(core.ActionTypeBackgroundModel, name, &core.BackgroundActionOptions[*ModelRequest, *ModelResponse]{
 		Description: description,
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 		Check:       checkFn,
 		Cancel:      o.Cancel,
-	}, wrappedFn)}
+	}, wrappedFn))
 }
 
 // GenerateOperation generates a model response as a long-running operation based on the provided options.
-func GenerateOperation(ctx context.Context, r api.Registry, opts ...GenerateOption) (*ModelOperation, error) {
+func GenerateOperation(ctx context.Context, r core.Registry, opts ...GenerateOption) (*ModelOperation, error) {
 	resp, err := Generate(ctx, r, opts...)
 	if err != nil {
 		return nil, err
@@ -244,7 +247,7 @@ func GenerateOperation(ctx context.Context, r api.Registry, opts ...GenerateOpti
 }
 
 // CheckModelOperation checks the status of a background model operation by looking up the model and calling its Check method.
-func CheckModelOperation(ctx context.Context, r api.Registry, op *ModelOperation) (*ModelOperation, error) {
+func CheckModelOperation(ctx context.Context, r core.Registry, op *ModelOperation) (*ModelOperation, error) {
 	return core.CheckOperation[*ModelRequest](ctx, r, op)
 }
 

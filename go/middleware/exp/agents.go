@@ -27,8 +27,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
@@ -68,7 +67,7 @@ const (
 // so the message a miss deserves is written here: this middleware knows the
 // agent was configured on it, which makes an absent registration a deployment
 // mistake worth naming rather than a lookup that came up empty.
-func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) {
+func resolveAgent(g *genkit.Genkit, ref genkitx.AgentRef) (*genkitx.AgentHandle, error) {
 	if g == nil {
 		// A failed precondition: a wiring gap in how the middleware runs, not
 		// anything the caller sent.
@@ -111,7 +110,7 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 //
 // With [Agents.Async] set, delegation tools additionally accept a "background"
 // flag. A background delegation starts the sub-agent through its detach support
-// ([aix.AgentInput.Detach]): the sub-agent's runtime persists a pending
+// ([genkitx.AgentInput.Detach]): the sub-agent's runtime persists a pending
 // snapshot, hands back a task ID immediately, and keeps working in the
 // background, so the orchestrator can continue calling tools and collect the
 // result later through the added check_background_tasks and
@@ -122,7 +121,7 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 // ("<agent>:<snapshotId>"), so a re-instantiated orchestrator can pick results
 // up using nothing but the IDs recorded in its conversation history. Background
 // delegation requires server-managed sub-agents whose stores implement
-// [aix.SnapshotSubscriber] (e.g. the localstore stores); launches on other
+// [genkitx.SnapshotSubscriber] (e.g. the localstore stores); launches on other
 // agents are rejected by the sub-agent runtime and reported as tool text.
 //
 // The background-task tools and the continue tool accept only the task IDs
@@ -143,12 +142,12 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 // Usage:
 //
 //	orchestrator := genkitx.DefineAgent(g, "orchestrator",
-//	    aix.InlinePrompt{
+//	    genkitx.InlinePrompt{
 //	        ai.WithModelName("googleai/gemini-flash-latest"),
 //	        ai.WithSystem("You are a helpful project assistant."),
 //	        ai.WithUse(
 //	            &middlewarex.Agents{
-//	                Agents: []aix.AgentRef{
+//	                Agents: []genkitx.AgentRef{
 //	                    {Name: "researcher"}, // by name
 //	                    coderAgent.Ref(),     // by instance (carries its description)
 //	                },
@@ -162,9 +161,9 @@ func resolveAgent(g *genkit.Genkit, ref aix.AgentRef) (*aix.AgentHandle, error) 
 //	)
 type Agents struct {
 	// Agents lists the sub-agents available for delegation: by name
-	// (aix.AgentRef{Name: ...}) or as a captured instance (agentValue.Ref()).
+	// (genkitx.AgentRef{Name: ...}) or as a captured instance (agentValue.Ref()).
 	// At least one is required.
-	Agents []aix.AgentRef `json:"agents,omitempty" jsonschema_description:"Sub-agents available for delegation. At least one is required."`
+	Agents []genkitx.AgentRef `json:"agents,omitempty" jsonschema_description:"Sub-agents available for delegation. At least one is required."`
 	// ToolPrefix is the prefix for generated delegation tool names. A nil value
 	// defaults to "delegate_to" (tools become delegate_to_<agent>); a pointer to
 	// the empty string uses bare agent names. An explicitly set, non-empty
@@ -196,7 +195,7 @@ type Agents struct {
 	// wait_for_background_tasks (blocks until the listed tasks settle), and
 	// abort_background_tasks (stops tasks whose results are no longer needed).
 	// Background delegation requires server-managed sub-agents whose stores
-	// implement [aix.SnapshotSubscriber].
+	// implement [genkitx.SnapshotSubscriber].
 	//
 	// The tools that act on a task accept its ID only while the result that
 	// launched or continued it is still in the request's history, or this
@@ -260,7 +259,7 @@ type agentsState struct {
 	// whose metadata (a deep copy of the agent's state schema) would be
 	// derived again. Written once by New and read-only afterwards; an agent
 	// absent here is resolved on demand (see agentFrom).
-	agents map[string]*aix.AgentHandle
+	agents map[string]*genkitx.AgentHandle
 }
 
 // New validates the configuration and returns the hooks: a delegation tool per
@@ -511,7 +510,7 @@ type delegatedArtifact struct {
 }
 
 // delegate builds the delegation tool function for one sub-agent.
-func (a *Agents) delegate(ref aix.AgentRef, st *agentsState) func(context.Context, delegateInput) (delegationResult, error) {
+func (a *Agents) delegate(ref genkitx.AgentRef, st *agentsState) func(context.Context, delegateInput) (delegationResult, error) {
 	return func(ctx context.Context, in delegateInput) (delegationResult, error) {
 		return a.runDelegation(ctx, ref, st, in.Task, in.Name)
 	}
@@ -527,7 +526,7 @@ func (a *Agents) delegate(ref aix.AgentRef, st *agentsState) func(context.Contex
 // A resolution failure keeps its slot. The agent is misconfigured or missing,
 // so every retry fails the same way, and refunding would mean the cap never
 // bites on exactly the runaway loop it exists to stop.
-func (a *Agents) beginDelegation(ctx context.Context, ref aix.AgentRef, st *agentsState) (invocationNum int, conversation []*ai.Message, agent *aix.AgentHandle, refusal *delegationResult) {
+func (a *Agents) beginDelegation(ctx context.Context, ref genkitx.AgentRef, st *agentsState) (invocationNum int, conversation []*ai.Message, agent *genkitx.AgentHandle, refusal *delegationResult) {
 	invocationNum, conversation, ok := a.reserveDelegation(st)
 	if !ok {
 		logger.Warn(ctx, "delegation refused, limit reached", "agent", ref.Name, "limit", a.MaxDelegations)
@@ -546,7 +545,7 @@ func (a *Agents) beginDelegation(ctx context.Context, ref aix.AgentRef, st *agen
 // runDelegation is the synchronous delegation body, shared by the plain
 // delegation tool and the async-enabled variant when the model does not
 // request background execution.
-func (a *Agents) runDelegation(ctx context.Context, ref aix.AgentRef, st *agentsState, task, name string) (delegationResult, error) {
+func (a *Agents) runDelegation(ctx context.Context, ref genkitx.AgentRef, st *agentsState, task, name string) (delegationResult, error) {
 	invocationNum, conversation, agent, refusal := a.beginDelegation(ctx, ref, st)
 	if refusal != nil {
 		return *refusal, nil
@@ -563,9 +562,9 @@ func (a *Agents) runDelegation(ctx context.Context, ref aix.AgentRef, st *agents
 	logger.Debug(ctx, "delegating to sub-agent",
 		"agent", ref.Name, "invocation", invocationNum, "historyMessages", len(history))
 	start := time.Now()
-	var opts []aix.InvocationOption[json.RawMessage]
+	var opts []genkitx.InvocationOption[json.RawMessage]
 	if len(history) > 0 {
-		opts = append(opts, aix.WithState(&aix.SessionState[json.RawMessage]{Messages: history}))
+		opts = append(opts, genkitx.WithState(&genkitx.SessionState[json.RawMessage]{Messages: history}))
 	}
 	out, err := runSubAgent(ctx, agent, ai.NewUserTextMessage(task), false, opts...)
 	if err != nil {
@@ -639,12 +638,12 @@ func (a *Agents) releaseDelegation(st *agentsState) {
 // idempotent instead of duplicative. A run with no snapshot behind it (a
 // client-managed sub-agent) is namespaced by invocationNum, its per-call
 // invocation number.
-func (a *Agents) foldDelegationOutput(ctx context.Context, ref aix.AgentRef, out *aix.AgentOutput[json.RawMessage], invocationNum int) delegationResult {
+func (a *Agents) foldDelegationOutput(ctx context.Context, ref genkitx.AgentRef, out *genkitx.AgentOutput[json.RawMessage], invocationNum int) delegationResult {
 	// Interrupted first: it is one of the reasons that carry no result, and it
 	// is the one with an explanation of its own worth giving. It is also the
 	// one settled outcome that carries no handle: continuing past it means
 	// answering the interrupt, which the orchestrator cannot do.
-	if out.FinishReason == aix.AgentFinishReasonInterrupted {
+	if out.FinishReason == genkitx.AgentFinishReasonInterrupted {
 		// Reported as text, not propagated: there is no stateful sub-agent
 		// runtime to resume into, so the orchestrator could never satisfy it.
 		return delegationResult{Response: interruptedResponse(ref.Name)}
@@ -687,8 +686,8 @@ func (a *Agents) foldDelegationOutput(ctx context.Context, ref aix.AgentRef, out
 // settledSnapshotID returns the snapshot a settled output names, or "" when
 // nothing durable stands behind it: a client-managed run, or a detached one,
 // whose SnapshotID names a pending row rather than a settled turn.
-func settledSnapshotID(out *aix.AgentOutput[json.RawMessage]) string {
-	if out.FinishReason == aix.AgentFinishReasonDetached {
+func settledSnapshotID(out *genkitx.AgentOutput[json.RawMessage]) string {
+	if out.FinishReason == genkitx.AgentFinishReasonDetached {
 		return ""
 	}
 	return out.SnapshotID
@@ -748,14 +747,14 @@ func (a *Agents) taskLabel(st *agentsState, taskID string) string {
 // commits a completed row, but it carries no answer, and a model told
 // "completed" moves on without reading the explanation; the finish reason
 // itself is named in that explanation.
-func settledStatus(reason aix.AgentFinishReason) string {
+func settledStatus(reason genkitx.AgentFinishReason) string {
 	switch {
 	case reason.CarriesResult():
-		return string(aix.SnapshotStatusCompleted)
-	case reason == aix.AgentFinishReasonAborted:
-		return string(aix.SnapshotStatusAborted)
+		return string(genkitx.SnapshotStatusCompleted)
+	case reason == genkitx.AgentFinishReasonAborted:
+		return string(genkitx.SnapshotStatusAborted)
 	default:
-		return string(aix.SnapshotStatusFailed)
+		return string(genkitx.SnapshotStatusFailed)
 	}
 }
 
@@ -778,7 +777,7 @@ func interruptedResponse(agentName string) string {
 // so for a background task the agent's last message is often the only account
 // of what happened, and dropping it leaves the model holding a placeholder it
 // cannot act on.
-func subAgentFailureMessage(reason aix.AgentFinishReason, err *status.Error, last *ai.Message) string {
+func subAgentFailureMessage(reason genkitx.AgentFinishReason, err *status.Error, last *ai.Message) string {
 	if err != nil && err.Message != "" {
 		return err.Message
 	}
@@ -795,22 +794,22 @@ func subAgentFailureMessage(reason aix.AgentFinishReason, err *status.Error, las
 // runSubAgent runs one turn of the agent: msg is the turn's user message (nil
 // for a payload-less input), detach asks the sub-agent runtime to move the
 // work to the background immediately (the returned output then carries the
-// pending snapshot's ID and [aix.AgentFinishReasonDetached] while the
+// pending snapshot's ID and [genkitx.AgentFinishReasonDetached] while the
 // sub-agent keeps working), and opts name the session source: none for a
-// fresh session, [aix.WithState] for forwarded history (which only
-// client-managed agents accept), [aix.WithSnapshotID] for a continuation.
-// Custom state is json.RawMessage throughout ([aix.AgentHandle]) since the
+// fresh session, [genkitx.WithState] for forwarded history (which only
+// client-managed agents accept), [genkitx.WithSnapshotID] for a continuation.
+// Custom state is json.RawMessage throughout ([genkitx.AgentHandle]) since the
 // sub-agent's State is unknown here.
-func runSubAgent(ctx context.Context, agent *aix.AgentHandle, msg *ai.Message, detach bool, opts ...aix.InvocationOption[json.RawMessage]) (*aix.AgentOutput[json.RawMessage], error) {
-	return agent.Run(ctx, &aix.AgentInput{Detach: detach, Message: msg}, opts...)
+func runSubAgent(ctx context.Context, agent *genkitx.AgentHandle, msg *ai.Message, detach bool, opts ...genkitx.InvocationOption[json.RawMessage]) (*genkitx.AgentOutput[json.RawMessage], error) {
+	return agent.Run(ctx, &genkitx.AgentInput{Detach: detach, Message: msg}, opts...)
 }
 
 // resolveHandles resolves every configured sub-agent's handle through g, by
 // name. An agent the registry does not hold is left out, and a nil g (New ran
 // outside a generate call) resolves nothing; both are resolved on demand by
 // agentFrom, which is also where a miss is reported.
-func (a *Agents) resolveHandles(g *genkit.Genkit) map[string]*aix.AgentHandle {
-	handles := make(map[string]*aix.AgentHandle, len(a.Agents))
+func (a *Agents) resolveHandles(g *genkit.Genkit) map[string]*genkitx.AgentHandle {
+	handles := make(map[string]*genkitx.AgentHandle, len(a.Agents))
 	if g == nil {
 		return handles
 	}
@@ -825,7 +824,7 @@ func (a *Agents) resolveHandles(g *genkit.Genkit) map[string]*aix.AgentHandle {
 // agentFrom returns the handle New resolved for ref (see agentsState.agents),
 // or resolves it through g now, reporting a miss the way every delegation
 // does.
-func (a *Agents) agentFrom(g *genkit.Genkit, st *agentsState, ref aix.AgentRef) (*aix.AgentHandle, error) {
+func (a *Agents) agentFrom(g *genkit.Genkit, st *agentsState, ref genkitx.AgentRef) (*genkitx.AgentHandle, error) {
 	if h := st.agents[ref.Name]; h != nil {
 		return h, nil
 	}
@@ -840,7 +839,7 @@ func (a *Agents) agentFrom(g *genkit.Genkit, st *agentsState, ref aix.AgentRef) 
 // same safe default isClientManaged applies: the tool stays available for an
 // agent that may well have a store, and a wrong guess costs a refusal at call
 // time rather than a silently missing tool.
-func (a *Agents) anyContinuableAgent(handles map[string]*aix.AgentHandle) bool {
+func (a *Agents) anyContinuableAgent(handles map[string]*genkitx.AgentHandle) bool {
 	for _, ref := range a.Agents {
 		h, ok := handles[ref.Name]
 		if !ok || !isClientManaged(h) {
@@ -859,26 +858,26 @@ func (a *Agents) anyContinuableAgent(handles map[string]*aix.AgentHandle) bool {
 // forwards history unless state management is explicitly "server"; for
 // genkit-defined agents the metadata is always set, so the two agree in
 // practice.
-func isClientManaged(agent *aix.AgentHandle) bool {
+func isClientManaged(agent *genkitx.AgentHandle) bool {
 	meta := agent.Metadata()
-	return meta != nil && meta.StateManagement == aix.AgentStateManagementClient
+	return meta != nil && meta.StateManagement == genkitx.AgentStateManagementClient
 }
 
 // mergeArtifacts namespaces the sub-agent's artifacts by invocation ID, tags
 // them with their source, and merges them into the active session. It is a no-op
 // when there is no active session.
-func mergeArtifacts(ctx context.Context, source, invocationID string, arts []*aix.Artifact) {
-	store := aix.ArtifactStoreFromContext(ctx)
+func mergeArtifacts(ctx context.Context, source, invocationID string, arts []*genkitx.Artifact) {
+	store := genkitx.ArtifactStoreFromContext(ctx)
 	if store == nil {
 		return
 	}
-	namespaced := make([]*aix.Artifact, 0, len(arts))
+	namespaced := make([]*genkitx.Artifact, 0, len(arts))
 	for _, a := range arts {
 		md := make(map[string]any, len(a.Metadata)+2)
 		maps.Copy(md, a.Metadata)
 		md["source"] = source
 		md["invocationId"] = invocationID
-		namespaced = append(namespaced, &aix.Artifact{
+		namespaced = append(namespaced, &genkitx.Artifact{
 			Name:     invocationID + "/" + a.Name,
 			Parts:    a.Parts,
 			Metadata: md,
@@ -889,7 +888,7 @@ func mergeArtifacts(ctx context.Context, source, invocationID string, arts []*ai
 
 // delegatedArtifacts builds the tool-result artifact list, including content
 // only under the inline strategy.
-func delegatedArtifacts(invocationID string, arts []*aix.Artifact, strategy ArtifactStrategy) []delegatedArtifact {
+func delegatedArtifacts(invocationID string, arts []*genkitx.Artifact, strategy ArtifactStrategy) []delegatedArtifact {
 	out := make([]delegatedArtifact, 0, len(arts))
 	for _, a := range arts {
 		da := delegatedArtifact{Name: invocationID + "/" + a.Name}
@@ -1014,11 +1013,11 @@ func (a *Agents) buildInstructions(g *genkit.Genkit, continuable bool) string {
 
 // discoverDescription returns the agent's description from its action
 // descriptor, falling back to the backing prompt's description, or "" if none.
-// The agent key is built with [api.KeyFromName] rather than by hand. The prompt
+// The agent key is built with [core.KeyFromName] rather than by hand. The prompt
 // goes through [genkit.LookupPrompt], so it resolves the same way the agent's
 // own prompt does.
 func discoverDescription(g *genkit.Genkit, name string) string {
-	if action := genkit.LookupAction(g, api.KeyFromName(api.ActionTypeAgent, name)); action != nil {
+	if action := genkit.LookupAction(g, core.KeyFromName(core.ActionTypeAgent, name)); action != nil {
 		if d := action.Desc().Description; d != "" {
 			return d
 		}
@@ -1060,8 +1059,8 @@ func recentTextHistory(msgs []*ai.Message, n int) []*ai.Message {
 }
 
 // namedArtifacts returns the artifacts that have a non-empty name.
-func namedArtifacts(arts []*aix.Artifact) []*aix.Artifact {
-	out := make([]*aix.Artifact, 0, len(arts))
+func namedArtifacts(arts []*genkitx.Artifact) []*genkitx.Artifact {
+	out := make([]*genkitx.Artifact, 0, len(arts))
 	for _, a := range arts {
 		if a != nil && a.Name != "" {
 			out = append(out, a)

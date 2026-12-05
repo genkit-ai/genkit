@@ -19,19 +19,22 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"reflect"
+	"strings"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/metrics"
 )
+
+// regBinder is an unexported alias of [base.RegisterBinder] embedded in
+// concrete action types so internal registration never leaks into godoc.
+type regBinder = base.RegisterBinder
 
 // Func is an alias for non-streaming functions with input of type In and output of type Out.
 type Func[In, Out any] = func(context.Context, In) (Out, error)
@@ -54,9 +57,10 @@ type StreamCallback[Stream any] = func(context.Context, Stream) error
 //
 // For internal use only.
 type Action[In, Out, Stream any] struct {
+	regBinder
 	fn       StreamingFunc[In, Out, Stream] // Function that is called during runtime. May not actually support streaming.
-	desc     *api.ActionDesc                // Descriptor of the action.
-	registry api.Registry                   // Registry for schema resolution. Set when registered.
+	desc     *ActionDesc                    // Descriptor of the action.
+	registry Registry                       // Registry for schema resolution. Set when registered.
 }
 
 // ActionOptions configures the optional attributes of an [Action]. A nil
@@ -96,7 +100,7 @@ type noStream = func(context.Context, struct{}) error
 // NewAction creates a new non-streaming [Action] without
 // registering it.
 func NewAction[In, Out any](
-	atype api.ActionType,
+	atype ActionType,
 	name string,
 	opts *ActionOptions,
 	fn Func[In, Out],
@@ -110,7 +114,7 @@ func NewAction[In, Out any](
 // NewStreamingAction creates a new streaming [Action] without
 // registering it.
 func NewStreamingAction[In, Out, Stream any](
-	atype api.ActionType,
+	atype ActionType,
 	name string,
 	opts *ActionOptions,
 	fn StreamingFunc[In, Out, Stream],
@@ -122,7 +126,7 @@ func NewStreamingAction[In, Out, Stream any](
 
 // newAction builds an Action's descriptor from opts, inferring any schema not
 // explicitly provided. The caller is expected to assign a.fn.
-func newAction[In, Out, Stream any](atype api.ActionType, name string, opts *ActionOptions) *Action[In, Out, Stream] {
+func newAction[In, Out, Stream any](atype ActionType, name string, opts *ActionOptions) *Action[In, Out, Stream] {
 	if opts == nil {
 		opts = &ActionOptions{}
 	}
@@ -134,10 +138,10 @@ func newAction[In, Out, Stream any](atype api.ActionType, name string, opts *Act
 		}
 	}
 
-	return &Action[In, Out, Stream]{
-		desc: &api.ActionDesc{
+	a := &Action[In, Out, Stream]{
+		desc: &ActionDesc{
 			Type:         atype,
-			Key:          api.KeyFromName(atype, name),
+			Key:          KeyFromName(atype, name),
 			Name:         name,
 			Description:  description,
 			InputSchema:  schemaFor[In](opts.InputSchema, false),
@@ -149,6 +153,8 @@ func newAction[In, Out, Stream any](atype api.ActionType, name string, opts *Act
 			Metadata:     opts.Metadata,
 		},
 	}
+	a.regBinder = base.NewRegisterBinder(func(r any) { a.register(r.(Registry)) })
+	return a
 }
 
 // schemaFor returns the JSON schema describing values of type T: the explicit
@@ -218,7 +224,7 @@ func (a *Action[In, Out, Stream]) run(ctx context.Context, input In, cb StreamCa
 			defer func() { recordActionMetrics(ctx, a.desc.Name, start, err) }()
 
 			var inputSchema map[string]any
-			inputSchema, err = registry.ResolveSchema(a.registry, a.desc.InputSchema)
+			inputSchema, err = resolveSchema(a.registry, a.desc.InputSchema)
 			if err != nil {
 				return base.Zero[Out](), status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", a.desc.Key, err)
 			}
@@ -273,11 +279,34 @@ func recordActionMetrics(ctx context.Context, name string, start time.Time, err 
 // resolveOutputSchema resolves the action's OutputSchema $refs through the
 // registry.
 func (a *Action[In, Out, Stream]) resolveOutputSchema() (map[string]any, error) {
-	schema, err := registry.ResolveSchema(a.registry, a.desc.OutputSchema)
+	schema, err := resolveSchema(a.registry, a.desc.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid output schema for action %q: %w", a.desc.Key, err)
 	}
 	return schema, nil
+}
+
+// resolveSchema returns schema with a "genkit:" $ref replaced by the schema
+// registered under that name. A nil schema, or one without such a reference,
+// is returned as it is. A reference to a name that is not registered is an
+// error.
+func resolveSchema(r Registry, schema map[string]any) (map[string]any, error) {
+	if schema == nil {
+		return nil, nil
+	}
+	ref, ok := schema["$ref"].(string)
+	if !ok {
+		return schema, nil
+	}
+	name, found := strings.CutPrefix(ref, "genkit:")
+	if !found {
+		return schema, nil
+	}
+	resolved := r.LookupSchema(name)
+	if resolved == nil {
+		return nil, fmt.Errorf("schema %q not found", name)
+	}
+	return resolved, nil
 }
 
 // validateOutput checks a final output value against the resolved output
@@ -292,16 +321,16 @@ func (a *Action[In, Out, Stream]) validateOutput(out Out, schema map[string]any)
 // RunJSON runs the action with a JSON input and returns the JSON output with
 // the run's trace and span IDs. Like [Action.Run], a failure carries whatever
 // the function produced.
-func (a *Action[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (api.RunResult, error) {
+func (a *Action[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (RunResult, error) {
 	return a.runJSON(ctx, input, cb, a.fn, nil)
 }
 
 // runJSON is [Action.RunJSON] with the fn and spanInit of [Action.run], for
 // BidiAction's one-shot path.
-func (a *Action[In, Out, Stream]) runJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], fn StreamingFunc[In, Out, Stream], spanInit any) (api.RunResult, error) {
+func (a *Action[In, Out, Stream]) runJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], fn StreamingFunc[In, Out, Stream], spanInit any) (RunResult, error) {
 	in, err := base.UnmarshalAndNormalize[In](input, a.desc.InputSchema)
 	if err != nil {
-		return api.RunResult{}, status.Errorf(status.ErrInvalidInput, "invalid input to action %q: %w", a.desc.Key, err)
+		return RunResult{}, status.Errorf(status.ErrInvalidInput, "invalid input to action %q: %w", a.desc.Key, err)
 	}
 
 	var scb StreamCallback[Stream]
@@ -316,7 +345,7 @@ func (a *Action[In, Out, Stream]) runJSON(ctx context.Context, input json.RawMes
 	}
 
 	out, trace, err := a.run(ctx, in, scb, fn, spanInit)
-	res := api.RunResult{TraceID: trace.TraceID, SpanID: trace.SpanID}
+	res := RunResult{TraceID: trace.TraceID, SpanID: trace.SpanID}
 	if err != nil {
 		// Carry the partial output the way [Action.Run] does. Guarded, since
 		// a function that returns nothing on error would otherwise put a null
@@ -340,26 +369,26 @@ func (a *Action[In, Out, Stream]) runJSON(ctx context.Context, input json.RawMes
 // Desc returns a descriptor of the action with resolved schema references.
 // Schema references that cannot be resolved (e.g., the action is not yet registered,
 // or the referenced schema has not been defined) are returned as-is.
-func (a *Action[In, Out, Stream]) Desc() api.ActionDesc {
+func (a *Action[In, Out, Stream]) Desc() ActionDesc {
 	desc := *a.desc
 	if a.registry == nil {
 		return desc
 	}
 	for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
-		if resolved, err := registry.ResolveSchema(a.registry, *p); err == nil {
+		if resolved, err := resolveSchema(a.registry, *p); err == nil {
 			*p = resolved
 		}
 	}
 	return desc
 }
 
-// Register registers the action with the given registry.
+// register registers the action with the given registry.
 //
-// Register writes the action's registry reference (and, on definition-time
+// register writes the action's registry reference (and, on definition-time
 // registration, its metadata) without synchronization, like the constructors
 // it composes with. Register an action before sharing it across goroutines;
 // registering one that is concurrently in use is a data race.
-func (a *Action[In, Out, Stream]) Register(r api.Registry) {
+func (a *Action[In, Out, Stream]) register(r Registry) {
 	if shouldStripDynamicMarker(a.desc.Metadata, r) {
 		a.desc.Metadata = withoutDynamicMarker(a.desc.Metadata)
 	}
@@ -375,7 +404,7 @@ func (a *Action[In, Out, Stream]) Register(r api.Registry) {
 // registering detached tools for one call) does not change what the action
 // is, so the marker survives; that path must also never write to the
 // metadata: detached actions are shared across concurrent requests.
-func shouldStripDynamicMarker(metadata map[string]any, r api.Registry) bool {
+func shouldStripDynamicMarker(metadata map[string]any, r Registry) bool {
 	if r.IsChild() {
 		return false
 	}
@@ -392,13 +421,11 @@ func withoutDynamicMarker(metadata map[string]any) map[string]any {
 	return m
 }
 
-// ResolveActionFor returns the action for the given key in the global registry,
+// resolveActionFor returns the typed action for the given type and name in r,
 // or nil if there is none.
-// It panics if the action is of the wrong type. That includes bidi actions,
-// which are a distinct type; resolve those via [ResolveBidiActionFor].
-func ResolveActionFor[In, Out, Stream any](r api.Registry, atype api.ActionType, name string) *Action[In, Out, Stream] {
-	provider, id := api.ParseName(name)
-	key := api.NewKey(atype, provider, id)
+func resolveActionFor[In, Out, Stream any](r Registry, atype ActionType, name string) *Action[In, Out, Stream] {
+	provider, id := ParseName(name)
+	key := NewKey(atype, provider, id)
 	a := r.ResolveAction(key)
 	if a == nil {
 		return nil
@@ -406,4 +433,4 @@ func ResolveActionFor[In, Out, Stream any](r api.Registry, atype api.ActionType,
 	return a.(*Action[In, Out, Stream])
 }
 
-var _ api.Action = (*Action[struct{}, struct{}, struct{}])(nil)
+var _ AnyAction = (*Action[struct{}, struct{}, struct{}])(nil)

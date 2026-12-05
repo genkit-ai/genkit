@@ -27,7 +27,6 @@ import (
 	"testing/fstest"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
@@ -39,7 +38,7 @@ type InputOutput struct {
 	Text string `json:"text"`
 }
 
-func testTool(reg api.Registry, name string) AnyTool {
+func testTool(reg core.Registry, name string) AnyTool {
 	return defineTool(reg, name, "use when need to execute a test",
 		func(ctx context.Context, input struct {
 			Test string
@@ -153,7 +152,7 @@ type HelloPromptInput struct {
 	Name string
 }
 
-func definePromptModel(reg api.Registry) *Model {
+func definePromptModel(reg core.Registry) *Model {
 	return defineModel(reg, "test/chat",
 		&ModelOptions{Supports: &ModelSupports{
 			Tools:      true,
@@ -2815,7 +2814,7 @@ func TestActionContextInTemplate(t *testing.T) {
 // TestSessionStateInjection tests that state attached to the context via
 // base.WithPromptState is automatically injected into prompt templates and
 // accessible via {{@state.field}} syntax. Sessions attach their custom state
-// this way (see aix.NewSessionContext), decoupled so go/ai needs no dependency
+// this way (see genkitx.NewSessionContext), decoupled so go/ai needs no dependency
 // on the session package.
 func TestSessionStateInjection(t *testing.T) {
 	r := registry.New()
@@ -4040,7 +4039,7 @@ hello
 	defineFakeModel(t, reg, fakeModelConfig{})
 
 	var modelCalls int32
-	NewMiddleware("counter", counterConfig{sharedModelCalls: &modelCalls}).Register(reg)
+	registerMiddleware(reg, NewMiddleware("counter", counterConfig{sharedModelCalls: &modelCalls}))
 
 	p, err := LoadPromptFromSource(reg, promptSource, "withuse", "")
 	if err != nil {

@@ -178,7 +178,7 @@ Agents run multi-turn conversations. Each one owns its turn loop and session sta
 > [!WARNING]
 > This API is in preview and may experience breaking changes in minor releases.
 
-Constructors live in `exp` (`genkitx`) and types and options in `ai/exp` (`aix`). Enable them with `genkit.WithExperimental()`.
+The API lives in `exp` (package `genkitx`). Enable them with `genkit.WithExperimental()`.
 
 [Docs](https://genkit.dev/docs/go/agents/overview/)
 
@@ -187,16 +187,16 @@ Constructors live in `exp` (`genkitx`) and types and options in `ai/exp` (`aix`)
 A prompt-backed agent with an inline prompt and a session store:
 
 ```go
-// *aix.Agent[ChatState]: the State type comes from the session store.
+// *genkitx.Agent[ChatState]: the State type comes from the session store.
 chatAgent := genkitx.DefineAgent(g, "chat",
-    aix.InlinePrompt{
+    genkitx.InlinePrompt{
         ai.WithModelName("googleai/gemini-flash-latest"),
         ai.WithSystem("You are a sarcastic pirate. Keep responses concise."),
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[ChatState]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[ChatState]()),
 )
 
-// *aix.AgentOutput[ChatState]
+// *genkitx.AgentOutput[ChatState]
 out, err := chatAgent.RunText(ctx, "What's the best way to learn Go?")
 fmt.Println(out.Message.Text())
 ```
@@ -239,11 +239,11 @@ plan, err := chatAgent.RunText(ctx, "Plan a day in Kyoto.")
 // Continue the session, in this process or another. Options are typed to the
 // agent's State, so an option for a different State type does not compile.
 next, err := chatAgent.RunText(ctx, "Add a tea ceremony.",
-    aix.WithSessionID[ChatState](plan.SessionID))
+    genkitx.WithSessionID[ChatState](plan.SessionID))
 
 // Branch from the first plan. The tea ceremony is not in this timeline.
 rainy, err := chatAgent.RunText(ctx, "Assume it rains.",
-    aix.WithSnapshotID[ChatState](plan.SnapshotID))
+    genkitx.WithSnapshotID[ChatState](plan.SnapshotID))
 fmt.Println(rainy.Message.Text())
 ```
 
@@ -261,7 +261,7 @@ conn.SendText("Draft a detailed two-week Japan itinerary.")
 conn.Detach()
 out, err := conn.Output()
 
-// Later, from anywhere. snap is *aix.SessionSnapshot[ChatState].
+// Later, from anywhere. snap is *genkitx.SessionSnapshot[ChatState].
 snap, err := chatAgent.WaitForSnapshot(ctx, out.SnapshotID)
 ```
 
@@ -273,20 +273,20 @@ The `Agents` middleware (`middleware/exp`) gives an agent one `delegate_to_<name
 
 ```go
 researcher := genkitx.DefineAgent(g, "researcher",
-    aix.InlinePrompt{
+    genkitx.InlinePrompt{
         ai.WithModelName("googleai/gemini-flash-latest"),
         ai.WithSystem("Research the topic and summarize well-sourced findings."),
     },
-    aix.WithDescription[any]("Researches a topic."),
+    genkitx.WithDescription[any]("Researches a topic."),
 )
 
 orchestrator := genkitx.DefineAgent(g, "orchestrator",
-    aix.InlinePrompt{
+    genkitx.InlinePrompt{
         ai.WithModelName("googleai/gemini-flash-latest"),
         ai.WithSystem("Delegate research, then write the final answer."),
-        ai.WithUse(&middlewarex.Agents{Agents: []aix.AgentRef{researcher.Ref()}}),
+        ai.WithUse(&middlewarex.Agents{Agents: []genkitx.AgentRef{researcher.Ref()}}),
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
@@ -308,11 +308,11 @@ You are a Michelin-starred chef. Keep responses concise.
 
 ```go
 chatAgent := genkitx.DefinePromptAgent(g, "chat",
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
-`aix.WithNamedPrompt` points several agents at one shared prompt, each with its own input.
+`genkitx.WithNamedPrompt` points several agents at one shared prompt, each with its own input.
 
 [Docs](https://genkit.dev/docs/go/agents/define/#wrap-an-existing-prompt) &middot; [Example](samples/basic-agents/chef.go)
 
@@ -321,10 +321,10 @@ chatAgent := genkitx.DefinePromptAgent(g, "chat",
 `DefineCustomAgent` hands you the turn body. Session state, snapshots, and background runs still come for free:
 
 ```go
-// *aix.Agent[any]: the State type comes from the SessionRunner in the signature.
+// *genkitx.Agent[any]: the State type comes from the SessionRunner in the signature.
 chatAgent := genkitx.DefineCustomAgent(g, "chat",
-    func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-        err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+    func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+        err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
             for chunk, err := range genkit.GenerateStream(ctx, g,
                 ai.WithModelName("googleai/gemini-flash-latest"),
                 ai.WithMessages(sess.Messages()...),
@@ -345,7 +345,7 @@ chatAgent := genkitx.DefineCustomAgent(g, "chat",
         }
         return sess.Result(), nil
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
@@ -361,9 +361,9 @@ With a typed `State`, `sess.UpdateCustom` changes your own state and streams the
 // The store and the transform both set State to ChatState.
 // If they disagree, the code does not compile.
 chatAgent := genkitx.DefineAgent(g, "chat",
-    aix.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
-    aix.WithSessionStore(store),
-    aix.WithStateTransform(func(ctx context.Context, s *aix.SessionState[ChatState]) (*aix.SessionState[ChatState], error) {
+    genkitx.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
+    genkitx.WithSessionStore(store),
+    genkitx.WithStateTransform(func(ctx context.Context, s *genkitx.SessionState[ChatState]) (*genkitx.SessionState[ChatState], error) {
         return redactPII(ctx, s) // ctx carries the caller's identity
     }),
 )
@@ -396,22 +396,22 @@ log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 `DefineRemoteAgent` registers an agent that another Genkit app serves, in Go, JS, or Dart, so it delegates, runs in the background, and reads snapshots like a local one:
 
 ```go
-// *aix.AgentHandle
+// *genkitx.AgentHandle
 researcher := genkitx.DefineRemoteAgent(g, "researcher", "https://research.internal/agents/researcher",
-    aix.WithHTTPClient(idTokenClient),
-    aix.WithAgentMetadata(&aix.AgentMetadata{StateManagement: aix.AgentStateManagementServer, Abortable: true}),
+    genkitx.WithHTTPClient(idTokenClient),
+    genkitx.WithAgentMetadata(&genkitx.AgentMetadata{StateManagement: genkitx.AgentStateManagementServer, Abortable: true}),
 )
 
 orchestrator := genkitx.DefineAgent(g, "orchestrator",
-    aix.InlinePrompt{
+    genkitx.InlinePrompt{
         ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithUse(&middlewarex.Agents{Agents: []aix.AgentRef{researcher.Ref()}, Async: true}),
+        ai.WithUse(&middlewarex.Agents{Agents: []genkitx.AgentRef{researcher.Ref()}, Async: true}),
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
-Call it directly with `researcher.RunText`, `RunDetached`, and `Task`, or build an unregistered handle with `aix.NewRemoteAgent`.
+Call it directly with `researcher.RunText`, `RunDetached`, and `Task`, or build an unregistered handle with `genkitx.NewRemoteAgent`.
 
 [Docs](https://genkit.dev/docs/go/agents/http/#connect-a-client) &middot; [Example](samples/basic-agents-remote/main.go)
 
@@ -627,7 +627,7 @@ Also built in:
 
 Experimental, in `middleware/exp`: [`ContextCompression`](samples/basic-middleware/context-compression/main.go) keeps long conversations and tool loops inside a context budget, and [`Budget`](samples/basic-middleware/budget/main.go) caps what a run or an agent session spends, then stops it or pauses it for approval.
 
-To build your own, implement [`ai.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `ai.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `aix.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
+To build your own, implement [`ai.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `ai.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `genkitx.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
 
 [Docs](https://genkit.dev/docs/go/middleware/) &middot; [Example](samples/basic-middleware/retry-fallback/main.go)
 

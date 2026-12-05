@@ -32,12 +32,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
-
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/core/schema"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
@@ -76,7 +74,7 @@ func configureLogging(reflectionOn bool) {
 			logger.SetLevel(lvl)
 		}
 	}
-	if api.CurrentEnvironment() == api.EnvironmentDev || reflectionOn {
+	if base.CurrentEnvironment() == base.EnvironmentDev || reflectionOn {
 		logger.AddHandler(tracing.LogExportHandler())
 		// The CLI normally provides the telemetry server URL in the
 		// environment; when it arrives later via the reflection API instead,
@@ -121,11 +119,11 @@ var _ io.Closer = (*Genkit)(nil)
 
 // genkitOptions are options for configuring the Genkit instance.
 type genkitOptions struct {
-	DefaultModel string       // Default model to use if no other model is specified.
-	PromptDir    string       // Directory where dotprompts are stored. Will be loaded automatically on initialization.
-	PromptFS     fs.FS        // Embedded filesystem containing prompts (alternative to PromptDir).
-	Plugins      []api.Plugin // Plugin to initialize automatically.
-	Experimental bool         // Whether the experimental genkitx surface is allowed to be used.
+	DefaultModel string        // Default model to use if no other model is specified.
+	PromptDir    string        // Directory where dotprompts are stored. Will be loaded automatically on initialization.
+	PromptFS     fs.FS         // Embedded filesystem containing prompts (alternative to PromptDir).
+	Plugins      []core.Plugin // Plugin to initialize automatically.
+	Experimental bool          // Whether the experimental genkitx surface is allowed to be used.
 	// ReflectionPort is the exact reflection API port; nil means unset (probe
 	// from 3100) and 0 lets the OS pick. A pointer so that 0 is not mistaken
 	// for unset. See [WithReflectionPort].
@@ -179,9 +177,9 @@ func (o *genkitOptions) apply(gOpts *genkitOptions) error {
 }
 
 // WithPlugins provides a list of plugins to initialize when creating the Genkit instance.
-// Each plugin's [api.Plugin.Init] method will be called sequentially during [Init].
+// Each plugin's [core.Plugin.Init] method will be called sequentially during [Init].
 // Plugins from repeated WithPlugins options are added in order.
-func WithPlugins(plugins ...api.Plugin) GenkitOption {
+func WithPlugins(plugins ...core.Plugin) GenkitOption {
 	return &genkitOptions{Plugins: plugins}
 }
 
@@ -381,7 +379,7 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 			return nil, fmt.Errorf("genkit.Init: plugin %q: %w", plugin.Name(), err)
 		}
 		for _, action := range actions {
-			action.Register(r)
+			registry.Register(r, action)
 		}
 		r.RegisterPlugin(plugin.Name(), plugin)
 
@@ -391,7 +389,7 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 				return nil, fmt.Errorf("genkit.Init: plugin %q Middlewares failed: %w", plugin.Name(), err)
 			}
 			for _, d := range descs {
-				d.Register(r)
+				r.RegisterValue(base.MiddlewareRegistryPrefix+d.Name, d)
 			}
 		}
 		logger.Debug(ctx, "initialized plugin",
@@ -414,9 +412,9 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 		return nil, fmt.Errorf("genkit.Init: %w", err)
 	}
 
-	r.RegisterValue(api.DefaultModelKey, gOpts.DefaultModel)
-	r.RegisterValue(api.PromptDirKey, gOpts.PromptDir)
-	r.RegisterValue(api.ExperimentalKey, gOpts.Experimental)
+	r.RegisterValue(base.DefaultModelKey, gOpts.DefaultModel)
+	r.RegisterValue(base.PromptDirKey, gOpts.PromptDir)
+	r.RegisterValue(base.ExperimentalKey, gOpts.Experimental)
 
 	if reflectCfg.enabled() {
 		if reflectCfg.mode == reflectionV2 {
@@ -438,7 +436,7 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	}
 
 	logger.Info(ctx, "Genkit initialized",
-		"env", api.CurrentEnvironment(),
+		"env", base.CurrentEnvironment(),
 		"plugins", pluginNames(gOpts.Plugins),
 		"duration", time.Since(start).Round(time.Millisecond))
 
@@ -485,7 +483,7 @@ func MustInit(ctx context.Context, opts ...GenkitOption) *Genkit {
 }
 
 // pluginNames returns the names of the given plugins for the init log line.
-func pluginNames(plugins []api.Plugin) []string {
+func pluginNames(plugins []core.Plugin) []string {
 	names := make([]string, len(plugins))
 	for i, p := range plugins {
 		names[i] = p.Name()
@@ -493,28 +491,33 @@ func pluginNames(plugins []api.Plugin) []string {
 	return names
 }
 
-// RegisterAction registers a [api.Action] that was previously created by calling
-// NewX instead of DefineX.
+// RegisterAction registers a [core.AnyAction] that was previously created by
+// calling NewX instead of DefineX.
 //
 // Example:
 //
 //	model := ai.NewModel(...)
 //	genkit.RegisterAction(g, model)
-func RegisterAction(g *Genkit, action api.Registerable) {
-	action.Register(g.reg)
+func RegisterAction(g *Genkit, action core.AnyAction) {
+	registry.Register(g.reg, action)
 }
 
 // LookupAction returns the action registered with g under key, or nil if
 // none is registered. key is an action's fully qualified
-// "/type/provider/name" identifier; build it with [api.NewKey] or
-// [api.KeyFromName]. For example, an agent's getSnapshot companion is keyed
-// by api.KeyFromName(api.ActionTypeAgentSnapshot, agentName).
+// "/type/provider/name" identifier; build it with [core.NewKey] or
+// [core.KeyFromName]. For example, an agent's getSnapshot companion is keyed
+// by core.KeyFromName(core.ActionTypeAgentSnapshot, agentName).
 //
 // This is the generic, type-agnostic lookup. Prefer a typed accessor
 // ([LookupModel], [LookupPrompt], etc.) when one exists for the kind of
 // action you need.
-func LookupAction(g *Genkit, key string) api.Action {
+func LookupAction(g *Genkit, key string) core.AnyAction {
 	return g.reg.LookupAction(key)
+}
+
+// ListActions returns all actions registered with g.
+func ListActions(g *Genkit) []core.AnyAction {
+	return g.reg.ListActions()
 }
 
 // DefineValue records an arbitrary value in the registry under the given
@@ -580,7 +583,7 @@ func ListValues(g *Genkit) map[string]any {
 //	fmt.Println(result) // Output: Hello, World!
 func DefineFlow[In, Out any](g *Genkit, name string, fn core.Func[In, Out]) *core.Flow[In, Out, struct{}] {
 	f := core.NewFlow(name, fn)
-	f.Register(g.reg)
+	registry.Register(g.reg, f)
 	return f
 }
 
@@ -633,20 +636,8 @@ func DefineFlow[In, Out any](g *Genkit, name string, fn core.Func[In, Out]) *cor
 //	}
 func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn core.StreamingFunc[In, Out, Stream]) *core.Flow[In, Out, Stream] {
 	f := core.NewStreamingFlow(name, fn)
-	f.Register(g.reg)
+	registry.Register(g.reg, f)
 	return f
-}
-
-// NewFlow creates a [core.Flow] without registering it as an action.
-// To register the flow later, call [RegisterAction].
-func NewFlow[In, Out any](name string, fn core.Func[In, Out]) *core.Flow[In, Out, struct{}] {
-	return core.NewFlow(name, fn)
-}
-
-// NewStreamingFlow creates a streaming [core.Flow] without registering it as an action.
-// To register the flow later, call [RegisterAction].
-func NewStreamingFlow[In, Out, Stream any](name string, fn core.StreamingFunc[In, Out, Stream]) *core.Flow[In, Out, Stream] {
-	return core.NewStreamingFlow(name, fn)
 }
 
 // Run runs fn as a step of the current flow, creating a distinct trace span
@@ -680,15 +671,15 @@ func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Ou
 	return core.Run(ctx, name, fn)
 }
 
-// ListFlows returns a slice of all [api.Action] instances that represent
+// ListFlows returns a slice of all [core.AnyAction] instances that represent
 // flows registered with the Genkit instance `g`.
 // This is useful for introspection or for dynamically exposing flow endpoints,
 // for example, in an HTTP server.
-func ListFlows(g *Genkit) []api.Action {
+func ListFlows(g *Genkit) []core.AnyAction {
 	acts := listActions(g)
-	flows := []api.Action{}
+	flows := []core.AnyAction{}
 	for _, act := range acts {
-		if act.Type == api.ActionTypeFlow {
+		if act.Type == core.ActionTypeFlow {
 			flows = append(flows, g.reg.LookupAction(act.Key))
 		}
 	}
@@ -705,7 +696,7 @@ func ListTools(g *Genkit) []ai.AnyTool {
 	for _, desc := range listActions(g) {
 		// A non-multipart tool is registered under both the "tool.v2" and the
 		// legacy "tool" key, so the same name comes up twice.
-		if desc.Type != api.ActionTypeToolV2 && desc.Type != api.ActionTypeTool {
+		if desc.Type != core.ActionTypeToolV2 && desc.Type != core.ActionTypeTool {
 			continue
 		}
 		if seen[desc.Name] {
@@ -753,7 +744,7 @@ func DefineModel[Config any](
 	fn ai.ModelFunc[Config],
 ) *ai.Model {
 	m := ai.NewModel(name, opts, fn)
-	m.Register(g.reg)
+	registry.Register(g.reg, m)
 	return m
 }
 
@@ -778,7 +769,7 @@ func DefineBackgroundModel[Config any](
 	checkFn ai.CheckModelOpFunc,
 ) *ai.BackgroundModel {
 	m := ai.NewBackgroundModel(name, opts, startFn, checkFn)
-	m.Register(g.reg)
+	registry.Register(g.reg, m)
 	return m
 }
 
@@ -860,7 +851,7 @@ func LookupBackgroundModel(g *Genkit, name string) *ai.BackgroundModel {
 //	fmt.Println(resp.Text()) // Might output something like "The weather in Paris is Sunny, 25°C."
 func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
-	t.Register(g.reg)
+	registry.Register(g.reg, t)
 	return t
 }
 
@@ -947,7 +938,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ai.ToolFunc
 //	}
 func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableTool[In, Out, Res] {
 	t := ai.NewResumableTool(name, description, fn, opts...)
-	t.Register(g.reg)
+	registry.Register(g.reg, t)
 	return t
 }
 
@@ -1014,7 +1005,7 @@ func LookupTool(g *Genkit, name string) ai.AnyTool {
 //	)
 func DefineMiddleware[M ai.Middleware](g *Genkit, description string, prototype M) *ai.MiddlewareDesc {
 	d := ai.NewMiddleware(description, prototype)
-	d.Register(g.reg)
+	g.reg.RegisterValue(base.MiddlewareRegistryPrefix+d.Name, d)
 	return d
 }
 
@@ -1628,7 +1619,7 @@ func DefineEmbedder[Config any](
 	fn ai.EmbedderFunc[Config],
 ) *ai.Embedder {
 	e := ai.NewEmbedder(name, opts, fn)
-	e.Register(g.reg)
+	registry.Register(g.reg, e)
 	return e
 }
 
@@ -1645,7 +1636,7 @@ func LookupEmbedder(g *Genkit, name string) *ai.Embedder {
 // It returns the plugin instance as `Plugin` if found, or `nil` otherwise.
 // The caller is responsible for type-asserting the returned value to the
 // specific plugin api.
-func LookupPlugin(g *Genkit, name string) api.Plugin {
+func LookupPlugin(g *Genkit, name string) core.Plugin {
 	return g.reg.LookupPlugin(name)
 }
 
@@ -1672,7 +1663,7 @@ func LoadPromptDir(g *Genkit, dir, namespace string) error {
 
 // loadPromptDirOS loads prompts from an OS directory by converting to os.DirFS.
 // A missing default directory is skipped; a missing explicit one is an error.
-func loadPromptDirOS(r api.Registry, dir, namespace string) error {
+func loadPromptDirOS(r core.Registry, dir, namespace string) error {
 	useDefaultDir := false
 	if dir == "" {
 		dir = "./prompts"
@@ -1894,7 +1885,7 @@ func formatName(name string) string {
 //	})
 func DefineResource(g *Genkit, name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) *ai.Resource {
 	res := ai.NewResource(name, opts, fn)
-	res.Register(g.reg)
+	registry.Register(g.reg, res)
 	return res
 }
 
@@ -1903,38 +1894,13 @@ func FindMatchingResource(g *Genkit, uri string) (*ai.Resource, *ai.ResourceInpu
 	return ai.FindMatchingResource(g.reg, uri)
 }
 
-// NewResource creates an unregistered resource action that can be temporarily
-// attached during generation via WithResources option.
-//
-// Example:
-//
-//	resource := NewResource("user-data", &ai.ResourceOptions{
-//	  Template: "user://profile/{id}",
-//	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
-//	  userID := input.Variables["id"]
-//	  // Load user data dynamically...
-//	  return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart(userData)}}, nil
-//	})
-//
-//	// Use in generation:
-//	ai.Generate(ctx, g,
-//	  ai.WithPrompt([]*ai.Part{
-//	    ai.NewTextPart("Analyze this user:"),
-//	    ai.NewResourcePart("user://profile/123"),
-//	  }),
-//	  ai.WithResources(resource),
-//	)
-func NewResource(name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) *ai.Resource {
-	return ai.NewResource(name, opts, fn)
-}
-
-// ListResources returns a slice of all resource actions
+// ListResources returns a slice of all resource actions.
 func ListResources(g *Genkit) []*ai.Resource {
 	acts := g.reg.ListActions()
 	resources := []*ai.Resource{}
 	for _, action := range acts {
 		actionDesc := action.Desc()
-		if actionDesc.Type == api.ActionTypeResource {
+		if actionDesc.Type == core.ActionTypeResource {
 			resource := ai.LookupResource(g.reg, actionDesc.Name)
 			if resource != nil {
 				resources = append(resources, resource)

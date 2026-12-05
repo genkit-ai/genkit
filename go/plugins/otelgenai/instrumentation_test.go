@@ -32,7 +32,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
@@ -406,7 +406,7 @@ func TestGenericSpanErrorOmitsNilOutput(t *testing.T) {
 func runTool(t *testing.T, name string) {
 	t.Helper()
 	_, err := tracing.RunInNewSpan(context.Background(),
-		&tracing.SpanMetadata{Name: name, Type: "action", Subtype: string(api.ActionTypeToolV2)},
+		&tracing.SpanMetadata{Name: name, Type: "action", Subtype: string(core.ActionTypeToolV2)},
 		"in",
 		func(ctx context.Context, _ string) (string, error) { return "out", nil })
 	if err != nil {
@@ -436,7 +436,7 @@ func TestChildSpansNestUnderParent(t *testing.T) {
 		&tracing.SpanMetadata{Name: "myFlow", Type: "action", Subtype: "flow"}, "in",
 		func(ctx context.Context, _ string) (string, error) {
 			return tracing.RunInNewSpan(ctx,
-				&tracing.SpanMetadata{Name: "lookup", Type: "action", Subtype: string(api.ActionTypeToolV2)}, "in",
+				&tracing.SpanMetadata{Name: "lookup", Type: "action", Subtype: string(core.ActionTypeToolV2)}, "in",
 				func(ctx context.Context, _ string) (string, error) { return "out", nil })
 		})
 	if err != nil {

@@ -27,10 +27,9 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
 )
 
@@ -158,7 +157,7 @@ func TestBudgetRejectsANonFiniteLimit(t *testing.T) {
 // on the parent's run counts them, so delegation cannot spend around it.
 func TestBudgetRunScopeCountsSubagents(t *testing.T) {
 	g := newTestGenkit(t)
-	child := genkitx.DefineAgent[any](g, "child", aix.InlinePrompt{
+	child := genkitx.DefineAgent[any](g, "child", genkitx.InlinePrompt{
 		ai.WithModel(toolModel(t, g, "test/child", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			resp := textResp(req, "answered")
 			resp.Usage = &ai.GenerationUsage{InputTokens: 10}
@@ -204,28 +203,28 @@ func TestBudgetSessionScope(t *testing.T) {
 	g := newTestGenkit(t)
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 2, &calls, nil)
-	agent := genkitx.DefineAgent[any](g, "budgeted", aix.InlinePrompt{
+	agent := genkitx.DefineAgent[any](g, "budgeted", genkitx.InlinePrompt{
 		ai.WithModel(m),
 		ai.WithTools(step),
 		ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession}),
-	}, aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
+	}, genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
 
 	// 10, then 20: the third turn would start over the limit.
 	out, err := agent.RunText(ctx, "go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.FinishReason != aix.AgentFinishReasonAborted {
-		t.Fatalf("FinishReason = %q, want %q", out.FinishReason, aix.AgentFinishReasonAborted)
+	if out.FinishReason != genkitx.AgentFinishReasonAborted {
+		t.Fatalf("FinishReason = %q, want %q", out.FinishReason, genkitx.AgentFinishReasonAborted)
 	}
 
 	before := calls.Load()
-	out, err = agent.RunText(ctx, "again", aix.WithSessionID[any](out.SessionID))
+	out, err = agent.RunText(ctx, "again", genkitx.WithSessionID[any](out.SessionID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.FinishReason != aix.AgentFinishReasonAborted {
-		t.Errorf("FinishReason = %q, want %q", out.FinishReason, aix.AgentFinishReasonAborted)
+	if out.FinishReason != genkitx.AgentFinishReasonAborted {
+		t.Errorf("FinishReason = %q, want %q", out.FinishReason, genkitx.AgentFinishReasonAborted)
 	}
 	if calls.Load() != before {
 		t.Errorf("model calls = %d after the invocation, want %d", calls.Load(), before)
@@ -239,7 +238,7 @@ func TestBudgetRejectsAnUnenforceableSessionBudget(t *testing.T) {
 		g := newTestGenkit(t)
 		var calls atomic.Int32
 		m, _ := defineStepModel(t, g, 0, &calls, nil)
-		agent := genkitx.DefineAgent[any](g, "clientManaged", aix.InlinePrompt{
+		agent := genkitx.DefineAgent[any](g, "clientManaged", genkitx.InlinePrompt{
 			ai.WithModel(m),
 			ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession}),
 		})

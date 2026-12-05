@@ -21,7 +21,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 func TestValidateSupport(t *testing.T) {
@@ -260,7 +260,7 @@ func TestValidateSupport(t *testing.T) {
 			if tt.opts != nil {
 				versions = tt.opts.Versions
 			}
-			handler := core.ChainMiddleware(
+			handler := chainModelMiddleware(
 				normalizeConfig[any]("test-model", versions),
 				validateSupport("test-model", tt.opts),
 			)(mockModelFunc)
@@ -585,7 +585,7 @@ func TestModelActionFillsTheCallersRequest(t *testing.T) {
 		}
 		return &ModelResponse{Message: NewModelTextMessage("hi")}, nil
 	})
-	m.Register(r)
+	registry.Register(r, m)
 	resp, err := Generate(t.Context(), r, WithModel(m), WithSystem("Be brief."), WithPrompt("hello"))
 	if err != nil {
 		t.Fatal(err)
@@ -605,7 +605,7 @@ func TestModelActionOutputOmitsRequest(t *testing.T) {
 	m := NewModel("test/plain", &ModelOptions{Supports: &ModelSupports{Multiturn: true}}, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return &ModelResponse{Message: NewModelTextMessage("hi")}, nil
 	})
-	m.Register(r)
+	registry.Register(r, m)
 	resp, err := m.Generate(t.Context(), &ModelRequest{Messages: []*Message{NewUserTextMessage("hello")}}, nil)
 	if err != nil {
 		t.Fatal(err)

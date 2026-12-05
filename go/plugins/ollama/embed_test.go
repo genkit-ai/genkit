@@ -27,7 +27,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 func TestEmbedValidRequest(t *testing.T) {
@@ -126,16 +126,16 @@ func TestDefineEmbedderRegistersDistinctModelsOnSameServer(t *testing.T) {
 	firstLookupAction := firstLookup
 	secondLookupAction := secondLookup
 
-	if got, want := firstDefinedAction.Desc().Name, api.NewName(provider, firstModel); got != want {
+	if got, want := firstDefinedAction.Desc().Name, core.NewName(provider, firstModel); got != want {
 		t.Fatalf("first Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := secondDefinedAction.Desc().Name, api.NewName(provider, secondModel); got != want {
+	if got, want := secondDefinedAction.Desc().Name, core.NewName(provider, secondModel); got != want {
 		t.Fatalf("second Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := firstLookupAction.Desc().Name, api.NewName(provider, firstModel); got != want {
+	if got, want := firstLookupAction.Desc().Name, core.NewName(provider, firstModel); got != want {
 		t.Fatalf("lookup first Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := secondLookupAction.Desc().Name, api.NewName(provider, secondModel); got != want {
+	if got, want := secondLookupAction.Desc().Name, core.NewName(provider, secondModel); got != want {
 		t.Fatalf("lookup second Desc().Name = %q, want %q", got, want)
 	}
 	if firstDefinedAction.Desc().Name == secondDefinedAction.Desc().Name {
@@ -159,7 +159,7 @@ func TestDefineEmbedderSetsDefaultMetadata(t *testing.T) {
 	action := embedder
 
 	desc := action.Desc()
-	if got, want := desc.Name, api.NewName(provider, model); got != want {
+	if got, want := desc.Name, core.NewName(provider, model); got != want {
 		t.Fatalf("Desc().Name = %q, want %q", got, want)
 	}
 

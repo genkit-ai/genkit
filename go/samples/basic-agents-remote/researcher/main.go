@@ -34,9 +34,8 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
@@ -60,12 +59,12 @@ func main() {
 	// the caller follows through the getSnapshot, waitForSnapshot, and abort
 	// routes. A deployed service would use a store all its replicas share.
 	researcher := genkitx.DefineAgent(g, "researcher",
-		aix.InlinePrompt{
+		genkitx.InlinePrompt{
 			ai.WithModelName("googleai/gemini-flash-latest"),
 			ai.WithSystem("You are a research assistant. You get one question at a time. " +
 				"Answer it from what you know in at most five sentences, and say when you are unsure."),
 		},
-		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
 	mux := http.NewServeMux()

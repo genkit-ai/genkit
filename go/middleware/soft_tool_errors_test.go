@@ -23,11 +23,11 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // failingTool registers a tool that always fails with err.
-func failingTool(r api.Registry, name string, err error) ai.AnyTool {
+func failingTool(r core.Registry, name string, err error) ai.AnyTool {
 	return registerTestTool(r, name, "always fails",
 		func(ctx context.Context, input struct{}) (string, error) {
 			return "", err

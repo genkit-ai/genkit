@@ -26,7 +26,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/vertex"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 
 	anthropicplugin "github.com/genkit-ai/genkit-go/plugins/anthropic"
 )
@@ -50,7 +50,7 @@ func (a *Anthropic) Name() string {
 
 // Init initializes the VertexAI Model Garden for Anthropic plugin and all its known models.
 // After calling Init, you may call [DefineModel] to create and register any additional models.
-func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
+func (a *Anthropic) Init(ctx context.Context) ([]core.AnyAction, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
@@ -70,7 +70,7 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 
 	// Claude models in VertexAI cannot be listed using the Anthropic SDK
 	// Models must be defined manually
-	var actions []api.Action
+	var actions []core.AnyAction
 	for name, opts := range AnthropicModels {
 		// The catalog stores bare display names ("Claude Opus 4.6"). Prefix
 		// the provider so these sit alongside the other Vertex AI models in a
@@ -85,7 +85,7 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 // AnthropicModel returns the [ai.Model] with the given id.
 // It returns nil if the model was not defined
 func AnthropicModel(g *genkit.Genkit, id string) *ai.Model {
-	return genkit.LookupModel(g, api.NewName(provider, id))
+	return genkit.LookupModel(g, core.NewName(provider, id))
 }
 
 // DefineModel builds a Model Garden Claude model and returns it. It does not

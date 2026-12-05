@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -93,7 +93,7 @@ type FormatHandler interface {
 }
 
 // ConfigureFormats registers default formats in the registry
-func ConfigureFormats(reg api.Registry) {
+func ConfigureFormats(reg core.Registry) {
 	DefineFormats(reg, DEFAULT_FORMATS...)
 }
 
@@ -101,14 +101,14 @@ func ConfigureFormats(reg api.Registry) {
 // method. It panics if a format with that name is already registered, which
 // includes the built-in formats registered by [ConfigureFormats], so a format
 // cannot be replaced once defined.
-func DefineFormats(r api.Registry, formatters ...Formatter) {
+func DefineFormats(r core.Registry, formatters ...Formatter) {
 	for _, f := range formatters {
 		r.RegisterValue("/format/"+f.Name(), f)
 	}
 }
 
 // resolveFormat returns a [Formatter], either a default one or one from the registry.
-func resolveFormat(reg api.Registry, schema map[string]any, format string) (Formatter, error) {
+func resolveFormat(reg core.Registry, schema map[string]any, format string) (Formatter, error) {
 	var formatter any
 	if format == "" {
 		if schema != nil {

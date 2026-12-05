@@ -32,7 +32,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
@@ -221,7 +221,7 @@ func TestResolveActionSendsTheIDItWasGiven(t *testing.T) {
 		"claude-not-yet-released",  // an ID no catalog knows
 	} {
 		t.Run(id, func(t *testing.T) {
-			action := a.ResolveAction(api.ActionTypeModel, id)
+			action := a.ResolveAction(core.ActionTypeModel, id)
 			if action == nil {
 				t.Fatal("ResolveAction() = nil, want a model")
 			}
@@ -231,7 +231,7 @@ func TestResolveActionSendsTheIDItWasGiven(t *testing.T) {
 		})
 	}
 
-	if got := a.ResolveAction(api.ActionTypeEmbedder, "anything"); got != nil {
+	if got := a.ResolveAction(core.ActionTypeEmbedder, "anything"); got != nil {
 		t.Errorf("ResolveAction(embedder) = %v, want nil (models are all this plugin serves)", got)
 	}
 }
@@ -453,7 +453,7 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	if genkit.LookupAction(g, api.KeyFromName(api.ActionTypeModel, "anthropic/"+name)) != nil {
+	if genkit.LookupAction(g, core.KeyFromName(core.ActionTypeModel, "anthropic/"+name)) != nil {
 		t.Fatalf("model %q registered before anything resolved it", name)
 	}
 

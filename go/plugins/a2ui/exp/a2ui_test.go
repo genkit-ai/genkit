@@ -721,13 +721,8 @@ func TestDescriptionsUseTheDedicatedTag(t *testing.T) {
 // its own config off the registered prototype, so an option one call sets must
 // not leak into the next.
 func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
-	r := newTestRegistry(t)
+	r := genkit.MustInit(t.Context(), genkit.WithPlugins(&A2UI{}))
 	m, captured := echoModel(t, r, "test/echo", "ok")
-	descs, err := (&A2UI{}).Middlewares(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	genkit.RegisterAction(r, descs[0])
 
 	injectedSystem := func(config map[string]any) bool {
 		t.Helper()

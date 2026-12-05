@@ -30,7 +30,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -720,7 +720,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	var listed *api.ActionDesc
+	var listed *core.ActionDesc
 	gotDescs, err := plugin.ListActions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -769,7 +769,7 @@ func TestConstrainedSupport(t *testing.T) {
 	plugin := &xai.XAI{}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	constrained := func(a api.Action) ai.ConstrainedSupport {
+	constrained := func(a core.AnyAction) ai.ConstrainedSupport {
 		t.Helper()
 		supports := a.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
 		got, _ := supports["constrained"].(ai.ConstrainedSupport)
@@ -795,7 +795,7 @@ func TestConstrainedSupport(t *testing.T) {
 	}
 
 	// A model xAI adds later may sit outside the Grok 4 family.
-	resolved := plugin.ResolveAction(api.ActionTypeModel, "grok-not-yet-released")
+	resolved := plugin.ResolveAction(core.ActionTypeModel, "grok-not-yet-released")
 	if resolved == nil {
 		t.Fatal("ResolveAction returned nil for an unknown model")
 	}

@@ -26,7 +26,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 func TestStreamFlow(t *testing.T) {
@@ -354,7 +353,7 @@ type pluginWithTool struct{}
 
 func (p *pluginWithTool) Name() string { return "toolplugin" }
 
-func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
+func (p *pluginWithTool) Init(ctx context.Context) ([]core.AnyAction, error) {
 	model := ai.NewModel("toolplugin/model", nil,
 		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
@@ -363,12 +362,12 @@ func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
 		func(ctx context.Context, in string) (string, error) {
 			return in + "!", nil
 		})
-	return []api.Action{model, tool}, nil
+	return []core.AnyAction{model, tool}, nil
 }
 
 // A plugin ships tools the same way it ships models: by returning them in its
 // action slice. This is the shape the core package documentation prescribes,
-// and it only compiles because *ai.Tool satisfies api.Action.
+// and it only compiles because *ai.Tool satisfies core.AnyAction.
 func TestListTools(t *testing.T) {
 	g := MustInit(context.Background())
 	echo := func(ctx context.Context, in string) (string, error) { return in, nil }
@@ -409,8 +408,8 @@ func TestPluginCanReturnTools(t *testing.T) {
 
 type namedPlugin string
 
-func (p namedPlugin) Name() string                             { return string(p) }
-func (namedPlugin) Init(context.Context) ([]api.Action, error) { return nil, nil }
+func (p namedPlugin) Name() string                                 { return string(p) }
+func (namedPlugin) Init(context.Context) ([]core.AnyAction, error) { return nil, nil }
 
 // Repeated WithPlugins options add up, so a helper can extend a base list.
 func TestWithPluginsAccumulates(t *testing.T) {
@@ -429,7 +428,7 @@ type failingPlugin struct{}
 
 func (failingPlugin) Name() string { return "failing" }
 
-func (failingPlugin) Init(context.Context) ([]api.Action, error) {
+func (failingPlugin) Init(context.Context) ([]core.AnyAction, error) {
 	return nil, errors.New("no credentials")
 }
 
@@ -437,7 +436,7 @@ type panickingPlugin struct{}
 
 func (panickingPlugin) Name() string { return "panicky" }
 
-func (panickingPlugin) Init(context.Context) ([]api.Action, error) { panic("plugin bug") }
+func (panickingPlugin) Init(context.Context) ([]core.AnyAction, error) { panic("plugin bug") }
 
 func TestInitReturnsErrors(t *testing.T) {
 	ctx := context.Background()

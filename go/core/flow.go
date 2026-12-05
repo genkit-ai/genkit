@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -30,6 +29,7 @@ import (
 // A Flow is a user-defined Action. A Flow[In, Out, Stream] represents a function from In to Out.
 // The Stream parameter is for flows that support streaming: providing their results incrementally.
 type Flow[In, Out, Stream any] struct {
+	regBinder
 	// action is a named field rather than an embedded one: callers cannot
 	// replace it, nothing is promoted, and the methods declared on Flow, all
 	// of which godoc shows, are its whole surface.
@@ -54,18 +54,22 @@ type flowContext struct {
 
 // NewFlow creates a Flow that runs fn without registering it. fn takes an input of type In and returns an output of type Out.
 func NewFlow[In, Out any](name string, fn Func[In, Out]) *Flow[In, Out, struct{}] {
-	return &Flow[In, Out, struct{}]{NewAction(api.ActionTypeFlow, name, nil, func(ctx context.Context, input In) (Out, error) {
+	act := NewAction(ActionTypeFlow, name, nil, func(ctx context.Context, input In) (Out, error) {
 		fc := &flowContext{
 			flowName: name,
 		}
 		ctx = flowContextKey.NewContext(ctx, fc)
 		return fn(ctx, input)
-	})}
+	})
+	return &Flow[In, Out, struct{}]{
+		regBinder: base.NewRegisterBinder(func(r any) { act.register(r.(Registry)) }),
+		action:    act,
+	}
 }
 
 // NewStreamingFlow creates a streaming Flow that runs fn without registering it.
 func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
-	return &Flow[In, Out, Stream]{NewStreamingAction(api.ActionTypeFlow, name, nil, func(ctx context.Context, input In, cb func(context.Context, Stream) error) (Out, error) {
+	act := NewStreamingAction(ActionTypeFlow, name, nil, func(ctx context.Context, input In, cb func(context.Context, Stream) error) (Out, error) {
 		fc := &flowContext{
 			flowName: name,
 		}
@@ -74,7 +78,11 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingFunc[In, Out
 			cb = func(context.Context, Stream) error { return nil }
 		}
 		return fn(ctx, input, cb)
-	})}
+	})
+	return &Flow[In, Out, Stream]{
+		regBinder: base.NewRegisterBinder(func(r any) { act.register(r.(Registry)) }),
+		action:    act,
+	}
 }
 
 // Run runs fn as a step of the current flow and returns what fn returns. It
@@ -120,16 +128,12 @@ func (f *Flow[In, Out, Stream]) Name() string {
 }
 
 // Desc returns the flow's action descriptor: its name, schemas, and metadata.
-func (f *Flow[In, Out, Stream]) Desc() api.ActionDesc { return f.action.Desc() }
-
-// Register registers the flow with r, making it available to lookups and to
-// the Dev UI.
-func (f *Flow[In, Out, Stream]) Register(r api.Registry) { f.action.Register(r) }
+func (f *Flow[In, Out, Stream]) Desc() ActionDesc { return f.action.Desc() }
 
 // RunJSON runs the flow with JSON-encoded input and returns the JSON-encoded
 // output. The framework calls it to serve the flow; application code calls
 // [Flow.Run] or [Flow.Stream].
-func (f *Flow[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (api.RunResult, error) {
+func (f *Flow[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (RunResult, error) {
 	return f.action.RunJSON(ctx, input, cb)
 }
 

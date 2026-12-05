@@ -20,7 +20,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
@@ -570,7 +570,7 @@ func (t *mockTool) RunRawMultipart(ctx context.Context, input any) (*MultipartTo
 	return nil, nil
 }
 
-func (t *mockTool) Register(r api.Registry) {
+func (t *mockTool) registerTool(r core.Registry) {
 }
 
 func TestWithInputSchemaName(t *testing.T) {

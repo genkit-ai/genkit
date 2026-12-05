@@ -31,7 +31,7 @@ import (
 
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // listingTimeout bounds a model listing, which serves the Dev UI and must
@@ -139,7 +139,7 @@ type SystemOne struct {
 	// listed is the last list of actions, listErr the error of the listing
 	// that produced it, and listedUntil when it goes stale.
 	listMu      sync.Mutex
-	listed      []api.ActionDesc
+	listed      []core.ActionDesc
 	listErr     error
 	listedUntil time.Time
 }
@@ -195,15 +195,15 @@ type preset struct {
 // a gateway's session_id or trace.
 type Config = systemone.Config
 
-// Name implements [api.Plugin].
+// Name implements [core.Plugin].
 func (s *SystemOne) Name() string { return s.provider() }
 
-// Init implements [api.Plugin]. It builds the client, and returns an error
+// Init implements [core.Plugin]. It builds the client, and returns an error
 // without a provider name or a base URL, or without a key or an account ID
 // for a server that requires one, since every request would fail, and when
 // Models names one model twice. No actions are registered up front:
 // models resolve by name.
-func (s *SystemOne) Init(ctx context.Context) ([]api.Action, error) {
+func (s *SystemOne) Init(ctx context.Context) ([]core.AnyAction, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Provider == "" {
@@ -270,13 +270,13 @@ func rooted(path string) string {
 	return "/" + path
 }
 
-// ListActions implements [api.DynamicPlugin]. It lists the models in
+// ListActions implements [core.DynamicPlugin]. It lists the models in
 // Models together with the ones the server's listing names. A listing that
 // fails or takes too long returns its error with the models in Models, so
 // the Dev UI still shows them while offline. A listing is kept for a few minutes, and a
 // failed one is not tried again for a minute, so the Dev UI does not wait
 // on the server each time it lists actions.
-func (s *SystemOne) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (s *SystemOne) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	c := s.initialized()
 	if c == nil {
 		return nil, nil
@@ -290,7 +290,7 @@ func (s *SystemOne) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 	ids := append(slices.Collect(maps.Keys(s.models)), listed...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	actions := make([]api.ActionDesc, 0, len(ids))
+	actions := make([]core.ActionDesc, 0, len(ids))
 	for _, id := range ids {
 		actions = append(actions, s.newModel(c, id).Desc())
 	}
@@ -320,11 +320,11 @@ func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string,
 	return ids, listingTTL, nil
 }
 
-// ResolveAction implements [api.DynamicPlugin]. Models are the only action
+// ResolveAction implements [core.DynamicPlugin]. Models are the only action
 // type served. The ID is forwarded as given; whether it exists is for the
 // server to say when the first request is made.
-func (s *SystemOne) ResolveAction(atype api.ActionType, id string) api.Action {
-	if atype != api.ActionTypeModel {
+func (s *SystemOne) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+	if atype != core.ActionTypeModel {
 		return nil
 	}
 	c := s.initialized()
@@ -343,7 +343,7 @@ func (s *SystemOne) ResolveAction(atype api.ActionType, id string) api.Action {
 // the full name is the usual way to pick the model.
 func (s *SystemOne) ModelRef(id string, config *Config) ai.ModelRef {
 	provider := s.provider()
-	name := api.NewName(provider, trimProvider(provider, id))
+	name := core.NewName(provider, trimProvider(provider, id))
 	if config == nil {
 		return ai.NewModelRef(name, nil)
 	}
@@ -376,7 +376,7 @@ func (s *SystemOne) newModel(c *systemone.Client, id string) *ai.Model {
 	reads := func(plugin, model MediaSupport) bool {
 		return cmp.Or(model, plugin) == MediaSupported
 	}
-	return systemone.NewModel(c, api.NewName(c.Endpoint.Name, id), id, systemone.Spec{Label: label, Reads: systemone.Reads{
+	return systemone.NewModel(c, core.NewName(c.Endpoint.Name, id), id, systemone.Spec{Label: label, Reads: systemone.Reads{
 		Images: reads(s.media[0], spec.Images),
 		Audio:  reads(s.media[1], spec.Audio),
 		Video:  reads(s.media[2], spec.Video),

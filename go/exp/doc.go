@@ -28,6 +28,13 @@ can churn without touching genkit's stable namespace. It currently provides:
     [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns.
     [DefineRemoteAgent] registers an agent that another Genkit app serves this
     way, so it resolves by name like one defined here.
+  - Agent types and options: [Agent], [AgentOption], [SessionRunner],
+    [SessionStore], and [AgentHandle], which [LookupAgent] and [NewRemoteAgent]
+    return for callers that know an agent only by name. Session store
+    implementations live in
+    [github.com/genkit-ai/genkit-go/v2/exp/localstore].
+  - [Observer], which watches every model call under a context, nested
+    generates and subagents included.
 
 Every constructor here requires opting in: initialize Genkit with
 [genkit.WithExperimental], or the constructors panic with a message explaining

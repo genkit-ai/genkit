@@ -14,20 +14,20 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package core
+package core_test
 
 import (
 	"context"
 	"reflect"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 func TestNewActionOf(t *testing.T) {
 	t.Run("nil options infers schemas", func(t *testing.T) {
-		a := NewAction(api.ActionTypeCustom, "double", nil,
+		a := core.NewAction(core.ActionTypeCustom, "double", nil,
 			func(ctx context.Context, n int) (int, error) { return n * 2, nil })
 
 		got, err := a.Run(context.Background(), 5, nil)
@@ -48,7 +48,7 @@ func TestNewActionOf(t *testing.T) {
 	})
 
 	t.Run("description field wins over metadata", func(t *testing.T) {
-		a := NewAction(api.ActionTypeCustom, "desc", &ActionOptions{
+		a := core.NewAction(core.ActionTypeCustom, "desc", &core.ActionOptions{
 			Description: "explicit",
 			Metadata:    map[string]any{"description": "from metadata"},
 		}, func(ctx context.Context, in struct{}) (bool, error) { return true, nil })
@@ -64,7 +64,7 @@ func TestNewActionOf(t *testing.T) {
 	})
 
 	t.Run("description falls back to metadata", func(t *testing.T) {
-		a := NewAction(api.ActionTypeCustom, "desc-meta", &ActionOptions{
+		a := core.NewAction(core.ActionTypeCustom, "desc-meta", &core.ActionOptions{
 			Metadata: map[string]any{"description": "from metadata"},
 		}, func(ctx context.Context, in struct{}) (bool, error) { return true, nil })
 
@@ -77,11 +77,11 @@ func TestNewActionOf(t *testing.T) {
 		in := map[string]any{"type": "string", "title": "in"}
 		out := map[string]any{"type": "string", "title": "out"}
 		stream := map[string]any{"type": "string", "title": "stream"}
-		a := NewStreamingAction(api.ActionTypeCustom, "override", &ActionOptions{
+		a := core.NewStreamingAction(core.ActionTypeCustom, "override", &core.ActionOptions{
 			InputSchema:  in,
 			OutputSchema: out,
 			StreamSchema: stream,
-		}, func(ctx context.Context, s string, cb StreamCallback[string]) (string, error) {
+		}, func(ctx context.Context, s string, cb core.StreamCallback[string]) (string, error) {
 			return s, nil
 		})
 
@@ -98,8 +98,8 @@ func TestNewActionOf(t *testing.T) {
 	})
 
 	t.Run("streaming action infers stream schema", func(t *testing.T) {
-		a := NewStreamingAction(api.ActionTypeCustom, "streamer", nil,
-			func(ctx context.Context, n int, cb StreamCallback[string]) (int, error) {
+		a := core.NewStreamingAction(core.ActionTypeCustom, "streamer", nil,
+			func(ctx context.Context, n int, cb core.StreamCallback[string]) (int, error) {
 				return n, nil
 			})
 
@@ -110,10 +110,11 @@ func TestNewActionOf(t *testing.T) {
 
 	t.Run("register makes the action resolvable", func(t *testing.T) {
 		r := registry.New()
-		NewAction(api.ActionTypeCustom, "registered", nil,
-			func(ctx context.Context, s string) (string, error) { return s, nil }).Register(r)
+		a := core.NewAction(core.ActionTypeCustom, "registered", nil,
+			func(ctx context.Context, s string) (string, error) { return s, nil })
+		registry.Register(r, a)
 
-		if a := ResolveActionFor[string, string, struct{}](r, api.ActionTypeCustom, "registered"); a == nil {
+		if a := registry.ResolveActionFor[string, string, struct{}](r, core.ActionTypeCustom, "registered"); a == nil {
 			t.Error("action not resolvable after Register")
 		}
 	})
@@ -127,8 +128,8 @@ func TestNewActionOf(t *testing.T) {
 // the metadata map, which may be caller-owned and shared across concurrent
 // requests.
 func TestRegisterClearsDynamicMarker(t *testing.T) {
-	newDynamic := func(name string, metadata map[string]any) *Action[string, string, struct{}] {
-		return NewAction(api.ActionTypeCustom, name, &ActionOptions{Metadata: metadata},
+	newDynamic := func(name string, metadata map[string]any) *core.Action[string, string, struct{}] {
+		return core.NewAction(core.ActionTypeCustom, name, &core.ActionOptions{Metadata: metadata},
 			func(ctx context.Context, s string) (string, error) { return s, nil })
 	}
 
@@ -139,7 +140,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		if v, ok := a.Desc().Metadata["dynamic"]; !ok || v != true {
 			t.Fatalf("unregistered action missing dynamic marker: %v", a.Desc().Metadata)
 		}
-		a.Register(r)
+		registry.Register(r, a)
 		if _, ok := a.Desc().Metadata["dynamic"]; ok {
 			t.Errorf("registered action still carries dynamic marker: %v", a.Desc().Metadata)
 		}
@@ -149,7 +150,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		child := registry.New().NewChild()
 		a := newDynamic("detached", map[string]any{"dynamic": true})
 
-		a.Register(child)
+		registry.Register(child, a)
 		if v, ok := a.Desc().Metadata["dynamic"]; !ok || v != true {
 			t.Errorf("child registration stripped the dynamic marker: %v", a.Desc().Metadata)
 		}
@@ -160,7 +161,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		metadata := map[string]any{"dynamic": true, "keep": "me"}
 		a := newDynamic("detached", metadata)
 
-		a.Register(r)
+		registry.Register(r, a)
 		if v, ok := metadata["dynamic"]; !ok || v != true {
 			t.Errorf("Register mutated the caller's metadata map: %v", metadata)
 		}
@@ -175,7 +176,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		a := newDynamic("one", shared)
 		b := newDynamic("two", shared)
 
-		a.Register(r)
+		registry.Register(r, a)
 		if _, ok := b.Desc().Metadata["dynamic"]; !ok {
 			t.Errorf("registering one action stripped the marker from its sibling: %v", b.Desc().Metadata)
 		}

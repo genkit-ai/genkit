@@ -24,15 +24,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
@@ -334,8 +331,8 @@ func TestReflectionServerV2_ListActions(t *testing.T) {
 	defer m.close()
 
 	g := MustInit(context.Background())
-	defineTestAction(g.reg, "test/inc", api.ActionTypeCustom, nil, nil, inc)
-	defineTestAction(g.reg, "test/dec", api.ActionTypeCustom, nil, nil, dec)
+	defineTestAction(g.reg, "test/inc", core.ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g.reg, "test/dec", core.ActionTypeCustom, nil, nil, dec)
 
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
@@ -438,7 +435,7 @@ func TestReflectionServerV2_RunAction(t *testing.T) {
 	defer m.close()
 
 	g := MustInit(context.Background())
-	defineTestAction(g.reg, "test/inc", api.ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g.reg, "test/inc", core.ActionTypeCustom, nil, nil, inc)
 
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
@@ -563,7 +560,7 @@ func TestReflectionServerV2_StreamingRunAction(t *testing.T) {
 		}
 		return x, nil
 	}
-	defineTestStreamingAction(g.reg, "test/streaming", api.ActionTypeCustom, nil, nil, streamInc)
+	defineTestStreamingAction(g.reg, "test/streaming", core.ActionTypeCustom, nil, nil, streamInc)
 
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
@@ -658,7 +655,7 @@ func TestReflectionServerV2_CancelAction(t *testing.T) {
 
 	g := MustInit(context.Background())
 	started := make(chan struct{})
-	defineTestAction(g.reg, "test/slow", api.ActionTypeCustom, nil, nil,
+	defineTestAction(g.reg, "test/slow", core.ActionTypeCustom, nil, nil,
 		func(ctx context.Context, _ any) (any, error) {
 			close(started)
 			<-ctx.Done()
@@ -727,7 +724,7 @@ func TestReflectionServerV2_BidiRunAction(t *testing.T) {
 		Prefix string `json:"prefix"`
 	}
 
-	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-echo", nil,
+	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-echo", nil,
 		func(ctx context.Context, cfg initConfig, inCh <-chan string, outCh chan<- string) (string, error) {
 			var n int
 			for chunk := range inCh {
@@ -818,88 +815,6 @@ loop:
 	}
 }
 
-func TestReflectionServerV2_PromptAgentRejectsEmptyStreamInput(t *testing.T) {
-	m := newFakeManager(t)
-	defer m.close()
-
-	g := MustInit(context.Background())
-	var modelCalls atomic.Int64
-	DefineModel(g, "test/agent-empty-guard", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
-		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-			modelCalls.Add(1)
-			return &ai.ModelResponse{Message: ai.NewModelTextMessage("unexpected")}, nil
-		},
-	)
-	aix.DefineAgent[any](g.reg, "promptAgent", aix.InlinePrompt{ai.WithModelName("test/agent-empty-guard")})
-
-	ctx, cancel := startRuntime(t, g, m)
-	defer cancel()
-
-	conn := m.waitForConnection(t)
-	m.ackRegister(t, ctx, conn)
-
-	m.write(t, ctx, conn, map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "runAction",
-		"params": map[string]any{
-			"key":         "/agent/promptAgent",
-			"streamInput": true,
-		},
-		"id": "agent-empty-1",
-	})
-	m.write(t, ctx, conn, map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "sendInputStreamChunk",
-		"params":  map[string]any{"requestId": "agent-empty-1", "chunk": map[string]any{}},
-	})
-	m.write(t, ctx, conn, map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "endInputStream",
-		"params":  map[string]any{"requestId": "agent-empty-1"},
-	})
-
-	deadline := time.After(5 * time.Second)
-	for {
-		select {
-		case <-deadline:
-			t.Fatal("timed out waiting for response")
-		default:
-		}
-		msg := m.read(t, ctx, conn)
-		if msg["method"] == "runActionState" {
-			continue // ignore notifications (e.g., runActionState)
-		}
-		if errObj, ok := msg["error"].(map[string]any); ok {
-			t.Fatalf("expected failed agent output, got error: %v", errObj)
-		}
-		result, ok := msg["result"].(map[string]any)
-		if !ok {
-			t.Fatalf("expected result object, got %v", msg)
-		}
-		output, ok := result["result"].(map[string]any)
-		if !ok {
-			t.Fatalf("expected agent output object, got %v", result["result"])
-		}
-		if output["finishReason"] != "failed" {
-			t.Errorf("finishReason = %v, want failed", output["finishReason"])
-		}
-		errObj, ok := output["error"].(map[string]any)
-		if !ok {
-			t.Fatalf("expected agent output error, got %v", output["error"])
-		}
-		if errObj["status"] != string(status.InvalidArgument) {
-			t.Errorf("error status = %v, want %s", errObj["status"], status.InvalidArgument)
-		}
-		if !strings.Contains(errObj["message"].(string), "message") {
-			t.Errorf("error message = %q, want substring %q", errObj["message"], "message")
-		}
-		if got := modelCalls.Load(); got != 0 {
-			t.Fatalf("model calls = %d, want 0", got)
-		}
-		return
-	}
-}
-
 func toJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -923,7 +838,7 @@ func TestReflectionServerV2_BidiRunActionDropsAfterEnd(t *testing.T) {
 	var seenMu sync.Mutex
 	var seen []string
 
-	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-record", nil,
+	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-record", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for chunk := range inCh {
 				seenMu.Lock()
@@ -1007,7 +922,7 @@ func TestReflectionServerV2_BidiRunActionErrors(t *testing.T) {
 
 	g := MustInit(context.Background())
 
-	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-fail", nil,
+	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-fail", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}
@@ -1066,7 +981,7 @@ func TestReflectionServerV2_BidiInvalidChunkFailsRun(t *testing.T) {
 
 	g := MustInit(context.Background())
 
-	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-strict", nil,
+	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-strict", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for {
 				select {
@@ -1199,7 +1114,7 @@ func TestReflectionServerV2_BidiRunActionNoStream(t *testing.T) {
 
 	g := MustInit(context.Background())
 
-	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-quiet", nil,
+	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-quiet", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			var last string
 			for chunk := range inCh {
@@ -1279,7 +1194,7 @@ func TestReflectionServerV2_BidiInputClosedOnDisconnect(t *testing.T) {
 	g := MustInit(context.Background())
 
 	inputEnded := make(chan struct{})
-	defineTestBidiAction(g.reg, api.ActionTypeCustom, "test/bidi-hang", nil,
+	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-hang", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}

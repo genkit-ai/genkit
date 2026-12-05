@@ -32,7 +32,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal"
@@ -626,7 +626,7 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, fmt.Sprintf("action not found: %s", params.Key), nil)
 		return
 	}
-	bidi, ok := action.(api.BidiAction)
+	bidi, ok := action.(core.AnyBidiAction)
 	if !ok {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, fmt.Sprintf("action %s does not support bidirectional streaming", params.Key), nil)
 		return
@@ -647,7 +647,7 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 		actionCtx = actionctx.With(actionCtx, contextMap)
 	}
 
-	conn, err := bidi.ConnectJSON(actionCtx, &api.BidiJSONOptions{Init: params.Init})
+	conn, err := bidi.ConnectJSON(actionCtx, &core.BidiJSONOptions{Init: params.Init})
 	if err != nil {
 		s.sendErrorResponse(req.ID, jsonRPCServerError, err.Error(), nil)
 		return
@@ -782,7 +782,7 @@ func (s *reflectionServerV2) lookupBidiSession(id string) *bidiSession {
 // All input events (chunks plus a terminating close) are queued in arrival
 // order from the read loop. The session is pre-registered before the action
 // starts initializing, so events that arrive early simply accumulate; once
-// the handler has created the underlying api.BidiJSONConnection it starts a
+// the handler has created the underlying core.BidiJSONConnection it starts a
 // run worker goroutine that drains the queue into the connection in order.
 //
 // The queue is unbounded so that enqueueing never blocks the WebSocket read
@@ -811,7 +811,7 @@ func newBidiSession() *bidiSession {
 
 // run forwards queued events to the connection in order. Returns after a
 // close event or when the session is stopped.
-func (s *bidiSession) run(conn api.BidiJSONConnection) {
+func (s *bidiSession) run(conn core.BidiJSONConnection) {
 	for {
 		ev, ok := s.next()
 		if !ok {

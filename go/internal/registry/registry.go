@@ -24,7 +24,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
@@ -38,9 +38,9 @@ type Registry struct {
 	base.RegistrySeal
 	mu        sync.RWMutex
 	resolveMu sync.RWMutex
-	parent    api.Registry
-	actions   map[string]api.Action
-	plugins   map[string]api.Plugin
+	parent    core.Registry
+	actions   map[string]core.AnyAction
+	plugins   map[string]core.Plugin
 	schemas   map[string]map[string]any
 	values    map[string]any // Values can truly be anything.
 	dotprompt *dotprompt.Dotprompt
@@ -49,8 +49,8 @@ type Registry struct {
 // New creates a new root registry.
 func New() *Registry {
 	r := &Registry{
-		actions: map[string]api.Action{},
-		plugins: map[string]api.Plugin{},
+		actions: map[string]core.AnyAction{},
+		plugins: map[string]core.Plugin{},
 		values:  map[string]any{},
 		schemas: make(map[string]map[string]any),
 	}
@@ -82,14 +82,26 @@ func New() *Registry {
 	return r
 }
 
+// Register registers action with r. First-party actions carrying an internal
+// [base.RegisterBinder] run their full registration hook (binding schema
+// lookup, stripping dynamic markers, and registering companion keys); any other
+// [core.AnyAction] is registered directly under its descriptor key.
+func Register(r core.Registry, action core.AnyAction) {
+	if rb, ok := action.(base.Registerable); ok {
+		base.Register(r, rb)
+		return
+	}
+	r.RegisterAction(action.Desc().Key, action)
+}
+
 // NewChild creates a new child registry that inherits from this registry.
 // Child registries are cheap to create and will fall back to the parent
 // for lookups if a value is not found in the child.
-func (r *Registry) NewChild() api.Registry {
+func (r *Registry) NewChild() core.Registry {
 	child := &Registry{
 		parent:    r,
-		actions:   map[string]api.Action{},
-		plugins:   map[string]api.Plugin{},
+		actions:   map[string]core.AnyAction{},
+		plugins:   map[string]core.Plugin{},
 		values:    map[string]any{},
 		schemas:   make(map[string]map[string]any),
 		dotprompt: r.dotprompt,
@@ -104,7 +116,7 @@ func (r *Registry) IsChild() bool {
 
 // RegisterPlugin records the plugin in the registry.
 // It panics if a plugin with the same name is already registered.
-func (r *Registry) RegisterPlugin(name string, p api.Plugin) {
+func (r *Registry) RegisterPlugin(name string, p core.Plugin) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.plugins[name]; ok {
@@ -117,7 +129,7 @@ func (r *Registry) RegisterPlugin(name string, p api.Plugin) {
 // RegisterAction records the action in the registry.
 // It panics if an action with the same type, provider and name is already
 // registered.
-func (r *Registry) RegisterAction(key string, action api.Action) {
+func (r *Registry) RegisterAction(key string, action core.AnyAction) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.actions[key]; ok {
@@ -160,7 +172,7 @@ func (r *Registry) LookupSchema(name string) map[string]any {
 // LookupPlugin returns the plugin for the given name.
 // It first checks the current registry, then falls back to the parent if not found.
 // Returns nil if the plugin is not found in the registry hierarchy.
-func (r *Registry) LookupPlugin(name string) api.Plugin {
+func (r *Registry) LookupPlugin(name string) core.Plugin {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -223,7 +235,7 @@ func (r *Registry) LookupValue(name string) any {
 
 // LookupAction returns the action for the given key.
 // It first checks the current registry, then falls back to the parent if not found.
-func (r *Registry) LookupAction(key string) api.Action {
+func (r *Registry) LookupAction(key string) core.AnyAction {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -242,9 +254,9 @@ func (r *Registry) LookupAction(key string) api.Action {
 // Returns the action if found, or nil if not found.
 // This method is safe to call concurrently and uses a single mutex to serialize all resolution operations.
 // The resolved action is registered and then the requested key is looked up
-// again, so a plugin may return an action bundle whose Register covers the
-// requested key among others (see [api.DynamicPlugin]).
-func (r *Registry) ResolveAction(key string) api.Action {
+// again, so a plugin may return an action bundle whose registration covers the
+// requested key among others (see [core.DynamicPlugin]).
+func (r *Registry) ResolveAction(key string) core.AnyAction {
 	action := r.LookupAction(key)
 	if action != nil {
 		return action
@@ -258,7 +270,7 @@ func (r *Registry) ResolveAction(key string) api.Action {
 		return action
 	}
 
-	typ, provider, name := api.ParseKey(key)
+	typ, provider, name := core.ParseKey(key)
 	if typ == "" || name == "" {
 		slog.Debug("cannot resolve action with malformed key", "key", key)
 		return nil
@@ -266,10 +278,10 @@ func (r *Registry) ResolveAction(key string) api.Action {
 
 	plugins := r.ListPlugins()
 	for _, plugin := range plugins {
-		if dp, ok := plugin.(api.DynamicPlugin); ok && dp.Name() == provider {
+		if dp, ok := plugin.(core.DynamicPlugin); ok && dp.Name() == provider {
 			resolvedAction := dp.ResolveAction(typ, name)
 			if resolvedAction != nil {
-				resolvedAction.Register(r)
+				Register(r, resolvedAction)
 			}
 			break
 		}
@@ -278,13 +290,38 @@ func (r *Registry) ResolveAction(key string) api.Action {
 	return r.LookupAction(key)
 }
 
+// ResolveActionFor returns the typed action for the given type and name in r,
+// or nil if there is none. It panics if the action is of the wrong type.
+// Bidi actions are a distinct type; resolve those via [ResolveBidiActionFor].
+func ResolveActionFor[In, Out, Stream any](r core.Registry, atype core.ActionType, name string) *core.Action[In, Out, Stream] {
+	provider, id := core.ParseName(name)
+	key := core.NewKey(atype, provider, id)
+	a := r.ResolveAction(key)
+	if a == nil {
+		return nil
+	}
+	return a.(*core.Action[In, Out, Stream])
+}
+
+// ResolveBidiActionFor returns the bidi action for the given type and name in
+// r, or nil if there is none. It panics if the action is of the wrong type.
+func ResolveBidiActionFor[In, Out, Stream, Init any](r core.Registry, atype core.ActionType, name string) *core.BidiAction[In, Out, Stream, Init] {
+	provider, id := core.ParseName(name)
+	key := core.NewKey(atype, provider, id)
+	a := r.ResolveAction(key)
+	if a == nil {
+		return nil
+	}
+	return a.(*core.BidiAction[In, Out, Stream, Init])
+}
+
 // ListActions returns a list of all registered actions.
 // This includes actions from both the current registry and its parent hierarchy.
 // Child registry actions take precedence over parent actions with the same key.
-func (r *Registry) ListActions() []api.Action {
+func (r *Registry) ListActions() []core.AnyAction {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var actions []api.Action
+	var actions []core.AnyAction
 
 	// recursively check all the registry parents
 	if r.parent != nil {
@@ -311,10 +348,10 @@ func (r *Registry) ListActions() []api.Action {
 // ListPlugins returns a list of all registered plugins.
 // This includes plugins from both the current registry and its parent hierarchy.
 // Child registry plugins take precedence over parent plugins with the same key.
-func (r *Registry) ListPlugins() []api.Plugin {
+func (r *Registry) ListPlugins() []core.Plugin {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var plugins []api.Plugin
+	var plugins []core.Plugin
 
 	// recursively check all the registry parents
 	if r.parent != nil {
@@ -358,7 +395,7 @@ func (r *Registry) ListValues() map[string]any {
 	return allValues
 }
 
-// RegisterPartial adds the partial to the list of partials to the dotprompt instance
+// RegisterPartial adds the partial to the list of partials to the dotprompt instance.
 func (r *Registry) RegisterPartial(name string, source string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -374,7 +411,7 @@ func (r *Registry) RegisterPartial(name string, source string) {
 	r.dotprompt.Partials[name] = source
 }
 
-// RegisterHelper adds a helper function to the dotprompt instance
+// RegisterHelper adds a helper function to the dotprompt instance.
 func (r *Registry) RegisterHelper(name string, fn any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -398,9 +435,9 @@ func (r *Registry) Dotprompt() *dotprompt.Dotprompt {
 }
 
 // Dotprompt returns a clone of r's Dotprompt instance. It is a function and
-// not part of [api.Registry] so that the Dotprompt type stays out of the
+// not part of [core.Registry] so that the Dotprompt type stays out of the
 // public API.
-func Dotprompt(r api.Registry) *dotprompt.Dotprompt {
+func Dotprompt(r core.Registry) *dotprompt.Dotprompt {
 	reg, ok := r.(*Registry)
 	if !ok {
 		panic(fmt.Sprintf("registry.Dotprompt: unsupported registry type %T", r))
@@ -412,7 +449,7 @@ func Dotprompt(r api.Registry) *dotprompt.Dotprompt {
 // registered under that name. A nil schema, or one without such a reference,
 // is returned as it is. A reference to a name that is not registered is an
 // error.
-func ResolveSchema(r api.Registry, schema map[string]any) (map[string]any, error) {
+func ResolveSchema(r core.Registry, schema map[string]any) (map[string]any, error) {
 	if schema == nil {
 		return nil, nil
 	}

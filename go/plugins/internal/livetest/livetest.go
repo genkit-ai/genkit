@@ -63,7 +63,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // gateVar is the environment variable that opts into live tests.
@@ -129,7 +129,7 @@ func runSelected() bool {
 
 // Init returns a Genkit instance with plugins and the experimental surface the
 // agent cases need. Plugin live tests build their instance with it.
-func Init(t *testing.T, plugins ...api.Plugin) *genkit.Genkit {
+func Init(t *testing.T, plugins ...core.Plugin) *genkit.Genkit {
 	t.Helper()
 	return genkit.MustInit(context.Background(),
 		genkit.WithPlugins(plugins...),
@@ -171,7 +171,7 @@ type Suite struct {
 	// BadKeyPlugin is the plugin configured with an API key the provider
 	// rejects, to check that the refusal classifies as UNAUTHENTICATED. Nil
 	// skips the case, for plugins that authenticate ambiently.
-	BadKeyPlugin api.Plugin
+	BadKeyPlugin core.Plugin
 	// Skip maps a case name, as in "generate/tool choice none" or
 	// "compat_oai/extra config passthrough", to the reason the plugin or the
 	// provider cannot pass it.

@@ -19,7 +19,6 @@ package core
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -51,12 +50,27 @@ type action[In, Out, Stream any] = Action[In, Out, Stream]
 
 // BackgroundAction is a background action that can be used to start, check, and cancel background operations.
 // It promotes the start action's methods (Name, Desc, Run, RunJSON), so it can
-// be used anywhere an [api.Action] is accepted.
+// be used anywhere a [core.AnyAction] is accepted.
 type BackgroundAction[In, Out any] struct {
+	regBinder
 	*action[In, *Operation[Out], struct{}]
 
 	check  *Action[*Operation[Out], *Operation[Out], struct{}] // Sub-action that checks the status of a background operation.
 	cancel *Action[*Operation[Out], *Operation[Out], struct{}] // Sub-action that cancels a background operation.
+}
+
+func newBackgroundActionBundle[In, Out any](
+	start *Action[In, *Operation[Out], struct{}],
+	check *Action[*Operation[Out], *Operation[Out], struct{}],
+	cancel *Action[*Operation[Out], *Operation[Out], struct{}],
+) *BackgroundAction[In, Out] {
+	b := &BackgroundAction[In, Out]{
+		action: start,
+		check:  check,
+		cancel: cancel,
+	}
+	b.regBinder = base.NewRegisterBinder(func(r any) { b.register(r.(Registry)) })
+	return b
 }
 
 // Start starts a background operation.
@@ -83,12 +97,12 @@ func (b *BackgroundAction[In, Out]) SupportsCancel() bool {
 	return b.cancel != nil
 }
 
-// Register registers the model with the given registry.
-func (b *BackgroundAction[In, Out]) Register(r api.Registry) {
-	b.action.Register(r)
-	b.check.Register(r)
+// register registers the background action and its check/cancel companions with r.
+func (b *BackgroundAction[In, Out]) register(r Registry) {
+	b.action.register(r)
+	b.check.register(r)
 	if b.cancel != nil {
-		b.cancel.Register(r)
+		b.cancel.register(r)
 	}
 }
 
@@ -127,13 +141,13 @@ func checkOpName(name string) string  { return name + "/check" }
 func cancelOpName(name string) string { return name + "/cancel" }
 
 // NewBackgroundAction creates a new background action without
-// registering it. Register it with [BackgroundAction.Register].
+// registering it. Register it with genkit.RegisterAction.
 //
 // startFn starts an operation; the rest of the operation lifecycle rides in
 // opts: [BackgroundActionOptions.Check] is required and
 // [BackgroundActionOptions.Cancel] is optional.
 func NewBackgroundAction[In, Out any](
-	atype api.ActionType,
+	atype ActionType,
 	name string,
 	opts *BackgroundActionOptions[In, Out],
 	startFn StartOpFunc[In, Out],
@@ -151,7 +165,7 @@ func NewBackgroundAction[In, Out any](
 	// cannot change the action's behavior.
 	checkFn, cancelFn := opts.Check, opts.Cancel
 
-	key := api.KeyFromName(atype, name)
+	key := KeyFromName(atype, name)
 
 	// One inferred Operation schema serves the whole bundle: the start action
 	// outputs an Operation, and the check and cancel actions consume and
@@ -188,7 +202,7 @@ func NewBackgroundAction[In, Out any](
 		OutputSchema: opSchema,
 	}
 
-	checkAction := NewAction(api.ActionTypeCheckOperation, checkOpName(name), opOpts,
+	checkAction := NewAction(ActionTypeCheckOperation, checkOpName(name), opOpts,
 		func(ctx context.Context, op *Operation[Out]) (*Operation[Out], error) {
 			updatedOp, err := checkFn(ctx, op)
 			if err != nil {
@@ -200,7 +214,7 @@ func NewBackgroundAction[In, Out any](
 
 	var cancelAction *Action[*Operation[Out], *Operation[Out], struct{}]
 	if cancelFn != nil {
-		cancelAction = NewAction(api.ActionTypeCancelOperation, cancelOpName(name), opOpts,
+		cancelAction = NewAction(ActionTypeCancelOperation, cancelOpName(name), opOpts,
 			func(ctx context.Context, op *Operation[Out]) (*Operation[Out], error) {
 				cancelledOp, err := cancelFn(ctx, op)
 				if err != nil {
@@ -211,39 +225,31 @@ func NewBackgroundAction[In, Out any](
 			})
 	}
 
-	return &BackgroundAction[In, Out]{
-		action: startAction,
-		check:  checkAction,
-		cancel: cancelAction,
-	}
+	return newBackgroundActionBundle(startAction, checkAction, cancelAction)
 }
 
 // LookupBackgroundAction looks up a background action by key (which includes the action type, provider, and name).
-func LookupBackgroundAction[In, Out any](r api.Registry, key string) *BackgroundAction[In, Out] {
-	atype, provider, id := api.ParseKey(key)
-	name := api.NewName(provider, id)
+func LookupBackgroundAction[In, Out any](r Registry, key string) *BackgroundAction[In, Out] {
+	atype, provider, id := ParseKey(key)
+	name := NewName(provider, id)
 
-	startAction := ResolveActionFor[In, *Operation[Out], struct{}](r, atype, name)
+	startAction := resolveActionFor[In, *Operation[Out], struct{}](r, atype, name)
 	if startAction == nil {
 		return nil
 	}
 
-	checkAction := ResolveActionFor[*Operation[Out], *Operation[Out], struct{}](r, api.ActionTypeCheckOperation, checkOpName(name))
+	checkAction := resolveActionFor[*Operation[Out], *Operation[Out], struct{}](r, ActionTypeCheckOperation, checkOpName(name))
 	if checkAction == nil {
 		return nil
 	}
 
-	cancelAction := ResolveActionFor[*Operation[Out], *Operation[Out], struct{}](r, api.ActionTypeCancelOperation, cancelOpName(name))
+	cancelAction := resolveActionFor[*Operation[Out], *Operation[Out], struct{}](r, ActionTypeCancelOperation, cancelOpName(name))
 
-	return &BackgroundAction[In, Out]{
-		action: startAction,
-		check:  checkAction,
-		cancel: cancelAction,
-	}
+	return newBackgroundActionBundle(startAction, checkAction, cancelAction)
 }
 
 // CheckOperation checks the status of a background operation by looking up the action and calling its Check method.
-func CheckOperation[In, Out any](ctx context.Context, r api.Registry, op *Operation[Out]) (*Operation[Out], error) {
+func CheckOperation[In, Out any](ctx context.Context, r Registry, op *Operation[Out]) (*Operation[Out], error) {
 	if op == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "core.CheckOperation: operation is nil")
 	}

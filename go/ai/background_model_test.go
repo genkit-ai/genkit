@@ -21,7 +21,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
@@ -46,7 +46,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			ModelOptions: ModelOptions{ConfigSchema: configSchema},
 		}, startFn, checkFn)
 
-		var action api.Action = m
+		var action core.AnyAction = m
 
 		props, ok := action.Desc().InputSchema["properties"].(map[string]any)
 		if !ok {
@@ -84,7 +84,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 		if md["team"] != "media" {
 			t.Errorf("caller metadata dropped: %v", md)
 		}
-		if md["type"] != api.ActionTypeBackgroundModel {
+		if md["type"] != core.ActionTypeBackgroundModel {
 			t.Errorf("built-in type key must win over caller metadata, got %v", md["type"])
 		}
 	})
@@ -95,7 +95,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 		}, startFn, checkFn)
 
 		r := registry.New()
-		m.Register(r)
+		registry.Register(r, m)
 		for _, key := range []string{
 			"/background-model/test/bgmodel",
 			"/check-operation/test/bgmodel/check",
@@ -134,7 +134,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 	t.Run("input schema is inferred without a config schema", func(t *testing.T) {
 		m := NewBackgroundModel("test/bgmodel", nil, startFn, checkFn)
 
-		var action api.Action = m
+		var action core.AnyAction = m
 
 		props, ok := action.Desc().InputSchema["properties"].(map[string]any)
 		if !ok {
@@ -152,12 +152,12 @@ func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
 	r := registry.New()
 	ConfigureFormats(r)
 	DefineGenerateAction(r)
-	NewBackgroundModel("test/failing", &BackgroundModelOptions{},
+	registry.Register(r, NewBackgroundModel("test/failing", &BackgroundModelOptions{},
 		func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
 			return &ModelOperation{ID: "op-1", Done: true, Error: status.Errorf(status.ErrInvalidArgument, "bad prompt")}, nil
 		},
 		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil },
-	).Register(r)
+	))
 
 	op, err := GenerateOperation(context.Background(), r, WithModelName("test/failing"), WithPrompt("go"))
 	if err != nil {

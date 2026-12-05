@@ -40,7 +40,6 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
@@ -269,7 +268,7 @@ func TestHandler_BidiInitEnvelope(t *testing.T) {
 	type cfg struct {
 		Prefix string `json:"prefix"`
 	}
-	bidi := core.NewBidiAction(api.ActionTypeCustom, "bidiEcho", nil,
+	bidi := core.NewBidiAction(core.ActionTypeCustom, "bidiEcho", nil,
 		func(ctx context.Context, c cfg, inCh <-chan string, outCh chan<- string) (string, error) {
 			for in := range inCh {
 				outCh <- c.Prefix + in
@@ -566,7 +565,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
 		cases := []struct {
 			name    string
-			flow    api.Action
+			flow    core.AnyAction
 			code    int
 			secrets []string
 		}{
@@ -737,7 +736,7 @@ func (h *recordingHandler) messages(level slog.Level) []string {
 func TestHandler_ClientDisconnectLogging(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) api.Action {
+	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) core.AnyAction {
 		return genkit.DefineStreamingFlow(g, name,
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				if cb != nil {

@@ -36,7 +36,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/google/go-cmp/cmp"
@@ -66,25 +66,25 @@ func newToolTestRegistry(t *testing.T) *registry.Registry {
 
 // defineTestModel builds and registers a model, the two steps
 // genkit.DefineModel fuses for an application.
-func defineTestModel(reg api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
+func defineTestModel(reg core.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
 	m := ai.NewModel(name, opts, withAnyConfig(fn))
-	m.Register(reg)
+	registry.Register(reg, m)
 	return m
 }
 
 // defineTestTool builds and registers a tool, the two steps
 // genkit.DefineTool fuses for an application.
-func defineTestTool[In, Out any](reg api.Registry, name, description string, fn ai.ToolFunc[In, Out]) *ai.Tool[In, Out] {
+func defineTestTool[In, Out any](reg core.Registry, name, description string, fn ai.ToolFunc[In, Out]) *ai.Tool[In, Out] {
 	tl := ai.NewTool(name, description, fn)
-	tl.Register(reg)
+	registry.Register(reg, tl)
 	return tl
 }
 
 // defineTestResumableTool builds and registers a resumable tool, the
 // two steps genkit.DefineResumableTool fuses for an application.
-func defineTestResumableTool[In, Out, Res any](reg api.Registry, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableTool[In, Out, Res] {
+func defineTestResumableTool[In, Out, Res any](reg core.Registry, name, description string, fn ai.ResumableToolFunc[In, Out, Res], opts ...ai.ToolOption) *ai.ResumableTool[In, Out, Res] {
 	tl := ai.NewResumableTool(name, description, fn, opts...)
-	tl.Register(reg)
+	registry.Register(reg, tl)
 	return tl
 }
 
@@ -1392,7 +1392,7 @@ type question struct {
 
 // newQuestionTool builds and registers the pure-question tool: it always
 // pauses, without data, and the answer is its output.
-func newQuestionTool(reg api.Registry) *ai.ResumableTool[question, string, struct{}] {
+func newQuestionTool(reg core.Registry) *ai.ResumableTool[question, string, struct{}] {
 	return defineTestResumableTool(reg, "askUser", "asks the user a question",
 		func(ctx context.Context, _ question, _ *struct{}) (string, error) {
 			return "", tool.Interrupt(ctx, nil)

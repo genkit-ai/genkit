@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package core
+package core_test
 
 import (
 	"bytes"
@@ -26,12 +26,14 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/core/schema"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 )
+
+type noStream = core.StreamCallback[struct{}]
 
 func inc(_ context.Context, x int, _ noStream) (int, error) {
 	return x + 1, nil
@@ -39,7 +41,7 @@ func inc(_ context.Context, x int, _ noStream) (int, error) {
 
 func TestActionRun(t *testing.T) {
 	r := registry.New()
-	a := defineStreamingAction(r, "test/inc", api.ActionTypeCustom, nil, nil, inc)
+	a := defineStreamingAction(r, "test/inc", core.ActionTypeCustom, nil, nil, inc)
 	got, err := a.Run(context.Background(), 3, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +53,7 @@ func TestActionRun(t *testing.T) {
 
 func TestActionRunJSON(t *testing.T) {
 	r := registry.New()
-	a := defineStreamingAction(r, "test/inc", api.ActionTypeCustom, nil, nil, inc)
+	a := defineStreamingAction(r, "test/inc", core.ActionTypeCustom, nil, nil, inc)
 	input := []byte("3")
 	want := []byte("4")
 	got, err := a.RunJSON(context.Background(), input, nil)
@@ -72,7 +74,7 @@ func TestActionRunPartialResult(t *testing.T) {
 
 	t.Run("a partial value rides back with the error", func(t *testing.T) {
 		r := registry.New()
-		a := defineStreamingAction(r, "test/partial", api.ActionTypeCustom, nil, nil,
+		a := defineStreamingAction(r, "test/partial", core.ActionTypeCustom, nil, nil,
 			func(_ context.Context, x int, _ noStream) (int, error) { return x + 1, boom })
 
 		got, err := a.Run(context.Background(), 3, nil)
@@ -94,7 +96,7 @@ func TestActionRunPartialResult(t *testing.T) {
 
 	t.Run("a function that produced nothing yields no result", func(t *testing.T) {
 		r := registry.New()
-		a := defineStreamingAction(r, "test/nothing", api.ActionTypeCustom, nil, nil,
+		a := defineStreamingAction(r, "test/nothing", core.ActionTypeCustom, nil, nil,
 			func(_ context.Context, _ int, _ noStream) (*int, error) { return nil, boom })
 
 		res, err := a.RunJSON(context.Background(), []byte("3"), nil)
@@ -116,7 +118,7 @@ func TestActionRunPartialResult(t *testing.T) {
 func TestActionInvalidInput(t *testing.T) {
 	r := registry.New()
 	// Stricter than the Go type, so a valid int can still violate it.
-	a := defineStreamingAction(r, "test/inc", api.ActionTypeCustom, nil,
+	a := defineStreamingAction(r, "test/inc", core.ActionTypeCustom, nil,
 		map[string]any{"type": "integer", "minimum": 10}, inc)
 
 	tests := []struct {
@@ -172,7 +174,7 @@ func count(ctx context.Context, n int, cb func(context.Context, int) error) (int
 func TestActionStreaming(t *testing.T) {
 	ctx := context.Background()
 	r := registry.New()
-	a := defineStreamingAction(r, "test/count", api.ActionTypeCustom, nil, nil, count)
+	a := defineStreamingAction(r, "test/count", core.ActionTypeCustom, nil, nil, count)
 	const n = 3
 
 	// Non-streaming.
@@ -206,8 +208,8 @@ func TestActionTracing(t *testing.T) {
 	r := registry.New()
 	// An isolated client, so the assertions hold under -count=N.
 	tc := tracingtest.Capture(t)
-	name := api.NewName("test", "TestTracing-inc")
-	a := defineStreamingAction(r, name, api.ActionTypeCustom, nil, nil, inc)
+	name := core.NewName("test", "TestTracing-inc")
+	a := defineStreamingAction(r, name, core.ActionTypeCustom, nil, nil, inc)
 	if _, err := a.Run(context.Background(), 3, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -238,10 +240,10 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input string) (string, error) {
 			return "Hello, " + input, nil
 		}
-		a := NewAction(api.ActionTypeCustom, "greet", nil, fn)
+		a := core.NewAction(core.ActionTypeCustom, "greet", nil, fn)
 
 		if a == nil {
-			t.Fatal("NewAction returned nil")
+			t.Fatal("core.NewAction returned nil")
 		}
 		if a.Name() != "greet" {
 			t.Errorf("Name() = %q, want %q", a.Name(), "greet")
@@ -252,7 +254,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input int) (int, error) {
 			return input * 2, nil
 		}
-		a := NewAction(api.ActionTypeCustom, "double", nil, fn)
+		a := core.NewAction(core.ActionTypeCustom, "double", nil, fn)
 
 		got, err := a.Run(context.Background(), 5, nil)
 		if err != nil {
@@ -273,7 +275,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input any) (string, error) {
 			return "ok", nil
 		}
-		a := NewAction(api.ActionTypeCustom, "withSchema", &ActionOptions{InputSchema: customSchema}, fn)
+		a := core.NewAction(core.ActionTypeCustom, "withSchema", &core.ActionOptions{InputSchema: customSchema}, fn)
 
 		desc := a.Desc()
 		if desc.InputSchema == nil {
@@ -289,7 +291,7 @@ func TestNewAction(t *testing.T) {
 		fn := func(ctx context.Context, input struct{}) (bool, error) {
 			return true, nil
 		}
-		a := NewAction(api.ActionTypeCustom, "withMeta", &ActionOptions{Metadata: meta}, fn)
+		a := core.NewAction(core.ActionTypeCustom, "withMeta", &core.ActionOptions{Metadata: meta}, fn)
 
 		desc := a.Desc()
 		if desc.Description != "A test action" {
@@ -310,10 +312,10 @@ func TestNewStreamingAction(t *testing.T) {
 			}
 			return n, nil
 		}
-		a := NewStreamingAction(api.ActionTypeCustom, "counter", nil, fn)
+		a := core.NewStreamingAction(core.ActionTypeCustom, "counter", nil, fn)
 
 		if a == nil {
-			t.Fatal("NewStreamingAction returned nil")
+			t.Fatal("core.NewStreamingAction returned nil")
 		}
 		if a.Name() != "counter" {
 			t.Errorf("Name() = %q, want %q", a.Name(), "counter")
@@ -331,7 +333,7 @@ func TestNewStreamingAction(t *testing.T) {
 			}
 			return n, nil
 		}
-		a := NewStreamingAction(api.ActionTypeCustom, "streamer", nil, fn)
+		a := core.NewStreamingAction(core.ActionTypeCustom, "streamer", nil, fn)
 
 		var chunks []string
 		got, err := a.Run(context.Background(), 3, func(ctx context.Context, chunk string) error {
@@ -368,7 +370,7 @@ func TestActionDesc(t *testing.T) {
 		}
 
 		r := registry.New()
-		a := defineAction(r, "test/describe", api.ActionTypeCustom, meta, nil, fn)
+		a := defineAction(r, "test/describe", core.ActionTypeCustom, meta, nil, fn)
 
 		desc := a.Desc()
 
@@ -378,8 +380,8 @@ func TestActionDesc(t *testing.T) {
 		if desc.Description != "Test description" {
 			t.Errorf("Description = %q, want %q", desc.Description, "Test description")
 		}
-		if desc.Type != api.ActionTypeCustom {
-			t.Errorf("Type = %v, want %v", desc.Type, api.ActionTypeCustom)
+		if desc.Type != core.ActionTypeCustom {
+			t.Errorf("Type = %v, want %v", desc.Type, core.ActionTypeCustom)
 		}
 		if desc.InputSchema == nil {
 			t.Error("InputSchema is nil")
@@ -408,11 +410,11 @@ func TestActionDesc(t *testing.T) {
 		r.RegisterSchema("AgentResponse", outputSchema)
 
 		fn := func(ctx context.Context, input any) (any, error) { return nil, nil }
-		a := NewAction(api.ActionTypeCustom, "test/refs", &ActionOptions{InputSchema: schema.Ref("AgentRequest")}, fn)
-		// Override the inferred output schema with a $ref so we can test resolution
-		// of OutputSchema as well.
-		a.desc.OutputSchema = schema.Ref("AgentResponse")
-		a.Register(r)
+		a := core.NewAction(core.ActionTypeCustom, "test/refs", &core.ActionOptions{
+			InputSchema:  schema.Ref("AgentRequest"),
+			OutputSchema: schema.Ref("AgentResponse"),
+		}, fn)
+		registry.Register(r, a)
 
 		desc := a.Desc()
 
@@ -434,7 +436,7 @@ func TestActionDesc(t *testing.T) {
 		r := registry.New()
 
 		fn := func(ctx context.Context, input any) (any, error) { return nil, nil }
-		a := defineAction(r, "test/unresolved", api.ActionTypeCustom, nil, schema.Ref("Missing"), fn)
+		a := defineAction(r, "test/unresolved", core.ActionTypeCustom, nil, schema.Ref("Missing"), fn)
 
 		desc := a.Desc()
 
@@ -454,11 +456,11 @@ func TestActionRegister(t *testing.T) {
 		fn := func(ctx context.Context, input string) (string, error) {
 			return input, nil
 		}
-		a := NewAction(api.ActionTypeCustom, "test/register", nil, fn)
+		a := core.NewAction(core.ActionTypeCustom, "test/register", nil, fn)
 
-		a.Register(r)
+		registry.Register(r, a)
 
-		key := api.KeyFromName(api.ActionTypeCustom, "test/register")
+		key := core.KeyFromName(core.ActionTypeCustom, "test/register")
 		found := r.LookupAction(key)
 		if found == nil {
 			t.Error("registered action not found in registry")
@@ -472,12 +474,12 @@ func TestResolveActionFor(t *testing.T) {
 		fn := func(ctx context.Context, input int) (int, error) {
 			return input + 1, nil
 		}
-		defineAction(r, "test/resolvable", api.ActionTypeCustom, nil, nil, fn)
+		defineAction(r, "test/resolvable", core.ActionTypeCustom, nil, nil, fn)
 
-		found := ResolveActionFor[int, int, struct{}](r, api.ActionTypeCustom, "test/resolvable")
+		found := registry.ResolveActionFor[int, int, struct{}](r, core.ActionTypeCustom, "test/resolvable")
 
 		if found == nil {
-			t.Fatal("ResolveActionFor returned nil")
+			t.Fatal("registry.ResolveActionFor returned nil")
 		}
 		if found.Name() != "test/resolvable" {
 			t.Errorf("Name() = %q, want %q", found.Name(), "test/resolvable")
@@ -487,10 +489,10 @@ func TestResolveActionFor(t *testing.T) {
 	t.Run("returns nil for non-existent action", func(t *testing.T) {
 		r := registry.New()
 
-		found := ResolveActionFor[int, int, struct{}](r, api.ActionTypeCustom, "test/nonexistent")
+		found := registry.ResolveActionFor[int, int, struct{}](r, core.ActionTypeCustom, "test/nonexistent")
 
 		if found != nil {
-			t.Errorf("ResolveActionFor returned %v, want nil", found)
+			t.Errorf("registry.ResolveActionFor returned %v, want nil", found)
 		}
 	})
 }
@@ -501,7 +503,7 @@ func TestRunJSON(t *testing.T) {
 		fn := func(ctx context.Context, input int) (int, error) {
 			return input * 2, nil
 		}
-		a := defineAction(r, "test/telemetry", api.ActionTypeCustom, nil, nil, fn)
+		a := defineAction(r, "test/telemetry", core.ActionTypeCustom, nil, nil, fn)
 
 		result, err := a.RunJSON(context.Background(), []byte("5"), nil)
 
@@ -532,7 +534,7 @@ func TestRunJSON(t *testing.T) {
 			}
 			return n, nil
 		}
-		a := defineStreamingAction(r, "test/streamTelemetry", api.ActionTypeCustom, nil, nil, fn)
+		a := defineStreamingAction(r, "test/streamTelemetry", core.ActionTypeCustom, nil, nil, fn)
 
 		var chunks []string
 		cb := func(ctx context.Context, chunk json.RawMessage) error {
@@ -553,7 +555,7 @@ func TestRunJSON(t *testing.T) {
 		fn := func(ctx context.Context, input int) (int, error) {
 			return input, nil
 		}
-		a := defineAction(r, "test/invalidInput", api.ActionTypeCustom, nil, nil, fn)
+		a := defineAction(r, "test/invalidInput", core.ActionTypeCustom, nil, nil, fn)
 
 		_, err := a.RunJSON(context.Background(), []byte("not valid json"), nil)
 

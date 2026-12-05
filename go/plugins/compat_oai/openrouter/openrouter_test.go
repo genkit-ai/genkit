@@ -28,7 +28,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -173,7 +173,7 @@ func TestConfigSchema(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key"}
 	genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
-	resolved := plugin.ResolveAction(api.ActionTypeModel, "anthropic/claude-sonnet-4.5")
+	resolved := plugin.ResolveAction(core.ActionTypeModel, "anthropic/claude-sonnet-4.5")
 	if resolved == nil {
 		t.Fatal("ResolveAction returned nil")
 	}
@@ -516,11 +516,11 @@ func TestListActionsIsEmpty(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("ListActions() returned %d descriptors, want none", len(got))
 	}
-	if plugin.ResolveAction(api.ActionTypeModel, "openai/gpt-5") == nil {
+	if plugin.ResolveAction(core.ActionTypeModel, "openai/gpt-5") == nil {
 		t.Error("ResolveAction returned nil, so an unlisted model is unreachable")
 	}
 	// Only models resolve; asking for another action type must not invent one.
-	if got := plugin.ResolveAction(api.ActionTypeEmbedder, "openai/text-embedding-3-small"); got != nil {
+	if got := plugin.ResolveAction(core.ActionTypeEmbedder, "openai/text-embedding-3-small"); got != nil {
 		t.Errorf("ResolveAction(embedder) = %v, want nil", got)
 	}
 }
@@ -545,7 +545,7 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 
 	supports := func(id string) map[string]any {
 		t.Helper()
-		resolved := plugin.ResolveAction(api.ActionTypeModel, id)
+		resolved := plugin.ResolveAction(core.ActionTypeModel, id)
 		if resolved == nil {
 			t.Fatalf("ResolveAction(%q) = nil", id)
 		}

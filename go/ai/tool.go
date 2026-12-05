@@ -25,13 +25,11 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // ToolFunc is the function type for tool implementations. Inside it, the
@@ -74,7 +72,7 @@ func (t ToolName) Name() string {
 // it interrupts. [Tool] is the same type with Res fixed to a map, for
 // tools that do not declare a resume type.
 //
-// It implements [AnyTool] and [api.Action], so it goes wherever either is
+// It implements [AnyTool] and [core.AnyAction], so it goes wherever either is
 // accepted: [WithTools], [Hooks.Tools], or the action slice a plugin returns
 // from Init.
 //
@@ -90,12 +88,22 @@ func (t ToolName) Name() string {
 //		}
 //	}
 type ResumableTool[In, Out, Res any] struct {
+	regBinder
 	// action is named, not embedded; see Model. Unlike the other primitives it
-	// is an api.Action rather than a typed core.Action: LookupTool wraps a
+	// is a core.AnyAction rather than a typed core.Action: LookupTool wraps a
 	// registered tool as a Tool[any, any] without knowing its input type, so
 	// the field cannot carry the type parameters.
-	action   api.Action
-	registry api.Registry // Registry for schema resolution. Set when registered.
+	action   core.AnyAction
+	registry core.Registry // Registry for schema resolution. Set when registered.
+}
+
+func newResumableToolHandle[In, Out, Res any](action core.AnyAction, reg core.Registry) *ResumableTool[In, Out, Res] {
+	t := &ResumableTool[In, Out, Res]{
+		action:   action,
+		registry: reg,
+	}
+	t.regBinder = base.NewRegisterBinder(func(r any) { t.registerTool(r.(core.Registry)) })
+	return t
 }
 
 // Tool is the tool type [NewTool] returns: a [ResumableTool]
@@ -108,8 +116,8 @@ type Tool[In, Out any] = ResumableTool[In, Out, map[string]any]
 // Pinned here so that breaking either interface fails the build at the type
 // rather than at a call site.
 var (
-	_ AnyTool    = (*ResumableTool[any, any, any])(nil)
-	_ api.Action = (*ResumableTool[any, any, any])(nil)
+	_ AnyTool        = (*ResumableTool[any, any, any])(nil)
+	_ core.AnyAction = (*ResumableTool[any, any, any])(nil)
 )
 
 // AnyTool is the type-erased view of a tool: what a model can call, what
@@ -130,10 +138,10 @@ type AnyTool interface {
 	RunRaw(ctx context.Context, input any) (any, error)
 	// RunRawMultipart runs this tool and returns the full [MultipartToolResponse].
 	RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error)
-	// register registers the tool with the given registry. Generation uses it
+	// registerTool registers the tool with the given registry. Generation uses it
 	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
 	// call; a tool from [LookupTool] is registered already.
-	register(r api.Registry)
+	registerTool(r core.Registry)
 }
 
 // IsToolInterruptError reports whether err is an interrupt raised by a tool
@@ -356,8 +364,8 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 			return &MultipartToolResponse{Output: output}, nil
 		})
 	}
-	action := core.NewAction(api.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
-	return &ResumableTool[In, Out, Res]{action: action}
+	action := core.NewAction(core.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
+	return newResumableToolHandle[In, Out, Res](action, nil)
 }
 
 // applyToolOptions applies opts and checks that an explicit input schema comes
@@ -387,7 +395,7 @@ func toolMetadata(name, description string, originalOutputSchema, resumeSchema m
 		toolMeta[toolResumeSchemaKey] = resumeSchema
 	}
 	metadata := map[string]any{
-		"type":        api.ActionTypeToolV2,
+		"type":        core.ActionTypeToolV2,
 		"name":        name,
 		"description": description,
 		"tool":        toolMeta,
@@ -526,25 +534,24 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	}
 }
 
-// Register registers the tool with the given registry.
-func (t *ResumableTool[In, Out, Res]) Register(r api.Registry) {
+// registerTool registers the tool with the given registry under both "tool.v2"
+// and the legacy "tool" key.
+func (t *ResumableTool[In, Out, Res]) registerTool(r core.Registry) {
 	t.registry = r
-	t.action.Register(r)
+	registry.Register(r, t.action)
 	// Also register under the "tool" key, where the Dev UI and the other
 	// runtimes look for a tool that is not multipart, which no Go tool is.
-	provider, id := api.ParseName(t.action.Name())
-	r.RegisterAction(api.NewKey(api.ActionTypeTool, provider, id), t.action)
+	provider, id := core.ParseName(t.action.Name())
+	r.RegisterAction(core.NewKey(core.ActionTypeTool, provider, id), t.action)
 }
 
-func (t *ResumableTool[In, Out, Res]) register(r api.Registry) { t.Register(r) }
-
 // Desc returns the tool's action descriptor: its name, schemas, and metadata.
-func (t *ResumableTool[In, Out, Res]) Desc() api.ActionDesc { return t.action.Desc() }
+func (t *ResumableTool[In, Out, Res]) Desc() core.ActionDesc { return t.action.Desc() }
 
 // toolMetaOf returns the "tool" map of an action's metadata, where
 // [toolMetadata] records the per-tool flags; nil when absent, so lookups on
 // it are safe.
-func toolMetaOf(desc api.ActionDesc) map[string]any {
+func toolMetaOf(desc core.ActionDesc) map[string]any {
 	m, _ := desc.Metadata["tool"].(map[string]any)
 	return m
 }
@@ -559,7 +566,7 @@ func errNilTool(method string) error {
 // multipart response envelope, which is what the registry serves for this
 // tool, with the run's trace and span IDs. Prefer [ResumableTool.RunRaw],
 // which unwraps the envelope's output for a regular tool.
-func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (api.RunResult, error) {
+func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb core.StreamCallback[json.RawMessage]) (core.RunResult, error) {
 	return t.action.RunJSON(ctx, input, cb)
 }
 
@@ -646,26 +653,26 @@ func (e *toolCallError) Unwrap() error { return e.err }
 // Since the types are not known at lookup time, it returns a type-erased tool;
 // an interrupt it raised is resolved on the part, with [Part.ToToolRestart] and
 // [Part.ToToolResponse].
-func LookupTool(r api.Registry, name string) AnyTool {
+func LookupTool(r core.Registry, name string) AnyTool {
 	if name == "" {
 		return nil
 	}
-	provider, id := api.ParseName(name)
+	provider, id := core.ParseName(name)
 
 	// First try tool.v2 (all new tools are registered here)
-	key := api.NewKey(api.ActionTypeToolV2, provider, id)
+	key := core.NewKey(core.ActionTypeToolV2, provider, id)
 	action := r.ResolveAction(key)
 
 	// Fall back to tool for legacy compatibility
 	if action == nil {
-		key = api.NewKey(api.ActionTypeTool, provider, id)
+		key = core.NewKey(core.ActionTypeTool, provider, id)
 		action = r.ResolveAction(key)
 	}
 
 	if action == nil {
 		return nil
 	}
-	return &Tool[any, any]{action: action, registry: r}
+	return newResumableToolHandle[any, any, map[string]any](action, r)
 }
 
 // --- Resolving an interrupt ---
@@ -942,7 +949,7 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 
 // resolveUniqueTools resolves the list of tool refs to a list of all tool names and new tools that must be registered.
 // Returns an error if there are tool refs with duplicate names.
-func resolveUniqueTools(r api.Registry, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
+func resolveUniqueTools(r core.Registry, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
 	toolMap := make(map[string]bool)
 
 	for _, toolRef := range toolRefs {

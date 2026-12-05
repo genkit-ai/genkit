@@ -116,7 +116,7 @@ func (p *MyPlugin) Name() string {
     return "myprovider"
 }
 
-func (p *MyPlugin) Init(ctx context.Context) ([]api.Action, error) {
+func (p *MyPlugin) Init(ctx context.Context) ([]core.AnyAction, error) {
     // initialize the plugin with the common compatible package
     p.openAICompatible.Provider = p.Name()
     actions, err := p.openAICompatible.Init(ctx)
