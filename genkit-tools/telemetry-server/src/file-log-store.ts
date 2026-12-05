@@ -272,14 +272,16 @@ export class LogIndex {
           if (
             query.severityText &&
             d.severityText?.toLowerCase() !== query.severityText.toLowerCase()
-          )
+          ) {
             return false;
+          }
           if (
             query.severityNumber !== undefined &&
             (d.severityNumber === undefined ||
               d.severityNumber < query.severityNumber)
-          )
+          ) {
             return false;
+          }
           return true;
         });
 

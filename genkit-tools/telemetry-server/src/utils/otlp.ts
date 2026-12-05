@@ -713,8 +713,9 @@ export function fromOtlpValue(value: OtlpValue): unknown {
   if (value.intValue !== undefined) return value.intValue;
   if (value.boolValue !== undefined) return value.boolValue;
   if (value.doubleValue !== undefined) return value.doubleValue;
-  if (value.arrayValue !== undefined)
+  if (value.arrayValue !== undefined) {
     return (value.arrayValue.values ?? []).map(fromOtlpValue);
+  }
   if (value.kvlistValue !== undefined) {
     const obj: Record<string, unknown> = {};
     for (const kv of value.kvlistValue.values ?? []) {
