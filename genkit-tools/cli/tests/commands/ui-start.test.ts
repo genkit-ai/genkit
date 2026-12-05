@@ -160,7 +160,7 @@ describe('ui:start', () => {
     mockedDetectCLIRuntime.mockReturnValue(mockCLIRuntime);
     mockedBuildServerHarnessSpawnConfig.mockReturnValue(mockSpawnConfig);
     mockedValidateExecutablePath.mockResolvedValue(true);
-    mockedSpawn.mockReturnValue(mockChildProcess as any);
+    mockedSpawn.mockReturnValue(mockChildProcess);
     mockedWaitUntilHealthy.mockResolvedValue(true);
     mockedClc.green.mockImplementation((text) => `GREEN:${text}`);
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});

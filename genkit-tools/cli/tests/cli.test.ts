@@ -29,7 +29,7 @@ const {
   mockServerHarnessAction,
 } = vi.hoisted(() => ({
   mockLogger: {
-    level: 'info' as string,
+    level: 'info',
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),

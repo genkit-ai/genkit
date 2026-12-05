@@ -160,7 +160,18 @@ describe('errors.ts', () => {
     });
 
     it('should handle objects without message', () => {
-      expect(getErrorDetails({ code: 'ERR_NO_MSG' })).toBe('[object Object]');
+      expect(getErrorDetails({ code: 'ERR_NO_MSG' })).toBe(
+        '{"code":"ERR_NO_MSG"}'
+      );
+    });
+
+    it('should preserve custom toString() on objects without message', () => {
+      const custom = {
+        toString() {
+          return 'CustomError: details';
+        },
+      };
+      expect(getErrorDetails(custom)).toBe('CustomError: details');
     });
 
     it('should extract code from cause for formatting', () => {

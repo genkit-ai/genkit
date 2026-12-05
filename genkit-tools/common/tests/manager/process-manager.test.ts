@@ -83,9 +83,9 @@ describe('ProcessManager', () => {
     );
     const capturedDebug: string[] = [];
     const origDebug = logger.debug.bind(logger);
-    logger.debug = ((...args: unknown[]) => {
+    logger.debug = (...args: unknown[]) => {
       capturedDebug.push(args.map(String).join(' '));
-    }) as typeof logger.debug;
+    };
 
     try {
       const manager = new ProcessManager('node', [

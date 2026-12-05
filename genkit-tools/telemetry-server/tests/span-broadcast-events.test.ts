@@ -31,7 +31,7 @@ function span(spanId: string, startTime: number, endTime: number): SpanData {
     status: { code: 0 },
     instrumentationLibrary: { name: 'test' },
     timeEvents: { timeEvent: [] },
-  } as unknown as SpanData;
+  };
 }
 
 describe('spanBroadcastEvents', () => {

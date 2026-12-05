@@ -530,7 +530,7 @@ async function waitForActions(
       }
     } catch (e) {
       // Actions endpoint not ready yet, keep polling.
-      logger.debug(`Polling for actions failed, will retry: ${e}`);
+      logger.debug(`Polling for actions failed, will retry: ${String(e)}`);
     }
     await new Promise((r) => setTimeout(r, delayMs));
   }

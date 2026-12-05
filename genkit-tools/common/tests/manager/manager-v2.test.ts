@@ -15,13 +15,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import WebSocket from 'ws';
+import WebSocket, { type RawData } from 'ws';
 import { RuntimeManagerV2 } from '../../src/manager/manager-v2.js';
 import {
   REFLECTION_AUTH_ERROR_CODE,
   REFLECTION_SECRET_ENV,
 } from '../../src/manager/reflection-auth.js';
 import { RuntimeEvent, type RuntimeInfo } from '../../src/manager/types.js';
+
+function rawDataToString(data: RawData): string {
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
+}
 
 describe('RuntimeManagerV2', () => {
   let manager: RuntimeManagerV2;
@@ -131,7 +137,7 @@ describe('RuntimeManagerV2', () => {
 
     // Mock runtime response to runAction
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'runAction') {
         const response = {
           jsonrpc: '2.0',
@@ -176,7 +182,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'listValues') {
         const response = {
           jsonrpc: '2.0',
@@ -217,7 +223,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'runAction' && message.params.stream) {
         // Send chunk 1
         wsClient.send(
@@ -282,7 +288,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'runAction' && message.params.stream) {
         // Send chunk 1
         wsClient.send(
@@ -363,7 +369,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'cancelAction') {
         const response = {
           jsonrpc: '2.0',
@@ -401,7 +407,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'listActions') {
         // Some runtimes (e.g. Go) send actions with an explicit null metadata.
         const response = {
@@ -444,7 +450,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'listActions') {
         // Missing the required `actions` field, so schema parsing will throw.
         const response = {
@@ -477,7 +483,7 @@ describe('RuntimeManagerV2', () => {
     });
 
     wsClient.on('message', (data) => {
-      const message = JSON.parse(data.toString());
+      const message = JSON.parse(rawDataToString(data));
       if (message.method === 'runAction') {
         // Send runActionState with traceId
         wsClient.send(
@@ -548,7 +554,7 @@ describe('RuntimeManagerV2 reflection auth', () => {
           );
         });
         client.on('message', (data) => {
-          message = JSON.parse(data.toString());
+          message = JSON.parse(rawDataToString(data));
         });
         client.on('close', (code) => resolve({ message, closeCode: code }));
         // A successful register keeps the socket open, so stop waiting for it.
@@ -662,7 +668,7 @@ describe('RuntimeManagerV2 reflection auth', () => {
         client.send(registerMsg('2', SECRET));
       });
       client.on('message', (data) =>
-        messages.push(JSON.parse(data.toString()))
+        messages.push(JSON.parse(rawDataToString(data)))
       );
       client.on('close', (code) => resolve({ messages, closeCode: code }));
     });
@@ -709,7 +715,7 @@ describe('RuntimeManagerV2 register reply', () => {
       return await new Promise((resolve, reject) => {
         ws.on('error', reject);
         ws.on('message', (data) => {
-          resolve(JSON.parse(data.toString()).result);
+          resolve(JSON.parse(rawDataToString(data)).result);
         });
         ws.on('open', () => {
           ws.send(

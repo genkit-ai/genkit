@@ -120,14 +120,12 @@ const mockReadlineForMigration = (keys: EvalRunKey[]) => {
 };
 
 const mockIndexFile = (keys: Record<string, EvalRunKey>) => {
-  vi.spyOn(fs.promises, 'readFile').mockResolvedValue(
-    JSON.stringify(keys) as any
-  );
+  vi.spyOn(fs.promises, 'readFile').mockResolvedValue(JSON.stringify(keys));
 };
 
 const mockEvalRunFile = (evalRun: EvalRun) => {
-  vi.spyOn(fs.promises, 'readFile').mockImplementation(
-    async () => JSON.stringify(evalRun) as any
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async () =>
+    JSON.stringify(evalRun)
   );
 };
 

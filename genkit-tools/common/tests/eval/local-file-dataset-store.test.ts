@@ -177,7 +177,7 @@ describe('localFileDatasetStore', () => {
     fs.existsSync = vi.fn(() => true);
     vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('12345678' as any);
     LocalFileDatasetStore.reset();
-    DatasetStore = LocalFileDatasetStore.getDatasetStore() as DatasetStore;
+    DatasetStore = LocalFileDatasetStore.getDatasetStore();
   });
 
   afterEach(() => {

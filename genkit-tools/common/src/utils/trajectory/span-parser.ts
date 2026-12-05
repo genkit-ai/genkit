@@ -97,7 +97,7 @@ export interface ModelOutputData {
 export function parseSpanObject<T extends object>(val: unknown): T | undefined {
   const parsed = parseSpanJson<T>(val);
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? (parsed as T)
+    ? parsed
     : undefined;
 }
 
@@ -278,9 +278,7 @@ export function aggregateUsage(
     }
   }
   if (Object.keys(custom).length > 0) result.custom = custom;
-  return Object.keys(result).length > 0
-    ? (result as GenerationUsage)
-    : undefined;
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 /** Normalizes a candidate message content array into valid Part objects. */

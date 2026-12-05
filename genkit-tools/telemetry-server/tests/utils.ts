@@ -43,7 +43,7 @@ export function span(
     spanKind: 'INTERNAL',
     attributes,
     status: { code: 0 },
-  } as SpanData;
+  };
 }
 
 function generateString(length: number) {

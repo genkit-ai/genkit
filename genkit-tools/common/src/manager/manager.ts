@@ -286,7 +286,7 @@ export abstract class BaseRuntimeManager {
             const parsed = JSON.parse(jsonData);
             streamingCallback(parsed);
           } catch (err) {
-            logger.error(`Error parsing stream data: ${err}`);
+            logger.error(`Error parsing stream data: ${String(err)}`);
           }
         }
       });
@@ -542,9 +542,9 @@ export class RuntimeManager extends BaseRuntimeManager {
       if ((err as AxiosError).response?.status === 404) {
         return {};
       } else if ((err as AxiosError).response?.status === 400) {
-        throw new GenkitToolsError(
-          `Bad request: ${(err as AxiosError).response?.data}`
-        );
+        const data = (err as AxiosError).response?.data;
+        const message = typeof data === 'string' ? data : JSON.stringify(data);
+        throw new GenkitToolsError(`Bad request: ${message}`);
       }
       this.httpErrorHandler(err as AxiosError, 'Error listing values.');
     }
@@ -612,7 +612,7 @@ export class RuntimeManager extends BaseRuntimeManager {
               buffer.indexOf(STREAM_DELIMITER) + STREAM_DELIMITER.length
             );
           } catch (err) {
-            logger.error(`Bad stream: ${err}`);
+            logger.error(`Bad stream: ${String(err)}`);
             break;
           }
         }
@@ -632,7 +632,7 @@ export class RuntimeManager extends BaseRuntimeManager {
           // massage the error into a shape dev ui expects
           err.data = {
             ...parsedBuffer.error,
-            stack: (parsedBuffer.error?.details as any).stack,
+            stack: parsedBuffer.error?.details?.stack,
             data: {
               genkitErrorMessage: parsedBuffer.error?.message,
               genkitErrorDetails: parsedBuffer.error?.details,
@@ -691,7 +691,7 @@ export class RuntimeManager extends BaseRuntimeManager {
               // massage the error into a shape dev ui expects
               err.data = {
                 ...responseData.error,
-                stack: (responseData.error?.details as any).stack,
+                stack: responseData.error?.details?.stack,
                 data: {
                   genkitErrorMessage: responseData.error?.message,
                   genkitErrorDetails: responseData.error?.details,
@@ -712,7 +712,9 @@ export class RuntimeManager extends BaseRuntimeManager {
             }
             resolve(parsed);
           } catch (err) {
-            reject(new GenkitToolsError(`Failed to parse response: ${err}`));
+            reject(
+              new GenkitToolsError(`Failed to parse response: ${String(err)}`)
+            );
           }
         });
 
@@ -761,7 +763,7 @@ export class RuntimeManager extends BaseRuntimeManager {
         );
         error.data = {
           message: 'Action not found or already completed',
-        } as any;
+        };
         (error.data as any).statusCode = 404;
         throw error;
       }
@@ -787,7 +789,7 @@ export class RuntimeManager extends BaseRuntimeManager {
         logger.error(unauthorizedMessage(runtime));
         return;
       }
-      logger.error(`Failed to notify runtime ${runtime.id}: ${error}`);
+      logger.error(`Failed to notify runtime ${runtime.id}: ${String(error)}`);
     }
   }
 
@@ -1086,7 +1088,7 @@ export class RuntimeManager extends BaseRuntimeManager {
       const runtimeFilePath = path.join(runtimesDir, fileName);
       await fs.unlink(runtimeFilePath);
     } catch (error) {
-      logger.debug(`Failed to delete runtime file: ${error}`);
+      logger.debug(`Failed to delete runtime file: ${String(error)}`);
     }
     logger.debug(`Removed unhealthy runtime ${fileName} from manager.`);
   }

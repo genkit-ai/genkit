@@ -288,7 +288,7 @@ export async function writeToolsInfoFile(url: string, projectRoot: string) {
     const serverInfo = {
       url,
       timestamp: new Date().toISOString(),
-    } as DevToolsInfo;
+    };
     await fs.mkdir(serversDir, { recursive: true });
     await fs.writeFile(toolsJsonPath, JSON.stringify(serverInfo, null, 2));
     logger.debug(`Tools Info file written: ${toolsJsonPath}`);
@@ -310,7 +310,7 @@ export async function removeToolsInfoFile(
     await fs.unlink(filePath);
     logger.debug(`Removed unhealthy toolsInfo file ${fileName} from manager.`);
   } catch (error) {
-    logger.debug(`Failed to delete toolsInfo file: ${error}`);
+    logger.debug(`Failed to delete toolsInfo file: ${String(error)}`);
   }
 }
 
