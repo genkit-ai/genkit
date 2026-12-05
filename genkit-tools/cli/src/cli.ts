@@ -31,9 +31,6 @@ import { Option, program } from 'commander';
 import { config } from './commands/config.js';
 import { devTestModel } from './commands/dev-test-model.js';
 import { docsList, docsRead, docsSearch } from './commands/docs.js';
-import { evalExtractData } from './commands/eval-extract-data.js';
-import { evalFlow } from './commands/eval-flow.js';
-import { evalRun } from './commands/eval-run.js';
 import { flowBatchRun } from './commands/flow-batch-run.js';
 import { flowRun } from './commands/flow-run.js';
 import { initAiTools } from './commands/init-ai-tools.js';
@@ -68,9 +65,6 @@ const commands: Command[] = [
   uiStop,
   flowRun,
   flowBatchRun,
-  evalExtractData,
-  evalRun,
-  evalFlow,
   initAiTools,
   config,
   start,

@@ -23,8 +23,6 @@ export * from './analytics.js';
 export * from './apis.js';
 export * from './document.js';
 export * from './env.js';
-export * from './eval.js';
-export * from './evaluator.js';
 export * from './log.js';
 export * from './middleware.js';
 export * from './model.js';

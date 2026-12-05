@@ -16,7 +16,6 @@
 
 export * from './analytics.js';
 export * from './configstore.js';
-export * from './eval.js';
 export * from './logger.js';
 export * from './package.js';
 export * from './prompt.js';
