@@ -33,6 +33,7 @@ export default defineConfig(
       eslintConfigPrettier,
     ],
     rules: {
+      curly: ['error', 'multi-line'],
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/no-import-type-side-effects': 'error',
