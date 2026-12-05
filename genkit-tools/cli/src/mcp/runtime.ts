@@ -60,7 +60,9 @@ export function defineRuntimeTools(server: McpServer, options: McpToolOptions) {
         opts,
         options.projectRoot
       );
-      if (typeof rootOrError !== 'string') return rootOrError;
+      if (typeof rootOrError !== 'string') {
+        return rootOrError;
+      }
 
       try {
         await options.manager.getManagerWithDevProcess({
@@ -113,7 +115,9 @@ export function defineRuntimeTools(server: McpServer, options: McpToolOptions) {
           opts,
           options.projectRoot
         );
-        if (typeof rootOrError !== 'string') return rootOrError;
+        if (typeof rootOrError !== 'string') {
+          return rootOrError;
+        }
 
         const runtimeManager = await options.manager.getManager(rootOrError);
         if (!runtimeManager.processManager) {
@@ -132,7 +136,7 @@ export function defineRuntimeTools(server: McpServer, options: McpToolOptions) {
             );
             await runtimeManager.processManager.restart();
             const processPromise =
-              runtimeManager.processManager.waitForProcess?.();
+              runtimeManager.processManager.waitForProcess();
             if (options.timeout !== 0 && processPromise) {
               await waitForRuntime(
                 runtimeManager,

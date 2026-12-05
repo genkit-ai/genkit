@@ -117,9 +117,8 @@ const DEFAULT_CONTEXT_EXTRACTOR: EvalExtractorFn = (trace: TraceData) => {
   return Object.values(trace.spans)
     .filter((s) => s.attributes['genkit:metadata:subtype'] === 'retriever')
     .flatMap((s) => {
-      const output: RetrieverResponse = safeParse(
-        s.attributes['genkit:output'] as string
-      );
+      const output = safeParse(s.attributes['genkit:output'] as string) as
+        RetrieverResponse | '' | null | undefined;
       if (!output) {
         return [];
       }
@@ -347,9 +346,8 @@ export function getModelInput(
   data: unknown,
   modelConfig: unknown
 ): GenerateRequest {
-  let message: MessageData;
   if (typeof data === 'string') {
-    message = {
+    const message: MessageData = {
       role: 'user',
       content: [
         {
@@ -358,7 +356,7 @@ export function getModelInput(
       ],
     };
     return {
-      messages: message ? [message] : [],
+      messages: [message],
       config: modelConfig,
     };
   } else {
@@ -432,7 +430,7 @@ export function meanBy<T>(
   arr: T[],
   criteria: ((i: T) => number) | string
 ): number | undefined {
-  if (!arr || arr.length === 0) {
+  if (arr.length === 0) {
     return undefined;
   }
 

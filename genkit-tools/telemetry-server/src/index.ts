@@ -36,7 +36,7 @@ export { LocalFileLogStore } from './file-log-store.js';
 export { LocalFileTraceStore } from './file-trace-store.js';
 export { TraceQuerySchema, type TraceQuery, type TraceStore } from './types.js';
 
-let server: http.Server;
+let server: http.Server | undefined;
 const broadcastManager = new BroadcastManager();
 
 /** A live-trace event streamed to dev UI clients over SSE. */
@@ -58,7 +58,9 @@ export function parseIntParam(
   if (typeof value !== 'string' && typeof value !== 'number') {
     return defaultValue;
   }
-  if (value === '') return defaultValue;
+  if (value === '') {
+    return defaultValue;
+  }
   const parsed = Number.parseInt(String(value), 10);
   return Number.isNaN(parsed) ? defaultValue : parsed;
 }
@@ -104,8 +106,9 @@ export function spanBroadcastEvents(
   const events: SpanBroadcastEvent[] = [];
   for (const span of incomingSpans) {
     const incomingEnded = span.endTime > 0;
-    const mergedSpan = mergedSpans[span.spanId];
-    const alreadyEnded = !!mergedSpan && mergedSpan.endTime > 0;
+    const alreadyEnded =
+      Object.hasOwn(mergedSpans, span.spanId) &&
+      mergedSpans[span.spanId].endTime > 0;
     if (!incomingEnded && alreadyEnded) {
       continue;
     }

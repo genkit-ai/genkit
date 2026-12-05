@@ -90,7 +90,9 @@ function remapStepSubtrajectories(
   steps: TrajectoryStep[],
   idRemap: ReadonlyMap<string, string>
 ): TrajectoryStep[] {
-  if (idRemap.size === 0) return steps;
+  if (idRemap.size === 0) {
+    return steps;
+  }
   return steps.map((step) => {
     if (
       !step.actions.some(
@@ -155,7 +157,9 @@ function collectChildTrajectories(
     const idRemap = new Map<string, string>();
     const prefix = bundle.rootTrajectoryId || undefined;
     for (const id of Object.keys(bundle.trajectories)) {
-      if (id === bundle.rootTrajectoryId) continue;
+      if (id === bundle.rootTrajectoryId) {
+        continue;
+      }
       const newId = uniqueId(id, prefix, seenTrajectoryIds);
       if (newId !== id) {
         idRemap.set(id, newId);
@@ -164,7 +168,9 @@ function collectChildTrajectories(
     remapsByBundle.set(bundle, idRemap);
 
     for (const [id, traj] of Object.entries(bundle.trajectories)) {
-      if (id === bundle.rootTrajectoryId) continue;
+      if (id === bundle.rootTrajectoryId) {
+        continue;
+      }
       const newId = idRemap.get(id) ?? id;
       const newParentId =
         traj.parentTrajectoryId === bundle.rootTrajectoryId
@@ -195,15 +201,19 @@ function collectChildTrajectories(
 }
 
 function bundleStartTime(bundle: TrajectoryBundle): number {
-  return bundle.trajectories[bundle.rootTrajectoryId]?.startTime ?? 0;
+  return Object.hasOwn(bundle.trajectories, bundle.rootTrajectoryId)
+    ? bundle.trajectories[bundle.rootTrajectoryId].startTime
+    : 0;
 }
 
 function mergeSortedTrajectoryBundles(
   sortedBundles: TrajectoryBundle[]
 ): TrajectoryBundle {
   const validEntries = sortedBundles.flatMap((bundle) => {
-    const root = bundle.trajectories[bundle.rootTrajectoryId];
-    return root ? [{ bundle, root }] : [];
+    if (!Object.hasOwn(bundle.trajectories, bundle.rootTrajectoryId)) {
+      return [];
+    }
+    return [{ bundle, root: bundle.trajectories[bundle.rootTrajectoryId] }];
   });
 
   if (validEntries.length === 0) {
@@ -294,7 +304,9 @@ function collectPrunedTraceSpans(trace: TraceData): NestedSpanData[] {
   const prunedRoot = stackTraceSpans(trace, {
     exclude: isExcludedFromTrajectory,
   });
-  if (!prunedRoot) return [];
+  if (!prunedRoot) {
+    return [];
+  }
   const spans: NestedSpanData[] = [];
   const walk = (node: NestedSpanData) => {
     spans.push(node);
@@ -313,16 +325,16 @@ function extractTraceResumeContext(
   const spans = collectPrunedTraceSpans(trace);
   const inputs = spans
     .filter((s) => !isToolSpan(s))
-    .map((s) =>
-      parseSpanObject<ParsedSpanInput>(s.attributes?.['genkit:input'])
-    )
+    .map((s) => parseSpanObject<ParsedSpanInput>(s.attributes['genkit:input']))
     .filter((i): i is ParsedSpanInput => i !== undefined);
   const resumeDecisions = collectScopeResumeDecisions(inputs);
-  if (resumeDecisions.length === 0) return undefined;
+  if (resumeDecisions.length === 0) {
+    return undefined;
+  }
 
   const restartedToolSpans = spans.filter(
     (s) =>
-      isToolSpan(s) && s.attributes?.['genkit:metadata:resumed'] !== undefined
+      isToolSpan(s) && s.attributes['genkit:metadata:resumed'] !== undefined
   );
   return {
     resumeDecisions,
@@ -358,11 +370,17 @@ function consumeResolvedResumes(
       const stepOrder = step.traceId
         ? (traceOrder.get(step.traceId) ?? -1)
         : -1;
-      if (stepOrder < 0 || stepOrder >= traceIdx) continue;
+      if (stepOrder < 0 || stepOrder >= traceIdx) {
+        continue;
+      }
       for (const action of step.actions) {
-        if (action.status !== 'interrupted' || !action.resume) continue;
+        if (action.status !== 'interrupted' || !action.resume) {
+          continue;
+        }
         const reqRef = getActionRef(action, step);
-        if (!reqRef) continue;
+        if (!reqRef) {
+          continue;
+        }
         for (let i = ctx.resumeDecisions.length - 1; i >= 0; i--) {
           if (ctx.resumeDecisions[i].ref === reqRef) {
             ctx.resumeDecisions.splice(i, 1);
@@ -375,9 +393,13 @@ function consumeResolvedResumes(
   // Then consume decisions and restarted spans already matched in-trace inside `traceId`.
   for (const traj of Object.values(trajectories)) {
     for (const step of traj.steps) {
-      if (step.traceId !== traceId) continue;
+      if (step.traceId !== traceId) {
+        continue;
+      }
       for (const action of step.actions) {
-        if (action.status !== 'interrupted' || !action.resume) continue;
+        if (action.status !== 'interrupted' || !action.resume) {
+          continue;
+        }
         const reqRef = getActionRef(action, step);
         const reqShortName = shortToolName(action.name);
         const payloadJson = serializePayload(action.resume.payload);
@@ -435,7 +457,9 @@ function resolveCrossTraceAction(
     actionContent: action.content,
     afterTimestamp: step.startTime,
   });
-  if (!resolved.resumeInfo) return undefined;
+  if (!resolved.resumeInfo) {
+    return undefined;
+  }
 
   let resolvedOutput = resolved.resolvedOutput;
   let resolvedContent = resolved.resolvedContent;
@@ -463,7 +487,9 @@ function pairTrajectorySteps(
   for (let s = traj.steps.length - 1; s >= 0; s--) {
     const step = traj.steps[s];
     const stepOrder = step.traceId ? (traceOrder.get(step.traceId) ?? -1) : -1;
-    if (stepOrder !== targetOrder) continue;
+    if (stepOrder !== targetOrder) {
+      continue;
+    }
 
     let updatedActions: TrajectoryAction[] | undefined;
     for (let a = 0; a < step.actions.length; a++) {
@@ -496,7 +522,9 @@ function pairCrossTraceInterruptResumes(
   for (let traceIdx = 1; traceIdx < sortedTraces.length; traceIdx++) {
     const trace = sortedTraces[traceIdx];
     const ctx = extractTraceResumeContext(trace);
-    if (!ctx) continue;
+    if (!ctx) {
+      continue;
+    }
 
     consumeResolvedResumes(
       trace.traceId,
@@ -505,12 +533,18 @@ function pairCrossTraceInterruptResumes(
       trajectories,
       ctx
     );
-    if (ctx.resumeDecisions.length === 0) continue;
+    if (ctx.resumeDecisions.length === 0) {
+      continue;
+    }
 
     for (const exactRefOnly of [true, false]) {
-      if (ctx.resumeDecisions.length === 0) break;
+      if (ctx.resumeDecisions.length === 0) {
+        break;
+      }
       for (let targetOrder = traceIdx - 1; targetOrder >= 0; targetOrder--) {
-        if (ctx.resumeDecisions.length === 0) break;
+        if (ctx.resumeDecisions.length === 0) {
+          break;
+        }
         for (const [trajId, traj] of Object.entries(trajectories)) {
           const updated = pairTrajectorySteps(
             traj,

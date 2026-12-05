@@ -20,10 +20,7 @@ import {
   startTelemetryServer,
 } from '@genkit-ai/telemetry-server';
 import type { Status } from '@genkit-ai/tools-common';
-import type {
-  BaseRuntimeManager,
-  GenkitToolsError,
-} from '@genkit-ai/tools-common/manager';
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import {
   DEFAULT_REFLECTION_V2_HOST,
   ProcessManager,
@@ -257,8 +254,8 @@ export async function startDevProcessManager(
 ): Promise<{ manager: BaseRuntimeManager; processPromise: Promise<void> }> {
   const { envVars, reflectionV2Port, telemetryServerUrl } =
     options?.envVars &&
-    options?.telemetryServerUrl &&
-    (!options?.experimentalReflectionV2 || options?.reflectionV2Port)
+    options.telemetryServerUrl &&
+    (!options.experimentalReflectionV2 || options.reflectionV2Port)
       ? {
           envVars: options.envVars,
           reflectionV2Port: options.reflectionV2Port,
@@ -288,7 +285,7 @@ export async function startDevProcessManager(
   const processPromise = processManager.start({ ...options });
 
   if (options?.healthCheck) {
-    await waitForRuntime(manager, processPromise, options?.timeout);
+    await waitForRuntime(manager, processPromise, options.timeout);
   }
 
   return { manager, processPromise };
@@ -310,11 +307,7 @@ export async function waitForRuntime(
   const hasNewRuntime = () =>
     manager
       .listRuntimes()
-      .some(
-        (rt) =>
-          !existingRuntimeIds ||
-          (rt?.id !== undefined && !existingRuntimeIds.has(rt.id))
-      );
+      .some((rt) => !existingRuntimeIds || !existingRuntimeIds.has(rt.id));
 
   if (hasNewRuntime()) {
     return;
@@ -327,8 +320,7 @@ export async function waitForRuntime(
         // Listen for a new runtime (ignoring pre-restart IDs if provided).
         if (
           event === RuntimeEvent.ADD &&
-          (!existingRuntimeIds ||
-            (rt?.id !== undefined && !existingRuntimeIds.has(rt.id)))
+          (!existingRuntimeIds || !existingRuntimeIds.has(rt.id))
         ) {
           resolve();
         }
@@ -355,8 +347,12 @@ export async function waitForRuntime(
       processExitedPromise,
     ]);
   } finally {
-    if (unsubscribe) unsubscribe();
-    if (timeoutId) clearTimeout(timeoutId);
+    if (unsubscribe) {
+      unsubscribe();
+    }
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
     // Suppress unhandled rejection if the process exits after waitForRuntime settles.
     void processExitedPromise?.catch(() => {});
   }
@@ -401,7 +397,9 @@ export async function waitForActionKeys(
   }: WaitForActionKeysOptions = {}
 ): Promise<void> {
   const requiredKeys = keys.filter((k) => !!k);
-  if (requiredKeys.length === 0) return;
+  if (requiredKeys.length === 0) {
+    return;
+  }
 
   const deadline = Date.now() + timeoutMs;
 
@@ -409,7 +407,7 @@ export async function waitForActionKeys(
   let lastCount = -1;
   let lastChange = Date.now();
 
-  while (true) {
+  for (;;) {
     // If the runtime process crashed or exited after registering but before
     // registering its actions, stop waiting instead of hanging. A subsequent
     // runAction will surface the real error.
@@ -426,7 +424,9 @@ export async function waitForActionKeys(
       const actions = await manager.listActions();
       const registered = Object.keys(actions);
       const missing = requiredKeys.filter((k) => !registered.includes(k));
-      if (missing.length === 0) return;
+      if (missing.length === 0) {
+        return;
+      }
 
       if (registered.length !== lastCount) {
         // Still registering actions; reset the stability window.
@@ -483,7 +483,7 @@ export async function runWithManager(
     if (useEphemeral) {
       const devEnv = await getDevEnvVars(projectRoot, {
         experimentalReflectionV2: true,
-        auth: options?.auth,
+        auth: options.auth,
       });
       const { envVars, telemetryServerUrl, reflectionV2Port } = devEnv;
 
@@ -524,20 +524,18 @@ export async function runWithManager(
   }
 
   try {
-    if (useEphemeral && options?.waitForActionKeys?.length) {
+    if (useEphemeral && options.waitForActionKeys?.length) {
       await waitForActionKeys(manager, options.waitForActionKeys);
     }
     await fn(manager);
   } catch (err) {
     process.exitCode = 1;
     logger.error('Command exited with an Error:');
-    const error = err as GenkitToolsError;
-    if (
-      error &&
-      typeof error === 'object' &&
-      typeof error.data === 'object' &&
-      error.data !== null
-    ) {
+    const error =
+      typeof err === 'object' && err !== null
+        ? (err as { data?: unknown; message?: string; stack?: string })
+        : undefined;
+    if (error && typeof error.data === 'object' && error.data !== null) {
       const errorStatus = error.data as Status;
       const { code, details, message } = errorStatus;
       logger.error(`\tCode: ${code}`);
@@ -557,8 +555,6 @@ export async function runWithManager(
     logger.debug('Stack trace:');
     logger.debug(`${error?.stack ?? ''}`);
   } finally {
-    if (manager) {
-      await manager.stop();
-    }
+    await manager.stop();
   }
 }

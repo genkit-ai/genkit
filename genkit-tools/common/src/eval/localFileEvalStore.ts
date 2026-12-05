@@ -102,8 +102,9 @@ export class LocalFileEvalStore implements EvalStore {
     logger.debug(`Listing keys for filter: ${JSON.stringify(query)}`);
     let keys = await this.getEvalsIndex().then((index) => Object.values(index));
 
-    if (query?.filter?.actionRef) {
-      keys = keys.filter((key) => key.actionRef === query?.filter?.actionRef);
+    const actionRef = query?.filter?.actionRef;
+    if (actionRef) {
+      keys = keys.filter((key) => key.actionRef === actionRef);
     }
 
     return {

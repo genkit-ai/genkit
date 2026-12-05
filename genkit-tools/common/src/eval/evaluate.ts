@@ -347,7 +347,7 @@ async function runFlowAction(params: {
     state = {
       ...sample,
       traceIds: runActionResponse.telemetry?.traceId
-        ? [runActionResponse.telemetry?.traceId]
+        ? [runActionResponse.telemetry.traceId]
         : [],
       response: runActionResponse.result,
     };
@@ -379,7 +379,7 @@ async function runModelAction(params: {
     state = {
       ...sample,
       traceIds: runActionResponse.telemetry?.traceId
-        ? [runActionResponse.telemetry?.traceId]
+        ? [runActionResponse.telemetry.traceId]
         : [],
       response: runActionResponse.result,
     };
@@ -457,7 +457,7 @@ async function runPromptAction(params: {
   try {
     let modelInput = renderedPrompt.result;
     // Override with runtime specific config
-    if (Object.keys(restOfConfig ?? {}).length > 0) {
+    if (Object.keys(restOfConfig).length > 0) {
       modelInput = { ...modelInput, model, config: restOfConfig };
     } else {
       modelInput = { ...modelInput, model };
@@ -467,7 +467,7 @@ async function runPromptAction(params: {
       input: modelInput,
     });
     const traceIds = runActionResponse.telemetry?.traceId
-      ? [renderedPrompt.traceId, runActionResponse.telemetry?.traceId]
+      ? [renderedPrompt.traceId, runActionResponse.telemetry.traceId]
       : [renderedPrompt.traceId];
     state = {
       ...sample,
@@ -573,20 +573,24 @@ async function gatherEvalInput(params: {
 }
 
 function getSpanErrorMessage(span: SpanData): string | undefined {
-  if (span && span.status?.code === 2 /* SpanStatusCode.ERROR */) {
+  if (span.status?.code === 2 /* SpanStatusCode.ERROR */) {
     // It's possible for a trace to have multiple exception events,
     // however we currently only expect and display the first one.
     const event = span.timeEvents?.timeEvent
       ?.filter((e) => e.annotation.description === 'exception')
       .shift();
     return (
-      (event?.annotation?.attributes['exception.message'] as string) ?? 'Error'
+      (event?.annotation.attributes['exception.message'] as
+        string | undefined) ?? 'Error'
     );
   }
 }
 
 function getErrorFromModelResponse(obj: unknown): string | undefined {
-  const response = obj as GenerateResponseData;
+  const response = obj as GenerateResponseData | null | undefined;
+  if (!response) {
+    return `No response was extracted from the output. '${JSON.stringify(obj)}'`;
+  }
 
   // Legacy response is present
   const hasLegacyResponse =
@@ -595,7 +599,7 @@ function getErrorFromModelResponse(obj: unknown): string | undefined {
   // New (non-deprecated) response is present
   const hasNewResponse = !!response.message;
 
-  if (!response || (!hasLegacyResponse && !hasNewResponse)) {
+  if (!hasLegacyResponse && !hasNewResponse) {
     return `No response was extracted from the output. '${JSON.stringify(obj)}'`;
   }
 

@@ -193,7 +193,9 @@ export async function startCLI(): Promise<void> {
       hidden: deprecatedCommands.has(command),
     });
   }
-  for (const command of await getPluginCommands()) program.addCommand(command);
+  for (const command of await getPluginCommands()) {
+    program.addCommand(command);
+  }
 
   for (const cmd of ToolPluginSubCommandsSchema.keyof().options) {
     const command = await getPluginSubCommand(cmd);

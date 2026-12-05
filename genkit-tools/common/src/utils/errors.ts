@@ -111,7 +111,7 @@ export function getErrorCode(error: unknown): string | undefined {
   }
 
   // Node.js style with cause
-  if (typeof error === 'object' && error !== null && 'cause' in error) {
+  if (typeof error === 'object' && 'cause' in error) {
     const causeCode = extractErrorCode((error as ErrorWithCode).cause);
     if (causeCode) {
       return causeCode;

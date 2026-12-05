@@ -36,7 +36,9 @@ const parseBooleanConfig = (value: string): boolean => {
   } catch {
     // Fall through to validation error below.
   }
-  if (typeof o !== 'boolean') throw new Error('Expected boolean');
+  if (typeof o !== 'boolean') {
+    throw new Error('Expected boolean');
+  }
   return o;
 };
 
@@ -65,8 +67,11 @@ config
     }
 
     const userSettings = getUserSettings();
-    if (userSettings[tag] !== undefined) {
-      writeStdout(String(userSettings[tag]));
+    const settingValue = Object.hasOwn(userSettings, tag)
+      ? userSettings[tag]
+      : undefined;
+    if (settingValue !== undefined) {
+      writeStdout(String(settingValue));
     } else {
       writeStderr(clc.italic('(unset)'));
     }

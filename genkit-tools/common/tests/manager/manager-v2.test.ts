@@ -24,8 +24,12 @@ import {
 import { RuntimeEvent, type RuntimeInfo } from '../../src/manager/types.js';
 
 function rawDataToString(data: RawData): string {
-  if (Buffer.isBuffer(data)) return data.toString('utf8');
-  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  if (Buffer.isBuffer(data)) {
+    return data.toString('utf8');
+  }
+  if (Array.isArray(data)) {
+    return Buffer.concat(data).toString('utf8');
+  }
   return Buffer.from(data).toString('utf8');
 }
 
@@ -42,9 +46,7 @@ describe('RuntimeManagerV2', () => {
   });
 
   afterEach(async () => {
-    if (wsClient) {
-      wsClient.close();
-    }
+    (wsClient as WebSocket | undefined)?.close();
     // Clean up server
     await manager.stop();
   });

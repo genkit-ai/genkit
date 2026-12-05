@@ -52,7 +52,7 @@ function toIndexString(val: unknown): string {
 export class LocalFileTraceStore implements TraceStore {
   private readonly storeRoot;
   private readonly indexRoot;
-  private mutexes: Record<string, Mutex> = {};
+  private mutexes = new Map<string, Mutex>();
   private filters: Record<string, string>;
   private readonly index: Index;
 
@@ -73,7 +73,7 @@ export class LocalFileTraceStore implements TraceStore {
     logger.debug(
       `[Telemetry Server] initialized local file trace store at root: ${this.storeRoot}`
     );
-    this.filters = options?.filters ?? LocalFileTraceStore.defaultFilters;
+    this.filters = options.filters ?? LocalFileTraceStore.defaultFilters;
     this.index = new Index(this.indexRoot);
   }
 
@@ -130,7 +130,9 @@ export class LocalFileTraceStore implements TraceStore {
       const hasRootSpan = !!Object.values(trace.spans).find(
         (s) => !s.parentSpanId
       );
-      if (!hasRootSpan) continue;
+      if (!hasRootSpan) {
+        continue;
+      }
       this.index.add(trace);
     }
     logger.info(
@@ -153,10 +155,12 @@ export class LocalFileTraceStore implements TraceStore {
   }
 
   getMutex(id: string): Mutex {
-    if (!this.mutexes[id]) {
-      this.mutexes[id] = new Mutex();
+    let mutex = this.mutexes.get(id);
+    if (!mutex) {
+      mutex = new Mutex();
+      this.mutexes.set(id, mutex);
     }
-    return this.mutexes[id];
+    return mutex;
   }
 
   async save(id: string, rawTrace: TraceData): Promise<void> {
@@ -168,53 +172,50 @@ export class LocalFileTraceStore implements TraceStore {
     const release = await mutex.acquire();
     try {
       const existing = (await this.load(id)) || trace;
-      if (existing) {
-        Object.keys(trace.spans).forEach((spanId) => {
-          // If the existing span is already completed (has endTime), and the incoming
-          // span is incomplete (no endTime), we assume the incoming span is a stale
-          // "start" event that arrived out of order. We ignore it to prevent overwriting
-          // the completed span with incomplete data.
+      Object.keys(trace.spans).forEach((spanId) => {
+        // If the existing span is already completed (has endTime), and the incoming
+        // span is incomplete (no endTime), we assume the incoming span is a stale
+        // "start" event that arrived out of order. We ignore it to prevent overwriting
+        // the completed span with incomplete data.
+        if (
+          Object.hasOwn(existing.spans, spanId) &&
+          existing.spans[spanId].endTime &&
+          !trace.spans[spanId].endTime
+        ) {
+          return;
+        }
+        existing.spans[spanId] = trace.spans[spanId];
+      });
+      // If it's one of those weird roots (internal span that we filter) we try to fix
+      // whoever was referencing it by making them root.
+      if (possibleRoot) {
+        Object.keys(existing.spans).forEach((spanId) => {
+          const span = existing.spans[spanId];
           if (
-            existing.spans[spanId] &&
-            existing.spans[spanId].endTime &&
-            !trace.spans[spanId].endTime
+            span.parentSpanId &&
+            !Object.hasOwn(existing.spans, span.parentSpanId)
           ) {
-            return;
+            delete span.parentSpanId;
           }
-          existing.spans[spanId] = trace.spans[spanId];
         });
-        // If it's one of those weird roots (internal span that we filter) we try to fix
-        // whoever was referencing it by making them root.
-        if (possibleRoot) {
-          Object.keys(existing.spans).forEach((spanId) => {
-            const span = existing.spans[spanId];
-            if (
-              possibleRoot &&
-              span.parentSpanId &&
-              !existing.spans[span.parentSpanId]
-            ) {
-              delete span.parentSpanId;
-            }
-          });
-        }
-        // Only update metadata if new values are defined
-        // Prevents overwriting with undefined when batches arrive without root span
-        if (trace.displayName !== undefined) {
-          existing.displayName = trace.displayName;
-        }
-        if (trace.startTime !== undefined) {
-          existing.startTime = trace.startTime;
-        }
-        if (trace.endTime !== undefined) {
-          existing.endTime = trace.endTime;
-        }
-        trace = existing;
       }
+      // Only update metadata if new values are defined
+      // Prevents overwriting with undefined when batches arrive without root span
+      if (trace.displayName !== undefined) {
+        existing.displayName = trace.displayName;
+      }
+      if (trace.startTime !== undefined) {
+        existing.startTime = trace.startTime;
+      }
+      if (trace.endTime !== undefined) {
+        existing.endTime = trace.endTime;
+      }
+      trace = existing;
       fs.writeFileSync(this.resolveTracePath(id), JSON.stringify(trace));
       const hasRootSpan = !!Object.values(rawTrace.spans).find(
         (s) => !s.parentSpanId
       );
-      if (this.index && hasRootSpan) {
+      if (hasRootSpan) {
         // re-load the full trace, there are likely spans written there previously.
         const fullTrace = await this.load(rawTrace.traceId);
         if (!fullTrace) {
@@ -233,7 +234,7 @@ export class LocalFileTraceStore implements TraceStore {
     const searchResult = this.index.search({
       limit: query?.limit ?? 10,
       startFromIndex: query?.continuationToken
-        ? Number.parseInt(query?.continuationToken)
+        ? Number.parseInt(query.continuationToken)
         : undefined,
       filter: query?.filter,
     });
@@ -259,7 +260,7 @@ export class LocalFileTraceStore implements TraceStore {
       );
     });
     const startFrom = query?.continuationToken
-      ? Number.parseInt(query?.continuationToken)
+      ? Number.parseInt(query.continuationToken)
       : 0;
     const stopAt = startFrom + (query?.limit || 10);
     const traces = files.slice(startFrom, stopAt).map((id) => {
@@ -293,7 +294,9 @@ export class LocalFileTraceStore implements TraceStore {
 }
 
 function trucateTraceDetails(t?: TraceData): TraceData | undefined {
-  if (!t) return t;
+  if (!t) {
+    return t;
+  }
 
   const { spans: originalSpans, ...restOfTrace } = t;
 
@@ -393,8 +396,8 @@ export class Index {
       id: traceData.traceId,
     } as Record<string, string | number>;
     indexData['type'] = toIndexString(
-      rootSpan?.attributes?.['genkit:metadata:subtype'] ||
-        rootSpan?.attributes?.['genkit:type'] ||
+      rootSpan?.attributes['genkit:metadata:subtype'] ||
+        rootSpan?.attributes['genkit:type'] ||
         'UNKNOWN'
     );
     if (rootSpan?.startTime) {
@@ -410,8 +413,8 @@ export class Index {
       indexData['status'] = rootSpan.status?.code ?? 'UNKNOWN';
     }
     const sessionId =
-      rootSpan?.attributes?.['genkit:metadata:agent:sessionId'] ||
-      rootSpan?.attributes?.['session.id'];
+      rootSpan?.attributes['genkit:metadata:agent:sessionId'] ||
+      rootSpan?.attributes['session.id'];
     if (sessionId) {
       indexData['sessionId'] = toIndexString(sessionId);
     }
@@ -457,7 +460,7 @@ export class Index {
             return undefined;
           }
         })
-        .filter((d) => (!d ? false : isFilterMatch(d, query?.filter)))
+        .filter((d) => (!d ? false : isFilterMatch(d, query.filter)))
         .reverse() as Record<string, string | number>[];
 
       fullData.push(...fileData);
@@ -497,7 +500,9 @@ function isFilterMatch(
   d: Record<string, string | number>,
   filter?: TraceQueryFilter
 ): boolean {
-  if (!filter) return true;
+  if (!filter) {
+    return true;
+  }
   const { eq, neq, gt, gte, lt, lte, contains } = filter;
   if (eq) {
     for (const k of Object.keys(eq)) {
@@ -505,8 +510,9 @@ function isFilterMatch(
       const val = d[k];
       if (
         Array.isArray(filterVal) ? !filterVal.includes(val) : val !== filterVal
-      )
+      ) {
         return false;
+      }
     }
   }
   if (neq) {
@@ -515,45 +521,58 @@ function isFilterMatch(
       const val = d[k];
       if (
         Array.isArray(filterVal) ? filterVal.includes(val) : val === filterVal
-      )
+      ) {
         return false;
+      }
     }
   }
   if (gt) {
     for (const k of Object.keys(gt)) {
       const val = d[k];
-      if (typeof val !== 'number' || val <= gt[k]) return false;
+      if (typeof val !== 'number' || val <= gt[k]) {
+        return false;
+      }
     }
   }
   if (gte) {
     for (const k of Object.keys(gte)) {
       const val = d[k];
-      if (typeof val !== 'number' || val < gte[k]) return false;
+      if (typeof val !== 'number' || val < gte[k]) {
+        return false;
+      }
     }
   }
   if (lt) {
     for (const k of Object.keys(lt)) {
       const val = d[k];
-      if (typeof val !== 'number' || val >= lt[k]) return false;
+      if (typeof val !== 'number' || val >= lt[k]) {
+        return false;
+      }
     }
   }
   if (lte) {
     for (const k of Object.keys(lte)) {
       const val = d[k];
-      if (typeof val !== 'number' || val > lte[k]) return false;
+      if (typeof val !== 'number' || val > lte[k]) {
+        return false;
+      }
     }
   }
   if (contains) {
     for (const k of Object.keys(contains)) {
       const filterVal = contains[k];
       const val = d[k];
-      if (typeof val !== 'string') return false;
+      if (typeof val !== 'string') {
+        return false;
+      }
       const match = Array.isArray(filterVal)
         ? filterVal.some((fv) =>
             val.toLowerCase().includes(`${fv}`.toLowerCase())
           )
         : val.toLowerCase().includes(`${filterVal}`.toLowerCase());
-      if (!match) return false;
+      if (!match) {
+        return false;
+      }
     }
   }
   return true;

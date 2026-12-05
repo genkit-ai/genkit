@@ -61,7 +61,9 @@ export class LocalFileLogStore implements LogStore {
   }
 
   async save(logs: LogRecordData[]): Promise<void> {
-    if (logs.length === 0) return;
+    if (logs.length === 0) {
+      return;
+    }
 
     await this.mutex.runExclusive(async () => {
       const logFile = this.getCurrentLogFile();
@@ -209,15 +211,20 @@ export class LogIndex {
   }
 
   async add(entries: LogIndexEntry[]) {
-    if (entries.length === 0) return;
+    if (entries.length === 0) {
+      return;
+    }
     try {
       await new Promise<void>((resolve, reject) => {
         lockfile.lock(
           lockFile(this.currentIndexFile),
           { wait: 1000, retries: 5, retryWait: 100 },
           (err) => {
-            if (err) reject(err);
-            else resolve();
+            if (err) {
+              reject(err);
+            } else {
+              resolve();
+            }
           }
         );
       });
@@ -249,7 +256,9 @@ export class LogIndex {
     let hasMore = false;
 
     for (const idxFile of indexFiles) {
-      if (hasMore) break;
+      if (hasMore) {
+        break;
+      }
 
       const idxTxt = fs.readFileSync(
         path.resolve(this.indexRoot, idxFile),
@@ -266,20 +275,28 @@ export class LogIndex {
           }
         })
         .filter((d): d is LogIndexEntry => {
-          if (!d) return false;
-          if (query.traceId && d.traceId !== query.traceId) return false;
-          if (query.spanId && d.spanId !== query.spanId) return false;
+          if (!d) {
+            return false;
+          }
+          if (query.traceId && d.traceId !== query.traceId) {
+            return false;
+          }
+          if (query.spanId && d.spanId !== query.spanId) {
+            return false;
+          }
           if (
             query.severityText &&
             d.severityText?.toLowerCase() !== query.severityText.toLowerCase()
-          )
+          ) {
             return false;
+          }
           if (
             query.severityNumber !== undefined &&
             (d.severityNumber === undefined ||
               d.severityNumber < query.severityNumber)
-          )
+          ) {
             return false;
+          }
           return true;
         });
 

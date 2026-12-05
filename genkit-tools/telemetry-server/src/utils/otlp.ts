@@ -30,10 +30,10 @@ interface OtlpValue {
   boolValue?: boolean;
   doubleValue?: number;
   arrayValue?: {
-    values: OtlpValue[];
+    values?: OtlpValue[];
   };
   kvlistValue?: {
-    values: OtlpAttribute[];
+    values?: OtlpAttribute[];
   };
   bytesValue?: string;
 }
@@ -51,7 +51,7 @@ interface OtlpSpan {
   kind: number;
   startTimeUnixNano: string;
   endTimeUnixNano: string;
-  attributes: OtlpAttribute[];
+  attributes?: OtlpAttribute[];
   droppedAttributesCount: number;
   events: unknown[];
   droppedEventsCount: number;
@@ -68,7 +68,7 @@ interface OtlpScopeSpan {
     name: string;
     version?: string;
   };
-  spans: OtlpSpan[];
+  spans?: OtlpSpan[];
 }
 
 interface OtlpResourceSpan {
@@ -76,7 +76,7 @@ interface OtlpResourceSpan {
     attributes: OtlpAttribute[];
     droppedAttributesCount: number;
   };
-  scopeSpans: OtlpScopeSpan[];
+  scopeSpans?: OtlpScopeSpan[];
 }
 
 interface OtlpLogRecord {
@@ -95,7 +95,7 @@ interface OtlpScopeLog {
     name: string;
     version?: string;
   };
-  logRecords: OtlpLogRecord[];
+  logRecords?: OtlpLogRecord[];
 }
 
 interface OtlpResourceLog {
@@ -103,7 +103,7 @@ interface OtlpResourceLog {
     attributes: OtlpAttribute[];
     droppedAttributesCount: number;
   };
-  scopeLogs: OtlpScopeLog[];
+  scopeLogs?: OtlpScopeLog[];
 }
 
 export interface OtlpPayload {
@@ -421,7 +421,9 @@ function decodeStatus(bytes: Uint8Array): NonNullable<OtlpSpan['status']> {
     switch (fieldNumber) {
       case 2: {
         const msg = reader.readString(wireType);
-        if (msg) message = msg;
+        if (msg) {
+          message = msg;
+        }
         break;
       }
       case 3:
@@ -707,14 +709,25 @@ export function decodeOtlpProtobuf(
   return payload;
 }
 
-export function fromOtlpValue(value: OtlpValue): unknown {
-  if (!value) return undefined;
-  if (value.stringValue !== undefined) return value.stringValue;
-  if (value.intValue !== undefined) return value.intValue;
-  if (value.boolValue !== undefined) return value.boolValue;
-  if (value.doubleValue !== undefined) return value.doubleValue;
-  if (value.arrayValue !== undefined)
+export function fromOtlpValue(value: OtlpValue | undefined): unknown {
+  if (!value) {
+    return undefined;
+  }
+  if (value.stringValue !== undefined) {
+    return value.stringValue;
+  }
+  if (value.intValue !== undefined) {
+    return value.intValue;
+  }
+  if (value.boolValue !== undefined) {
+    return value.boolValue;
+  }
+  if (value.doubleValue !== undefined) {
+    return value.doubleValue;
+  }
+  if (value.arrayValue !== undefined) {
     return (value.arrayValue.values ?? []).map(fromOtlpValue);
+  }
   if (value.kvlistValue !== undefined) {
     const obj: Record<string, unknown> = {};
     for (const kv of value.kvlistValue.values ?? []) {
@@ -725,12 +738,16 @@ export function fromOtlpValue(value: OtlpValue): unknown {
     }
     return obj;
   }
-  if (value.bytesValue !== undefined) return value.bytesValue;
+  if (value.bytesValue !== undefined) {
+    return value.bytesValue;
+  }
   return undefined;
 }
 
 function toMillis(nano: string | undefined): number {
-  if (!nano) return 0;
+  if (!nano) {
+    return 0;
+  }
   const parsed = parseInt(nano, 10);
   return Number.isNaN(parsed) ? 0 : Math.round(parsed / 1_000_000);
 }
@@ -793,28 +810,27 @@ function toSpanData(span: OtlpSpan, scope?: OtlpScopeSpan['scope']): SpanData {
 }
 
 export function traceDataFromOtlp(otlpData: OtlpPayload): TraceData[] {
-  const traces: Record<string, TraceData> = {};
+  const traces = new Map<string, TraceData>();
 
   if (otlpData.resourceSpans) {
     otlpData.resourceSpans.forEach((resourceSpan) => {
       (resourceSpan.scopeSpans ?? []).forEach((scopeSpan) => {
         (scopeSpan.spans ?? []).forEach((span) => {
-          if (!traces[span.traceId]) {
-            traces[span.traceId] = {
+          let trace = traces.get(span.traceId);
+          if (!trace) {
+            trace = {
               traceId: span.traceId,
               spans: {},
             };
+            traces.set(span.traceId, trace);
           }
-          traces[span.traceId].spans[span.spanId] = toSpanData(
-            span,
-            scopeSpan.scope
-          );
+          trace.spans[span.spanId] = toSpanData(span, scopeSpan.scope);
         });
       });
     });
   }
 
-  return Object.values(traces);
+  return Array.from(traces.values());
 }
 
 function toLogRecordData(
@@ -858,7 +874,9 @@ function toLogRecordData(
 
 export function logDataFromOtlp(otlpData: OtlpPayload): LogRecordData[] {
   const logs: LogRecordData[] = [];
-  if (!otlpData.resourceLogs) return logs;
+  if (!otlpData.resourceLogs) {
+    return logs;
+  }
 
   otlpData.resourceLogs.forEach((resourceLog) => {
     (resourceLog.scopeLogs ?? []).forEach((scopeLog) => {

@@ -49,12 +49,15 @@ type TestCase = {
 type TestSuite = {
   model: string;
   supports?: string[];
-  tests?: TestCase[];
+  tests?: (Omit<TestCase, 'name' | 'validators'> & {
+    name?: string;
+    validators?: string[];
+  })[];
 };
 
 const getMessageText = (response: GenerateResponseData): string | undefined => {
   const message = response.message || response.candidates?.[0]?.message;
-  return message?.content?.[0]?.text;
+  return message?.content[0]?.text;
 };
 
 const getMessageContent = (response: GenerateResponseData) => {
@@ -75,7 +78,7 @@ const VALIDATORS: Record<
   (
     response: GenerateResponseData,
     arg?: string,
-    chunks?: GenerateResponseChunkData[]
+    chunks?: Partial<GenerateResponseChunkData>[]
   ) => void
 > = {
   'has-tool-request': (response, toolName) => {
@@ -226,7 +229,9 @@ const VALIDATORS: Record<
     }
     if (type === 'image') {
       const url = mediaPart.media?.url;
-      if (!url) throw new Error('Media part missing URL');
+      if (!url) {
+        throw new Error('Media part missing URL');
+      }
       if (url.startsWith('data:')) {
         if (!url.startsWith('data:image/')) {
           throw new Error('Invalid data URL content type for image');
@@ -483,7 +488,9 @@ const TEST_CASES: Record<string, TestCase> = {
 async function waitForRuntime(manager: BaseRuntimeManager) {
   // Poll for runtimes
   for (let i = 0; i < 20; i++) {
-    if (manager.listRuntimes().length > 0) return;
+    if (manager.listRuntimes().length > 0) {
+      return;
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
   logger.warn('Runtime not detected after 10 seconds.');
@@ -507,7 +514,9 @@ async function waitForActions(
       requiredKeys.add(key);
     }
   }
-  if (requiredKeys.size === 0) return;
+  if (requiredKeys.size === 0) {
+    return;
+  }
 
   const maxAttempts = 60; // 30 seconds total
   const delayMs = 500;
@@ -572,8 +581,12 @@ async function runTest(
     for (const v of testCase.validators) {
       const [valName, ...args] = v.split(':');
       const arg = args.join(':');
-      const validator = VALIDATORS[valName];
-      if (!validator) throw new Error(`Unknown validator: ${valName}`);
+      const validator = Object.hasOwn(VALIDATORS, valName)
+        ? VALIDATORS[valName]
+        : undefined;
+      if (!validator) {
+        throw new Error(`Unknown validator: ${valName}`);
+      }
       validator(response, arg, collectedChunks);
     }
 
@@ -608,7 +621,9 @@ async function runTestSuite(
 
   // Built-in conformance tests
   for (const support of supports) {
-    const testCase = TEST_CASES[support];
+    const testCase = Object.hasOwn(TEST_CASES, support)
+      ? TEST_CASES[support]
+      : undefined;
     if (testCase) {
       promises.push(runTest(manager, suite.model, testCase));
     } else {
@@ -658,8 +673,12 @@ export const devTestModel = new Command('dev:test-model')
       let defaultModelName: string | undefined;
 
       if (options.fromFile) {
-        if (modelOrCmd) cmd.push(modelOrCmd);
-        if (args) cmd.push(...args);
+        if (modelOrCmd) {
+          cmd.push(modelOrCmd);
+        }
+        if (args) {
+          cmd.push(...args);
+        }
       } else {
         if (!modelOrCmd) {
           logger.error('Model name is required unless --from-file is used.');
@@ -667,7 +686,9 @@ export const devTestModel = new Command('dev:test-model')
           return;
         }
         defaultModelName = modelOrCmd;
-        if (args) cmd = args;
+        if (args) {
+          cmd = args;
+        }
       }
 
       let manager: BaseRuntimeManager;
@@ -702,7 +723,9 @@ export const devTestModel = new Command('dev:test-model')
           }
           suites = Array.isArray(parsed) ? parsed : [parsed];
         } else {
-          if (!defaultModelName) throw new Error('Model name required');
+          if (!defaultModelName) {
+            throw new Error('Model name required');
+          }
           suites = [{ model: defaultModelName }];
         }
 
@@ -741,9 +764,7 @@ export const devTestModel = new Command('dev:test-model')
         logger.error('Error running tests:', e);
         process.exitCode = 1;
       } finally {
-        if (manager) {
-          await manager.stop();
-        }
+        await manager.stop();
       }
     }
   );

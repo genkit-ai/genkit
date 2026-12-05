@@ -51,7 +51,9 @@ export interface CLIRuntimeInfo {
  * @returns true if the file exists, false otherwise
  */
 function safeExistsSync(path: string | undefined): boolean {
-  if (!path) return false;
+  if (!path) {
+    return false;
+  }
   try {
     return existsSync(path);
   } catch {
@@ -91,8 +93,10 @@ export function detectCLIRuntime(): CLIRuntimeInfo {
   const execBasename = basename(execPath);
   const argv0Basename = argv0 ? basename(argv0) : '';
 
-  const hasBunVersion = 'bun' in (process.versions || {});
-  const hasNodeVersion = 'node' in (process.versions || {});
+  const versions =
+    (process.versions as Partial<NodeJS.ProcessVersions> | undefined) ?? {};
+  const hasBunVersion = 'bun' in versions;
+  const hasNodeVersion = 'node' in versions;
 
   const execMatchesBun = matchesPatterns(execBasename, BUN_PATTERNS);
   const execMatchesNode = matchesPatterns(execBasename, NODE_PATTERNS);

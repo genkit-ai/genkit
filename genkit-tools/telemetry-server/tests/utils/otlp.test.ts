@@ -27,7 +27,9 @@ function pbVarint(val: bigint | number): Buffer {
   do {
     let b = Number(v & 0x7fn);
     v >>= 7n;
-    if (v !== 0n) b |= 0x80;
+    if (v !== 0n) {
+      b |= 0x80;
+    }
     bytes.push(b);
   } while (v !== 0n);
   return Buffer.from(bytes);

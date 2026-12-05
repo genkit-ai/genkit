@@ -27,7 +27,9 @@ import { parsePositiveInt, parseTraceStatus } from '../utils/option-parsers.js';
 import { writeStderr, writeStdout } from '../utils/output.js';
 
 function formatTruncated(val: unknown, maxLen = 100): string {
-  if (val === undefined) return '';
+  if (val === undefined) {
+    return '';
+  }
   const parsed = typeof val === 'string' ? val : JSON.stringify(val);
   return parsed.length > maxLen
     ? parsed.substring(0, maxLen - 3) + '...'
@@ -90,7 +92,9 @@ export const traceList = new Command('trace:list')
           filter,
         };
 
-        const response = await manager.listTraces(listRequest);
+        const response = (await manager.listTraces(listRequest)) as
+          | Partial<Awaited<ReturnType<BaseRuntimeManager['listTraces']>>>
+          | undefined;
 
         if (!response || !response.traces || response.traces.length === 0) {
           writeStderr('No traces found.');
@@ -118,7 +122,9 @@ export const traceList = new Command('trace:list')
 
           const rootSpan = stackTraceSpans(trace);
           if (rootSpan) {
-            const attrs = rootSpan.attributes || {};
+            const attrs =
+              (rootSpan.attributes as Record<string, unknown> | undefined) ??
+              {};
             status =
               (attrs['genkit:state'] as string) ||
               (rootSpan.status?.code !== undefined
@@ -139,8 +145,12 @@ export const traceList = new Command('trace:list')
           writeStdout(`Status:   ${status}`);
           writeStdout(`Time:     ${time}`);
           writeStdout(`Duration: ${duration}`);
-          if (inputStr) writeStdout(`Input:    ${inputStr}`);
-          if (outputStr) writeStdout(`Output:   ${outputStr}`);
+          if (inputStr) {
+            writeStdout(`Input:    ${inputStr}`);
+          }
+          if (outputStr) {
+            writeStdout(`Output:   ${outputStr}`);
+          }
 
           writeStdout('---');
         });

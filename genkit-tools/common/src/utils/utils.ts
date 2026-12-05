@@ -71,7 +71,7 @@ async function markerExists(filePath: string): Promise<boolean> {
       await fs.access(filePath);
       return true;
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code;
+      const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
       // Definitive "not here" answers — no point retrying.
       if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES') {
         return false;
@@ -127,7 +127,9 @@ export function projectNameFromGenkitFilePath(filePath: string): string {
  * Maps a filename to a Genkit SDK runtime if it is a recognized marker file.
  */
 function matchRuntimeMarker(file: string, isFile: boolean): Runtime {
-  if (!isFile) return undefined;
+  if (!isFile) {
+    return undefined;
+  }
   if (path.extname(file) === '.go' || file === 'go.mod') {
     return 'go';
   }
@@ -156,7 +158,9 @@ export async function detectRuntime(directory: string): Promise<Runtime> {
     const entries = await fs.readdir(directory, { withFileTypes: true });
     for (const entry of entries) {
       const runtime = matchRuntimeMarker(entry.name, entry.isFile());
-      if (runtime) return runtime;
+      if (runtime) {
+        return runtime;
+      }
     }
     await fs.access(path.join(directory, 'package.json'));
     return 'nodejs';
@@ -174,7 +178,9 @@ export function detectRuntimeSync(directory: string): Runtime {
     const entries = fsSync.readdirSync(directory, { withFileTypes: true });
     for (const entry of entries) {
       const runtime = matchRuntimeMarker(entry.name, entry.isFile());
-      if (runtime) return runtime;
+      if (runtime) {
+        return runtime;
+      }
     }
     fsSync.accessSync(path.join(directory, 'package.json'));
     return 'nodejs';
@@ -251,8 +257,7 @@ export async function retriable<T>(
   const maxRetries = opts.maxRetries ?? 3;
   const delayMs = opts.delayMs ?? 0;
 
-  let attempt = 0;
-  while (true) {
+  for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
@@ -263,7 +268,6 @@ export async function retriable<T>(
         await new Promise((r) => setTimeout(r, delayMs));
       }
     }
-    attempt++;
   }
 }
 

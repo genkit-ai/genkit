@@ -45,7 +45,9 @@ function pruneSpanSubtree(
   node: NestedSpanData,
   exclude: (span: NestedSpanData) => boolean
 ): NestedSpanData | undefined {
-  if (exclude(node)) return undefined;
+  if (exclude(node)) {
+    return undefined;
+  }
   if (node.spans?.length) {
     node.spans = node.spans.filter((child) =>
       Boolean(pruneSpanSubtree(child, exclude))
@@ -59,19 +61,22 @@ export function stackTraceSpans(
   trace: TraceData,
   options?: StackTraceSpansOptions
 ): NestedSpanData | undefined {
-  if (!trace.spans || Object.keys(trace.spans).length === 0) return undefined;
+  const spans = trace.spans as Record<string, SpanData> | undefined;
+  if (!spans || Object.keys(spans).length === 0) {
+    return undefined;
+  }
   let rootSpan: NestedSpanData | undefined = undefined;
 
   const treeSpans: Map<string, NestedSpanData> = new Map();
-  Object.values(trace.spans).forEach((span) => {
+  for (const span of Object.values(spans)) {
     treeSpans.set(span.spanId, { spans: [], ...span });
     if (!span.parentSpanId) {
       rootSpan = treeSpans.get(span.spanId);
     }
-  });
+  }
 
   // Build the tree of spans.
-  treeSpans.forEach((span) => {
+  for (const span of treeSpans.values()) {
     if (span.parentSpanId && span.spanId !== rootSpan?.spanId) {
       const parent = treeSpans.get(span.parentSpanId);
       if (parent) {
@@ -83,12 +88,14 @@ export function stackTraceSpans(
         rootSpan = span;
       }
     }
-  });
+  }
 
   // Sort children by start times for each span.
-  treeSpans.forEach((span) => {
-    if (span.spans) sortSpansChronologically(span.spans);
-  });
+  for (const span of treeSpans.values()) {
+    if (span.spans) {
+      sortSpansChronologically(span.spans);
+    }
+  }
 
   return rootSpan && options?.exclude
     ? pruneSpanSubtree(rootSpan, options.exclude)
@@ -97,7 +104,7 @@ export function stackTraceSpans(
 
 /** Extracts the display type/subtype of a span. */
 export function getSpanType(span: SpanData): string {
-  const attrs = span.attributes || {};
+  const attrs = span.attributes;
   const kind = span.spanKind;
   let kindStr = 'span';
   if (typeof kind === 'string') {
@@ -115,15 +122,22 @@ export function getSpanType(span: SpanData): string {
 
 /** Extracts the status icon ('✔', '✖', or '') of a span. */
 export function getSpanStatus(span: SpanData): string {
-  const attrs = span.attributes || {};
+  const attrs = span.attributes;
   const state = attrs['genkit:state'] as string;
   if (state) {
-    if (state.toLowerCase() === 'success') return '✔';
-    if (state.toLowerCase() === 'error' || state.toLowerCase() === 'failed')
+    if (state.toLowerCase() === 'success') {
+      return '✔';
+    }
+    if (state.toLowerCase() === 'error' || state.toLowerCase() === 'failed') {
       return '✖';
+    }
   }
-  if (span.status?.code === 1 || span.status?.code === 0) return '✔';
-  if (span.status?.code === 2) return '✖';
+  if (span.status?.code === 1 || span.status?.code === 0) {
+    return '✔';
+  }
+  if (span.status?.code === 2) {
+    return '✖';
+  }
   return '';
 }
 
@@ -135,10 +149,14 @@ export function getSpanStatus(span: SpanData): string {
 export function parseSpanJson<T = unknown>(
   val: unknown
 ): T | string | undefined {
-  if (val === undefined || val === null) return undefined;
+  if (val === undefined || val === null) {
+    return undefined;
+  }
   if (typeof val === 'string') {
     const trimmed = val.trim();
-    if (!trimmed) return undefined;
+    if (!trimmed) {
+      return undefined;
+    }
     try {
       return JSON.parse(trimmed) as T;
     } catch {
@@ -152,7 +170,7 @@ export function parseSpanJson<T = unknown>(
 export function getSpanName(span: SpanData): string {
   return (
     span.displayName ||
-    (span.attributes?.['genkit:name'] as string | undefined) ||
+    (span.attributes['genkit:name'] as string | undefined) ||
     ''
   );
 }
@@ -160,8 +178,8 @@ export function getSpanName(span: SpanData): string {
 function hasSpanTypeOrSubtype(span: SpanData, target: string): boolean {
   const attrs = span.attributes;
   return (
-    attrs?.['genkit:metadata:subtype'] === target ||
-    attrs?.['genkit:type'] === target
+    attrs['genkit:metadata:subtype'] === target ||
+    attrs['genkit:type'] === target
   );
 }
 
@@ -199,7 +217,9 @@ export function isToolSpan(span: SpanData): boolean {
  * Strips Genkit's leading action-type prefix (e.g. `/agent/`, `/model/`, `/tool/`) from a span/action name.
  */
 export function cleanActionName(rawName?: string): string {
-  if (!rawName) return '';
+  if (!rawName) {
+    return '';
+  }
   return rawName.replace(
     /^\/(agent|flow|tool\.v2|tool|prompt|model|background-model|util)\//,
     ''
@@ -210,7 +230,9 @@ export function cleanActionName(rawName?: string): string {
  * Extracts the short tool name, stripping any leading action prefix and slash-delimited namespace.
  */
 export function shortToolName(rawName?: string): string {
-  if (!rawName) return '';
+  if (!rawName) {
+    return '';
+  }
   const cleaned = cleanActionName(rawName);
   const lastSlash = cleaned.lastIndexOf('/');
   return lastSlash >= 0 ? cleaned.substring(lastSlash + 1) : cleaned;
@@ -218,8 +240,8 @@ export function shortToolName(rawName?: string): string {
 
 function getSpanSessionId(span: SpanData): string | undefined {
   const sid =
-    span.attributes?.['genkit:metadata:agent:sessionId'] ??
-    span.attributes?.['session.id'];
+    span.attributes['genkit:metadata:agent:sessionId'] ??
+    span.attributes['session.id'];
   return typeof sid === 'string' && sid.length > 0 ? sid : undefined;
 }
 
@@ -228,7 +250,7 @@ function getSpanDepth(span: SpanData, spans: Record<string, SpanData>): number {
   const visited = new Set<string>();
   for (
     let p = span.parentSpanId;
-    p && spans[p] && !visited.has(p);
+    p && Object.hasOwn(spans, p) && !visited.has(p);
     p = spans[p].parentSpanId
   ) {
     visited.add(p);
@@ -244,7 +266,9 @@ function getSpanDepth(span: SpanData, spans: Record<string, SpanData>): number {
 export function extractSessionIdFromTrace(
   trace?: TraceData
 ): string | undefined {
-  if (!trace?.spans) return undefined;
+  if (!trace?.spans) {
+    return undefined;
+  }
   const spans = trace.spans;
   const candidates = Object.values(spans).flatMap((span) => {
     const sid = getSpanSessionId(span);
@@ -253,7 +277,7 @@ export function extractSessionIdFromTrace(
   candidates.sort(
     (a, b) =>
       a.depth - b.depth ||
-      (a.span.startTime ?? 0) - (b.span.startTime ?? 0) ||
+      a.span.startTime - b.span.startTime ||
       a.span.spanId.localeCompare(b.span.spanId)
   );
   return candidates[0]?.sid;

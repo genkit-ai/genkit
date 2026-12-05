@@ -87,7 +87,9 @@ function findEnclosingToolSpan(
 ): NestedSpanData | undefined {
   let curr = parentMap.get(span.spanId);
   while (curr && curr.spanId !== rootSpan.spanId) {
-    if (isToolSpan(curr)) return curr;
+    if (isToolSpan(curr)) {
+      return curr;
+    }
     curr = parentMap.get(curr.spanId);
   }
   return undefined;
@@ -176,24 +178,30 @@ function collectTrajectorySpans(
 }
 
 function resolveAgentName(rootSpan: NestedSpanData): string | undefined {
-  if (isModelSpan(rootSpan) && !isAgentSpan(rootSpan)) return undefined;
+  if (isModelSpan(rootSpan) && !isAgentSpan(rootSpan)) {
+    return undefined;
+  }
   return cleanActionName(getSpanName(rootSpan)) || undefined;
 }
 
 function parseTrajectoryInputs(spans: NestedSpanData[]): ParsedSpanInput[] {
   return spans
-    .map((s) =>
-      parseSpanObject<ParsedSpanInput>(s.attributes?.['genkit:input'])
-    )
+    .map((s) => parseSpanObject<ParsedSpanInput>(s.attributes['genkit:input']))
     .filter((i): i is ParsedSpanInput => Boolean(i && typeof i === 'object'));
 }
 
 function collectTrajectoryTools(inputs: ParsedSpanInput[]): ToolDefinition[] {
   const toolsByName = new Map<string, ToolDefinition>();
   for (const input of inputs) {
-    if (!('tools' in input) || !Array.isArray(input.tools)) continue;
-    for (const t of input.tools) {
-      if (!t || typeof t !== 'object' || typeof t.name !== 'string') continue;
+    if (!('tools' in input) || !Array.isArray(input.tools)) {
+      continue;
+    }
+    for (const t of input.tools as Array<
+      Partial<ToolDefinition> | null | undefined
+    >) {
+      if (!t || typeof t !== 'object' || typeof t.name !== 'string') {
+        continue;
+      }
       if (!toolsByName.has(t.name)) {
         toolsByName.set(t.name, {
           name: t.name,
@@ -210,39 +218,51 @@ function collectTrajectoryTools(inputs: ParsedSpanInput[]): ToolDefinition[] {
 }
 
 function extractInitialSystemInstructions(
-  messages: MessageData[]
+  messages: Array<Partial<MessageData> | null | undefined>
 ): string | undefined {
   for (const msg of messages) {
-    if (!msg?.content) continue;
+    if (!msg?.content) {
+      continue;
+    }
     if (
       msg.role === 'system' ||
       (msg.metadata?.['agentPreamble'] && msg.role !== 'user')
     ) {
       const text = extractTextFromParts(normalizeParts(msg.content));
-      if (text) return text;
+      if (text) {
+        return text;
+      }
     }
   }
   return undefined;
 }
 
 function tryAppendMessageStep(
-  msg: MessageData,
+  msg: MessageData | null | undefined,
   msgIndex: number,
   turnIndex: number,
   spanId: string,
   timestamp: number,
   state: TrajectoryExtractionState
 ): void {
-  if (!msg || (msg.role !== 'user' && msg.role !== 'system')) return;
-  if (isExplicitHistoryMessage(msg)) return;
+  if (!msg || (msg.role !== 'user' && msg.role !== 'system')) {
+    return;
+  }
+  if (isExplicitHistoryMessage(msg)) {
+    return;
+  }
 
   const parts = normalizeParts(msg.content).filter(
     (p) => !p.toolRequest && !p.toolResponse
   );
-  if (parts.length === 0) return;
+  if (parts.length === 0) {
+    return;
+  }
 
   const sig = `${turnIndex}:${msgIndex}:${messageSignature(msg)}`;
-  if (state.emittedMessageSigs.has(sig)) return;
+  if (state.emittedMessageSigs.has(sig)) {
+    return;
+  }
   state.emittedMessageSigs.add(sig);
 
   const stepNumber = state.steps.length + 1;
@@ -261,7 +281,7 @@ function tryAppendMessageStep(
 }
 
 function appendNewInputSteps(
-  messages: MessageData[],
+  messages: Array<MessageData | null | undefined>,
   turnIndex: number,
   sourceSpanId: string,
   timestamp: number,
@@ -270,7 +290,9 @@ function appendNewInputSteps(
   let lastModelOrToolIdx = -1;
   for (let i = 0; i < messages.length; i++) {
     const role = messages[i]?.role;
-    if (role === 'model' || role === 'tool') lastModelOrToolIdx = i;
+    if (role === 'model' || role === 'tool') {
+      lastModelOrToolIdx = i;
+    }
   }
 
   const startIdx = lastModelOrToolIdx + 1;
@@ -281,7 +303,9 @@ function appendNewInputSteps(
 
   for (let i = startIdx; i < messages.length; i++) {
     const msg = messages[i];
-    if (msg?.metadata?.['agentPreamble'] && msg?.role === 'system') continue;
+    if (msg?.metadata?.['agentPreamble'] && msg.role === 'system') {
+      continue;
+    }
     if (msg?.role === 'system' && state.steps.length === 0 && hasUserMsg) {
       continue;
     }
@@ -294,7 +318,7 @@ function appendFallbackInputSteps(state: TrajectoryExtractionState): void {
   for (const span of trajectorySpans.scopeSpans) {
     const { turnIndex } = getTurnContext(span, trajectorySpans.parentMap);
     const input = parseSpanObject<ParsedSpanInput>(
-      span.attributes?.['genkit:input']
+      span.attributes['genkit:input']
     );
     const messages =
       input && 'message' in input && input.message
@@ -324,7 +348,7 @@ function resolveTrajectoryOutcome(
   error?: RuntimeError;
 } {
   const scopeOut = parseSpanObject<ParsedSpanOutput>(
-    scopeRoot.attributes?.['genkit:output']
+    scopeRoot.attributes['genkit:output']
   );
   const scopeError = extractSpanRuntimeError(
     scopeRoot,
@@ -414,7 +438,7 @@ function appendModelStep(
     state.trajectorySpans.parentMap
   );
   const input = parseSpanObject<ParsedSpanInput>(
-    modelSpan.attributes?.['genkit:input']
+    modelSpan.attributes['genkit:input']
   );
   const messages =
     input && 'messages' in input && Array.isArray(input.messages)
@@ -510,7 +534,9 @@ function buildTrajectory(
       state
     );
   }
-  if (trajectorySpans.modelSpans.length === 0) appendFallbackInputSteps(state);
+  if (trajectorySpans.modelSpans.length === 0) {
+    appendFallbackInputSteps(state);
+  }
 
   const agentName = resolveAgentName(rootSpan);
   const usage = aggregateUsage(state.steps.map((s) => s.usage));
@@ -548,7 +574,9 @@ function buildTrajectory(
 }
 
 /** Extracts a TrajectoryBundle from a single TraceData object. */
-export function extractTrajectoryFromTrace(trace: TraceData): TrajectoryBundle {
+export function extractTrajectoryFromTrace(
+  trace?: TraceData
+): TrajectoryBundle {
   if (!trace) {
     return {
       rootTrajectoryId: 'root',

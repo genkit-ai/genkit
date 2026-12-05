@@ -125,10 +125,18 @@ export function searchDocs(
       const headers = (doc.headers || '').toLowerCase();
 
       terms.forEach((term) => {
-        if (title.includes(term)) score += TITLE_SCORE;
-        if (desc.includes(term)) score += DESC_SCORE;
-        if (headers.includes(term)) score += HEADERS_SCORE;
-        if (file.includes(term)) score += FILE_PATH_SCORE;
+        if (title.includes(term)) {
+          score += TITLE_SCORE;
+        }
+        if (desc.includes(term)) {
+          score += DESC_SCORE;
+        }
+        if (headers.includes(term)) {
+          score += HEADERS_SCORE;
+        }
+        if (file.includes(term)) {
+          score += FILE_PATH_SCORE;
+        }
       });
 
       return { file, doc, score };

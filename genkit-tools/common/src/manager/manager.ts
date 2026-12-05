@@ -186,19 +186,27 @@ export abstract class BaseRuntimeManager {
       query += `limit=${limit}`;
     }
     if (continuationToken) {
-      if (query !== '') query += '&';
+      if (query !== '') {
+        query += '&';
+      }
       query += `continuationToken=${continuationToken}`;
     }
     if (filter?.severityText) {
-      if (query !== '') query += '&';
+      if (query !== '') {
+        query += '&';
+      }
       query += `severityText=${encodeURIComponent(filter.severityText)}`;
     }
     if (filter?.severityNumber) {
-      if (query !== '') query += '&';
+      if (query !== '') {
+        query += '&';
+      }
       query += `severityNumber=${filter.severityNumber}`;
     }
-    if (filter?.spanId && !filter?.traceId) {
-      if (query !== '') query += '&';
+    if (filter?.spanId && !filter.traceId) {
+      if (query !== '') {
+        query += '&';
+      }
       query += `spanId=${encodeURIComponent(filter.spanId)}`;
     }
 
@@ -526,7 +534,7 @@ export class RuntimeManager extends BaseRuntimeManager {
       : this.getMostRecentRuntime();
     if (!runtime) {
       throw new Error(
-        input?.runtimeId
+        input.runtimeId
           ? `No runtime found with ID ${input.runtimeId}.`
           : 'No runtimes found. Make sure your app is running using `genkit start -- ...`. See getting started documentation.'
       );

@@ -42,7 +42,11 @@ export function formatMcpError(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
   }
-  return typeof err === 'string' ? err : (JSON.stringify(err) ?? String(err));
+  if (typeof err === 'string') {
+    return err;
+  }
+  const stringified = JSON.stringify(err) as string | undefined;
+  return stringified ?? String(err);
 }
 
 export interface McpToolOptions {
@@ -70,10 +74,12 @@ export function getCommonSchema(
 
 export function resolveProjectRoot(
   explicitProjectRoot: boolean,
-  opts: {
-    projectRoot?: string;
-    [x: string]: unknown;
-  },
+  opts:
+    | {
+        projectRoot?: string;
+        [x: string]: unknown;
+      }
+    | undefined,
   fallback: string
 ): string | { content: { type: 'text'; text: string }[]; isError: boolean } {
   if (explicitProjectRoot && !opts?.projectRoot) {

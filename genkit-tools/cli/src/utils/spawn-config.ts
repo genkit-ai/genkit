@@ -79,7 +79,7 @@ export function buildServerHarnessSpawnConfig(
   logPath: string
 ): SpawnConfig {
   // Validate inputs
-  if (!cliRuntime) {
+  if (!(cliRuntime as CLIRuntimeInfo | null | undefined)) {
     throw new Error('CLI runtime info is required');
   }
   if (!cliRuntime.execPath) {

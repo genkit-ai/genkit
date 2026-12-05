@@ -51,7 +51,7 @@ function formatPart(part: Part): FormattedPart | null {
       text: `Tool Output [${tr.name}]: ${outStr}`,
     };
   }
-  if (part.text !== undefined && part.text !== null) {
+  if (part.text !== undefined) {
     return { type: 'text', text: part.text };
   }
   if (part.media) {
@@ -122,7 +122,9 @@ function formatMessageContent(
 }
 
 function hasMessages(val: unknown): boolean {
-  if (!val || typeof val !== 'object') return false;
+  if (!val || typeof val !== 'object') {
+    return false;
+  }
 
   // Try to parse array elements directly
   if (Array.isArray(val)) {
@@ -146,7 +148,9 @@ function formatCompactValue(
   childPrefix: string = '',
   keyName?: string
 ): string[] {
-  if (val === undefined || val === null) return [];
+  if (val === undefined || val === null) {
+    return [];
+  }
 
   // 1. Matches MessageSchema -> format as Message
   const msgRes = MessageSchema.safeParse(val);
@@ -180,7 +184,9 @@ function formatCompactValue(
   // 4. Array -> Recurse on items
   if (Array.isArray(val)) {
     if (val.length === 0) {
-      if (keyName) return [`${childPrefix}${keyName}: []`];
+      if (keyName) {
+        return [`${childPrefix}${keyName}: []`];
+      }
       return [];
     }
     const lines: string[] = [];
@@ -223,7 +229,9 @@ function formatCompactValue(
   const obj = val as Record<string, unknown>;
   const keys = Object.keys(obj);
   if (keys.length === 0) {
-    if (keyName) return [`${childPrefix}${keyName}: {}`];
+    if (keyName) {
+      return [`${childPrefix}${keyName}: {}`];
+    }
     return [];
   }
 
@@ -237,7 +245,9 @@ function formatCompactValue(
 
   if (containsSpecial) {
     for (const [k, v] of Object.entries(obj)) {
-      if (v === undefined || v === null) continue;
+      if (v === undefined || v === null) {
+        continue;
+      }
       lines.push(...formatCompactValue(v, propPrefix, k));
     }
   } else {
@@ -262,32 +272,41 @@ function renderSpanTree(
   const connector = isLast ? '└─ ' : '├─ ';
   const childPrefix = prefix + (isLast ? '   ' : '│  ');
 
+  const attrs = (span.attributes as Record<string, unknown> | undefined) ?? {};
   const type = getSpanType(span);
   const duration = formatDuration(span.startTime, span.endTime);
   const status = getSpanStatus(span);
   const name =
-    span.displayName ||
-    (span.attributes?.['genkit:name'] as string) ||
-    span.spanId;
+    span.displayName || (attrs['genkit:name'] as string) || span.spanId;
 
   let header = `${prefix}${connector}${name}`;
-  if (type) header += ` (${type})`;
-  if (duration) header += ` [${duration}]`;
-  if (status) header += ` ${status}`;
+  if (type) {
+    header += ` (${type})`;
+  }
+  if (duration) {
+    header += ` [${duration}]`;
+  }
+  if (status) {
+    header += ` ${status}`;
+  }
 
   lines.push(header);
 
-  const attrs = span.attributes || {};
   const rawInput = attrs['genkit:input'];
   const rawOutput = attrs['genkit:output'];
   const children = span.spans || [];
 
   const items: (
-    | { type: 'input' | 'output'; data: unknown }
+    | { type: 'input'; data: unknown }
+    | { type: 'output'; data: unknown }
     | { type: 'child'; data: NestedSpanData }
   )[] = [];
-  if (rawInput !== undefined) items.push({ type: 'input', data: rawInput });
-  if (rawOutput !== undefined) items.push({ type: 'output', data: rawOutput });
+  if (rawInput !== undefined) {
+    items.push({ type: 'input', data: rawInput });
+  }
+  if (rawOutput !== undefined) {
+    items.push({ type: 'output', data: rawOutput });
+  }
   children.forEach((c) => items.push({ type: 'child', data: c }));
 
   items.forEach((item, index) => {
@@ -319,7 +338,7 @@ function renderSpanTree(
           lines.push(`${itemPrefix}${compactOutput[i]}`);
         }
       }
-    } else if (item.type === 'child') {
+    } else {
       lines.push(...renderSpanTree(item.data, childPrefix, itemIsLast));
     }
   });
@@ -334,7 +353,9 @@ function renderSpanTree(
 export function formatTraceTree(trace: TraceData): string {
   const lines: string[] = [];
   lines.push(`Trace ID: ${trace.traceId}`);
-  if (trace.displayName) lines.push(`Name:     ${trace.displayName}`);
+  if (trace.displayName) {
+    lines.push(`Name:     ${trace.displayName}`);
+  }
   if (trace.startTime) {
     lines.push(`Time:     ${new Date(trace.startTime).toLocaleString()}`);
     if (trace.endTime) {
@@ -361,11 +382,13 @@ export function cleanTraceJson(
   trace: TraceData,
   keepBase64: boolean
 ): TraceData {
-  const result: TraceData = JSON.parse(JSON.stringify(trace));
-  if (result.spans) {
-    for (const spanId of Object.keys(result.spans)) {
-      const span = result.spans[spanId];
-      if (span && span.attributes) {
+  const result = JSON.parse(JSON.stringify(trace)) as TraceData;
+  const spans = result.spans as
+    Record<string, Partial<TraceData['spans'][string]> | undefined> | undefined;
+  if (spans) {
+    for (const spanId of Object.keys(spans)) {
+      const span = spans[spanId];
+      if (span?.attributes) {
         for (const [key, value] of Object.entries(span.attributes)) {
           span.attributes[key] = parseAndSanitizeJson(value, keepBase64);
         }

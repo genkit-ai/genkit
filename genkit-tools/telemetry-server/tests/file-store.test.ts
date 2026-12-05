@@ -1069,8 +1069,11 @@ describe('index', () => {
     for (const t of traces) {
       const s = span(t.traceId, 'span', 100, 100);
       s.startTime = t.start;
-      if (t.end) s.endTime = t.end;
-      else delete (s as any).endTime;
+      if (t.end) {
+        s.endTime = t.end;
+      } else {
+        delete (s as any).endTime;
+      }
       index.add({ traceId: t.traceId, spans: { span: s } });
     }
 
@@ -1659,7 +1662,9 @@ describe('otlp-endpoint', () => {
     const finishedSpans = spanExporter.getFinishedSpans();
     expect(finishedSpans).toHaveLength(2);
     const traceBytes = ProtobufTraceSerializer.serializeRequest(finishedSpans);
-    if (!traceBytes) throw new Error('serializeRequest returned undefined');
+    if (!traceBytes) {
+      throw new Error('serializeRequest returned undefined');
+    }
 
     const traceRes = await fetch(`${url}/api/otlp/v1/traces`, {
       method: 'POST',
@@ -1678,7 +1683,9 @@ describe('otlp-endpoint', () => {
     const finishedLogs = logExporter.getFinishedLogRecords();
     expect(finishedLogs).toHaveLength(1);
     const logBytes = ProtobufLogsSerializer.serializeRequest(finishedLogs);
-    if (!logBytes) throw new Error('serializeRequest returned undefined');
+    if (!logBytes) {
+      throw new Error('serializeRequest returned undefined');
+    }
 
     const logRes = await fetch(`${url}/api/otlp/v1/logs`, {
       method: 'POST',

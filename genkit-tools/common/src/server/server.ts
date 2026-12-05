@@ -79,7 +79,9 @@ class PushableAsyncIterable<T> implements AsyncIterable<T> {
   }
 
   push(value: T) {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     if (this.resolvers.length > 0) {
       this.resolvers.shift()!({ value, done: false });
     } else {
@@ -109,12 +111,14 @@ const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
     const onDone = () => {
       res.off('finish', onDone);
       res.off('close', onDone);
-      if (recorded) return;
+      if (recorded) {
+        return;
+      }
       recorded = true;
 
       const durationMs = Date.now() - start;
       const status =
-        res.statusCode >= 200 && res.statusCode < 400 && !res.locals?.hasError
+        res.statusCode >= 200 && res.statusCode < 400 && !res.locals.hasError
           ? 'success'
           : 'failure';
 

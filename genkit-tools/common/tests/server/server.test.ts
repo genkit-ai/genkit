@@ -149,7 +149,9 @@ describe('Tools Server', () => {
     expect(chunks).toEqual(['input1']);
 
     // Emit output chunk
-    if (cb) cb({ result: 'chunk1' });
+    if (cb) {
+      cb({ result: 'chunk1' });
+    }
 
     // Finish action
     finishAction!();
@@ -339,7 +341,9 @@ describe('Tools Server', () => {
 
     it('should record success analytics event for streamAction', async () => {
       mockManager.runAction.mockImplementation(async (_input: any, cb: any) => {
-        if (cb) cb({ result: 'chunk' });
+        if (cb) {
+          cb({ result: 'chunk' });
+        }
         return { result: 'done' };
       });
 
@@ -391,7 +395,9 @@ describe('Tools Server', () => {
       mockManager.runAction.mockImplementation(
         async (_input: any, _cb: any, onTraceId: any, stream: any) => {
           inputStream = stream;
-          if (onTraceId) onTraceId('bidi-send-trace-id');
+          if (onTraceId) {
+            onTraceId('bidi-send-trace-id');
+          }
           await new Promise<void>((resolve) => {
             finishAction = resolve;
           });
@@ -429,7 +435,9 @@ describe('Tools Server', () => {
           traceId: 'bidi-send-trace-id',
         })
         .catch(() => {});
-      if (finishAction) finishAction();
+      if (finishAction) {
+        finishAction();
+      }
       await streamActionPromise.catch(() => {});
     });
 
@@ -440,7 +448,9 @@ describe('Tools Server', () => {
       mockManager.runAction.mockImplementation(
         async (_input: any, _cb: any, onTraceId: any, stream: any) => {
           inputStream = stream;
-          if (onTraceId) onTraceId('bidi-end-trace-id');
+          if (onTraceId) {
+            onTraceId('bidi-end-trace-id');
+          }
           await new Promise<void>((resolve) => {
             finishAction = resolve;
           });
@@ -472,7 +482,9 @@ describe('Tools Server', () => {
         })
       );
 
-      if (finishAction) finishAction();
+      if (finishAction) {
+        finishAction();
+      }
       await streamActionPromise.catch(() => {});
     });
 

@@ -135,7 +135,9 @@ export class ConfigEvent extends GAEvent {
  * disabled.
  */
 export async function record(event: GAEvent): Promise<void> {
-  if (!isAnalyticsEnabled()) return;
+  if (!isAnalyticsEnabled()) {
+    return;
+  }
   await recordInternal(event, getSession());
 }
 
@@ -186,7 +188,9 @@ export function extractActionType(key?: unknown): string {
 export async function notifyAnalyticsIfFirstRun(
   projectRuntime?: string
 ): Promise<void> {
-  if (isAnalyticsOptedOut()) return;
+  if (isAnalyticsOptedOut()) {
+    return;
+  }
 
   if (configstore.get(NOTIFICATION_ACKED)) {
     return;
