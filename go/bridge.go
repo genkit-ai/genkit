@@ -20,7 +20,6 @@ import (
 	"context"
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
-	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
@@ -28,7 +27,7 @@ import (
 // Expose first-party hooks into a *Genkit to subpackages (exp) without
 // adding public accessors. genkitbridge lives under go/internal, so only code
 // inside the Genkit module can read it. See [genkitbridge.RegistryOf],
-// [genkitbridge.SeedContextForRegistry], and [genkitbridge.WithStreamManager].
+// and [genkitbridge.SeedContextForRegistry].
 func init() {
 	genkitbridge.RegistryOf = func(host any) api.Registry {
 		return host.(*Genkit).reg
@@ -39,8 +38,5 @@ func init() {
 			return ctx
 		}
 		return genkitCtxKey.NewContext(ctx, &Genkit{reg: r})
-	}
-	genkitbridge.WithStreamManager = func(m corex.StreamManager) any {
-		return withStreamManager(m)
 	}
 }

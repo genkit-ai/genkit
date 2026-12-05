@@ -22,9 +22,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"google.golang.org/genai"
 )
 
@@ -157,11 +157,11 @@ func main() {
 	mux := http.NewServeMux()
 	for _, flow := range genkit.ListFlows(g) {
 		fmt.Printf("Registered flow: %s\n", flow.Name())
-		mux.HandleFunc("POST /"+flow.Name(), genkit.Handler(flow))
+		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 
 	fmt.Println("\nAll telemetry modules active - check Google Cloud Console!")
-	if err := server.Start(ctx, "127.0.0.1:3400", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:3400", mux); err != nil {
 		log.Fatal(err)
 	}
 }

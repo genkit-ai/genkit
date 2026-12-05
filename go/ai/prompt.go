@@ -32,6 +32,7 @@ import (
 	"sync"
 
 	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 
 	"github.com/google/dotprompt/go/dotprompt"
@@ -927,8 +928,7 @@ func renderPrompt(ctx context.Context, opts promptOptions, templateText string, 
 func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
 	// Prepare the context for rendering
 	templateContext := map[string]any{}
-	actionCtx := core.FromContext(ctx)
-	maps.Copy(templateContext, actionCtx)
+	maps.Copy(templateContext, actionctx.TemplateValues(ctx))
 
 	// Inject session state if available (accessible via {{@state.field}} in templates)
 	if state := base.PromptStateFromContext(ctx); state != nil {

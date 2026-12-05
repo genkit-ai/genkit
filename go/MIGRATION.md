@@ -921,14 +921,111 @@ A background model sets the error with `status.Errorf`:
 op.Error = status.Errorf(status.ErrUnavailable, "render failed: %s", msg)
 ```
 
+## HTTP serving moves to `genkithttp` and `genkithttp/exp`
+
+The HTTP action handlers, server helper, route builders, and custom context
+providers are replaced by two `net/http` packages. They serve Genkit actions
+and leave routing, CORS, auth, and server lifecycle to your router and its
+middleware:
+
+- `github.com/genkit-ai/genkit-go/v2/genkithttp` (`package genkithttp`) for
+  serving one action (`NewHandler` returning `*Handler` with `Shutdown`,
+  `WithMaxBodyBytes`, `WithHeartbeat`, `WithOnError`), writing Genkit error
+  bodies from middleware (`WriteError`), and the wire header names
+  (`HeaderTraceID`, `HeaderSpanID`, `DefaultAllowedHeaders`,
+  `DefaultExposedHeaders`).
+- `github.com/genkit-ai/genkit-go/v2/genkithttp/exp` (`package genkithttpx`)
+  for experimental features: an agent's turn and snapshot companion routes
+  (`AgentRoutes`, `Route`, `RouteKind`) and durable streaming
+  (`WithStreamManager`, `WithStreamTimeout`, `HeaderStreamID`,
+  `HeaderLastEventID`).
+
+| v1 / earlier v2 | v2 |
+| --- | --- |
+| `genkit.Handler(a, opts...)` | `genkithttp.NewHandler(a, opts...)` |
+| `genkit.HandlerFunc(a, opts...)` | Removed; use `genkithttp.NewHandler` with `WithOnError` |
+| `genkit.WithStreamManager(sm)` | `genkithttpx.WithStreamManager(sm)` |
+| `server.Start(ctx, addr, mux)` (`plugins/server`) | `http.ListenAndServe` or your own `http.Server` |
+| `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
+| `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
+| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `core.WithActionContextValue` |
+| `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` (or `firebase.NewAuthMiddleware(client, policy)`) + `firebase.AuthFromContext(ctx)` |
+
+**Before:**
+
+```go
+mux := http.NewServeMux()
+mux.HandleFunc("POST /story", genkit.Handler(storyFlow,
+	genkit.WithContextProviders(authProvider),
+))
+for _, r := range genkitx.AllAgentRoutes(g) {
+	mux.HandleFunc(r.Pattern(), r.Handler())
+}
+log.Fatal(server.Start(ctx, "127.0.0.1:8080", mux))
+```
+
+**After:**
+
+```go
+func requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, err := verifyToken(r.Context(), r.Header.Get("Authorization"))
+		if err != nil {
+			genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(core.WithActionContextValue(r.Context(), "auth", user)))
+	})
+}
+
+api := http.NewServeMux()
+api.Handle("POST /story", genkithttp.NewHandler(storyFlow))
+for _, rt := range genkithttpx.AgentRoutes("/chat", chatAgent) {
+	api.Handle(rt.Pattern(), rt.Handler)
+}
+
+mux := http.NewServeMux()
+mux.Handle("/api/", http.StripPrefix("/api", requireAuth(api)))
+log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
+```
+
+For browser clients, wrap the handler in your router's CORS middleware or a
+library such as `github.com/rs/cors`, and allow `genkithttp.DefaultAllowedHeaders()`
+and expose `genkithttp.DefaultExposedHeaders()` so clients can send and read
+the Genkit headers.
+
+`core.WithActionContextValue(ctx, name, v)` adds `v` to the action context,
+where the Dev UI and CLI `--context` also put values. Flows read it with
+`core.ActionContextValue[T](ctx, name)`, which also converts the decoded JSON
+that a Dev UI run holds in place of your Go type. Dotprompt templates read it
+as `{{@name}}`, addressing a struct's fields by their JSON names
+(`{{@auth.uid}}`). For a value that only Go code reads, use plain
+`context.WithValue`.
+
+```go
+flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (string, error) {
+	user, ok := core.ActionContextValue[User](ctx, "auth")
+	if !ok {
+		return "", status.PublicErrorf(status.ErrUnauthenticated, "sign in required")
+	}
+	return "Hello, " + user.Name, nil
+})
+```
+
 ## Smaller changes
 
+- **The action context is read and written one value at a time.**
+  `core.FromContext`, `core.WithActionContext`, and the `core.ActionContext`
+  map type are removed. Add a value with `core.WithActionContextValue` and
+  read one with `core.ActionContextValue[T]`; `ActionContextValue[any]`
+  returns a value as stored. `core.FromContext` returned the stored map, so a
+  flow that wrote to it changed the values its caller's context held.
 - **`api.Registry` is sealed.** Only Genkit implements it, so Genkit can add
   a method to it in a minor release. A test that needs a registry calls
   `genkit.Init`.
-- **`WithPlugins` and `WithContextProviders` accumulate.** A second option
-  adds to the first instead of making `genkit.Init` return an error or
-  `genkit.Handler` panic, so a helper can extend a base option list.
+- **`WithPlugins` accumulates.** A second `genkit.WithPlugins` option adds to
+  the first instead of making `genkit.Init` return an error, so a helper can
+  extend a base option list.
 - **A nil model or embedder sets nothing.** `ai.WithModel` and
   `ai.WithEmbedder` ignore the nil `*ai.Model`, `*ai.BackgroundModel`, or
   `*ai.Embedder` of a lookup that found nothing. It no longer replaces a model
@@ -969,30 +1066,31 @@ import aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 opt := aix.WithSessionStore(store)
 ```
 
-## Durable streaming is in `core/exp` and `genkitx`
+## Durable streaming is in `core/exp` and `genkithttp/exp`
 
 The durable streaming types move from `core/x/streaming` to `core/exp`,
 imported as `corex`, and `WithStreamManager` moves from `genkit` to
-`genkitx`. The stable `genkit` package no longer names an experimental type,
-so a change to durable streaming cannot change a stable signature.
+`genkithttp/exp` (`genkithttpx`), next to the handler it configures. No
+stable package names an experimental type, so a change to durable streaming
+cannot change a stable signature.
 
 | v1 | v2 |
 | --- | --- |
 | `github.com/firebase/genkit/go/core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/core/exp` (`corex`) |
 | `streaming.StreamManager`, `streaming.NewInMemoryStreamManager`, and the other types | Same names in `corex` |
 | `streaming.WithTTL` | `corex.WithStreamTTL` |
-| `genkit.WithStreamManager` | `genkitx.WithStreamManager` |
+| `genkit.WithStreamManager` | `genkithttpx.WithStreamManager` |
 
 ```go
 // v1
 genkit.Handler(countdown, genkit.WithStreamManager(
 	streaming.NewInMemoryStreamManager(streaming.WithTTL(10*time.Minute))))
 // v2
-genkit.Handler(countdown, genkitx.WithStreamManager(
+genkithttp.NewHandler(countdown, genkithttpx.WithStreamManager(
 	corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))))
 ```
 
-`genkitx.WithStreamManager` does not require `genkit.WithExperimental`.
+`genkithttpx.WithStreamManager` does not require `genkit.WithExperimental`.
 
 ## `genkitx.DefineStreamingFlow` is removed
 

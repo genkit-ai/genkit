@@ -51,16 +51,17 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
 
 	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
 )
 
@@ -139,39 +140,37 @@ condition, humidity). Feel free to add a Button (e.g. "Refresh") when useful.`),
 	)
 
 	// Serve the agent at /api/uiAgent, the endpoint the web UI's
-	// remoteAgent({ url: '/api/uiAgent' }) talks to, plus the companion
-	// endpoints it derives from that base (/getSnapshot and /abort). Each
-	// handler is wrapped with permissive CORS so the browser can reach it
-	// (a no-op behind the Vite proxy, but handy for `pnpm dev`). The routes
-	// also register bare paths (without the POST method prefix) so the CORS
-	// preflight OPTIONS requests are matched.
+	// remoteAgent({ url: '/api/uiAgent' }) talks to, plus its companion
+	// endpoints (/getSnapshot, /waitForSnapshot, and /abort), wrapped with
+	// permissive CORS so the browser can reach it during `pnpm dev`.
 	mux := http.NewServeMux()
-	handle := func(path string, a api.Action) {
-		mux.Handle(path, withCORS(genkit.Handler(a)))
+	for _, rt := range genkithttpx.AgentRoutes("/api/uiAgent", uiAgent) {
+		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	handle("/api/uiAgent", uiAgent)
-	handle("/api/uiAgent/getSnapshot", uiAgent.GetSnapshotAction())
-	handle("/api/uiAgent/abort", uiAgent.AbortAction())
 
 	log.Print("A2UI agent server listening on http://localhost:8080 (POST /api/uiAgent)")
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", allowAnyOrigin(mux)); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// withCORS wraps h with permissive CORS headers so a browser served from a
-// different origin (e.g. the Vite dev server on :5173) can call the agent
-// directly. When using `pnpm preview`, requests are same-origin via the Vite
-// proxy and CORS is a no-op, but this keeps `pnpm dev` working too.
-func withCORS(h http.Handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, x-genkit-stream-id")
-		if r.Method == http.MethodOptions {
+// allowAnyOrigin lets the web UI, which `pnpm dev` serves from another port,
+// call the agent from the browser. It allows every origin, so it suits local
+// development only; in production use your router's CORS middleware or a
+// library such as github.com/rs/cors with your own origins.
+func allowAnyOrigin(next http.Handler) http.Handler {
+	allowed := strings.Join(genkithttp.DefaultAllowedHeaders(), ", ")
+	exposed := strings.Join(genkithttp.DefaultExposedHeaders(), ", ")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Expose-Headers", exposed)
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+			h.Set("Access-Control-Allow-Headers", allowed)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		h.ServeHTTP(w, r)
-	}
+		next.ServeHTTP(w, r)
+	})
 }

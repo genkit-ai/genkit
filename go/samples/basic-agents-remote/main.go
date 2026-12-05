@@ -51,12 +51,12 @@ import (
 	"os/exec"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
 
@@ -86,7 +86,7 @@ func main() {
 		}),
 	)
 
-	genkitx.DefineAgent(g, "orchestrator",
+	orchestrator := genkitx.DefineAgent(g, "orchestrator",
 		aix.InlinePrompt{
 			ai.WithModelName("googleai/gemini-flash-latest"),
 			ai.WithSystem("You are a planning assistant. When a question has several parts, " +
@@ -104,13 +104,12 @@ func main() {
 		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
-	// AllAgentRoutes serves the orchestrator and skips the researcher, which
-	// is another service's agent.
+	// Mount only the orchestrator; the researcher runs on its own service.
 	mux := http.NewServeMux()
-	for _, route := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(route.Pattern(), route.Handler())
+	for _, rt := range genkithttpx.AgentRoutes("/agents/orchestrator", orchestrator) {
+		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)
 	}
 }

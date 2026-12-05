@@ -375,20 +375,18 @@ chatAgent := genkitx.DefineAgent(g, "chat",
 
 ### Serve Agents over HTTP
 
-`AllAgentRoutes` serves every agent, one turn per request:
+`genkithttpx.AgentRoutes` returns an agent's turn route and the companion routes it supports, ready for any router:
 
 ```go
 mux := http.NewServeMux()
-for _, r := range genkitx.AllAgentRoutes(g) {
-    mux.HandleFunc(r.Pattern(), r.Handler())
+for _, rt := range genkithttpx.AgentRoutes("/agents/chat", chatAgent) {
+    mux.Handle(rt.Pattern(), rt.Handler)
 }
 // POST /agents/chat                   one turn (?stream=true for SSE)
 // POST /agents/chat/getSnapshot       read a snapshot
 // POST /agents/chat/waitForSnapshot   wait for a snapshot to settle
 // POST /agents/chat/abort             abort background work
-if err := server.Start(ctx, "127.0.0.1:8080", mux); err != nil {
-    log.Fatal(err)
-}
+log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 ```
 
 [Docs](https://genkit.dev/docs/go/agents/http/) &middot; [Example](samples/basic-agents-server/main.go)
@@ -738,15 +736,15 @@ storyFlow := genkit.DefineStreamingFlow(g, "story",
 )
 
 mux := http.NewServeMux()
-mux.HandleFunc("POST /story", genkit.Handler(storyFlow))
+mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
 log.Fatal(http.ListenAndServe(":8080", mux))
 ```
 
 ```bash
-curl -N "http://localhost:8080/story?stream=true" -d '{"data": "a robot who paints"}'
+curl -N "http://localhost:8080/story?stream=true" -H "Content-Type: application/json" -d '{"data": "a robot who paints"}'
 ```
 
-`genkit.Handler` returns a standard `http.HandlerFunc`, so it works with Gin, Echo, Chi, or any router. [`genkitx.WithStreamManager`](https://genkit.dev/docs/go/durable-streaming/) lets clients reconnect to a stream *(preview)*.
+`genkithttp.NewHandler` returns a `*genkithttp.Handler` (implementing `http.Handler`), so it works with `net/http`, Chi, Gin, Echo, or any router, and with their middleware for auth and CORS. [`genkithttpx.WithStreamManager`](https://genkit.dev/docs/go/durable-streaming/) lets clients reconnect to a stream *(preview)*.
 
 [Docs](https://genkit.dev/docs/go/flows/) &middot; [Example](samples/basic/main.go) &middot; [Durable streaming example](samples/basic-durable-streaming-exp/main.go)
 

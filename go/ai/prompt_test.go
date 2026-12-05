@@ -26,6 +26,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
@@ -2786,6 +2787,29 @@ func TestPromptExecuteStream(t *testing.T) {
 			break
 		}
 	})
+}
+
+// A struct that HTTP middleware adds to the action context reaches templates
+// by its JSON field names, as the Dev UI's decoded JSON does.
+func TestActionContextInTemplate(t *testing.T) {
+	r := registry.New()
+	ConfigureFormats(r)
+	type user struct {
+		UID     string `json:"uid"`
+		Expires int64  `json:"exp"`
+	}
+	p := DefinePrompt[any](r, "actionContextPrompt",
+		WithPrompt("Hello {{@auth.uid}} until {{@auth.exp}}, tenant {{@tenant}}"))
+
+	ctx := core.WithActionContextValue(context.Background(), "auth", &user{UID: "ada", Expires: 1733265000})
+	ctx = core.WithActionContextValue(ctx, "tenant", "acme")
+	opts, err := p.Render(ctx, nil)
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	if got, want := opts.Messages[0].Text(), "Hello ada until 1733265000, tenant acme"; got != want {
+		t.Errorf("rendered prompt = %q, want %q", got, want)
+	}
 }
 
 // TestSessionStateInjection tests that state attached to the context via

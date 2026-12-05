@@ -29,7 +29,8 @@
 //
 // In another terminal, start a streaming request:
 //
-//	curl -N -i -H "Accept: text/event-stream" \
+//	curl -N -i -H "Content-Type: application/json" \
+//	  -H "Accept: text/event-stream" \
 //	  -d '{"data": 5}' \
 //	  http://localhost:8088/countdown
 //
@@ -37,8 +38,7 @@
 //
 //	curl -N -H "Accept: text/event-stream" \
 //	  -H "X-Genkit-Stream-Id: <stream-id>" \
-//	  -d '{"data": 5}' \
-//	  http://localhost:8088/countdown
+//	  -X POST http://localhost:8088/countdown
 package main
 
 import (
@@ -50,9 +50,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	firebasex "github.com/genkit-ai/genkit-go/plugins/firebase/exp"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
 func main() {
@@ -108,8 +108,8 @@ func main() {
 	// Set up HTTP server with durable streaming enabled.
 	// Completed streams are kept for 10 minutes before cleanup.
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /countdown", genkit.Handler(countdown, genkitx.WithStreamManager(sm)))
-	if err := server.Start(ctx, "127.0.0.1:8088", mux); err != nil {
+	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown, genkithttpx.WithStreamManager(sm)))
+	if err := http.ListenAndServe("127.0.0.1:8088", mux); err != nil {
 		log.Fatal(err)
 	}
 }

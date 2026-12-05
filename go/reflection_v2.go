@@ -32,11 +32,11 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal"
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 )
 
 // JSON-RPC 2.0 error codes.
@@ -233,7 +233,6 @@ func (s *reflectionServerV2) connect(ctx context.Context) error {
 // session runs the full connection lifecycle: register, read loop, reconnect.
 // The first connection has already been established by startReflectionServerV2.
 func (s *reflectionServerV2) session(ctx context.Context) {
-	attempt := 0
 	for {
 		// Register runs concurrently with readLoop so the response can be
 		// delivered back to the pending request channel.
@@ -258,29 +257,47 @@ func (s *reflectionServerV2) session(ctx context.Context) {
 		if s.authRejected.Load() {
 			return
 		}
-
-		delay := reconnectBaseDelay << attempt
-		if delay > reconnectMaxDelay {
-			delay = reconnectMaxDelay
+		if !s.reconnect(ctx) {
+			return
 		}
+	}
+}
+
+// reconnect dials the manager again, backing off exponentially between
+// failed attempts, until a dial succeeds. It reports false when ctx ends
+// first. Only a live connection goes back to register and readLoop, which
+// would fail at once on the closed one.
+func (s *reflectionServerV2) reconnect(ctx context.Context) bool {
+	for attempt := 0; ; attempt++ {
+		delay := reconnectDelay(attempt)
 		slog.Debug("reflection V2: scheduling reconnect", "delay", delay, "attempt", attempt+1)
 
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case <-time.After(delay):
 		}
 
 		if err := s.connect(ctx); err != nil {
 			if ctx.Err() != nil {
-				return
+				return false
 			}
 			slog.Debug("reflection V2: reconnect failed", "error", err)
-			attempt++
 			continue
 		}
-		attempt = 0
+		return true
 	}
+}
+
+// reconnectDelay is the wait before reconnect attempt n (from 0): it doubles
+// from reconnectBaseDelay up to reconnectMaxDelay. The shift stops well before
+// it could overflow, which would make the delay negative and the retries
+// immediate.
+func reconnectDelay(n int) time.Duration {
+	if d := reconnectBaseDelay << min(n, 16); d < reconnectMaxDelay {
+		return d
+	}
+	return reconnectMaxDelay
 }
 
 // register sends a register request and processes the response (which may
@@ -502,7 +519,7 @@ func (s *reflectionServerV2) handleRunAction(ctx context.Context, req *jsonRPCMe
 		}
 	}
 
-	contextMap := core.ActionContext{}
+	contextMap := map[string]any{}
 	if params.Context != nil {
 		if err := json.Unmarshal(params.Context, &contextMap); err != nil {
 			s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid context: "+err.Error(), nil)
@@ -622,12 +639,12 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 	actionCtx = tracing.WithTelemetryCallback(actionCtx, rt.callback)
 
 	if params.Context != nil {
-		contextMap := core.ActionContext{}
+		contextMap := map[string]any{}
 		if err := json.Unmarshal(params.Context, &contextMap); err != nil {
 			s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid context: "+err.Error(), nil)
 			return
 		}
-		actionCtx = core.WithActionContext(actionCtx, contextMap)
+		actionCtx = actionctx.With(actionCtx, contextMap)
 	}
 
 	conn, err := bidi.ConnectJSON(actionCtx, &api.BidiJSONOptions{Init: params.Init})
@@ -866,7 +883,7 @@ func (s *reflectionServerV2) sendRunActionError(id string, err error, traceID st
 	// The reflection API serves the Dev UI, so it reports the real message and
 	// stack. Suppressing them here would only hide the failure from the
 	// developer causing it; the redaction that matters is at the flow HTTP
-	// boundary (see clientError in server.go).
+	// boundary (see genkithttp.WriteError).
 	e := status.Convert(err)
 	if e == nil {
 		// err was a non-nil interface holding a nil *status.Error, which

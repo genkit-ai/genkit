@@ -24,18 +24,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/plugins/server"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
 func main() {
@@ -57,7 +59,7 @@ func main() {
 	// background: a background task is a pending snapshot in this store, which
 	// the caller follows through the getSnapshot, waitForSnapshot, and abort
 	// routes. A deployed service would use a store all its replicas share.
-	genkitx.DefineAgent(g, "researcher",
+	researcher := genkitx.DefineAgent(g, "researcher",
 		aix.InlinePrompt{
 			ai.WithModelName("googleai/gemini-flash-latest"),
 			ai.WithSystem("You are a research assistant. You get one question at a time. " +
@@ -67,10 +69,17 @@ func main() {
 	)
 
 	mux := http.NewServeMux()
-	for _, route := range genkitx.AllAgentRoutes(g) {
-		mux.HandleFunc(route.Pattern(), route.Handler())
+	for _, rt := range genkithttpx.AgentRoutes("/agents/researcher", researcher) {
+		mux.Handle(rt.Pattern(), rt.Handler)
 	}
-	if err := server.Start(ctx, "127.0.0.1:8081", mux); err != nil {
+	srv := &http.Server{Addr: "127.0.0.1:8081", Handler: mux}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelShutdown()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }

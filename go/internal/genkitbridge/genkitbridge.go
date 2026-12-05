@@ -28,7 +28,6 @@ import (
 	"context"
 
 	"github.com/genkit-ai/genkit-go/v2/core/api"
-	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 )
 
 // RegistryOf returns the [api.Registry] backing host, which must be a
@@ -52,10 +51,3 @@ var RegistryOf func(host any) api.Registry
 // linked into the build; callers treat a nil hook as "no seeding", leaving
 // actions defined on a bare registry untouched.
 var SeedContextForRegistry func(ctx context.Context, reg api.Registry) context.Context
-
-// WithStreamManager returns a genkit.HandlerOption that enables durable
-// streaming with m. It is installed by the genkit package's init, and
-// genkitx.WithStreamManager calls it, so the stable genkit API names no
-// experimental type. The result is typed as any for the same import-cycle
-// reason as [RegistryOf].
-var WithStreamManager func(m corex.StreamManager) any

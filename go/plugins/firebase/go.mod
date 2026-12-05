@@ -7,6 +7,7 @@ require (
 	firebase.google.com/go/v4 v4.15.2
 	github.com/genkit-ai/genkit-go/plugins/googlecloud v0.0.0-00010101000000-000000000000
 	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
+	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
 	go.opentelemetry.io/otel/sdk v1.46.0
 	golang.org/x/oauth2 v0.36.0

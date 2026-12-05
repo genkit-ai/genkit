@@ -516,9 +516,9 @@ func answerAgent(text string) aix.AgentFunc[any] {
 // the task handle, and the wait all cross the wire.
 func TestAgentsBackgroundDelegationToRemoteAgent(t *testing.T) {
 	server := newTestGenkit(t)
-	genkitx.DefineCustomAgent(server, "researcher", answerAgent("research complete"),
+	researcher := genkitx.DefineCustomAgent(server, "researcher", answerAgent("research complete"),
 		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
-	base := serveAgents(t, server)
+	base := serveAgents(t, researcher)
 
 	g := newTestGenkit(t)
 	genkitx.DefineRemoteAgent(g, "researcher", base+"/agents/researcher",
@@ -570,8 +570,8 @@ func TestAgentsBackgroundDelegationToRemoteAgent(t *testing.T) {
 // the launch first.
 func TestAgentsRemoteDetachRefusalRefundsSlot(t *testing.T) {
 	server := newTestGenkit(t)
-	genkitx.DefineCustomAgent(server, "helper", answerAgent("helped")) // no store: cannot detach
-	base := serveAgents(t, server)
+	helper := genkitx.DefineCustomAgent(server, "helper", answerAgent("helped")) // no store: cannot detach
+	base := serveAgents(t, helper)
 
 	g := newTestGenkit(t)
 	genkitx.DefineRemoteAgent(g, "helper", base+"/agents/helper")

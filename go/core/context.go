@@ -18,38 +18,46 @@ package core
 
 import (
 	"context"
-	"encoding/json"
+	"maps"
 
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
-var actionCtxKey = base.NewContextKey[int]()
-
-// WithActionContext returns a new Context with Action runtime context (side channel data) value set.
-func WithActionContext(ctx context.Context, actionCtx ActionContext) context.Context {
-	return context.WithValue(ctx, actionCtxKey, actionCtx)
-}
-
-// FromContext returns the Action runtime context (side channel data) from context.
-func FromContext(ctx context.Context) ActionContext {
-	val := ctx.Value(actionCtxKey)
-	if val == nil {
-		return nil
+// WithActionContextValue returns a copy of ctx whose action context holds
+// value under name, alongside the values ctx already carries. It copies the
+// map rather than changing it, so middleware can each add a value without
+// affecting the parent context or one another.
+//
+// HTTP middleware uses it to pass request values, such as the caller's
+// verified identity, to flows and to Dotprompt templates, which read them
+// as {{@name}}. A struct value is read by its JSON field names
+// ({{@auth.uid}}). Flows read it with [ActionContextValue]. For a value that
+// only Go code reads, use [context.WithValue].
+func WithActionContextValue(ctx context.Context, name string, value any) context.Context {
+	m := maps.Clone(actionctx.From(ctx))
+	if m == nil {
+		m = map[string]any{}
 	}
-	return val.(ActionContext)
+	m[name] = value
+	return actionctx.With(ctx, m)
 }
 
-// ActionContext is the runtime context for an Action.
-type ActionContext = map[string]any
-
-// RequestData is the data associated with a request.
-// It is used to provide additional context to the Action.
-type RequestData struct {
-	Method  string            // Method is the HTTP method of the request (e.g. "GET", "POST", etc.)
-	Headers map[string]string // Headers is the headers of the request. The keys are the header names in lowercase.
-	Input   json.RawMessage   // Input is the body of the request.
+// ActionContextValue returns the action context value under name as a T. It
+// reports false when the value is missing, nil, or does not convert to T.
+//
+// HTTP middleware stores Go values, but the Dev UI and the CLI (--context)
+// store decoded JSON, so a value that is not already a T (or a *T) is
+// converted through JSON: an object becomes a struct, and a number becomes an
+// int. A struct of another type is not converted. ActionContextValue[any]
+// returns the value as stored.
+//
+//	user, ok := core.ActionContextValue[User](ctx, "auth")
+func ActionContextValue[T any](ctx context.Context, name string) (T, bool) {
+	v, ok := actionctx.From(ctx)[name]
+	if !ok || v == nil {
+		var zero T
+		return zero, false
+	}
+	return base.ConvertTo[T](v)
 }
-
-// ContextProvider is a function that returns an ActionContext for a given request.
-// It is used to provide additional context to the Action.
-type ContextProvider = func(ctx context.Context, req RequestData) (ActionContext, error)

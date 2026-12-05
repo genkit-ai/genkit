@@ -14,7 +14,6 @@ use (
 	./plugins/ollama
 	./plugins/otelgenai
 	./plugins/postgresql
-	./plugins/server
 	./plugins/systemone
 	./plugins/vertexai
 )

@@ -68,7 +68,7 @@ type AgentHandle struct {
 // refusal an agent that lacks a capability earns. Build a handle over one
 // with [NewAgentHandle].
 //
-// The methods mirror the agent's served routes (see the genkitx package's
+// The methods mirror the agent's served routes (see genkithttp/exp's
 // AgentRoutes) and take the wire types, so a field added to a request reaches
 // every transport without a new method. Snapshot operations live in the
 // optional [SnapshotTransport].

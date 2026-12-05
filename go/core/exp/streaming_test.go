@@ -708,6 +708,55 @@ func TestInMemoryStreamManager_OpenStreamsNotCleanedUp(t *testing.T) {
 	}
 }
 
+func TestInMemoryStreamManager_ManyBufferedChunksNoDeadlockAndIndexed(t *testing.T) {
+	m := NewInMemoryStreamManager()
+	defer m.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	const total = inMemoryStreamBufferSize + 50
+	writer, err := m.Open(ctx, "large-stream")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	for i := 1; i <= total; i++ {
+		if err := writer.Write(ctx, json.RawMessage(`"x"`)); err != nil {
+			t.Fatalf("Write %d failed: %v", i, err)
+		}
+	}
+	if err := writer.Done(ctx, json.RawMessage(`"end"`)); err != nil {
+		t.Fatalf("Done failed: %v", err)
+	}
+
+	events, unsubscribe, err := m.Subscribe(ctx, "large-stream")
+	if err != nil {
+		t.Fatalf("Subscribe failed: %v", err)
+	}
+	defer unsubscribe()
+
+	var count int
+	var gotDone bool
+	for ev := range events {
+		switch ev.Type {
+		case StreamEventChunk:
+			count++
+			if ev.Index != count {
+				t.Fatalf("chunk %d has Index = %d, want %d", count, ev.Index, count)
+			}
+		case StreamEventDone:
+			gotDone = true
+		}
+	}
+	if count != total || !gotDone {
+		t.Fatalf("received %d chunks (done=%v), want %d (done=true)", count, gotDone, total)
+	}
+
+	// Close is idempotent.
+	m.Close()
+	m.Close()
+}
+
 func TestInMemoryStreamManager_ErrorAfterClose(t *testing.T) {
 	m := NewInMemoryStreamManager()
 	defer m.Close()

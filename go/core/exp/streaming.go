@@ -20,7 +20,7 @@
 // result of a streamed action run, so that a client that loses its connection
 // can subscribe again and receive the stream from the start.
 // [InMemoryStreamManager] keeps streams in memory for one instance. Serve a
-// flow with one through genkitx.WithStreamManager.
+// flow with one through genkithttpx.WithStreamManager.
 //
 // APIs in this package are under active development and may change in any
 // minor version release. When an API is stable, it moves to core.
@@ -29,6 +29,7 @@ package corex
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -47,6 +48,7 @@ const (
 // StreamEvent represents an event in a durable stream.
 type StreamEvent struct {
 	Type   StreamEventType
+	Index  int             // 1-based chunk sequence number when Type == StreamEventChunk
 	Chunk  json.RawMessage // set when Type == StreamEventChunk
 	Output json.RawMessage // set when Type == StreamEventDone
 	Err    error           // set when Type == StreamEventError
@@ -123,11 +125,12 @@ type streamState struct {
 // Useful for testing or single-instance deployments where persistence is not required.
 // Call Close to stop the background cleanup goroutine when the manager is no longer needed.
 type InMemoryStreamManager struct {
-	streams map[string]*streamState
-	mu      sync.RWMutex
-	ttl     time.Duration
-	stopCh  chan struct{}
-	doneCh  chan struct{}
+	streams   map[string]*streamState
+	mu        sync.RWMutex
+	ttl       time.Duration
+	stopCh    chan struct{}
+	doneCh    chan struct{}
+	closeOnce sync.Once
 }
 
 // StreamManagerOption configures an InMemoryStreamManager.
@@ -206,9 +209,12 @@ func (m *InMemoryStreamManager) cleanupExpiredStreams() {
 }
 
 // Close stops the background cleanup goroutine and releases resources.
-// This method blocks until the cleanup goroutine has stopped.
+// This method blocks until the cleanup goroutine has stopped and is safe to
+// call more than once.
 func (m *InMemoryStreamManager) Close() {
-	close(m.stopCh)
+	m.closeOnce.Do(func() {
+		close(m.stopCh)
+	})
 	<-m.doneCh
 }
 
@@ -246,15 +252,18 @@ func (m *InMemoryStreamManager) Subscribe(ctx context.Context, streamID string) 
 		return nil, nil, status.PublicErrorf(ErrStreamNotFound, "stream %q not found", streamID)
 	}
 
-	ch := make(chan StreamEvent, inMemoryStreamBufferSize)
-
 	state.mu.Lock()
 	defer state.mu.Unlock()
 
+	// Size the channel so every already-buffered chunk plus the terminal event
+	// fits without blocking before the caller has a chance to read from ch.
+	bufSize := max(inMemoryStreamBufferSize, len(state.chunks)+1)
+	ch := make(chan StreamEvent, bufSize)
+
 	// Send all buffered chunks
-	for _, chunk := range state.chunks {
+	for i, chunk := range state.chunks {
 		select {
-		case ch <- StreamEvent{Type: StreamEventChunk, Chunk: chunk}:
+		case ch <- StreamEvent{Type: StreamEventChunk, Index: i + 1, Chunk: chunk}:
 		case <-ctx.Done():
 			close(ch)
 			return nil, nil, ctx.Err()
@@ -315,10 +324,11 @@ func (s *inMemoryStreamInput) Write(_ context.Context, chunk json.RawMessage) er
 		return status.PublicErrorf(ErrStreamCompleted, "stream %q has already completed", s.streamID)
 	}
 
-	s.state.chunks = append(s.state.chunks, chunk)
+	cloned := slices.Clone(chunk)
+	s.state.chunks = append(s.state.chunks, cloned)
 	s.state.lastTouched = time.Now()
 
-	event := StreamEvent{Type: StreamEventChunk, Chunk: chunk}
+	event := StreamEvent{Type: StreamEventChunk, Index: len(s.state.chunks), Chunk: cloned}
 	for _, ch := range s.state.subscribers {
 		select {
 		case ch <- event:

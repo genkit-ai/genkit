@@ -206,6 +206,7 @@ func (m *FirestoreStreamManager) Subscribe(ctx context.Context, streamID string)
 
 	resetTimeout()
 
+	var chunkIndex int
 	go func() {
 		snapshots := docRef.Snapshots(snapshotCtx)
 		defer snapshots.Stop()
@@ -260,9 +261,10 @@ func (m *FirestoreStreamManager) Subscribe(ctx context.Context, streamID string)
 				entry := doc.Stream[i]
 				switch entry.Type {
 				case streamEventChunk:
+					chunkIndex++
 					if !unsubscribed {
 						select {
-						case ch <- corex.StreamEvent{Type: corex.StreamEventChunk, Chunk: entry.Chunk}:
+						case ch <- corex.StreamEvent{Type: corex.StreamEventChunk, Index: chunkIndex, Chunk: entry.Chunk}:
 						default:
 						}
 					}
