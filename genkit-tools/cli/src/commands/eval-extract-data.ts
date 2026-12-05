@@ -147,6 +147,6 @@ export const evalExtractData = new Command('eval:extract-data')
     });
   });
 
-function toArray(input: any) {
+function toArray(input: unknown): unknown[] {
   return Array.isArray(input) ? input : [input];
 }

@@ -322,13 +322,11 @@ export function trucateLargeAttrs<T>(input: T): T {
   ) {
     return input;
   }
-  for (const key in input) {
-    if (
-      typeof input[key] === 'string' &&
-      (input[key] as string).length > MAX_LIST_ATTR_LENGTH
-    ) {
-      input[key] = ((input[key] as string).substring(0, MAX_LIST_ATTR_LENGTH) +
-        '...') as any;
+  const record = input as Record<string, unknown>;
+  for (const key in record) {
+    const val = record[key];
+    if (typeof val === 'string' && val.length > MAX_LIST_ATTR_LENGTH) {
+      record[key] = val.substring(0, MAX_LIST_ATTR_LENGTH) + '...';
     }
   }
   return input;

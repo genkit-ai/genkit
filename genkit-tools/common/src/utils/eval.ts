@@ -52,7 +52,7 @@ import {
 import { logger } from './logger.js';
 import { stackTraceSpans } from './trace.js';
 
-export type EvalExtractorFn = (t: TraceData) => any;
+export type EvalExtractorFn = (t: TraceData) => unknown;
 
 export const EVALUATOR_ACTION_PREFIX = '/evaluator';
 
@@ -343,7 +343,10 @@ export async function getAction(params: {
 }
 
 /** Helper function that maps string data to GenerateRequest */
-export function getModelInput(data: any, modelConfig: any): GenerateRequest {
+export function getModelInput(
+  data: unknown,
+  modelConfig: unknown
+): GenerateRequest {
   let message: MessageData;
   if (typeof data === 'string') {
     message = {
@@ -373,13 +376,21 @@ export function getModelInput(data: any, modelConfig: any): GenerateRequest {
 /**
  * Helper method to groupBy an array of objects, replaces lodash equivalent.
  */
-export function groupBy(
-  arr: any[],
-  criteria: ((i: any) => any) | string
-): Record<string, any[]> {
-  return arr.reduce((obj, item) => {
+export function groupBy<T>(
+  arr: T[],
+  criteria: ((i: T) => string | number) | string
+): Record<string, T[]> {
+  return arr.reduce<Record<string, T[]>>((obj, item) => {
+    const rawKey =
+      typeof criteria === 'function'
+        ? criteria(item)
+        : (item as Record<string, unknown>)[criteria];
     const key =
-      typeof criteria === 'function' ? criteria(item) : item[criteria];
+      rawKey === undefined
+        ? 'undefined'
+        : typeof rawKey === 'string' || typeof rawKey === 'number'
+          ? String(rawKey)
+          : JSON.stringify(rawKey) || 'undefined';
 
     if (!Object.hasOwn(obj, key)) {
       obj[key] = [];
@@ -393,13 +404,21 @@ export function groupBy(
 /**
  * Helper method to countBy an array of objects, replaces lodash equivalent.
  */
-export function countBy(
-  arr: any[],
-  criteria: ((i: any) => any) | string
+export function countBy<T>(
+  arr: T[],
+  criteria: ((i: T) => string | number) | string
 ): Record<string, number> {
-  return arr.reduce((acc, item) => {
+  return arr.reduce<Record<string, number>>((acc, item) => {
+    const rawKey =
+      typeof criteria === 'function'
+        ? criteria(item)
+        : (item as Record<string, unknown>)[criteria];
     const key =
-      typeof criteria === 'function' ? criteria(item) : item[criteria];
+      rawKey === undefined
+        ? 'undefined'
+        : typeof rawKey === 'string' || typeof rawKey === 'number'
+          ? String(rawKey)
+          : JSON.stringify(rawKey) || 'undefined';
     acc[key] = (acc[key] || 0) + 1;
 
     return acc;
@@ -409,9 +428,9 @@ export function countBy(
 /**
  * Helper method to meanBy an array of objects, replaces lodash equivalent.
  */
-export function meanBy(
-  arr: any[],
-  criteria: ((i: any) => any) | string
+export function meanBy<T>(
+  arr: T[],
+  criteria: ((i: T) => number) | string
 ): number | undefined {
   if (!arr || arr.length === 0) {
     return undefined;
@@ -420,7 +439,9 @@ export function meanBy(
   let sum = 0;
   for (const item of arr) {
     const value =
-      typeof criteria === 'function' ? criteria(item) : item[criteria];
+      typeof criteria === 'function'
+        ? criteria(item)
+        : Number((item as Record<string, unknown>)[criteria]);
     sum += value;
   }
 
