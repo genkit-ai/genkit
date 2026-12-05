@@ -740,9 +740,10 @@ These other changes make the `core` API smaller:
 
 - `core.Middleware`, `core.Middlewares`, and `core.ChainMiddleware` are
   removed. Wrap the function yourself, or use `ai.Middleware` for model calls.
-- `core.ResolveActionFor` and `core.ResolveBidiActionFor` are removed. Call
-  `genkit.LookupAction` with a key from `core.KeyFromName` and assert the
-  type, or use a typed lookup such as `genkit.LookupModel`.
+- `core.ResolveActionFor` and `core.ResolveBidiActionFor` are removed. Use a
+  typed lookup such as `genkit.LookupModel`, which also resolves an action
+  that a dynamic plugin has not loaded yet. `genkit.LookupAction` with a key
+  from `core.KeyFromName` finds only actions that are registered already.
 - `genkit.NewFlow`, `genkit.NewStreamingFlow`, and `genkit.NewResource` are
   removed. They only called `core.NewFlow`, `core.NewStreamingFlow`, and
   `ai.NewResource`, which you call instead.
