@@ -14,26 +14,32 @@
  * limitations under the License.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { mcp } from '../../src/commands/mcp.js';
 
-vi.mock('../../src/mcp/server.js', () => ({
-  startMcpServer: vi.fn(),
-}));
-
 describe('mcp', () => {
-  it('keeps --explicitProjectRoot as a hidden alias for --explicit-project-root', () => {
+  afterEach(() => {
+    mcp.setOptionValueWithSource('explicitProjectRoot', false, 'default');
+  });
+
+  it('hides the legacy --explicitProjectRoot alias from help output', () => {
     const canonical = mcp.options.find(
       (o) => o.long === '--explicit-project-root'
     );
     const alias = mcp.options.find((o) => o.long === '--explicitProjectRoot');
-    expect(canonical?.hidden).toBe(false);
-    expect(alias?.hidden).toBe(true);
-    expect(alias?.attributeName()).toBe(canonical?.attributeName());
 
-    expect(mcp.opts().explicitProjectRoot).toBe(false);
+    expect({
+      canonicalHidden: canonical?.hidden,
+      aliasHidden: alias?.hidden,
+    }).toEqual({
+      canonicalHidden: false,
+      aliasHidden: true,
+    });
+  });
+
+  it('parses --explicitProjectRoot into the explicitProjectRoot option', () => {
     mcp.parseOptions(['--explicitProjectRoot']);
+
     expect(mcp.opts().explicitProjectRoot).toBe(true);
-    mcp.setOptionValueWithSource('explicitProjectRoot', false, 'default');
   });
 });
