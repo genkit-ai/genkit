@@ -170,12 +170,27 @@ func WriteError(w http.ResponseWriter, err error) {
 		return
 	}
 	msg, code := clientError(err)
-	httpCode := code.HTTPCode()
+	writeWireError(w, httpCodeOf(err, code), code, msg)
+}
+
+// httpCodeOf returns the HTTP status for err, whose canonical status is code.
+func httpCodeOf(err error, code status.Name) int {
 	var statusErr *httpStatusError
 	if errors.As(err, &statusErr) && statusErr.httpCode != 0 {
-		httpCode = statusErr.httpCode
+		return statusErr.httpCode
 	}
-	writeWireError(w, httpCode, code, msg)
+	return code.HTTPCode()
+}
+
+// clientCaused reports whether err rejects the request on purpose: a 4xx
+// error made with [status.PublicErrorf], such as malformed JSON or an unknown
+// snapshot. A 4xx error that is not public is the server's problem; a model
+// provider reports a revoked server API key as UNAUTHENTICATED, for example.
+func clientCaused(err error) bool {
+	if _, public := status.PublicMessage(err); !public {
+		return false
+	}
+	return httpCodeOf(err, status.Of(err)) < http.StatusInternalServerError
 }
 
 func writeWireError(w http.ResponseWriter, httpCode int, code status.Name, msg string) {

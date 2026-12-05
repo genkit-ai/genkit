@@ -17,6 +17,7 @@
 package genkithttp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -712,6 +713,82 @@ func TestHandler_ClientDisconnectLogging(t *testing.T) {
 			debug := rec.messages(slog.LevelDebug)
 			if n := len(slices.DeleteFunc(slices.Clone(debug), func(m string) bool { return m != "client disconnected" })); n != 1 {
 				t.Errorf("DEBUG records = %q, want exactly one %q", debug, "client disconnected")
+			}
+		})
+	}
+}
+
+func TestHandler_ErrorLogLevel(t *testing.T) {
+	g := genkit.MustInit(context.Background())
+
+	tests := []struct {
+		name      string
+		method    string
+		body      string
+		stream    bool
+		err       error
+		wantLevel slog.Level
+		wantMsg   string
+	}{
+		{name: "method not allowed", method: http.MethodGet, wantLevel: slog.LevelDebug, wantMsg: "request failed"},
+		{name: "malformed JSON", body: `{`, wantLevel: slog.LevelDebug, wantMsg: "request failed"},
+		{
+			name:      "public not found",
+			err:       status.PublicErrorf(status.ErrNotFound, "no such order"),
+			wantLevel: slog.LevelDebug,
+			wantMsg:   "request failed",
+		},
+		{
+			name:      "public not found mid-stream",
+			stream:    true,
+			err:       status.PublicErrorf(status.ErrNotFound, "no such order"),
+			wantLevel: slog.LevelDebug,
+			wantMsg:   "streaming request failed",
+		},
+		{
+			name:      "provider rejects the server key",
+			err:       status.Errorf(status.ErrUnauthenticated, "API key revoked"),
+			wantLevel: slog.LevelError,
+			wantMsg:   "request failed",
+		},
+		{
+			name:      "public internal",
+			err:       status.PublicErrorf(status.ErrInternal, "try again later"),
+			wantLevel: slog.LevelError,
+			wantMsg:   "request failed",
+		},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := &recordingHandler{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(rec))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			flow := genkit.DefineStreamingFlow(g, fmt.Sprintf("logLevel%d", i),
+				func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
+					if cb != nil {
+						if err := cb(ctx, "chunk"); err != nil {
+							return "", err
+						}
+					}
+					return "ok", tt.err
+				})
+			var reported int
+			h := NewHandler(flow, withHeartbeat(0), WithOnError(func(*http.Request, error) { reported++ }))
+
+			method, body := cmp.Or(tt.method, http.MethodPost), cmp.Or(tt.body, `{"data":"x"}`)
+			req := httptest.NewRequest(method, "/", strings.NewReader(body))
+			if tt.stream {
+				req.Header.Set("Accept", "text/event-stream")
+			}
+			h.ServeHTTP(httptest.NewRecorder(), req)
+
+			if got := rec.messages(tt.wantLevel); !slices.Contains(got, tt.wantMsg) {
+				t.Errorf("%v records = %q, want %q", tt.wantLevel, got, tt.wantMsg)
+			}
+			if reported != 1 {
+				t.Errorf("WithOnError calls = %d, want 1", reported)
 			}
 		})
 	}

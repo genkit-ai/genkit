@@ -425,9 +425,15 @@ func (h *actionHandler) handleMidStreamError(ctx context.Context, sse *sseWriter
 	}
 }
 
-// reportError logs err and passes it to the WithOnError callback.
+// reportError logs err and passes it to the WithOnError callback. A request
+// the server rejects on purpose (see clientCaused) logs at debug level, so bad
+// client input cannot flood the error log.
 func (h *actionHandler) reportError(r *http.Request, msg string, err error, start time.Time) {
-	logger.Error(r.Context(), msg,
+	log := logger.Error
+	if clientCaused(err) {
+		log = logger.Debug
+	}
+	log(r.Context(), msg,
 		"method", r.Method,
 		"path", r.URL.Path,
 		"duration", time.Since(start).Round(time.Millisecond),
