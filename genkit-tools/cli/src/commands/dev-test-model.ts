@@ -152,7 +152,7 @@ const VALIDATORS: Record<
     }
 
     const streamedText = chunks
-      .map((c) => c.content?.find((p: any) => p.text)?.text || '')
+      .map((c) => c.content?.find((p: Part) => p.text)?.text || '')
       .join('');
 
     if (expected && !streamedText.includes(expected)) {
@@ -165,7 +165,7 @@ const VALIDATORS: Record<
     }
 
     const hasTool = chunks.some((c) =>
-      c.content?.some((p: any) => !!p.toolRequest)
+      c.content?.some((p: Part) => !!p.toolRequest)
     );
     if (!hasTool) {
       throw new Error('No tool request found in the streamed chunks');
@@ -181,7 +181,7 @@ const VALIDATORS: Record<
     }
 
     const streamedText = chunks
-      .map((c) => c.content?.find((p: any) => p.text)?.text || '')
+      .map((c) => c.content?.find((p: Part) => p.text)?.text || '')
       .join('');
 
     if (!streamedText.trim()) {
@@ -249,7 +249,7 @@ const VALIDATORS: Record<
       throw new Error(`Response is missing message content`);
     }
 
-    const hasReasoning = content.some((p: any) => !!p.reasoning);
+    const hasReasoning = content.some((p: Part) => !!p.reasoning);
     if (!hasReasoning) {
       throw new Error(`reasoning content not found`);
     }
@@ -550,7 +550,7 @@ async function runTest(
     const modelKey = model.startsWith('/') ? model : `/model/${model}`;
     const shouldStream = !!testCase.stream;
 
-    const collectedChunks: any[] = [];
+    const collectedChunks: GenerateResponseChunkData[] = [];
 
     const actionResponse = await manager.runAction(
       {
@@ -559,7 +559,7 @@ async function runTest(
       },
       shouldStream
         ? (chunk) => {
-            collectedChunks.push(chunk);
+            collectedChunks.push(chunk as GenerateResponseChunkData);
           }
         : undefined
     );

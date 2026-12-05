@@ -31,7 +31,7 @@ interface FlowRunOptions {
   experimentalAuth?: boolean;
   output?: string;
   stream?: boolean;
-  context?: any;
+  context?: Record<string, unknown>;
 }
 
 /** Command to run a flow. */
@@ -79,12 +79,14 @@ export const flowRun = new Command('flow:run')
       }
     }
 
-    let parsedInput: any;
+    let parsedInput: unknown;
     if (actualData) {
       try {
         parsedInput = parseJson(actualData);
-      } catch (e: any) {
-        logger.error(`Invalid JSON in [data]: ${e?.message ?? String(e)}`);
+      } catch (e: unknown) {
+        logger.error(
+          `Invalid JSON in [data]: ${e instanceof Error ? e.message : String(e)}`
+        );
         process.exitCode = 1;
         return;
       }

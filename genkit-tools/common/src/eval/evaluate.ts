@@ -23,6 +23,7 @@ import type {
   Dataset,
   EvalInput,
   EvalKeyAugments,
+  EvalResponse,
   EvalRun,
   EvalRunKey,
   GenerateActionOptions,
@@ -37,6 +38,7 @@ import {
   getModelInput,
   hasAction,
   isEvaluator,
+  isRecord,
   logger,
   stackTraceSpans,
 } from '../utils/index.js';
@@ -49,17 +51,33 @@ import {
 
 interface InferenceRunState {
   testCaseId: string;
-  input: any;
-  reference?: any;
+  input: unknown;
+  reference?: unknown;
   traceIds: string[];
-  response?: any;
+  response?: unknown;
   evalError?: string;
 }
 
 interface FullInferenceSample {
   testCaseId: string;
-  input: any;
-  reference?: any;
+  input: unknown;
+  reference?: unknown;
+}
+
+function getErrorTraceId(e: unknown): string | undefined {
+  if (!isRecord(e) || !isRecord(e.data) || !isRecord(e.data.details)) {
+    return undefined;
+  }
+  return typeof e.data.details.traceId === 'string'
+    ? e.data.details.traceId
+    : undefined;
+}
+
+function getErrorText(e: unknown): string {
+  if (isRecord(e) && typeof e.message === 'string') {
+    return e.message;
+  }
+  return String(e);
 }
 
 const SUPPORTED_ACTION_TYPES = ['flow', 'model', 'executable-prompt'] as const;
@@ -143,7 +161,7 @@ export async function runInference(params: {
   actionRef: string;
   inferenceDataset: Dataset;
   context?: string;
-  actionConfig?: any;
+  actionConfig?: unknown;
 }): Promise<EvalInput[]> {
   const { manager, actionRef, inferenceDataset, context, actionConfig } =
     params;
@@ -175,7 +193,7 @@ export async function runEvaluation(params: {
     throw new Error('Cannot run evaluation, no data provided');
   }
   const evalRunId = randomUUID();
-  const scores: Record<string, any> = {};
+  const scores: Record<string, EvalResponse> = {};
   logger.debug('Running evaluation...');
 
   const runtime = manager.getMostRecentRuntime();
@@ -191,7 +209,7 @@ export async function runEvaluation(params: {
         batchSize: isNodeRuntime ? batchSize : undefined,
       },
     });
-    scores[name] = response.result;
+    scores[name] = response.result as EvalResponse;
     logger.debug(`Finished evaluator '${action.name}'`);
     logger.info(`${clc.cyan('Trace ID:')} ${response.telemetry?.traceId}`);
   }
@@ -254,7 +272,7 @@ async function bulkRunAction(params: {
   actionRef: string;
   inferenceDataset: Dataset;
   context?: string;
-  actionConfig?: any;
+  actionConfig?: unknown;
 }): Promise<EvalInput[]> {
   const { manager, actionRef, inferenceDataset, context, actionConfig } =
     params;
@@ -315,7 +333,7 @@ async function runFlowAction(params: {
   manager: BaseRuntimeManager;
   actionRef: string;
   sample: FullInferenceSample;
-  context?: any;
+  context?: string;
 }): Promise<InferenceRunState> {
   const { manager, actionRef, sample, context } = { ...params };
   let state: InferenceRunState;
@@ -332,12 +350,12 @@ async function runFlowAction(params: {
         : [],
       response: runActionResponse.result,
     };
-  } catch (e: any) {
-    const traceId = e?.data?.details?.traceId;
+  } catch (e: unknown) {
+    const traceId = getErrorTraceId(e);
     state = {
       ...sample,
       traceIds: traceId ? [traceId] : [],
-      evalError: `Error when running inference. Details: ${e?.message ?? e}`,
+      evalError: `Error when running inference. Details: ${getErrorText(e)}`,
     };
   }
   return state;
@@ -347,7 +365,7 @@ async function runModelAction(params: {
   manager: BaseRuntimeManager;
   actionRef: string;
   sample: FullInferenceSample;
-  modelConfig?: any;
+  modelConfig?: unknown;
 }): Promise<InferenceRunState> {
   const { manager, actionRef, modelConfig, sample } = { ...params };
   let state: InferenceRunState;
@@ -364,12 +382,12 @@ async function runModelAction(params: {
         : [],
       response: runActionResponse.result,
     };
-  } catch (e: any) {
-    const traceId = e?.data?.details?.traceId;
+  } catch (e: unknown) {
+    const traceId = getErrorTraceId(e);
     state = {
       ...sample,
       traceIds: traceId ? [traceId] : [],
-      evalError: `Error when running inference. Details: ${e?.message ?? e}`,
+      evalError: `Error when running inference. Details: ${getErrorText(e)}`,
     };
   }
   return state;
@@ -379,11 +397,16 @@ async function runPromptAction(params: {
   manager: BaseRuntimeManager;
   actionRef: string;
   sample: FullInferenceSample;
-  context?: any;
-  promptConfig?: any;
+  context?: string;
+  promptConfig?: unknown;
 }): Promise<InferenceRunState> {
   const { manager, actionRef, sample, context, promptConfig } = { ...params };
-  const { model: modelFromConfig, ...restOfConfig } = promptConfig;
+  const { model: modelFromConfig, ...restOfConfig } = (
+    isRecord(promptConfig) ? promptConfig : {}
+  ) as {
+    model?: string;
+    [key: string]: unknown;
+  };
   if (!modelFromConfig) {
     throw new Error(
       'Missing model: Please specific model for prompt evaluation'
@@ -410,7 +433,7 @@ async function runPromptAction(params: {
       traceId: runActionResponse.telemetry?.traceId ?? '',
       result: runActionResponse.result as GenerateActionOptions,
     };
-  } catch (e: any) {
+  } catch (e: unknown) {
     if (e instanceof z.ZodError) {
       state = {
         ...sample,
@@ -418,11 +441,11 @@ async function runPromptAction(params: {
         evalError: `Error parsing prompt response. Details: ${JSON.stringify(e.format())}`,
       };
     } else {
-      const traceId = e?.data?.details?.traceId;
+      const traceId = getErrorTraceId(e);
       state = {
         ...sample,
         traceIds: traceId ? [traceId] : [],
-        evalError: `Error when rendering prompt. Details: ${e?.message ?? e}`,
+        evalError: `Error when rendering prompt. Details: ${getErrorText(e)}`,
       };
     }
     return state;
@@ -448,15 +471,15 @@ async function runPromptAction(params: {
       traceIds: traceIds,
       response: runActionResponse.result,
     };
-  } catch (e: any) {
-    const traceId = e?.data?.details?.traceId;
+  } catch (e: unknown) {
+    const traceId = getErrorTraceId(e);
     const traceIds = traceId
       ? [renderedPrompt.traceId, traceId]
       : [renderedPrompt.traceId];
     state = {
       ...sample,
       traceIds: traceIds.filter((t): t is string => !!t),
-      evalError: `Error when running inference. Details: ${e?.message ?? e}`,
+      evalError: `Error when running inference. Details: ${getErrorText(e)}`,
     };
   }
   return state;
@@ -559,7 +582,7 @@ function getSpanErrorMessage(span: SpanData): string | undefined {
   }
 }
 
-function getErrorFromModelResponse(obj: any): string | undefined {
+function getErrorFromModelResponse(obj: unknown): string | undefined {
   const response = obj as GenerateResponseData;
 
   // Legacy response is present

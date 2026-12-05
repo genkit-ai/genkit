@@ -268,11 +268,18 @@ export async function retriable<T>(
 }
 
 /**
+ * Type guard that checks whether a value is a non-null, non-array object record.
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
  * Checks if the provided data is a valid dev tools server state file.
  */
-export function isValidDevToolsInfo(data: any): data is DevToolsInfo {
+export function isValidDevToolsInfo(data: unknown): data is DevToolsInfo {
   return (
-    typeof data === 'object' &&
+    isRecord(data) &&
     typeof data.url === 'string' &&
     typeof data.timestamp === 'string'
   );
@@ -319,9 +326,9 @@ export async function removeToolsInfoFile(
  * by replacing inline data with summary placeholders, unless `keepBase64` is true.
  */
 export function sanitizeBase64DataUrls(
-  val: any,
+  val: unknown,
   keepBase64: boolean = false
-): any {
+): unknown {
   if (typeof val === 'string') {
     if (!keepBase64) {
       const result = val.replace(
@@ -353,7 +360,7 @@ export function sanitizeBase64DataUrls(
     return val.map((item) => sanitizeBase64DataUrls(item, keepBase64));
   }
   if (val && typeof val === 'object') {
-    const res: Record<string, any> = {};
+    const res: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val)) {
       res[k] = sanitizeBase64DataUrls(v, keepBase64);
     }
@@ -366,9 +373,9 @@ export function sanitizeBase64DataUrls(
  * Safely parses stringified JSON payloads if valid JSON, then sanitizes base64 data URLs.
  */
 export function parseAndSanitizeJson(
-  val: any,
+  val: unknown,
   keepBase64: boolean = false
-): any {
+): unknown {
   if (typeof val === 'string') {
     const trimmed = val.trim();
     if (

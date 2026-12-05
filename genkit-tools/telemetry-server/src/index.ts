@@ -20,7 +20,7 @@ import {
   TraceQueryFilterSchema,
   type SpanData,
 } from '@genkit-ai/tools-common';
-import { logger } from '@genkit-ai/tools-common/utils';
+import { isRecord, logger } from '@genkit-ai/tools-common/utils';
 import cors from 'cors';
 import express from 'express';
 import type * as http from 'http';
@@ -423,20 +423,28 @@ export async function startTelemetryServer(params: {
     }
   );
 
-  api.use((err: any, req: any, res: any, _next: any) => {
-    logger.error(err.stack);
-    const error = err as Error;
-    const { message, stack } = error;
-    const errorResponse = {
-      code: 13, // StatusCodes.INTERNAL,
-      message,
-      details: {
-        stack,
-        traceId: err.traceId,
-      },
-    };
-    res.status(500).json(errorResponse);
-  });
+  api.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(error.stack);
+      const { message, stack } = error;
+      const traceId = isRecord(err) ? err.traceId : undefined;
+      const errorResponse = {
+        code: 13, // StatusCodes.INTERNAL,
+        message,
+        details: {
+          stack,
+          traceId,
+        },
+      };
+      res.status(500).json(errorResponse);
+    }
+  );
 
   const host = params.host ?? '127.0.0.1';
   server = api.listen(params.port, host, () => {

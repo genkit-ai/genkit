@@ -80,6 +80,7 @@ export default defineConfig(
     files: ['*/src/**/*.ts'],
     rules: {
       'no-console': 'error',
+      '@typescript-eslint/no-explicit-any': 'error',
     },
   },
   {
