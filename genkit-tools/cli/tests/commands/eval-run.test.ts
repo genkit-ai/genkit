@@ -34,7 +34,7 @@ describe('eval:run', () => {
           writeErr: () => {},
         })
         .parse(['node', 'eval:run']);
-    }).toThrowError("error: missing required argument 'dataset'");
+    }).toThrow("error: missing required argument 'dataset'");
   });
 
   it('fails if invalid output-format is passed', () => {

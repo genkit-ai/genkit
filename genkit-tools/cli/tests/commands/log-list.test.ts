@@ -246,10 +246,9 @@ describe('log:list command', () => {
       filter: undefined,
     });
 
-    expect(output.writeStdout).toHaveBeenCalledWith(
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify({ timestamp: 1718302195000, body: 'JSONL log' })
     );
-    expect(output.writeStdout).toHaveBeenCalledOnce();
     expect(output.writeStderr).toHaveBeenCalledExactlyOnceWith(
       'To get the next page, use: --continuation-token next-jsonl-token'
     );

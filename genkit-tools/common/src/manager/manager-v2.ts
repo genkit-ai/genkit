@@ -151,7 +151,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     {
       method: string;
       resolve: (value: any) => void;
-      reject: (reason?: any) => void;
+      reject: (reason: Error) => void;
     }
   > = new Map();
   private streamCallbacks: Map<number | string, StreamingCallback<any>> =
@@ -474,7 +474,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
           // bubble up to the message handler, which would log a generic
           // "Failed to parse WebSocket message" and leave the promise pending
           // until it times out.
-          pending.reject(err);
+          pending.reject(err instanceof Error ? err : new Error(String(err)));
         }
       }
       this.pendingRequests.delete(response.id);
