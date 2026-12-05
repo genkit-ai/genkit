@@ -197,7 +197,10 @@ export class GenkitMcpServer {
    * @returns A Promise resolving to an MCP CallToolResult.
    * @throws GenkitError if the requested tool is not found.
    */
-  async callTool(req: CallToolRequest): Promise<CallToolResult> {
+  async callTool(
+    req: CallToolRequest,
+    extra?: { signal?: AbortSignal }
+  ): Promise<CallToolResult> {
     await this.setup();
     const tool = this.toolActions.find(
       (t) => t.__action.name === req.params.name
@@ -207,7 +210,10 @@ export class GenkitMcpServer {
         status: 'NOT_FOUND',
         message: `Tried to call tool '${req.params.name}' but it could not be found.`,
       });
-    const result = await tool(req.params.arguments);
+    // Pass the request's abort signal so a client-side cancel stops the tool.
+    const result = await tool(req.params.arguments, {
+      abortSignal: extra?.signal,
+    });
     return {
       content: [
         {

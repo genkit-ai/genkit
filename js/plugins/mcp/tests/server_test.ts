@@ -168,6 +168,34 @@ describe('createMcpServer', async () => {
     });
   });
 
+  describe('cancellation', () => {
+    it('passes the request abort signal to the tool', async () => {
+      const ai2 = genkit({});
+      let received: AbortSignal | undefined;
+      ai2.defineTool(
+        { name: 'slowTool', description: 'slow', inputSchema: z.object({}) },
+        async (_input, { abortSignal }) => {
+          received = abortSignal;
+          return 'done';
+        }
+      );
+      const server2 = createMcpServer(ai2, {
+        name: 'cancel',
+        version: '0.0.1',
+      });
+      await server2.setup();
+      const controller = new AbortController();
+
+      await server2.callTool(
+        { method: 'tools/call', params: { name: 'slowTool', arguments: {} } },
+        { signal: controller.signal }
+      );
+      controller.abort();
+
+      assert.strictEqual(received?.aborted, true);
+    });
+  });
+
   describe('prompts', () => {
     it('should list prompts', async () => {
       const r = await client.listPrompts();
