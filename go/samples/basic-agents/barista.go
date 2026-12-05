@@ -26,7 +26,7 @@
 //
 // The state is a Go struct, not a bag of keys: the agent is an
 // Agent[BaristaOrder], so its store, its snapshots, and every read of
-// genkitx.SessionFromContext are typed end to end. The other agents in this sample
+// aix.SessionFromContext are typed end to end. The other agents in this sample
 // keep no state of their own and are Agent[any].
 //
 // This is what a prompt-backed agent can do that a fixed system string cannot,
@@ -42,6 +42,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
@@ -59,7 +60,7 @@ type BaristaOrder struct {
 
 // defineBaristaAgent registers the addToOrder tool and an inline-prompt agent
 // whose system instruction is computed from session state on every turn.
-func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
+func defineBaristaAgent(g *genkit.Genkit) *aix.Agent[BaristaOrder] {
 	const name = "barista"
 
 	// The write side, an ordinary genkit.DefineTool tool. It takes a
@@ -77,7 +78,7 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 		func(ctx context.Context, in struct {
 			Drink string `json:"drink" jsonschema_description:"The drink to add e.g. flat white"`
 		}) (string, error) {
-			sess := genkitx.SessionFromContext[BaristaOrder](ctx)
+			sess := aix.SessionFromContext[BaristaOrder](ctx)
 			if sess == nil {
 				// Classify rather than returning a bare error: the runtime
 				// wraps a tool failure as ai.ErrToolFailed with the cause
@@ -93,7 +94,7 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 		})
 
 	return genkitx.DefineAgent(g, name,
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithTools(addToOrder),
 			// The read side. WithSystemFn runs once per turn, so the
@@ -103,7 +104,7 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 			// same values as {{@state.drinks}}; a function is what lets the
 			// wording branch on them, at the cost of naming the state type.
 			ai.WithSystemFn(func(ctx context.Context, _ any) (string, error) {
-				sess := genkitx.SessionFromContext[BaristaOrder](ctx)
+				sess := aix.SessionFromContext[BaristaOrder](ctx)
 				if sess == nil {
 					return "", status.Errorf(status.ErrFailedPrecondition,
 						"barista prompt rendered outside a session")
@@ -118,7 +119,7 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 				), nil
 			}),
 		},
-		genkitx.WithSessionStore(mustStore[BaristaOrder](name)),
-		genkitx.WithDescription[BaristaOrder]("Coffee order taker (typed session state read back into the prompt)"),
+		aix.WithSessionStore(mustStore[BaristaOrder](name)),
+		aix.WithDescription[BaristaOrder]("Coffee order taker (typed session state read back into the prompt)"),
 	)
 }

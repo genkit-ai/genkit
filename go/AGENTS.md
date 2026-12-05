@@ -13,7 +13,7 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools. Its experimental APIs (agents and their types, options, and session stores) live in `exp` (package `genkitx`), which builds on the root package.
+  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools. Its experimental constructors live in `exp` (package `genkitx`).
   * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, etc.).
   * `core`: Contains the underlying framework primitives (actions, flows, plugins, action keys, tracing, and the sealed `Registry` interface). Mostly for internal use or plugin development.
   * `plugins`: Contains implementations for specific providers (Google AI, Vertex AI, Ollama, etc.).

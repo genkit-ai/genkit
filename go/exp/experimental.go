@@ -21,15 +21,17 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 )
 
 // requireExperimental panics unless g was initialized with
-// [genkit.WithExperimental]. Every constructor in this package that registers
-// on g calls it first, so the experimental surface is unreachable until the
-// caller has explicitly opted in. fn is the name of the calling constructor
-// and is woven into the panic message to make it actionable.
+// [genkit.WithExperimental]. Every constructor in this package calls it before
+// registering anything, so the experimental surface is unreachable until the
+// caller has explicitly opted in. fn is the name of the calling constructor and
+// is woven into the panic message to make it actionable.
 func requireExperimental(g *genkit.Genkit, fn string) {
-	if enabled, _ := genkit.LookupValue(g, base.ExperimentalKey).(bool); enabled {
+	reg := genkitbridge.RegistryOf(g)
+	if enabled, _ := reg.LookupValue(base.ExperimentalKey).(bool); enabled {
 		return
 	}
 	panic(fmt.Sprintf(

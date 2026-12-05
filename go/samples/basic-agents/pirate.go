@@ -17,23 +17,24 @@ package main
 import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
-// defineInlineAgent demonstrates DefineAgent with genkitx.InlinePrompt. The
+// defineInlineAgent demonstrates DefineAgent with aix.InlinePrompt. The
 // prompt is declared right next to the agent definition; the registered
 // prompt and the agent share a name. Each turn the framework renders the
 // prompt, appends the conversation history, calls the model, and updates
 // session state. This is the shortest path from "I want a chat agent" to
 // a working one.
-func defineInlineAgent(g *genkit.Genkit) *genkitx.Agent[any] {
+func defineInlineAgent(g *genkit.Genkit) *aix.Agent[any] {
 	const name = "pirate"
 	return genkitx.DefineAgent(g, name,
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithSystem("You are a sarcastic pirate. Keep every reply to a sentence or two, sharp and to the point."),
 		},
-		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Sarcastic pirate (inline-defined prompt)"),
+		aix.WithSessionStore(mustStore[any](name)),
+		aix.WithDescription[any]("Sarcastic pirate (inline-defined prompt)"),
 	)
 }

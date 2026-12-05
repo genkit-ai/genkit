@@ -26,11 +26,11 @@ import (
 	"sync"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
@@ -212,7 +212,7 @@ func (b Budget) New(ctx context.Context) (*ai.Hooks, error) {
 		if b.Interrupt {
 			return nil, status.Errorf(status.ErrInvalidArgument, "budget: a session budget cannot interrupt")
 		}
-		u, ok := genkitx.SessionUsageFromContext(ctx)
+		u, ok := aix.SessionUsageFromContext(ctx)
 		if !ok {
 			return nil, status.Errorf(status.ErrFailedPrecondition, "budget: session scope needs an agent with a session store")
 		}
@@ -252,7 +252,7 @@ func (s *budgetState) wrapGenerate(ctx context.Context, params *ai.GenerateParam
 	first := params.Iteration == 0
 	if first {
 		// TODO: count background models once their operations report usage.
-		ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{ModelDone: s.count})
+		ctx = tracing.WithInstrumentation(ctx, aix.Observer{ModelDone: s.count})
 		if s.session == nil {
 			s.resume(params)
 		}
@@ -367,7 +367,7 @@ func answersRequest(a *ai.Part, req *ai.ToolRequest) bool {
 }
 
 // count adds a model call's usage to the run's count.
-func (s *budgetState) count(_ context.Context, call *genkitx.ModelCall) {
+func (s *budgetState) count(_ context.Context, call *aix.ModelCall) {
 	if u := call.Response.Usage; u != nil {
 		s.mu.Lock()
 		s.tree = ai.SumUsage(s.tree, u)

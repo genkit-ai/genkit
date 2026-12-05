@@ -24,7 +24,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
 
@@ -49,7 +49,7 @@ func findSystem(msgs []*ai.Message) *ai.Message {
 // serveAgents mounts agents under /agents and returns the server's base URL,
 // so a test can reach those agents from another Genkit instance as remote
 // agents.
-func serveAgents[S any](t *testing.T, agents ...*genkitx.Agent[S]) string {
+func serveAgents[S any](t *testing.T, agents ...*aix.Agent[S]) string {
 	t.Helper()
 	mux := http.NewServeMux()
 	for _, a := range agents {

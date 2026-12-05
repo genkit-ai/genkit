@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package postgresqlx provides experimental PostgreSQL integrations for Genkit's agent
-// runtime (see [github.com/genkit-ai/genkit-go/v2/exp]).
+// runtime (see [github.com/genkit-ai/genkit-go/v2/ai/exp]).
 //
 // The [PostgresSessionStore] persists agent session snapshots in PostgreSQL. It
 // resolves its connection pool from the PostgreSQL plugin registered with the
@@ -36,8 +36,8 @@
 //	// handle err
 //
 //	agent := genkitx.DefineAgent(g, "assistant",
-//		genkitx.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
-//		genkitx.WithSessionStore(store))
+//		aix.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
+//		aix.WithSessionStore(store))
 //
 // APIs in this package are under active development and may change in any minor
 // version release. Use with caution in production environments.
@@ -60,8 +60,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/postgresql"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // Values of the kind column.
@@ -100,12 +100,12 @@ var txOptions = pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
 
 // Compile-time checks that the store has the capabilities it documents.
 var (
-	_ genkitx.SessionStore[any]           = (*PostgresSessionStore[any])(nil)
-	_ genkitx.SnapshotMetadataReader[any] = (*PostgresSessionStore[any])(nil)
-	_ genkitx.SnapshotSubscriber          = (*PostgresSessionStore[any])(nil)
+	_ aix.SessionStore[any]           = (*PostgresSessionStore[any])(nil)
+	_ aix.SnapshotMetadataReader[any] = (*PostgresSessionStore[any])(nil)
+	_ aix.SnapshotSubscriber          = (*PostgresSessionStore[any])(nil)
 )
 
-// PostgresSessionStore is a PostgreSQL-backed [genkitx.SessionStore] that persists
+// PostgresSessionStore is a PostgreSQL-backed [aix.SessionStore] that persists
 // session snapshots as JSON Patch diffs anchored to periodic full-state
 // checkpoints, like the Firestore store, in one table:
 //
@@ -135,9 +135,9 @@ var (
 // ID, so concurrent saves of one snapshot wait for each other and fn runs once
 // per save. It rejects, with FAILED_PRECONDITION, a change to the
 // state of a row that another row stores a diff against, since the change
-// would corrupt that row (see [genkitx.SnapshotWriter]).
+// would corrupt that row (see [aix.SnapshotWriter]).
 //
-// It implements [genkitx.SnapshotSubscriber] over LISTEN/NOTIFY: a save that
+// It implements [aix.SnapshotSubscriber] over LISTEN/NOTIFY: a save that
 // changes the status of an existing row notifies, at commit, every store
 // watching that row, so an abort committed by one process reaches the process
 // running the detached turn at once. Only status changes notify, since
@@ -164,7 +164,7 @@ type PostgresSessionStore[State any] struct {
 // snapshot table when it does not exist.
 //
 // The State type parameter is the user-defined custom-state type carried in
-// [genkitx.SessionState.Custom]; it must be JSON-serializable.
+// [aix.SessionState.Custom]; it must be JSON-serializable.
 func NewPostgresSessionStore[State any](ctx context.Context, g *genkit.Genkit, opts ...SessionStoreOption) (*PostgresSessionStore[State], error) {
 	pool, err := resolvePool(g)
 	if err != nil {
@@ -378,21 +378,21 @@ func (r *row) fields() []any {
 }
 
 // toSnapshot converts r's metadata into a snapshot carrying state.
-func toSnapshot[State any](r *row, state *genkitx.SessionState[State]) (*genkitx.SessionSnapshot[State], error) {
-	snap := &genkitx.SessionSnapshot[State]{
+func toSnapshot[State any](r *row, state *aix.SessionState[State]) (*aix.SessionSnapshot[State], error) {
+	snap := &aix.SessionSnapshot[State]{
 		SnapshotID:  r.snapshotID,
 		SessionID:   r.sessionID,
 		CreatedAt:   r.createdAt,
 		UpdatedAt:   r.updatedAt,
 		HeartbeatAt: r.heartbeatAt,
-		Status:      genkitx.SnapshotStatus(r.status),
+		Status:      aix.SnapshotStatus(r.status),
 		State:       state,
 	}
 	if r.parentID != nil {
 		snap.ParentID = *r.parentID
 	}
 	if r.finishReason != nil {
-		snap.FinishReason = genkitx.AgentFinishReason(*r.finishReason)
+		snap.FinishReason = aix.AgentFinishReason(*r.finishReason)
 	}
 	if r.errJSON != nil {
 		var e status.Error
@@ -434,7 +434,7 @@ func (s *PostgresSessionStore[State]) readChain(ctx context.Context, q querier, 
 
 // materialize returns the snapshot at the head of chain, with the state its
 // checkpoint and diffs add up to. It returns nil for an empty chain.
-func materialize[State any](chain []row) (*genkitx.SessionSnapshot[State], error) {
+func materialize[State any](chain []row) (*aix.SessionSnapshot[State], error) {
 	if len(chain) == 0 {
 		return nil, nil
 	}
@@ -449,9 +449,9 @@ func materialize[State any](chain []row) (*genkitx.SessionSnapshot[State], error
 			return nil, fmt.Errorf("encode the state of snapshot %q: %w", head.snapshotID, err)
 		}
 	}
-	var state *genkitx.SessionState[State]
+	var state *aix.SessionState[State]
 	if stateJSON != nil {
-		state = new(genkitx.SessionState[State])
+		state = new(aix.SessionState[State])
 		if err := json.Unmarshal(stateJSON, state); err != nil {
 			return nil, fmt.Errorf("decode the state of snapshot %q: %w", head.snapshotID, err)
 		}
@@ -472,9 +472,9 @@ func chainState(chain []row) (any, error) {
 	if base.state != nil {
 		doc = json.RawMessage(base.state)
 	}
-	var ops genkitx.JSONPatch
+	var ops aix.JSONPatch
 	for i := len(chain) - 2; i >= 0; i-- {
-		var patch genkitx.JSONPatch
+		var patch aix.JSONPatch
 		// Numbers stay json.Number, so a large integer keeps its exact value.
 		dec := json.NewDecoder(bytes.NewReader(chain[i].patch))
 		dec.UseNumber()
@@ -483,7 +483,7 @@ func chainState(chain []row) (any, error) {
 		}
 		ops = append(ops, patch...)
 	}
-	doc, err := genkitx.ApplyPatch(doc, ops)
+	doc, err := aix.ApplyPatch(doc, ops)
 	if err != nil {
 		return nil, fmt.Errorf("apply the patches of snapshot %q: %w", chain[0].snapshotID, err)
 	}
@@ -494,7 +494,7 @@ func chainState(chain []row) (any, error) {
 
 // GetSnapshot retrieves a snapshot by ID. Returns nil if not found. One query
 // reads the row and its chain back to the checkpoint, at one point in time.
-func (s *PostgresSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[State], error) {
+func (s *PostgresSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
 	if snapshotID == "" {
 		return nil, nil
 	}
@@ -506,9 +506,9 @@ func (s *PostgresSessionStore[State]) GetSnapshot(ctx context.Context, snapshotI
 }
 
 // GetLatestSnapshot returns the session's most recently created snapshot
-// regardless of status, per the [genkitx.SnapshotReader.GetLatestSnapshot]
+// regardless of status, per the [aix.SnapshotReader.GetLatestSnapshot]
 // contract: the greatest CreatedAt, ties broken by the greater snapshot ID.
-func (s *PostgresSessionStore[State]) GetLatestSnapshot(ctx context.Context, sessionID string) (*genkitx.SessionSnapshot[State], error) {
+func (s *PostgresSessionStore[State]) GetLatestSnapshot(ctx context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("postgresql: PostgresSessionStore.GetLatestSnapshot: session ID is empty")
 	}
@@ -520,9 +520,9 @@ func (s *PostgresSessionStore[State]) GetLatestSnapshot(ctx context.Context, ses
 }
 
 // GetSnapshotMetadata retrieves a snapshot's row without its state, per
-// [genkitx.SnapshotMetadataReader]: one row, and none of its state or chain.
+// [aix.SnapshotMetadataReader]: one row, and none of its state or chain.
 // Returns nil if not found.
-func (s *PostgresSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[State], error) {
+func (s *PostgresSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
 	if snapshotID == "" {
 		return nil, nil
 	}
@@ -534,8 +534,8 @@ func (s *PostgresSessionStore[State]) GetSnapshotMetadata(ctx context.Context, s
 }
 
 // GetLatestSnapshotMetadata is [PostgresSessionStore.GetLatestSnapshot]
-// without the state, per [genkitx.SnapshotMetadataReader].
-func (s *PostgresSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Context, sessionID string) (*genkitx.SessionSnapshot[State], error) {
+// without the state, per [aix.SnapshotMetadataReader].
+func (s *PostgresSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("postgresql: PostgresSessionStore.GetLatestSnapshotMetadata: session ID is empty")
 	}
@@ -548,7 +548,7 @@ func (s *PostgresSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Cont
 
 // read returns the snapshot sel selects by key, with its state, or nil when
 // there is none.
-func (s *PostgresSessionStore[State]) read(ctx context.Context, sel, key string) (*genkitx.SessionSnapshot[State], error) {
+func (s *PostgresSessionStore[State]) read(ctx context.Context, sel, key string) (*aix.SessionSnapshot[State], error) {
 	prefix, err := s.prefixFor(ctx)
 	if err != nil {
 		return nil, err
@@ -562,7 +562,7 @@ func (s *PostgresSessionStore[State]) read(ctx context.Context, sel, key string)
 
 // readMetadata returns the snapshot sel selects by key, without its state, or
 // nil when there is none.
-func (s *PostgresSessionStore[State]) readMetadata(ctx context.Context, sel, key string) (*genkitx.SessionSnapshot[State], error) {
+func (s *PostgresSessionStore[State]) readMetadata(ctx context.Context, sel, key string) (*aix.SessionSnapshot[State], error) {
 	prefix, err := s.prefixFor(ctx)
 	if err != nil {
 		return nil, err
@@ -582,15 +582,15 @@ func (s *PostgresSessionStore[State]) readMetadata(ctx context.Context, sel, key
 // --- Writes ---
 
 // SaveSnapshot atomically reads the snapshot at id (if any), applies fn, and
-// persists the result. See [genkitx.SnapshotWriter] for the full contract. The
+// persists the result. See [aix.SnapshotWriter] for the full contract. The
 // read-modify-write runs in one transaction under an advisory lock on the
 // snapshot ID, so fn runs once per call and concurrent saves of one snapshot
 // apply one after the other.
 func (s *PostgresSessionStore[State]) SaveSnapshot(
 	ctx context.Context,
 	id string,
-	fn func(existing *genkitx.SessionSnapshot[State]) (*genkitx.SessionSnapshot[State], error),
-) (*genkitx.SessionSnapshot[State], error) {
+	fn func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error),
+) (*aix.SessionSnapshot[State], error) {
 	if id == "" {
 		id = uuid.New().String()
 	}
@@ -598,7 +598,7 @@ func (s *PostgresSessionStore[State]) SaveSnapshot(
 	if err != nil {
 		return nil, fmt.Errorf("postgresql: PostgresSessionStore.SaveSnapshot: %w", err)
 	}
-	var persisted *genkitx.SessionSnapshot[State]
+	var persisted *aix.SessionSnapshot[State]
 	err = pgx.BeginTxFunc(ctx, s.pool, txOptions, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, hashKey(s.tableID, prefix, id)); err != nil {
 			return err
@@ -631,10 +631,10 @@ func (s *PostgresSessionStore[State]) SaveSnapshot(
 		if next.SessionID == "" {
 			// A snapshot must belong to a session; stores never mint or infer
 			// one. Matches the other session stores.
-			return status.Errorf(genkitx.ErrSessionIDRequired, "PostgresSessionStore requires sessionId to be set on the snapshot")
+			return status.Errorf(aix.ErrSessionIDRequired, "PostgresSessionStore requires sessionId to be set on the snapshot")
 		}
 		if next.Status == "" {
-			next.Status = genkitx.SnapshotStatusCompleted
+			next.Status = aix.SnapshotStatusCompleted
 		}
 
 		if err := s.write(ctx, tx, prefix, prev, next); err != nil {
@@ -660,7 +660,7 @@ func (s *PostgresSessionStore[State]) SaveSnapshot(
 type stored struct {
 	sessionID string
 	parentID  string
-	status    genkitx.SnapshotStatus
+	status    aix.SnapshotStatus
 	kind      string
 	state     []byte // the state as JSON; nil for none
 	// parentChain is the parent's chain back to its checkpoint, already read
@@ -670,7 +670,7 @@ type stored struct {
 
 // storedOf captures the head row of chain, whose materialized snapshot is
 // current, or returns nil for a missing row.
-func storedOf[State any](chain []row, current *genkitx.SessionSnapshot[State]) (*stored, error) {
+func storedOf[State any](chain []row, current *aix.SessionSnapshot[State]) (*stored, error) {
 	if current == nil {
 		return nil, nil
 	}
@@ -697,7 +697,7 @@ func storedOf[State any](chain []row, current *genkitx.SessionSnapshot[State]) (
 // compared by its JSON value, so a State whose MarshalJSON output varies
 // between calls still takes this path. Any other write plans the row afresh: a
 // diff against its parent, or a checkpoint.
-func (s *PostgresSessionStore[State]) write(ctx context.Context, tx pgx.Tx, prefix string, prev *stored, next *genkitx.SessionSnapshot[State]) error {
+func (s *PostgresSessionStore[State]) write(ctx context.Context, tx pgx.Tx, prefix string, prev *stored, next *aix.SessionSnapshot[State]) error {
 	stateJSON, err := marshalNullable(next.State)
 	if err != nil {
 		return fmt.Errorf("encode state: %w", err)
@@ -822,7 +822,7 @@ func (s *PostgresSessionStore[State]) plan(ctx context.Context, tx pgx.Tx, prefi
 		// state, so it can still be stored, as a checkpoint.
 		return checkpoint, nil
 	}
-	patch, err := json.Marshal(genkitx.Diff(parentState, stateJSON))
+	patch, err := json.Marshal(aix.Diff(parentState, stateJSON))
 	if err != nil {
 		return writePlan{}, fmt.Errorf("encode patch: %w", err)
 	}
@@ -859,19 +859,19 @@ func (s *PostgresSessionStore[State]) notify(ctx context.Context, tx pgx.Tx, pre
 // Values are level-triggered: the latest status is always delivered, but a slow
 // reader may skip intermediate values. Treat a received value as "the status is
 // now X", not "X happened once".
-func (s *PostgresSessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan genkitx.SnapshotStatus {
+func (s *PostgresSessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan aix.SnapshotStatus {
 	if snapshotID != "" {
 		if prefix, err := s.prefixFor(ctx); err == nil {
 			return s.watcher.subscribe(ctx, watchKey{prefix: prefix, id: snapshotID})
 		}
 	}
-	ch := make(chan genkitx.SnapshotStatus)
+	ch := make(chan aix.SnapshotStatus)
 	close(ch)
 	return ch
 }
 
 // readStatuses reads the status of each watched row that exists.
-func (s *PostgresSessionStore[State]) readStatuses(ctx context.Context, keys []watchKey) (map[watchKey]genkitx.SnapshotStatus, error) {
+func (s *PostgresSessionStore[State]) readStatuses(ctx context.Context, keys []watchKey) (map[watchKey]aix.SnapshotStatus, error) {
 	prefixes := make([]string, len(keys))
 	ids := make([]string, len(keys))
 	for i, k := range keys {
@@ -883,11 +883,11 @@ func (s *PostgresSessionStore[State]) readStatuses(ctx context.Context, keys []w
 	if err != nil {
 		return nil, err
 	}
-	found := make(map[watchKey]genkitx.SnapshotStatus, len(keys))
+	found := make(map[watchKey]aix.SnapshotStatus, len(keys))
 	var k watchKey
 	var st string
 	if _, err := pgx.ForEachRow(rows, []any{&k.prefix, &k.id, &st}, func() error {
-		found[k] = genkitx.SnapshotStatus(st)
+		found[k] = aix.SnapshotStatus(st)
 		return nil
 	}); err != nil {
 		return nil, err
@@ -929,7 +929,7 @@ func sameJSON(a, b json.RawMessage) bool {
 	if bytes.Equal(a, b) {
 		return true
 	}
-	return a != nil && b != nil && len(genkitx.Diff(a, b)) == 0
+	return a != nil && b != nil && len(aix.Diff(a, b)) == 0
 }
 
 // marshalNullable encodes v as JSON, or returns nil (SQL NULL) for a nil v. It

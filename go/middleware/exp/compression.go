@@ -32,9 +32,9 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // CompressionDedupeMatch selects how [CompressionDedupe] identifies duplicate
@@ -1934,7 +1934,7 @@ func isPinned(m *ai.Message) bool {
 	if m == nil {
 		return false
 	}
-	return genkitx.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
+	return aix.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
 }
 
 // renderMessages renders msgs as text for the summarizer.

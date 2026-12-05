@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package wire holds the HTTP wire format that the action handler (package
-// genkithttp) serves and the remote agent client (package exp) speaks, so
+// genkithttp) serves and the remote agent client (package ai/exp) speaks, so
 // the two sides share one definition and cannot drift apart.
 //
 // A request is a POST whose body is a [Request]. A non-streaming response is a
@@ -126,7 +126,7 @@ const SSEDataPrefix = "data: "
 
 // RemoteAgentMetadataKey is the action descriptor metadata key that marks an
 // agent action as a proxy for an agent in another process (see
-// DefineRemoteAgent in package exp). Code that serves every registered agent
+// DefineRemoteAgent in ai/exp). Code that serves every registered agent
 // skips such actions, so a server does not expose another service's agent
 // with its own credentials.
 const RemoteAgentMetadataKey = "remoteAgent"

@@ -36,6 +36,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
@@ -84,7 +85,7 @@ var transferMoney *ai.ResumableTool[TransferInput, *TransferOutput, Confirmation
 // defineBankerAgent registers the transferMoney tool and a prompt-backed
 // agent that uses it, then returns the agent. Wire it into the CLI with
 // handleTransferInterrupt as its interrupt handler (see main).
-func defineBankerAgent(g *genkit.Genkit) *genkitx.Agent[any] {
+func defineBankerAgent(g *genkit.Genkit) *aix.Agent[any] {
 	const name = "banker"
 
 	// transferMoney is a resumable tool: rather than always returning a
@@ -141,8 +142,8 @@ func defineBankerAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 		})
 
 	return genkitx.DefinePromptAgent(g, name,
-		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Money transfer assistant (resumable tool + human approval)"),
+		aix.WithSessionStore(mustStore[any](name)),
+		aix.WithDescription[any]("Money transfer assistant (resumable tool + human approval)"),
 	)
 }
 

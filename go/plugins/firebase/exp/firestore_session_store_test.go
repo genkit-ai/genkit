@@ -27,8 +27,8 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/sessionstoretest"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
 	"github.com/google/uuid"
 )
 
@@ -80,12 +80,12 @@ func tenantFromContext(ctx context.Context) string {
 }
 
 func TestFirestoreSessionStore(t *testing.T) {
-	sessionstoretest.Run(t, func(t *testing.T) genkitx.SessionStore[testState] {
+	sessionstoretest.Run(t, func(t *testing.T) aix.SessionStore[testState] {
 		return newEmulatorStore(t)
 	}, &sessionstoretest.Options[testState]{
 		// A store on its own client over the same collection stands in for
 		// another process.
-		Reopen: func(t *testing.T, store genkitx.SessionStore[testState]) genkitx.SessionStore[testState] {
+		Reopen: func(t *testing.T, store aix.SessionStore[testState]) aix.SessionStore[testState] {
 			reopened, err := newFirestoreSessionStore[testState](newEmulatorClient(t),
 				WithCollection(store.(*FirestoreSessionStore[testState]).collection))
 			if err != nil {
@@ -93,7 +93,7 @@ func TestFirestoreSessionStore(t *testing.T) {
 			}
 			return reopened
 		},
-		Scoped: func(t *testing.T) (genkitx.SessionStore[testState], context.Context, context.Context) {
+		Scoped: func(t *testing.T) (aix.SessionStore[testState], context.Context, context.Context) {
 			ctx := context.Background()
 			return newEmulatorStore(t, WithSnapshotPathPrefix(tenantFromContext)),
 				context.WithValue(ctx, tenantKey{}, "tenant-a"),
@@ -106,23 +106,23 @@ func TestFirestoreSessionStore(t *testing.T) {
 // every three turns, so its chains cross many checkpoint boundaries and every
 // kind of write lands on both sides of one.
 func TestFirestoreSessionStore_FrequentCheckpoints(t *testing.T) {
-	sessionstoretest.Run(t, func(t *testing.T) genkitx.SessionStore[testState] {
+	sessionstoretest.Run(t, func(t *testing.T) aix.SessionStore[testState] {
 		return newEmulatorStore(t, WithCheckpointInterval(3))
 	}, nil)
 }
 
 // saveRow saves a fresh row with caller-managed timestamps stamped now, the way
 // the runtime does.
-func saveRow(t *testing.T, store *FirestoreSessionStore[testState], id, sessionID, parentID string, status genkitx.SnapshotStatus, counter int) *genkitx.SessionSnapshot[testState] {
+func saveRow(t *testing.T, store *FirestoreSessionStore[testState], id, sessionID, parentID string, status aix.SnapshotStatus, counter int) *aix.SessionSnapshot[testState] {
 	t.Helper()
 	now := time.Now()
 	saved, err := store.SaveSnapshot(context.Background(), id,
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{
 				SessionID: sessionID,
 				ParentID:  parentID,
 				Status:    status,
-				State:     &genkitx.SessionState[testState]{Custom: testState{Counter: counter}},
+				State:     &aix.SessionState[testState]{Custom: testState{Counter: counter}},
 				CreatedAt: now,
 				UpdatedAt: now,
 			}, nil
@@ -168,8 +168,8 @@ func TestNewFirestoreSessionStorePublic(t *testing.T) {
 	}
 	now := time.Now()
 	saved, err := store.SaveSnapshot(ctx, "x",
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{SessionID: "s", CreatedAt: now, UpdatedAt: now}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "s", CreatedAt: now, UpdatedAt: now}, nil
 		})
 	if err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
@@ -285,8 +285,8 @@ func TestInvalidPrefixRejected(t *testing.T) {
 		t.Error("GetLatestSnapshot: expected error for prefix containing '/'")
 	}
 	if _, err := store.SaveSnapshot(ctx, "snap",
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{SessionID: "s"}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "s"}, nil
 		}); err == nil {
 		t.Error("SaveSnapshot: expected error for prefix containing '/'")
 	}
@@ -313,8 +313,8 @@ func TestEmptyPrefixRejected(t *testing.T) {
 		t.Error("GetLatestSnapshot: expected error for empty prefix")
 	}
 	if _, err := store.SaveSnapshot(ctx, "snap",
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{SessionID: "s"}, nil
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "s"}, nil
 		}); err == nil {
 		t.Error("SaveSnapshot: expected error for empty prefix")
 	}
@@ -339,11 +339,11 @@ func TestLargeStateSharding(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := store.SaveSnapshot(ctx, "big",
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{
 				SessionID: "sess",
-				Status:    genkitx.SnapshotStatusCompleted,
-				State:     &genkitx.SessionState[testState]{Custom: testState{Counter: 1, Topics: topics}},
+				Status:    aix.SnapshotStatusCompleted,
+				State:     &aix.SessionState[testState]{Custom: testState{Counter: 1, Topics: topics}},
 				CreatedAt: now,
 				UpdatedAt: now,
 			}, nil
@@ -374,7 +374,7 @@ func TestOversizedDiffPromotion(t *testing.T) {
 	store := newEmulatorStore(t, WithShardSize(256), WithCheckpointInterval(100))
 
 	// Root checkpoint with small state.
-	saveRow(t, store, "root", "sess", "", genkitx.SnapshotStatusCompleted, 0)
+	saveRow(t, store, "root", "sess", "", aix.SnapshotStatusCompleted, 0)
 	tick()
 
 	// Child whose state balloons: the diff exceeds the shard size and must be
@@ -385,12 +385,12 @@ func TestOversizedDiffPromotion(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := store.SaveSnapshot(ctx, "child",
-		func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{
+		func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{
 				SessionID: "sess",
 				ParentID:  "root",
-				Status:    genkitx.SnapshotStatusCompleted,
-				State:     &genkitx.SessionState[testState]{Custom: testState{Counter: 1, Topics: topics}},
+				Status:    aix.SnapshotStatusCompleted,
+				State:     &aix.SessionState[testState]{Custom: testState{Counter: 1, Topics: topics}},
 				CreatedAt: now,
 				UpdatedAt: now,
 			}, nil
@@ -433,7 +433,7 @@ func TestDeleteSession(t *testing.T) {
 		parent := ""
 		for i := range n {
 			id := fmt.Sprintf("%s-%d", sessionID, i)
-			saveRow(t, store, id, sessionID, parent, genkitx.SnapshotStatusCompleted, i)
+			saveRow(t, store, id, sessionID, parent, aix.SnapshotStatusCompleted, i)
 			parent = id
 			tick()
 		}
@@ -499,10 +499,10 @@ func TestDeleteSession(t *testing.T) {
 		for range 400 {
 			big = append(big, "xxxxxxxx")
 		}
-		if _, err := store.SaveSnapshot(ctx, "big-0", func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{
+		if _, err := store.SaveSnapshot(ctx, "big-0", func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{
 				SessionID: "sess-big",
-				State:     &genkitx.SessionState[testState]{Custom: testState{Topics: big}},
+				State:     &aix.SessionState[testState]{Custom: testState{Topics: big}},
 				CreatedAt: now, UpdatedAt: now,
 			}, nil
 		}); err != nil {
@@ -526,10 +526,10 @@ func TestDeleteSession(t *testing.T) {
 			t.Fatalf("DeleteSession: %v", err)
 		}
 		now := time.Now()
-		_, err := store.SaveSnapshot(ctx, "late", func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{SessionID: "sess-late", ParentID: "sess-late-0", CreatedAt: now, UpdatedAt: now}, nil
+		_, err := store.SaveSnapshot(ctx, "late", func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess-late", ParentID: "sess-late-0", CreatedAt: now, UpdatedAt: now}, nil
 		})
-		if !errors.Is(err, genkitx.ErrSessionDeleted) {
+		if !errors.Is(err, aix.ErrSessionDeleted) {
 			t.Errorf("late write error = %v, want ErrSessionDeleted", err)
 		}
 		if got, _ := store.GetLatestSnapshot(ctx, "sess-late"); got != nil {
@@ -543,12 +543,12 @@ func TestDeleteSession(t *testing.T) {
 		if _, err := store.DeleteSession(ctx, "sess-again"); err != nil {
 			t.Fatalf("DeleteSession: %v", err)
 		}
-		saveRow(t, store, "again-root", "sess-again", "", genkitx.SnapshotStatusCompleted, 9)
+		saveRow(t, store, "again-root", "sess-again", "", aix.SnapshotStatusCompleted, 9)
 		got, err := store.GetLatestSnapshot(ctx, "sess-again")
 		if err != nil || got == nil || got.SnapshotID != "again-root" || got.State.Custom.Counter != 9 {
 			t.Errorf("GetLatestSnapshot = %+v, %v; want again-root", got, err)
 		}
-		saveRow(t, store, "again-child", "sess-again", "again-root", genkitx.SnapshotStatusCompleted, 10)
+		saveRow(t, store, "again-child", "sess-again", "again-root", aix.SnapshotStatusCompleted, 10)
 	})
 
 	// interrupt performs step 1 of DeleteSession (tombstone the pointer) and
@@ -634,12 +634,12 @@ func TestDeleteSession(t *testing.T) {
 		if _, err := store.DeleteSession(ctx, "sess-late2"); err != nil {
 			t.Fatalf("DeleteSession: %v", err)
 		}
-		saveRow(t, store, "late2-root", "sess-late2", "", genkitx.SnapshotStatusCompleted, 7)
+		saveRow(t, store, "late2-root", "sess-late2", "", aix.SnapshotStatusCompleted, 7)
 		now := time.Now()
-		_, err := store.SaveSnapshot(ctx, "late2-straggler", func(_ *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-			return &genkitx.SessionSnapshot[testState]{SessionID: "sess-late2", ParentID: "sess-late2-1", CreatedAt: now, UpdatedAt: now}, nil
+		_, err := store.SaveSnapshot(ctx, "late2-straggler", func(_ *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			return &aix.SessionSnapshot[testState]{SessionID: "sess-late2", ParentID: "sess-late2-1", CreatedAt: now, UpdatedAt: now}, nil
 		})
-		if !errors.Is(err, genkitx.ErrSessionDeleted) {
+		if !errors.Is(err, aix.ErrSessionDeleted) {
 			t.Errorf("straggler error = %v, want ErrSessionDeleted", err)
 		}
 		got, err := store.GetLatestSnapshot(ctx, "sess-late2")
@@ -650,13 +650,13 @@ func TestDeleteSession(t *testing.T) {
 
 	t.Run("notifies a subscriber as aborted", func(t *testing.T) {
 		store := newStore(t)
-		saveRow(t, store, "watched", "sess-watch", "", genkitx.SnapshotStatusPending, 1)
+		saveRow(t, store, "watched", "sess-watch", "", aix.SnapshotStatusPending, 1)
 		subCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		ch := store.OnSnapshotStatusChange(subCtx, "watched")
 		select {
 		case got := <-ch:
-			if got != genkitx.SnapshotStatusPending {
+			if got != aix.SnapshotStatusPending {
 				t.Fatalf("initial status = %q, want pending", got)
 			}
 		case <-time.After(10 * time.Second):
@@ -668,7 +668,7 @@ func TestDeleteSession(t *testing.T) {
 		}
 		select {
 		case got := <-ch:
-			if got != genkitx.SnapshotStatusAborted {
+			if got != aix.SnapshotStatusAborted {
 				t.Errorf("status after delete = %q, want aborted", got)
 			}
 		case <-time.After(10 * time.Second):
@@ -678,7 +678,7 @@ func TestDeleteSession(t *testing.T) {
 
 	t.Run("empty session ID", func(t *testing.T) {
 		store := newStore(t)
-		if _, err := store.DeleteSession(ctx, ""); !errors.Is(err, genkitx.ErrSessionIDRequired) {
+		if _, err := store.DeleteSession(ctx, ""); !errors.Is(err, aix.ErrSessionIDRequired) {
 			t.Errorf("error = %v, want ErrSessionIDRequired", err)
 		}
 	})

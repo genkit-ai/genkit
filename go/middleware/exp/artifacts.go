@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 // artifactsMarker tags the system prompt part injected by this middleware so it
@@ -59,7 +59,7 @@ const artifactsMarker = "artifacts-listing"
 // Usage:
 //
 //	builder := genkitx.DefineAgent(g, "builder",
-//	    genkitx.InlinePrompt{
+//	    aix.InlinePrompt{
 //	        ai.WithModelName("googleai/gemini-flash-latest"),
 //	        ai.WithSystem("You are a code generator. Use write_artifact to create files."),
 //	        ai.WithUse(&middlewarex.Artifacts{}),
@@ -82,8 +82,8 @@ func (a Artifacts) New(ctx context.Context) (*ai.Hooks, error) {
 	}
 
 	wrapGenerate := func(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
-		var arts []*genkitx.Artifact
-		if store := genkitx.ArtifactStoreFromContext(ctx); store != nil {
+		var arts []*aix.Artifact
+		if store := aix.ArtifactStoreFromContext(ctx); store != nil {
 			arts = store.Artifacts()
 		}
 		params.Request = injectSystemText(params.Request, artifactsMarker, buildArtifactsListing(arts))
@@ -111,7 +111,7 @@ func newReadArtifactTool() ai.AnyTool {
 		"Reads the content of a named artifact from the session. Use this to "+
 			"inspect artifacts produced by sub-agents or previously created artifacts.",
 		func(ctx context.Context, in readArtifactInput) (readArtifactOutput, error) {
-			store := genkitx.ArtifactStoreFromContext(ctx)
+			store := aix.ArtifactStoreFromContext(ctx)
 			if store == nil {
 				return readArtifactOutput{Name: in.Name, Content: "Error: no active session.", Found: false}, nil
 			}
@@ -139,11 +139,11 @@ func newWriteArtifactTool() ai.AnyTool {
 			"the same name already exists, it is replaced. Use this to produce "+
 			"files, reports, code, or other deliverables.",
 		func(ctx context.Context, in writeArtifactInput) (writeArtifactOutput, error) {
-			store := genkitx.ArtifactStoreFromContext(ctx)
+			store := aix.ArtifactStoreFromContext(ctx)
 			if store == nil {
 				return writeArtifactOutput{Status: "Error: no active session."}, nil
 			}
-			store.AddArtifacts(&genkitx.Artifact{
+			store.AddArtifacts(&aix.Artifact{
 				Name:  in.Name,
 				Parts: []*ai.Part{ai.NewTextPart(in.Content)},
 			})
@@ -153,7 +153,7 @@ func newWriteArtifactTool() ai.AnyTool {
 
 // artifactText joins an artifact's text parts with newlines, skipping
 // non-text and empty parts.
-func artifactText(a *genkitx.Artifact) string {
+func artifactText(a *aix.Artifact) string {
 	var b strings.Builder
 	for _, p := range a.Parts {
 		if p == nil || !p.IsText() || p.Text == "" {
@@ -171,7 +171,7 @@ func artifactText(a *genkitx.Artifact) string {
 // session's artifacts and their sizes. Artifacts are listed in session order,
 // which is stable across turns so the injected text only changes when the set
 // of artifacts does.
-func buildArtifactsListing(arts []*genkitx.Artifact) string {
+func buildArtifactsListing(arts []*aix.Artifact) string {
 	var b strings.Builder
 	b.WriteString("<artifacts>\n")
 	if len(arts) == 0 {
@@ -204,7 +204,7 @@ func buildArtifactsListing(arts []*genkitx.Artifact) string {
 
 // artifactSource returns the artifact's "source" metadata (set when an artifact
 // originates from a sub-agent delegation), or "" if absent.
-func artifactSource(a *genkitx.Artifact) string {
+func artifactSource(a *aix.Artifact) string {
 	if a.Metadata == nil {
 		return ""
 	}

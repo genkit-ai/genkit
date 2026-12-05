@@ -23,8 +23,9 @@ import (
 	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 )
 
 // The agent cases run each conversation through a file-backed session store
@@ -40,17 +41,17 @@ import (
 // session is one conversation with an agent.
 type session struct {
 	r     *runner
-	agent *genkitx.Agent[any]
+	agent *aix.Agent[any]
 	id    string
 }
 
 // turn is what one agent turn produced.
 type turn struct {
-	out *genkitx.AgentOutput[any]
+	out *aix.AgentOutput[any]
 	// text and reasoning are what streamed.
 	text, reasoning string
 	chunks          int
-	end             *genkitx.TurnEnd
+	end             *aix.TurnEnd
 }
 
 // newSession defines an agent over model with the extra prompt options and
@@ -63,8 +64,8 @@ func (r *runner) newSession(t *testing.T, model ai.ModelArg, opts ...ai.PromptOp
 	}
 	r.agents++
 	agent := genkitx.DefineAgent(r.g, fmt.Sprintf("livetestAgent%d", r.agents),
-		genkitx.InlinePrompt(append([]ai.PromptOption{ai.WithModel(model)}, opts...)),
-		genkitx.WithSessionStore[any](store))
+		aix.InlinePrompt(append([]ai.PromptOption{ai.WithModel(model)}, opts...)),
+		aix.WithSessionStore[any](store))
 	return &session{r: r, agent: agent}
 }
 
@@ -72,11 +73,11 @@ func (r *runner) newSession(t *testing.T, model ai.ModelArg, opts ...ai.PromptOp
 // after its first turn, and returns what the turn produced. It fails t only
 // when the invocation itself breaks; the turn's outcome is the caller's to
 // check.
-func (s *session) send(t *testing.T, ctx context.Context, input *genkitx.AgentInput) *turn {
+func (s *session) send(t *testing.T, ctx context.Context, input *aix.AgentInput) *turn {
 	t.Helper()
-	var opts []genkitx.InvocationOption[any]
+	var opts []aix.InvocationOption[any]
 	if s.id != "" {
-		opts = append(opts, genkitx.WithSessionID[any](s.id))
+		opts = append(opts, aix.WithSessionID[any](s.id))
 	}
 	conn, err := s.agent.Connect(ctx, opts...)
 	if err != nil {
@@ -119,7 +120,7 @@ func (s *session) send(t *testing.T, ctx context.Context, input *genkitx.AgentIn
 // reply containing every one of want.
 func (s *session) ask(t *testing.T, msg *ai.Message, want ...string) *turn {
 	t.Helper()
-	res := s.send(t, s.r.ctx, &genkitx.AgentInput{Message: msg})
+	res := s.send(t, s.r.ctx, &aix.AgentInput{Message: msg})
 	res.wantCompleted(t)
 	res.wantReply(t, want...)
 	return res
@@ -134,8 +135,8 @@ func (s *session) askText(t *testing.T, text string, want ...string) *turn {
 // wantCompleted fails t unless the turn ended normally and streamed.
 func (res *turn) wantCompleted(t *testing.T) {
 	t.Helper()
-	if res.out.FinishReason != genkitx.AgentFinishReasonStop {
-		t.Fatalf("FinishReason = %q, want %q (error %v, reply %q)", res.out.FinishReason, genkitx.AgentFinishReasonStop, res.out.Error, res.reply())
+	if res.out.FinishReason != aix.AgentFinishReasonStop {
+		t.Fatalf("FinishReason = %q, want %q (error %v, reply %q)", res.out.FinishReason, aix.AgentFinishReasonStop, res.out.Error, res.reply())
 	}
 	if res.chunks == 0 {
 		t.Error("the turn streamed no model chunks")
@@ -167,8 +168,8 @@ func (res *turn) reply() string {
 // interrupt returns the single interrupt the turn stopped on.
 func (res *turn) interrupt(t *testing.T) *ai.Part {
 	t.Helper()
-	if res.out.FinishReason != genkitx.AgentFinishReasonInterrupted {
-		t.Fatalf("FinishReason = %q, want %q (error %v, reply %q)", res.out.FinishReason, genkitx.AgentFinishReasonInterrupted, res.out.Error, res.reply())
+	if res.out.FinishReason != aix.AgentFinishReasonInterrupted {
+		t.Fatalf("FinishReason = %q, want %q (error %v, reply %q)", res.out.FinishReason, aix.AgentFinishReasonInterrupted, res.out.Error, res.reply())
 	}
 	var interrupts []*ai.Part
 	if res.out.Message != nil {
@@ -198,7 +199,7 @@ func (s *session) history(t *testing.T) []*ai.Message {
 }
 
 // snapStatus is snap's status, or "" for a nil snapshot.
-func snapStatus(snap *genkitx.SessionSnapshot[any]) genkitx.SnapshotStatus {
+func snapStatus(snap *aix.SessionSnapshot[any]) aix.SnapshotStatus {
 	if snap == nil {
 		return ""
 	}
@@ -206,7 +207,7 @@ func snapStatus(snap *genkitx.SessionSnapshot[any]) genkitx.SnapshotStatus {
 }
 
 // snapReply is the text of the last message snap holds, or "".
-func snapReply(snap *genkitx.SessionSnapshot[any]) string {
+func snapReply(snap *aix.SessionSnapshot[any]) string {
 	if snap == nil || snap.State == nil || len(snap.State.Messages) == 0 {
 		return ""
 	}
@@ -231,17 +232,17 @@ func agentCases() []liveCase {
 		{"interrupts across turns", needTools, func(t *testing.T, r *runner) {
 			s := r.newSession(t, r.s.Model, ai.WithTools(r.tools.transfer, r.tools.gablorken))
 
-			first := s.send(t, r.ctx, &genkitx.AgentInput{Message: ai.NewUserTextMessage(
+			first := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				transferPrompt)})
 			restart := r.transferCall(t, first.interrupt(t)).Restart(map[string]any{"approved": true})
-			approved := s.send(t, r.ctx, &genkitx.AgentInput{Resume: &genkitx.ToolResume{Restart: []*ai.Part{restart}}})
+			approved := s.send(t, r.ctx, &aix.AgentInput{Resume: &aix.ToolResume{Restart: []*ai.Part{restart}}})
 			approved.wantCompleted(t)
 			approved.wantReply(t, transferCode)
 
-			second := s.send(t, r.ctx, &genkitx.AgentInput{Message: ai.NewUserTextMessage(
+			second := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				"Now send 20 dollars to Grace with the transferFunds tool and tell me whether it went through.")})
 			respond := r.transferCall(t, second.interrupt(t)).Respond(transferResult{Status: "rejected by the account owner"})
-			rejected := s.send(t, r.ctx, &genkitx.AgentInput{Resume: &genkitx.ToolResume{Respond: []*ai.Part{respond}}})
+			rejected := s.send(t, r.ctx, &aix.AgentInput{Resume: &aix.ToolResume{Respond: []*ai.Part{respond}}})
 			rejected.wantCompleted(t)
 			if !containsAnyFold(rejected.reply(), "reject", "declin", "denied", "not go through", "did not", "didn't") {
 				t.Errorf("reply = %q, want it to report the rejected transfer", rejected.reply())
@@ -325,8 +326,8 @@ func agentCases() []liveCase {
 			}
 			r.tools.holdDiagnostics.Store(true)
 			defer r.tools.holdDiagnostics.Store(false)
-			task, err := s.agent.RunDetached(r.ctx, &genkitx.AgentInput{Message: ai.NewUserTextMessage(
-				`Call the runDiagnostics tool with target "database" and tell me what it reports.`)}, genkitx.WithSessionID[any](s.id))
+			task, err := s.agent.RunDetached(r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
+				`Call the runDiagnostics tool with target "database" and tell me what it reports.`)}, aix.WithSessionID[any](s.id))
 			if err != nil {
 				t.Fatalf("RunDetached() error = %v", err)
 			}
@@ -341,7 +342,7 @@ func agentCases() []liveCase {
 			}()
 			// A model that answers without the tool settles the task, so
 			// waiting on it reports that rather than a timeout.
-			settled := make(chan *genkitx.SessionSnapshot[any], 1)
+			settled := make(chan *aix.SessionSnapshot[any], 1)
 			go func() {
 				snap, _ := task.Wait(r.ctx)
 				settled <- snap
@@ -362,8 +363,8 @@ func agentCases() []liveCase {
 			if err != nil {
 				t.Fatalf("Wait() error = %v", err)
 			}
-			if snap.Status != genkitx.SnapshotStatusAborted {
-				t.Fatalf("Status = %q, want %q", snap.Status, genkitx.SnapshotStatusAborted)
+			if snap.Status != aix.SnapshotStatusAborted {
+				t.Fatalf("Status = %q, want %q", snap.Status, aix.SnapshotStatusAborted)
 			}
 			// The user's request for diagnostics stays in history, and a model
 			// may run them on the next turn.
@@ -380,7 +381,7 @@ func agentCases() []liveCase {
 
 			ctx, cancel := context.WithCancel(r.ctx)
 			defer cancel()
-			conn, err := s.agent.Connect(ctx, genkitx.WithSessionID[any](s.id))
+			conn, err := s.agent.Connect(ctx, aix.WithSessionID[any](s.id))
 			if err != nil {
 				t.Fatalf("Connect() error = %v", err)
 			}
@@ -400,8 +401,8 @@ func agentCases() []liveCase {
 			if !streamed {
 				t.Fatal("the turn ended before any text streamed")
 			}
-			if out, err := conn.Output(); err == nil && out.FinishReason != genkitx.AgentFinishReasonAborted {
-				t.Errorf("FinishReason = %q, want %q after the caller hung up", out.FinishReason, genkitx.AgentFinishReasonAborted)
+			if out, err := conn.Output(); err == nil && out.FinishReason != aix.AgentFinishReasonAborted {
+				t.Errorf("FinishReason = %q, want %q after the caller hung up", out.FinishReason, aix.AgentFinishReasonAborted)
 			}
 
 			s.askText(t, "Stop counting. What is my favorite animal? Reply with just the animal.", "quokka")
@@ -412,18 +413,18 @@ func agentCases() []liveCase {
 
 			r.tools.failLookups.Store(1)
 			defer r.tools.failLookups.Store(0)
-			failed := s.send(t, r.ctx, &genkitx.AgentInput{Message: ai.NewUserTextMessage(
+			failed := s.send(t, r.ctx, &aix.AgentInput{Message: ai.NewUserTextMessage(
 				"Call the lookupOrder tool for order 1234 and tell me its carrier.")})
 			if r.tools.failLookups.Load() > 0 {
 				t.Fatalf("the model answered without calling lookupOrder (reply %q)", failed.reply())
 			}
-			if failed.out.FinishReason != genkitx.AgentFinishReasonFailed || failed.out.Error == nil {
+			if failed.out.FinishReason != aix.AgentFinishReasonFailed || failed.out.Error == nil {
 				t.Fatalf("FinishReason = %q (error %v), want the failed tool to fail the turn", failed.out.FinishReason, failed.out.Error)
 			}
 
 			// An input with no payload re-attempts the failed turn from what
 			// it committed.
-			retry := s.send(t, r.ctx, &genkitx.AgentInput{})
+			retry := s.send(t, r.ctx, &aix.AgentInput{})
 			retry.wantCompleted(t)
 			retry.wantReply(t, "quokka")
 			s.askText(t, "What is my name, and which order number did we look up?", "ada", "1234")

@@ -30,7 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 )
 
 // listenerPIDs returns the backends LISTENing on the store's channel.
@@ -50,25 +50,25 @@ func listenerPIDs(t *testing.T, store *PostgresSessionStore[testState]) []int32 
 
 // savePending writes a pending row and subscribes to it until ctx is cancelled
 // or the test ends, returning the subscription after its first value.
-func savePending(t *testing.T, ctx context.Context, store *PostgresSessionStore[testState], id string) <-chan genkitx.SnapshotStatus {
+func savePending(t *testing.T, ctx context.Context, store *PostgresSessionStore[testState], id string) <-chan aix.SnapshotStatus {
 	t.Helper()
 	now := time.Now()
-	if _, err := store.SaveSnapshot(ctx, id, func(*genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-		return &genkitx.SessionSnapshot[testState]{SessionID: "sess", Status: genkitx.SnapshotStatusPending, CreatedAt: now, UpdatedAt: now, HeartbeatAt: &now}, nil
+	if _, err := store.SaveSnapshot(ctx, id, func(*aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+		return &aix.SessionSnapshot[testState]{SessionID: "sess", Status: aix.SnapshotStatusPending, CreatedAt: now, UpdatedAt: now, HeartbeatAt: &now}, nil
 	}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
 	subCtx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
 	ch := store.OnSnapshotStatusChange(subCtx, id)
-	if got := waitFor(t, ch, func(genkitx.SnapshotStatus) bool { return true }); got != genkitx.SnapshotStatusPending {
+	if got := waitFor(t, ch, func(aix.SnapshotStatus) bool { return true }); got != aix.SnapshotStatusPending {
 		t.Fatalf("first status = %q, want pending", got)
 	}
 	return ch
 }
 
 // waitFor reads ch until a status satisfies ok, and returns it.
-func waitFor(t *testing.T, ch <-chan genkitx.SnapshotStatus, ok func(genkitx.SnapshotStatus) bool) genkitx.SnapshotStatus {
+func waitFor(t *testing.T, ch <-chan aix.SnapshotStatus, ok func(aix.SnapshotStatus) bool) aix.SnapshotStatus {
 	t.Helper()
 	timeout := time.After(10 * time.Second)
 	for {
@@ -102,7 +102,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 
 // setStatus changes a row's status with plain SQL, the way an operator would,
 // so no notification is sent.
-func setStatus(t *testing.T, store *PostgresSessionStore[testState], id string, st genkitx.SnapshotStatus) {
+func setStatus(t *testing.T, store *PostgresSessionStore[testState], id string, st aix.SnapshotStatus) {
 	t.Helper()
 	if _, err := store.pool.Exec(context.Background(), fmt.Sprintf(`UPDATE %s SET status = $1 WHERE snapshot_id = $2`, store.table), string(st), id); err != nil {
 		t.Fatalf("UPDATE status: %v", err)
@@ -124,11 +124,11 @@ func TestWatcherRecoversALostConnection(t *testing.T) {
 			if len(pids) != 1 {
 				t.Fatalf("%d backends LISTEN on the store's channel, want 1", len(pids))
 			}
-			setStatus(t, store, "p", genkitx.SnapshotStatusAborting)
+			setStatus(t, store, "p", aix.SnapshotStatusAborting)
 			if _, err := pool.Exec(context.Background(), `SELECT pg_terminate_backend($1)`, pids[0]); err != nil {
 				t.Fatalf("pg_terminate_backend: %v", err)
 			}
-			waitFor(t, ch, func(st genkitx.SnapshotStatus) bool { return st == genkitx.SnapshotStatusAborting })
+			waitFor(t, ch, func(st aix.SnapshotStatus) bool { return st == aix.SnapshotStatusAborting })
 			eventually(t, "the watcher LISTENs on a new connection", func() bool {
 				now := listenerPIDs(t, store)
 				return len(now) == 1 && now[0] != pids[0]
@@ -143,8 +143,8 @@ func TestWatcherPollsForUnnotifiedChanges(t *testing.T) {
 	pool := testPool(t)
 	store := newTestStore(t, pool, testTable(t, pool), WithPollInterval(50*time.Millisecond))
 	ch := savePending(t, context.Background(), store, "p")
-	setStatus(t, store, "p", genkitx.SnapshotStatusAborting)
-	waitFor(t, ch, func(st genkitx.SnapshotStatus) bool { return st == genkitx.SnapshotStatusAborting })
+	setStatus(t, store, "p", aix.SnapshotStatusAborting)
+	waitFor(t, ch, func(st aix.SnapshotStatus) bool { return st == aix.SnapshotStatusAborting })
 }
 
 // TestWatcherWorksWithANotificationHandler checks that status changes arrive
@@ -157,13 +157,13 @@ func TestWatcherWorksWithANotificationHandler(t *testing.T) {
 	})
 	store := newTestStore(t, pool, testTable(t, pool), WithPollInterval(0))
 	ch := savePending(t, context.Background(), store, "p")
-	if _, err := store.SaveSnapshot(context.Background(), "p", func(s *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-		s.Status = genkitx.SnapshotStatusAborting
+	if _, err := store.SaveSnapshot(context.Background(), "p", func(s *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+		s.Status = aix.SnapshotStatusAborting
 		return s, nil
 	}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
-	waitFor(t, ch, func(st genkitx.SnapshotStatus) bool { return st == genkitx.SnapshotStatusAborting })
+	waitFor(t, ch, func(st aix.SnapshotStatus) bool { return st == aix.SnapshotStatusAborting })
 	if handled.Load() == 0 {
 		t.Error("the pool's OnNotification handler received nothing, so the test did not cover it")
 	}
@@ -179,13 +179,13 @@ func TestWatcherReadsOnAnEmptyNotification(t *testing.T) {
 	// names it does not fit a notification.
 	id := strings.Repeat("x", maxNotifyPayload)
 	ch := savePending(t, context.Background(), store, id)
-	if _, err := store.SaveSnapshot(context.Background(), id, func(s *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
-		s.Status = genkitx.SnapshotStatusAborting
+	if _, err := store.SaveSnapshot(context.Background(), id, func(s *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+		s.Status = aix.SnapshotStatusAborting
 		return s, nil
 	}); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
-	waitFor(t, ch, func(st genkitx.SnapshotStatus) bool { return st == genkitx.SnapshotStatusAborting })
+	waitFor(t, ch, func(st aix.SnapshotStatus) bool { return st == aix.SnapshotStatusAborting })
 }
 
 // TestWatcherReleasesItsConnection checks that the LISTEN connection closes
@@ -206,7 +206,7 @@ func TestWatcherReleasesItsConnection(t *testing.T) {
 
 // newDrivenWatcher returns a watcher whose LISTEN loop never runs, so a test
 // drives its reads and notifications itself. read serves every read.
-func newDrivenWatcher(read func(context.Context, []watchKey) (map[watchKey]genkitx.SnapshotStatus, error)) *watcher {
+func newDrivenWatcher(read func(context.Context, []watchKey) (map[watchKey]aix.SnapshotStatus, error)) *watcher {
 	w := newWatcher(nil, "test", 0, read)
 	ready := make(chan struct{})
 	close(ready)
@@ -221,13 +221,13 @@ func newDrivenWatcher(read func(context.Context, []watchKey) (map[watchKey]genki
 // ran at once.
 type fakeRows struct {
 	mu      sync.Mutex
-	rows    map[watchKey]genkitx.SnapshotStatus
+	rows    map[watchKey]aix.SnapshotStatus
 	err     error
 	running int
 	most    int
 }
 
-func (f *fakeRows) set(k watchKey, st genkitx.SnapshotStatus) {
+func (f *fakeRows) set(k watchKey, st aix.SnapshotStatus) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rows[k] = st
@@ -239,11 +239,11 @@ func (f *fakeRows) fail(err error) {
 	f.err = err
 }
 
-func (f *fakeRows) read(ctx context.Context, keys []watchKey) (map[watchKey]genkitx.SnapshotStatus, error) {
+func (f *fakeRows) read(ctx context.Context, keys []watchKey) (map[watchKey]aix.SnapshotStatus, error) {
 	f.mu.Lock()
 	f.running++
 	f.most = max(f.most, f.running)
-	found, err := make(map[watchKey]genkitx.SnapshotStatus), f.err
+	found, err := make(map[watchKey]aix.SnapshotStatus), f.err
 	for _, k := range keys {
 		if st, ok := f.rows[k]; ok {
 			found[k] = st
@@ -295,12 +295,12 @@ func (g *gate) on(ctx context.Context) context.Context { return context.WithValu
 // subscribeDuring subscribes to key in the background while a read holds w,
 // and returns once the subscription is registered. The returned channel yields
 // the subscription's channel once subscribe returns.
-func subscribeDuring(t *testing.T, ctx context.Context, w *watcher, key watchKey) <-chan (<-chan genkitx.SnapshotStatus) {
+func subscribeDuring(t *testing.T, ctx context.Context, w *watcher, key watchKey) <-chan (<-chan aix.SnapshotStatus) {
 	t.Helper()
 	w.mu.Lock()
 	before := len(w.watches[key])
 	w.mu.Unlock()
-	subscribed := make(chan (<-chan genkitx.SnapshotStatus), 1)
+	subscribed := make(chan (<-chan aix.SnapshotStatus), 1)
 	go func() { subscribed <- w.subscribe(ctx, key) }()
 	eventually(t, "the subscription registers", func() bool {
 		w.mu.Lock()
@@ -312,7 +312,7 @@ func subscribeDuring(t *testing.T, ctx context.Context, w *watcher, key watchKey
 
 // isClosed reports whether ch is closed, without waiting, and fails t if ch
 // holds a status.
-func isClosed(t *testing.T, ch <-chan genkitx.SnapshotStatus) bool {
+func isClosed(t *testing.T, ch <-chan aix.SnapshotStatus) bool {
 	t.Helper()
 	select {
 	case st, open := <-ch:
@@ -332,7 +332,7 @@ func isClosed(t *testing.T, ch <-chan genkitx.SnapshotStatus) bool {
 func TestWatcherNeverGoesBackToAnOlderStatus(t *testing.T) {
 	ctx := t.Context()
 	key := watchKey{prefix: "p", id: "row"}
-	rows := &fakeRows{rows: map[watchKey]genkitx.SnapshotStatus{key: genkitx.SnapshotStatusAborted}}
+	rows := &fakeRows{rows: map[watchKey]aix.SnapshotStatus{key: aix.SnapshotStatusAborted}}
 	w := newDrivenWatcher(rows.read)
 	ch := w.subscribe(ctx, key)
 	<-ch
@@ -349,8 +349,8 @@ func TestWatcherNeverGoesBackToAnOlderStatus(t *testing.T) {
 // starts them, so each read sees the rows at least as new as the one before.
 func TestWatcherRunsOneReadAtATime(t *testing.T) {
 	ctx := t.Context()
-	rows := &fakeRows{rows: map[watchKey]genkitx.SnapshotStatus{}}
-	w := newDrivenWatcher(func(ctx context.Context, keys []watchKey) (map[watchKey]genkitx.SnapshotStatus, error) {
+	rows := &fakeRows{rows: map[watchKey]aix.SnapshotStatus{}}
+	w := newDrivenWatcher(func(ctx context.Context, keys []watchKey) (map[watchKey]aix.SnapshotStatus, error) {
 		found, err := rows.read(ctx, keys)
 		time.Sleep(time.Millisecond) // widen the window for an overlap
 		return found, err
@@ -358,7 +358,7 @@ func TestWatcherRunsOneReadAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 4 {
 		key := watchKey{prefix: "p", id: fmt.Sprintf("row-%d", i)}
-		rows.set(key, genkitx.SnapshotStatusPending)
+		rows.set(key, aix.SnapshotStatusPending)
 		wg.Go(func() { w.subscribe(ctx, key) })
 		wg.Go(func() { w.pollAll(ctx) })
 		wg.Go(func() { w.notified(ctx, &pgconn.Notification{Payload: fmt.Sprintf(`{"p":"p","id":%q}`, key.id)}) })
@@ -375,7 +375,7 @@ func TestWatcherRunsOneReadAtATime(t *testing.T) {
 func TestWatcherClosesASubscriptionToAMissingRow(t *testing.T) {
 	ctx := t.Context()
 	key := watchKey{prefix: "p", id: "row"}
-	rows := &fakeRows{rows: map[watchKey]genkitx.SnapshotStatus{}}
+	rows := &fakeRows{rows: map[watchKey]aix.SnapshotStatus{}}
 	w := newDrivenWatcher(rows.read)
 	refused := errors.New("connection refused")
 
@@ -385,7 +385,7 @@ func TestWatcherClosesASubscriptionToAMissingRow(t *testing.T) {
 	// A poll starts while the row is missing. Then the row is created, and a
 	// second subscription starts, whose first read fails.
 	releasePoll := holdPoll(ctx, w)
-	rows.set(key, genkitx.SnapshotStatusPending)
+	rows.set(key, aix.SnapshotStatusPending)
 	rows.fail(refused)
 	subscribed := subscribeDuring(t, ctx, w, key)
 	releasePoll()
@@ -405,12 +405,12 @@ func TestWatcherClosesASubscriptionToAMissingRow(t *testing.T) {
 func TestWatcherSkipsReadsOlderThanASubscription(t *testing.T) {
 	ctx := t.Context()
 	key := watchKey{prefix: "p", id: "row"}
-	rows := &fakeRows{rows: map[watchKey]genkitx.SnapshotStatus{key: genkitx.SnapshotStatusPending}}
+	rows := &fakeRows{rows: map[watchKey]aix.SnapshotStatus{key: aix.SnapshotStatusPending}}
 	w := newDrivenWatcher(rows.read)
 	<-w.subscribe(ctx, key)
 
 	releasePoll := holdPoll(ctx, w)
-	rows.set(key, genkitx.SnapshotStatusAborting)
+	rows.set(key, aix.SnapshotStatusAborting)
 	rows.fail(errors.New("connection refused"))
 	subscribed := subscribeDuring(t, ctx, w, key)
 	releasePoll()

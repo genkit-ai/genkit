@@ -47,7 +47,7 @@ type Hooks struct {
 	// WrapModel wraps each model API call. Retry, fallback, and caching
 	// middleware typically hook here. It sees only the calls of the Generate
 	// it is attached to; to watch every model call under a context, nested
-	// generates and subagents included, add an Observer from the exp
+	// generates and subagents included, add an Observer from the ai/exp
 	// package to the context with tracing.WithInstrumentation.
 	//
 	// Models record the request they ran on in the response's Request, and

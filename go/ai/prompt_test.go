@@ -2814,7 +2814,7 @@ func TestActionContextInTemplate(t *testing.T) {
 // TestSessionStateInjection tests that state attached to the context via
 // base.WithPromptState is automatically injected into prompt templates and
 // accessible via {{@state.field}} syntax. Sessions attach their custom state
-// this way (see genkitx.NewSessionContext), decoupled so go/ai needs no dependency
+// this way (see aix.NewSessionContext), decoupled so go/ai needs no dependency
 // on the session package.
 func TestSessionStateInjection(t *testing.T) {
 	r := registry.New()

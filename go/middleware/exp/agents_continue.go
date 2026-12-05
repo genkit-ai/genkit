@@ -40,9 +40,9 @@ import (
 	"fmt"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // continueTaskToolName is the well-known name of the shared continue tool,
@@ -125,11 +125,11 @@ func (a *Agents) runContinue(ctx context.Context, st *agentsState, in continueIn
 // handle. The read goes through the sub-agent's companion action, so the
 // runtime's shaping applies: a pending row whose heartbeat went stale reads
 // as expired here rather than as forever-running. Every pre-read on this
-// path is metadata-only ([genkitx.WithMetadataOnly]): the flow
+// path is metadata-only ([aix.WithMetadataOnly]): the flow
 // dispatches on status and finish reason alone, and the run itself loads the
 // state it resumes, so nothing here needs the conversation serialized.
-func (a *Agents) continueFromStore(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, invocationNum int, in continueInput, snapshotID string, background bool) (delegationResult, error) {
-	snap, err := agent.GetSnapshot(ctx, snapshotID, genkitx.WithMetadataOnly())
+func (a *Agents) continueFromStore(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, invocationNum int, in continueInput, snapshotID string, background bool) (delegationResult, error) {
+	snap, err := agent.GetSnapshot(ctx, snapshotID, aix.WithMetadataOnly())
 	if err != nil {
 		logger.Debug(ctx, "continue read failed", "agent", ref.Name, "taskId", in.TaskID, "error", err)
 		s, _ := status.Classified(err)
@@ -137,7 +137,7 @@ func (a *Agents) continueFromStore(ctx context.Context, ref genkitx.AgentRef, st
 		case s == status.NotFound:
 			return delegationResult{Response: fmt.Sprintf(
 				"Error: no record of task %q exists (%v). Delegate the task again if the work is still needed.", in.TaskID, err)}, nil
-		case !genkitx.IsRetryableReadError(err):
+		case !aix.IsRetryableReadError(err):
 			return delegationResult{Response: fmt.Sprintf("Error continuing task %q: %v", in.TaskID, err)}, nil
 		default:
 			a.releaseDelegation(st)
@@ -149,7 +149,7 @@ func (a *Agents) continueFromStore(ctx context.Context, ref genkitx.AgentRef, st
 	// Expired before terminal: expiry is a terminal verdict on the row, but
 	// its recovery has its own path.
 	switch {
-	case snap.Status == genkitx.SnapshotStatusPending:
+	case snap.Status == aix.SnapshotStatusPending:
 		a.releaseDelegation(st)
 		hint := ""
 		if a.Async {
@@ -157,7 +157,7 @@ func (a *Agents) continueFromStore(ctx context.Context, ref genkitx.AgentRef, st
 			hint = fmt.Sprintf(" Collect it with %s or %s, or stop it with %s first.", names.check, names.wait, names.abort)
 		}
 		return delegationResult{Response: fmt.Sprintf("Task %q is still running; only a settled task can be continued.%s", in.TaskID, hint)}, nil
-	case snap.Status == genkitx.SnapshotStatusExpired:
+	case snap.Status == aix.SnapshotStatusExpired:
 		return a.continueExpired(ctx, ref, st, agent, invocationNum, in, snapshotID, background)
 	case snap.Status.Terminal():
 		return a.continueSettled(ctx, ref, st, agent, invocationNum, in, snapshotID, snap, background)
@@ -173,8 +173,8 @@ func (a *Agents) continueFromStore(ctx context.Context, ref genkitx.AgentRef, st
 // the runtime's finalize lands both, a row still winding down reads as
 // aborting, and a dead worker's flipped row reads as expired, so neither of
 // those reaches this path.
-func (a *Agents) continueSettled(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, invocationNum int, in continueInput, snapshotID string, snap *genkitx.SessionSnapshot[json.RawMessage], background bool) (delegationResult, error) {
-	if snap.FinishReason == genkitx.AgentFinishReasonInterrupted {
+func (a *Agents) continueSettled(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, invocationNum int, in continueInput, snapshotID string, snap *aix.SessionSnapshot[json.RawMessage], background bool) (delegationResult, error) {
+	if snap.FinishReason == aix.AgentFinishReasonInterrupted {
 		// Continuing past an interrupt means answering it, which the
 		// orchestrator cannot do; a retry fails identically, so this dead end
 		// keeps its slot.
@@ -211,20 +211,20 @@ func (a *Agents) continueSettled(ctx context.Context, ref genkitx.AgentRef, st *
 // without it risks two live branches of one session. A failed fence or
 // re-read refuses through refuseRead, so its slot follows the failure's kind
 // like every other read on the ladder.
-func (a *Agents) continueExpired(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, invocationNum int, in continueInput, snapshotID string, background bool) (delegationResult, error) {
+func (a *Agents) continueExpired(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, invocationNum int, in continueInput, snapshotID string, background bool) (delegationResult, error) {
 	if _, err := agent.Abort(ctx, snapshotID); err != nil {
 		logger.Debug(ctx, "continue fence abort failed", "agent", ref.Name, "taskId", in.TaskID, "error", err)
 		return a.refuseRead(st, err, fmt.Sprintf(
 			"Error: could not fence task %q before recovering it (%v).", in.TaskID, err)), nil
 	}
-	cur, err := agent.GetSnapshot(ctx, snapshotID, genkitx.WithMetadataOnly())
+	cur, err := agent.GetSnapshot(ctx, snapshotID, aix.WithMetadataOnly())
 	if err != nil {
 		logger.Debug(ctx, "continue fence re-read failed", "agent", ref.Name, "taskId", in.TaskID, "error", err)
 		return a.refuseRead(st, err, fmt.Sprintf(
 			"Error: could not read task %q after fencing it (%v).", in.TaskID, err)), nil
 	}
 	switch {
-	case cur.Status == genkitx.SnapshotStatusExpired:
+	case cur.Status == aix.SnapshotStatusExpired:
 		return a.continueFromParent(ctx, ref, st, agent, invocationNum, in, cur.ParentID, background)
 	case cur.Status.Terminal():
 		return a.continueSettled(ctx, ref, st, agent, invocationNum, in, snapshotID, cur, background)
@@ -242,7 +242,7 @@ func (a *Agents) continueExpired(ctx context.Context, ref genkitx.AgentRef, st *
 // is gone, an agent that cannot fence, a rejected request) fails identically
 // on retry and keeps it, so the cap can still bite.
 func (a *Agents) refuseRead(st *agentsState, err error, msg string) delegationResult {
-	if !genkitx.IsRetryableReadError(err) {
+	if !aix.IsRetryableReadError(err) {
 		return delegationResult{Response: msg}
 	}
 	a.releaseDelegation(st)
@@ -272,8 +272,8 @@ func (a *Agents) windingDownRefusal(st *agentsState, taskID string) delegationRe
 // the corrected call is a real run that can succeed. The release happens
 // here, next to the refusal it belongs to, so every gate call site inherits
 // the refund instead of each having to remember it.
-func (a *Agents) refuseEmptyFollowUp(st *agentsState, snap *genkitx.SessionSnapshot[json.RawMessage], in continueInput, msg string) *delegationResult {
-	if snap.Status != genkitx.SnapshotStatusCompleted || !snap.FinishReason.CarriesResult() || in.Instructions != "" {
+func (a *Agents) refuseEmptyFollowUp(st *agentsState, snap *aix.SessionSnapshot[json.RawMessage], in continueInput, msg string) *delegationResult {
+	if snap.Status != aix.SnapshotStatusCompleted || !snap.FinishReason.CarriesResult() || in.Instructions != "" {
 		return nil
 	}
 	a.releaseDelegation(st)
@@ -290,12 +290,12 @@ func (a *Agents) refuseEmptyFollowUp(st *agentsState, snap *genkitx.SessionSnaps
 // the honest nothing-was-saved case. The parent is read first so a finished
 // parent turn gets the same instructions gate as a completed task: an empty
 // input would re-run that finished turn rather than continue the dead work.
-func (a *Agents) continueFromParent(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, invocationNum int, in continueInput, parentID string, background bool) (delegationResult, error) {
+func (a *Agents) continueFromParent(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, invocationNum int, in continueInput, parentID string, background bool) (delegationResult, error) {
 	if parentID == "" {
 		return delegationResult{Response: fmt.Sprintf(
 			"Error: task %q saved no progress to continue from (it detached at the start of the run, and its worker died before finalizing). Delegate the task again if the work is still needed.", in.TaskID)}, nil
 	}
-	parent, err := agent.GetSnapshot(ctx, parentID, genkitx.WithMetadataOnly())
+	parent, err := agent.GetSnapshot(ctx, parentID, aix.WithMetadataOnly())
 	if err != nil {
 		return a.refuseRead(st, err, fmt.Sprintf(
 			"Error: task %q kept its progress in snapshot %q, which could not be read (%v).", in.TaskID, parentID, err)), nil
@@ -312,7 +312,7 @@ func (a *Agents) continueFromParent(ctx context.Context, ref genkitx.AgentRef, s
 // turn's user message, and folds the outcome like a synchronous delegation,
 // or launches it in the background through the same launch protocol as a
 // background delegation (refuseUndetachable, then foldDetachOutcome).
-func (a *Agents) runContinueFrom(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, invocationNum int, in continueInput, snapshotID string, background bool) (delegationResult, error) {
+func (a *Agents) runContinueFrom(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, invocationNum int, in continueInput, snapshotID string, background bool) (delegationResult, error) {
 	words := launchWords{
 		errPrefix:         fmt.Sprintf("Error continuing task %q", in.TaskID),
 		withoutBackground: "continue it without \"background\" instead",
@@ -333,7 +333,7 @@ func (a *Agents) runContinueFrom(ctx context.Context, ref genkitx.AgentRef, st *
 	logger.Debug(ctx, "continuing sub-agent task",
 		"agent", ref.Name, "taskId", in.TaskID, "invocation", invocationNum, "background", background)
 	out, err := runSubAgent(ctx, agent, continueMessage(in.Instructions, background), background,
-		genkitx.WithSnapshotID[json.RawMessage](snapshotID))
+		aix.WithSnapshotID[json.RawMessage](snapshotID))
 	if err != nil {
 		logger.Warn(ctx, "sub-agent continuation failed", "agent", ref.Name, "taskId", in.TaskID, "error", err)
 		// Matched by status name: an error from a remote agent carries no
@@ -361,7 +361,7 @@ func (a *Agents) runContinueFrom(ctx context.Context, ref genkitx.AgentRef, st *
 //
 // The exception is a background retry. A detached input with no payload of
 // its own is a pure detach signal to the runtime and runs no turn (see
-// hasInputPayload in package exp), so an empty background continuation would
+// hasInputPayload in ai/exp), so an empty background continuation would
 // finalize the loaded state untouched instead of retrying it. It gets the
 // smallest honest payload instead: a continue message, which also documents
 // in the sub-agent's transcript why the run picked back up.

@@ -78,7 +78,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"google.golang.org/genai"
 )
 

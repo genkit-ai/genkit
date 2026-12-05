@@ -24,16 +24,13 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
-// Expose first-party context-seeding hooks to subpackages (ai, exp) without
-// adding public setters. genkitbridge lives under go/internal, so only code
-// inside the Genkit module can read it.
+// Expose first-party hooks into a *Genkit to subpackages (exp) without
+// adding public accessors. genkitbridge lives under go/internal, so only code
+// inside the Genkit module can read it. See [genkitbridge.RegistryOf],
+// and [genkitbridge.SeedContextForRegistry].
 func init() {
-	genkitbridge.SeedContext = func(ctx context.Context, host any) context.Context {
-		g, ok := host.(*Genkit)
-		if !ok || g == nil {
-			return ctx
-		}
-		return genkitCtxKey.NewContext(ctx, g)
+	genkitbridge.RegistryOf = func(host any) core.Registry {
+		return host.(*Genkit).reg
 	}
 	genkitbridge.SeedContextForRegistry = func(ctx context.Context, reg core.Registry) context.Context {
 		r, ok := reg.(*registry.Registry)

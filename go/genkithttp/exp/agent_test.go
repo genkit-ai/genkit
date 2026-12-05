@@ -30,10 +30,11 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
@@ -61,21 +62,21 @@ type snapshotHTTPResult struct {
 // nonAbortableStore wraps a SessionStore without exposing SnapshotSubscriber,
 // so agents using it have getSnapshot/waitForSnapshot but no abort companion.
 type nonAbortableStore[S any] struct {
-	inner genkitx.SessionStore[S]
+	inner aix.SessionStore[S]
 }
 
-func (s *nonAbortableStore[S]) GetSnapshot(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[S], error) {
+func (s *nonAbortableStore[S]) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[S], error) {
 	return s.inner.GetSnapshot(ctx, snapshotID)
 }
-func (s *nonAbortableStore[S]) GetLatestSnapshot(ctx context.Context, sessionID string) (*genkitx.SessionSnapshot[S], error) {
+func (s *nonAbortableStore[S]) GetLatestSnapshot(ctx context.Context, sessionID string) (*aix.SessionSnapshot[S], error) {
 	return s.inner.GetLatestSnapshot(ctx, sessionID)
 }
-func (s *nonAbortableStore[S]) SaveSnapshot(ctx context.Context, snapshotID string, fn func(existing *genkitx.SessionSnapshot[S]) (*genkitx.SessionSnapshot[S], error)) (*genkitx.SessionSnapshot[S], error) {
+func (s *nonAbortableStore[S]) SaveSnapshot(ctx context.Context, snapshotID string, fn func(existing *aix.SessionSnapshot[S]) (*aix.SessionSnapshot[S], error)) (*aix.SessionSnapshot[S], error) {
 	return s.inner.SaveSnapshot(ctx, snapshotID, fn)
 }
 
 // Every typed agent satisfies the interface AgentRoutes takes.
-var _ genkithttpx.Agent = (*genkitx.Agent[struct{}])(nil)
+var _ genkithttpx.Agent = (*aix.Agent[struct{}])(nil)
 
 func routePatterns(routes []genkithttpx.Route) []string {
 	out := make([]string, len(routes))
@@ -101,17 +102,17 @@ func TestAgentRoutes(t *testing.T) {
 			}, nil
 		})
 
-	clientAgent := genkitx.DefineAgent[any](g, "clientAgent", genkitx.InlinePrompt{ai.WithModelName("test/echo")})
+	clientAgent := genkitx.DefineAgent[any](g, "clientAgent", aix.InlinePrompt{ai.WithModelName("test/echo")})
 
 	abortableStore, err := localstore.NewFileSessionStore[any](t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverAgent := genkitx.DefineAgent(g, "serverAgent", genkitx.InlinePrompt{ai.WithModelName("test/echo")},
-		genkitx.WithSessionStore(abortableStore))
+	serverAgent := genkitx.DefineAgent(g, "serverAgent", aix.InlinePrompt{ai.WithModelName("test/echo")},
+		aix.WithSessionStore(abortableStore))
 
-	nonAbortAgent := genkitx.DefineAgent(g, "nonAbortAgent", genkitx.InlinePrompt{ai.WithModelName("test/echo")},
-		genkitx.WithSessionStore[any](&nonAbortableStore[any]{inner: localstore.NewInMemorySessionStore[any]()}))
+	nonAbortAgent := genkitx.DefineAgent(g, "nonAbortAgent", aix.InlinePrompt{ai.WithModelName("test/echo")},
+		aix.WithSessionStore[any](&nonAbortableStore[any]{inner: localstore.NewInMemorySessionStore[any]()}))
 
 	t.Run("client-managed has the turn route only", func(t *testing.T) {
 		want := []string{"POST /clientAgent"}
@@ -214,21 +215,21 @@ type ctxRecordingStore struct {
 	lastGetUID  atomic.Value
 }
 
-func (s *ctxRecordingStore) SaveSnapshot(ctx context.Context, snapshotID string, fn func(existing *genkitx.SessionSnapshot[any]) (*genkitx.SessionSnapshot[any], error)) (*genkitx.SessionSnapshot[any], error) {
+func (s *ctxRecordingStore) SaveSnapshot(ctx context.Context, snapshotID string, fn func(existing *aix.SessionSnapshot[any]) (*aix.SessionSnapshot[any], error)) (*aix.SessionSnapshot[any], error) {
 	if uid, ok := ctx.Value(uidCtxKey{}).(string); ok {
 		s.lastSaveUID.Store(uid)
 	}
 	return s.inner.SaveSnapshot(ctx, snapshotID, fn)
 }
 
-func (s *ctxRecordingStore) GetSnapshot(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[any], error) {
+func (s *ctxRecordingStore) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[any], error) {
 	if uid, ok := ctx.Value(uidCtxKey{}).(string); ok {
 		s.lastGetUID.Store(uid)
 	}
 	return s.inner.GetSnapshot(ctx, snapshotID)
 }
 
-func (s *ctxRecordingStore) GetLatestSnapshot(ctx context.Context, sessionID string) (*genkitx.SessionSnapshot[any], error) {
+func (s *ctxRecordingStore) GetLatestSnapshot(ctx context.Context, sessionID string) (*aix.SessionSnapshot[any], error) {
 	return s.inner.GetLatestSnapshot(ctx, sessionID)
 }
 
@@ -257,16 +258,16 @@ func TestAgentRoutes_EndToEndLifecycleAndAuth(t *testing.T) {
 			}, nil
 		})
 
-	clientAgent := genkitx.DefineAgent[any](g, "agentClient", genkitx.InlinePrompt{ai.WithModelName("test/echo")})
+	clientAgent := genkitx.DefineAgent[any](g, "agentClient", aix.InlinePrompt{ai.WithModelName("test/echo")})
 
 	fileStore, err := localstore.NewFileSessionStore[any](t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverAgent := genkitx.DefineAgent(g, "agentServer", genkitx.InlinePrompt{ai.WithModelName("test/echo")},
-		genkitx.WithSessionStore(fileStore))
-	ctxAgent := genkitx.DefineAgent(g, "agentCtx", genkitx.InlinePrompt{ai.WithModelName("test/echo")},
-		genkitx.WithSessionStore[any](recStore))
+	serverAgent := genkitx.DefineAgent(g, "agentServer", aix.InlinePrompt{ai.WithModelName("test/echo")},
+		aix.WithSessionStore(fileStore))
+	ctxAgent := genkitx.DefineAgent(g, "agentCtx", aix.InlinePrompt{ai.WithModelName("test/echo")},
+		aix.WithSessionStore[any](recStore))
 
 	apiMux := http.NewServeMux()
 	mount(apiMux, genkithttpx.AgentRoutes("/api/agentClient", clientAgent))
@@ -468,14 +469,14 @@ func TestAgentRoutes_Panics(t *testing.T) {
 		func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok"), FinishReason: ai.FinishReasonStop}, nil
 		})
-	agent := genkitx.DefineAgent[any](g, "a", genkitx.InlinePrompt{ai.WithModelName("test/echo")})
+	agent := genkitx.DefineAgent[any](g, "a", aix.InlinePrompt{ai.WithModelName("test/echo")})
 
 	cases := []struct {
 		name string
 		fn   func()
 	}{
 		{"nil agent", func() { genkithttpx.AgentRoutes("/a", nil) }},
-		{"typed nil agent", func() { genkithttpx.AgentRoutes("/a", (*genkitx.Agent[any])(nil)) }},
+		{"typed nil agent", func() { genkithttpx.AgentRoutes("/a", (*aix.Agent[any])(nil)) }},
 		{"empty path", func() { genkithttpx.AgentRoutes("", agent) }},
 		{"relative path", func() { genkithttpx.AgentRoutes("bad", agent) }},
 		{"trailing slash", func() { genkithttpx.AgentRoutes("/bad/", agent) }},

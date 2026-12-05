@@ -515,11 +515,6 @@ func LookupAction(g *Genkit, key string) core.AnyAction {
 	return g.reg.LookupAction(key)
 }
 
-// ListActions returns all actions registered with g.
-func ListActions(g *Genkit) []core.AnyAction {
-	return g.reg.ListActions()
-}
-
 // DefineValue records an arbitrary value in the registry under the given
 // name. Values are namespaced by convention using a "/type/name" key so
 // tooling can enumerate them by type (e.g. the Dev UI's GET /api/values?type=).

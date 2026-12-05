@@ -274,7 +274,7 @@ uv run pytest packages/genkit/tests/genkit/ai/agent_conformance_test.py
 
 ```bash
 cd go
-go test ./exp/ -run TestAgentConformance
+go test ./ai/exp/ -run TestAgentConformance
 ```
 
 ---

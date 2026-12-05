@@ -16,6 +16,7 @@ package main
 
 import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
@@ -37,15 +38,15 @@ type ChatPromptInput struct {
 // input each turn (here, the personality set in chef.prompt's frontmatter).
 // The prompt source is a typed option, so it sits in the same variadic as the
 // other agent options. To supply an input from code, or to back several agents
-// with one shared prompt, add genkitx.WithNamedPrompt(name, input).
-func definePromptAgent(g *genkit.Genkit) *genkitx.Agent[any] {
+// with one shared prompt, add aix.WithNamedPrompt(name, input).
+func definePromptAgent(g *genkit.Genkit) *aix.Agent[any] {
 	const name = "chef"
 	// chef.prompt's frontmatter references ChatPromptInput by name, so the
 	// schema must be registered before DefinePromptAgent renders the prompt
 	// at definition time.
 	genkit.DefineSchemasFor(g, ChatPromptInput{})
 	return genkitx.DefinePromptAgent(g, name,
-		genkitx.WithSessionStore(mustStore[any](name)),
-		genkitx.WithDescription[any]("Michelin-starred chef (prompt loaded from ./prompts/chef.prompt)"),
+		aix.WithSessionStore(mustStore[any](name)),
+		aix.WithDescription[any]("Michelin-starred chef (prompt loaded from ./prompts/chef.prompt)"),
 	)
 }

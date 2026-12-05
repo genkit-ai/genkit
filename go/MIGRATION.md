@@ -20,7 +20,6 @@ needs.
 | --- | --- |
 | `github.com/firebase/genkit/go/genkit` | `github.com/genkit-ai/genkit-go/v2` |
 | `github.com/firebase/genkit/go/genkit/exp` | `github.com/genkit-ai/genkit-go/v2/exp` |
-| `github.com/firebase/genkit/go/ai/exp` | `github.com/genkit-ai/genkit-go/v2/exp` (merged; see below) |
 | `github.com/firebase/genkit/go/ai`, `.../core` | `github.com/genkit-ai/genkit-go/v2/ai`, `.../v2/core` |
 | `github.com/firebase/genkit/go/plugins/middleware` | `github.com/genkit-ai/genkit-go/v2/middleware` |
 | `github.com/firebase/genkit/go/plugins/googlegenai` (and each other plugin) | `github.com/genkit-ai/genkit-go/plugins/googlegenai` |
@@ -40,7 +39,7 @@ To update a module, rewrite the import paths, and then let `go mod tidy` fetch
 the core and each plugin that the code imports:
 
 ```bash
-perl -pi -e 's#github\.com/firebase/genkit/go/genkit/exp"#github.com/genkit-ai/genkit-go/v2/exp"#g; s#github\.com/firebase/genkit/go/ai/exp#github.com/genkit-ai/genkit-go/v2/exp#g; s#"github\.com/firebase/genkit/go/genkit"#"github.com/genkit-ai/genkit-go/v2"#g; s#github\.com/firebase/genkit/go/plugins/middleware#github.com/genkit-ai/genkit-go/v2/middleware#g; s#github\.com/firebase/genkit/go/plugins/#github.com/genkit-ai/genkit-go/plugins/#g; s#github\.com/firebase/genkit/go/#github.com/genkit-ai/genkit-go/v2/#g' $(git ls-files '*.go')
+perl -pi -e 's#github\.com/firebase/genkit/go/genkit/exp"#github.com/genkit-ai/genkit-go/v2/exp"#g; s#"github\.com/firebase/genkit/go/genkit"#"github.com/genkit-ai/genkit-go/v2"#g; s#github\.com/firebase/genkit/go/plugins/middleware#github.com/genkit-ai/genkit-go/v2/middleware#g; s#github\.com/firebase/genkit/go/plugins/#github.com/genkit-ai/genkit-go/plugins/#g; s#github\.com/firebase/genkit/go/#github.com/genkit-ai/genkit-go/v2/#g' $(git ls-files '*.go')
 go mod tidy
 ```
 
@@ -708,9 +707,9 @@ review the diff before you commit it.
 ## Actions are registered through `genkit.RegisterAction`
 
 The `Register(r)` method is removed from `core.Action`, `core.Flow`,
-`core.BackgroundAction`, `core.BidiAction`, the `ai` primitives, the agents,
-and `ai.MiddlewareDesc`. Registration goes through the Genkit instance, so the
-registry is not part of each type's API.
+`core.BackgroundAction`, `core.BidiAction`, the `ai` primitives,
+`aix.Agent`, `aix.AgentHandle`, and `ai.MiddlewareDesc`. Registration goes
+through the Genkit instance, so the registry is not part of each type's API.
 
 ```go
 // v1
@@ -724,6 +723,12 @@ genkit.RegisterAction(g, model)
 A middleware descriptor is not an action. Register one with
 `genkit.DefineMiddleware`, or return it from a plugin's `Middlewares` method.
 
+An agent from `aix.NewCustomAgent` goes to `genkit.RegisterAction`, which also
+registers its snapshot companions. Register a remote agent with
+`genkitx.DefineRemoteAgent(g, name, url, ...)` instead of
+`aix.NewRemoteAgent(name, url, ...).Register(r)`. A handle from
+`aix.LookupAgent` or `Agent.Handle` names an agent that is registered already.
+
 These other changes make the `core` API smaller:
 
 - `core.Middleware`, `core.Middlewares`, and `core.ChainMiddleware` are
@@ -734,8 +739,6 @@ These other changes make the `core` API smaller:
 - `genkit.NewFlow`, `genkit.NewStreamingFlow`, and `genkit.NewResource` are
   removed. They only called `core.NewFlow`, `core.NewStreamingFlow`, and
   `ai.NewResource`, which you call instead.
-- `genkit.ListActions(g)` is new. It returns every action registered with
-  `g`.
 
 ## Flow steps take a context, and `FlowStreamValue` replaces `StreamingFlowValue`
 
@@ -1176,6 +1179,7 @@ no longer have the same name.
 | Import path | v1 package name | v2 package name |
 | --- | --- | --- |
 | `github.com/genkit-ai/genkit-go/v2/exp` | `exp` | `genkitx` |
+| `github.com/genkit-ai/genkit-go/v2/ai/exp` | `exp` | `aix` |
 | `github.com/genkit-ai/genkit-go/v2/middleware/exp` | `exp` | `middlewarex` |
 | `github.com/genkit-ai/genkit-go/plugins/a2ui/exp` | `exp` | `a2uix` |
 | `github.com/genkit-ai/genkit-go/plugins/firebase/exp` | `exp` | `firebasex` |
@@ -1188,54 +1192,14 @@ with no alias now binds the new name, so change `exp.` to the new name, or add
 
 ```go
 // v1
-import "github.com/firebase/genkit/go/plugins/firebase/exp"
+import "github.com/firebase/genkit/go/ai/exp"
 
-store, err := exp.NewFirestoreSessionStore[State](ctx, g)
+opt := exp.WithSessionStore(store)
 // v2
-import firebasex "github.com/genkit-ai/genkit-go/plugins/firebase/exp"
+import aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 
-store, err := firebasex.NewFirestoreSessionStore[State](ctx, g)
+opt := aix.WithSessionStore(store)
 ```
-
-## `ai/exp` is merged into `exp`
-
-The agent types, options, handles, and `Observer` move from `ai/exp` into
-`exp` (`genkitx`), next to the agent constructors. Agents have one package,
-and every function that registers or looks up an agent takes a
-`*genkit.Genkit`. The `localstore` and `sessionstoretest` packages move with
-them.
-
-| v1 | v2 |
-| --- | --- |
-| `github.com/firebase/genkit/go/ai/exp` (`aix`) | `github.com/genkit-ai/genkit-go/v2/exp` (`genkitx`) |
-| `github.com/firebase/genkit/go/ai/exp/localstore` | `github.com/genkit-ai/genkit-go/v2/exp/localstore` |
-| `github.com/firebase/genkit/go/ai/exp/sessionstoretest` | `github.com/genkit-ai/genkit-go/v2/exp/sessionstoretest` |
-| `aix.DefineAgent(r, ...)`, `aix.DefinePromptAgent(r, ...)`, `aix.DefineCustomAgent(r, ...)` | `genkitx.DefineAgent(g, ...)`, `genkitx.DefinePromptAgent(g, ...)`, `genkitx.DefineCustomAgent(g, ...)` |
-| `aix.LookupAgent(r, name)` | `genkitx.LookupAgent(g, name)` |
-| `(*aix.AgentHandle).Register(r)` | `genkitx.DefineRemoteAgent(g, name, url, ...)` for a remote agent. A handle over a local agent is registered already. |
-| `aix.NewCustomAgent(...)`, then `Register(r)` | `genkitx.NewCustomAgent(...)`, then `genkit.RegisterAction(g, agent)` |
-| Any other `aix.X` | `genkitx.X` |
-
-```go
-// v1
-import (
-	aix "github.com/firebase/genkit/go/ai/exp"
-	genkitx "github.com/firebase/genkit/go/genkit/exp"
-)
-
-chat := genkitx.DefineAgent(g, "chat",
-	aix.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
-	aix.WithSessionStore(store))
-// v2
-import genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-
-chat := genkitx.DefineAgent(g, "chat",
-	genkitx.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
-	genkitx.WithSessionStore(store))
-```
-
-Each agent constructor requires `genkit.WithExperimental`, as the `genkitx`
-constructors did in v1. `genkitx.LookupAgent` and `genkitx.ListAgents` do not.
 
 ## Durable streaming is in `core/exp` and `genkithttp/exp`
 

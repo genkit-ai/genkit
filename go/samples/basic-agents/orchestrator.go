@@ -17,6 +17,7 @@ package main
 import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
@@ -32,9 +33,9 @@ import (
 // and only the orchestrator appears in the CLI. Both use the Artifacts
 // middleware to persist output as named artifacts, which ArtifactStrategySession
 // merges into the orchestrator's session for its read_artifact tool.
-func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
+func defineOrchestratorAgent(g *genkit.Genkit) *aix.Agent[any] {
 	researcher := genkitx.DefineAgent(g, "researcher",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithSystem("You are a research assistant. Be brief. Answer the question " +
 				"concisely. Before saving, send one short sentence saying you're " +
@@ -42,11 +43,11 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				"named markdown artifact (for example \"findings.md\")."),
 			ai.WithUse(&middlewarex.Artifacts{}),
 		},
-		genkitx.WithDescription[any]("Researches a topic and summarizes well-sourced findings."),
+		aix.WithDescription[any]("Researches a topic and summarizes well-sourced findings."),
 	)
 
 	engineer := genkitx.DefineAgent(g, "engineer",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithSystem("You are an expert programmer. Be brief. Write clean, " +
 				"well-commented code. Before saving, send one short sentence saying " +
@@ -54,11 +55,11 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				"named file artifact (for example \"main.go\")."),
 			ai.WithUse(&middlewarex.Artifacts{}),
 		},
-		genkitx.WithDescription[any]("Writes and explains code, producing file artifacts."),
+		aix.WithDescription[any]("Writes and explains code, producing file artifacts."),
 	)
 
 	return genkitx.DefineAgent(g, "orchestrator",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithSystem("You are a project coordinator. Be concise. Analyze the user's " +
 				"request and delegate to the appropriate sub-agent using its delegation " +
@@ -73,7 +74,7 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				// client-managed sub-agents; artifactStrategy "session" merges
 				// their artifacts into this session.
 				&middlewarex.Agents{
-					Agents:           []genkitx.AgentRef{researcher.Ref(), engineer.Ref()},
+					Agents:           []aix.AgentRef{researcher.Ref(), engineer.Ref()},
 					MaxDelegations:   5,
 					HistoryLength:    4,
 					ArtifactStrategy: middlewarex.ArtifactStrategySession,
@@ -83,7 +84,7 @@ func defineOrchestratorAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				&middlewarex.Artifacts{Readonly: true},
 			),
 		},
-		genkitx.WithSessionStore(mustStore[any]("orchestrator")),
-		genkitx.WithDescription[any]("Coordinates research and coding sub-agents via the agents middleware"),
+		aix.WithSessionStore(mustStore[any]("orchestrator")),
+		aix.WithDescription[any]("Coordinates research and coding sub-agents via the agents middleware"),
 	)
 }

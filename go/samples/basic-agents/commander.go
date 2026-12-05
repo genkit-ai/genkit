@@ -80,6 +80,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
@@ -154,7 +155,7 @@ var (
 
 // defineCommanderAgent registers the incident tools, two investigator
 // sub-agents, and the commander that runs them in the background.
-func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
+func defineCommanderAgent(g *genkit.Genkit) *aix.Agent[any] {
 	queryLogs := genkit.DefineTool(g, "query_logs",
 		"Scans the last 30 minutes of warnings and errors for one service. The scan is slow.",
 		func(ctx context.Context, in struct {
@@ -209,7 +210,7 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	// commander's model in the injected <sub-agents> block and tell it which
 	// delegations are worth backgrounding.
 	logAnalyst := genkitx.DefineAgent(g, "log_analyst",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithTools(queryLogs),
 			ai.WithSystem("You are a log analyst on an incident call. Scan the logs of the " +
@@ -221,12 +222,12 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 			// recovery from there is a fresh delegation.
 			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
 		},
-		genkitx.WithSessionStore(mustStore[any]("log_analyst")),
-		genkitx.WithDescription[any]("Scans service logs and reports the failure signature. Slow: a scan takes tens of seconds."),
+		aix.WithSessionStore(mustStore[any]("log_analyst")),
+		aix.WithDescription[any]("Scans service logs and reports the failure signature. Slow: a scan takes tens of seconds."),
 	)
 
 	deployAuditor := genkitx.DefineAgent(g, "deploy_auditor",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithTools(recentDeploys),
 			ai.WithSystem("You are a release auditor on an incident call. List what shipped " +
@@ -235,12 +236,12 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				"symptoms, and name the deploys you rule out. Answer in at most five lines."),
 			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
 		},
-		genkitx.WithSessionStore(mustStore[any]("deploy_auditor")),
-		genkitx.WithDescription[any]("Reviews recent deploys around an incident and names the likely culprit. Slow: a lookup takes several seconds."),
+		aix.WithSessionStore(mustStore[any]("deploy_auditor")),
+		aix.WithDescription[any]("Reviews recent deploys around an incident and names the likely culprit. Slow: a lookup takes several seconds."),
 	)
 
 	return genkitx.DefineAgent(g, "commander",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModel(model),
 			ai.WithTools(postStatus, readStatusBoard),
 			// Collecting in the background costs tool rounds a blocking
@@ -277,15 +278,15 @@ func defineCommanderAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 				// sub-agent with a store, so setting it would suggest a
 				// context the investigators never receive.
 				&middlewarex.Agents{
-					Agents:         []genkitx.AgentRef{logAnalyst.Ref(), deployAuditor.Ref()},
+					Agents:         []aix.AgentRef{logAnalyst.Ref(), deployAuditor.Ref()},
 					Async:          true,
 					MaxDelegations: 6,
 				},
 				&middleware.Retry{MaxRetries: 5},
 			),
 		},
-		genkitx.WithSessionStore(mustStore[any]("commander")),
-		genkitx.WithDescription[any]("Incident commander (runs sub-agents in the background via the agents middleware)"),
+		aix.WithSessionStore(mustStore[any]("commander")),
+		aix.WithDescription[any]("Incident commander (runs sub-agents in the background via the agents middleware)"),
 	)
 }
 

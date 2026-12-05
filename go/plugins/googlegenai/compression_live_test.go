@@ -29,9 +29,10 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 	gocmp "github.com/google/go-cmp/cmp"
 )
@@ -282,7 +283,7 @@ func TestContextCompressionLive(t *testing.T) {
 		// must encode as JSON, so the session's messages show the compression.
 		ag := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}), genkit.WithExperimental())
 		agent := genkitx.DefineAgent(ag, "notes",
-			genkitx.InlinePrompt{
+			aix.InlinePrompt{
 				ai.WithModelName(liveModel),
 				ai.WithSystem("You are a concise assistant. Acknowledge notes in one short sentence."),
 				ai.WithUse(&middlewarex.ContextCompression{
@@ -290,7 +291,7 @@ func TestContextCompressionLive(t *testing.T) {
 					Summarize:      &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 				}),
 			},
-			genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+			aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 		)
 		turns := []string{"Remember this for later: my project codename is BLUE-HERON-7."}
 		for i := range 3 {
@@ -298,11 +299,11 @@ func TestContextCompressionLive(t *testing.T) {
 		}
 		turns = append(turns, "What is my project codename? Answer with the codename only.")
 		var sessionID string
-		var out *genkitx.AgentOutput[any]
+		var out *aix.AgentOutput[any]
 		for i, text := range turns {
-			var opts []genkitx.InvocationOption[any]
+			var opts []aix.InvocationOption[any]
 			if sessionID != "" {
-				opts = append(opts, genkitx.WithSessionID[any](sessionID))
+				opts = append(opts, aix.WithSessionID[any](sessionID))
 			}
 			var err error
 			out, err = agent.RunText(ctx, text, opts...)
@@ -459,7 +460,7 @@ func isPinned(m *ai.Message) bool {
 	if m == nil {
 		return false
 	}
-	return genkitx.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
+	return aix.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
 }
 
 // stats returns the compression stats on resp, or nil.

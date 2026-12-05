@@ -16,11 +16,11 @@
 //
 // A WrapModel hook sees only the model calls of the Generate it is attached
 // to. Here the answering model calls a tool that asks a second, cheaper model,
-// and that call happens in a Generate of its own. An genkitx.Observer added to the
+// and that call happens in a Generate of its own. An aix.Observer added to the
 // context with tracing.WithInstrumentation sees both, so the meter bills each
 // model at its own rate:
 //
-//	ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{ModelDone: ...})
+//	ctx = tracing.WithInstrumentation(ctx, aix.Observer{ModelDone: ...})
 //
 // Run it:
 //
@@ -52,8 +52,8 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -115,8 +115,8 @@ func main() {
 	genkit.DefineFlow(g, "answerFlow", func(ctx context.Context, in QuestionRequest) (string, error) {
 		// Every model call under ctx reaches the observer, the tool's
 		// included, and failed calls too.
-		ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{
-			ModelDone: func(_ context.Context, call *genkitx.ModelCall) {
+		ctx = tracing.WithInstrumentation(ctx, aix.Observer{
+			ModelDone: func(_ context.Context, call *aix.ModelCall) {
 				if u := call.Response.Usage; u != nil {
 					meter.Add(in.Tenant, call.Model, u)
 				}

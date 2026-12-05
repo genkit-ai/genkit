@@ -55,8 +55,8 @@ import (
 	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
-	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
 // ANSI styling for the small amount of tasteful color the CLI uses: cyan as
@@ -191,7 +191,7 @@ type agentHooks struct {
 }
 
 // newEntry builds a list entry for an agent of any session-state type.
-func newEntry[State any](a *genkitx.Agent[State], onInterrupt InterruptHandler) agentEntry {
+func newEntry[State any](a *aix.Agent[State], onInterrupt InterruptHandler) agentEntry {
 	hooks := agentHooks{name: a.Name(), onInterrupt: onInterrupt}
 	return agentEntry{
 		name:        a.Name(),
@@ -214,7 +214,7 @@ func newEntry[State any](a *genkitx.Agent[State], onInterrupt InterruptHandler) 
 //   - a response part (InterruptedCall.Respond) to answer the tool directly, or
 //   - nil to leave this interrupt unresolved.
 //
-// The CLI sorts the returned part into the right half of genkitx.ToolResume,
+// The CLI sorts the returned part into the right half of aix.ToolResume,
 // so handlers never touch the wire shape.
 type InterruptHandler func(p *Prompter, interrupt *ai.Part) (*ai.Part, error)
 
@@ -319,7 +319,7 @@ func pickAgent(ctx context.Context, inputCh <-chan string, agents []agentEntry, 
 // so the rest of the flow is uniform: ok=false means the user backed
 // out, otherwise hand the chosen snapshot (or nil for fresh) to
 // runChat.
-func openAgent[State any](ctx context.Context, inputCh <-chan string, a *genkitx.Agent[State], hooks agentHooks, lastSessionID string) (string, error) {
+func openAgent[State any](ctx context.Context, inputCh <-chan string, a *aix.Agent[State], hooks agentHooks, lastSessionID string) (string, error) {
 	// Resolve where the last conversation left off. With no tracked
 	// session (a first visit this run) there is nothing to resume;
 	// otherwise the store resolves the session's latest snapshot, which
@@ -330,21 +330,21 @@ func openAgent[State any](ctx context.Context, inputCh <-chan string, a *genkitx
 	// beating into an expired row instead of one stuck pending forever. It
 	// reports a missing snapshot as an error where the raw store returns nil,
 	// so an unknown session reads as "nothing to resume".
-	var tip *genkitx.SessionSnapshot[State]
+	var tip *aix.SessionSnapshot[State]
 	if lastSessionID != "" {
 		var err error
 		tip, err = a.GetLatestSnapshot(ctx, lastSessionID)
-		if err != nil && !errors.Is(err, genkitx.ErrSnapshotNotFound) {
+		if err != nil && !errors.Is(err, aix.ErrSnapshotNotFound) {
 			fmt.Fprintf(os.Stderr, "Read snapshot for %q: %v\n", a.Name(), err)
 			return lastSessionID, nil
 		}
 	}
 
 	var (
-		resume *genkitx.SessionSnapshot[State]
+		resume *aix.SessionSnapshot[State]
 		ok     bool
 	)
-	if tip != nil && tip.Status == genkitx.SnapshotStatusPending {
+	if tip != nil && tip.Status == aix.SnapshotStatusPending {
 		// Background invocation still in flight. handlePending makes the
 		// final decision itself (wait & resume, stop & resume, new, or back),
 		// so we don't fall through to pickSession: the user already chose,
@@ -377,7 +377,7 @@ func openAgent[State any](ctx context.Context, inputCh <-chan string, a *genkitx
 // snapshot directly so the caller can skip the resume / new prompt:
 // the user already committed to the choice by waiting, and re-asking
 // would be redundant.
-func handlePending[State any](ctx context.Context, inputCh <-chan string, a *genkitx.Agent[State], pending *genkitx.SessionSnapshot[State]) (*genkitx.SessionSnapshot[State], bool) {
+func handlePending[State any](ctx context.Context, inputCh <-chan string, a *aix.Agent[State], pending *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], bool) {
 	for {
 		fmt.Printf("\nThe last %s session is still running in the background (%s).\n",
 			style(a.Name(), ansiBold), style(shortID(pending.SnapshotID), ansiDim))
@@ -418,7 +418,7 @@ func handlePending[State any](ctx context.Context, inputCh <-chan string, a *gen
 				return nil, true
 			}
 			tone := ansiGreen
-			if final.Status != genkitx.SnapshotStatusCompleted {
+			if final.Status != aix.SnapshotStatusCompleted {
 				tone = ansiYellow
 			}
 			fmt.Println(style(fmt.Sprintf("Settled (%s).", final.Status), tone))
@@ -457,11 +457,11 @@ func handlePending[State any](ctx context.Context, inputCh <-chan string, a *gen
 // stopped beating). And an aborted row with no state was flipped by an abort
 // whose invocation never got to stamp the conversation onto it, so it holds
 // nothing to continue from.
-func resumable[State any](snap *genkitx.SessionSnapshot[State]) bool {
+func resumable[State any](snap *aix.SessionSnapshot[State]) bool {
 	switch snap.Status {
-	case genkitx.SnapshotStatusCompleted, genkitx.SnapshotStatusFailed:
+	case aix.SnapshotStatusCompleted, aix.SnapshotStatusFailed:
 		return true
-	case genkitx.SnapshotStatusAborted:
+	case aix.SnapshotStatusAborted:
 		return snap.State != nil
 	}
 	return false
@@ -471,7 +471,7 @@ func resumable[State any](snap *genkitx.SessionSnapshot[State]) bool {
 // can be continued, or nil when the whole chain is dead ends. That is what
 // turns an orphaned tip (a detached worker that died, or an abort nothing
 // finalized) into a conversation the user keeps rather than loses.
-func resumePoint[State any](ctx context.Context, a *genkitx.Agent[State], tip *genkitx.SessionSnapshot[State]) *genkitx.SessionSnapshot[State] {
+func resumePoint[State any](ctx context.Context, a *aix.Agent[State], tip *aix.SessionSnapshot[State]) *aix.SessionSnapshot[State] {
 	for snap := tip; snap != nil && snap.SnapshotID != ""; {
 		if resumable(snap) {
 			return snap
@@ -493,16 +493,16 @@ func resumePoint[State any](ctx context.Context, a *genkitx.Agent[State], tip *g
 // loop, so the invocation is over either way and the connection is closing:
 // the REPL has to stop reading rather than send into it. Which of the two it
 // is changes the wording the CLI uses, never the handling.
-func endedEarly(r genkitx.AgentFinishReason) bool {
-	return r == genkitx.AgentFinishReasonFailed || r == genkitx.AgentFinishReasonAborted
+func endedEarly(r aix.AgentFinishReason) bool {
+	return r == aix.AgentFinishReasonFailed || r == aix.AgentFinishReasonAborted
 }
 
 // pickSession decides which snapshot (if any) to resume from. It only
 // offers two paths so the demo stays focused: resume from the newest
 // snapshot that can be continued (returns the snapshot pointer), or start
 // fresh (returns nil).
-func pickSession[State any](ctx context.Context, inputCh <-chan string, a *genkitx.Agent[State], tip *genkitx.SessionSnapshot[State]) (*genkitx.SessionSnapshot[State], bool) {
-	var latest *genkitx.SessionSnapshot[State]
+func pickSession[State any](ctx context.Context, inputCh <-chan string, a *aix.Agent[State], tip *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], bool) {
+	var latest *aix.SessionSnapshot[State]
 	if tip != nil {
 		latest = resumePoint(ctx, a, tip)
 	}
@@ -525,13 +525,13 @@ func pickSession[State any](ctx context.Context, inputCh <-chan string, a *genki
 		style(a.Name(), ansiBold),
 		style(fmt.Sprintf("%s (%s, %d msgs)", shortID(latest.SnapshotID), latest.UpdatedAt.Format(time.RFC822), msgs), ansiDim))
 	switch latest.Status {
-	case genkitx.SnapshotStatusFailed:
+	case aix.SnapshotStatusFailed:
 		why := "its last turn failed"
 		if latest.Error != nil && latest.Error.Message != "" {
 			why = latest.Error.Message
 		}
 		fmt.Println(style("This session stopped on an error: "+why, ansiYellow))
-	case genkitx.SnapshotStatusAborted:
+	case aix.SnapshotStatusAborted:
 		fmt.Println(style("This session was stopped early.", ansiYellow))
 	}
 	fmt.Println("Resume from it? " + style("[Y/n] (n = start a new conversation)", ansiDim))
@@ -557,15 +557,15 @@ func pickSession[State any](ctx context.Context, inputCh <-chan string, a *genki
 // orphaned tip stays on the snapshot pickSession settled on. Validating up
 // front keeps the chat from opening on a connection whose invocation already
 // failed, which would surface the error only after the user types a message.
-func resumeOption[State any](ctx context.Context, a *genkitx.Agent[State], resume *genkitx.SessionSnapshot[State]) genkitx.InvocationOption[State] {
+func resumeOption[State any](ctx context.Context, a *aix.Agent[State], resume *aix.SessionSnapshot[State]) aix.InvocationOption[State] {
 	if resume.SessionID != "" {
 		tip, err := a.GetLatestSnapshot(ctx, resume.SessionID)
 		if err == nil && tip != nil && resumable(tip) {
-			return genkitx.WithSessionID[State](resume.SessionID)
+			return aix.WithSessionID[State](resume.SessionID)
 		}
 		fmt.Println(style("(this conversation's session can't be resumed as a whole; continuing from the selected snapshot)", ansiDim))
 	}
-	return genkitx.WithSnapshotID[State](resume.SnapshotID)
+	return aix.WithSnapshotID[State](resume.SnapshotID)
 }
 
 // runChat opens the bidi connection (optionally resuming from a
@@ -576,7 +576,7 @@ func resumeOption[State any](ctx context.Context, a *genkitx.Agent[State], resum
 // detaches the connection, leaving a pending snapshot for the user to
 // observe. It returns the session ID the chat ran under (falling back to
 // prevSessionID) so the caller can offer to resume it later.
-func runChat[State any](ctx context.Context, inputCh <-chan string, a *genkitx.Agent[State], hooks agentHooks, resume *genkitx.SessionSnapshot[State], prevSessionID string) (string, error) {
+func runChat[State any](ctx context.Context, inputCh <-chan string, a *aix.Agent[State], hooks agentHooks, resume *aix.SessionSnapshot[State], prevSessionID string) (string, error) {
 	prompter := &Prompter{ctx: ctx, inputCh: inputCh}
 	fmt.Printf("\n%s\n", style("=== Chatting with "+a.Name()+" ===", ansiBold, ansiCyan))
 	if resume != nil {
@@ -592,7 +592,7 @@ func runChat[State any](ctx context.Context, inputCh <-chan string, a *genkitx.A
 	}
 	fmt.Println()
 
-	var opts []genkitx.InvocationOption[State]
+	var opts []aix.InvocationOption[State]
 	if resume != nil {
 		opts = append(opts, resumeOption(ctx, a, resume))
 	}
@@ -618,7 +618,7 @@ func runChat[State any](ctx context.Context, inputCh <-chan string, a *genkitx.A
 	// Whether the turn a stopped run left unanswered is worth running again
 	// is the user's call, not the CLI's, so it is a keystroke rather than an
 	// inference. Saying so here is the only thing the status decides.
-	if resume != nil && (resume.Status == genkitx.SnapshotStatusFailed || resume.Status == genkitx.SnapshotStatusAborted) {
+	if resume != nil && (resume.Status == aix.SnapshotStatusFailed || resume.Status == aix.SnapshotStatusAborted) {
 		fmt.Println(style("Its last turn stopped. Press Enter on an empty line to run", ansiYellow))
 		fmt.Println(style("it again on the messages it kept, or just type a new one.", ansiYellow))
 		fmt.Println()
@@ -642,7 +642,7 @@ repl:
 			// stands. That is how the turn a stopped run left unanswered is
 			// picked back up: its message is already in the session, so
 			// sending it again would only duplicate it.
-			if err := conn.Send(&genkitx.AgentInput{}); err != nil {
+			if err := conn.Send(&aix.AgentInput{}); err != nil {
 				fmt.Fprintf(os.Stderr, "Send error: %v\n", err)
 				break
 			}
@@ -659,7 +659,7 @@ repl:
 				// the trailing text becomes the last buffered message. The
 				// agent will process it in the background after the
 				// connection closes.
-				input := &genkitx.AgentInput{Detach: true}
+				input := &aix.AgentInput{Detach: true}
 				if trailing != "" {
 					input.Message = ai.NewUserTextMessage(trailing)
 				}
@@ -742,7 +742,7 @@ repl:
 		// Both terminals resolve with the error and a snapshot to resume
 		// from; which one it is picks the wording, not the handling.
 		what := "Agent failed"
-		if out.FinishReason == genkitx.AgentFinishReasonAborted {
+		if out.FinishReason == aix.AgentFinishReasonAborted {
 			what = "Agent stopped"
 		}
 		if out.Error != nil {
@@ -801,7 +801,7 @@ repl:
 // It also reports whether any visible content (text or a tool call) was
 // printed, so the caller can space the turn footer correctly when a turn
 // produces nothing (e.g. an immediate failure).
-func streamReply[State any](conn *genkitx.AgentConnection[State], hooks agentHooks, p *Prompter) (end *genkitx.TurnEnd, wrote bool, ok bool) {
+func streamReply[State any](conn *aix.AgentConnection[State], hooks agentHooks, p *Prompter) (end *aix.TurnEnd, wrote bool, ok bool) {
 	for {
 		interrupts, e, w, sok := streamTurn(conn)
 		wrote = wrote || w
@@ -842,7 +842,7 @@ func streamReply[State any](conn *genkitx.AgentConnection[State], hooks agentHoo
 //
 // The spinner is stopped (and erased) the moment any visible content is about
 // to print, so the reply or tool line takes over the line it occupied.
-func streamTurn[State any](conn *genkitx.AgentConnection[State]) (interrupts []*ai.Part, end *genkitx.TurnEnd, wrote bool, ok bool) {
+func streamTurn[State any](conn *aix.AgentConnection[State]) (interrupts []*ai.Part, end *aix.TurnEnd, wrote bool, ok bool) {
 	sp := startSpinner("Thinking")
 	stopSpinner := func() {
 		if sp != nil {
@@ -920,9 +920,9 @@ func formatToolInput(input any) string {
 
 // resolveInterrupts turns a batch of tool interrupts into one resume payload by
 // asking the agent's handler about each. The handler builds the resume part;
-// this sorts each into the matching half of genkitx.ToolResume by part kind, so
+// this sorts each into the matching half of aix.ToolResume by part kind, so
 // handlers never deal with the wire shape. Returns nil if none resolved.
-func resolveInterrupts(hooks agentHooks, p *Prompter, interrupts []*ai.Part) *genkitx.ToolResume {
+func resolveInterrupts(hooks agentHooks, p *Prompter, interrupts []*ai.Part) *aix.ToolResume {
 	if hooks.onInterrupt == nil {
 		// A resumable tool fired on an agent the CLI wasn't told how to
 		// resume. That's a wiring bug in the sample, not user input, so say
@@ -934,7 +934,7 @@ func resolveInterrupts(hooks agentHooks, p *Prompter, interrupts []*ai.Part) *ge
 	// No separator needed here: the interrupting tool's request was already
 	// streamed and rendered by printToolRequest, whose trailing blank line
 	// sets the upcoming prompts apart from the reply.
-	resume := &genkitx.ToolResume{}
+	resume := &aix.ToolResume{}
 	for _, interrupt := range interrupts {
 		part, err := hooks.onInterrupt(p, interrupt)
 		switch {
@@ -964,7 +964,7 @@ func resolveInterrupts(hooks agentHooks, p *Prompter, interrupts []*ai.Part) *ge
 // carries its own reset so the yellow status doesn't bleed into the
 // surrounding dim text. Neither row has finalized messages yet, so the count
 // is omitted for both.
-func summarizeLatest[State any](ctx context.Context, a *genkitx.Agent[State], sessionID string) string {
+func summarizeLatest[State any](ctx context.Context, a *aix.Agent[State], sessionID string) string {
 	if sessionID == "" {
 		return ""
 	}
@@ -974,7 +974,7 @@ func summarizeLatest[State any](ctx context.Context, a *genkitx.Agent[State], se
 	}
 	when := latest.UpdatedAt.Format(time.RFC822)
 	switch latest.Status {
-	case genkitx.SnapshotStatusPending, genkitx.SnapshotStatusExpired:
+	case aix.SnapshotStatusPending, aix.SnapshotStatusExpired:
 		return style("last: "+shortID(latest.SnapshotID)+" (", ansiDim) +
 			style(string(latest.Status), ansiYellow) +
 			style(", "+when+")", ansiDim)
@@ -994,9 +994,9 @@ func summarizeLatest[State any](ctx context.Context, a *genkitx.Agent[State], se
 // was given observes the change: the agent subscribes where the store can push
 // and re-reads otherwise, and either way a worker that stopped heartbeating
 // ends the wait as expired rather than leaving it hanging.
-func waitForFinalize[State any](ctx context.Context, a *genkitx.Agent[State], snapshotID string) (*genkitx.SessionSnapshot[State], error) {
+func waitForFinalize[State any](ctx context.Context, a *aix.Agent[State], snapshotID string) (*aix.SessionSnapshot[State], error) {
 	final, err := a.WaitForSnapshot(ctx, snapshotID)
-	if errors.Is(err, genkitx.ErrSnapshotNotFound) {
+	if errors.Is(err, aix.ErrSnapshotNotFound) {
 		return nil, nil
 	}
 	return final, err

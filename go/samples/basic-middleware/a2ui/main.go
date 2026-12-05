@@ -57,8 +57,9 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
+	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
-	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
@@ -121,7 +122,7 @@ func main() {
 	// An in-memory session store makes state server-managed, so the browser
 	// only needs to pass a session id (remoteAgent handles that for it).
 	uiAgent := genkitx.DefineAgent(g, "uiAgent",
-		genkitx.InlinePrompt{
+		aix.InlinePrompt{
 			ai.WithModelName("googleai/gemini-flash-latest"),
 			ai.WithSystem(`You are a helpful assistant that can render rich UI.
 Prefer rendering an A2UI surface whenever a result is clearer shown than told —
@@ -135,7 +136,7 @@ condition, humidity). Feel free to add a Button (e.g. "Refresh") when useful.`),
 			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
 			ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
 		},
-		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Serve the agent at /api/uiAgent, the endpoint the web UI's

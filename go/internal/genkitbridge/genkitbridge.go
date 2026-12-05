@@ -15,9 +15,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package genkitbridge is an internal bridge that lets first-party Genkit
-// subpackages (ai and exp) seed the active *genkit.Genkit into a context for
-// genkit.FromContext without creating an import cycle or exposing a public
-// setter on genkit.
+// subpackages (notably exp) reach the [core.Registry] backing a
+// *genkit.Genkit without the genkit package exposing a public accessor.
+//
+// The genkit package installs [RegistryOf] from its init; genkitx calls it
+// to hand the registry to the registry-level constructors in ai/exp. Because
+// this package lives under go/internal, code outside the Genkit module cannot
+// import it, so registry access stays first-party only.
 package genkitbridge
 
 import (
@@ -26,15 +30,24 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
-// SeedContext attaches host (a *genkit.Genkit) to ctx so it can be retrieved
-// with genkit.FromContext. Installed by the genkit package's init.
+// RegistryOf returns the [core.Registry] backing host, which must be a
+// *genkit.Genkit. It is installed by the genkit package's init.
 //
 // The host parameter is typed as any rather than *genkit.Genkit to keep this
-// package free of an import cycle with genkit.
-var SeedContext func(ctx context.Context, host any) context.Context
+// package free of an import cycle with genkit (genkit imports this package to
+// install the extractor). First-party callers always pass a *genkit.Genkit.
+var RegistryOf func(host any) core.Registry
 
-// SeedContextForRegistry returns ctx with a *genkit.Genkit backing reg
-// attached, so it can be retrieved with genkit.FromContext. Installed by the
-// genkit package's init; ai's generate loop calls it to seed each generation
-// when called through its registry-level entry point.
+// SeedContextForRegistry returns ctx with the *genkit.Genkit backing reg
+// attached, so it can be retrieved with genkit.FromContext. It is installed by
+// the genkit package's init. ai/exp's agent constructors call it to seed the
+// Genkit instance into every agent turn, and ai's generate loop calls it to
+// seed each generation, so prompts, tools, and middleware can resolve and run other
+// actions without direct registry access.
+//
+// The Genkit instance is reconstructed from reg (a *genkit.Genkit is a thin
+// wrapper over its registry), so ai and ai/exp need not hold a *genkit.Genkit
+// themselves and stay genkit-agnostic. It is nil until the genkit package is
+// linked into the build; callers treat a nil hook as "no seeding", leaving
+// actions defined on a bare registry untouched.
 var SeedContextForRegistry func(ctx context.Context, reg core.Registry) context.Context
