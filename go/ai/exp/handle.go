@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -58,7 +58,7 @@ type AgentHandle struct {
 	infoOnce  sync.Once
 	meta      *AgentMetadata
 	desc      string
-	src       api.Action
+	src       core.AnyAction
 	transport AgentTransport
 }
 
@@ -188,8 +188,8 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 // agent. Neither is worth distinguishing to a caller, because the answer to
 // both is the same and the caller knows the name it asked for. Guard the
 // result, or call [AgentHandle.Run] and let its nil check report it.
-func LookupAgent(r api.Registry, name string) *AgentHandle {
-	run, ok := r.LookupAction(api.KeyFromName(api.ActionTypeAgent, name)).(api.BidiAction)
+func LookupAgent(r core.Registry, name string) *AgentHandle {
+	run, ok := r.LookupAction(core.KeyFromName(core.ActionTypeAgent, name)).(core.AnyBidiAction)
 	if !ok {
 		return nil
 	}
@@ -199,9 +199,9 @@ func LookupAgent(r api.Registry, name string) *AgentHandle {
 		transport: &actionTransport{
 			name:        name,
 			run:         run,
-			getSnapshot: r.LookupAction(api.KeyFromName(api.ActionTypeAgentSnapshot, name)),
-			wait:        r.LookupAction(api.KeyFromName(api.ActionTypeAgentWait, name)),
-			abort:       r.LookupAction(api.KeyFromName(api.ActionTypeAgentAbort, name)),
+			getSnapshot: r.LookupAction(core.KeyFromName(core.ActionTypeAgentSnapshot, name)),
+			wait:        r.LookupAction(core.KeyFromName(core.ActionTypeAgentWait, name)),
+			abort:       r.LookupAction(core.KeyFromName(core.ActionTypeAgentAbort, name)),
 		},
 	}
 }
@@ -245,7 +245,7 @@ func (a *Agent[State]) Handle() *AgentHandle {
 // refused background work it can do, and told why in terms that are not true.
 // Absent metadata is the honest answer, and callers already treat it as
 // "unknown" and fall back to asking the runtime.
-func agentMetadataOf(a api.Action) *AgentMetadata {
+func agentMetadataOf(a core.AnyAction) *AgentMetadata {
 	if a == nil {
 		return nil
 	}
@@ -596,10 +596,10 @@ func (h *AgentHandle) snapshotTransport(verb string) (SnapshotTransport, error) 
 // against [AgentHandle] match on status name, per [AgentTransport].
 type actionTransport struct {
 	name        string
-	run         api.BidiAction
-	getSnapshot api.Action
-	wait        api.Action
-	abort       api.Action
+	run         core.AnyBidiAction
+	getSnapshot core.AnyAction
+	wait        core.AnyAction
+	abort       core.AnyAction
 	// deleteSession is set only for an in-process agent ([Agent.Handle]): no
 	// companion action exists for deletion on purpose, so a handle that
 	// reaches the agent through actions cannot delete a session.
@@ -618,7 +618,7 @@ func (t *actionTransport) Run(ctx context.Context, input *AgentInput, init *Agen
 			return nil, fmt.Errorf("agent %q: marshal init: %w", t.name, err)
 		}
 	}
-	res, err := t.run.RunBidiJSON(ctx, inputJSON, cb, &api.BidiJSONOptions{Init: initJSON})
+	res, err := t.run.RunBidiJSON(ctx, inputJSON, cb, &core.BidiJSONOptions{Init: initJSON})
 	if err != nil {
 		return nil, err
 	}
@@ -641,7 +641,7 @@ func (t *actionTransport) WaitForSnapshot(ctx context.Context, req *GetSnapshotR
 // answer a [GetSnapshotRequest] with a [SessionSnapshot], and decodes the
 // result. verb names what the caller wanted to do with the snapshot, for the
 // message reporting an agent that keeps none.
-func (t *actionTransport) snapshotVia(ctx context.Context, act api.Action, verb string, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
+func (t *actionTransport) snapshotVia(ctx context.Context, act core.AnyAction, verb string, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 	if act == nil {
 		// State what is known. A transport built by name binds each companion
 		// by its own registry lookup, so a missing one means only that the
@@ -683,7 +683,7 @@ func (t *actionTransport) DeleteSession(ctx context.Context, sessionID string) (
 // decodes the result into Resp. what names the exchange in the marshal and
 // unmarshal errors; a dispatch error is returned as is, so its status stays
 // matchable.
-func callJSON[Resp any](ctx context.Context, agentName string, act api.Action, what string, req any) (*Resp, error) {
+func callJSON[Resp any](ctx context.Context, agentName string, act core.AnyAction, what string, req any) (*Resp, error) {
 	reqJSON, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("agent %q: marshal %s request: %w", agentName, what, err)

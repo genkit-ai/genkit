@@ -19,39 +19,41 @@ package ai
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
 // removed registry-taking Define functions so tests stay concise.
 
-func defineModel(r api.Registry, name string, opts *ModelOptions, fn modelFunc) *Model {
+func defineModel(r core.Registry, name string, opts *ModelOptions, fn modelFunc) *Model {
 	m := NewModel(name, opts, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 		return fn(ctx, req, cb)
 	})
-	m.Register(r)
+	registry.Register(r, m)
 	return m
 }
 
-func defineEmbedder(r api.Registry, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) *Embedder {
+func defineEmbedder(r core.Registry, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) *Embedder {
 	e := NewEmbedder(name, opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 		return fn(ctx, req)
 	})
-	e.Register(r)
+	registry.Register(r, e)
 	return e
 }
 
-func defineTool[In, Out any](r api.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
+func defineTool[In, Out any](r core.Registry, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
 	t := NewTool(name, description, fn, opts...)
-	t.Register(r)
+	registry.Register(r, t)
 	return t
 }
 
 // defineMultipartTool registers a tool made by [newMultipartTool].
-func defineMultipartTool[In any](r api.Registry, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+func defineMultipartTool[In any](r core.Registry, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
 	t := newMultipartTool(name, description, fn, opts...)
-	t.Register(r)
+	registry.Register(r, t)
 	return t
 }
 
@@ -74,8 +76,8 @@ func newMultipartTool[In any](name, description string, fn func(context.Context,
 	}, opts...)
 }
 
-func defineResource(r api.Registry, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
+func defineResource(r core.Registry, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
 	res := NewResource(name, opts, fn)
-	res.Register(r)
+	registry.Register(r, res)
 	return res
 }

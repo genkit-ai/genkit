@@ -22,13 +22,13 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // The concrete primitives hold their core action in a named field and forward
-// the api.Action methods to it. A forwarder that calls itself instead of the
+// the core.AnyAction methods to it. A forwarder that calls itself instead of the
 // field recurses until the stack overflows. Exercise every forwarder: Generate
 // and Embed are covered elsewhere, but RunJSON is not called anywhere else in
 // the suite, which is exactly where such a mistake would survive.
@@ -39,14 +39,14 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		action api.Action
-		atype  api.ActionType
+		action core.AnyAction
+		atype  core.ActionType
 		input  string
 	}{
 		{
 			name:   "model",
 			action: NewModel("test/model", nil, modelFn),
-			atype:  api.ActionTypeModel,
+			atype:  core.ActionTypeModel,
 			input:  `{"messages":[{"role":"user","content":[{"text":"hi"}]}]}`,
 		},
 		{
@@ -54,7 +54,7 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 			action: NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 				return &EmbedResponse{Embeddings: []*Embedding{{Embedding: []float32{1, 2}}}}, nil
 			}),
-			atype: api.ActionTypeEmbedder,
+			atype: core.ActionTypeEmbedder,
 			input: `{"input":[{"content":[{"text":"hi"}]}]}`,
 		},
 		{
@@ -62,7 +62,7 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 			action: NewTool("test/tool", "a test tool", func(ctx context.Context, in string) (string, error) {
 				return in + "!", nil
 			}),
-			atype: api.ActionTypeToolV2,
+			atype: core.ActionTypeToolV2,
 			input: `"hi"`,
 		},
 		{
@@ -70,7 +70,7 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 			action: NewResource("test/resource", &ResourceOptions{URI: "test://doc"}, func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
 				return &ResourceOutput{Content: []*Part{NewTextPart("doc")}}, nil
 			}),
-			atype: api.ActionTypeResource,
+			atype: core.ActionTypeResource,
 			input: `{"uri":"test://doc"}`,
 		},
 		{
@@ -82,7 +82,7 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 				func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
 					return &ModelOperation{ID: op.ID, Done: true}, nil
 				}),
-			atype: api.ActionTypeBackgroundModel,
+			atype: core.ActionTypeBackgroundModel,
 			input: `{"messages":[{"role":"user","content":[{"text":"hi"}]}]}`,
 		},
 	}
@@ -90,7 +90,7 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := registry.New()
-			tt.action.Register(r)
+			registry.Register(r, tt.action)
 
 			desc := tt.action.Desc()
 			if desc.Name != tt.action.Name() {

@@ -30,6 +30,21 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
+// regBinder is an unexported alias of [base.RegisterBinder] embedded in
+// concrete AI primitive types so internal registration stays out of godoc.
+type regBinder = base.RegisterBinder
+
+// chainModelMiddleware applies built-in model wrappers in order so that
+// chainModelMiddleware(m1, m2)(fn) == m1(m2(fn)).
+func chainModelMiddleware(middlewares ...modelMiddleware) modelMiddleware {
+	return func(h modelFunc) modelFunc {
+		for i := len(middlewares) - 1; i >= 0; i-- {
+			h = middlewares[i](h)
+		}
+		return h
+	}
+}
+
 // augmentWithContextOptions configures how a request is augmented with context.
 type augmentWithContextOptions struct {
 	Preface      *string                                                                // Preceding text to place before the rendered context documents.

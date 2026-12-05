@@ -35,8 +35,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
@@ -130,8 +130,7 @@ func WithAgentMetadata(meta *AgentMetadata) RemoteAgentOption {
 // server without a wait route, falls back to polling GetSnapshot.
 //
 // To call the agent by name (from the agents middleware, the Dev UI, or
-// [LookupAgent]), register the handle with [AgentHandle.Register], or use the
-// genkitx package's DefineRemoteAgent.
+// [LookupAgent]), use the genkitx package's DefineRemoteAgent instead.
 //
 // It panics if name is empty or url, or a URL [WithRouteURLs] sets, is not
 // an absolute http or https URL without user info, query, or fragment.
@@ -547,34 +546,29 @@ func olderGenkitError(mediaType string, body []byte) bool {
 
 // --- Registration ---
 
-// Register registers the agent the handle reaches with r, so callers that
+// DefineRemoteAgent creates a handle for the agent served at url, as
+// [NewRemoteAgent] does, and registers it with r under name, so callers that
 // hold only its name (the agents middleware, the Dev UI, [LookupAgent]) can
-// call it. It is the handle's counterpart of [Agent.Register].
-//
-// For a handle over an agent in this process ([LookupAgent], [Agent.Handle])
-// it registers the agent's own actions. For any other handle, such as one
-// from [NewRemoteAgent], it registers an agent action, plus the snapshot
-// companions the metadata allows (all three when it is unknown), that forward
-// to the agent through the handle's transport. Such an agent action runs the
-// inputs of an invocation one after another, each as its own turn on the
-// transport, and carries the session from one turn to the next; a detach
-// applies to the input that carries it. The descriptor carries
+// call it. The registered agent action runs the inputs of an invocation one
+// after another, each as its own turn on the transport, and carries the
+// session from one turn to the next; a detach applies to the input that
+// carries it. Snapshot companions are registered as the agent's metadata
+// allows (all three when it is unknown). The descriptor carries
 // [wire.RemoteAgentMetadataKey] so tooling can distinguish remote proxies from
 // locally defined agents.
 //
-// Like every registration, it panics if r already holds an agent by the same
-// name.
-func (h *AgentHandle) Register(r api.Registry) {
-	if t, ok := h.transport.(*actionTransport); ok {
-		t.run.Register(r)
-		for _, companion := range []api.Action{t.getSnapshot, t.wait, t.abort} {
-			if companion != nil {
-				companion.Register(r)
-			}
-		}
-		return
-	}
+// It panics if r already holds an agent by the same name, or on the inputs
+// [NewRemoteAgent] rejects.
+func DefineRemoteAgent(r core.Registry, name, url string, opts ...RemoteAgentOption) *AgentHandle {
+	h := NewRemoteAgent(name, url, opts...)
+	h.register(r)
+	return h
+}
 
+// register registers with r an agent action, plus the snapshot companions the
+// metadata allows (all three when it is unknown), that forward to the agent
+// through the handle's transport. See [DefineRemoteAgent], its only caller.
+func (h *AgentHandle) register(r core.Registry) {
 	meta := h.Metadata()
 	metadata := map[string]any{wire.RemoteAgentMetadataKey: true}
 	if meta != nil {
@@ -583,37 +577,37 @@ func (h *AgentHandle) Register(r api.Registry) {
 	if d := h.Description(); d != "" {
 		metadata["description"] = d
 	}
-	core.NewBidiAction(api.ActionTypeAgent, h.name,
-		&core.BidiActionOptions{Metadata: metadata}, h.forwardTurns).Register(r)
+	registry.Register(r, core.NewBidiAction(core.ActionTypeAgent, h.name,
+		&core.BidiActionOptions{Metadata: metadata}, h.forwardTurns))
 
 	st, ok := h.transport.(SnapshotTransport)
 	if !ok {
 		return
 	}
 	if meta == nil || meta.StateManagement == AgentStateManagementServer {
-		core.NewAction(api.ActionTypeAgentSnapshot, h.name, nil,
+		registry.Register(r, core.NewAction(core.ActionTypeAgentSnapshot, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkGetSnapshotRequest(req); err != nil {
 					return nil, err
 				}
 				return st.GetSnapshot(ctx, req)
-			}).Register(r)
-		core.NewAction(api.ActionTypeAgentWait, h.name, nil,
+			}))
+		registry.Register(r, core.NewAction(core.ActionTypeAgentWait, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkWaitRequest(req); err != nil {
 					return nil, err
 				}
 				return st.WaitForSnapshot(ctx, req)
-			}).Register(r)
+			}))
 	}
 	if meta == nil || meta.Abortable {
-		core.NewAction(api.ActionTypeAgentAbort, h.name, nil,
+		registry.Register(r, core.NewAction(core.ActionTypeAgentAbort, h.name, nil,
 			func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 				if err := checkAbortRequest(req); err != nil {
 					return nil, err
 				}
 				return st.Abort(ctx, req)
-			}).Register(r)
+			}))
 	}
 }
 

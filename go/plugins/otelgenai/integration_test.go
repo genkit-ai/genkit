@@ -31,7 +31,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
@@ -93,7 +93,7 @@ func TestTelemetryLabels(t *testing.T) {
 
 	for _, md := range []*tracing.SpanMetadata{
 		{Name: "googleai/gemini-flash-latest", Type: "action", Subtype: "model", TelemetryLabels: labels},
-		{Name: "getWeather", Type: "action", Subtype: string(api.ActionTypeToolV2), TelemetryLabels: labels},
+		{Name: "getWeather", Type: "action", Subtype: string(core.ActionTypeToolV2), TelemetryLabels: labels},
 		{Name: "myFlow", Type: "action", Subtype: "flow", TelemetryLabels: labels},
 	} {
 		_, err := tracing.RunInNewSpan(context.Background(), md, modelRequest(),

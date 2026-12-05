@@ -110,7 +110,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -133,7 +133,7 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	plugins := []api.Plugin{&googlegenai.GoogleAI{}}
+	plugins := []core.Plugin{&googlegenai.GoogleAI{}}
 	if *storeKind == "postgres" {
 		// The PostgreSQL session store shares the pool of the PostgreSQL
 		// plugin, as the plugin's vector store does.

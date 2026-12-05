@@ -21,10 +21,10 @@ import (
 	"encoding/json"
 	"reflect"
 
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/schema"
-
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Hooks is the per-call bundle of hook functions produced by a [Middleware]'s
@@ -157,18 +157,8 @@ type Middleware interface {
 // plugin-level state carries into each JSON-dispatched invocation.
 type middlewareFactoryFunc = func(ctx context.Context, configJSON []byte) (*Hooks, error)
 
-// middlewareRegistryPrefix is the registry-key prefix under which middleware
-// descriptors are stored. The reflection API lists values under this prefix.
-const middlewareRegistryPrefix = "/middleware/"
-
 func middlewareRegistryKey(name string) string {
-	return middlewareRegistryPrefix + name
-}
-
-// Register records this descriptor in the registry under its name so it can
-// be resolved during JSON dispatch and surfaced to the Dev UI.
-func (d *MiddlewareDesc) Register(r api.Registry) {
-	r.RegisterValue(middlewareRegistryKey(d.Name), d)
+	return base.MiddlewareRegistryPrefix + name
 }
 
 // NewMiddleware constructs a descriptor without registering it. Useful for
@@ -276,7 +266,7 @@ func (middlewareRefArg) New(context.Context) (*Hooks, error) {
 // given name, or nil if no such descriptor exists in the registry or any
 // ancestor. Primarily useful for inspection and for the reflection API;
 // callers dispatching middleware should do so through [WithUse].
-func LookupMiddleware(r api.Registry, name string) *MiddlewareDesc {
+func LookupMiddleware(r core.Registry, name string) *MiddlewareDesc {
 	v := r.LookupValue(middlewareRegistryKey(name))
 	if v == nil {
 		return nil
@@ -360,7 +350,7 @@ func wrapBuildError(name string, err error) error {
 // (local fast path). Otherwise the descriptor is looked up in the registry
 // and its build closure is invoked with the marshaled config (JSON dispatch,
 // used for cross-runtime / Dev UI calls).
-func resolveRefs(ctx context.Context, r api.Registry, refs []*MiddlewareRef) ([]namedHooks, error) {
+func resolveRefs(ctx context.Context, r core.Registry, refs []*MiddlewareRef) ([]namedHooks, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}

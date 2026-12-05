@@ -49,7 +49,7 @@ import (
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
@@ -1272,14 +1272,14 @@ func toFloat(v any) float64 {
 
 // defineTestModel and defineTestTool register actions in one call, mirroring
 // the removed registry-taking ai.Define* helpers.
-func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
+func defineTestModel(r core.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
 	m := ai.NewModel(name, opts, withAnyConfig(fn))
-	m.Register(r)
+	registry.Register(r, m)
 	return m
 }
 
-func defineTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
+func defineTestTool[In, Out any](r core.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
-	t.Register(r)
+	registry.Register(r, t)
 	return t
 }

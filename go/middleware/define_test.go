@@ -20,11 +20,13 @@ import (
 	"context"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
-// Test-local define helpers: New* + Register in one call, mirroring the
-// removed registry-taking ai.Define* helpers so tests stay concise.
+// Test-local define helpers: New* + registry.Register in one call, mirroring
+// the removed registry-taking ai.Define* helpers so tests stay concise.
 
 // untypedModelFunc is a test model function that reads its config from the
 // request rather than taking it as a parameter.
@@ -37,20 +39,20 @@ func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
 	}
 }
 
-func registerTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
+func registerTestModel(r core.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
 	m := ai.NewModel(name, opts, withAnyConfig(fn))
-	m.Register(r)
+	registry.Register(r, m)
 	return m
 }
 
-func registerTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
+func registerTestTool[In, Out any](r core.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
-	t.Register(r)
+	registry.Register(r, t)
 	return t
 }
 
-func registerTestMiddleware[M ai.Middleware](r api.Registry, description string, prototype M) *ai.MiddlewareDesc {
+func registerTestMiddleware[M ai.Middleware](r core.Registry, description string, prototype M) *ai.MiddlewareDesc {
 	d := ai.NewMiddleware(description, prototype)
-	d.Register(r)
+	r.RegisterValue(base.MiddlewareRegistryPrefix+d.Name, d)
 	return d
 }

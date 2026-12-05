@@ -26,7 +26,7 @@ import (
 	"context"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // provider names the experimental middleware plugin and prefixes the
@@ -42,7 +42,7 @@ type Middleware struct{}
 
 func (p *Middleware) Name() string { return provider }
 
-func (p *Middleware) Init(ctx context.Context) ([]api.Action, error) { return nil, nil }
+func (p *Middleware) Init(ctx context.Context) ([]core.AnyAction, error) { return nil, nil }
 
 func (p *Middleware) Middlewares(ctx context.Context) ([]*ai.MiddlewareDesc, error) {
 	return []*ai.MiddlewareDesc{

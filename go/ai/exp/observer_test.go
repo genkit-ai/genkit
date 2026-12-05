@@ -26,7 +26,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 )
 
@@ -115,7 +114,7 @@ func TestObserverSeesAFailedCall(t *testing.T) {
 // from a model action that does not set Response.Request, without changing
 // the response its caller gets.
 func TestObserverFillsTheRequest(t *testing.T) {
-	raw := core.NewStreamingAction(api.ActionTypeModel, "test/raw", nil,
+	raw := core.NewStreamingAction(core.ActionTypeModel, "test/raw", nil,
 		func(ctx context.Context, req *ai.ModelRequest, cb core.StreamCallback[*ai.ModelResponseChunk]) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("raw")}, nil
 		})

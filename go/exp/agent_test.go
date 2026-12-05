@@ -30,7 +30,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
@@ -78,6 +78,25 @@ func TestLookupAgent(t *testing.T) {
 			t.Fatalf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
 	})
+}
+
+// An agent built without a registry and registered later reaches the Genkit
+// instance through its context, as one from DefineCustomAgent does.
+func TestRegisterActionSeedsAgentContext(t *testing.T) {
+	g := genkit.MustInit(context.Background())
+	var seeded bool
+	a := aix.NewCustomAgent("seeded",
+		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
+			seeded = genkit.FromContext(ctx) != nil
+			return sess.Result(), nil
+		})
+	genkit.RegisterAction(g, a)
+	if _, err := a.RunText(context.Background(), "hi"); err != nil {
+		t.Fatalf("RunText: %v", err)
+	}
+	if !seeded {
+		t.Error("genkit.FromContext() = nil in the agent, want the instance it is registered with")
+	}
 }
 
 // serveAgents mounts agents under /agents and returns the test server's base URL.
@@ -173,7 +192,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 	t.Run("carries the session across the inputs of one invocation", func(t *testing.T) {
 		// The registered agent action, as the Dev UI drives it: two inputs
 		// on one connection, each its own request to the server.
-		act := genkit.LookupAction(client, api.KeyFromName(api.ActionTypeAgent, "echo")).(api.BidiAction)
+		act := genkit.LookupAction(client, core.KeyFromName(core.ActionTypeAgent, "echo")).(core.AnyBidiAction)
 		conn, err := act.ConnectJSON(ctx, nil)
 		if err != nil {
 			t.Fatalf("ConnectJSON: %v", err)

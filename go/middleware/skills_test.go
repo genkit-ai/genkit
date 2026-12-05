@@ -28,7 +28,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
@@ -314,7 +314,7 @@ func TestSkillsToolReadFailureIsRecoverable(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newTestRegistry(t)
-	h.Tools[0].(api.Registerable).Register(r)
+	registry.Register(r, h.Tools[0].(core.AnyAction))
 
 	resp, err := h.WrapTool(ctx, &ai.ToolParams{
 		Tool:    h.Tools[0],
@@ -871,7 +871,7 @@ func seed(t *testing.T, h *ai.Hooks, msgs ...*ai.Message) {
 func activate(t *testing.T, h *ai.Hooks, name string) string {
 	t.Helper()
 	r := newTestRegistry(t)
-	h.Tools[0].(api.Registerable).Register(r)
+	registry.Register(r, h.Tools[0].(core.AnyAction))
 	out, err := h.Tools[0].RunRaw(ctx, map[string]any{"skillName": name})
 	if err != nil {
 		return err.Error()
@@ -1043,7 +1043,7 @@ func TestSkillsResourceReadIsConfinedToSkillDirectory(t *testing.T) {
 		t.Fatalf("read_skill_file was not registered; tools=%v", toolNames(h))
 	}
 	r := newTestRegistry(t)
-	read.(api.Registerable).Register(r)
+	registry.Register(r, read.(core.AnyAction))
 
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "references/api.md"})
 	if err != nil {
@@ -1087,7 +1087,7 @@ func TestSkillsResourceReadRefusesHiddenPaths(t *testing.T) {
 	h := mustHooks(t, &Skills{SkillPaths: []string{skillsDir}, AllowResourceAccess: true})
 	read := findTool(h, SkillResourceToolName)
 	r := newTestRegistry(t)
-	read.(api.Registerable).Register(r)
+	registry.Register(r, read.(core.AnyAction))
 
 	for _, bad := range []string{".git/config", ".env", "references/.secret", "references/../.env"} {
 		if got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": bad}); err == nil {
@@ -1169,7 +1169,7 @@ func TestSkillsResourceReadDescribesBinaryFiles(t *testing.T) {
 
 	h := mustHooks(t, &Skills{SkillPaths: []string{skillsDir}, AllowResourceAccess: true})
 	read := findTool(h, SkillResourceToolName)
-	read.(api.Registerable).Register(newTestRegistry(t))
+	registry.Register(newTestRegistry(t), read.(core.AnyAction))
 
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "assets/logo.png"})
 	if err != nil {
@@ -1640,7 +1640,7 @@ func TestSkillsSkillFSReadIsConfined(t *testing.T) {
 	if read == nil {
 		t.Fatalf("read_skill_file was not registered; tools=%v", toolNames(h))
 	}
-	read.(api.Registerable).Register(newTestRegistry(t))
+	registry.Register(newTestRegistry(t), read.(core.AnyAction))
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "references/api.md"})
 	if err != nil {
 		t.Fatalf("reading a bundled file failed: %v", err)

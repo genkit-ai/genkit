@@ -25,9 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
@@ -50,6 +47,61 @@ import (
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiFunc[In, Out, Stream, Init any] = func(ctx context.Context, init Init, inCh <-chan In, outCh chan<- Stream) (Out, error)
 
+// BidiJSONOptions carries the options for a JSON-encoded call to a bidi
+// action, used by both the one-shot [AnyBidiAction.RunBidiJSON] and the
+// streaming [AnyBidiAction.ConnectJSON]. It is the JSON counterpart of the
+// typed init argument. A nil value is equivalent to zero options. The struct
+// may gain fields over time; construct it by field name.
+//
+// Experimental: bidirectional streaming is experimental and subject to change.
+type BidiJSONOptions struct {
+	// Init is the JSON-encoded initial configuration for the call,
+	// decoded into the action's Init type and validated against its
+	// InitSchema. Empty or JSON-null means no init (the zero Init value).
+	Init json.RawMessage
+}
+
+// AnyBidiAction is implemented by actions that support bidirectional streaming.
+// Non-bidi actions do not implement this interface; callers may detect bidi
+// support with a type assertion. The descriptor's "bidi" metadata carries the
+// same signal for tooling that only sees serialized descriptors.
+//
+// Experimental: bidirectional streaming is experimental and subject to change.
+type AnyBidiAction interface {
+	AnyAction
+	// RunBidiJSON runs the bidi action as a single one-shot call: input is
+	// delivered as the only chunk on the input stream, outgoing chunks are
+	// forwarded to cb, and opts carries the session init. Input is required;
+	// only a streaming session can defer it past startup.
+	RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *BidiJSONOptions) (RunResult, error)
+	// ConnectJSON starts a bidirectional streaming session using
+	// JSON-encoded messages.
+	ConnectJSON(ctx context.Context, opts *BidiJSONOptions) (BidiJSONConnection, error)
+}
+
+// BidiJSONConnection is a JSON-encoded view of an active bidirectional
+// streaming session. It mirrors the typed [BidiConnection] API but works in
+// terms of json.RawMessage payloads, allowing generic transports (e.g. the
+// reflection API) to wire bidi actions without knowing their concrete types.
+//
+// Experimental: bidirectional streaming is experimental and subject to change.
+type BidiJSONConnection interface {
+	// Send encodes chunk as the action's In type and sends it to the action.
+	// A chunk that fails to decode or validate against the action's input
+	// schema fails the session: the error is returned and also becomes the
+	// session's terminal error, reported by Output. Transports that need
+	// per-chunk tolerance must validate before calling Send.
+	Send(chunk json.RawMessage) error
+	// Close signals that no more inputs will be sent.
+	Close() error
+	// Receive yields outgoing stream chunks encoded as JSON. The iterator
+	// completes when the action finishes.
+	Receive() iter.Seq2[json.RawMessage, error]
+	// Output returns the final output encoded as JSON, blocking until the
+	// action completes or the context is cancelled.
+	Output() (json.RawMessage, error)
+}
+
 // A BidiAction is a named, observable bidirectional streaming operation. It
 // receives an initial configuration of type Init when a session starts, then
 // consumes a stream of In messages while producing a stream of Stream chunks,
@@ -64,6 +116,7 @@ type BidiFunc[In, Out, Stream, Init any] = func(ctx context.Context, init Init, 
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiAction[In, Out, Stream, Init any] struct {
+	regBinder
 	*Action[In, Out, Stream]
 	bidiFn BidiFunc[In, Out, Stream, Init]
 }
@@ -88,7 +141,7 @@ type BidiActionOptions struct {
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 func NewBidiAction[In, Out, Stream, Init any](
-	atype api.ActionType,
+	atype ActionType,
 	name string,
 	opts *BidiActionOptions,
 	fn BidiFunc[In, Out, Stream, Init],
@@ -111,6 +164,7 @@ func NewBidiAction[In, Out, Stream, Init any](
 		}),
 		bidiFn: fn,
 	}
+	b.regBinder = base.NewRegisterBinder(b, func(r any) { b.register(r.(Registry)) })
 	// The embedded action's fn backs the promoted unary surface (Run,
 	// RunJSON): a one-shot session with the zero Init value.
 	b.Action.fn = b.oneShotFn(base.Zero[Init]())
@@ -119,11 +173,11 @@ func NewBidiAction[In, Out, Stream, Init any](
 	return b
 }
 
-// Register registers the bidi action with the given registry. It overrides
-// the embedded Action's Register so that the registry holds the BidiAction
-// itself; registry lookups must satisfy api.BidiAction.
-func (b *BidiAction[In, Out, Stream, Init]) Register(r api.Registry) {
-	// See Action.Register: the "dynamic" marker is dropped on
+// register registers the bidi action with the given registry. It overrides
+// the embedded Action's register so that the registry holds the BidiAction
+// itself; registry lookups must satisfy [AnyBidiAction].
+func (b *BidiAction[In, Out, Stream, Init]) register(r Registry) {
+	// See Action.register: the "dynamic" marker is dropped on
 	// definition-time registration only, into a fresh map.
 	if shouldStripDynamicMarker(b.desc.Metadata, r) {
 		b.desc.Metadata = withoutDynamicMarker(b.desc.Metadata)
@@ -208,18 +262,18 @@ func (b *BidiAction[In, Out, Stream, Init]) RunBidi(ctx context.Context, init In
 // input is absent or init fails to decode or validate.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
-func (b *BidiAction[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], opts *api.BidiJSONOptions) (api.RunResult, error) {
+func (b *BidiAction[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], opts *BidiJSONOptions) (RunResult, error) {
 	// A one-shot run with no input would start the function and run zero
 	// turns, so reject it with a clearer message than the schema failure
 	// it would otherwise hit (JSON null never satisfies an object input
 	// schema). Deferring input past startup is a streaming session
 	// capability; see ConnectJSON.
 	if !base.HasJSONValue(input) {
-		return api.RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
+		return RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
 	}
 	init, hasInit, err := b.decodeInit(opts)
 	if err != nil {
-		return api.RunResult{}, err
+		return RunResult{}, err
 	}
 	var spanInit any
 	if hasInit {
@@ -247,7 +301,7 @@ func (b *BidiAction[In, Out, Stream, Init]) Connect(ctx context.Context, init In
 // validate.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
-func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opts *api.BidiJSONOptions) (api.BidiJSONConnection, error) {
+func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opts *BidiJSONOptions) (BidiJSONConnection, error) {
 	init, hasInit, err := b.decodeInit(opts)
 	if err != nil {
 		return nil, err
@@ -255,7 +309,7 @@ func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opt
 	if err := b.validateInit(init); err != nil {
 		return nil, err
 	}
-	inputSchema, err := registry.ResolveSchema(b.registry, b.desc.InputSchema)
+	inputSchema, err := resolveSchema(b.registry, b.desc.InputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
 	}
@@ -295,12 +349,12 @@ func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opt
 // action with no InitSchema (e.g. a struct{} Init) resolves to a nil schema,
 // which UnmarshalAndNormalize accepts and normalizes structurally, matching the
 // input path's handling of a schemaless action.
-func (b *BidiAction[In, Out, Stream, Init]) decodeInit(opts *api.BidiJSONOptions) (Init, bool, error) {
+func (b *BidiAction[In, Out, Stream, Init]) decodeInit(opts *BidiJSONOptions) (Init, bool, error) {
 	var init Init
 	if opts == nil || !base.HasJSONValue(opts.Init) {
 		return init, false, nil
 	}
-	schema, err := registry.ResolveSchema(b.registry, b.desc.InitSchema)
+	schema, err := resolveSchema(b.registry, b.desc.InitSchema)
 	if err != nil {
 		return init, false, status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -327,7 +381,7 @@ func (b *BidiAction[In, Out, Stream, Init]) validateInit(init Init) error {
 	if isNilValue(init) {
 		return nil
 	}
-	schema, err := registry.ResolveSchema(b.registry, b.desc.InitSchema)
+	schema, err := resolveSchema(b.registry, b.desc.InitSchema)
 	if err != nil {
 		return status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -371,22 +425,6 @@ func (b *BidiAction[In, Out, Stream, Init]) startBidi(ctx context.Context, init 
 	})
 
 	return conn
-}
-
-// ResolveBidiActionFor returns the bidi action for the given name in the
-// registry, or nil if there is none.
-// It panics if the action is of the wrong type; plain actions resolve via
-// [ResolveActionFor].
-//
-// Experimental: bidirectional streaming is experimental and subject to change.
-func ResolveBidiActionFor[In, Out, Stream, Init any](r api.Registry, atype api.ActionType, name string) *BidiAction[In, Out, Stream, Init] {
-	provider, id := api.ParseName(name)
-	key := api.NewKey(atype, provider, id)
-	a := r.ResolveAction(key)
-	if a == nil {
-		return nil
-	}
-	return a.(*BidiAction[In, Out, Stream, Init])
 }
 
 // callBidiFn invokes the bidi function, converting a panic into an INTERNAL
@@ -778,6 +816,6 @@ func (b *bidiJSONConn[In, Out, Stream]) Output() (json.RawMessage, error) {
 }
 
 var (
-	_ api.Action     = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
-	_ api.BidiAction = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
+	_ AnyAction     = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
+	_ AnyBidiAction = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
 )

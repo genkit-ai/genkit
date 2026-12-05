@@ -26,7 +26,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -336,7 +336,7 @@ func (o *OpenAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAI) Init(ctx context.Context) ([]api.Action, error) {
+func (o *OpenAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 	apiKey := o.APIKey
 
 	// if api key is not set, get it from environment variable
@@ -474,19 +474,19 @@ func NewEmbedderRef(id string, config *TextEmbeddingConfig) ai.EmbedderRef {
 // completion models, such as davinci-coder-7b or curie:7b, which are left out
 // on any host. If the endpoint cannot be listed, the error is logged and
 // nothing is listed.
-func (o *OpenAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (o *OpenAI) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	actions, err := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(actions, func(a api.ActionDesc) bool {
+	return slices.DeleteFunc(actions, func(a core.ActionDesc) bool {
 		return !isChatModel(strings.TrimPrefix(a.Name, provider+"/"))
 	}), nil
 }
 
 // ResolveAction dynamically builds a model the OpenAI endpoint exposes,
 // described the same way [OpenAI.ListActions] describes it.
-func (o *OpenAI) ResolveAction(atype api.ActionType, id string) api.Action {
+func (o *OpenAI) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 	return compat_oai.ResolveModelAction(&o.openAICompatible, atype, id, o.modelOptions)
 }
 

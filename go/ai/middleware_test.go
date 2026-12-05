@@ -27,7 +27,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
@@ -113,7 +113,7 @@ func TestPluginStateCarriedThroughPrototype(t *testing.T) {
 
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{})
-	desc.Register(r)
+	registerMiddleware(r, desc)
 
 	// Simulate Dev UI JSON dispatch: ref.Config is a map, not a typed config.
 	refs := []*MiddlewareRef{{Name: "test/counter", Config: map[string]any{"label": "dev-ui"}}}
@@ -474,7 +474,7 @@ func TestMiddlewareFuncSerializedRequest(t *testing.T) {
 
 	// Replayed from that JSON, the ref has no closure behind it, and a
 	// middleware registered under the same name must not stand in for it.
-	NewMiddleware("impostor", inlineNamedConfig{}).Register(r)
+	registerMiddleware(r, NewMiddleware("impostor", inlineNamedConfig{}))
 	var replayed GenerateActionOptions
 	if err := json.Unmarshal(b, &replayed); err != nil {
 		t.Fatalf("unmarshal request: %v", err)
@@ -811,7 +811,7 @@ func TestWrapToolInterrupts(t *testing.T) {
 
 // defineCountingTool defines a tool that records how many times its function
 // body ran, so a test can tell a short-circuited call from a real one.
-func defineCountingTool(t *testing.T, r api.Registry, name string, calls *int32) AnyTool {
+func defineCountingTool(t *testing.T, r core.Registry, name string, calls *int32) AnyTool {
 	t.Helper()
 	return defineTool(r, name, "A test tool",
 		func(ctx context.Context, input struct {
@@ -898,7 +898,7 @@ func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 			}
 			span := toolSpans[0]
 			assertSpanAttr(t, span, "genkit:type", "action")
-			assertSpanAttr(t, span, "genkit:metadata:subtype", string(api.ActionTypeToolV2))
+			assertSpanAttr(t, span, "genkit:metadata:subtype", string(core.ActionTypeToolV2))
 			assertSpanAttr(t, span, "genkit:state", tt.wantState)
 			assertSpanAttr(t, span, "genkit:input", `{"value":"x"}`)
 		})
@@ -969,7 +969,7 @@ func TestWrapToolPassThroughEmitsSingleToolSpan(t *testing.T) {
 			// The short-circuit span is meant to be indistinguishable from
 			// this one, so pin them to the same shape from both sides.
 			assertSpanAttr(t, toolSpans[0], "genkit:type", "action")
-			assertSpanAttr(t, toolSpans[0], "genkit:metadata:subtype", string(api.ActionTypeToolV2))
+			assertSpanAttr(t, toolSpans[0], "genkit:metadata:subtype", string(core.ActionTypeToolV2))
 		})
 	}
 }

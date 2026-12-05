@@ -88,7 +88,7 @@ func TestDynamicResourceWithTemplate(t *testing.T) {
 	})
 
 	// Register the resource to set up tracing state properly
-	dynResource.Register(r)
+	registry.Register(r, dynResource)
 
 	// Test URI matching
 	if !dynResource.Matches("user://profile/123") {

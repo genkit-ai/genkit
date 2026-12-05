@@ -5,7 +5,7 @@
 // models and embedders through the Gemini Developer API ([GoogleAI], provider
 // "googleai") and Google Cloud Vertex AI ([VertexAI], provider "vertexai").
 //
-// Both plugins implement [api.DynamicPlugin] and resolve Gemini, Imagen, and
+// Both plugins implement [core.DynamicPlugin] and resolve Gemini, Imagen, and
 // embedder IDs served by the backend on demand when referenced with their
 // required "<provider>/<model-id>" prefix (for example,
 // "googleai/gemini-flash-latest" or "vertexai/gemini-3.8-flash"), including
@@ -41,7 +41,7 @@ import (
 	"cloud.google.com/go/auth/credentials"
 	"cloud.google.com/go/auth/httptransport"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 
@@ -67,7 +67,7 @@ func displayName(provider string) string {
 // GoogleAI is a Genkit plugin for the Google AI (Gemini Developer API) service
 // under the "googleai" provider prefix.
 //
-// It implements [api.DynamicPlugin] and resolves Gemini, Imagen, and embedder
+// It implements [core.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by the Gemini API on demand when referenced as "googleai/<id>"
 // (for example, ai.WithModelName("googleai/gemini-flash-latest")). Veo video
 // models resolve as background models via [VideoModelRef] and
@@ -123,7 +123,7 @@ type GoogleAI struct {
 // VertexAI is a Genkit plugin for Google Cloud Vertex AI under the "vertexai"
 // provider prefix.
 //
-// It implements [api.DynamicPlugin] and resolves Gemini, Imagen, and embedder
+// It implements [core.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by Vertex AI on demand when referenced as "vertexai/<id>"
 // (for example, ai.WithModelName("vertexai/gemini-3.8-flash")). Veo video
 // models resolve as background models via [VideoModelRef] and
@@ -284,7 +284,7 @@ func (v *VertexAI) customEndpointOnly() bool {
 // models and embedders are resolved on demand via "googleai/<id>" (see
 // [GoogleAI]). Configure [GoogleAI.Models] or [GoogleAI.Embedders] only to
 // override capabilities for a specific ID.
-func (ga *GoogleAI) Init(ctx context.Context) ([]api.Action, error) {
+func (ga *GoogleAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if ga.initted {
@@ -330,7 +330,7 @@ func (ga *GoogleAI) Init(ctx context.Context) ([]api.Action, error) {
 // models and embedders are resolved on demand via "vertexai/<id>" (see
 // [VertexAI]). Configure [VertexAI.Models] or [VertexAI.Embedders] only to
 // override capabilities for a specific ID.
-func (v *VertexAI) Init(ctx context.Context) ([]api.Action, error) {
+func (v *VertexAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.initted {

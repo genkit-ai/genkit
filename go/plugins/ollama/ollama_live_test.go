@@ -31,7 +31,7 @@ import (
 	ollamaPlugin "github.com/genkit-ai/genkit-go/plugins/ollama"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // The live test runs against the Ollama server OLLAMA_HOST names, with these
@@ -109,7 +109,7 @@ func TestPluginLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		i := slices.IndexFunc(actions, func(a api.ActionDesc) bool { return sameLiveModelName(a.Name, dynamic) })
+		i := slices.IndexFunc(actions, func(a core.ActionDesc) bool { return sameLiveModelName(a.Name, dynamic) })
 		if i < 0 {
 			t.Fatalf("ListActions() did not include %q; pull it first", dynamic)
 		}
@@ -176,7 +176,7 @@ func getLiveModelCapabilities(t *testing.T, ctx context.Context, serverAddress, 
 	return *showResp.Capabilities, true
 }
 
-func assertLiveCapabilities(t *testing.T, desc api.ActionDesc, capabilities []string, detected bool) {
+func assertLiveCapabilities(t *testing.T, desc core.ActionDesc, capabilities []string, detected bool) {
 	t.Helper()
 
 	modelMetadata, ok := desc.Metadata["model"].(map[string]any)

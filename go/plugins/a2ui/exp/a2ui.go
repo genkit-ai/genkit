@@ -27,7 +27,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/google/uuid"
 )
 
@@ -249,8 +249,8 @@ type A2UI struct{}
 // name of the [Surfaces] middleware.
 func (p *A2UI) Name() string { return provider }
 
-// Init implements [api.Plugin]. A2UI registers no actions.
-func (p *A2UI) Init(ctx context.Context) ([]api.Action, error) { return nil, nil }
+// Init implements [core.Plugin]. A2UI registers no actions.
+func (p *A2UI) Init(ctx context.Context) ([]core.AnyAction, error) { return nil, nil }
 
 // Middlewares implements [ai.MiddlewarePlugin], exposing the [Surfaces]
 // middleware descriptor to Genkit.

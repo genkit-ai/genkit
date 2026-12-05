@@ -32,7 +32,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
@@ -936,7 +935,7 @@ func TestAgent_TurnContext(t *testing.T) {
 	})
 }
 
-func defineCounterAgent(reg api.Registry, name string, opts ...AgentOption[testState]) *Agent[testState] {
+func defineCounterAgent(reg core.Registry, name string, opts ...AgentOption[testState]) *Agent[testState] {
 	return DefineCustomAgent(reg, name,
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			return nil, sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
@@ -955,7 +954,7 @@ func defineCounterAgent(reg api.Registry, name string, opts ...AgentOption[testS
 // defineLastGoodTestAgent defines a client- or server-managed echo agent
 // whose turn fails (with partial session mutations) when the user sends
 // "boom". Successful turns report [AgentFinishReasonStop].
-func defineLastGoodTestAgent(reg api.Registry, name string, opts ...AgentOption[testState]) *Agent[testState] {
+func defineLastGoodTestAgent(reg core.Registry, name string, opts ...AgentOption[testState]) *Agent[testState] {
 	return DefineCustomAgent(reg, name,
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			if err := sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
@@ -1185,7 +1184,7 @@ func TestAgent_CancelledTurn_ServerManagedWritesRowAtLastGoodState(t *testing.T)
 // defineCommittingFailureAgent is defineLastGoodTestAgent's counterpart for a
 // turn that fails holding state worth continuing from: it mutates the session
 // and returns a TurnResult alongside the error, which commits the turn.
-func defineCommittingFailureAgent(reg api.Registry, name string, opts ...AgentOption[testState]) *Agent[testState] {
+func defineCommittingFailureAgent(reg core.Registry, name string, opts ...AgentOption[testState]) *Agent[testState] {
 	return DefineCustomAgent(reg, name,
 		func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
 			return nil, sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
@@ -1620,7 +1619,7 @@ func TestAgent_JSONInitRejectsUnknownFields(t *testing.T) {
 	badInit := json.RawMessage(`{"bogus":true}`)
 
 	t.Run("ConnectJSON", func(t *testing.T) {
-		_, err := af.ConnectJSON(ctx, &api.BidiJSONOptions{Init: badInit})
+		_, err := af.ConnectJSON(ctx, &core.BidiJSONOptions{Init: badInit})
 		assertRejected(t, err)
 	})
 
@@ -1629,14 +1628,14 @@ func TestAgent_JSONInitRejectsUnknownFields(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal input: %v", err)
 		}
-		_, err = af.RunBidiJSON(ctx, input, nil, &api.BidiJSONOptions{Init: badInit})
+		_, err = af.RunBidiJSON(ctx, input, nil, &core.BidiJSONOptions{Init: badInit})
 		assertRejected(t, err)
 	})
 
 	// An empty init object declares no fields, so it passes validation and
 	// starts a fresh session.
 	t.Run("empty init accepted", func(t *testing.T) {
-		conn, err := af.ConnectJSON(ctx, &api.BidiJSONOptions{Init: json.RawMessage(`{}`)})
+		conn, err := af.ConnectJSON(ctx, &core.BidiJSONOptions{Init: json.RawMessage(`{}`)})
 		if err != nil {
 			t.Fatalf("ConnectJSON with empty init: %v", err)
 		}
@@ -3760,8 +3759,8 @@ func TestAgent_Detach_PendingThenComplete(t *testing.T) {
 // resolves compute-on-read status such as expired.
 func getSnapshotViaAction[State any](t *testing.T, reg *registry.Registry, agentName, snapshotID string) *SessionSnapshot[State] {
 	t.Helper()
-	action := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[State], struct{}](
-		reg, api.ActionTypeAgentSnapshot, agentName)
+	action := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[State], struct{}](
+		reg, core.ActionTypeAgentSnapshot, agentName)
 	if action == nil {
 		t.Fatalf("getSnapshot action not registered for %q", agentName)
 	}
@@ -5309,8 +5308,8 @@ func TestAgent_GetSnapshotAction_ReturnsTransformedState(t *testing.T) {
 
 	// Transform is action-layer behavior: invoke the registered action
 	// directly the way a non-Go client would.
-	action := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentSnapshot, "transformedFlow")
+	action := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentSnapshot, "transformedFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -5541,8 +5540,8 @@ func TestAgent_GetSnapshotAction_ReturnsFinishReason(t *testing.T) {
 		t.Fatalf("RunText: %v", err)
 	}
 
-	action := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentSnapshot, "finishReasonActionFlow")
+	action := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentSnapshot, "finishReasonActionFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -5575,8 +5574,8 @@ func TestAgent_GetSnapshotAction_BySessionID(t *testing.T) {
 		t.Fatalf("RunText resume: %v", err)
 	}
 
-	action := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentSnapshot, "getBySessionFlow")
+	action := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentSnapshot, "getBySessionFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -5673,18 +5672,18 @@ func TestAgent_GetSnapshotAction_NoStore(t *testing.T) {
 		},
 	)
 
-	getAction := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentSnapshot, "noStoreFlow")
+	getAction := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentSnapshot, "noStoreFlow")
 	if getAction != nil {
 		t.Error("getSnapshot action should NOT be registered without a store")
 	}
-	waitAction := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentWait, "noStoreFlow")
+	waitAction := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentWait, "noStoreFlow")
 	if waitAction != nil {
 		t.Error("waitForSnapshot action should NOT be registered without a store")
 	}
-	abortAction := core.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-		reg, api.ActionTypeAgentAbort, "noStoreFlow")
+	abortAction := registry.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
+		reg, core.ActionTypeAgentAbort, "noStoreFlow")
 	if abortAction != nil {
 		t.Error("abort action should NOT be registered without a store")
 	}
@@ -5892,13 +5891,13 @@ func TestAgent_AgentMetadata(t *testing.T) {
 
 	cases := []struct {
 		name        string
-		define      func(reg api.Registry, flowName string)
+		define      func(reg core.Registry, flowName string)
 		wantMgmt    AgentStateManagement
 		wantAbortab bool
 	}{
 		{
 			name: "no store → client-managed, not abortable",
-			define: func(reg api.Registry, flowName string) {
+			define: func(reg core.Registry, flowName string) {
 				DefineCustomAgent(reg, flowName, noopFn)
 			},
 			wantMgmt:    AgentStateManagementClient,
@@ -5906,7 +5905,7 @@ func TestAgent_AgentMetadata(t *testing.T) {
 		},
 		{
 			name: "store missing abort capabilities → server-managed, not abortable",
-			define: func(reg api.Registry, flowName string) {
+			define: func(reg core.Registry, flowName string) {
 				DefineCustomAgent(reg, flowName, noopFn,
 					WithSessionStore[testState](minimalStore[testState]{}))
 			},
@@ -5915,7 +5914,7 @@ func TestAgent_AgentMetadata(t *testing.T) {
 		},
 		{
 			name: "store with full capabilities → server-managed, abortable",
-			define: func(reg api.Registry, flowName string) {
+			define: func(reg core.Registry, flowName string) {
 				DefineCustomAgent(reg, flowName, noopFn,
 					WithSessionStore(newTestInMemStore[testState]()))
 			},
@@ -5931,9 +5930,9 @@ func TestAgent_AgentMetadata(t *testing.T) {
 			tc.define(reg, flowName)
 
 			// The registry holds the agent's bidi action under the agent key
-			// (see Agent.Register); resolve it as a plain api.Action and read
+			// (see Agent.Register); resolve it as a plain core.AnyAction and read
 			// its descriptor.
-			act := reg.LookupAction(api.NewKey(api.ActionTypeAgent, "", flowName))
+			act := reg.LookupAction(core.NewKey(core.ActionTypeAgent, "", flowName))
 			if act == nil {
 				t.Fatal("agent action not registered")
 			}
@@ -5961,9 +5960,9 @@ func TestAgent_AgentMetadata_StateSchema(t *testing.T) {
 	// custom state type, inferred the same way action input/output schemas
 	// are: a struct state yields an object schema with its fields; an
 	// unstructured `any` state yields none (omitted).
-	readMeta := func(t *testing.T, reg api.Registry, flowName string) AgentMetadata {
+	readMeta := func(t *testing.T, reg core.Registry, flowName string) AgentMetadata {
 		t.Helper()
-		act := reg.LookupAction(api.NewKey(api.ActionTypeAgent, "", flowName))
+		act := reg.LookupAction(core.NewKey(core.ActionTypeAgent, "", flowName))
 		if act == nil {
 			t.Fatal("agent action not registered")
 		}
@@ -6022,13 +6021,13 @@ func TestAgent_AbortAction_GatedOnCapabilities(t *testing.T) {
 			},
 			WithSessionStore(store),
 		)
-		getAction := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-			reg, api.ActionTypeAgentSnapshot, "fullCaps")
+		getAction := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+			reg, core.ActionTypeAgentSnapshot, "fullCaps")
 		if getAction == nil {
 			t.Error("getSnapshot action should be registered")
 		}
-		abortAction := core.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-			reg, api.ActionTypeAgentAbort, "fullCaps")
+		abortAction := registry.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
+			reg, core.ActionTypeAgentAbort, "fullCaps")
 		if abortAction == nil {
 			t.Error("abort action should be registered when store implements SnapshotSubscriber")
 		}
@@ -6042,19 +6041,19 @@ func TestAgent_AbortAction_GatedOnCapabilities(t *testing.T) {
 			},
 			WithSessionStore[testState](minimalStore[testState]{}),
 		)
-		getAction := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-			reg, api.ActionTypeAgentSnapshot, "minCaps")
+		getAction := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+			reg, core.ActionTypeAgentSnapshot, "minCaps")
 		if getAction == nil {
 			t.Error("getSnapshot action should be registered even when store lacks SnapshotSubscriber")
 		}
 		// Waiting needs no subscription: without one it re-reads the row.
-		waitAction := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-			reg, api.ActionTypeAgentWait, "minCaps")
+		waitAction := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+			reg, core.ActionTypeAgentWait, "minCaps")
 		if waitAction == nil {
 			t.Error("waitForSnapshot action should be registered even when store lacks SnapshotSubscriber")
 		}
-		abortAction := core.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-			reg, api.ActionTypeAgentAbort, "minCaps")
+		abortAction := registry.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
+			reg, core.ActionTypeAgentAbort, "minCaps")
 		if abortAction != nil {
 			t.Error("abort action should NOT be registered when store lacks SnapshotSubscriber")
 		}
@@ -6232,7 +6231,7 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 	)
 
 	reg2 := newTestRegistry(t)
-	af.Register(reg2)
+	registry.Register(reg2, af)
 	for _, key := range []string{"/agent/mover", "/agent-snapshot/mover", "/agent-abort/mover"} {
 		if reg2.LookupAction(key) == nil {
 			t.Errorf("action %q missing from the registry after Register", key)
@@ -6244,10 +6243,10 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 	// above and the route builders do), not by asserting an interface on the
 	// agent action.
 	runAction := reg2.LookupAction("/agent/mover")
-	if _, ok := runAction.(api.BidiAction); !ok {
-		t.Errorf("registered agent action = %T, want an api.BidiAction", runAction)
+	if _, ok := runAction.(core.AnyBidiAction); !ok {
+		t.Errorf("registered agent action = %T, want an core.AnyBidiAction", runAction)
 	}
-	if _, ok := runAction.(interface{ GetSnapshotAction() api.Action }); ok {
+	if _, ok := runAction.(interface{ GetSnapshotAction() core.AnyAction }); ok {
 		t.Error("registered agent action should be the bidi run action, not the Agent facade")
 	}
 }
@@ -6287,7 +6286,7 @@ func TestNewCustomAgent_UnregisteredUntilRegister(t *testing.T) {
 
 	// Registering later brings the whole unit into the registry.
 	reg := newTestRegistry(t)
-	af.Register(reg)
+	registry.Register(reg, af)
 	for _, key := range []string{"/agent/standalone", "/agent-snapshot/standalone", "/agent-abort/standalone"} {
 		if reg.LookupAction(key) == nil {
 			t.Errorf("action %q missing after Register", key)
@@ -6307,8 +6306,8 @@ func TestAgent_AbortAction_NotFound(t *testing.T) {
 		WithSessionStore(newTestInMemStore[testState]()),
 	)
 
-	abortAction := core.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-		reg, api.ActionTypeAgentAbort, "missingFlow")
+	abortAction := registry.ResolveActionFor[*AgentAbortRequest, *AgentAbortResponse, struct{}](
+		reg, core.ActionTypeAgentAbort, "missingFlow")
 	if abortAction == nil {
 		t.Fatal("abort action should be registered")
 	}
@@ -6445,8 +6444,8 @@ func TestAgent_StateTransform_ErrorFailsSnapshotReadClosed(t *testing.T) {
 	}
 
 	// The getSnapshot companion action fails the same way for non-Go clients.
-	action := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentSnapshot, "snapXformErr")
+	action := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentSnapshot, "snapXformErr")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -8724,8 +8723,8 @@ func TestAgent_GetSnapshotAction_ReturnsSessionID(t *testing.T) {
 		t.Fatal("expected session ID on output")
 	}
 
-	action := core.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, api.ActionTypeAgentSnapshot, "sessionActionFlow")
+	action := registry.ResolveActionFor[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
+		reg, core.ActionTypeAgentSnapshot, "sessionActionFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}

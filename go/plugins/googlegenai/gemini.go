@@ -32,7 +32,6 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
@@ -89,7 +88,7 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	// Image generation reads only the request's text prompt, so imagen models
 	// skip the media download the generateContent path does.
 	if mt == ModelTypeImagen {
-		return ai.NewModel(api.NewName(provider, id), &opts,
+		return ai.NewModel(core.NewName(provider, id), &opts,
 			func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateImagesConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 				return generateImage(ctx, client, id, input, &config, cb)
 			})
@@ -98,7 +97,7 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	// The Gemini API cannot download media from most HTTP(S) URLs.
 	download := opts.Supports != nil && opts.Supports.Media
 
-	return ai.NewModel(api.NewName(provider, id), &opts,
+	return ai.NewModel(core.NewName(provider, id), &opts,
 		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			if download {
 				if err := downloadMedia(ctx, input, maxDownloadBytes, needsDownload); err != nil {

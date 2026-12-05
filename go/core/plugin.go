@@ -14,16 +14,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package api
+package core
 
-import (
-	"context"
-)
+import "context"
 
 // Plugin is the interface implemented by types that extend Genkit's functionality.
 // Plugins are typically used to integrate external services like model providers,
 // vector databases, or monitoring tools.
-// They are registered and initialized via [WithPlugins] during [Init].
+// They are registered and initialized via genkit.WithPlugins during genkit.Init.
 type Plugin interface {
 	// Name returns the unique identifier for the plugin.
 	// This name is used for registration and lookup.
@@ -31,19 +29,19 @@ type Plugin interface {
 	// Init initializes the plugin and returns the actions to register. It is
 	// called once during genkit.Init, which fails with any error it returns.
 	// Report configuration problems, such as a missing API key, as errors.
-	Init(ctx context.Context) ([]Action, error)
+	Init(ctx context.Context) ([]AnyAction, error)
 }
 
 // DynamicPlugin is a [Plugin] that can dynamically resolve actions.
 type DynamicPlugin interface {
 	Plugin
 	// ListActions returns descriptors of the actions the plugin can resolve
-	// to [Action]s. It may call the provider's API, for example to list its
+	// to [AnyAction]s. It may call the provider's API, for example to list its
 	// models. When it returns an error, the descriptors it returns with the
 	// error are still listed, so a plugin can report a failed listing and
 	// still describe the actions it knows without one.
 	ListActions(ctx context.Context) ([]ActionDesc, error)
-	// ResolveAction resolves an action type and ID to a [Action]. id is the
+	// ResolveAction resolves an action type and ID to an [AnyAction]. id is the
 	// bare action ID: the registry has already parsed the key and matched the
 	// provider to this plugin, so the prefix is gone by the time it arrives.
 	// It returns nil when the plugin does not serve the action.
@@ -53,10 +51,10 @@ type DynamicPlugin interface {
 	// action runs, with the request's context.
 	//
 	// The registry registers the returned action and then looks up the
-	// requested key, so the action's Register may cover sibling keys beyond
+	// requested key, so the action's registration may cover sibling keys beyond
 	// the requested one. In particular, an action bundle (e.g. a background
-	// action, whose Register covers its start, check, and cancel actions) is
-	// the correct return value for a request for any of its component types;
+	// action, whose registration covers its start, check, and cancel actions)
+	// is the correct return value for a request for any of its component types;
 	// do not hand-roll a standalone action per component type.
-	ResolveAction(atype ActionType, id string) Action
+	ResolveAction(atype ActionType, id string) AnyAction
 }

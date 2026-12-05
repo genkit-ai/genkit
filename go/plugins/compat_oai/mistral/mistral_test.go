@@ -31,7 +31,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -859,7 +859,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	var names []string
-	var listed *api.ActionDesc
+	var listed *core.ActionDesc
 	gotDescs, err := plugin.ListActions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -958,7 +958,7 @@ func TestDynamicModelCapabilities(t *testing.T) {
 			before := listings
 			mu.Unlock()
 
-			action := plugin.ResolveAction(api.ActionTypeModel, tc.id)
+			action := plugin.ResolveAction(core.ActionTypeModel, tc.id)
 			if action == nil {
 				t.Fatalf("ResolveAction(%q) = nil", tc.id)
 			}

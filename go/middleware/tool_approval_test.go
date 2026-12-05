@@ -31,7 +31,7 @@ import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/google/go-cmp/cmp"
@@ -44,7 +44,7 @@ func defineToolModel(t *testing.T, r *registry.Registry, name string, fn untyped
 	}, fn)
 }
 
-func defineTool(t *testing.T, r api.Registry, name string) ai.AnyTool {
+func defineTool(t *testing.T, r core.Registry, name string) ai.AnyTool {
 	t.Helper()
 	return registerTestTool(r, name, "test tool",
 		func(ctx context.Context, input struct {
@@ -184,7 +184,7 @@ func TestToolApprovalInterruptIsTracedOnce(t *testing.T) {
 	if !ok {
 		t.Fatalf("span %q: missing attribute %q", "dangerous", subtypeKey)
 	}
-	if want := string(api.ActionTypeToolV2); subtype != want {
+	if want := string(core.ActionTypeToolV2); subtype != want {
 		t.Errorf("span %q: %s = %q, want %q", "dangerous", subtypeKey, subtype, want)
 	}
 }
@@ -440,7 +440,7 @@ func TestToolApprovalReleasesTheToolsOwnInterrupt(t *testing.T) {
 			}
 			return "completed", nil
 		})
-	transfer.Register(r)
+	registry.Register(r, transfer)
 	ta := &ToolApproval{} // deny all
 	registerTestMiddleware(r, "toolApproval", ta)
 	generate := func(opts ...ai.GenerateOption) (*ai.ModelResponse, error) {

@@ -32,15 +32,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal"
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
@@ -174,7 +173,7 @@ func startReflectionServer(ctx context.Context, g *Genkit, cfg reflectionConfig)
 	// Dev only: the file exists so a local CLI watching the same filesystem can
 	// discover this runtime. Nothing is watching in a container, the working
 	// directory is frequently read-only, and the failure here is fatal.
-	if api.CurrentEnvironment() == api.EnvironmentDev {
+	if base.CurrentEnvironment() == base.EnvironmentDev {
 		if err := s.writeRuntimeFile(advertisedReflectionAddr(s.Addr), cfg.secret); err != nil {
 			listener.Close()
 			return nil, fmt.Errorf("failed to write runtime file: %w", err)
@@ -699,7 +698,7 @@ func handleNotify() func(w http.ResponseWriter, r *http.Request) error {
 func handleListActions(g *Genkit) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		ads := listResolvableActions(r.Context(), g)
-		descMap := map[string]api.ActionDesc{}
+		descMap := map[string]core.ActionDesc{}
 		for _, d := range ads {
 			descMap[d.Key] = d
 		}
@@ -728,8 +727,8 @@ func handleListValues(g *Genkit) func(w http.ResponseWriter, r *http.Request) er
 }
 
 // listActions lists all the registered actions.
-func listActions(g *Genkit) []api.ActionDesc {
-	ads := []api.ActionDesc{}
+func listActions(g *Genkit) []core.ActionDesc {
+	ads := []core.ActionDesc{}
 
 	actions := g.reg.ListActions()
 	for _, a := range actions {
@@ -746,7 +745,7 @@ func listActions(g *Genkit) []api.ActionDesc {
 // listResolvableActions lists all the registered and resolvable actions.
 // Schema references in the descriptors are resolved to their concrete schemas
 // so that consumers (e.g., the Dev UI) don't have to perform secondary lookups.
-func listResolvableActions(ctx context.Context, g *Genkit) []api.ActionDesc {
+func listResolvableActions(ctx context.Context, g *Genkit) []core.ActionDesc {
 	ads := listActions(g)
 	keys := make(map[string]struct{}, len(ads))
 	for _, d := range ads {
@@ -755,7 +754,7 @@ func listResolvableActions(ctx context.Context, g *Genkit) []api.ActionDesc {
 
 	plugins := g.reg.ListPlugins()
 	for _, p := range plugins {
-		dp, ok := p.(api.DynamicPlugin)
+		dp, ok := p.(core.DynamicPlugin)
 		if !ok {
 			// Not all plugins are DynamicPlugins; skip if not.
 			continue
@@ -804,7 +803,7 @@ func logListFailure(ctx context.Context, g *Genkit, plugin string, err error) {
 // resolveDescSchemas best-effort resolves any "genkit:" schema references in
 // the descriptor's InputSchema and OutputSchema. Unresolvable references are
 // left as-is.
-func resolveDescSchemas(r api.Registry, desc *api.ActionDesc) {
+func resolveDescSchemas(r core.Registry, desc *core.ActionDesc) {
 	if resolved, err := registry.ResolveSchema(r, desc.InputSchema); err == nil {
 		desc.InputSchema = resolved
 	}

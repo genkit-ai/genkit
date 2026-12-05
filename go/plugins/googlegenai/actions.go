@@ -8,28 +8,28 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"google.golang.org/genai"
 )
 
 // ListActions lists all the actions supported by the Google AI plugin.
-func (ga *GoogleAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (ga *GoogleAI) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	return listActions(ctx, ga.gclient, ga.catalog())
 }
 
 // ListActions lists all the actions supported by the Vertex AI plugin.
-func (v *VertexAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (v *VertexAI) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	return listActions(ctx, v.gclient, v.catalog())
 }
 
 // listActions is the shared implementation for listing actions.
-func listActions(ctx context.Context, client *genai.Client, c catalog) ([]api.ActionDesc, error) {
+func listActions(ctx context.Context, client *genai.Client, c catalog) ([]core.ActionDesc, error) {
 	models, err := listGenaiModels(ctx, client)
 	if err != nil {
 		return nil, err
 	}
 
-	actions := []api.ActionDesc{}
+	actions := []core.ActionDesc{}
 
 	// Gemini and Imagen models
 	for _, name := range slices.Concat(models.gemini, models.imagen) {
@@ -51,25 +51,25 @@ func listActions(ctx context.Context, client *genai.Client, c catalog) ([]api.Ac
 }
 
 // ResolveAction resolves an action with the given ID.
-func (ga *GoogleAI) ResolveAction(atype api.ActionType, id string) api.Action {
+func (ga *GoogleAI) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 	return resolveAction(ga.gclient, ga.catalog(), atype, id)
 }
 
 // ResolveAction resolves an action with the given ID.
-func (v *VertexAI) ResolveAction(atype api.ActionType, id string) api.Action {
+func (v *VertexAI) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 	return resolveAction(v.gclient, v.catalog(), atype, id)
 }
 
 // resolveAction is the shared implementation for resolving actions.
-func resolveAction(client *genai.Client, c catalog, atype api.ActionType, id string) api.Action {
+func resolveAction(client *genai.Client, c catalog, atype core.ActionType, id string) core.AnyAction {
 	mt := ClassifyModel(id)
 
 	switch atype {
-	case api.ActionTypeEmbedder:
+	case core.ActionTypeEmbedder:
 		opts := c.embedderOptions(id)
 		return newEmbedder(client, id, &opts)
 
-	case api.ActionTypeModel:
+	case core.ActionTypeModel:
 		// Veo models should not be resolved as regular models
 		if mt == ModelTypeVeo {
 			return nil
@@ -79,12 +79,12 @@ func resolveAction(client *genai.Client, c catalog, atype api.ActionType, id str
 	// A background model is a bundle: registering it registers both its start
 	// and check actions. The registry registers what we return and then looks
 	// up the key it was asked for.
-	case api.ActionTypeBackgroundModel, api.ActionTypeCheckOperation:
+	case core.ActionTypeBackgroundModel, core.ActionTypeCheckOperation:
 		// The two keys differ: start is the bare model, and the check companion
 		// is the model plus the operation it performs. Strip the suffix to get
 		// back the model the companion belongs to.
 		modelID := id
-		if atype == api.ActionTypeCheckOperation {
+		if atype == core.ActionTypeCheckOperation {
 			modelID = strings.TrimSuffix(id, "/check")
 		}
 		if ClassifyModel(modelID) != ModelTypeVeo {

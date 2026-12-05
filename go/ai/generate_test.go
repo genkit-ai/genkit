@@ -29,7 +29,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
@@ -1024,7 +1024,7 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 
 	t.Run("wins over a registered model of the same name", func(t *testing.T) {
 		r := newTestRegistry(t)
-		scripted("registered").Register(r)
+		registry.Register(r, scripted("registered"))
 
 		resp, err := Generate(testCtx, r, WithModel(scripted("passed")), WithPrompt("hi"))
 		if err != nil {
@@ -3461,7 +3461,7 @@ func TestGenerateSpanRecordsAccumulatedMessages(t *testing.T) {
 	const turns = 3
 	want := []int{1, 3, 5}
 
-	setup := func(t *testing.T) (api.Registry, *tracingtest.Recorder) {
+	setup := func(t *testing.T) (core.Registry, *tracingtest.Recorder) {
 		t.Helper()
 		r := newTestRegistry(t)
 		defineFakeModel(t, r, fakeModelConfig{
@@ -3559,7 +3559,7 @@ func TestToolLoopLeavesEarlierRequestsAlone(t *testing.T) {
 // interruptedForResume runs a generate that stops on a tool interrupt and
 // returns the registry, the tool, and the interrupted response, ready for a
 // resuming call.
-func interruptedForResume(t *testing.T) (api.Registry, AnyTool, *ModelResponse) {
+func interruptedForResume(t *testing.T) (core.Registry, AnyTool, *ModelResponse) {
 	t.Helper()
 	r := childRegistry(t)
 	tool := defineTool(r, "conditional", "A tool that interrupts on request",
@@ -3682,7 +3682,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 
 	// loopSetup defines a model that always answers with a tool request and a
 	// tool that succeeds, so only the configured turn limit ends the loop.
-	loopSetup := func(t *testing.T) api.Registry {
+	loopSetup := func(t *testing.T) core.Registry {
 		t.Helper()
 		r := newTestRegistry(t)
 		defineFakeModel(t, r, fakeModelConfig{
@@ -3696,7 +3696,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 
 	// badJSONSetup defines a model whose final text does not parse against a
 	// requested JSON output schema.
-	badJSONSetup := func(t *testing.T) api.Registry {
+	badJSONSetup := func(t *testing.T) core.Registry {
 		t.Helper()
 		r := newTestRegistry(t)
 		defineFakeModel(t, r, fakeModelConfig{
@@ -4553,7 +4553,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 					Content: []*Part{NewMediaPart("image/png", "data:image/png;base64,AAA")},
 				}, nil
 			})
-		media.Register(r)
+		registry.Register(r, media)
 
 		defineFakeModel(t, r, fakeModelConfig{
 			name: "test/mediaAndPause",
@@ -4652,7 +4652,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 					Content: []*Part{NewMediaPart("image/png", "data:image/png;base64,BBB")},
 				}, nil
 			})
-		multiA.Register(r)
+		registry.Register(r, multiA)
 		toolB := defineTool(r, "toolB", "always interrupts",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				return "", interruptErr(map[string]any{"which": "B"})
@@ -4823,7 +4823,7 @@ func softToolErrors(tools ...string) Middleware {
 // softFailModel requests toolName on its first turn and answers the tool
 // response it then receives with "done", recording that response in *got
 // when got is not nil.
-func softFailModel(t *testing.T, r api.Registry, toolName string, got **Part) {
+func softFailModel(t *testing.T, r core.Registry, toolName string, got **Part) {
 	t.Helper()
 	defineFakeModel(t, r, fakeModelConfig{
 		name: "test/softFail",
@@ -5248,7 +5248,7 @@ func TestResumeRejectedBeforeAnyToolRuns(t *testing.T) {
 				func(ctx context.Context, _ map[string]any, res *confirmation) (string, error) {
 					return "", &base.ToolInterruptError{}
 				})
-			confirm.Register(r)
+			registry.Register(r, confirm)
 
 			res, err := Generate(testCtx, r,
 				WithModelName("test/twoInterrupts"), WithPrompt("go"), WithTools(charge, confirm))
@@ -5571,7 +5571,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 			return resp, err
 		}
 	}
-	setup := func(t *testing.T, turns int) api.Registry {
+	setup := func(t *testing.T, turns int) core.Registry {
 		t.Helper()
 		r := newTestRegistry(t)
 		defineFakeModel(t, r, fakeModelConfig{name: "test/usageModel", handler: usageModel(turns)})
@@ -5628,7 +5628,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 	})
 
 	// backup defines a second model that reports 100 input tokens per call.
-	backup := func(t *testing.T, r api.Registry) *Model {
+	backup := func(t *testing.T, r core.Registry) *Model {
 		t.Helper()
 		return defineFakeModel(t, r, fakeModelConfig{
 			name: "test/backup",

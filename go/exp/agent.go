@@ -21,7 +21,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 )
 
@@ -47,7 +47,7 @@ import (
 // (e.g. [aix.WithSessionStore], [aix.WithStateTransform]); pass an explicit
 // [State] only when no typed option is provided.
 //
-// The returned agent is an [api.BidiAction]; mount the routes that
+// The returned agent is an [core.AnyBidiAction]; mount the routes that
 // [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns to
 // serve it (and its snapshot companion actions) over HTTP, one turn per
 // request.
@@ -141,7 +141,7 @@ func DefinePromptAgent[State any](
 // Call [aix.SessionRunner.Run] to enter the turn loop, which blocks until the
 // client sends the next message.
 //
-// Like [DefineAgent], the returned agent is an [api.BidiAction] servable
+// Like [DefineAgent], the returned agent is an [core.AnyBidiAction] servable
 // via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] (or
 // [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
 // actions on [aix.Agent.GetSnapshotAction], [aix.Agent.WaitForSnapshotAction],
@@ -204,7 +204,7 @@ func DefineCustomAgent[State any](
 
 // DefineRemoteAgent registers an agent that a Genkit app in Go, JS, or Dart
 // serves over HTTP and returns its [aix.AgentHandle]. It is
-// [aix.NewRemoteAgent] followed by [aix.AgentHandle.Register]: url is the
+// [aix.DefineRemoteAgent] on g's registry: url is the
 // agent's turn route (e.g. "https://billing.internal/agents/billing"), and opts
 // configure the HTTP client, headers, and route URLs and declare what the agent
 // supports.
@@ -230,9 +230,7 @@ func DefineCustomAgent[State any](
 //	)
 func DefineRemoteAgent(g *genkit.Genkit, name, url string, opts ...aix.RemoteAgentOption) *aix.AgentHandle {
 	requireExperimental(g, "DefineRemoteAgent")
-	h := aix.NewRemoteAgent(name, url, opts...)
-	h.Register(genkitbridge.RegistryOf(g))
-	return h
+	return aix.DefineRemoteAgent(genkitbridge.RegistryOf(g), name, url, opts...)
 }
 
 // LookupAgent resolves an agent registered on g by name and returns its
@@ -253,15 +251,15 @@ func LookupAgent(g *genkit.Genkit, name string) *aix.AgentHandle {
 
 // ListAgents returns the actions of all agents registered with g, sorted by
 // name, for introspection. The list includes proxies for agents in other
-// services (see [aix.AgentHandle.Register]), which call those services with
+// services (see [DefineRemoteAgent]), which call those services with
 // this app's credentials. To serve agents over HTTP, pass each agent you
 // define to [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes]
 // rather than serving this list.
-func ListAgents(g *genkit.Genkit) []api.Action {
+func ListAgents(g *genkit.Genkit) []core.AnyAction {
 	reg := genkitbridge.RegistryOf(g)
-	agents := []api.Action{}
+	agents := []core.AnyAction{}
 	for _, act := range reg.ListActions() {
-		if act.Desc().Type == api.ActionTypeAgent {
+		if act.Desc().Type == core.ActionTypeAgent {
 			agents = append(agents, act)
 		}
 	}

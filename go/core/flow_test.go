@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package core
+package core_test
 
 import (
 	"context"
@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
@@ -37,11 +38,11 @@ func TestRunInFlow(t *testing.T) {
 	}
 
 	flow := defineFlow(r, "run", func(ctx context.Context, _ any) ([]int, error) {
-		g1, err := Run(ctx, "s1", stepf)
+		g1, err := core.Run(ctx, "s1", stepf)
 		if err != nil {
 			return nil, err
 		}
-		g2, err := Run(ctx, "s2", stepf)
+		g2, err := core.Run(ctx, "s2", stepf)
 		if err != nil {
 			return nil, err
 		}
@@ -73,12 +74,12 @@ func TestRunFlow(t *testing.T) {
 
 func TestFlowNameFromContext(t *testing.T) {
 	r := registry.New()
-	flows := []*Flow[struct{}, string, struct{}]{
+	flows := []*core.Flow[struct{}, string, struct{}]{
 		defineFlow(r, "DefineFlow", func(ctx context.Context, _ struct{}) (string, error) {
-			return FlowNameFromContext(ctx), nil
+			return core.FlowNameFromContext(ctx), nil
 		}),
-		defineStreamingFlow(r, "DefineStreamingFlow", func(ctx context.Context, _ struct{}, s StreamCallback[struct{}]) (string, error) {
-			return FlowNameFromContext(ctx), nil
+		defineStreamingFlow(r, "DefineStreamingFlow", func(ctx context.Context, _ struct{}, s core.StreamCallback[struct{}]) (string, error) {
+			return core.FlowNameFromContext(ctx), nil
 		}),
 	}
 	for _, flow := range flows {
@@ -97,7 +98,7 @@ func TestFlowNameFromContext(t *testing.T) {
 func TestFlowStream(t *testing.T) {
 	t.Run("streams values correctly", func(t *testing.T) {
 		r := registry.New()
-		f := defineStreamingFlow(r, "counter", func(ctx context.Context, n int, cb StreamCallback[int]) (int, error) {
+		f := defineStreamingFlow(r, "counter", func(ctx context.Context, n int, cb core.StreamCallback[int]) (int, error) {
 			for i := 0; i < n; i++ {
 				if err := cb(ctx, i); err != nil {
 					return 0, err
@@ -136,7 +137,7 @@ func TestFlowStream(t *testing.T) {
 
 	t.Run("yields error on flow failure", func(t *testing.T) {
 		r := registry.New()
-		f := defineStreamingFlow(r, "failing", func(ctx context.Context, input int, cb StreamCallback[int]) (int, error) {
+		f := defineStreamingFlow(r, "failing", func(ctx context.Context, input int, cb core.StreamCallback[int]) (int, error) {
 			return 0, status.Errorf(status.ErrInternal, "flow failed")
 		})
 
@@ -239,9 +240,9 @@ func TestFlowRunJSONTelemetry(t *testing.T) {
 func TestFlowNameFromContextOutsideFlow(t *testing.T) {
 	t.Run("returns empty string outside flow", func(t *testing.T) {
 		ctx := context.Background()
-		got := FlowNameFromContext(ctx)
+		got := core.FlowNameFromContext(ctx)
 		if got != "" {
-			t.Errorf("FlowNameFromContext outside flow = %q, want empty string", got)
+			t.Errorf("core.FlowNameFromContext outside flow = %q, want empty string", got)
 		}
 	})
 }
@@ -253,7 +254,7 @@ func TestRunNesting(t *testing.T) {
 	c := tracingtest.Capture(t)
 
 	flow := defineFlow(r, "nesting", func(ctx context.Context, _ any) (int, error) {
-		return Run(ctx, "step", func(ctx context.Context) (int, error) {
+		return core.Run(ctx, "step", func(ctx context.Context) (int, error) {
 			return tracing.RunInNewSpan(ctx, &tracing.SpanMetadata{Name: "inner"}, nil,
 				func(context.Context, any) (int, error) { return 1, nil })
 		})
@@ -273,7 +274,7 @@ func TestRunNesting(t *testing.T) {
 }
 
 func TestRunOutsideFlow(t *testing.T) {
-	_, err := Run(context.Background(), "step", func(context.Context) (int, error) {
+	_, err := core.Run(context.Background(), "step", func(context.Context) (int, error) {
 		return 42, nil
 	})
 	if err == nil {
