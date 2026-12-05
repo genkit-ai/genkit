@@ -144,9 +144,8 @@ func TestAuthMiddleware(t *testing.T) {
 
 func TestAuthFromContext(t *testing.T) {
 	t.Run("decodes a Dev UI auth object with its custom claims", func(t *testing.T) {
-		ctx := core.WithActionContext(context.Background(), core.ActionContext{
-			"auth": map[string]any{"sub": "user-42", "exp": float64(1733265000), "email": "ada@example.com"},
-		})
+		ctx := core.WithActionContextValue(context.Background(), "auth",
+			map[string]any{"sub": "user-42", "exp": float64(1733265000), "email": "ada@example.com"})
 		got, ok := AuthFromContext(ctx)
 		if !ok {
 			t.Fatal("AuthFromContext found no token")

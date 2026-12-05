@@ -32,11 +32,11 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal"
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 )
 
 // JSON-RPC 2.0 error codes.
@@ -519,7 +519,7 @@ func (s *reflectionServerV2) handleRunAction(ctx context.Context, req *jsonRPCMe
 		}
 	}
 
-	contextMap := core.ActionContext{}
+	contextMap := map[string]any{}
 	if params.Context != nil {
 		if err := json.Unmarshal(params.Context, &contextMap); err != nil {
 			s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid context: "+err.Error(), nil)
@@ -639,12 +639,12 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 	actionCtx = tracing.WithTelemetryCallback(actionCtx, rt.callback)
 
 	if params.Context != nil {
-		contextMap := core.ActionContext{}
+		contextMap := map[string]any{}
 		if err := json.Unmarshal(params.Context, &contextMap); err != nil {
 			s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid context: "+err.Error(), nil)
 			return
 		}
-		actionCtx = core.WithActionContext(actionCtx, contextMap)
+		actionCtx = actionctx.With(actionCtx, contextMap)
 	}
 
 	conn, err := bidi.ConnectJSON(actionCtx, &api.BidiJSONOptions{Init: params.Init})

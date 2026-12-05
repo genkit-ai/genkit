@@ -32,6 +32,7 @@ import (
 	"sync"
 
 	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 
 	"github.com/google/dotprompt/go/dotprompt"
@@ -949,7 +950,7 @@ func templateValue(v any) any {
 func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
 	// Prepare the context for rendering
 	templateContext := map[string]any{}
-	for name, value := range core.ActionContextFromContext(ctx) {
+	for name, value := range actionctx.From(ctx) {
 		templateContext[name] = templateValue(value)
 	}
 

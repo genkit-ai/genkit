@@ -32,9 +32,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
@@ -513,7 +513,7 @@ func handleRunAction(g *Genkit, activeActions *activeActionsMap) func(w http.Res
 			}
 		}
 
-		contextMap := core.ActionContext{}
+		contextMap := map[string]any{}
 		if body.Context != nil {
 			json.Unmarshal(body.Context, &contextMap)
 		}
@@ -833,7 +833,7 @@ func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawM
 	if action == nil {
 		return nil, status.Errorf(status.ErrActionNotFound, "action %q not found", key)
 	}
-	ctx = core.WithActionContext(ctx, runtimeContext)
+	ctx = actionctx.With(ctx, runtimeContext)
 
 	// Parse telemetry attributes if provided
 	if base.HasJSONValue(telemetryLabels) {

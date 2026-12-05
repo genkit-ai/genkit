@@ -1518,7 +1518,7 @@ func TestContextCompressionSummarizerCall(t *testing.T) {
 		return &ai.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: ai.FinishReasonStop}
 	}, &requests)
 	genkit.DefineModel(f.g, "test/authSummarizer", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		gotAuth = core.ActionContextFromContext(ctx)["auth"]
+		gotAuth, _ = core.ActionContextValue[any](ctx, "auth")
 		return &ai.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: ai.FinishReasonStop}, nil
 	})
 
@@ -1533,7 +1533,7 @@ func TestContextCompressionSummarizerCall(t *testing.T) {
 	}
 
 	// The summarizer runs with the caller's action context.
-	ctx := core.WithActionContext(context.Background(), core.ActionContext{"auth": map[string]any{"uid": "user-123"}})
+	ctx := core.WithActionContextValue(context.Background(), "auth", map[string]any{"uid": "user-123"})
 	if _, err := genkit.Generate(ctx, f.g,
 		ai.WithModel(f.model),
 		ai.WithMessages(userMsg("u1 "+strings.Repeat("X", 200)), modelMsg("m1 "+strings.Repeat("X", 200)), userMsg("u2")),

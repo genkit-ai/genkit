@@ -1012,9 +1012,12 @@ flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (strin
 
 ## Smaller changes
 
-- **`core.FromContext` is `core.ActionContextFromContext`.** The old name
-  did not say which context it returns, and `genkit.FromContext` returns a
-  `*Genkit`. To read one value as a Go type, use `core.ActionContextValue[T]`.
+- **The action context is read and written one value at a time.**
+  `core.FromContext`, `core.WithActionContext`, and the `core.ActionContext`
+  map type are removed. Add a value with `core.WithActionContextValue` and
+  read one with `core.ActionContextValue[T]`; `ActionContextValue[any]`
+  returns a value as stored. `core.FromContext` returned the stored map, so a
+  flow that wrote to it changed the values its caller's context held.
 - **`api.Registry` is sealed.** Only Genkit implements it, so Genkit can add
   a method to it in a minor release. A test that needs a registry calls
   `genkit.Init`.
