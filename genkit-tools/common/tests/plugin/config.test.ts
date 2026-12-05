@@ -23,6 +23,19 @@ describe('parseToolsConfig', () => {
     vi.restoreAllMocks();
   });
 
+  it('returns parsed config without warnings when no legacy evaluators field is present', () => {
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const parsed = parseToolsConfig({
+      builder: { cmd: 'npm run build' },
+    });
+
+    expect(parsed).toEqual({
+      builder: { cmd: 'npm run build' },
+    });
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it('strips legacy evaluators field with a targeted warning while preserving valid config', () => {
     const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
