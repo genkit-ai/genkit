@@ -29,7 +29,12 @@ import {
   shortToolName,
   stackTraceSpans,
 } from '../../src/utils/index.js';
-import { BASE_FLOW_SPAN_ID, MockTrace, makeSpan, makeTrace } from './trace.js';
+import {
+  BASE_FLOW_SPAN_ID,
+  MockTrace,
+  makeSpan,
+  makeTrace,
+} from '../fixtures/trace.js';
 
 const PRUNE_BASELINE_TRACE = makeTrace([
   makeSpan({

@@ -23,8 +23,8 @@ import type {
   Trajectory,
   TrajectoryBundle,
   TrajectoryStep,
-} from '../../../src/types/index.js';
-import { makeSpan, makeTrace } from '../trace.js';
+} from '../../src/types/index.js';
+import { makeSpan, makeTrace } from './trace.js';
 
 export { makeSpan, makeTrace };
 

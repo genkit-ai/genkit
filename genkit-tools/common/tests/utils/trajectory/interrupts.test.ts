@@ -28,7 +28,7 @@ import {
   makeSpan,
   makeToolSpan,
   makeTurnSpan,
-} from './mock_data.js';
+} from '../../fixtures/trajectory.js';
 
 describe('trajectory interrupt helpers', () => {
   describe('extractResumeDecisionsFromInput', () => {

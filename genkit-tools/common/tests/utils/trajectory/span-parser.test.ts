@@ -28,7 +28,11 @@ import {
   normalizeParts,
   takeMatchingByRefOrName,
 } from '../../../src/utils/trajectory/span-parser.js';
-import { makeModelSpan, makeSpan, makeTurnSpan } from './mock_data.js';
+import {
+  makeModelSpan,
+  makeSpan,
+  makeTurnSpan,
+} from '../../fixtures/trajectory.js';
 
 describe('trajectory span-parser helpers', () => {
   describe('hasCompatibleRef', () => {
