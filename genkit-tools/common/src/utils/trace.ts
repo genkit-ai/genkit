@@ -14,7 +14,50 @@
  * limitations under the License.
  */
 
-import type { NestedSpanData, SpanData, TraceData } from '../types/index.js';
+import type { RuntimeError } from '../types/error.js';
+import {
+  FinishReasonSchema,
+  type AgentInput,
+  type FinishReason,
+  type GenerationUsage,
+  type MessageData,
+  type NestedSpanData,
+  type Part,
+  type SpanData,
+  type ToolDefinition,
+  type TraceData,
+} from '../types/index.js';
+
+/** Parsed structure of a model span's `genkit:input` JSON attribute. */
+export interface ParsedModelInput {
+  tools?: Partial<ToolDefinition>[];
+  messages?: MessageData[];
+}
+
+/** Parsed structure of a span's `genkit:input` JSON attribute. */
+export type ParsedSpanInput = ParsedModelInput | AgentInput;
+
+/** Parsed structure of a span's `genkit:output` JSON attribute. */
+export interface ParsedSpanOutput {
+  message?: MessageData;
+  finishReason?: string;
+  finishMessage?: string;
+  usage?: GenerationUsage;
+  candidates?: Array<{
+    message?: MessageData;
+    finishReason?: string;
+    usage?: GenerationUsage;
+  }>;
+  error?: RuntimeError;
+}
+
+/** Normalized output extracted from a model execution span. */
+export interface ModelOutputData {
+  message?: MessageData;
+  finishReason?: FinishReason;
+  usage?: GenerationUsage;
+  error?: RuntimeError;
+}
 
 /** Options for {@link stackTraceSpans}. */
 export interface StackTraceSpansOptions {
@@ -148,6 +191,14 @@ export function parseSpanJson<T = unknown>(
   return val as T;
 }
 
+/** Parses a span JSON attribute and narrows it to a non-null, non-array object. */
+export function parseSpanObject<T extends object>(val: unknown): T | undefined {
+  const parsed = parseSpanJson<T>(val);
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as T)
+    : undefined;
+}
+
 /** Returns a span's `displayName` or `genkit:name` attribute. */
 export function getSpanName(span: SpanData): string {
   return (
@@ -192,6 +243,14 @@ export function isToolSpan(span: SpanData): boolean {
     hasSpanTypeOrSubtype(span, 'tool.v2') ||
     name.startsWith('/tool/') ||
     name.startsWith('/tool.v2/')
+  );
+}
+
+/** Checks whether a span represents a `tool.v2` (multipart) execution. */
+export function isToolV2Span(span: SpanData): boolean {
+  return (
+    hasSpanTypeOrSubtype(span, 'tool.v2') ||
+    getSpanName(span).startsWith('/tool.v2/')
   );
 }
 
@@ -257,4 +316,155 @@ export function extractSessionIdFromTrace(
       a.span.spanId.localeCompare(b.span.spanId)
   );
   return candidates[0]?.sid;
+}
+
+function toRuntimeError(err: {
+  status?: unknown;
+  message: string;
+  details?: unknown;
+}): RuntimeError {
+  return {
+    ...(typeof err.status === 'string' ? { status: err.status } : {}),
+    message: err.message,
+    ...(err.details !== undefined ? { details: err.details } : {}),
+  };
+}
+
+/** Extracts a `RuntimeError` from a span's structured `genkit:output.error` or failure status. */
+export function extractSpanRuntimeError(
+  span: SpanData,
+  fallbackMessage: string,
+  out?: ParsedSpanOutput
+): RuntimeError | undefined {
+  if (out?.error && typeof out.error.message === 'string') {
+    return toRuntimeError(out.error);
+  }
+  if (getSpanStatus(span) === '✖') {
+    const rawErrAttr = parseSpanJson<unknown>(
+      span.attributes?.['genkit:error']
+    );
+    if (
+      rawErrAttr &&
+      typeof rawErrAttr === 'object' &&
+      'message' in rawErrAttr &&
+      typeof (rawErrAttr as { message?: unknown }).message === 'string'
+    ) {
+      return toRuntimeError(rawErrAttr as RuntimeError);
+    }
+    return {
+      message:
+        span.status?.message ||
+        (typeof rawErrAttr === 'string' ? rawErrAttr : undefined) ||
+        out?.finishMessage ||
+        fallbackMessage,
+    };
+  }
+  return undefined;
+}
+
+function normalizeFinishReason(
+  finishReason?: string,
+  error?: RuntimeError
+): FinishReason | undefined {
+  if (error || finishReason === 'failed') return 'failed';
+  if (finishReason === 'cancelled') return 'aborted';
+  if (finishReason === undefined) return undefined;
+  const parsed = FinishReasonSchema.safeParse(finishReason);
+  return parsed.success ? parsed.data : 'unknown';
+}
+
+/**
+ * Extracts the output message, normalized finish reason, token usage, and error from a model span.
+ */
+export function getModelOutputData(modelSpan: SpanData): ModelOutputData {
+  const out = parseSpanObject<ParsedSpanOutput>(
+    modelSpan.attributes?.['genkit:output']
+  );
+  const candidate = out?.candidates?.[0];
+  const error = extractSpanRuntimeError(
+    modelSpan,
+    'Model execution failed',
+    out
+  );
+  return {
+    message: out?.message ?? candidate?.message,
+    finishReason: normalizeFinishReason(
+      out?.finishReason ?? candidate?.finishReason,
+      error
+    ),
+    usage: out?.usage ?? candidate?.usage,
+    error,
+  };
+}
+
+/** Normalizes a candidate message content array into valid Part objects. */
+export function normalizeParts(content: unknown): Part[] {
+  if (!Array.isArray(content)) {
+    return typeof content === 'string' ? [{ text: content }] : [];
+  }
+  return content
+    .map((p) => (typeof p === 'string' ? { text: p } : p))
+    .filter((p): p is Part =>
+      Boolean(p && typeof p === 'object' && !Array.isArray(p))
+    );
+}
+
+/** Extracts text from an array of Parts. */
+export function extractTextFromParts(parts: Part[] | undefined): string {
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+}
+
+/** Parses `output` and optional `content` parts from a tool execution span. */
+export function parseToolSpanResult(span?: SpanData): {
+  output?: unknown;
+  content?: Part[];
+} {
+  const parsed = parseSpanJson(span?.attributes?.['genkit:output']);
+  if (
+    span &&
+    isToolV2Span(span) &&
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    ('output' in parsed || 'content' in parsed || 'metadata' in parsed)
+  ) {
+    const envelope = parsed as { output?: unknown; content?: unknown };
+    const content = Array.isArray(envelope.content)
+      ? normalizeParts(envelope.content)
+      : undefined;
+    return {
+      output: envelope.output,
+      ...(content && content.length > 0 ? { content } : {}),
+    };
+  }
+  return parsed !== undefined ? { output: parsed } : {};
+}
+
+/** Sums GenerationUsage records across multiple steps or trajectories. */
+export function aggregateUsage(
+  usages: Array<GenerationUsage | undefined>
+): GenerationUsage | undefined {
+  const result: Record<string, unknown> = {};
+  const custom: Record<string, number> = {};
+  for (const u of usages) {
+    if (!u) continue;
+    for (const [k, v] of Object.entries(u)) {
+      if (typeof v === 'number') {
+        result[k] = ((result[k] as number) ?? 0) + v;
+      } else if (k === 'custom' && v && typeof v === 'object') {
+        for (const [ck, cv] of Object.entries(v as Record<string, unknown>)) {
+          if (typeof cv === 'number') custom[ck] = (custom[ck] ?? 0) + cv;
+        }
+      }
+    }
+  }
+  if (Object.keys(custom).length > 0) result.custom = custom;
+  return Object.keys(result).length > 0
+    ? (result as GenerationUsage)
+    : undefined;
 }

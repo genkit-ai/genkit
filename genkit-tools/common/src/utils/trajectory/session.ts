@@ -15,35 +15,19 @@
  */
 
 import type {
-  NestedSpanData,
   ToolDefinition,
   TraceData,
   Trajectory,
-  TrajectoryAction,
   TrajectoryBundle,
   TrajectoryStep,
 } from '../../types/index.js';
+import { aggregateUsage } from '../trace.js';
 import {
-  isToolSpan,
-  shortToolName,
-  sortSpansChronologically,
-  stackTraceSpans,
-} from '../trace.js';
-import { extractTrajectoryFromTrace } from './extract.js';
-import {
-  claimRestartedToolSpan,
-  collectScopeResumeDecisions,
-  resolveInTraceInterruptResume,
-  type ResumeDecision,
-} from './interrupts.js';
-import {
-  aggregateUsage,
-  hasCompatibleRef,
+  extractTrajectoryFromTrace,
   isExcludedFromTrajectory,
-  parseSpanObject,
-  type ParsedSpanInput,
-} from './span-parser.js';
-import { isSyntheticActionId, parseToolSpanResult } from './tool-pairing.js';
+  isSyntheticActionId,
+} from './extract.js';
+import { pairCrossTraceInterruptResumes } from './interrupts.js';
 
 function deduplicateTools(roots: Trajectory[]): ToolDefinition[] {
   const toolsByName = new Map<string, ToolDefinition>();
@@ -284,252 +268,6 @@ export function mergeTrajectoryBundles(
   return mergeSortedTrajectoryBundles(sortedBundles);
 }
 
-interface TraceResumeContext {
-  resumeDecisions: ResumeDecision[];
-  restartedToolSpans: NestedSpanData[];
-  claimedToolSpanIds: Set<string>;
-}
-
-function collectPrunedTraceSpans(trace: TraceData): NestedSpanData[] {
-  const prunedRoot = stackTraceSpans(trace, {
-    exclude: isExcludedFromTrajectory,
-  });
-  if (!prunedRoot) return [];
-  const spans: NestedSpanData[] = [];
-  const walk = (node: NestedSpanData) => {
-    spans.push(node);
-    for (const child of node.spans ?? []) {
-      walk(child);
-    }
-  };
-  walk(prunedRoot);
-  sortSpansChronologically(spans);
-  return spans;
-}
-
-function extractTraceResumeContext(
-  trace: TraceData
-): TraceResumeContext | undefined {
-  const spans = collectPrunedTraceSpans(trace);
-  const inputs = spans
-    .filter((s) => !isToolSpan(s))
-    .map((s) =>
-      parseSpanObject<ParsedSpanInput>(s.attributes?.['genkit:input'])
-    )
-    .filter((i): i is ParsedSpanInput => i !== undefined);
-  const resumeDecisions = collectScopeResumeDecisions(inputs);
-  if (resumeDecisions.length === 0) return undefined;
-
-  const restartedToolSpans = spans.filter(
-    (s) =>
-      isToolSpan(s) && s.attributes?.['genkit:metadata:resumed'] !== undefined
-  );
-  return {
-    resumeDecisions,
-    restartedToolSpans,
-    claimedToolSpanIds: new Set<string>(),
-  };
-}
-
-function getActionRef(
-  action: TrajectoryAction,
-  step: TrajectoryStep
-): string | undefined {
-  return isSyntheticActionId(action.actionId, step.spanId)
-    ? undefined
-    : action.actionId;
-}
-
-function serializePayload(payload: unknown): string | undefined {
-  return payload !== undefined ? JSON.stringify(payload) : undefined;
-}
-
-function consumeResolvedResumes(
-  traceId: string,
-  traceIdx: number,
-  traceOrder: ReadonlyMap<string, number>,
-  trajectories: Record<string, Trajectory>,
-  ctx: TraceResumeContext
-): void {
-  // First remove stale historical decisions carried in cumulative message history
-  // whose explicit `ref` was already resumed in an earlier trace.
-  for (const traj of Object.values(trajectories)) {
-    for (const step of traj.steps) {
-      const stepOrder = step.traceId
-        ? (traceOrder.get(step.traceId) ?? -1)
-        : -1;
-      if (stepOrder < 0 || stepOrder >= traceIdx) continue;
-      for (const action of step.actions) {
-        if (action.status !== 'interrupted' || !action.resume) continue;
-        const reqRef = getActionRef(action, step);
-        if (!reqRef) continue;
-        for (let i = ctx.resumeDecisions.length - 1; i >= 0; i--) {
-          if (ctx.resumeDecisions[i].ref === reqRef) {
-            ctx.resumeDecisions.splice(i, 1);
-          }
-        }
-      }
-    }
-  }
-
-  // Then consume decisions and restarted spans already matched in-trace inside `traceId`.
-  for (const traj of Object.values(trajectories)) {
-    for (const step of traj.steps) {
-      if (step.traceId !== traceId) continue;
-      for (const action of step.actions) {
-        if (action.status !== 'interrupted' || !action.resume) continue;
-        const reqRef = getActionRef(action, step);
-        const reqShortName = shortToolName(action.name);
-        const payloadJson = serializePayload(action.resume.payload);
-        const matchesAction = (d: ResumeDecision) =>
-          d.strategy === action.resume!.strategy &&
-          shortToolName(d.name) === reqShortName &&
-          serializePayload(d.payload) === payloadJson;
-        let idx = ctx.resumeDecisions.findIndex(
-          (d) => d.ref === reqRef && matchesAction(d)
-        );
-        if (idx < 0) {
-          idx = ctx.resumeDecisions.findIndex(
-            (d) => hasCompatibleRef(reqRef, d.ref) && matchesAction(d)
-          );
-        }
-        if (idx >= 0) {
-          ctx.resumeDecisions.splice(idx, 1);
-          if (action.resume.strategy === 'restart') {
-            claimRestartedToolSpan(
-              reqShortName,
-              ctx.restartedToolSpans,
-              ctx.claimedToolSpanIds,
-              step.startTime
-            );
-          }
-        }
-      }
-    }
-  }
-}
-
-function resolveCrossTraceAction(
-  action: TrajectoryAction,
-  step: TrajectoryStep,
-  ctx: TraceResumeContext,
-  exactRefOnly: boolean
-): TrajectoryAction | undefined {
-  if (action.status !== 'interrupted' || action.resume !== undefined) {
-    return undefined;
-  }
-  const reqRef = getActionRef(action, step);
-  if (
-    exactRefOnly &&
-    (!reqRef || !ctx.resumeDecisions.some((d) => d.ref === reqRef))
-  ) {
-    return undefined;
-  }
-  const resolved = resolveInTraceInterruptResume({
-    reqRef,
-    reqShortName: shortToolName(action.name),
-    resumeDecisions: ctx.resumeDecisions,
-    toolSpans: ctx.restartedToolSpans,
-    claimedToolSpanIds: ctx.claimedToolSpanIds,
-    actionOutput: action.output,
-    actionContent: action.content,
-    afterTimestamp: step.startTime,
-  });
-  if (!resolved.resumeInfo) return undefined;
-
-  let resolvedOutput = resolved.resolvedOutput;
-  let resolvedContent = resolved.resolvedContent;
-  if (resolved.restartedSpan) {
-    const restarted = parseToolSpanResult(resolved.restartedSpan);
-    resolvedOutput ??= restarted.output;
-    resolvedContent ??= restarted.content;
-  }
-  return {
-    ...action,
-    ...(resolvedOutput !== undefined ? { output: resolvedOutput } : {}),
-    ...(resolvedContent ? { content: resolvedContent } : {}),
-    resume: resolved.resumeInfo,
-  };
-}
-
-function pairTrajectorySteps(
-  traj: Trajectory,
-  traceOrder: ReadonlyMap<string, number>,
-  targetOrder: number,
-  ctx: TraceResumeContext,
-  exactRefOnly: boolean
-): Trajectory | undefined {
-  let updatedSteps: TrajectoryStep[] | undefined;
-  for (let s = traj.steps.length - 1; s >= 0; s--) {
-    const step = traj.steps[s];
-    const stepOrder = step.traceId ? (traceOrder.get(step.traceId) ?? -1) : -1;
-    if (stepOrder !== targetOrder) continue;
-
-    let updatedActions: TrajectoryAction[] | undefined;
-    for (let a = 0; a < step.actions.length; a++) {
-      const resolvedAction = resolveCrossTraceAction(
-        step.actions[a],
-        step,
-        ctx,
-        exactRefOnly
-      );
-      if (resolvedAction) {
-        updatedActions ??= step.actions.slice();
-        updatedActions[a] = resolvedAction;
-      }
-    }
-    if (updatedActions) {
-      updatedSteps ??= traj.steps.slice();
-      updatedSteps[s] = { ...step, actions: updatedActions };
-    }
-  }
-  return updatedSteps ? { ...traj, steps: updatedSteps } : undefined;
-}
-
-function pairCrossTraceInterruptResumes(
-  sortedTraces: TraceData[],
-  bundle: TrajectoryBundle
-): TrajectoryBundle {
-  const traceOrder = new Map(sortedTraces.map((t, idx) => [t.traceId, idx]));
-  const trajectories = { ...bundle.trajectories };
-
-  for (let traceIdx = 1; traceIdx < sortedTraces.length; traceIdx++) {
-    const trace = sortedTraces[traceIdx];
-    const ctx = extractTraceResumeContext(trace);
-    if (!ctx) continue;
-
-    consumeResolvedResumes(
-      trace.traceId,
-      traceIdx,
-      traceOrder,
-      trajectories,
-      ctx
-    );
-    if (ctx.resumeDecisions.length === 0) continue;
-
-    for (const exactRefOnly of [true, false]) {
-      if (ctx.resumeDecisions.length === 0) break;
-      for (let targetOrder = traceIdx - 1; targetOrder >= 0; targetOrder--) {
-        if (ctx.resumeDecisions.length === 0) break;
-        for (const [trajId, traj] of Object.entries(trajectories)) {
-          const updated = pairTrajectorySteps(
-            traj,
-            traceOrder,
-            targetOrder,
-            ctx,
-            exactRefOnly
-          );
-          if (updated) {
-            trajectories[trajId] = updated;
-          }
-        }
-      }
-    }
-  }
-
-  return { ...bundle, trajectories };
-}
-
 /**
  * Extracts and merges multiple `TraceData` objects from the same session into
  * a single chronological `TrajectoryBundle`.
@@ -552,6 +290,7 @@ export function extractTrajectoryFromTraces(
   const merged = mergeSortedTrajectoryBundles(entries.map((e) => e.bundle));
   return pairCrossTraceInterruptResumes(
     entries.map((e) => e.trace),
-    merged
+    merged,
+    { exclude: isExcludedFromTrajectory, isSyntheticActionId }
   );
 }
