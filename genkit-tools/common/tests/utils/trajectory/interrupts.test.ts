@@ -19,8 +19,10 @@ import type { NestedSpanData } from '../../../src/types/index.js';
 import {
   collectScopeResumeDecisions,
   extractResumeDecisionsFromInput,
+  hasCompatibleRef,
   isEnclosingTurnInterrupted,
   resolveToolInterrupt,
+  takeMatchingByRefOrName,
 } from '../../../src/utils/trajectory/interrupts.js';
 import {
   makeAgentSpan,
@@ -31,6 +33,75 @@ import {
 } from '../../fixtures/trajectory.js';
 
 describe('trajectory interrupt helpers', () => {
+  describe('hasCompatibleRef', () => {
+    it.each([
+      {
+        name: 'matching refs',
+        reqRef: 'ref-1',
+        candidateRef: 'ref-1',
+        expected: true,
+      },
+      {
+        name: 'missing candidate ref',
+        reqRef: 'ref-1',
+        candidateRef: undefined,
+        expected: true,
+      },
+      {
+        name: 'conflicting refs',
+        reqRef: 'ref-1',
+        candidateRef: 'ref-2',
+        expected: false,
+      },
+    ])('returns $expected for $name', ({ reqRef, candidateRef, expected }) => {
+      expect(hasCompatibleRef(reqRef, candidateRef)).toBe(expected);
+    });
+  });
+
+  describe('takeMatchingByRefOrName', () => {
+    const makeItems = () => [
+      { ref: 'ref-a', name: '/tool/search' },
+      { ref: 'ref-b', name: '/tool/search' },
+      { ref: undefined, name: '/tool.v2/mcp/lookup' },
+    ];
+
+    it('matches by exact ref', () => {
+      expect(
+        takeMatchingByRefOrName(
+          makeItems(),
+          'ref-b',
+          'search',
+          (i) => i.ref,
+          (i) => i.name
+        )?.ref
+      ).toBe('ref-b');
+    });
+
+    it('returns undefined on conflicting refs instead of falling back to name', () => {
+      expect(
+        takeMatchingByRefOrName(
+          makeItems(),
+          'ref-missing',
+          'search',
+          (i) => i.ref,
+          (i) => i.name
+        )
+      ).toBeUndefined();
+    });
+
+    it('falls back to short tool name when candidate ref is undefined', () => {
+      expect(
+        takeMatchingByRefOrName(
+          makeItems(),
+          'ref-c',
+          'lookup',
+          (i) => i.ref,
+          (i) => i.name
+        )?.name
+      ).toBe('/tool.v2/mcp/lookup');
+    });
+  });
+
   describe('extractResumeDecisionsFromInput', () => {
     it('normalizes multipart respond content and omits empty content arrays', () => {
       const decisions = extractResumeDecisionsFromInput({
