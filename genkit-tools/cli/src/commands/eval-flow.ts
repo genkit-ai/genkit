@@ -42,8 +42,9 @@ import { Command, Option } from 'commander';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
   runWithManager,
-} from '../utils/manager-utils';
-import { parseJson, parsePositiveInt } from '../utils/option-parsers';
+} from '../utils/manager-utils.js';
+import { parseJson, parsePositiveInt } from '../utils/option-parsers.js';
+import { writeStderr } from '../utils/output.js';
 
 interface EvalFlowRunCliOptions {
   /** --experimental-auth. */
@@ -165,7 +166,7 @@ export const evalFlow = new Command('eval:flow')
               : `No evaluators found in your app`
           );
         }
-        logger.info(
+        writeStderr(
           `Using evaluators: ${evaluatorActions.map((action) => action.name).join(',')}`
         );
 
@@ -179,7 +180,7 @@ export const evalFlow = new Command('eval:flow')
         const sourceType = getSourceType(actualData, options.input);
         let targetDatasetMetadata;
         if (sourceType === SourceType.DATASET) {
-          const datasetStore = await getDatasetStore();
+          const datasetStore = getDatasetStore();
           const datasetMetadatas = await datasetStore.listDatasets();
           targetDatasetMetadata = datasetMetadatas.find(
             (d: DatasetMetadata) => d.datasetId === options.input
@@ -220,13 +221,13 @@ export const evalFlow = new Command('eval:flow')
 
         const toolsInfo = manager.getMostRecentDevUI();
         if (toolsInfo) {
-          logger.info(
+          writeStderr(
             clc.green(
               `\nView the evaluation results at: ${toolsInfo.url}/evaluate/${evalRun.key.evalRunId}`
             )
           );
         } else {
-          logger.info(`${clc.cyan('Evaluation ID:')} ${evalRun.key.evalRunId}`);
+          writeStderr(`${clc.cyan('Evaluation ID:')} ${evalRun.key.evalRunId}`);
         }
       };
 
@@ -266,20 +267,24 @@ async function readInputs(
       try {
         return await loadInferenceDatasetFile(input!);
       } catch (e) {
-        throw new Error(`Error parsing the input from file. Error: ${e}`);
+        throw new Error(`Error parsing the input from file. Error: ${e}`, {
+          cause: e,
+        });
       }
-    case SourceType.DATASET:
-      const datasetStore = await getDatasetStore();
+    case SourceType.DATASET: {
+      const datasetStore = getDatasetStore();
       const data = await datasetStore.getDataset(input!);
       parsedData = data;
       break;
+    }
   }
 
   try {
     return DatasetSchema.parse(parsedData);
   } catch (e) {
     throw new Error(
-      `Error parsing the input. Please provide an array of inputs for the flow or a ${EVAL_FLOW_SCHEMA} object. Error: ${e}`
+      `Error parsing the input. Please provide an array of inputs for the flow or a ${EVAL_FLOW_SCHEMA} object. Error: ${e}`,
+      { cause: e }
     );
   }
 }

@@ -25,6 +25,7 @@ import type {
   Role,
 } from 'genkit';
 import { Message as GenkitMessage } from 'genkit';
+import { logger } from 'genkit/logging';
 import type { ToolDefinition } from 'genkit/model';
 
 import {
@@ -33,6 +34,7 @@ import {
   MediaSchema,
   MediaType,
   MediaTypeSchema,
+  type ClaudeConfig,
   type RunnerConstructorParams,
   type ThinkingConfig,
 } from '../types.js';
@@ -48,6 +50,38 @@ import {
   RunnerToolResponseContent,
   RunnerTypes,
 } from './types.js';
+
+/**
+ * Transforms a JSON schema to be compatible with Anthropic's structured output requirements.
+ * Anthropic requires `additionalProperties: false` on all object types.
+ * @see https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations
+ */
+function toAnthropicSchema(
+  schema: Record<string, unknown>
+): Record<string, unknown> {
+  const out = structuredClone(schema);
+
+  // Remove $schema if present
+  delete out.$schema;
+
+  // Add additionalProperties: false to objects
+  if (out.type === 'object') {
+    out.additionalProperties = false;
+  }
+
+  // Recursively process nested objects
+  for (const key in out) {
+    if (typeof out[key] === 'object' && out[key] !== null) {
+      out[key] = toAnthropicSchema(out[key] as Record<string, unknown>);
+    }
+  }
+
+  return out;
+}
+
+type OutputConfig = NonNullable<ClaudeConfig['output_config']> & {
+  format?: { type: 'json_schema'; schema: Record<string, unknown> };
+};
 
 /**
  * Shared runner logic for Anthropic SDK integrations.
@@ -425,11 +459,57 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
   }
 
   /**
+   * Builds `output_config`, merging the user's config (effort, task_budget,
+   * ...) with the JSON schema format when constrained output is requested.
+   *
+   * When constrained output is requested, the schema from `request.output`
+   * takes precedence over any `format` set in `config.output_config`.
+   * `ignoredFields` names other config fields the caller drops in that case,
+   * so the warning lists them too.
+   */
+  protected toAnthropicOutputConfig(
+    request: GenerateRequest<typeof AnthropicConfigSchema>,
+    ignoredFields: string[] = []
+  ): OutputConfig | undefined {
+    const userOutputConfig = request.config?.output_config;
+    if (!this.isStructuredOutputEnabled(request)) {
+      return userOutputConfig;
+    }
+    const ignored = [
+      ...(userOutputConfig?.format !== undefined
+        ? ['config.output_config.format']
+        : []),
+      ...ignoredFields,
+    ];
+    if (ignored.length > 0) {
+      logger.warn(
+        `Ignoring Anthropic ${ignored.join(' and ')} because the request output schema is used.`
+      );
+    }
+    return {
+      ...userOutputConfig,
+      format: {
+        type: 'json_schema',
+        schema: toAnthropicSchema(request.output!.schema!),
+      },
+    };
+  }
+
+  protected isStructuredOutputEnabled(
+    request: GenerateRequest<typeof AnthropicConfigSchema>
+  ): boolean {
+    return !!(
+      request.output?.schema &&
+      request.output.constrained &&
+      request.output.format === 'json'
+    );
+  }
+
+  /**
    * Converts an Anthropic request to a non-streaming Anthropic API request body.
    * @param modelName The name of the Anthropic model to use.
    * @param request The Genkit GenerateRequest to convert.
    * @returns The converted Anthropic API non-streaming request body.
-   * @throws An error if an unsupported output format is requested.
    */
   protected abstract toAnthropicRequestBody(
     modelName: string,
@@ -441,7 +521,6 @@ export abstract class BaseRunner<ApiTypes extends RunnerTypes> {
    * @param modelName The name of the Anthropic model to use.
    * @param request The Genkit GenerateRequest to convert.
    * @returns The converted Anthropic API streaming request body.
-   * @throws An error if an unsupported output format is requested.
    */
   protected abstract toAnthropicStreamingRequestBody(
     modelName: string,

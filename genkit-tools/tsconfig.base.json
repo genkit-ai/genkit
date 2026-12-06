@@ -1,15 +1,18 @@
 {
   "compileOnSave": false,
   "compilerOptions": {
+    "declaration": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "esModuleInterop": true,
     "strict": true,
     "strictNullChecks": true,
     "removeComments": true,
     "target": "ES2022",
+    "lib": ["ES2022"],
     "sourceMap": true,
     "noImplicitOverride": true,
     "noPropertyAccessFromIndexSignature": false,
     "skipLibCheck": true
-  },
-  "lib": ["ES2022"]
+  }
 }

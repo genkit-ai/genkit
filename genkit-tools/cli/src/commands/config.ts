@@ -24,32 +24,28 @@ import {
 } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
 import { Command } from 'commander';
+import { writeStderr, writeStdout } from '../utils/output.js';
 
 export const UPDATE_NOTIFICATIONS_OPT_OUT_CONFIG_TAG =
   'updateNotificationsOptOut';
+
+const parseBooleanConfig = (value: string): boolean => {
+  let o: unknown;
+  try {
+    o = JSON.parse(value);
+  } catch {
+    // Fall through to validation error below.
+  }
+  if (typeof o !== 'boolean') throw new Error('Expected boolean');
+  return o;
+};
 
 const CONFIG_TAGS: Record<
   string,
   (value: string) => string | boolean | number
 > = {
-  [ANALYTICS_OPT_OUT_CONFIG_TAG]: (value) => {
-    let o: boolean | undefined;
-    try {
-      o = JSON.parse(value);
-    } finally {
-      if (typeof o !== 'boolean') throw new Error('Expected boolean');
-      return o;
-    }
-  },
-  [UPDATE_NOTIFICATIONS_OPT_OUT_CONFIG_TAG]: (value) => {
-    let o: boolean | undefined;
-    try {
-      o = JSON.parse(value);
-    } finally {
-      if (typeof o !== 'boolean') throw new Error('Expected boolean');
-      return o;
-    }
-  },
+  [ANALYTICS_OPT_OUT_CONFIG_TAG]: parseBooleanConfig,
+  [UPDATE_NOTIFICATIONS_OPT_OUT_CONFIG_TAG]: parseBooleanConfig,
 };
 
 export const config = new Command('config');
@@ -70,9 +66,9 @@ config
 
     const userSettings = getUserSettings();
     if (userSettings[tag] !== undefined) {
-      logger.info(userSettings[tag]);
+      writeStdout(String(userSettings[tag]));
     } else {
-      logger.info(clc.italic('(unset)'));
+      writeStderr(clc.italic('(unset)'));
     }
   });
 
@@ -107,7 +103,7 @@ config
       [tag]: parsedValue,
     });
 
-    logger.info(`Set "${clc.bold(tag)}" to "${clc.bold(value)}".`);
+    writeStderr(`Set "${clc.bold(tag)}" to "${clc.bold(value)}".`);
   });
 
 function readableTagsHint() {

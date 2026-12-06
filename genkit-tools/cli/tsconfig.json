@@ -1,9 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "module": "commonjs",
     "outDir": "dist",
-    "types": ["bun-types"],
+    "rootDir": "src",
+    "types": ["node"],
     "resolveJsonModule": true
   },
   "include": ["src"]
