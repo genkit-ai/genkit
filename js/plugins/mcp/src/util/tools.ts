@@ -131,6 +131,31 @@ function processMultipartResult(result: CallToolResult) {
 }
 
 /**
+ * Calls an MCP tool with a per-call signal linked to `signal`. The MCP SDK
+ * never removes its abort listener from the signal it is given, so passing a
+ * long-lived signal straight through would cancel requests that already
+ * completed.
+ */
+async function callToolWithSignal(
+  client: Client,
+  request: Parameters<Client['callTool']>[0],
+  signal?: AbortSignal
+) {
+  if (!signal) return client.callTool(request);
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal.reason);
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    return await client.callTool(request, undefined, {
+      signal: controller.signal,
+    });
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/**
  * Registers a single MCP tool as a Genkit tool.
  * It defines a new Genkit tool action that, when called, will
  * interact with the MCP client to execute the corresponding MCP tool.
@@ -175,14 +200,14 @@ function registerTool(
           `[MCP] Calling MCP tool '${params.serverName}/${tool.name}' with arguments`,
           JSON.stringify(args)
         );
-        const result = await client.callTool(
+        const result = await callToolWithSignal(
+          client,
           {
             name: tool.name,
             arguments: args,
             _meta: context?.mcp?._meta,
           },
-          undefined,
-          { signal: abortSignal }
+          abortSignal
         );
         if (params.rawToolResponses) return { output: result };
         return processMultipartResult(result as CallToolResult);
@@ -202,14 +227,14 @@ function registerTool(
           `[MCP] Calling MCP tool '${params.serverName}/${tool.name}' with arguments`,
           JSON.stringify(args)
         );
-        const result = await client.callTool(
+        const result = await callToolWithSignal(
+          client,
           {
             name: tool.name,
             arguments: args,
             _meta: context?.mcp?._meta,
           },
-          undefined,
-          { signal: abortSignal }
+          abortSignal
         );
         if (params.rawToolResponses) return result;
         return processResult(result as CallToolResult);
@@ -259,14 +284,14 @@ function createDynamicTool<Multipart extends boolean = false>(
         logger.debug(
           `[MCP] calling tool '${params.serverName}/${tool.name}' in host '${params.name}'`
         );
-        const result = await client.callTool(
+        const result = await callToolWithSignal(
+          client,
           {
             name: tool.name,
             arguments: args,
             _meta: context?.mcp?._meta,
           },
-          undefined,
-          { signal: abortSignal }
+          abortSignal
         );
         if (params.rawToolResponses) return { output: result };
         return processMultipartResult(result as CallToolResult);
@@ -286,14 +311,14 @@ function createDynamicTool<Multipart extends boolean = false>(
       logger.debug(
         `[MCP] calling tool '${params.serverName}/${tool.name}' in host '${params.name}'`
       );
-      const result = await client.callTool(
+      const result = await callToolWithSignal(
+        client,
         {
           name: tool.name,
           arguments: args,
           _meta: context?.mcp?._meta,
         },
-        undefined,
-        { signal: abortSignal }
+        abortSignal
       );
       if (params.rawToolResponses) return result as CallToolResult;
       return processResult(result as CallToolResult);

@@ -210,7 +210,7 @@ export class GenkitMcpServer {
         status: 'NOT_FOUND',
         message: `Tried to call tool '${req.params.name}' but it could not be found.`,
       });
-    // Pass the request's abort signal so a client-side cancel stops the tool.
+    // Pass the request's abort signal so the tool sees a client-side cancel.
     const result = await tool(req.params.arguments, {
       abortSignal: extra?.signal,
     });

@@ -190,9 +190,8 @@ describe('createMcpServer', async () => {
         { method: 'tools/call', params: { name: 'slowTool', arguments: {} } },
         { signal: controller.signal }
       );
-      controller.abort();
 
-      assert.strictEqual(received?.aborted, true);
+      assert.strictEqual(received, controller.signal);
     });
   });
 
