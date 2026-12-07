@@ -660,6 +660,8 @@ ai.defineFlow('search-grounding', async () => {
 
 // Search grounding with the `googleSearch` config field on a generateContent
 // model. Other Google Search fields (here `excludeDomains`) are sent as given.
+// On generateContent models the grounding data (sources, supports, search
+// queries) is in the message metadata.
 ai.defineFlow('search-grounding-config-field', async () => {
   const { text, message } = await ai.generate({
     model: vertexAI.model('gemini-3.1-flash-lite'),
@@ -669,7 +671,7 @@ ai.defineFlow('search-grounding-config-field', async () => {
     },
   });
 
-  return { text, citations: citations(message) };
+  return { text, grounding: message?.metadata?.grounding };
 });
 
 const getWeather = ai.defineTool(

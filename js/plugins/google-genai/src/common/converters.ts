@@ -32,6 +32,7 @@ import {
   toolContentNote,
 } from './tool-response-content.js';
 import {
+  CitationSource,
   FunctionCallingMode,
   FunctionDeclaration,
   FunctionDeclarationSchema,
@@ -806,11 +807,55 @@ function fromGeminiPart(
   throw new Error('Unsupported GeminiPart type ' + JSON.stringify(part));
 }
 
+/**
+ * Copies a citation source, leaving out empty strings (the server sends
+ * e.g. `license: ""` or `title: ""` when there is none).
+ */
+function fromGeminiCitationSource(source: CitationSource): CitationSource {
+  const { uri, license, title, ...rest } = source;
+  return {
+    ...rest,
+    ...(uri ? { uri } : {}),
+    ...(license ? { license } : {}),
+    ...(title ? { title } : {}),
+  };
+}
+
+/**
+ * Copies the candidate's grounding, URL context, citation and safety data
+ * to message metadata, so it can be read without `response.raw`. Values are
+ * copied as the server sends them, although grounding and citation offsets
+ * use different units and starting points (see `GroundingSupportSegment` and
+ * `CitationSource`).
+ */
+function fromGeminiCandidateMetadata(
+  candidate: GeminiCandidate
+): MessageData['metadata'] {
+  const citations = [
+    ...(candidate.citationMetadata?.citations ?? []),
+    ...(candidate.citationMetadata?.citationSources ?? []),
+  ].map(fromGeminiCitationSource);
+  const metadata: Record<string, unknown> = {
+    ...(candidate.groundingMetadata
+      ? { grounding: candidate.groundingMetadata }
+      : {}),
+    ...(candidate.urlContextMetadata
+      ? { urlContextMetadata: candidate.urlContextMetadata }
+      : {}),
+    ...(citations.length ? { citations } : {}),
+    ...(candidate.safetyRatings?.length
+      ? { safetyRatings: candidate.safetyRatings }
+      : {}),
+  };
+  return Object.keys(metadata).length ? metadata : undefined;
+}
+
 export function fromGeminiCandidate(
   candidate: GeminiCandidate,
   previousChunks?: CandidateData[]
 ): CandidateData {
   const parts = candidate.content?.parts || [];
+  const metadata = fromGeminiCandidateMetadata(candidate);
   const genkitCandidate: CandidateData = {
     index: candidate.index || 0,
     message: {
@@ -819,6 +864,7 @@ export function fromGeminiCandidate(
         // the model sometimes returns empty parts, ignore those.
         .filter((p) => Object.keys(p).length > 0)
         .map((part) => fromGeminiPart(part, previousChunks)),
+      ...(metadata ? { metadata } : {}),
     },
     finishReason: fromGeminiFinishReason(candidate.finishReason),
     finishMessage: candidate.finishMessage,

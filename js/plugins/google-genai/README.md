@@ -563,10 +563,21 @@ again; set `store: true` to keep the full tool history on the server.
 
 For common use cases, the Genkit abstraction is completely unified: `response.text`, `response.reasoning`, `response.message`, streaming (`for await (const chunk of stream)`), and tool calling work identically regardless of which API backend is used.
 
-However, if your code directly inspects the underlying provider payload via `response.raw`, be aware of the architectural difference:
+Grounding sources and citations are also available without `response.raw`, but in different places depending on the API:
+
+- **Interactions API models:** citations (Google Search, Google Maps, URL context, file search) are annotations on the text parts, in `part.metadata.annotations`.
+- **`generateContent` models:** the candidate's data is copied, as the server sends it, to `response.message.metadata`:
+  - `grounding`: the grounding metadata (`groundingChunks`, `groundingSupports`, `webSearchQueries`, `searchEntryPoint`, `googleMapsWidgetContextToken`, ...).
+  - `urlContextMetadata`: the URLs the URL context tool retrieved.
+  - `citations`: sources the response recited from (empty values left out).
+  - `safetyRatings`: the safety ratings, when the server returns them (the Agent Platform does when `safetySettings` set a threshold other than `OFF`).
+
+  The offsets in these fields don't follow the API docs (seen live, Dec 2026): `groundingSupports[].segment` offsets are UTF-8 bytes into the answer text (all non-thought text parts joined; there is no `partIndex`), while `citations` offsets are UTF-16 code units (JavaScript string indices) into all text parts joined, thought summaries included.
+
+If your code directly inspects the underlying provider payload via `response.raw`, be aware of the architectural difference:
 
 - **`generateContent` payload:**
-  Returns a `GenerateContentResponse` with `candidates[]`. Grounding metadata and citations are located on `candidates[0].groundingMetadata`.
+  Returns a `GenerateContentResponse` with `candidates[]`. Grounding metadata and citations are located on `candidates[0].groundingMetadata` and `candidates[0].citationMetadata`.
 - **`Interactions API` payload:**
   Returns a `GeminiInteraction` object with `id`, `status`, and an execution timeline array: `steps[]`.
   - **Tool Invocations:** Intermediate server-side tool calls (such as Google Search and Code Execution) and tool results are always represented as explicit steps (`google_search_call`, `code_execution_call`, etc.).

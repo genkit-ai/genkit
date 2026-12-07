@@ -221,23 +221,28 @@ export declare interface GroundingSupport {
    * groundingChunkIndices.
    */
   confidenceScores?: number[];
+  /**
+   * Indices into the candidate's content parts: the rendered parts this
+   * support belongs to.
+   */
+  renderedParts?: number[];
 }
 
 /**
  * Grounding support segment.
+ *
+ * The API docs describe `startIndex` / `endIndex` as bytes into the Part at
+ * `partIndex`. Seen live (Dec 2026, both APIs): `partIndex` isn't sent, and
+ * the offsets are UTF-8 bytes into the answer text (all non-thought text
+ * parts joined, in order). A non-streamed answer is usually one text part; a
+ * streamed one has a part per chunk. `startIndex` is left out when it's 0.
  */
 export declare interface GroundingSupportSegment {
   /** Optional. The index of a Part object within its parent Content object. */
   partIndex?: number;
-  /**
-   * Optional. Start index in the given Part, measured in bytes.
-   * Offset from the start of the Part, inclusive, starting at zero.
-   */
+  /** Optional. Start of the segment (inclusive), in UTF-8 bytes. */
   startIndex?: number;
-  /**
-   * Optional. End index in the given Part, measured in bytes.
-   * Offset from the start of the Part, exclusive, starting at zero.
-   */
+  /** Optional. End of the segment (exclusive), in UTF-8 bytes. */
   endIndex?: number;
   /** Optional. The text corresponding to the segment from the response. */
   text?: string;
@@ -273,6 +278,8 @@ export declare interface SafetyRating {
   severity?: HarmSeverity;
   /** The harm severity score. */
   severityScore?: number;
+  /** Whether the content was blocked because of this rating. */
+  blocked?: boolean;
 }
 
 /**
@@ -593,12 +600,17 @@ export declare interface GoogleDate {
 }
 
 /**
- * Source attributions for content.
+ * A source the response recited from (training data recitation).
+ *
+ * The API docs say the offsets are bytes. Seen live (Dec 2026, both APIs):
+ * they are UTF-16 code units (JavaScript string indices) into all returned
+ * text parts joined in order, thought summaries included. The same passage
+ * can be cited more than once, with a growing `endIndex`.
  */
 export declare interface CitationSource {
-  /** Optional. Start index into the content. */
+  /** Optional. Start of the cited passage (inclusive). */
   startIndex?: number;
-  /** Optional. End index into the content. */
+  /** Optional. End of the cited passage (exclusive). */
   endIndex?: number;
   /** Optional. Url reference of the attribution. */
   uri?: string;
@@ -640,28 +652,99 @@ export declare interface GroundingChunkWeb {
   uri?: string;
   /** Optional. Title of the grounding chunk. */
   title?: string;
+  /** Optional. Root domain of the web page, e.g. "example.com". */
+  domain?: string;
 }
 
 /**
- * Grounding chunk from context retrieved by the retrieval tools.
+ * Grounding chunk from image search.
+ */
+export declare interface GroundingChunkImage {
+  /** The web page URI for attribution. */
+  sourceUri?: string;
+  /** The image asset URL. */
+  imageUri?: string;
+  /** The title of the web page that the image is from. */
+  title?: string;
+  /** The root domain of the web page that the image is from. */
+  domain?: string;
+}
+
+/**
+ * User-provided metadata about a retrieved document (file search).
+ */
+export declare interface GroundingChunkCustomMetadata {
+  /** The key of the metadata. */
+  key?: string;
+  /** A string value. */
+  stringValue?: string;
+  /** A list of string values. */
+  stringListValue?: { values?: string[] };
+  /** A numeric value. */
+  numericValue?: number;
+}
+
+/**
+ * Grounding chunk from context retrieved by the retrieval tools (file
+ * search on the Gemini API, RAG / Vertex AI Search on the platform).
  */
 export declare interface GroundingChunkRetrievedContext {
   /** Optional. URI reference of the attribution. */
   uri?: string;
   /** Optional. Title of the attribution. */
   title?: string;
+  /** Optional. Text of the chunk. */
+  text?: string;
+  /** Optional. Name of the file search store with the document. */
+  fileSearchStore?: string;
+  /** Optional. User-provided metadata about the retrieved context. */
+  customMetadata?: GroundingChunkCustomMetadata[];
+  /** Optional. Page number of the retrieved context, if applicable. */
+  pageNumber?: number;
+  /** Optional. Media blob resource name for multimodal file search results. */
+  mediaId?: string;
 }
 
 /**
- * Grounding chunk.
+ * A review snippet used to answer about a place (Google Maps grounding).
+ */
+export declare interface GroundingChunkReviewSnippet {
+  /** The ID of the review snippet. */
+  reviewId?: string;
+  /** A link to the user review on Google Maps. */
+  googleMapsUri?: string;
+  /** Title of the review. */
+  title?: string;
+}
+
+/**
+ * Grounding chunk from Google Maps.
+ */
+export declare interface GroundingChunkMaps {
+  /** URI reference of the place. */
+  uri?: string;
+  /** Title of the place. */
+  title?: string;
+  /** Text description of the place answer. */
+  text?: string;
+  /** The ID of the place. */
+  placeId?: string;
+  /** Sources that provide answers about the features of the place. */
+  placeAnswerSources?: { reviewSnippets?: GroundingChunkReviewSnippet[] };
+}
+
+/**
+ * Grounding chunk. One of the fields is set, depending on the tool.
  */
 export declare interface GroundingChunk {
   /** Optional. Grounding chunk from the web. */
   web?: GroundingChunkWeb;
-  /**
-   * Optional. Grounding chunk from context retrieved by the retrieval tools. (VertexAI only)
-   */
+  /** Optional. Grounding chunk from image search. */
+  image?: GroundingChunkImage;
+  /** Optional. Grounding chunk from context retrieved by the retrieval tools. */
   retrievedContext?: GroundingChunkRetrievedContext;
+  /** Optional. Grounding chunk from Google Maps. */
+  maps?: GroundingChunkMaps;
 }
 
 /**
@@ -694,6 +777,13 @@ export declare interface GroundingMetadata {
   groundingSupports?: GroundingSupport[];
   /** Optional. Web search queries for the following-up web search. */
   webSearchQueries?: string[];
+  /** Optional. Image search queries used for grounding. */
+  imageSearchQueries?: string[];
+  /**
+   * Optional. Google Maps widget context token, for rendering contextual
+   * data with the PlacesContextElement widget (Google Maps grounding).
+   */
+  googleMapsWidgetContextToken?: string;
   /** Optional. Queries executed by the retrieval tools. VertexAI only*/
   retrievalQueries?: string[];
   /**
@@ -933,6 +1023,26 @@ export declare interface GenerateContentCandidate {
   logprobsResult?: LogprobsResult;
   /** Search grounding metadata. */
   groundingMetadata?: GroundingMetadata;
+  /** Metadata from the URL context tool. */
+  urlContextMetadata?: UrlContextMetadata;
+}
+
+/**
+ * A URL retrieved by the URL context tool.
+ */
+export declare interface UrlMetadata {
+  /** The retrieved URL. */
+  retrievedUrl?: string;
+  /** Status of the retrieval, e.g. `URL_RETRIEVAL_STATUS_SUCCESS`. */
+  urlRetrievalStatus?: string;
+}
+
+/**
+ * Metadata from the URL context tool.
+ */
+export declare interface UrlContextMetadata {
+  /** The URLs the tool retrieved. */
+  urlMetadata?: UrlMetadata[];
 }
 
 /**

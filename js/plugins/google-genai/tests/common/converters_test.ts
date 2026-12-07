@@ -36,7 +36,11 @@ import type {
 } from '../../src/common/types.js';
 import {
   ExecutableCodeLanguage,
+  FinishReason,
   FunctionCallingMode,
+  HarmCategory,
+  HarmProbability,
+  HarmSeverity,
   Outcome,
   SchemaType,
 } from '../../src/common/types.js';
@@ -856,6 +860,14 @@ describe('fromGeminiCandidate', () => {
               text: 'Why did the dog go to the bank?\n\nTo get his bones cashed!',
             },
           ],
+          metadata: {
+            safetyRatings: [
+              {
+                category: 'HARM_CATEGORY_HATE_SPEECH',
+                probability: 'NEGLIGIBLE',
+              },
+            ],
+          },
         },
         finishReason: 'stop',
         finishMessage: undefined,
@@ -1228,6 +1240,14 @@ describe('fromGeminiCandidate', () => {
               text: 'Why did the dog go to the bank?\n\nTo get his bones cashed!',
             },
           ],
+          metadata: {
+            safetyRatings: [
+              {
+                category: 'HARM_CATEGORY_HATE_SPEECH',
+                probability: 'NEGLIGIBLE',
+              },
+            ],
+          },
         },
         finishReason: 'stop',
         finishMessage: undefined,
@@ -1242,6 +1262,136 @@ describe('fromGeminiCandidate', () => {
       assert.deepStrictEqual(result, test.expectedOutput);
     });
   }
+
+  describe('candidate metadata', () => {
+    const text = 'Today in Toronto it is 6°C.';
+
+    it('copies grounding, URL context and safety ratings to message metadata', () => {
+      // Shapes from live responses (Dec 2026).
+      const grounding = {
+        webSearchQueries: ['weather in Toronto today'],
+        searchEntryPoint: { renderedContent: '<div>...</div>' },
+        groundingChunks: [
+          {
+            web: {
+              uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
+              title: 'theweathernetwork.com',
+              domain: 'theweathernetwork.com',
+            },
+          },
+          {
+            maps: {
+              uri: 'https://maps.google.com/?cid=1',
+              title: 'Queen Victoria Park',
+              placeId: 'ChIJ8RvN43FD04kRd8s1e_wshNw',
+            },
+          },
+        ],
+        groundingSupports: [
+          {
+            segment: { endIndex: 28, text },
+            groundingChunkIndices: [0, 1],
+          },
+        ],
+      };
+      const urlContextMetadata = {
+        urlMetadata: [
+          {
+            retrievedUrl: 'https://example.com',
+            urlRetrievalStatus: 'URL_RETRIEVAL_STATUS_SUCCESS',
+          },
+        ],
+      };
+      const safetyRatings = [
+        {
+          category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+          probability: HarmProbability.NEGLIGIBLE,
+          probabilityScore: 0.0007,
+          severity: HarmSeverity.HARM_SEVERITY_NEGLIGIBLE,
+          severityScore: 0.046,
+        },
+      ];
+      const result = fromGeminiCandidate({
+        index: 0,
+        content: { role: 'model', parts: [{ text }] },
+        finishReason: FinishReason.STOP,
+        groundingMetadata: grounding,
+        urlContextMetadata,
+        safetyRatings,
+      });
+      assert.deepStrictEqual(result.message.metadata, {
+        grounding,
+        urlContextMetadata,
+        safetyRatings,
+      });
+      assert.deepStrictEqual(result.message.content, [{ text }]);
+    });
+
+    it('copies citations from both platforms, leaving out empty strings', () => {
+      const googleAI = fromGeminiCandidate({
+        index: 0,
+        content: { role: 'model', parts: [{ text }] },
+        citationMetadata: {
+          citationSources: [
+            {
+              startIndex: 1709,
+              endIndex: 2142,
+              uri: 'https://ru.wikipedia.org/wiki/x',
+              license: '',
+            },
+          ],
+        },
+      });
+      assert.deepStrictEqual(googleAI.message.metadata, {
+        citations: [
+          {
+            startIndex: 1709,
+            endIndex: 2142,
+            uri: 'https://ru.wikipedia.org/wiki/x',
+          },
+        ],
+      });
+
+      const vertexAI = fromGeminiCandidate({
+        index: 0,
+        content: { role: 'model', parts: [{ text }] },
+        citationMetadata: {
+          citations: [
+            {
+              startIndex: 2280,
+              endIndex: 2729,
+              uri: 'https://ru.wikipedia.org/wiki/x',
+              title: 'A title',
+              license: 'mit',
+              publicationDate: { year: 2020, month: 1, day: 2 },
+            },
+          ],
+        },
+      });
+      assert.deepStrictEqual(vertexAI.message.metadata, {
+        citations: [
+          {
+            startIndex: 2280,
+            endIndex: 2729,
+            uri: 'https://ru.wikipedia.org/wiki/x',
+            title: 'A title',
+            license: 'mit',
+            publicationDate: { year: 2020, month: 1, day: 2 },
+          },
+        ],
+      });
+    });
+
+    it('adds no metadata when the candidate has none', () => {
+      const result = fromGeminiCandidate({
+        index: 0,
+        content: { role: 'model', parts: [{ text }] },
+        safetyRatings: [],
+        citationMetadata: { citationSources: [] },
+      });
+      assert.ok(!('metadata' in result.message));
+    });
+  });
 
   describe('fromGeminiFunctionCall partial tool requests', () => {
     it('should handle streaming function calls', () => {
