@@ -1262,3 +1262,24 @@ genkit.DefineStreamingFlow(g, "countdown",
 ```
 
 `genkitx.StreamingFunc` is removed with it.
+
+## Models see tool names without their provider prefix
+
+A tool whose name has a provider prefix, such as `myplugin/search`, reaches
+the model as `search`, as in Genkit JS: Gemini, OpenAI, and Anthropic reject
+`/` in function names. Only the model call is translated. The tool keeps its
+full name everywhere else: in the response's history, in interrupts, and in
+middleware. A tool whose bare name would collide with another tool's keeps its
+full name.
+
+If a model fake or a `WrapModel` middleware checks the tool names in a request,
+expect the bare names there.
+
+## Plugins are shut down with Genkit
+
+`Genkit.Shutdown` and `Genkit.Close` call `Shutdown(ctx)`, or `Close()`, on
+each initialized plugin that has one, in the reverse of the order they were
+initialized in, and so does an `Init` that fails after a plugin initialized. A
+plugin whose `Init` fails is not shut down; it releases what it started before
+it returns the error.
+
