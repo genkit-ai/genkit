@@ -21,12 +21,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
 	"maps"
 	"reflect"
 	"strings"
+
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // ToolFunc is the function type for tool implementations. Inside it, the

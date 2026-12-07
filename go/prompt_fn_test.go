@@ -20,10 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/genkit-ai/genkit-go/v2/status"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 type fnTestInput struct {

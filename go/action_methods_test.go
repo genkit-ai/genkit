@@ -20,8 +20,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/genkit-ai/genkit-go/v2/status"
 	"testing"
+
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // The concrete primitives hold their core action in a named field and forward

@@ -21,12 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
 	"log/slog"
 	"net"
 	"net/http"
@@ -37,6 +31,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/genkit-ai/genkit-go/v2/internal"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 type streamingCallback[Stream any] = func(context.Context, Stream) error

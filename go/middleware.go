@@ -19,10 +19,11 @@ package genkit
 import (
 	"context"
 	"encoding/json"
+	"reflect"
+
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/schema"
 	"github.com/genkit-ai/genkit-go/v2/status"
-	"reflect"
 )
 
 // Hooks is the per-call bundle of hook functions produced by a [Middleware]'s

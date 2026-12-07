@@ -18,9 +18,10 @@ package genkit
 
 import (
 	"context"
+	"testing"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"testing"
 )
 
 // applyGen builds a generateOptions from the given options, mirroring what

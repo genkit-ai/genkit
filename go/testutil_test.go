@@ -19,12 +19,13 @@ package genkit
 import (
 	"context"
 	"fmt"
+	"strings"
+	"testing"
+
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 	"github.com/google/go-cmp/cmp"
-	"strings"
-	"testing"
 )
 
 func registerMiddleware(r *Genkit, d *MiddlewareDesc) {

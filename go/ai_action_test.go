@@ -16,11 +16,12 @@ package genkit
 
 import (
 	"context"
+	"os"
+	"testing"
+
 	"github.com/goccy/go-yaml"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
-	"os"
-	"testing"
 )
 
 type specSuite struct {

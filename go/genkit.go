@@ -21,11 +21,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
-	"github.com/genkit-ai/genkit-go/v2/logger"
-	"github.com/genkit-ai/genkit-go/v2/schema"
-	"github.com/genkit-ai/genkit-go/v2/tracing"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -35,6 +30,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/schema"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // configureLoggingOnce guards configureLogging: Init may run more than once

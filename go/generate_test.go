@@ -21,11 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	test_utils "github.com/genkit-ai/genkit-go/v2/tests/utils"
-	"github.com/google/go-cmp/cmp"
 	"math"
 	"reflect"
 	"runtime"
@@ -33,6 +28,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	test_utils "github.com/genkit-ai/genkit-go/v2/tests/utils"
+	"github.com/google/go-cmp/cmp"
 )
 
 type StructuredResponse struct {

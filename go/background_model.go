@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )

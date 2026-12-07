@@ -18,6 +18,7 @@ package genkit
 
 import (
 	"context"
+
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 

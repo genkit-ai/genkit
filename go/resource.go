@@ -20,12 +20,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/yosida95/uritemplate/v3"
 	"maps"
 	"net/url"
 	"strings"
+
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/yosida95/uritemplate/v3"
 )
 
 // normalizeURI normalizes a URI for template matching by removing query parameters,

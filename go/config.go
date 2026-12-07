@@ -19,10 +19,11 @@ package genkit
 import (
 	"context"
 	"errors"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/status"
 	"maps"
 	"slices"
+
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // This file holds the typed-config plumbing shared by models and embedders.

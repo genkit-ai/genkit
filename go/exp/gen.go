@@ -19,9 +19,10 @@
 package genkitx
 
 import (
+	"time"
+
 	"github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
-	"time"
 )
 
 // AgentAbortRequest is the input for the abort companion action.
