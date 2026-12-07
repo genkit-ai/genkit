@@ -72,6 +72,28 @@ describe('GenerateResponseChunk', () => {
       assert.strictEqual(chunk.output, 0);
     });
 
+    it('does not parse text JSON when the parser finds nothing', () => {
+      // A format that waits for a delimiter returns null until it arrives.
+      const chunk = new GenerateResponseChunk(
+        { index: 0, role: 'model', content: [{ text: '[step 1]' }] },
+        {
+          index: 0,
+          role: 'model',
+          previousChunks: [{ content: [{ text: '{"a": 1} ' }] }],
+          parser: () => null,
+        }
+      );
+      assert.strictEqual(chunk.output, null);
+    });
+
+    it('does not need previous chunks when the parser finds nothing', () => {
+      const chunk = new GenerateResponseChunk(
+        { index: 0, role: 'model', content: [{ text: 'partial' }] },
+        { index: 0, role: 'model', parser: () => null }
+      );
+      assert.strictEqual(chunk.output, null);
+    });
+
     it('returns null from #data when there is no data part', () => {
       const chunk = new GenerateResponseChunk(
         { index: 0, role: 'model', content: [{ text: 'hi' }] },

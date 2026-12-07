@@ -138,8 +138,9 @@ export class GenerateResponseChunk<
    * with the generate request, or falls back to naive JSON parsing otherwise.
    */
   get output(): T | null {
-    const parsed = this.parser?.(this);
-    if (parsed != null) return parsed;
+    // A format's parser has the last word on text, so with one there is no
+    // fallback to text JSON, only to a data part.
+    if (this.parser) return this.parser(this) ?? this.data;
     return this.data ?? extractJson(this.accumulatedText);
   }
 
