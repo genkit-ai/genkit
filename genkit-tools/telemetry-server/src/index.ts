@@ -20,6 +20,7 @@ import {
   TraceQueryFilterSchema,
   type SpanData,
 } from '@genkit-ai/tools-common';
+import { isLoopbackHost } from '@genkit-ai/tools-common/manager';
 import { logger } from '@genkit-ai/tools-common/utils';
 import cors from 'cors';
 import express from 'express';
@@ -153,6 +154,19 @@ export async function startTelemetryServer(params: {
   await params.logStore.init();
 
   const api = express();
+  const host = params.host ?? '127.0.0.1';
+  if (isLoopbackHost(host.toLowerCase())) {
+    api.use((request, response, next) => {
+      if (isLoopbackHost(request.hostname?.toLowerCase() ?? '')) {
+        next();
+        return;
+      }
+      response
+        .status(403)
+        .json({ message: 'Unexpected Host header for a loopback server.' });
+    });
+  }
+
   // Allow all origins and expose trace ID header
   api.use(
     cors({
@@ -195,7 +209,6 @@ export async function startTelemetryServer(params: {
       response.setHeader('Content-Type', 'text/event-stream');
       response.setHeader('Cache-Control', 'no-cache');
       response.setHeader('Connection', 'keep-alive');
-      response.setHeader('Access-Control-Allow-Origin', '*');
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
       // Send initial snapshot of current trace data
@@ -440,7 +453,6 @@ export async function startTelemetryServer(params: {
     res.status(500).json(errorResponse);
   });
 
-  const host = params.host ?? '127.0.0.1';
   server = api.listen(params.port, host, () => {
     logger.info(`Telemetry API running on http://${host}:${params.port}`);
   });
