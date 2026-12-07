@@ -19,6 +19,9 @@ We'd love to accept your patches and contributions to this project.
 >
 > If we closed your pull request, follow these steps and then open a new one.
 
+> [!WARNING] 
+> **Issues and pull requests that amount to PR farming (rapidly opening issues and submitting automated fixes for the sole purpose of clout) will be closed**, even if your agent follows the guidelines above. We expect you to be actively engaged in our community, and any reported issues must be reproducible in a *real* environment. All automation must include a human-in-the-loop; we will not act as a proxy for your agent.
+
 ## Before you begin
 
 ### Sign our Contributor License Agreement
