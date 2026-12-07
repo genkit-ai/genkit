@@ -1189,6 +1189,20 @@ g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{
 }))
 ```
 
+Responses from Interactions models change shape in two places:
+
+- `ModelResponse.Custom` holds the raw `*interactions.Interaction` (package
+  `google.golang.org/genai/interactions/models/interactions`), not
+  `map[string]any{"candidates": ..., "promptFeedback": ...}`. Read grounding
+  results, such as the Maps widget token, from its `Steps`.
+- Server-side tool steps (search, Maps, URL context, code execution) arrive as
+  parts whose `Custom["interactionStep"]` holds the step as the server sent
+  it. Keep these parts in the history: the plugin sends them back unchanged.
+
+Interactions models apply a JSON schema only to requests without tools. A
+request that has tools and asks for structured output gets the schema as
+instructions in the prompt, and Genkit parses the reply as before.
+
 Requests stay stateless: the plugin sends the whole history each turn and asks
 the server not to store it. Set `Store` in the config to have the server keep
 the interaction and continue it on the next turn.

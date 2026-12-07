@@ -419,7 +419,9 @@ if err != nil {
 
 Content blocked by safety filters is not an error. A blocked response comes
 back with `FinishReason` set to `blocked`, an explanation in `FinishMessage`,
-and no content. The raw safety ratings and prompt feedback are available under
+and no content. For models served through the Interactions API, `resp.Custom`
+holds the raw `*interactions.Interaction`. For models served through
+generateContent, the raw safety ratings and prompt feedback are available under
 `resp.Custom["candidates"]` and `resp.Custom["promptFeedback"]`.
 
 ```go
@@ -478,7 +480,10 @@ resp, err := genkit.Generate(ctx, g,
 Enable Google Maps to provide location-aware responses.
 
 ```go
-import "google.golang.org/genai"
+import (
+    "google.golang.org/genai"
+    "google.golang.org/genai/interactions/models/interactions"
+)
 
 resp, err := genkit.Generate(ctx, g,
     ai.WithModelName("googleai/gemini-flash-latest"),
@@ -502,11 +507,17 @@ resp, err := genkit.Generate(ctx, g,
     }),
 )
 
-// Access grounding metadata (e.g., for map widget)
-if custom, ok := resp.Custom["candidates"].([]*genai.Candidate); ok {
-    for _, cand := range custom {
-        if cand.GroundingMetadata != nil && cand.GroundingMetadata.GoogleMapsWidgetContextToken != "" {
-            fmt.Printf("Map Widget Token: %s\n", cand.GroundingMetadata.GoogleMapsWidgetContextToken)
+// Access the Maps results (e.g., for the map widget). Models served through
+// generateContent carry them in resp.Custom["candidates"] instead.
+if in, ok := resp.Custom.(*interactions.Interaction); ok {
+    for _, step := range in.Steps {
+        if step.GoogleMapsResultStep == nil {
+            continue
+        }
+        for _, r := range step.GoogleMapsResultStep.Result {
+            if r.WidgetContextToken != nil {
+                fmt.Printf("Map Widget Token: %s\n", *r.WidgetContextToken)
+            }
         }
     }
 }
