@@ -38,7 +38,7 @@ import {
   type ReflectionRegisterParams,
 } from '../types/reflection.js';
 import { logger } from '../utils/logger.js';
-import type { DevToolsInfo } from '../utils/utils.js';
+import { isRecord, type DevToolsInfo } from '../utils/utils.js';
 import type { RuntimeManagerOptions } from './manager.js';
 import { BaseRuntimeManager } from './manager.js';
 import type { ProcessManager } from './process-manager.js';
@@ -96,17 +96,25 @@ function rawDataToString(data: RawData): string {
 interface JsonRpcRequest {
   jsonrpc: '2.0';
   method: string;
-  params?: any;
+  params?: unknown;
   id?: string;
 }
 
 interface JsonRpcResponse {
   jsonrpc: '2.0';
-  result?: any;
+  result?: unknown;
   error?: {
     code: number;
     message: string;
-    data?: any;
+    data?: {
+      message?: string;
+      details?: {
+        stack?: string;
+        traceId: string;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
   };
   id: string;
 }
@@ -124,12 +132,12 @@ interface ConnectedRuntime {
  * metadata schema treats metadata as optional (undefined), so we drop null
  * metadata to keep the exported schema, and the generated SDK types, unchanged.
  */
-function normalizeListActionsResult(result: any): any {
-  if (!result || typeof result !== 'object' || !result.actions) {
+function normalizeListActionsResult(result: unknown): unknown {
+  if (!isRecord(result) || !isRecord(result.actions)) {
     return result;
   }
-  for (const action of Object.values<any>(result.actions)) {
-    if (action && action.metadata === null) {
+  for (const action of Object.values(result.actions)) {
+    if (isRecord(action) && action.metadata === null) {
       delete action.metadata;
     }
   }
@@ -156,11 +164,11 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     number | string,
     {
       method: string;
-      resolve: (value: any) => void;
+      resolve: (value: unknown) => void;
       reject: (reason: Error) => void;
     }
   > = new Map();
-  private streamCallbacks: Map<number | string, StreamingCallback<any>> =
+  private streamCallbacks: Map<number | string, StreamingCallback<unknown>> =
     new Map();
   private traceIdCallbacks: Map<number | string, (traceId: string) => void> =
     new Map();
@@ -453,6 +461,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
         const errorData = response.error.data || {};
         const massagedData = {
           ...errorData,
+          message: errorData.message ?? response.error.message,
           stack: errorData.details?.stack,
           data: {
             genkitErrorMessage: errorData.message,
@@ -499,11 +508,11 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     }
   }
 
-  private async sendRequest(
+  private async sendRequest<T = unknown>(
     runtimeId: string,
     method: string,
-    params?: any
-  ): Promise<any> {
+    params?: unknown
+  ): Promise<T> {
     const runtime = this.runtimes.get(runtimeId);
     if (!runtime) {
       throw new Error(`Runtime ${runtimeId} not found`);
@@ -541,7 +550,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
         method,
         resolve: (value) => {
           clearTimeout(timeoutId);
-          resolve(value);
+          resolve(value as T);
         },
         reject: (reason) => {
           clearTimeout(timeoutId);
@@ -553,7 +562,11 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     });
   }
 
-  private sendNotification(runtimeId: string, method: string, params?: any) {
+  private sendNotification(
+    runtimeId: string,
+    method: string,
+    params?: unknown
+  ) {
     const runtime = this.runtimes.get(runtimeId);
     if (!runtime) {
       logger.warn(`Runtime ${runtimeId} not found, cannot send notification`);
@@ -653,7 +666,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
           : 'No runtimes found. Make sure your app is running using `genkit start -- ...`. See getting started documentation.'
       );
     }
-    const response = await this.sendRequest(runtimeId, 'listValues', {
+    const response = await this.sendRequest<{
+      values: Record<string, unknown>;
+    }>(runtimeId, 'listValues', {
       type: input.type,
     });
     return response.values;
@@ -673,9 +688,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
   async runAction(
     input: apis.RunActionRequest,
-    streamingCallback?: StreamingCallback<any>,
+    streamingCallback?: StreamingCallback<unknown>,
     onTraceId?: (traceId: string) => void,
-    inputStream?: AsyncIterable<any>
+    inputStream?: AsyncIterable<unknown>
   ): Promise<RunActionResponse> {
     const runtimeId = input.runtimeId || this.getMostRecentRuntime()?.id;
     if (!runtimeId) {
@@ -755,7 +770,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       throw new Error('No runtime found');
     }
     // Assuming cancelAction is a request that returns a message
-    return this.sendRequest(runtimeId, 'cancelAction', {
+    return this.sendRequest<{ message: string }>(runtimeId, 'cancelAction', {
       traceId: input.traceId,
     });
   }

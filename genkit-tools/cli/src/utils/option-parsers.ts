@@ -88,7 +88,7 @@ export function parseTraceStatus(value: string): number {
 }
 
 /** Parses a JSON string. */
-export function parseJson(value: string): any {
+export function parseJson(value: string): unknown {
   try {
     return JSON.parse(value);
   } catch (e: unknown) {

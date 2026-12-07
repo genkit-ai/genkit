@@ -54,9 +54,9 @@ export async function toJson(evalRun: EvalRun, filePath: string) {
   await writeFile(filePath, JSON.stringify(evalRun.results, undefined, '  '));
 }
 
-function unpackMetricsToColumns(evalRun: EvalRun): Record<string, any>[] {
+function unpackMetricsToColumns(evalRun: EvalRun): Record<string, unknown>[] {
   return evalRun.results.map((result) => {
-    const record: Record<string, any> = {
+    const record: Record<string, unknown> = {
       ...result,
     };
     // remove metrics so that we can unnest them

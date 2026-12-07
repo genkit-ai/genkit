@@ -282,7 +282,10 @@ function renderSpanTree(
   const rawOutput = attrs['genkit:output'];
   const children = span.spans || [];
 
-  const items: { type: 'input' | 'output' | 'child'; data: any }[] = [];
+  const items: (
+    | { type: 'input' | 'output'; data: unknown }
+    | { type: 'child'; data: NestedSpanData }
+  )[] = [];
   if (rawInput !== undefined) items.push({ type: 'input', data: rawInput });
   if (rawOutput !== undefined) items.push({ type: 'output', data: rawOutput });
   children.forEach((c) => items.push({ type: 'child', data: c }));

@@ -178,11 +178,11 @@ function renderMessages(messages: MessageData[]): {
  * Removes empty arrays, empty objects, and null/undefined values from the
  * frontmatter to ensure the generated YAML is clean and idiomatic.
  */
-function cleanupFrontmatter(frontmatter: PromptFrontmatter): any {
+function cleanupFrontmatter(frontmatter: PromptFrontmatter): unknown {
   return recursiveCleanup(frontmatter) || {};
 }
 
-function recursiveCleanup(val: any): any {
+function recursiveCleanup(val: unknown): unknown {
   if (Array.isArray(val)) {
     const cleaned = val
       .map(recursiveCleanup)
@@ -190,10 +190,10 @@ function recursiveCleanup(val: any): any {
     return cleaned.length > 0 ? cleaned : undefined;
   }
   if (val !== null && typeof val === 'object' && !(val instanceof Date)) {
-    const cleaned: any = {};
+    const cleaned: Record<string, unknown> = {};
     let hasProps = false;
-    for (const key in val) {
-      const v = recursiveCleanup(val[key]);
+    for (const [key, entry] of Object.entries(val)) {
+      const v = recursiveCleanup(entry);
       if (v !== undefined && v !== null) {
         cleaned[key] = v;
         hasProps = true;

@@ -170,7 +170,7 @@ export class LocalFileEvalStore implements EvalStore {
 
   private async getEvalsIndex(): Promise<Record<string, EvalRunKey>> {
     if (!fs.existsSync(this.indexFile)) {
-      return Promise.resolve({} as any);
+      return {};
     }
     return await readFile(path.resolve(this.indexFile), 'utf8').then((data) =>
       JSON.parse(data)
