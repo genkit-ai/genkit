@@ -544,19 +544,41 @@ func olderGenkitError(mediaType string, body []byte) bool {
 
 // --- Registration ---
 
-// DefineRemoteAgent creates a handle for the agent served at url, as
-// [NewRemoteAgent] does, and registers it with r under name, so callers that
-// hold only its name (the agents middleware, the Dev UI, [LookupAgent]) can
-// call it. The registered agent action runs the inputs of an invocation one
-// after another, each as its own turn on the transport, and carries the
-// session from one turn to the next; a detach applies to the input that
-// carries it. Snapshot companions are registered as the agent's metadata
-// allows (all three when it is unknown). The descriptor carries
-// [wire.RemoteAgentMetadataKey] so tooling can distinguish remote proxies from
-// locally defined agents.
+// DefineRemoteAgent registers an agent that a Genkit app in Go, JS, or Dart
+// serves over HTTP and returns its [AgentHandle]. It creates the handle as
+// [NewRemoteAgent] does and registers it with g under name: url is the agent's
+// turn route (e.g. "https://billing.internal/agents/billing"), and opts
+// configure the HTTP client, headers, and route URLs and declare what the agent
+// supports.
 //
-// It panics if r already holds an agent by the same name, or on the inputs
+// Once registered, the agent resolves by name like one defined in this
+// process: the agents middleware delegates to it with an [AgentRef], the Dev UI
+// can call it, and [LookupAgent] finds it. The registered agent action runs the
+// inputs of an invocation one after another, each as its own turn on the
+// transport, and carries the session from one turn to the next; a detach
+// applies to the input that carries it. Snapshot companions are registered as
+// the agent's metadata allows (all three when it is unknown). The descriptor
+// carries [wire.RemoteAgentMetadataKey] so tooling can distinguish remote
+// proxies from locally defined agents.
+//
+// Declare the agent's capabilities with [WithAgentMetadata] and its
+// description with [WithDescription]. Without metadata, callers treat its
+// capabilities as unknown: the agents middleware forwards it no history and
+// learns from the agent's refusal whether it can run in the background.
+//
+// It panics if g already holds an agent by the same name, or on the inputs
 // [NewRemoteAgent] rejects.
+//
+// Example:
+//
+//	billing := genkitx.DefineRemoteAgent(g, "billing", "https://billing.internal/agents/billing",
+//		genkitx.WithHTTPClient(idTokenClient),
+//		genkitx.WithDescription[any]("Answers billing questions."),
+//		genkitx.WithAgentMetadata(&genkitx.AgentMetadata{
+//			StateManagement: genkitx.AgentStateManagementServer,
+//			Abortable:       true,
+//		}),
+//	)
 func DefineRemoteAgent(g *genkit.Genkit, name, url string, opts ...RemoteAgentOption) *AgentHandle {
 	requireExperimental(g, "DefineRemoteAgent")
 	h := NewRemoteAgent(name, url, opts...)

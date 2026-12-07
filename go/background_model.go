@@ -232,7 +232,39 @@ func NewBackgroundModel[Config any](
 	}, wrappedFn))
 }
 
-// GenerateOperation generates a model response as a long-running operation based on the provided options.
+// GenerateOperation performs a model generation request using a flexible set of options
+// provided via [GenerateOption] arguments. It's designed for long-running generation
+// tasks that may not complete immediately.
+//
+// Unlike [Generate], this function returns a [ModelOperation] which can be used to
+// check the status of the operation and get the result. Use [CheckModelOperation] to
+// poll for completion.
+//
+// GenerateOperation accepts the same options as [Generate]. See [Generate] for the full
+// list of available options.
+//
+// Example:
+//
+//	op, err := genkit.GenerateOperation(ctx, g,
+//		genkit.WithModelName("googleai/veo-3.1-generate-preview"),
+//		genkit.WithPrompt("A banana riding a bicycle."),
+//	)
+//	if err != nil {
+//		log.Fatalf("GenerateOperation failed: %v", err)
+//	}
+//
+//	fmt.Println(op.ID)
+//
+//	// Check the status of the operation
+//	op, err = genkit.CheckModelOperation(ctx, g, op)
+//	if err != nil {
+//		log.Fatalf("failed to check operation status: %v", err)
+//	}
+//
+//	fmt.Println(op.Done)
+//
+//	// Get the result of the operation
+//	fmt.Println(op.Output.Text())
 func GenerateOperation(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelOperation, error) {
 	resp, err := Generate(ctx, g, opts...)
 	if err != nil {

@@ -96,7 +96,36 @@ func configureFormats(g *Genkit) {
 }
 
 // DefineFormats registers each [Formatter] under the name returned by its Name
-// method. It panics if a format with that name is already registered, which
+// method. Formatters control how model responses are structured and parsed.
+//
+// Formatters can be used with [WithOutputFormat] to inject specific formatting
+// instructions into prompts and to parse the model response into the desired
+// output. Parsing reads the response and never changes it.
+//
+// Built-in formatters include:
+//   - "text": Plain text output (default if no format specified)
+//   - "json": Structured JSON output (default when an output schema is provided)
+//   - "jsonl": JSON Lines format for streaming structured data
+//
+// Example:
+//
+//	// Define a custom formatter
+//	type csvFormatter struct{}
+//	func (f csvFormatter) Name() string { return "csv" }
+//	func (f csvFormatter) Handler(schema map[string]any) (genkit.FormatHandler, error) {
+//		// Implementation details...
+//	}
+//
+//	// Register the formatter
+//	genkit.DefineFormats(g, csvFormatter{})
+//
+//	// Use the formatter in a generation request
+//	resp, err := genkit.Generate(ctx, g,
+//		genkit.WithPrompt("List 3 countries and their capitals"),
+//		genkit.WithOutputFormat("csv"), // Use the custom formatter
+//	)
+//
+// It panics if a format with that name is already registered, which
 // includes the built-in formats registered during [Init], so a format
 // cannot be replaced once defined.
 func DefineFormats(g *Genkit, formatters ...Formatter) {

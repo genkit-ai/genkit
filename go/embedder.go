@@ -201,7 +201,31 @@ func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse
 	return e.action.Run(ctx, req, nil)
 }
 
-// Embed invokes the embedder with provided options.
+// Embed performs an embedding request using a flexible set of options
+// provided via [EmbedderOption] arguments. It's a convenient way to generate
+// embeddings from registered embedders without directly calling the embedder instance.
+//
+// # Options
+//
+//   - [WithEmbedder]: Specify the embedder (accepts an [Embedder] or [EmbedderRef])
+//   - [WithEmbedderName]: Specify embedder by name string
+//   - [WithConfig]: Set embedder-specific configuration
+//   - [WithTextDocs]: Provide text to embed
+//   - [WithDocs]: Provide [Document] instances to embed
+//
+// Example:
+//
+//	resp, err := genkit.Embed(ctx, g,
+//		genkit.WithEmbedderName("myEmbedder"),
+//		genkit.WithTextDocs("Hello, world!"),
+//	)
+//	if err != nil {
+//		log.Fatalf("Embed failed: %v", err)
+//	}
+//
+//	for i, embedding := range resp.Embeddings {
+//		fmt.Printf("Embedding %d: %v\n", i, embedding.Embedding)
+//	}
 func Embed(ctx context.Context, g *Genkit, opts ...EmbedderOption) (*EmbedResponse, error) {
 	embedOpts := &embedderOptions{}
 	for _, opt := range opts {

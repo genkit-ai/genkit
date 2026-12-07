@@ -1094,29 +1094,53 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *genkit.BidiJSONOpt
 	return a.action.ConnectJSON(ctx, opts)
 }
 
-// DefineAgent defines an agent backed by an inline prompt and registers it. The
-// prompt is defined from prompt's [genkit.PromptOption] values and registered under
-// the agent's name; each turn renders it, appends conversation history, calls
-// the model with streaming, and updates session state.
+// DefineAgent defines an agent backed by an inline prompt and registers it.
+// Returns an [Agent].
 //
-// The prompt is an [InlinePrompt], a list of [genkit.PromptOption] values:
+// An Agent is a stateful, multi-turn conversational action. It builds on
+// bidirectional streaming to enable ongoing conversations where each turn's
+// input and output are streamed between client and server. The framework
+// handles session state, conversation history, and optional snapshot
+// persistence automatically.
 //
-//	agent := DefineAgent(r, "pirate",
-//		InlinePrompt{
-//			genkit.WithModelName("googleai/gemini-flash-latest"),
-//			genkit.WithSystem("You are a sarcastic pirate."),
-//		},
-//		WithSessionStore(store),
-//	)
+// The prompt is an [InlinePrompt], a list of [genkit.PromptOption] values that
+// accepts every option [genkit.DefinePrompt] does, and is registered under the
+// agent's name. Each turn renders it, appends conversation history, calls the
+// model with streaming, and updates session state. To back the agent with a
+// prompt already in the registry (e.g. one from a .prompt file), use
+// [DefinePromptAgent] instead.
+//
+// Each turn hands the session's conversation to the prompt, so a prompt that
+// declares messages of its own places it (see [InlinePrompt]); one that
+// declares none has it placed between the system message and the user prompt.
 //
 // State is inferred from the typed agent options (e.g. [WithSessionStore],
 // [WithStateTransform]); pass an explicit [State] only when no typed option is
 // provided. A typed option that disagrees with the inferred State fails at
 // compile time.
 //
-// To back an agent with a prompt already in the registry (e.g. one from a
-// .prompt file), use [DefinePromptAgent]. For full control over the per-turn
-// loop, use [DefineCustomAgent].
+// The returned agent is a [genkit.AnyBidiAction]; mount the routes that
+// [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns to
+// serve it (and its snapshot companion actions) over HTTP, one turn per
+// request.
+//
+// For full control over the per-turn loop, use [DefineCustomAgent].
+//
+// # Options
+//
+//   - [WithSessionStore]: Enable snapshot persistence
+//   - [WithStateTransform]: Rewrite session state on its way out to the client
+//   - [WithStreamTransform]: Rewrite stream chunks on their way out to the client
+//
+// Example:
+//
+//	chatAgent := genkitx.DefineAgent(g, "chat",
+//		genkitx.InlinePrompt{
+//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithSystem("You are a helpful assistant."),
+//		},
+//		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+//	)
 func DefineAgent[State any](
 	g *genkit.Genkit,
 	name string,
@@ -1139,9 +1163,9 @@ func genkitContextSeed(g *genkit.Genkit) func(context.Context) context.Context {
 }
 
 // DefinePromptAgent defines a prompt-backed agent and registers it, sourcing
-// its prompt from the registry by name. Each turn renders the prompt, appends
-// conversation history, calls the model with streaming, and updates session
-// state, exactly like [DefineAgent].
+// its prompt from the registry by name. Returns an [Agent]. Each turn renders
+// the prompt, appends conversation history, calls the model with streaming,
+// and updates session state, exactly like [DefineAgent].
 //
 // By default the agent uses the prompt registered under its own name (e.g. one
 // defined via [genkit.DefinePrompt] or loaded from a .prompt file), so no source
@@ -1152,14 +1176,40 @@ func genkitContextSeed(g *genkit.Genkit) func(context.Context) context.Context {
 // It is the registry-backed counterpart of [DefineAgent]: where [DefineAgent]
 // defines the prompt inline, DefinePromptAgent points at a prompt already in
 // the registry. The prompt source is a typed option ([WithNamedPrompt]) rather
-// than a positional argument, so it composes with the other agent options
-// ([WithSessionStore], [WithStateTransform], [WithStreamTransform],
-// [WithDescription]) in a single variadic. For full control over the per-turn
-// loop, use [DefineCustomAgent].
+// than a positional argument, so it composes with the other agent options in a
+// single variadic. For full control over the per-turn loop, use
+// [DefineCustomAgent].
+//
+// Each turn hands the session's conversation to the prompt, so a prompt that
+// declares messages of its own places it with {{history}} or
+// [genkit.HistoryFromContext] (see [InlinePrompt] for the rule); one that
+// declares none has it placed between the system message and the user prompt.
+// A .prompt file's body is a multi-turn template, so {{history}} works in it
+// directly.
 //
 // State is inferred from the typed agent options; pass an explicit [State] only
 // when no typed option provides it (e.g. only [WithNamedPrompt] and
 // [WithDescription], whose State cannot be deduced from their arguments).
+//
+// # Options
+//
+//   - [WithNamedPrompt]: Source from a differently named prompt with a code-supplied input
+//   - [WithSessionStore]: Enable snapshot persistence
+//   - [WithStateTransform]: Rewrite session state on its way out to the client
+//   - [WithStreamTransform]: Rewrite stream chunks on their way out to the client
+//   - [WithDescription]: Describe the agent to callers and the Dev UI
+//
+// Example (same-named prompt loaded from ./prompts/chef.prompt):
+//
+//	chef := genkitx.DefinePromptAgent(g, "chef",
+//		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+//	)
+//
+// Example (a shared prompt, parameterized per agent):
+//
+//	pirate := genkitx.DefinePromptAgent(g, "pirate",
+//		genkitx.WithNamedPrompt[any]("chat", ChatInput{Personality: "a sarcastic pirate"}),
+//	)
 func DefinePromptAgent[State any](
 	g *genkit.Genkit,
 	name string,
@@ -1289,15 +1339,68 @@ func newCustomAgent[State any](
 	return a
 }
 
-// DefineCustomAgent defines an agent with full control over the
-// conversation loop and registers it (and any companion actions) with the
-// registry. fn receives a [Responder] for streaming output and a
-// [SessionRunner] for turn and state management; call [SessionRunner.Run]
-// to enter the per-turn loop.
+// DefineCustomAgent defines an agent with full control over the conversation
+// loop, registers it (and any companion actions), and returns an [Agent].
 //
-// It is [NewCustomAgent] followed by registration. To build an agent
-// without registering it, use [NewCustomAgent] directly. For agents backed
-// by a prompt, use [DefineAgent] instead.
+// The provided function fn receives a [Responder] for streaming output to the
+// client and a [SessionRunner] for accessing conversation state. Call
+// [SessionRunner.Run] to enter the turn loop, which blocks until the client
+// sends the next message.
+//
+// It is [NewCustomAgent] followed by registration. To build an agent without
+// registering it, use [NewCustomAgent] directly.
+//
+// Like [DefineAgent], the returned agent is a [genkit.AnyBidiAction] servable
+// via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] (or
+// [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
+// actions on [Agent.GetSnapshotAction], [Agent.WaitForSnapshotAction], and
+// [Agent.AbortAction].
+//
+// For agents backed by a prompt, use [DefineAgent] (inline prompt) or
+// [DefinePromptAgent] (a prompt already in the registry) instead.
+//
+// # Options
+//
+//   - [WithSessionStore]: Enable snapshot persistence
+//   - [WithStateTransform]: Rewrite session state on its way out to the client
+//   - [WithStreamTransform]: Rewrite stream chunks on their way out to the client
+//
+// The State type parameter is the shape of the conversation's custom state
+// ([SessionState.Custom]); mutating it via [Session.UpdateCustom] streams an
+// [AgentStreamChunk.CustomPatch] delta to the client.
+//
+// Example:
+//
+//	chatAgent := genkitx.DefineCustomAgent(g, "chat",
+//		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+//			var lastMessage *genkit.Message
+//			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+//				var reason genkitx.AgentFinishReason
+//				for result, err := range genkit.GenerateStream(ctx, g,
+//					genkit.WithModelName("googleai/gemini-3-flash-preview"),
+//					genkit.WithMessages(sess.Messages()...),
+//				) {
+//					if err != nil {
+//						return nil, err
+//					}
+//					if result.Done {
+//						lastMessage = result.Response.Message
+//						reason = genkitx.AgentFinishReason(result.Response.FinishReason)
+//						sess.AddMessages(lastMessage)
+//					} else {
+//						resp.SendModelChunk(result.Chunk)
+//					}
+//				}
+//				// Report how the turn ended; the framework forwards it on
+//				// the TurnEnd chunk and persists it on the snapshot.
+//				return &genkitx.TurnResult{FinishReason: reason}, nil
+//			})
+//			if err != nil {
+//				return nil, err
+//			}
+//			return &genkitx.AgentResult{Message: lastMessage}, nil
+//		},
+//	)
 func DefineCustomAgent[State any](
 	g *genkit.Genkit,
 	name string,

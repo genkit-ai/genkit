@@ -280,9 +280,12 @@ func modelActionMetadata(actionType ActionType, opts *ModelOptions, configSchema
 	return actionMetadata(actionType, map[string]any{"model": model}, callerMetadata...)
 }
 
-// LookupModel looks up a registered [Model] by name.
-// It will try to resolve the model dynamically if the model is not found.
-// It returns nil if the model was not resolved.
+// LookupModel retrieves a registered [Model] by its "<provider>/<model-id>"
+// name (for example, "googleai/gemini-flash-latest"). It returns the model
+// instance if found, or nil if no model with the given identifier is
+// registered (e.g., via [DefineModel] or a plugin). It will try to
+// resolve the model dynamically by matching the provider prefix; this does not
+// necessarily mean the model ID is valid.
 func LookupModel(g *Genkit, name string) *Model {
 	r := g
 	action := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](r, ActionTypeModel, name)
@@ -436,10 +439,36 @@ func failurePartial(ctx context.Context, base *ModelResponse, req *ModelRequest,
 	return &p
 }
 
-// GenerateWithRequest is the central generation implementation for Generate(), prompt.Execute(), and the GenerateAction direct call.
+// GenerateWithRequest performs a model generation request using explicitly provided
+// [GenerateActionOptions]. It is the generation implementation that [Generate],
+// [Prompt.Execute], and the generate action share. It is typically used with
+// prompts defined via [DefinePrompt], where [Prompt.Render] produces the
+// options. It allows fine-grained control over the request sent to the model.
 //
-// Middleware comes from opts.Use (see [Middleware] and [WithUse]). Failures
+// Middleware comes from opts.Use (see [Middleware] and [WithUse]). The optional
+// streaming callback (cb) receives response chunks as they arrive. Failures
 // follow the partial-response contract documented on [Generate].
+//
+// [Prompt.Execute] attaches the conversation for the render; pairing Render
+// with this function does not, so a prompt that places the conversation itself
+// sees none unless the render context carries one. Pass it with
+// [NewHistoryContext], which is how the agent runtime drives a prompt.
+//
+// Example (using options rendered from a prompt):
+//
+//	myPrompt := genkit.LookupPrompt(g, "myDefinedPrompt")
+//	actionOpts, err := myPrompt.Render(ctx, map[string]any{"topic": "go programming"})
+//	if err != nil {
+//		// handle error
+//	}
+//
+//	// Optional: Modify actionOpts here if needed (config is provider-specific)
+//
+//	resp, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil) // No streaming
+//	if err != nil {
+//		// handle error
+//	}
+//	fmt.Println(resp.Text())
 func GenerateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOptions, cb ModelStreamCallback) (*ModelResponse, error) {
 	r := g
 	return generateWithRequest(ctx, r, opts, nil, cb, true /* spanTurnZero */)
@@ -1252,7 +1281,73 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 		func(context.Context, any) (*MultipartToolResponse, error) { return resp, err })
 }
 
-// Generate generates a model response based on the provided options.
+// Generate performs a model generation request using a flexible set of options
+// provided via [GenerateOption] arguments. It's a convenient way to make
+// generation calls without pre-defining a prompt object.
+//
+// # Options
+//
+// Model and Configuration:
+//   - [WithModel]: Specify the model (accepts a [Model] or [ModelRef])
+//   - [WithModelName]: Specify model by name string (e.g., "googleai/gemini-3-flash-preview")
+//   - [WithConfig]: Set generation parameters (temperature, max tokens, etc.)
+//
+// Prompting:
+//
+// Nothing here is templated: Generate has no prompt input to render against, so
+// content functions receive the zero value of their input type. Use
+// [DefinePrompt] for templates and input-driven content.
+//
+//   - [WithPrompt]: Set the user prompt (supports format strings)
+//   - [WithPromptFn]: Set a function that generates the user prompt dynamically
+//   - [WithPromptParts]: Set fixed multi-part user content, such as text plus media
+//   - [WithPromptPartsFn]: As above, from a function
+//   - [WithSystem]: Set system instructions
+//   - [WithSystemFn]: Set a function that generates system instructions dynamically
+//   - [WithSystemParts]: Set fixed multi-part system content, such as text plus media
+//   - [WithSystemPartsFn]: As above, from a function
+//   - [WithMessages]: Provide conversation history
+//   - [WithMessagesFn]: Provide a function that generates conversation history
+//
+// [WithMessagesTemplate] is absent by design: compiling a template needs a
+// prompt, so it is a [PromptOption] and passing it here does not compile.
+//
+// Tools and Resources:
+//   - [WithTools]: Enable tools the model can call
+//   - [WithToolChoice]: Control whether tool calls are required, optional, or disabled
+//   - [WithMaxTurns]: Set maximum tool call iterations
+//   - [WithReturnToolRequests]: Return tool requests instead of executing them
+//   - [WithResources]: Attach resources available during generation
+//
+// Output:
+//   - [WithOutputType]: Request structured output matching a Go type
+//   - [WithOutputSchema]: Provide a custom JSON schema for output
+//   - [WithOutputSchemaName]: Reference a pre-registered schema by name
+//   - [WithOutputFormat]: Specify output format (json, text, etc.)
+//   - [WithOutputEnums]: Constrain output to specific enum values
+//
+// Context and Streaming:
+//   - [WithDocs]: Provide context documents
+//   - [WithTextDocs]: Provide context as text strings
+//   - [WithStreaming]: Enable streaming with a callback function
+//   - [WithUse]: Apply middleware to the generation
+//
+// Tool Continuation:
+//   - [WithResume]: Resume generation after an interrupt with the parts that resolve it
+//
+// Example:
+//
+//	resp, err := genkit.Generate(ctx, g,
+//		genkit.WithModelName("googleai/gemini-3-flash-preview"),
+//		genkit.WithPrompt("Write a short poem about clouds."),
+//	)
+//	if err != nil {
+//		log.Fatalf("Generate failed: %v", err)
+//	}
+//
+//	fmt.Println(resp.Text())
+//
+// # Failures
 //
 // When generation fails after the request has resolved, the classified error
 // is returned together with a non-nil partial [ModelResponse].
@@ -1437,9 +1532,24 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 	return generateWithRequest(ctx, r, actionOpts, genOpts.Model, genOpts.Stream, true /* spanTurnZero */)
 }
 
-// GenerateText run generate request for this model. Returns generated text only.
-// On error, the text of the partial response (see [Generate]), usually empty,
-// is returned with the error.
+// GenerateText performs a model generation request similar to [Generate], but
+// directly returns the generated text content as a string. It's a convenience
+// wrapper for cases where only the textual output is needed. On error, the
+// text of the partial response (see [Generate]), usually empty, is returned
+// with the error.
+//
+// GenerateText accepts the same options as [Generate]. See [Generate] for the full
+// list of available options.
+//
+// Example:
+//
+//	joke, err := genkit.GenerateText(ctx, g,
+//		genkit.WithPrompt("Tell me a funny programming joke."),
+//	)
+//	if err != nil {
+//		log.Fatalf("GenerateText failed: %v", err)
+//	}
+//	fmt.Println(joke)
 func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (string, error) {
 	r := g
 	res, err := Generate(ctx, r, opts...)
@@ -1448,7 +1558,10 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (strin
 
 // GenerateData runs a generate request and returns its output parsed into Out.
 // Out is the type of the output itself, so pass a struct type, not a pointer
-// to one: GenerateData[Joke] returns a Joke.
+// to one: GenerateData[BookInfo] returns a BookInfo.
+//
+// GenerateData accepts the same options as [Generate]. See [Generate] for the full
+// list of available options.
 //
 // A refusal is an error: when the response finished blocked, the output is the
 // zero value of Out and the error is [ErrGenerationBlocked], carrying the
@@ -1467,6 +1580,23 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (strin
 // extraction into Out keeps working. Overriding the format itself with a
 // non-JSON [WithOutputFormat] or [WithOutputEnums] breaks that extraction:
 // the response text will not parse into Out.
+//
+// Example:
+//
+//	type BookInfo struct {
+//		Title  string `json:"title"`
+//		Author string `json:"author"`
+//		Year   int    `json:"year"`
+//	}
+//
+//	book, _, err := genkit.GenerateData[BookInfo](ctx, g,
+//		genkit.WithPrompt("Tell me about 'The Hitchhiker's Guide to the Galaxy'."),
+//	)
+//	if err != nil {
+//		log.Fatalf("GenerateData failed: %v", err)
+//	}
+//
+//	log.Printf("Book: %+v\n", book) // Output: Book: {Title:The Hitchhiker's Guide to the Galaxy Author:Douglas Adams Year:1979}
 func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) (Out, *ModelResponse, error) {
 	r := g
 	var value Out
@@ -1530,6 +1660,24 @@ type ModelStreamValue = GenerateStreamValue[struct{}, *ModelResponseChunk]
 // again.
 //
 // Otherwise the Chunk field of the passed [ModelStreamValue] holds a streamed chunk.
+//
+// GenerateStream accepts the same options as [Generate]. See [Generate] for the full
+// list of available options.
+//
+// Example:
+//
+//	for result, err := range genkit.GenerateStream(ctx, g,
+//		genkit.WithPrompt("Tell me a story about a brave knight."),
+//	) {
+//		if err != nil {
+//			log.Fatalf("Stream error: %v", err)
+//		}
+//		if result.Done {
+//			fmt.Println("\nFinal response:", result.Response.Text())
+//		} else {
+//			fmt.Print(result.Chunk.Text())
+//		}
+//	}
 func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*ModelStreamValue, error] {
 	r := g
 	return func(yield func(*ModelStreamValue, error) bool) {
@@ -1577,6 +1725,9 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 //
 // Otherwise the Chunk field of the passed [GenerateStreamValue] holds a streamed chunk.
 //
+// GenerateDataStream accepts the same options as [Generate]. See [Generate] for the full
+// list of available options.
+//
 // Like [GenerateData], the output format is JSON with a schema inferred from
 // Out; overriding the format with a non-JSON [WithOutputFormat] or
 // [WithOutputEnums] breaks typed extraction. Also like [GenerateData], a
@@ -1589,6 +1740,26 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 // reason exists, so a generation that streams partial output and then ends
 // abnormally will have yielded chunks that the final value does not stand
 // behind. The Done value is the authoritative one.
+//
+// Example:
+//
+//	type Story struct {
+//		Title   string `json:"title"`
+//		Content string `json:"content"`
+//	}
+//
+//	for result, err := range genkit.GenerateDataStream[Story](ctx, g,
+//		genkit.WithPrompt("Write a short story about a brave knight."),
+//	) {
+//		if err != nil {
+//			log.Fatalf("Stream error: %v", err)
+//		}
+//		if result.Done {
+//			fmt.Printf("Story: %+v\n", result.Output)
+//		} else {
+//			fmt.Print(result.Chunk.Title)
+//		}
+//	}
 func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*GenerateStreamValue[Out, Out], error] {
 	r := g
 	return func(yield func(*GenerateStreamValue[Out, Out], error) bool) {

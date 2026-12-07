@@ -432,18 +432,117 @@ Example combining multiple options:
 		// Config is provider-specific (e.g., genai.GenerateContentConfig for Google AI)
 	)
 
-# Unregistered Components
+Options merge left to right. Two rules govern how repeats combine, so
+composing a request from several helpers is predictable:
 
-For advanced use cases, New* functions to create
-components without registering them in Genkit. This is useful for plugins
-or when you need to pass components directly:
+  - Collection options accumulate. Repeating one, or mixing its variants,
+    appends in call order: WithMessages(a), WithMessages(b) sends [a, b], and
+    [WithTools], [WithResources], [WithUse], and [WithDocs] behave the same.
+  - Single-value options take the last one set. [WithConfig], [WithModel],
+    [WithSystem], [WithPrompt], the output-schema options, and the like each
+    fill one slot, so the final call wins and earlier ones are overwritten
+    rather than rejected. Every option that fills a slot shares it:
+    [WithSystem], [WithSystemParts], [WithSystemFn], and [WithSystemPartsFn]
+    are four ways to write one system message, so they do not merge.
 
-  - [NewTool]: Create an unregistered tool
-  - [NewModel]: Create an unregistered model
-  - [NewEmbedder]: Create an unregistered embedder
+A zero value does not fill a slot: WithMaxTurns(0), WithToolChoice(""), or
+WithConfig(nil) is a no-op, so an earlier non-zero value cannot be un-set by a
+later zero one. The rules apply within a single options list; APIs that layer
+two lists (a prompt's define-time options against Execute-time options) document
+their own precedence.
 
-Use the corresponding Define* functions in this package to create and register
-components for use with Genkit's action system, tracing, and Dev UI.
+One combination is refused rather than merged. [WithMessagesTemplate] lays out
+the whole conversation, down to where {{history}} puts the caller's, so
+separately supplied messages have no position relative to it. Passing it to
+[DefinePrompt] alongside [WithMessages] or [WithMessagesFn] panics. Repeating
+the template alone is an ordinary slot.
+
+Applying options therefore never fails on a "set more than once" conflict. What
+does fail is a genuinely invalid argument (a type that [WithInputType] cannot
+turn into a schema) or the refused combination above, and both panic at the
+call site where the mistake is rather than deferring to the request.
+
+# Errors
+
+Failures are classified with the sentinels in
+[github.com/genkit-ai/genkit-go/v2/status], so callers branch with errors.Is
+rather than on message text:
+
+	if errors.Is(err, genkit.ErrMaxTurnsExceeded) { ... } // specific
+	if errors.Is(err, status.ErrAborted) { ... }          // broad
+
+Return user-facing errors from a flow or tool with a status, and mark a message
+public only when it is safe to return to a client:
+
+	if err := validate(input); err != nil {
+		return nil, status.PublicErrorf(status.ErrInvalidArgument, "invalid input")
+	}
+
+For internal errors that should be logged but not exposed to clients:
+
+	return nil, status.Errorf(status.ErrInternal, "database connection failed: %w", err)
+
+# Action Context
+
+The action context holds named request values, such as the caller's identity,
+that flows, tools, and Dotprompt templates ({{@name}}) read. HTTP middleware
+adds a value:
+
+	ctx = genkit.WithActionContextValue(ctx, "auth", user)
+
+A flow or tool reads it as a Go type:
+
+	user, ok := genkit.ActionContextValue[User](ctx, "auth")
+
+# Writing a Plugin
+
+Plugins extend Genkit with models, tools, embedders, and other actions.
+Implement the [Plugin] interface and return the plugin's actions from Init:
+
+	type MyPlugin struct {
+		APIKey string
+	}
+
+	func (p *MyPlugin) Name() string { return "myplugin" }
+
+	func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+		if p.APIKey == "" {
+			return nil, errors.New("myplugin: APIKey is required")
+		}
+		model := genkit.NewModel(...)
+		tool := genkit.NewTool(...)
+		return []genkit.AnyAction{model, tool}, nil
+	}
+
+The New* constructors build a component without registering it, for a plugin
+to return or for a caller to pass directly:
+
+  - [NewModel], [NewBackgroundModel]: Models
+  - [NewEmbedder]: Embedders
+  - [NewTool]: Tools
+  - [NewAction], [NewStreamingAction], [NewBackgroundAction]: Other actions
+
+[ModelOptions] and its siblings describe what a model can do; the constructor
+copies what it is given, so a table of models may share one [ModelSupports]
+value. [ModelOptions.Overlay] is how a plugin lets an application correct that
+description without restating it: a zero-value field in the override keeps
+what the plugin already knows.
+
+A plugin that resolves actions on demand (for example, listing the models a
+provider's API offers) also implements [DynamicPlugin]:
+
+	func (p *MyPlugin) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+		return []genkit.ActionDesc{
+			{Key: "/model/myplugin/model-a", Name: "model-a"},
+		}, nil
+	}
+
+	func (p *MyPlugin) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+		return newModel(id)
+	}
+
+An application uses the Define* functions instead, which create and register a
+component for use with Genkit's action system, tracing, and Dev UI.
 
 # Additional Resources
 

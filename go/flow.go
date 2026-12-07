@@ -89,14 +89,27 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingActionFunc[I
 // Run runs fn as a step of the current flow and returns what fn returns. It
 // returns an error if no flow is active.
 //
-// Each call to Run is a new step in the flow, with its own span in the trace.
+// Each call to Run is a new step in the flow, with its own span in the trace,
+// which adds observability to sub-operations within a flow defined by
+// [DefineFlow] or [DefineStreamingFlow]. The name labels the span.
+//
 // fn receives the step's context, so work it starts with that context, such as
 // an HTTP or database call that traces itself, nests under the step instead of
 // under the flow:
 //
-//	file, err := Run(ctx, "upload-image", func(ctx context.Context) (*File, error) {
-//		return client.Files.Upload(ctx, path) // its spans nest under "upload-image"
-//	})
+//	genkit.DefineFlow(g, "describe",
+//		func(ctx context.Context, path string) (string, error) {
+//			// The upload's own HTTP spans nest under "upload-image".
+//			file, err := genkit.Run(ctx, "upload-image",
+//				func(ctx context.Context) (*genai.File, error) {
+//					return client.Files.UploadFromPath(ctx, path, nil)
+//				})
+//			if err != nil {
+//				return "", err
+//			}
+//			// ... use file.URI in a request ...
+//		},
+//	)
 //
 // Passing the enclosing context instead of the one supplied to fn is silent: the
 // step still records the right duration while the calls it made appear beside
