@@ -156,6 +156,36 @@ describe('jsonFormat with a scalar root', () => {
         want: 3.5,
       },
       {
+        desc: 'number in a json5 code fence',
+        schema: { type: 'number' },
+        text: '```json5\n3.5\n```',
+        want: 3.5,
+      },
+      {
+        desc: 'boolean in a one-line fence',
+        schema: { type: 'boolean' },
+        text: '```true```',
+        want: true,
+      },
+      {
+        desc: 'enum without a type',
+        schema: { enum: ['ready', 'done'] },
+        text: '"done"',
+        want: 'done',
+      },
+      {
+        desc: 'const without a type',
+        schema: { const: 42 },
+        text: '42',
+        want: 42,
+      },
+      {
+        desc: 'const object',
+        schema: { const: { a: 1 } },
+        text: '42',
+        want: null,
+      },
+      {
         desc: 'boolean with whitespace',
         schema: { type: 'boolean' },
         text: ' true\n',
@@ -236,6 +266,18 @@ describe('jsonFormat with a scalar root', () => {
       );
     });
   }
+
+  it('rejects an unclosed fence in linear time', () => {
+    const parser = jsonFormatter.handler({ type: 'number' });
+    // Whitespace then text with no closing fence backtracked cubically.
+    const text = '```json' + ' '.repeat(20_000) + 'x';
+    const start = Date.now();
+    const got = parser.parseMessage(
+      new Message({ role: 'model', content: [{ text }] })
+    );
+    assert.strictEqual(got, null);
+    assert.ok(Date.now() - start < 500, `took ${Date.now() - start}ms`);
+  });
 
   it('leaves chunks to the final message', () => {
     const parser = jsonFormatter.handler({ type: 'number' });

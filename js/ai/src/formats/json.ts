@@ -59,13 +59,17 @@ ${JSON.stringify(schema)}
 };
 
 /**
- * Whether the schema's root is a number, boolean or string (enums included)
- * rather than an object or array. A union counts when every branch does, so
+ * Whether the schema's root is a number, boolean or string (enums and consts
+ * included, with or without a `type`) rather than an object or array. A union counts when every branch does, so
  * nullable and optional scalars are included. A root without a `type`, such
  * as a `$ref`, doesn't count.
  */
 function hasScalarRoot(schema?: JSONSchema): boolean {
   if (!schema || typeof schema !== 'object') return false;
+  if ('const' in schema) return isScalar(schema.const);
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    return schema.enum.every(isScalar);
+  }
   const type = schema.type;
   if (typeof type === 'string') return type !== 'object' && type !== 'array';
   if (Array.isArray(type)) {
@@ -85,10 +89,17 @@ function hasScalarRoot(schema?: JSONSchema): boolean {
 /** `text`, without whitespace or a code fence around it, as one JSON value. */
 function parseWholeText(text: string): unknown {
   const trimmed = text.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
+  // Any language tag, kept apart from the value by whitespace so ```true```
+  // still reads as true. One unbounded group keeps the match linear; JSON5
+  // ignores the whitespace around the value.
+  const fenced = /^```(?:[A-Za-z][\w-]*(?=\s))?([\s\S]*)```$/.exec(trimmed);
   try {
     return JSON5.parse(fenced ? fenced[1] : trimmed);
   } catch {
     return null;
   }
+}
+
+function isScalar(value: unknown): boolean {
+  return value === null || typeof value !== 'object';
 }
