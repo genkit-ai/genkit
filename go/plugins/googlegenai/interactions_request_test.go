@@ -264,7 +264,8 @@ func TestToInteractionRequestTimeoutOption(t *testing.T) {
 
 // A server-side step kept from an earlier response goes back verbatim.
 func TestToInteractionStepsResendsServerSteps(t *testing.T) {
-	raw := map[string]any{"type": "google_search_call", "id": "s1", "arguments": map[string]any{"queries": []any{"q"}}, "signature": "sig"}
+	// unmodeled_field stands for a field the SDK types do not model yet.
+	raw := map[string]any{"type": "google_search_call", "id": "s1", "arguments": map[string]any{"queries": []any{"q"}}, "signature": "sig", "unmodeled_field": "x"}
 	steps, err := toInteractionSteps([]*ai.Message{
 		ai.NewUserTextMessage("search"),
 		{Role: ai.RoleModel, Content: []*ai.Part{ai.NewCustomPart(map[string]any{interactionStepKey: raw}), ai.NewTextPart("found")}},
@@ -274,9 +275,6 @@ func TestToInteractionStepsResendsServerSteps(t *testing.T) {
 	}
 	if len(steps) != 3 {
 		t.Fatalf("len(steps) = %d, want 3", len(steps))
-	}
-	if steps[1].Type != gi.StepTypeGoogleSearchCall {
-		t.Errorf("steps[1].Type = %q, want google_search_call", steps[1].Type)
 	}
 	b, _ := json.Marshal(steps[1])
 	var got map[string]any

@@ -89,11 +89,17 @@ func TestFromInteractionToolCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("toInteractionSteps() error = %v", err)
 	}
-	var types []gi.StepType
+	var types []string
 	for _, s := range steps {
-		types = append(types, s.Type)
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		var wire struct{ Type string }
+		_ = json.Unmarshal(b, &wire)
+		types = append(types, wire.Type)
 	}
-	wantTypes := []gi.StepType{gi.StepTypeThought, gi.StepTypeGoogleSearchCall, gi.StepTypeFunctionCall}
+	wantTypes := []string{"thought", "google_search_call", "function_call"}
 	if diff := cmp.Diff(wantTypes, types); diff != "" {
 		t.Errorf("resent step types mismatch (-want +got):\n%s", diff)
 	}

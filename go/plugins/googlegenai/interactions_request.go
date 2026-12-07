@@ -365,11 +365,9 @@ func toInteractionStep(p *ai.Part) (gi.Step, bool, error) {
 		if err != nil {
 			return gi.Step{}, false, status.Errorf(status.ErrInvalidArgument, "encoding an interaction step: %v", err)
 		}
-		var step gi.Step
-		if err := json.Unmarshal(b, &step); err != nil {
-			return gi.Step{}, false, status.Errorf(status.ErrInvalidArgument, "decoding an interaction step: %v", err)
-		}
-		return step, true, nil
+		// The step is sent as it came from the server: decoding it into the
+		// SDK types would drop the fields they do not model.
+		return gi.NewStepUnknown(b), true, nil
 	}
 	return gi.Step{}, false, nil
 }
