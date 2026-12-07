@@ -15,6 +15,7 @@
  */
 
 import * as assert from 'assert';
+import { GenkitError } from 'genkit';
 import { GoogleAuth } from 'google-auth-library';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
@@ -1006,6 +1007,61 @@ describe('Vertex AI Client', () => {
               (err: any) => {
                 assert.strictEqual(err.name, 'GenkitError');
                 assert.strictEqual(err.status, 'NOT_FOUND');
+                return true;
+              }
+            );
+          });
+
+          it('reads an error body wrapped in a one-element array', async () => {
+            mockFetchResponse(
+              [
+                {
+                  error: { code: 'model_not_found', message: 'No such model' },
+                },
+              ],
+              false,
+              400,
+              'Bad Request'
+            );
+            await assert.rejects(
+              createInteraction(request, currentOptions),
+              (err) => {
+                assert.ok(err instanceof GenkitError, 'Expected GenkitError');
+                assert.strictEqual(err.status, 'NOT_FOUND');
+                assert.ok(err.message.endsWith('] No such model'), err.message);
+                return true;
+              }
+            );
+          });
+
+          it('adds the error details to the message', async () => {
+            mockFetchResponse(
+              {
+                error: {
+                  code: 400,
+                  message: 'Bad request',
+                  details: [
+                    {
+                      detail:
+                        '[ORIGINAL ERROR] generic::invalid_argument: field x is invalid [more]',
+                    },
+                  ],
+                },
+              },
+              false,
+              400,
+              'Bad Request'
+            );
+            await assert.rejects(
+              createInteraction(request, currentOptions),
+              (err) => {
+                assert.ok(err instanceof Error);
+                assert.ok(
+                  err.message.endsWith(
+                    '] Bad request\nDetails: field x is invalid'
+                  ),
+                  err.message
+                );
                 return true;
               }
             );
