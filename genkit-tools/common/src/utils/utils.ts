@@ -201,49 +201,6 @@ export async function checkServerHealth(
   return true;
 }
 
-/**
- * Waits until the server is healthy or the timeout is reached.
- */
-export async function waitUntilHealthy(
-  url: string,
-  maxTimeout = 10000
-): Promise<boolean> {
-  const startTime = Date.now();
-  while (Date.now() - startTime < maxTimeout) {
-    try {
-      const response = await fetch(`${url}/api/__health`);
-      if (response.status === 200) {
-        return true;
-      }
-    } catch {
-      // Ignore errors and continue retrying
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  return false;
-}
-
-/**
- * Waits until the server becomes unresponsive or the timeout is reached.
- */
-export async function waitUntilUnresponsive(
-  url: string,
-  maxTimeout = 10000
-): Promise<boolean> {
-  const startTime = Date.now();
-  while (Date.now() - startTime < maxTimeout) {
-    try {
-      await fetch(`${url}/api/__health`);
-    } catch (error) {
-      if (isConnectionRefusedError(error)) {
-        return true;
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  return false;
-}
-
 export async function retriable<T>(
   fn: () => Promise<T>,
   opts: { maxRetries?: number; delayMs?: number }
