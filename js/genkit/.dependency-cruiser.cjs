@@ -69,11 +69,15 @@ module.exports = {
     {
       name: 'http-stable-no-agents',
       comment:
-        'genkit/http is stable and agents are beta. Only src/http/beta/ ' +
-        '(served from genkit/beta/http) may reference agent code, even type-only.',
+        'genkit/http and genkit/http/node are stable; agents and ' +
+        'genkit/beta/http are beta. Only src/http/beta/ may reference agent ' +
+        'code or other beta HTTP modules, even type-only.',
       severity: 'error',
-      from: { path: '^src/http([.]ts$|/)', pathNot: '^src/http/beta/' },
-      to: { path: '^src/ai/agent' },
+      from: {
+        path: '^src/http([.]ts$|-node[.]ts$|/)',
+        pathNot: '^src/http/beta/',
+      },
+      to: { path: '^src/(ai/agent|http/beta/)' },
     },
     {
       name: 'internals-not-to-http',
