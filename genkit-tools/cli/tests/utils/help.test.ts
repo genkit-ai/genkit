@@ -100,20 +100,20 @@ describe('GenkitHelp', () => {
     expect(additionalIdx).toBeGreaterThan(coreIdx);
 
     const coreSection = output.slice(coreIdx, additionalIdx);
-    expect(coreSection.indexOf('  action')).toBeLessThan(
-      coreSection.indexOf('  flow')
-    );
-    expect(coreSection.indexOf('  flow')).toBeLessThan(
-      coreSection.indexOf('  trace')
-    );
+    const actionIdx = coreSection.indexOf('  action');
+    const flowIdx = coreSection.indexOf('  flow');
+    const traceIdx = coreSection.indexOf('  trace');
+    expect(actionIdx).toBeGreaterThan(-1);
+    expect(flowIdx).toBeGreaterThan(actionIdx);
+    expect(traceIdx).toBeGreaterThan(flowIdx);
 
     const additionalSection = output.slice(additionalIdx);
-    expect(additionalSection.indexOf('  config')).toBeLessThan(
-      additionalSection.indexOf('  docs')
-    );
-    expect(additionalSection.indexOf('  docs')).toBeLessThan(
-      additionalSection.indexOf('  mcp')
-    );
+    const configIdx = additionalSection.indexOf('  config');
+    const docsIdx = additionalSection.indexOf('  docs');
+    const mcpIdx = additionalSection.indexOf('  mcp');
+    expect(configIdx).toBeGreaterThan(-1);
+    expect(docsIdx).toBeGreaterThan(configIdx);
+    expect(mcpIdx).toBeGreaterThan(docsIdx);
   });
 
   it('strips [options], <args...>, and |<alias> from subcommand terms while keeping aliases functional', async () => {
@@ -247,6 +247,18 @@ describe('formatHelpSection', () => {
     );
     expect(render({ command: root, error: true })).toBe(
       '\nLEARN MORE\n  Read the docs.'
+    );
+
+    root.configureOutput({
+      getOutHasColors: () => false,
+      getErrHasColors: () => true,
+    });
+
+    expect(render({ command: root, error: false })).toBe(
+      '\nLEARN MORE\n  Read the docs.'
+    );
+    expect(render({ command: root, error: true })).toBe(
+      '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.'
     );
   });
 });
