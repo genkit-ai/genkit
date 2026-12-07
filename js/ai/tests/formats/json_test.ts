@@ -204,6 +204,18 @@ describe('jsonFormat with a scalar root', () => {
         want: 'a {b} [c]',
       },
       {
+        desc: 'single-quoted string holding array',
+        schema: { type: 'string' },
+        text: "'[1,2]'",
+        want: '[1,2]',
+      },
+      {
+        desc: 'single-quoted string holding braces',
+        schema: { type: 'string' },
+        text: "'a {b}'",
+        want: 'a {b}',
+      },
+      {
         desc: 'nullable number',
         schema: { type: ['number', 'null'] },
         text: '7',

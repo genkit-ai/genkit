@@ -47,10 +47,13 @@ ${JSON.stringify(schema)}
       },
 
       parseMessage: (message) => {
-        const extracted = extractJson(message.text);
-        return extracted === null && scalar
-          ? parseWholeText(message.text)
-          : extracted;
+        // For a scalar root the whole text is tried first: extractJson would
+        // pick an array or object out of a single-quoted string answer.
+        if (scalar) {
+          const whole = parseWholeText(message.text);
+          if (whole !== null) return whole;
+        }
+        return extractJson(message.text);
       },
 
       instructions,
