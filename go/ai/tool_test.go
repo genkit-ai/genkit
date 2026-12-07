@@ -276,11 +276,11 @@ func TestToolDefinition(t *testing.T) {
 	})
 }
 
-// TestToolDefinition_OutputSchema pins what a tool advertises as its output:
-// the schema of its output type, an explicit override when given, and nothing
-// at all when the output type carries no schema. The action's own output schema
-// is the multipart envelope every tool function is wrapped in, and that must
-// never reach a model.
+// TestToolDefinition_OutputSchema pins what a tool advertises as its output,
+// to models and on its action (the Dev UI reads the action): the schema of
+// its output type, an explicit override when given, and nothing at all when
+// the output type carries no schema. The multipart envelope every tool
+// function is wrapped in must never be advertised.
 func TestToolDefinition_OutputSchema(t *testing.T) {
 	type weather struct {
 		Temp int    `json:"temp"`
@@ -295,6 +295,9 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 		if _, ok := props["temp"]; !ok {
 			t.Errorf("output schema = %#v, want the weather fields", tl.Definition().OutputSchema)
 		}
+		if diff := cmp.Diff(tl.Definition().OutputSchema, tl.Desc().OutputSchema); diff != "" {
+			t.Errorf("action output schema mismatch (-definition +action):\n%s", diff)
+		}
 	})
 
 	t.Run("any output advertises no schema", func(t *testing.T) {
@@ -304,6 +307,9 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 		if got := tl.Definition().OutputSchema; got != nil {
 			t.Errorf("output schema = %#v, want none: an unconstrained output is described by no schema", got)
 		}
+		if got := tl.Desc().OutputSchema; got != nil {
+			t.Errorf("action output schema = %#v, want none, not the envelope", got)
+		}
 	})
 
 	t.Run("explicit output schema wins", func(t *testing.T) {
@@ -312,12 +318,37 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 			"properties": map[string]any{"custom": map[string]any{"type": "string"}},
 		}
 		tl := NewTool("override", "d",
-			func(ctx context.Context, _ struct{}) (any, error) { return nil, nil },
+			func(ctx context.Context, _ struct{}) (any, error) { return "not an object", nil },
 			WithOutputSchema(custom))
 		if diff := cmp.Diff(custom, tl.Definition().OutputSchema); diff != "" {
 			t.Errorf("output schema mismatch (-want +got):\n%s", diff)
 		}
+		// The schema describes the envelope's output field, so the action
+		// must not check the envelope against it.
+		if _, err := tl.RunRaw(context.Background(), map[string]any{}); err != nil {
+			t.Errorf("RunRaw: %v", err)
+		}
 	})
+}
+
+// TestToolWithMetadata pins where a tool's own metadata appears: on its
+// definition, where middleware reads it, and on its action, under the keys
+// the framework sets.
+func TestToolWithMetadata(t *testing.T) {
+	tl := NewTool("annotated", "d",
+		func(ctx context.Context, _ struct{}) (string, error) { return "", nil },
+		WithMetadata(map[string]any{"mcp": map[string]any{"readOnlyHint": true}, "multipart": "mine", "type": "mine"}),
+		WithStrictSchema(true))
+
+	def := tl.Definition()
+	want := map[string]any{"mcp": map[string]any{"readOnlyHint": true}, "multipart": false, "strict": true, "resumeSchema": def.Metadata["resumeSchema"]}
+	if diff := cmp.Diff(want, def.Metadata); diff != "" {
+		t.Errorf("definition metadata mismatch (-want +got):\n%s", diff)
+	}
+	desc := tl.Desc()
+	if fmt.Sprint(desc.Metadata["type"]) != "tool.v2" || desc.Metadata["mcp"] == nil {
+		t.Errorf("action metadata = %v, want the tool's metadata under the framework's keys", desc.Metadata)
+	}
 }
 
 func TestLookupTool(t *testing.T) {

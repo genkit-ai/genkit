@@ -353,7 +353,7 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 	if outputSchema == nil {
 		outputSchema = base.SchemaMapFor[Out]()
 	}
-	metadata := toolMetadata(name, description, outputSchema, resumeSchemaFor[Res]())
+	metadata := toolMetadata(name, description, toolOpts.Metadata, resumeSchemaFor[Res]())
 	applyStrictMetadata(metadata, toolOpts.StrictSchema)
 	wrapped := func(ctx context.Context, input In) (*MultipartToolResponse, error) {
 		return runToolFunc(ctx, name, func(ctx context.Context) (*MultipartToolResponse, error) {
@@ -364,7 +364,11 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 			return &MultipartToolResponse{Output: output}, nil
 		})
 	}
-	action := core.NewAction(core.ActionTypeToolV2, name, &core.ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
+	action := core.NewAction(core.ActionTypeToolV2, name, &core.ActionOptions{
+		Metadata:     metadata,
+		InputSchema:  toolOpts.InputSchema,
+		OutputSchema: outputSchema,
+	}, wrapped)
 	return newResumableToolHandle[In, Out, Res](action, nil)
 }
 
@@ -382,28 +386,32 @@ func applyToolOptions[In any](ctor, name string, opts []ToolOption) *toolOptions
 	return toolOpts
 }
 
-// toolMetadata builds the action metadata every tool constructor records. The
-// action's own output schema is the multipart envelope, so the schema the tool
-// advertises to models rides in originalOutputSchema, where [Tool.Definition]
-// reads it; nil leaves it unset. resumeSchema, the schema of the tool's resume
-// type, rides under the "tool" map with the per-tool flags. A Go tool attaches
-// content parts at run time rather than declaring them, so it is never
-// "multipart" in the sense of the JS runtime's flag.
-func toolMetadata(name, description string, originalOutputSchema, resumeSchema map[string]any) map[string]any {
+// toolActionKeys are the keys of a tool action's metadata that the framework
+// sets. The other keys are the tool's own metadata (see [WithMetadata]).
+var toolActionKeys = []string{"type", "name", "description", "tool", "dynamic"}
+
+// toolMetadata builds the action metadata every tool constructor records:
+// the tool's own metadata, given with [WithMetadata], with the framework's
+// keys over it, as in the JS runtime. resumeSchema, the schema of the tool's
+// resume type, rides under the "tool" map with the per-tool flags. A Go tool
+// attaches content parts at run time rather than declaring them, so it is
+// never "multipart" in the sense of the JS runtime's flag.
+func toolMetadata(name, description string, own, resumeSchema map[string]any) map[string]any {
 	toolMeta := map[string]any{"multipart": false}
 	if resumeSchema != nil {
 		toolMeta[toolResumeSchemaKey] = resumeSchema
 	}
-	metadata := map[string]any{
+	metadata := maps.Clone(own)
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	maps.Copy(metadata, map[string]any{
 		"type":        core.ActionTypeToolV2,
 		"name":        name,
 		"description": description,
 		"tool":        toolMeta,
 		"dynamic":     true,
-	}
-	if originalOutputSchema != nil {
-		metadata["originalOutputSchema"] = originalOutputSchema
-	}
+	})
 	return metadata
 }
 
@@ -481,8 +489,8 @@ func (t *ResumableTool[In, Out, Res]) Name() string {
 }
 
 // Definition returns the [ToolDefinition] for this tool: the schemas a model
-// sees, plus, under Metadata, the multipart flag, the strict flag when set,
-// and "resumeSchema", the JSON schema of the payload a restart delivers to the
+// sees, plus, under Metadata, the tool's own metadata (see [WithMetadata]),
+// the multipart flag, the strict flag when set, and "resumeSchema", the JSON schema of the payload a restart delivers to the
 // tool, inferred from Res. The tool validates a payload that did not arrive
 // as its Res against it before it re-executes.
 func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
@@ -496,16 +504,9 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 		}
 	}
 
-	// Every tool function is wrapped in the multipart envelope, so the action's
-	// own output schema describes that envelope, never the tool's real output.
-	// Advertise the schema recorded at construction time from the output type
-	// (or from an explicit [WithOutputSchema]), and nothing at all when the
-	// output type carries no schema, e.g. any: an unconstrained output is
-	// described by no schema, not by the envelope's.
-	var outputSchema map[string]any
-	if origSchema, ok := desc.Metadata["originalOutputSchema"].(map[string]any); ok {
-		outputSchema = origSchema
-	}
+	// The output schema of a tool action is the tool's declared output, none
+	// when its output type carries no schema, e.g. any.
+	outputSchema := desc.OutputSchema
 
 	// Resolve the output schema if it contains a $ref.
 	if t.registry != nil && outputSchema != nil {
@@ -515,9 +516,14 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	}
 
 	toolMeta := toolMetaOf(desc)
-	metadata := map[string]any{
-		"multipart": toolMeta["multipart"] == true,
+	metadata := maps.Clone(desc.Metadata)
+	for _, k := range toolActionKeys {
+		delete(metadata, k)
 	}
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	metadata["multipart"] = toolMeta["multipart"] == true
 	if s, ok := toolMeta[toolStrictKey].(bool); ok {
 		metadata[toolStrictKey] = s
 	}

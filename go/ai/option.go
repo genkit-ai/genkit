@@ -473,10 +473,34 @@ func WithDescription(description string) PromptOption {
 	return &promptOptions{Description: description}
 }
 
-// WithMetadata sets arbitrary metadata for the prompt. Repeating this option
-// replaces the metadata rather than merging it.
-func WithMetadata(metadata map[string]any) PromptOption {
-	return &promptOptions{Metadata: metadata}
+// MetadataOption sets the metadata of a prompt or a tool.
+type MetadataOption interface {
+	PromptOption
+	ToolOption
+}
+
+type metadataOption map[string]any
+
+func (m metadataOption) applyPrompt(opts *promptOptions) {
+	if m != nil {
+		opts.Metadata = m
+	}
+}
+
+func (m metadataOption) applyTool(opts *toolOptions) {
+	if m != nil {
+		opts.Metadata = m
+	}
+}
+
+// WithMetadata sets arbitrary metadata for a prompt or a tool. Repeating
+// this option replaces the metadata rather than merging it.
+//
+// A tool's metadata is on its action and on [ToolDefinition.Metadata], where
+// middleware can read it, for example to decide which calls need approval.
+// The keys the framework sets win over the same keys given here.
+func WithMetadata(metadata map[string]any) MetadataOption {
+	return metadataOption(metadata)
 }
 
 // promptingOptions are options for the system and user prompts of a prompt or generate request.
@@ -1017,6 +1041,7 @@ type toolOptions struct {
 	inputOptions
 	OutputSchema map[string]any // JSON schema of the tool's output.
 	StrictSchema *bool
+	Metadata     map[string]any // The tool's own metadata.
 }
 
 // ToolOption is an option for defining a tool, accepted by every tool
@@ -1031,6 +1056,7 @@ type toolOptions struct {
 //   - [WithOutputSchema]: Provide a JSON schema for the output
 //   - [WithOutputSchemaName]: Reference a pre-registered output schema by name
 //   - [WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
+//   - [WithMetadata]: Attach metadata, for example for middleware to read
 type ToolOption interface {
 	applyTool(*toolOptions)
 }
@@ -1041,6 +1067,9 @@ func (o *toolOptions) applyTool(opts *toolOptions) {
 	}
 	if o.StrictSchema != nil {
 		opts.StrictSchema = o.StrictSchema
+	}
+	if o.Metadata != nil {
+		opts.Metadata = o.Metadata
 	}
 	o.inputOptions.applyTool(opts)
 }
