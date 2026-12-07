@@ -415,15 +415,31 @@ func sameJSON(text string, v any) bool {
 // streams of the generations that made them.
 type progressRoutes struct {
 	next   atomic.Uint64
-	routes sync.Map // token string -> context.Context
+	routes sync.Map // token string -> *progressRoute
+}
+
+// progressRoute is the call that progress with one token goes to.
+type progressRoute struct {
+	mu   sync.Mutex
+	ctx  context.Context
+	done bool // the call has returned; drop its progress
 }
 
 // route returns the progress token for a call made with ctx and a function
-// that stops routing it.
+// that stops routing it. The SDK reports progress on its own goroutine, so
+// progress the server sends just before its result can arrive after the
+// call returns: the function waits for a chunk being sent and drops the
+// progress that comes later, since the tool's response may already be sent.
 func (r *progressRoutes) route(ctx context.Context) (string, func()) {
 	token := "genkit-" + strconv.FormatUint(r.next.Add(1), 10)
-	r.routes.Store(token, ctx)
-	return token, func() { r.routes.Delete(token) }
+	rt := &progressRoute{ctx: ctx}
+	r.routes.Store(token, rt)
+	return token, func() {
+		r.routes.Delete(token)
+		rt.mu.Lock()
+		rt.done = true
+		rt.mu.Unlock()
+	}
 }
 
 // notify streams the progress p reports as a chunk of the tool's response,
@@ -434,7 +450,7 @@ func (r *progressRoutes) notify(p *sdk.ProgressNotificationParams) {
 	if !ok {
 		return
 	}
-	ctx := v.(context.Context)
+	rt := v.(*progressRoute)
 	text := p.Message
 	if text == "" {
 		if p.Total > 0 {
@@ -446,5 +462,9 @@ func (r *progressRoutes) notify(p *sdk.ProgressNotificationParams) {
 	part := withMCPMetadata(ai.NewTextPart(text), map[string]any{
 		"progress": map[string]any{"progress": p.Progress, "total": p.Total, "message": p.Message},
 	})
-	tool.SendChunk(ctx, &ai.ModelResponseChunk{Role: ai.RoleTool, Content: []*ai.Part{part}})
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if !rt.done {
+		tool.SendChunk(rt.ctx, &ai.ModelResponseChunk{Role: ai.RoleTool, Content: []*ai.Part{part}})
+	}
 }

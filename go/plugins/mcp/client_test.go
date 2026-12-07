@@ -83,6 +83,9 @@ func newFixtureServer() *sdk.Server {
 					return nil, nil, err
 				}
 			}
+			// The client handles notifications apart from responses and
+			// drops progress that comes after the result: give it time.
+			time.Sleep(50 * time.Millisecond)
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil, nil
 		})
 	sdk.AddTool(s, &sdk.Tool{Name: "ask", Description: "Asks the user's name."},
