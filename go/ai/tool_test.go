@@ -331,6 +331,37 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 	})
 }
 
+// TestToolHints pins that a tool's hints reach its definition, also after a
+// JSON round trip (a definition from another process or the Dev UI), and
+// that a tool without hints has the cautious zero value.
+func TestToolHints(t *testing.T) {
+	no := false
+	want := ToolHints{Idempotent: true, Destructive: &no}
+	tl := NewTool("put", "d",
+		func(ctx context.Context, _ struct{}) (string, error) { return "", nil },
+		WithHints(ToolHints{ReadOnly: true}), WithHints(want))
+
+	if diff := cmp.Diff(want, tl.Definition().Hints()); diff != "" {
+		t.Errorf("Hints() mismatch (-want +got):\n%s", diff)
+	}
+	b, err := json.Marshal(tl.Definition())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var def ToolDefinition
+	if err := json.Unmarshal(b, &def); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, def.Hints()); diff != "" {
+		t.Errorf("Hints() after JSON mismatch (-want +got):\n%s", diff)
+	}
+
+	plain := NewTool("plain", "d", func(ctx context.Context, _ struct{}) (string, error) { return "", nil })
+	if diff := cmp.Diff(ToolHints{}, plain.Definition().Hints()); diff != "" {
+		t.Errorf("Hints() of a tool without hints (-want +got):\n%s", diff)
+	}
+}
+
 // TestToolWithMetadata pins where a tool's own metadata appears: on its
 // definition, where middleware reads it, and on its action, under the keys
 // the framework sets.
