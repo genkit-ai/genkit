@@ -283,8 +283,10 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 	return &commonGenOptions{MessagesFn: coerceFn("WithMessagesFn", fn)}
 }
 
-// WithTools adds tools to use for the generate request. Repeating this option
-// appends; duplicate tools (by name) are rejected when the request runs.
+// WithTools adds tools to use for the generate request: tools, tool names, and
+// [Toolset]s, which are expanded into their tools when the request runs.
+// Repeating this option appends; duplicate tools (by name) are rejected when
+// the request runs.
 func WithTools(tools ...ToolArg) CommonGenOption {
 	return &commonGenOptions{Tools: tools}
 }

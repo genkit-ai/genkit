@@ -431,13 +431,25 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 
 	toolRefs := execOpts.Tools
 	if len(toolRefs) == 0 {
+		// Render reports the prompt's tools by name. Where the prompt was
+		// defined in this process, use the tool values it was defined with, so
+		// that an unregistered tool or a toolset still resolves; a prompt
+		// handle from a lookup has none and resolves through the registry.
+		defined := make(map[string]ToolArg, len(p.opts.Tools))
+		for _, t := range p.opts.Tools {
+			defined[t.Name()] = t
+		}
 		toolRefs = make([]ToolArg, 0, len(actionOpts.Tools))
 		for _, toolName := range actionOpts.Tools {
+			if t, ok := defined[toolName]; ok {
+				toolRefs = append(toolRefs, t)
+				continue
+			}
 			toolRefs = append(toolRefs, ToolName(toolName))
 		}
 	}
 
-	toolNames, newTools, err := resolveUniqueTools(p.registry, toolRefs)
+	toolNames, newTools, err := resolveUniqueTools(ctx, p.registry, toolRefs)
 	if err != nil {
 		return nil, err
 	}

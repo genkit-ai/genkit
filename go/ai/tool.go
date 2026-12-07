@@ -948,19 +948,43 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 }
 
 // resolveUniqueTools resolves the list of tool refs to a list of all tool names and new tools that must be registered.
+// A [Toolset] is expanded into its tools, which are always new: they must not
+// share a name with a registered tool.
 // Returns an error if there are tool refs with duplicate names.
-func resolveUniqueTools(r core.Registry, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
+func resolveUniqueTools(ctx context.Context, r core.Registry, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
 	toolMap := make(map[string]bool)
-
-	for _, toolRef := range toolRefs {
-		name := toolRef.Name()
-
+	add := func(name string) error {
 		if toolMap[name] {
-			return nil, nil, status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
+			return status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
 		}
 		toolMap[name] = true
 		toolNames = append(toolNames, name)
+		return nil
+	}
 
+	for _, toolRef := range toolRefs {
+		if ts, ok := toolRef.(Toolset); ok {
+			tools, err := ts.Tools(ctx)
+			if err != nil {
+				return nil, nil, fmt.Errorf("toolset %q: %w", ts.Name(), err)
+			}
+			for _, tool := range tools {
+				name := tool.Name()
+				if err := add(name); err != nil {
+					return nil, nil, err
+				}
+				if LookupTool(r, name) != nil {
+					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool %q of toolset %q has the name of a registered tool", name, ts.Name())
+				}
+				newTools = append(newTools, tool)
+			}
+			continue
+		}
+
+		name := toolRef.Name()
+		if err := add(name); err != nil {
+			return nil, nil, err
+		}
 		if LookupTool(r, name) == nil {
 			if tool, ok := toolRef.(AnyTool); ok {
 				newTools = append(newTools, tool)

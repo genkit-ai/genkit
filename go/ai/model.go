@@ -150,6 +150,144 @@ func fillRequest() modelMiddleware {
 	}
 }
 
+// bareToolNames shows the model each tool under the last segment of its name,
+// so that "mcp/fs_read_file" reaches the model as "fs_read_file": providers
+// reject "/" in function names. The generation keeps the full names, which
+// address the tools in the registry; only the request the model function
+// receives and the responses and chunks it returns are translated. A tool
+// whose bare name would collide with another tool keeps its full name.
+func bareToolNames() modelMiddleware {
+	return func(fn modelFunc) modelFunc {
+		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			toModel, fromModel := bareToolNameMaps(ctx, req.Tools)
+			if len(toModel) == 0 {
+				return fn(ctx, req, cb)
+			}
+
+			out := *req
+			out.Tools = make([]*ToolDefinition, len(req.Tools))
+			for i, def := range req.Tools {
+				if bare, ok := toModel[def.Name]; ok {
+					d := *def
+					d.Name = bare
+					def = &d
+				}
+				out.Tools[i] = def
+			}
+			out.Messages = make([]*Message, len(req.Messages))
+			for i, msg := range req.Messages {
+				out.Messages[i] = renameToolParts(msg, toModel)
+			}
+
+			var outCb ModelStreamCallback
+			if cb != nil {
+				outCb = func(ctx context.Context, chunk *ModelResponseChunk) error {
+					if chunk != nil {
+						c := *chunk
+						c.Content, _ = renamePartsTools(chunk.Content, fromModel)
+						chunk = &c
+					}
+					return cb(ctx, chunk)
+				}
+			}
+
+			resp, err := fn(ctx, &out, outCb)
+			if resp != nil {
+				resp.Message = renameToolParts(resp.Message, fromModel)
+				if resp.Request == &out || resp.Request == nil {
+					resp.Request = req
+				}
+			}
+			return resp, err
+		}
+	}
+}
+
+// bareToolNameMaps returns the bare name of each tool that has a unique one,
+// and its inverse.
+func bareToolNameMaps(ctx context.Context, defs []*ToolDefinition) (toModel, fromModel map[string]string) {
+	full := make(map[string]bool, len(defs))
+	bareCount := make(map[string]int, len(defs))
+	for _, def := range defs {
+		full[def.Name] = true
+		bareCount[def.Name[strings.LastIndex(def.Name, "/")+1:]]++
+	}
+	for _, def := range defs {
+		i := strings.LastIndex(def.Name, "/")
+		if i < 0 {
+			continue
+		}
+		bare := def.Name[i+1:]
+		if bareCount[bare] > 1 || full[bare] {
+			logger.Warn(ctx, "tool keeps its full name for the model because its bare name is not unique", "tool", def.Name, "bareName", bare)
+			continue
+		}
+		if toModel == nil {
+			toModel, fromModel = map[string]string{}, map[string]string{}
+		}
+		toModel[def.Name] = bare
+		fromModel[bare] = def.Name
+	}
+	return toModel, fromModel
+}
+
+// renameToolParts returns msg with the tool names in its tool request and
+// response parts renamed by names, sharing msg when nothing is renamed.
+func renameToolParts(msg *Message, names map[string]string) *Message {
+	if msg == nil {
+		return nil
+	}
+	content, renamed := renamePartsTools(msg.Content, names)
+	if !renamed {
+		return msg
+	}
+	m := *msg
+	m.Content = content
+	return &m
+}
+
+// renamePartsTools returns parts with the tool names in tool request and
+// response parts renamed by names, and whether it renamed any. It returns parts
+// itself when nothing is renamed, and otherwise a new slice whose renamed parts
+// are copies.
+func renamePartsTools(parts []*Part, names map[string]string) ([]*Part, bool) {
+	var out []*Part
+	for i, p := range parts {
+		var renamed *Part
+		switch {
+		case p == nil:
+		case p.ToolRequest != nil:
+			if n, ok := names[p.ToolRequest.Name]; ok {
+				tr := *p.ToolRequest
+				tr.Name = n
+				renamed = p.Clone()
+				renamed.ToolRequest = &tr
+			}
+		case p.ToolResponse != nil:
+			if n, ok := names[p.ToolResponse.Name]; ok {
+				tr := *p.ToolResponse
+				tr.Name = n
+				renamed = p.Clone()
+				renamed.ToolResponse = &tr
+			}
+		}
+		if renamed == nil {
+			if out != nil {
+				out[i] = p
+			}
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(parts)
+		}
+		out[i] = renamed
+	}
+	if out == nil {
+		return parts, false
+	}
+	return out, true
+}
+
 func init() {
 	base.FailedModelResponse = func(ctx context.Context, req any, err error) any {
 		r, _ := req.(*ModelRequest)

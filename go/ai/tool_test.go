@@ -723,7 +723,7 @@ func TestResolveUniqueTools(t *testing.T) {
 			ToolName("provider/tool2"),
 		}
 
-		names, newTools, err := resolveUniqueTools(r, toolRefs)
+		names, newTools, err := resolveUniqueTools(context.Background(), r, toolRefs)
 
 		if err != nil {
 			t.Fatalf("resolveUniqueTools error: %v", err)
@@ -743,7 +743,7 @@ func TestResolveUniqueTools(t *testing.T) {
 			ToolName("provider/dup"),
 		}
 
-		_, _, err := resolveUniqueTools(r, toolRefs)
+		_, _, err := resolveUniqueTools(context.Background(), r, toolRefs)
 
 		if err == nil {
 			t.Error("expected error for duplicate tools, got nil")
@@ -758,7 +758,7 @@ func TestResolveUniqueTools(t *testing.T) {
 
 		toolRefs := []ToolArg{newTl}
 
-		names, newTools, err := resolveUniqueTools(r, toolRefs)
+		names, newTools, err := resolveUniqueTools(context.Background(), r, toolRefs)
 
 		if err != nil {
 			t.Fatalf("resolveUniqueTools error: %v", err)

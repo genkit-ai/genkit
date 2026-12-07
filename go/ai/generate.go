@@ -615,9 +615,9 @@ func generateWithRequest(ctx context.Context, r core.Registry, opts *GenerateAct
 		if cb != nil {
 			logger.Warn(ctx, "background model does not support streaming, ignoring stream callback", "model", bm.Name())
 		}
-		fn = backgroundModelToModelFn(bm.Start)
+		fn = bareToolNames()(backgroundModelToModelFn(bm.Start))
 	} else {
-		fn = fillRequest()(m.Generate)
+		fn = fillRequest()(bareToolNames()(m.Generate))
 	}
 
 	// The run's total counts every model action call made under it: model
@@ -1325,7 +1325,7 @@ func Generate(ctx context.Context, r core.Registry, opts ...GenerateOption) (*Mo
 		modelName = genOpts.Model.Name()
 	}
 
-	toolNames, dynamicTools, err := resolveUniqueTools(r, genOpts.Tools)
+	toolNames, dynamicTools, err := resolveUniqueTools(ctx, r, genOpts.Tools)
 	if err != nil {
 		return nil, err
 	}
