@@ -145,6 +145,16 @@ describe('actionHandler', () => {
       assert.strictEqual(await runFlow({ url }), 'banana');
     });
 
+    it('sends a void result as null', async () => {
+      const flow = ai.defineFlow('voidUnary', async () => {});
+      const handler = actionHandler(flow, { public: true });
+      const response = await handler(post('/voidUnary', '{"data":null}'));
+      assert.strictEqual(await response.text(), '{"result":null}');
+
+      const url = serve('/voidUnary', handler);
+      assert.strictEqual(await runFlow({ url }), null);
+    });
+
     it('passes init to the action and validates it', async () => {
       const flow = ai.defineFlow(
         {

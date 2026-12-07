@@ -231,7 +231,13 @@ async function runUnary(
       init,
       abortSignal,
     });
-    return jsonResponse({ result }, 200, traceHeaders(telemetry));
+    // JSON.stringify drops `result: undefined`, so a void flow would send `{}`.
+    // Send `null` instead, like the SSE result frame.
+    return jsonResponse(
+      { result: result ?? null },
+      200,
+      traceHeaders(telemetry)
+    );
   } catch (e) {
     logger.error(
       `Non-streaming request failed with error: ${getErrorMessage(e)}\n${getErrorStack(e)}`
