@@ -21,7 +21,7 @@ import {
   logger,
 } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
-import { Command, Option } from 'commander';
+import { Command } from 'commander';
 import { readFile, writeFile } from 'fs/promises';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
@@ -48,15 +48,6 @@ export const flowBatchRun = new Command('flow:batch-run')
   )
   .argument('<flowName>', 'name of the flow to run')
   .argument('<inputFileName>', 'JSON batch data to use to run the flow')
-  // Deprecated no-op option kept for backward compatibility; flows always run to completion.
-  .addOption(
-    new Option(
-      '-w, --wait',
-      'Wait for the flow to complete (deprecated: flows always run to completion)'
-    )
-      .default(false)
-      .hideHelp()
-  )
   .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
   .option('--output <filename>', 'name of the output file to store the output')
   .option('--label <label>', 'label flow run in this batch')
