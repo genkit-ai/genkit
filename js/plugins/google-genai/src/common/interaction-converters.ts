@@ -977,7 +977,8 @@ const ExecutableCodeSchema = z.object({
 });
 
 const CodeExecutionResultSchema = z.object({
-  output: z.string(),
+  // generateContent leaves `output` out when the code printed nothing.
+  output: z.string().optional(),
   outcome: z.string().optional(),
 });
 
@@ -1252,7 +1253,7 @@ export function toInteractionSteps(messages: MessageData[]): Step[] {
         steps.push({
           type: 'code_execution_result',
           call_id: callId,
-          result: execResult.output,
+          result: execResult.output ?? '',
           signature: OptionalStringSchema.parse(
             part.metadata?.thoughtSignature
           ),

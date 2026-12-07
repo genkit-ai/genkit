@@ -1783,10 +1783,7 @@ describe('Google AI Gemini', () => {
           { type: 'dangerous_content', threshold: 'block_only_high' },
           { type: 'harassment', threshold: 'block_low_and_above' },
         ]);
-        assert.strictEqual(
-          (body.generation_config as any)?.safety_settings,
-          undefined
-        );
+        assert.ok(!('safety_settings' in (body.generation_config ?? {})));
       });
 
       it('sends no safety_settings on an Interactions model when none are set', async () => {

@@ -2026,6 +2026,35 @@ describe('Interaction Converters', () => {
       ]);
     });
 
+    it('sends an empty result for a generateContent code result without output', () => {
+      // generateContent leaves `output` out when the code printed nothing.
+      const messages: MessageData[] = [
+        {
+          role: 'model',
+          content: [
+            {
+              custom: { executableCode: { code: 'x = 1', language: 'PYTHON' } },
+            },
+            { custom: { codeExecutionResult: { outcome: 'OUTCOME_OK' } } },
+          ],
+        },
+      ];
+      assert.deepStrictEqual(toInteractionSteps(messages), [
+        {
+          type: 'code_execution_call',
+          id: 'genkit-code-execution-id-0',
+          arguments: { code: 'x = 1', language: 'python' },
+          signature: undefined,
+        },
+        {
+          type: 'code_execution_result',
+          call_id: 'genkit-code-execution-id-0',
+          result: '',
+          signature: undefined,
+        },
+      ]);
+    });
+
     it('keeps existing code execution ids and the bash language, and gives a result without a call an orphan id', () => {
       const messages: MessageData[] = [
         {

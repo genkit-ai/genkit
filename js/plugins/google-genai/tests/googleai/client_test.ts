@@ -15,6 +15,7 @@
  */
 
 import * as assert from 'assert';
+import { GenkitError } from 'genkit';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
 import { TextEncoder } from 'util';
@@ -413,8 +414,8 @@ describe('Google AI Client', () => {
         400,
         'Bad Request'
       );
-      await assert.rejects(createInteraction(apiKey, request), (err: any) => {
-        assert.strictEqual(err.name, 'GenkitError');
+      await assert.rejects(createInteraction(apiKey, request), (err) => {
+        assert.ok(err instanceof GenkitError, 'Expected GenkitError');
         assert.strictEqual(err.status, 'INVALID_ARGUMENT');
         assert.ok(
           err.message.endsWith(
@@ -423,6 +424,29 @@ describe('Google AI Client', () => {
           err.message
         );
         assert.ok(!err.message.includes('[{'), err.message);
+        return true;
+      });
+    });
+
+    it('adds the error details to the message', async () => {
+      mockFetchResponse(
+        {
+          error: {
+            code: 400,
+            message: 'Bad request',
+            details: [{ detail: '[ORIGINAL ERROR] field x is invalid [more]' }],
+          },
+        },
+        false,
+        400,
+        'Bad Request'
+      );
+      await assert.rejects(createInteraction(apiKey, request), (err) => {
+        assert.ok(err instanceof Error);
+        assert.ok(
+          err.message.includes('] Bad request\nDetails:\nfield x is invalid'),
+          err.message
+        );
         return true;
       });
     });

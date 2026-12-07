@@ -512,13 +512,9 @@ export function unwrapErrorBody(json: unknown): unknown {
  */
 export function parseInteractionStreamErrorText(text: string): Error {
   try {
-    const json: any = unwrapErrorBody(JSON.parse(text));
-    const apiError = json?.error;
-    if (
-      apiError &&
-      typeof apiError === 'object' &&
-      (apiError.code || apiError.status)
-    ) {
+    const json = unwrapErrorBody(JSON.parse(text));
+    const apiError = isObject(json) ? json.error : undefined;
+    if (isObject(apiError) && (apiError.code || apiError.status)) {
       // Prefer an explicit Google-style `status` if present, otherwise map the
       // Interactions `code`.
       const parsedStatus = StatusNameSchema.safeParse(apiError.status);
