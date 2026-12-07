@@ -82,16 +82,38 @@ async function serveRequest(
   const abort = new AbortController();
   // 'close' also fires after a normal finish; only an early one means the
   // client went away.
-  res.once('close', () => {
+  const onClose = () => {
     if (!res.writableFinished) {
       abort.abort(new Error('Client disconnected'));
     }
-  });
+  };
+  // A request that sat in middleware may already be closed, and 'close'
+  // won't fire again.
+  if (res.closed || res.destroyed) {
+    abort.abort(new Error('Client disconnected'));
+  } else {
+    res.once('close', onClose);
+  }
+  try {
+    await respond(handle, req, res, next, abort.signal);
+  } finally {
+    // Don't leave the listener behind, e.g. after a miss handed to `next()`,
+    // where `res` lives on in other middleware.
+    res.off('close', onClose);
+  }
+}
 
+async function respond(
+  handle: (request: Request) => Promise<Response | undefined>,
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: ((err?: unknown) => void) | undefined,
+  signal: AbortSignal
+): Promise<void> {
   let response: Response | undefined;
   try {
     response = await handle(
-      toWebRequest(req, { signal: abort.signal, body: parsedBody(req) })
+      toWebRequest(req, { signal, body: parsedBody(req) })
     );
   } catch (e) {
     fail(e, res, next);

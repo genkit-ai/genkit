@@ -44,11 +44,13 @@ export async function sendWebResponse(
     res.end();
     return;
   }
+  // Throws for a body that's already locked or read. Done before headers go
+  // out, so the caller can still answer with a 500.
+  const reader = response.body.getReader();
   // Send headers now: SSE clients read them (e.g. x-genkit-stream-id) before
   // the first frame, which may be a while.
   res.flushHeaders();
 
-  const reader = response.body.getReader();
   let fullyRead = false;
   // Unblocks a pending read when the client disconnects mid-stream.
   const onClose = () => {

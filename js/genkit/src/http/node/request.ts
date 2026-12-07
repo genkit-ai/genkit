@@ -137,9 +137,12 @@ function protocol(req: IncomingMessage): 'http' | 'https' {
   const forwarded = req.headers['x-forwarded-proto'];
   const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
     ?.split(',')[0]
-    ?.trim();
+    ?.trim()
+    .toLowerCase();
   if (first === 'http' || first === 'https') return first;
-  return 'encrypted' in req.socket && req.socket.encrypted === true
+  // Typed as always present, but Node nulls it once the socket is detached.
+  const socket: IncomingMessage['socket'] | null = req.socket;
+  return socket !== null && 'encrypted' in socket && socket.encrypted === true
     ? 'https'
     : 'http';
 }

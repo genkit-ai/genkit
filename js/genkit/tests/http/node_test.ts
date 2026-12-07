@@ -23,13 +23,13 @@ import express, {
 import { getEventListeners } from 'node:events';
 import {
   Agent,
+  IncomingMessage,
   createServer,
   request as httpRequest,
-  type IncomingMessage,
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { Socket, type AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { GenkitError, runFlow, streamFlow } from '../../src/client/index.js';
 import {
@@ -42,6 +42,7 @@ import {
   genkitRouter,
   type FetchHandler,
 } from '../../src/http.js';
+import { toWebRequest } from '../../src/http/node/request.js';
 import { genkit, z, type Genkit } from '../../src/index.js';
 
 /** Resolves with a function that settles the promise; for test sync points. */
@@ -418,6 +419,28 @@ describe('genkit/http/node', () => {
         }
       });
 
+      it('treats x-forwarded-proto case-insensitively', async () => {
+        const { url } = await start(echoUrl);
+        for (const proto of ['HTTPS', ' Https , http']) {
+          const res = await rawGet(url, '/a', { 'x-forwarded-proto': proto });
+          assert.strictEqual(
+            new URL(JSON.parse(res.body).url).protocol,
+            'https:',
+            proto
+          );
+        }
+      });
+
+      it('falls back to http when the socket is gone', () => {
+        const req = new IncomingMessage(new Socket());
+        req.method = 'GET';
+        req.url = '/a';
+        req.headers = { host: 'example.com' };
+        // Node nulls `socket` once a request is detached from it.
+        Object.defineProperty(req, 'socket', { value: null });
+        assert.strictEqual(toWebRequest(req).url, 'http://example.com/a');
+      });
+
       it('answers a router request with a smuggled host by path', async () => {
         const { url } = await start(
           genkitRouter().add(defineEcho(), { public: true })
@@ -459,14 +482,46 @@ describe('genkit/http/node', () => {
         await cancelled.promise;
       });
 
+      /** Fires once `res.write` reports a full buffer (returns `false`). */
+      function watchBackPressure(res: ServerResponse): Promise<void> {
+        const full = signal();
+        const write = res.write;
+        res.write = function (this: ServerResponse, ...args: unknown[]) {
+          const ok: boolean = Reflect.apply(write, this, args);
+          if (!ok) full.fire();
+          return ok;
+        };
+        return full.promise;
+      }
+
+      /** A plain node:http server around `toNodeHandler`, closed after the test. */
+      async function startNode(
+        listener: (req: IncomingMessage, res: ServerResponse) => void
+      ): Promise<string> {
+        const server = createServer(listener);
+        cleanup.push(
+          () =>
+            new Promise((resolve) => {
+              server.closeAllConnections();
+              server.close(resolve);
+            })
+        );
+        return listen(server);
+      }
+
       it('cancels the body when the client leaves during back-pressure', async () => {
         const { body, cancelled } = endlessBody(new Uint8Array(64 * 1024));
-        const { url } = await start(async () => new Response(body));
+        const node = toNodeHandler(async () => new Response(body));
+        let backPressured: Promise<void> | undefined;
+        const url = await startNode((req, res) => {
+          backPressured = watchBackPressure(res);
+          node(req, res);
+        });
         const controller = new AbortController();
         const res = await fetch(url, { signal: controller.signal });
-        // Read one chunk, then stall long enough for the socket to fill.
+        // Read one chunk, then stop reading until the server's buffer fills.
         await res.body?.getReader().read();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await backPressured;
         controller.abort();
         await cancelled.promise;
       });
@@ -485,19 +540,77 @@ describe('genkit/http/node', () => {
           );
         const node = toNodeHandler(handler);
         let response: ServerResponse | undefined;
-        const server = createServer((req, res) => {
+        let closeListeners = 0;
+        let backPressured = false;
+        const url = await startNode((req, res) => {
           response = res;
+          closeListeners = res.listenerCount('close');
+          watchBackPressure(res).then(() => (backPressured = true));
           node(req, res);
         });
-        cleanup.push(() => new Promise((resolve) => server.close(resolve)));
-        const url = await listen(server);
         const res = await fetch(url);
         assert.strictEqual(
           (await res.arrayBuffer()).byteLength,
           64 * 64 * 1024
         );
         assert.ok(response);
+        assert.strictEqual(backPressured, true);
         assert.strictEqual(response.listenerCount('drain'), 0);
+        assert.strictEqual(response.listenerCount('close'), closeListeners);
+      });
+
+      it('aborts right away when the response closed before the handler ran', async () => {
+        const seen = signal();
+        let abortedOnEntry: boolean | undefined;
+        const node = toNodeHandler(async (request) => {
+          abortedOnEntry = request.signal.aborted;
+          seen.fire();
+          return new Response('late');
+        });
+        const arrived = signal();
+        const url = await startNode((req, res) => {
+          arrived.fire();
+          // Like slow middleware that only hands over after the client left.
+          res.once('close', () => node(req, res));
+        });
+        const controller = new AbortController();
+        fetch(url, { signal: controller.signal }).catch(() => {});
+        await arrived.promise;
+        controller.abort();
+        await seen.promise;
+        assert.strictEqual(abortedOnEntry, true);
+      });
+
+      it('removes its close listener when a miss falls through to next()', async () => {
+        const node = toNodeHandler(genkitRouter());
+        let before = -1;
+        let after = -1;
+        const url = await startNode((req, res) => {
+          before = res.listenerCount('close');
+          node(req, res, () => {
+            // The listener is removed once toNodeHandler unwinds.
+            setImmediate(() => {
+              after = res.listenerCount('close');
+              res.end('fell through');
+            });
+          });
+        });
+        const res = await post(`${url}/nope`, '{}');
+        assert.strictEqual(await res.text(), 'fell through');
+        assert.strictEqual(after, before);
+      });
+
+      it('answers 500 for a body that is already locked', async () => {
+        const url = await startNode(
+          toNodeHandler(async () => {
+            const response = new Response('unreadable');
+            response.body?.getReader();
+            return response;
+          })
+        );
+        const res = await fetch(url);
+        assert.strictEqual(res.status, 500);
+        assert.strictEqual(await res.text(), 'Internal Server Error');
       });
 
       it('destroys the request when its body is cancelled unread', async () => {
