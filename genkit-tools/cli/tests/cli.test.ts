@@ -320,6 +320,39 @@ describe('startCLI', () => {
     expect(mockShowUpdateNotification).not.toHaveBeenCalled();
   });
 
+  it('skips update notification when --no-update-notification is set', async () => {
+    process.argv = [
+      'node',
+      'genkit',
+      '--no-update-notification',
+      'docs:list',
+      'js',
+    ];
+
+    await startCLI();
+
+    expect(mockShowUpdateNotification).not.toHaveBeenCalled();
+    expect(mockLoadDocs).toHaveBeenCalledOnce();
+  });
+
+  it('writes structured help including LEARN MORE to stderr on unknown commands', async () => {
+    let stderr = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = ['node', 'genkit', 'unknown-cmd'];
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain('USAGE');
+    expect(stderr).toContain('LEARN MORE');
+  });
+
   it('renders structured help with tagline, sections, and LEARN MORE footer on --help', async () => {
     let stdout = '';
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
