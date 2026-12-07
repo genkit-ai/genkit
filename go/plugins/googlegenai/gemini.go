@@ -396,38 +396,14 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 		gcc.SpeechConfig = &sc
 	}
 
-	// Genkit primitive fields must be used instead of go-genai fields
-	// i.e.: system prompt, tools, response schema, etc
-	//
-	// Classified ErrInvalidArgument: the request is the caller's to fix, so
-	// these reach the dev UI and any HTTP transport as a 400 rather than a
-	// 500. Not ErrInvalidInput, which means a value failed the action's input
-	// schema; these pass the schema and are refused on what they mean.
 	if !isTTS && gcc.CandidateCount != 1 {
 		return nil, status.Errorf(status.ErrInvalidArgument, "multiple candidates is not supported")
 	}
 	if isTTS && gcc.CandidateCount > 1 {
 		return nil, status.Errorf(status.ErrInvalidArgument, "multiple candidates is not supported")
 	}
-	if gcc.SystemInstruction != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "system instruction must be set using Genkit feature: ai.WithSystem()")
-	}
-	if gcc.CachedContent != "" {
-		return nil, status.Errorf(status.ErrInvalidArgument, "cached content is not supported; Gemini caches repeated prompt prefixes implicitly")
-	}
-	if gcc.ResponseSchema != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "response schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
-	}
-	if gcc.ResponseMIMEType != "" {
-		return nil, status.Errorf(status.ErrInvalidArgument, "response MIME type must be set using Genkit feature: ai.WithOutputFormat(), ai.WithOutputType(), ai.WithOutputSchema(), or ai.WithOutputSchemaName()")
-	}
-	if gcc.ResponseJsonSchema != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "response JSON schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
-	}
-	for _, t := range gcc.Tools {
-		if t != nil && len(t.FunctionDeclarations) > 0 {
-			return nil, status.Errorf(status.ErrInvalidArgument, "custom function tools must be set using Genkit feature: ai.WithTools(); the config-level tools field is reserved for built-in API tools (GoogleSearch, Retrieval, CodeExecution, etc.)")
-		}
+	if err := checkGenkitOwnedConfig(gcc); err != nil {
+		return nil, err
 	}
 
 	// Set response MIME type and schema based on output format.
@@ -489,6 +465,38 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 	}
 
 	return gcc, nil
+}
+
+// checkGenkitOwnedConfig rejects config fields that a Genkit primitive owns
+// (the system prompt, tools, and output schema), whichever API serves the
+// model.
+//
+// Classified ErrInvalidArgument: the request is the caller's to fix, so these
+// reach the dev UI and any HTTP transport as a 400 rather than a 500. Not
+// ErrInvalidInput, which means a value failed the action's input schema; these
+// pass the schema and are refused on what they mean.
+func checkGenkitOwnedConfig(gcc *genai.GenerateContentConfig) error {
+	if gcc.SystemInstruction != nil {
+		return status.Errorf(status.ErrInvalidArgument, "system instruction must be set using Genkit feature: ai.WithSystem()")
+	}
+	if gcc.CachedContent != "" {
+		return status.Errorf(status.ErrInvalidArgument, "cached content is not supported; Gemini caches repeated prompt prefixes implicitly")
+	}
+	if gcc.ResponseSchema != nil {
+		return status.Errorf(status.ErrInvalidArgument, "response schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
+	}
+	if gcc.ResponseMIMEType != "" {
+		return status.Errorf(status.ErrInvalidArgument, "response MIME type must be set using Genkit feature: ai.WithOutputFormat(), ai.WithOutputType(), ai.WithOutputSchema(), or ai.WithOutputSchemaName()")
+	}
+	if gcc.ResponseJsonSchema != nil {
+		return status.Errorf(status.ErrInvalidArgument, "response JSON schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
+	}
+	for _, t := range gcc.Tools {
+		if t != nil && len(t.FunctionDeclarations) > 0 {
+			return status.Errorf(status.ErrInvalidArgument, "custom function tools must be set using Genkit feature: ai.WithTools(); the config-level tools field is reserved for built-in API tools (GoogleSearch, Retrieval, CodeExecution, etc.)")
+		}
+	}
+	return nil
 }
 
 // defaultTTSVoice is the prebuilt voice used for TTS requests that don't
