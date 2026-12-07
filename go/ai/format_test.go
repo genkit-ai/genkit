@@ -219,6 +219,8 @@ func TestJSONFormatter(t *testing.T) {
 			{"string", map[string]any{"type": "string"}, `"hello"`, "hello"},
 			{"string enum", map[string]any{"type": "string", "enum": []any{"red", "green"}}, `"green"`, "green"},
 			{"string holding braces", map[string]any{"type": "string"}, `"a {b} [c]"`, "a {b} [c]"},
+			{"nullable integer", map[string]any{"type": []any{"integer", "null"}}, "42", float64(42)},
+			{"nullable integer as []string", map[string]any{"type": []string{"integer", "null"}}, "42", float64(42)},
 		}
 		for _, tt := range tests {
 			t.Run(tt.desc, func(t *testing.T) {
@@ -268,6 +270,17 @@ func TestJSONFormatter(t *testing.T) {
 		}
 	})
 
+	t.Run("a scalar root leaves prose unparsed", func(t *testing.T) {
+		handler, _ := jsonFormatter{}.Handler(map[string]any{"type": "integer"})
+		got, err := handler.(*jsonHandler).parseJSON("The answer is 42.", true)
+		if err != nil {
+			t.Fatalf("parseJSON() error = %v", err)
+		}
+		if got != nil {
+			t.Errorf("parseJSON() = %#v, want nil", got)
+		}
+	})
+
 	t.Run("ParseChunk holds a scalar root back", func(t *testing.T) {
 		handler, _ := jsonFormatter{}.Handler(map[string]any{"type": "integer"})
 		sfh := handler.(StreamingFormatHandler)
@@ -292,6 +305,8 @@ func TestJSONFormatter(t *testing.T) {
 			{"object root", map[string]any{"type": "object"}},
 			{"array root", map[string]any{"type": "array"}},
 			{"root without a type", map[string]any{"$ref": "#/$defs/T"}},
+			{"nullable object root", map[string]any{"type": []any{"object", "null"}}},
+			{"nullable object root as []string", map[string]any{"type": []string{"object", "null"}}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.desc, func(t *testing.T) {

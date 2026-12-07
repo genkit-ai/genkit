@@ -2178,6 +2178,42 @@ func TestGenerateDataStream(t *testing.T) {
 		})
 	})
 
+	t.Run("skips jsonl chunks without a line", func(t *testing.T) {
+		type item struct {
+			A int `json:"a"`
+		}
+		chunks := []*ModelResponseChunk{
+			{Content: []*Part{NewTextPart("")}},
+			{Content: []*Part{NewTextPart("{\"a\":1}\n")}},
+			{Content: []*Part{NewTextPart("")}},
+			{Content: []*Part{NewReasoningPart("thinking", nil)}},
+		}
+		model := defineModel(r, "test/streamJSONL", &ModelOptions{
+			Supports: &ModelSupports{Multiturn: true, Constrained: ConstrainedSupportAll},
+		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			for _, c := range chunks {
+				if cb != nil {
+					cb(ctx, c)
+				}
+			}
+			return &ModelResponse{Request: req, Message: NewModelTextMessage("{\"a\":1}\n")}, nil
+		})
+
+		var got [][]item
+		for val, err := range GenerateDataStream[[]item](context.Background(), r,
+			WithModel(model), WithPrompt("go"), WithOutputFormat(OutputFormatJSONL)) {
+			if err != nil {
+				t.Fatalf("GenerateDataStream error: %v", err)
+			}
+			if !val.Done {
+				got = append(got, val.Chunk)
+			}
+		}
+		if len(got) != 1 || len(got[0]) != 1 || got[0][0].A != 1 {
+			t.Errorf("chunks = %+v, want only [[{A:1}]]", got)
+		}
+	})
+
 	t.Run("final output is correctly typed", func(t *testing.T) {
 		streamModel := defineModel(r, "test/finalTypedModel", &ModelOptions{
 			Supports: &ModelSupports{

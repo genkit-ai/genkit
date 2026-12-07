@@ -410,6 +410,8 @@ func hasScalarRoot(schema map[string]any) bool {
 			}
 		}
 		return len(t) > 0
+	case []string:
+		return len(t) > 0 && !slices.Contains(t, "object") && !slices.Contains(t, "array")
 	}
 	return false
 }

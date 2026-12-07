@@ -1629,23 +1629,14 @@ func GenerateDataStream[Out any](ctx context.Context, r api.Registry, opts ...Ge
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			output, err := chunk.parsedOutput()
+			streamValue, ok, err := streamedOutput[Out](chunk)
 			if err != nil {
 				yield(nil, err)
 				done = true
 				return err
 			}
-			// Skip yielding if there's no parseable output yet (e.g., incomplete
-			// JSON during streaming). Checked before decoding, since a nil
-			// decodes into a non-pointer Out as its zero value.
-			if output == nil {
+			if !ok {
 				return nil
-			}
-			var streamValue Out
-			if err := decodeOutput(output, &streamValue); err != nil {
-				yield(nil, err)
-				done = true
-				return err
 			}
 			if !yield(&StreamValue[Out, Out]{Chunk: streamValue}, nil) {
 				done = true
@@ -2397,6 +2388,29 @@ func decodeOutput(output, v any) error {
 		return fmt.Errorf("failed to unmarshal output: %w", err)
 	}
 	return nil
+}
+
+// streamedOutput decodes a chunk's output into Out for the typed streams.
+// ok is false when the chunk has nothing parseable yet (incomplete JSON, no
+// jsonl line, a reasoning-only chunk); that is checked before decoding, since
+// nil decodes into a non-pointer Out as its zero value. A string Out takes
+// the chunk's text, as [extractTypedOutput] does.
+func streamedOutput[Out any](chunk *ModelResponseChunk) (value Out, ok bool, err error) {
+	if _, isString := any(value).(string); isString {
+		value, err = extractTypedOutput[Out](chunk)
+		return value, err == nil, err
+	}
+	output, err := chunk.parsedOutput()
+	if err != nil {
+		return value, false, err
+	}
+	if base.IsNil(output) {
+		return value, false, nil
+	}
+	if err := decodeOutput(output, &value); err != nil {
+		return value, false, err
+	}
+	return value, true, nil
 }
 
 // outputer is an interface for types that can unmarshal structured output.
