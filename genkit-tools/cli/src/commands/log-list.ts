@@ -129,10 +129,12 @@ export const logList = new Command('log:list')
             const attributes = formatAttributes(log.attributes);
 
             writeStdout(`ID:       ${id}`);
-            if (!options.traceId && log.traceId)
+            if (!options.traceId && log.traceId) {
               writeStdout(`Trace ID: ${log.traceId}`);
-            if (!options.spanId && log.spanId)
+            }
+            if (!options.spanId && log.spanId) {
               writeStdout(`Span ID:  ${log.spanId}`);
+            }
             writeStdout(`Severity: ${severity}`);
             writeStdout(`Time:     ${time}`);
             if (message) writeStdout(`Message:  ${message}`);
