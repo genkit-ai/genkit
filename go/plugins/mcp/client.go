@@ -40,12 +40,6 @@ type (
 	ElicitParams = sdk.ElicitParams
 	// ElicitResult is the user's answer to an [ElicitParams].
 	ElicitResult = sdk.ElicitResult
-	// Root is a directory or file that a server may operate on.
-	Root = sdk.Root
-	// CreateMessageParams is an MCP server's request to sample a model.
-	CreateMessageParams = sdk.CreateMessageParams
-	// CreateMessageResult is the model's answer to a [CreateMessageParams].
-	CreateMessageResult = sdk.CreateMessageResult
 	// Implementation names an MCP client or server and its version.
 	Implementation = sdk.Implementation
 )
@@ -123,9 +117,6 @@ func newClient(name string, transport Transport, opts []ClientOption) (*Client, 
 	c := &Client{name: name, transport: transport, opts: o}
 	c.toolset = ai.NewToolset(name, c.Tools)
 	c.sdkClient = sdk.NewClient(o.implementation(), c.sdkOptions())
-	if len(o.roots) > 0 {
-		c.sdkClient.AddRoots(o.roots...)
-	}
 	return c, nil
 }
 
@@ -158,11 +149,6 @@ func (c *Client) sdkOptions() *sdk.ClientOptions {
 		// Input requests are handled by the client itself, so that an
 		// elicitation can interrupt the tool call (see callTool).
 		so.MultiRoundTrip = &sdk.MultiRoundTripOptions{Disabled: true}
-	}
-	if o.sampling != nil {
-		so.CreateMessageHandler = func(ctx context.Context, req *sdk.CreateMessageRequest) (*sdk.CreateMessageResult, error) {
-			return o.sampling(ctx, req.Params)
-		}
 	}
 	return so
 }
@@ -312,8 +298,6 @@ type clientOptions struct {
 	result           ToolResultFunc
 	elicit           ElicitationHandler
 	elicitInterrupts bool
-	sampling         SamplingHandler
-	roots            []*Root
 	meta             func(context.Context) map[string]any
 	impl             *Implementation
 }
@@ -371,24 +355,6 @@ func WithRequestMeta(fn func(ctx context.Context) map[string]any) ClientOption {
 // defaults to "genkit".
 func WithClientInfo(impl *Implementation) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.impl = impl })
-}
-
-// WithRoots tells the server it may operate on roots, the directories or
-// files given as file:// URIs. Roots are deprecated as of MCP spec
-// 2026-07-28; servers on it take paths through configuration instead.
-func WithRoots(roots ...*Root) ClientOption {
-	return clientOptionFunc(func(o *clientOptions) { o.roots = append(o.roots, roots...) })
-}
-
-// SamplingHandler answers an MCP server's request to sample a model. See
-// [Sampler] for one that uses a Genkit model.
-type SamplingHandler func(ctx context.Context, req *CreateMessageParams) (*CreateMessageResult, error)
-
-// WithSampling lets the server sample a model through handler, which decides
-// which model answers and whether the request is allowed at all. Sampling is
-// deprecated as of MCP spec 2026-07-28.
-func WithSampling(handler SamplingHandler) ClientOption {
-	return clientOptionFunc(func(o *clientOptions) { o.sampling = handler })
 }
 
 // meta returns the _meta to send with a request.

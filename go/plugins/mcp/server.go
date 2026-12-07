@@ -704,8 +704,8 @@ func withRequest(ctx context.Context, session *sdk.ServerSession, progressToken 
 
 // SessionFromContext returns the session of the MCP client whose request
 // the Genkit tool, flow, prompt, or resource that gets ctx serves, or nil
-// when it does not serve one. Use it to log to the client or to tell it
-// which roots it has.
+// when it does not serve one. Use it to send the client notifications, such
+// as progress (see [NotifyProgress]).
 func SessionFromContext(ctx context.Context) *ServerSession {
 	if info, ok := ctx.Value(requestKey{}).(*requestInfo); ok {
 		return info.session

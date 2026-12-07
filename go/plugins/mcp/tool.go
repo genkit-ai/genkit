@@ -192,9 +192,9 @@ func (c *Client) newTool(name string, t *sdk.Tool) ai.AnyTool {
 	)
 }
 
-// callTool calls the server's tool t with in, answering the input the server
-// asks for on the way, and returns the output of the Genkit tool. resume
-// answers an elicitation that interrupted an earlier attempt.
+// callTool calls the server's tool t with in and returns the output of the
+// Genkit tool. An elicitation in the reply interrupts the call; resume
+// answers one that interrupted an earlier attempt.
 func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elicitationResume) (any, error) {
 	s, err := c.connectedSession(ctx)
 	if err != nil {
@@ -215,39 +215,25 @@ func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elic
 	defer done()
 	params.SetProgressToken(token)
 
-	var res *sdk.CallToolResult
-	for round := 0; ; round++ {
-		res, err = s.CallTool(ctx, params)
-		if err != nil {
-			c.dropSession(s, err)
-			return nil, fmt.Errorf("mcp: call tool %q of server %q: %w", t.Name, c.name, err)
-		}
-		if !res.NeedsInput() {
-			break
-		}
-		if round == maxInputRounds {
-			return nil, fmt.Errorf("mcp: tool %q of server %q asked for input more than %d times", t.Name, c.name, maxInputRounds)
-		}
-		responses, elicitations, err := c.fulfillInput(ctx, res.InputRequests)
+	res, err := s.CallTool(ctx, params)
+	if err != nil {
+		c.dropSession(s, err)
+		return nil, fmt.Errorf("mcp: call tool %q of server %q: %w", t.Name, c.name, err)
+	}
+	// The server asks for input in the reply only when the client handles
+	// it itself (see [WithElicitationInterrupts]); otherwise the SDK answers
+	// it through [WithElicitation].
+	if res.NeedsInput() {
+		reqs, err := elicitations(res.InputRequests)
 		if err != nil {
 			return nil, fmt.Errorf("mcp: tool %q of server %q: %w", t.Name, c.name, err)
 		}
-		if len(elicitations) > 0 {
-			return nil, tool.Interrupt(ctx, elicitationInterrupt{MCPElicitation: &elicitationData{
-				Server:       c.name,
-				Tool:         t.Name,
-				Requests:     elicitations,
-				RequestState: res.RequestState,
-			}})
-		}
-		params = &sdk.CallToolParams{
-			Name:           t.Name,
-			Arguments:      in,
-			Meta:           params.Meta,
-			InputResponses: responses,
-			RequestState:   res.RequestState,
-		}
-		params.SetProgressToken(token)
+		return nil, tool.Interrupt(ctx, elicitationInterrupt{MCPElicitation: &elicitationData{
+			Server:       c.name,
+			Tool:         t.Name,
+			Requests:     reqs,
+			RequestState: res.RequestState,
+		}})
 	}
 
 	result := c.opts.result
@@ -266,46 +252,30 @@ func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elic
 	return resp.Output, nil
 }
 
-// fulfillInput answers the input requests of a server that the client
-// handles itself (see [WithElicitationInterrupts]): it answers requests for
-// roots and samples, and returns elicitations to interrupt the call with.
-func (c *Client) fulfillInput(ctx context.Context, reqs sdk.InputRequestMap) (sdk.InputResponseMap, map[string]*ElicitParams, error) {
-	responses := sdk.InputResponseMap{}
-	var elicitations map[string]*ElicitParams
+// elicitations returns the input requests of a server, by key. They can
+// only be elicitations: the client does not advertise roots or sampling.
+func elicitations(reqs sdk.InputRequestMap) (map[string]*ElicitParams, error) {
+	out := make(map[string]*ElicitParams, len(reqs))
 	for key, req := range reqs {
-		switch req := req.(type) {
-		case *sdk.ElicitParams:
-			if elicitations == nil {
-				elicitations = map[string]*ElicitParams{}
-			}
-			elicitations[key] = req
-		case *sdk.ListRootsParams:
-			responses[key] = &sdk.ListRootsResult{Roots: c.opts.roots}
-		case *sdk.CreateMessageParams:
-			if c.opts.sampling == nil {
-				return nil, nil, errors.New("the server asked to sample a model, which the client does not allow (see WithSampling)")
-			}
-			res, err := c.opts.sampling(ctx, req)
-			if err != nil {
-				return nil, nil, err
-			}
-			responses[key] = res
-		default:
-			return nil, nil, fmt.Errorf("unsupported input request %T", req)
+		p, ok := req.(*sdk.ElicitParams)
+		if !ok {
+			return nil, fmt.Errorf("unsupported input request %T", req)
 		}
+		out[key] = p
 	}
-	return responses, elicitations, nil
+	return out, nil
 }
 
 // answerInput answers the input requests of a server that the client handles
 // itself, outside a tool call, where an elicitation cannot interrupt anything:
 // the handler of [WithElicitation] answers it, or the client declines it.
 func (c *Client) answerInput(ctx context.Context, reqs sdk.InputRequestMap) (sdk.InputResponseMap, error) {
-	responses, elicitations, err := c.fulfillInput(ctx, reqs)
+	elicits, err := elicitations(reqs)
 	if err != nil {
 		return nil, err
 	}
-	for key, p := range elicitations {
+	responses := make(sdk.InputResponseMap, len(elicits))
+	for key, p := range elicits {
 		res, err := c.elicit(ctx, p)
 		if err != nil {
 			return nil, err
