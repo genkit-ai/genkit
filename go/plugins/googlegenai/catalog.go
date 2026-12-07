@@ -17,17 +17,53 @@ import (
 // [resolveAction], which is what makes an override authoritative regardless of
 // which path reaches a given ID first.
 type catalog struct {
-	provider  string
-	models    map[string]ai.ModelOptions
-	embedders map[string]ai.EmbedderOptions
+	provider           string
+	models             map[string]ai.ModelOptions
+	embedders          map[string]ai.EmbedderOptions
+	useGenerateContent bool
 }
 
 func (ga *GoogleAI) catalog() catalog {
-	return catalog{provider: googleAIProvider, models: ga.Models, embedders: ga.Embedders}
+	return catalog{provider: googleAIProvider, models: ga.Models, embedders: ga.Embedders, useGenerateContent: ga.UseGenerateContent}
 }
 
 func (v *VertexAI) catalog() catalog {
-	return catalog{provider: vertexAIProvider, models: v.Models, embedders: v.Embedders}
+	return catalog{provider: vertexAIProvider, models: v.Models, embedders: v.Embedders, useGenerateContent: v.UseGenerateContent}
+}
+
+// generateContentModels are the Gemini models the Interactions API does not
+// serve, by bare ID. Every other Gemini model is served through it.
+var generateContentModels = map[string]bool{
+	gemini25Pro:                          true,
+	gemini25Flash:                        true,
+	gemini25FlashLite:                    true,
+	gemini3FlashPreview:                  true,
+	gemini31ProPreview:                   true,
+	"gemini-3.1-pro-preview-customtools": true,
+	gemini31FlashLite:                    true,
+	gemini35Flash:                        true,
+	"gemini-3.8-flash-cyber":             true,
+	gemini25FlashImage:                   true,
+	gemini31FlashImage:                   true,
+	gemini3ProImage:                      true,
+}
+
+// usesInteractions reports whether a Gemini model ID is served through the
+// Interactions API. The Interactions API does not serve TTS models, Gemma
+// models, tuned Vertex AI endpoints, or the Gemini image models on Vertex AI.
+func (c catalog) usesInteractions(id string) bool {
+	if c.useGenerateContent || isTunedGeminiName(id) {
+		return false
+	}
+	bare := modelID(id)
+	switch {
+	case generateContentModels[bare],
+		isTTSModelName(bare),
+		strings.HasPrefix(bare, "gemma"),
+		c.provider == vertexAIProvider && isImageModelName(bare):
+		return false
+	}
+	return true
 }
 
 // modelOptions returns the capabilities to describe a model ID with: what

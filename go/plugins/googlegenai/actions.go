@@ -33,7 +33,7 @@ func listActions(ctx context.Context, client *genai.Client, c catalog) ([]core.A
 
 	// Gemini and Imagen models
 	for _, name := range slices.Concat(models.gemini, models.imagen) {
-		actions = append(actions, newModel(client, name, c.modelOptions(name)).Desc())
+		actions = append(actions, newModel(client, name, c.modelOptions(name), c.usesInteractions(name)).Desc())
 	}
 
 	// Veo models (background models)
@@ -74,7 +74,7 @@ func resolveAction(client *genai.Client, c catalog, atype core.ActionType, id st
 		if mt == ModelTypeVeo {
 			return nil
 		}
-		return newModel(client, id, c.modelOptions(id))
+		return newModel(client, id, c.modelOptions(id), c.usesInteractions(id))
 
 	// A background model is a bundle: registering it registers both its start
 	// and check actions. The registry registers what we return and then looks

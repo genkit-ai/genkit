@@ -1,0 +1,266 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package googlegenai
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/google/go-cmp/cmp"
+	"google.golang.org/genai/interactions/models/apierrors"
+	"google.golang.org/genai/interactions/models/components"
+	gi "google.golang.org/genai/interactions/models/interactions"
+)
+
+// decodeInteraction decodes an interaction as the server sends it.
+func decodeInteraction(t *testing.T, body string) *gi.Interaction {
+	t.Helper()
+	var in gi.Interaction
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	return &in
+}
+
+func TestFromInteractionToolCall(t *testing.T) {
+	// Shape captured from gemini-3.8-flash, Dec 2026.
+	in := decodeInteraction(t, `{
+		"id": "int_1",
+		"status": "requires_action",
+		"usage": {"total_tokens": 121, "total_input_tokens": 54, "total_output_tokens": 16, "total_thought_tokens": 51, "total_cached_tokens": 4},
+		"steps": [
+			{"type": "thought", "signature": "c2ln", "summary": [{"type": "text", "text": "Use the tool."}]},
+			{"type": "google_search_call", "id": "s1", "arguments": {"queries": ["paris"]}, "signature": "c2lnMg=="},
+			{"type": "function_call", "id": "call_1", "name": "get_weather", "arguments": {"city": "Paris"}}
+		]
+	}`)
+	r, err := fromInteraction(in, typedSteps(in.Steps))
+	if err != nil {
+		t.Fatalf("fromInteraction() error = %v", err)
+	}
+	if r.FinishReason != ai.FinishReasonStop {
+		t.Errorf("FinishReason = %q, want stop", r.FinishReason)
+	}
+	if got := r.Message.Metadata[interactionIDKey]; got != "int_1" {
+		t.Errorf("metadata[%s] = %v, want int_1", interactionIDKey, got)
+	}
+	wantUsage := &ai.GenerationUsage{InputTokens: 54, OutputTokens: 16, ThoughtsTokens: 51, CachedContentTokens: 4, TotalTokens: 121}
+	if diff := cmp.Diff(wantUsage, r.Usage); diff != "" {
+		t.Errorf("usage mismatch (-want +got):\n%s", diff)
+	}
+
+	content := r.Message.Content
+	if len(content) != 3 {
+		t.Fatalf("len(content) = %d, want 3: %v", len(content), content)
+	}
+	if !content[0].IsReasoning() || content[0].Text != "Use the tool." || content[0].Metadata["signature"] != "c2ln" {
+		t.Errorf("content[0] = %+v, want reasoning with its signature", content[0])
+	}
+	step, _ := content[1].Custom[interactionStepKey].(map[string]any)
+	if step["type"] != "google_search_call" || step["signature"] != "c2lnMg==" {
+		t.Errorf("content[1].Custom = %v, want the google_search_call step", content[1].Custom)
+	}
+	tr := content[2].ToolRequest
+	if tr == nil || tr.Name != "get_weather" || tr.Ref != "call_1" {
+		t.Errorf("content[2] = %+v, want a tool request for call_1", content[2])
+	}
+
+	// The parts go back as the same steps on the next turn.
+	steps, err := toInteractionSteps([]*ai.Message{r.Message})
+	if err != nil {
+		t.Fatalf("toInteractionSteps() error = %v", err)
+	}
+	var types []gi.StepType
+	for _, s := range steps {
+		types = append(types, s.Type)
+	}
+	wantTypes := []gi.StepType{gi.StepTypeThought, gi.StepTypeGoogleSearchCall, gi.StepTypeFunctionCall}
+	if diff := cmp.Diff(wantTypes, types); diff != "" {
+		t.Errorf("resent step types mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestFromInteractionCodeExecution(t *testing.T) {
+	in := decodeInteraction(t, `{
+		"status": "completed",
+		"steps": [
+			{"type": "code_execution_call", "id": "c1", "arguments": {"code": "print(1)", "language": "python"}},
+			{"type": "code_execution_result", "call_id": "c1", "result": "1\n"},
+			{"type": "model_output", "content": [{"type": "text", "text": "It prints 1."}]}
+		]
+	}`)
+	r, err := fromInteraction(in, typedSteps(in.Steps))
+	if err != nil {
+		t.Fatalf("fromInteraction() error = %v", err)
+	}
+	if _, ok := r.Message.Metadata[interactionIDKey]; ok {
+		t.Error("an unstored interaction must not carry an ID")
+	}
+	c := r.Message.Content
+	if len(c) != 3 {
+		t.Fatalf("len(content) = %d, want 3", len(c))
+	}
+	if ec := ToExecutableCode(c[0]); ec == nil || ec.Code != "print(1)" {
+		t.Errorf("ToExecutableCode(content[0]) = %+v, want print(1)", ec)
+	}
+	if cr := ToCodeExecutionResult(c[1]); cr == nil || cr.Output != "1\n" || cr.Outcome != "OUTCOME_OK" {
+		t.Errorf("ToCodeExecutionResult(content[1]) = %+v, want OUTCOME_OK 1", cr)
+	}
+	if c[2].Text != "It prints 1." {
+		t.Errorf("content[2].Text = %q", c[2].Text)
+	}
+}
+
+func TestFromInteractionStatuses(t *testing.T) {
+	tests := []struct {
+		body       string
+		wantReason ai.FinishReason
+		wantErr    error
+	}{
+		{`{"status": "incomplete", "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Hal"}]}]}`, ai.FinishReasonLength, nil},
+		{`{"status": "cancelled"}`, ai.FinishReasonAborted, nil},
+		{`{"status": "failed", "errors": [{"code": "safety", "message": "blocked for safety"}]}`, ai.FinishReasonBlocked, nil},
+		{`{"status": "failed", "errors": [{"code": "malformed_function_call", "message": "bad call"}]}`, "", status.ErrAborted},
+		{`{"status": "failed", "errors": [{"code": "something_new"}]}`, "", status.ErrUnknown},
+	}
+	for _, tc := range tests {
+		in := decodeInteraction(t, tc.body)
+		r, err := fromInteraction(in, typedSteps(in.Steps))
+		if tc.wantErr != nil {
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("%s: error = %v, want %v", tc.body, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: error = %v", tc.body, err)
+			continue
+		}
+		if r.FinishReason != tc.wantReason {
+			t.Errorf("%s: FinishReason = %q, want %q", tc.body, r.FinishReason, tc.wantReason)
+		}
+	}
+}
+
+func TestWrapInteractionsError(t *testing.T) {
+	code := "rate_limit_exceeded"
+	clientErr := &apierrors.CreateInteractionClientError{
+		Error_:   gi.Error{Code: &code},
+		HTTPMeta: components.HTTPMetadata{Response: &http.Response{StatusCode: http.StatusTooManyRequests}},
+	}
+	if err := wrapInteractionsError(clientErr, ""); !errors.Is(err, status.ErrResourceExhausted) {
+		t.Errorf("rate limit: error = %v, want RESOURCE_EXHAUSTED", err)
+	}
+
+	notFound := apierrors.NewAPIError("not found", http.StatusNotFound, "", nil)
+	err := wrapInteractionsError(notFound, "https://gateway.example.com")
+	if !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "UseGenerateContent") {
+		t.Errorf("custom base URL 404: error = %v, want NOT_FOUND naming UseGenerateContent", err)
+	}
+	if err := wrapInteractionsError(notFound, ""); strings.Contains(err.Error(), "UseGenerateContent") {
+		t.Errorf("default endpoint 404: error = %v, want no UseGenerateContent hint", err)
+	}
+
+	// Vertex AI refuses a model it does not serve this way, an unknown one
+	// included, as an invalid request. Message captured live, Dec 2026.
+	invalid, msg := "invalid_request", "Model 'no-such-model' is not supported by the Interactions API."
+	unsupported := &apierrors.CreateInteractionClientError{
+		Error_:   gi.Error{Code: &invalid, Message: &msg},
+		HTTPMeta: components.HTTPMetadata{Response: &http.Response{StatusCode: http.StatusBadRequest}},
+	}
+	if err := wrapInteractionsError(unsupported, ""); !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "UseGenerateContent") {
+		t.Errorf("unsupported model: error = %v, want NOT_FOUND naming UseGenerateContent", err)
+	}
+
+	// A rejected key comes back in the Google API error format, which the SDK
+	// fails to parse. Body captured live, Dec 2026.
+	badKey := apierrors.NewResponseValidationError("response did not match the declared error schema", http.StatusBadRequest,
+		`[{"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT", "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}]}}]`,
+		nil, errors.New("error unmarshaling json response body"))
+	if err := wrapInteractionsError(badKey, ""); !errors.Is(err, status.ErrUnauthenticated) {
+		t.Errorf("bad key: error = %v, want UNAUTHENTICATED", err)
+	}
+}
+
+func TestUsesInteractions(t *testing.T) {
+	google := catalog{provider: googleAIProvider}
+	vertex := catalog{provider: vertexAIProvider}
+	tests := []struct {
+		c    catalog
+		id   string
+		want bool
+	}{
+		{google, "gemini-3.8-flash", true},
+		{google, "gemini-flash-latest", true},
+		{google, gemini35Flash, false},
+		{google, gemini25Flash, false},
+		{google, "gemini-3.8-flash-tts", false},
+		{google, "gemma-4-31b-it", false},
+		{google, "gemini-3.8-flash-image", true},
+		{vertex, "gemini-3.8-flash-image", false},
+		{vertex, "endpoints/123", false},
+		{catalog{provider: googleAIProvider, useGenerateContent: true}, "gemini-3.8-flash", false},
+	}
+	for _, tc := range tests {
+		if got := tc.c.usesInteractions(tc.id); got != tc.want {
+			t.Errorf("%s usesInteractions(%q) = %v, want %v", tc.c.provider, tc.id, got, tc.want)
+		}
+	}
+}
+
+// Interactions models ask for JSON in the prompt when tools are present,
+// since a JSON response format makes the model loop on its tools.
+func TestNewModelInteractionsConstrainedNoTools(t *testing.T) {
+	client := testClient(t)
+	opts := GetModelOptions("gemini-3.8-flash", googleAIProvider)
+	supports := func(interactions bool) ai.ConstrainedSupport {
+		desc := newModel(client, "gemini-3.8-flash", opts, interactions).Desc()
+		m, _ := desc.Metadata["model"].(map[string]any)
+		s, _ := m["supports"].(map[string]any)
+		c, _ := s["constrained"].(ai.ConstrainedSupport)
+		return c
+	}
+	if got := supports(true); got != ai.ConstrainedSupportNoTools {
+		t.Errorf("Interactions model constrained = %q, want no-tools", got)
+	}
+	if got := supports(false); got != ai.ConstrainedSupportAll {
+		t.Errorf("generateContent model constrained = %q, want all", got)
+	}
+	if opts.Supports.Constrained != ai.ConstrainedSupportAll {
+		t.Error("newModel changed the shared supports")
+	}
+}
+
+// The Interactions API answers enum output as a JSON string; the reply reads
+// as the bare value, as it does on generateContent.
+func TestUnquoteEnumReply(t *testing.T) {
+	msg := &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{ai.NewTextPart(`"yellow"`)}}
+	unquoteEnumReply(msg)
+	if got := msg.Text(); got != "yellow" {
+		t.Errorf("Text() = %q, want yellow", got)
+	}
+	plain := &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{ai.NewTextPart("yellow")}}
+	unquoteEnumReply(plain)
+	if got := plain.Text(); got != "yellow" {
+		t.Errorf("unquoted reply changed to %q", got)
+	}
+}

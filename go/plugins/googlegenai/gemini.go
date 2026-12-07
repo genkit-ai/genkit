@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -69,12 +70,13 @@ func configToMap(config any) map[string]any {
 
 // newModel creates a model without registering it. The model's config type
 // follows its modality: image models take a [genai.GenerateImagesConfig],
-// everything else speaks generateContent and takes a
-// [genai.GenerateContentConfig]. The framework validates and deserializes the
+// everything else takes a [genai.GenerateContentConfig], and is served
+// through the Interactions API when interactions is set and through
+// generateContent otherwise. The framework validates and deserializes the
 // request's config into that type before the model function runs, which
 // yields the request's own copy; the plugin passes that copy by pointer from
 // here down rather than copying the struct again at every hop.
-func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
+func newModel(client *genai.Client, id string, opts ai.ModelOptions, interactions bool) *ai.Model {
 	provider := googleAIProvider
 	if client.ClientConfig().Backend == genai.BackendVertexAI {
 		provider = vertexAIProvider
@@ -84,6 +86,11 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	if opts.ConfigSchema == nil {
 		opts.ConfigSchema = mt.configSchema()
 	}
+	// The Interactions schema hides the fields that API cannot express. A
+	// schema the caller supplied through Models is kept as given.
+	if interactions && sameMap(opts.ConfigSchema, geminiConfigSchema) {
+		opts.ConfigSchema = interactionsConfigSchema
+	}
 
 	// Image generation reads only the request's text prompt, so imagen models
 	// skip the media download the generateContent path does.
@@ -92,6 +99,16 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 			func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateImagesConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 				return generateImage(ctx, client, id, input, &config, cb)
 			})
+	}
+
+	// On the Interactions API, a JSON response format alongside function
+	// tools makes the model call the tools again rather than answer, and
+	// slows each turn by tens of seconds (seen live, Dec 2026). With tools
+	// present, Genkit then asks for the format in the prompt instead.
+	if interactions && opts.Supports != nil && opts.Supports.Constrained == ai.ConstrainedSupportAll {
+		s := *opts.Supports
+		s.Constrained = ai.ConstrainedSupportNoTools
+		opts.Supports = &s
 	}
 
 	// The Gemini API cannot download media from most HTTP(S) URLs.
@@ -104,8 +121,16 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 					return nil, err
 				}
 			}
+			if interactions {
+				return generateInteraction(ctx, client, id, input, &config, cb)
+			}
 			return generate(ctx, client, id, input, &config, cb)
 		})
+}
+
+// sameMap reports whether a and b are the same map, not merely equal ones.
+func sameMap(a, b map[string]any) bool {
+	return reflect.ValueOf(a).UnsafePointer() == reflect.ValueOf(b).UnsafePointer()
 }
 
 // resolveVertexModelName prepares a model name for the google.golang.org/genai
