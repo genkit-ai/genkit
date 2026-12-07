@@ -162,7 +162,7 @@ describe('TTY and interactivity helpers', () => {
 });
 
 describe('flushStream', () => {
-  it('resolves immediately when stream is already destroyed or ended', async () => {
+  it('resolves immediately when stream is undefined, destroyed, or ended', async () => {
     const writeSpy = vi.fn();
     const destroyed = Object.assign(new EventEmitter(), {
       destroyed: true,
@@ -173,6 +173,7 @@ describe('flushStream', () => {
       write: writeSpy,
     });
 
+    await flushStream(undefined);
     await flushStream(destroyed);
     await flushStream(ended);
 
@@ -212,6 +213,19 @@ describe('flushStream', () => {
     await expect(promise).resolves.toBeUndefined();
   });
 
+  it('absorbs a subsequent error event after write invokes callback with EPIPE', async () => {
+    const epipe = Object.assign(new Error('EPIPE'), { code: 'EPIPE' });
+    const stream = Object.assign(new EventEmitter(), {
+      write: (_chunk: string, cb?: (err?: Error | null) => void) => {
+        cb?.(epipe);
+        return false;
+      },
+    });
+
+    await expect(flushStream(stream)).resolves.toBeUndefined();
+    expect(() => stream.emit('error', epipe)).not.toThrow();
+  });
+
   it('resolves cleanly when write throws synchronously', async () => {
     const stream = Object.assign(new EventEmitter(), {
       write: () => {
@@ -245,9 +259,12 @@ describe('flushStdio', () => {
       process.execPath,
       ['--input-type=module', '-e', script],
       {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'inherit'],
       }
     );
+    const exitCodePromise = new Promise<number | null>((resolve) => {
+      child.on('close', resolve);
+    });
 
     // Delay draining stdout so the child fills the 64 KB OS pipe buffer and
     // must wait for backpressure to drain before process.exit(0).
@@ -255,9 +272,7 @@ describe('flushStdio', () => {
 
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-    const exitCode = await new Promise<number | null>((resolve) => {
-      child.on('close', resolve);
-    });
+    const exitCode = await exitCodePromise;
 
     expect(exitCode).toBe(0);
     const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {

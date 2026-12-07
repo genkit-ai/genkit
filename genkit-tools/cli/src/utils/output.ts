@@ -69,23 +69,29 @@ export interface FlushableStream {
  * Waits for all queued writes on a writable stream to flush to the underlying
  * file descriptor or pipe. Safe to call on already-closed or broken pipes.
  */
-export function flushStream(stream: FlushableStream): Promise<void> {
-  if (stream.destroyed || stream.writableEnded) {
+export function flushStream(stream?: FlushableStream): Promise<void> {
+  if (!stream || stream.destroyed || stream.writableEnded) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
     let settled = false;
-    const done = () => {
+    const onClose = () => done();
+    const onError = () => done();
+    const done = (err?: Error | null) => {
       if (settled) {
         return;
       }
       settled = true;
-      stream.off('close', done);
-      stream.off('error', done);
+      stream.off('close', onClose);
+      // Keep the one-shot error listener when the write callback receives an
+      // error (e.g. EPIPE) so the subsequent nextTick 'error' event is handled.
+      if (!err) {
+        stream.off('error', onError);
+      }
       resolve();
     };
-    stream.once('close', done);
-    stream.once('error', done);
+    stream.once('close', onClose);
+    stream.once('error', onError);
     try {
       stream.write('', done);
     } catch {
