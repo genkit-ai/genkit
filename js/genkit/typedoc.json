@@ -7,7 +7,6 @@
     "src/model.ts",
     "src/tool.ts",
     "src/context.ts",
-    "src/http.ts",
     "src/http-node.ts",
     "src/plugin.ts",
     "src/middleware.ts",

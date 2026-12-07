@@ -36,20 +36,24 @@ export async function sendWebResponse(
     await response.body?.cancel().catch(() => {});
     return;
   }
-  res.statusCode = response.status;
-  if (response.statusText) res.statusMessage = response.statusText;
-  writeHeaders(res, response.headers);
-
   if (!response.body) {
+    writeHead(res, response);
     res.end();
     return;
   }
-  // Throws for a body that's already locked or read. Done before headers go
-  // out, so the caller can still answer with a 500.
+  // Throws for a body that's already locked or read. Done before touching
+  // `res`, so the caller's 500 (or Express `next(err)`) starts from a clean
+  // head instead of inheriting this response's status and headers.
   const reader = response.body.getReader();
-  // Send headers now: SSE clients read them (e.g. x-genkit-stream-id) before
-  // the first frame, which may be a while.
-  res.flushHeaders();
+  try {
+    writeHead(res, response);
+    // Send headers now: SSE clients read them (e.g. x-genkit-stream-id)
+    // before the first frame, which may be a while.
+    res.flushHeaders();
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    throw e;
+  }
 
   let fullyRead = false;
   // Unblocks a pending read when the client disconnects mid-stream.
@@ -76,6 +80,29 @@ export async function sendWebResponse(
     // Any early exit stops the producer (a streaming action, a durable
     // stream subscriber). A no-op if the body already errored.
     if (!fullyRead) reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * Copies the status and headers of `response` to `res`. If Node rejects one
+ * (e.g. an invalid header value), restores what `res` had before and
+ * rethrows, so the caller's error response doesn't inherit half of it.
+ */
+function writeHead(res: ServerResponse, response: Response): void {
+  const { statusCode, statusMessage } = res;
+  const headers = res.getHeaders();
+  try {
+    res.statusCode = response.status;
+    if (response.statusText) res.statusMessage = response.statusText;
+    writeHeaders(res, response.headers);
+  } catch (e) {
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
+    for (const [name, value] of Object.entries(headers)) {
+      if (value !== undefined) res.setHeader(name, value);
+    }
+    res.statusCode = statusCode;
+    res.statusMessage = statusMessage;
+    throw e;
   }
 }
 

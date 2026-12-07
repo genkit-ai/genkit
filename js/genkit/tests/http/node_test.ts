@@ -603,14 +603,57 @@ describe('genkit/http/node', () => {
       it('answers 500 for a body that is already locked', async () => {
         const url = await startNode(
           toNodeHandler(async () => {
-            const response = new Response('unreadable');
+            const response = new Response('unreadable', {
+              status: 418,
+              statusText: 'Short And Stout',
+              headers: {
+                'set-cookie': 'session=abc',
+                'x-custom': 'leaked',
+              },
+            });
             response.body?.getReader();
             return response;
           })
         );
         const res = await fetch(url);
         assert.strictEqual(res.status, 500);
+        assert.strictEqual(res.statusText, 'Internal Server Error');
+        // Nothing from the failed response leaks into the 500.
+        assert.strictEqual(res.headers.get('set-cookie'), null);
+        assert.strictEqual(res.headers.get('x-custom'), null);
         assert.strictEqual(await res.text(), 'Internal Server Error');
+      });
+
+      it('passes a clean head to next(err) for a locked body', async () => {
+        const node = toNodeHandler(async () => {
+          const response = new Response('unreadable', {
+            status: 418,
+            headers: { 'set-cookie': 'session=abc' },
+          });
+          response.body?.getReader();
+          return response;
+        });
+        const url = await startNode((req, res) => {
+          // Set by earlier middleware; kept.
+          res.setHeader('x-before', 'kept');
+          node(req, res, (err) => {
+            res.end(
+              JSON.stringify({
+                err: err instanceof Error,
+                status: res.statusCode,
+                cookie: res.getHeader('set-cookie') ?? null,
+                before: res.getHeader('x-before') ?? null,
+              })
+            );
+          });
+        });
+        const res = await fetch(url);
+        assert.deepStrictEqual(await res.json(), {
+          err: true,
+          status: 200,
+          cookie: null,
+          before: 'kept',
+        });
       });
 
       it('destroys the request when its body is cancelled unread', async () => {
