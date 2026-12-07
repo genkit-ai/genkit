@@ -21,7 +21,7 @@ import "github.com/genkit-ai/genkit-go/v2/status"
 // Failure modes generation reports. Match them with errors.Is rather than by
 // inspecting message text:
 //
-//	if errors.Is(err, ErrMaxTurnsExceeded) { ... }
+//	if errors.Is(err, genkit.ErrMaxTurnsExceeded) { ... }
 //
 // Each also matches the base sentinel it derives from, so
 // errors.Is(err, status.ErrNotFound) still catches a missing model or tool.

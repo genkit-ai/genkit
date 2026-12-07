@@ -175,7 +175,7 @@ func IsToolFailError(err error) bool {
 // carries no data, or the data does not decode into T.
 //
 //	for _, part := range resp.Interrupts() {
-//		reason, ok := InterruptAs[TransferInterrupt](part)
+//		reason, ok := genkit.InterruptAs[TransferInterrupt](part)
 //	}
 func InterruptAs[T any](p *Part) (T, bool) {
 	var zero T
@@ -752,8 +752,8 @@ func (t *ResumableTool[In, Out, Res]) Interrupted(part *Part) (*InterruptedCall[
 // fixes name and Res, so that applications claim the middleware's holds the
 // way they claim a tool's interrupts:
 //
-//	func ToolApprovalInterrupted(part *Part) (*InterruptedCall[any, any, ToolCallDecision], bool) {
-//		return MiddlewareInterrupted[ToolCallDecision](ToolApproval{}.Name(), part)
+//	func ToolApprovalInterrupted(part *genkit.Part) (*genkit.InterruptedCall[any, any, ToolCallDecision], bool) {
+//		return genkit.MiddlewareInterrupted[ToolCallDecision](ToolApproval{}.Name(), part)
 //	}
 //
 // It panics if Res does not serialize to a JSON object (a struct or a map with

@@ -3277,7 +3277,7 @@ func validateUserMessage(m *genkit.Message) error {
 // untrusted callers should call it before forwarding the payload to the model:
 //
 //	if input.Resume != nil {
-//		if err := ValidateResumeAgainstHistory(input.Resume, sess.Messages()); err != nil {
+//		if err := genkitx.ValidateResumeAgainstHistory(input.Resume, sess.Messages()); err != nil {
 //			return nil, err
 //		}
 //	}

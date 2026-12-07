@@ -217,8 +217,8 @@ func isolate[M Middleware](prototype M) M {
 //
 // Example:
 //
-//	WithUse(MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-//	    return &Hooks{WrapModel: ...}, nil
+//	genkit.WithUse(genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
+//	    return &genkit.Hooks{WrapModel: ...}, nil
 //	}))
 type MiddlewareFunc func(ctx context.Context) (*Hooks, error)
 

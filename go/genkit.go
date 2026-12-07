@@ -318,7 +318,7 @@ func WithReflectionPort(port int) InitOption {
 //		defer g.Close()
 //
 //		// Generate text using the default model
-//		funFact, err := genkit.GenerateText(ctx, g, WithPrompt("Tell me a fake fun fact!"))
+//		funFact, err := genkit.GenerateText(ctx, g, genkit.WithPrompt("Tell me a fake fun fact!"))
 //		if err != nil {
 //			log.Fatalf("GenerateText failed: %v", err)
 //		}
@@ -507,7 +507,7 @@ func pluginNames(plugins []Plugin) []string {
 //
 // Example:
 //
-//	model := NewModel(...)
+//	model := genkit.NewModel(...)
 //	genkit.RegisterAction(g, model)
 func RegisterAction(g *Genkit, action AnyAction) {
 	registerAction(g, action)
@@ -617,7 +617,7 @@ func DefineFlow[In, Out any](g *Genkit, name string, fn ActionFunc[In, Out]) *Fl
 // Example:
 //
 //	counterFlow := genkit.DefineStreamingFlow(g, "counter",
-//		func(ctx context.Context, limit int, stream StreamCallback[int]) (string, error) {
+//		func(ctx context.Context, limit int, stream genkit.StreamCallback[int]) (string, error) {
 //			if stream == nil { // Non-streaming case
 //				return fmt.Sprintf("Counted up to %d", limit), nil
 //			}
@@ -706,15 +706,15 @@ func ListTools(g *Genkit) []AnyTool {
 // Example:
 //
 //	echoModel := genkit.DefineModel(g, "custom/echo",
-//		&ModelOptions{Supports: &ModelSupports{Multiturn: true}},
-//		func(ctx context.Context, req *ModelRequest, cfg *echoConfig, cb ModelStreamCallback) (*ModelResponse, error) {
+//		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
+//		func(ctx context.Context, req *genkit.ModelRequest, cfg *echoConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 //			text := req.Messages[len(req.Messages)-1].Text()
 //			if cb != nil {
-//				cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart(text)}})
+//				cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(text)}})
 //			}
-//			return &ModelResponse{
-//				Message:      NewModelTextMessage(text),
-//				FinishReason: FinishReasonStop,
+//			return &genkit.ModelResponse{
+//				Message:      genkit.NewModelTextMessage(text),
+//				FinishReason: genkit.FinishReasonStop,
 //			}, nil
 //		})
 func DefineModel[Config any](
@@ -803,8 +803,8 @@ func DefineBackgroundModel[Config any](
 //
 //	// Use the tool in a generation request:
 //	resp, err := genkit.Generate(ctx, g,
-//		WithPrompt("What's the weather like in Paris?"),
-//		WithTools(weatherTool), // Make the tool available
+//		genkit.WithPrompt("What's the weather like in Paris?"),
+//		genkit.WithTools(weatherTool), // Make the tool available
 //		// Optionally use WithToolChoice(...)
 //	)
 //	if err != nil {
@@ -879,11 +879,11 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //	)
 //
 //	resp, _ := genkit.Generate(ctx, g,
-//		WithPrompt("Transfer $200 to Alice"),
-//		WithTools(transferMoney),
+//		genkit.WithPrompt("Transfer $200 to Alice"),
+//		genkit.WithTools(transferMoney),
 //	)
 //
-//	var parts []*Part
+//	var parts []*genkit.Part
 //	for _, part := range resp.Interrupts() {
 //		if call, ok := transferMoney.Interrupted(part); ok {
 //			// Ask the person, then re-execute the tool with their answer. It
@@ -894,9 +894,9 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //	}
 //	if len(parts) > 0 {
 //		resp, _ = genkit.Generate(ctx, g,
-//			WithMessages(resp.History()...),
-//			WithTools(transferMoney),
-//			WithResume(parts...),
+//			genkit.WithMessages(resp.History()...),
+//			genkit.WithTools(transferMoney),
+//			genkit.WithResume(parts...),
 //		)
 //	}
 func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, fn ResumableToolFunc[In, Out, Res], opts ...ToolOption) *ResumableTool[In, Out, Res] {
@@ -936,9 +936,9 @@ func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, 
 //
 //	func (Trace) Name() string { return "mine/trace" }
 //
-//	func (t Trace) New(ctx context.Context) (*Hooks, error) {
-//		return &Hooks{
-//			WrapModel: func(ctx context.Context, p *ModelParams, next ModelNext) (*ModelResponse, error) {
+//	func (t Trace) New(ctx context.Context) (*genkit.Hooks, error) {
+//		return &genkit.Hooks{
+//			WrapModel: func(ctx context.Context, p *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 //				start := time.Now()
 //				resp, err := next(ctx, p)
 //				log.Printf("[%s] model call took %s", t.Label, time.Since(start))
@@ -952,8 +952,8 @@ func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, 
 //
 //	// Use it per-call:
 //	resp, err := genkit.Generate(ctx, g,
-//		WithPrompt("hello"),
-//		WithUse(Trace{Label: "debug"}),
+//		genkit.WithPrompt("hello"),
+//		genkit.WithUse(Trace{Label: "debug"}),
 //	)
 func DefineMiddleware[M Middleware](g *Genkit, description string, prototype M) *MiddlewareDesc {
 	d := NewMiddleware(description, prototype)
@@ -978,7 +978,7 @@ func DefineMiddleware[M Middleware](g *Genkit, description string, prototype M) 
 //	    "required": []string{"name"}
 //	})
 //
-//	genkit.Generate(ctx, g, WithOutputSchemaName("User"), WithPrompt("What is your name?"))
+//	genkit.Generate(ctx, g, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
 func DefineSchema(g *Genkit, name string, schema map[string]any) {
 	g.reg.registerSchema(name, schema)
 }
@@ -1001,7 +1001,7 @@ func DefineSchema(g *Genkit, name string, schema map[string]any) {
 //
 //	genkit.DefineSchemasFor(g, User{}, Order{})
 //
-//	genkit.Generate(ctx, g, WithOutputSchemaName("User"), WithPrompt("What is your name?"))
+//	genkit.Generate(ctx, g, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
 func DefineSchemasFor(g *Genkit, values ...any) {
 	defineSchemasFor(g, "genkit.DefineSchemasFor", values...)
 }
@@ -1040,7 +1040,7 @@ func defineSchemasFor(g *Genkit, fnName string, values ...any) {
 //
 //	genkit.DefineSchemaFor[User](g)
 //
-//	genkit.Generate(ctx, g, WithOutputSchemaName("User"), WithPrompt("What is your name?"))
+//	genkit.Generate(ctx, g, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
 func DefineSchemaFor[T any](g *Genkit) {
 	var v T
 	defineSchemasFor(g, "genkit.DefineSchemaFor", v)
@@ -1150,16 +1150,16 @@ func formatName(name string) string {
 //
 // Example:
 //
-//	DefineResource(g, "company-docs", &ResourceOptions{
+//	genkit.DefineResource(g, "company-docs", &genkit.ResourceOptions{
 //	  URI: "file:///docs/handbook.pdf",
 //	  Description: "Company handbook",
-//	}, func(ctx context.Context, input *ResourceInput) (*ResourceOutput, error) {
+//	}, func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 //	  content, err := os.ReadFile("/docs/handbook.pdf")
 //	  if err != nil {
 //	    return nil, err
 //	  }
-//	  return &ResourceOutput{
-//	    Content: []*Part{NewTextPart(string(content))},
+//	  return &genkit.ResourceOutput{
+//	    Content: []*genkit.Part{genkit.NewTextPart(string(content))},
 //	  }, nil
 //	})
 func DefineResource(g *Genkit, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {

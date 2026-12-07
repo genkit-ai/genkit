@@ -922,7 +922,7 @@ func IsAudioContentType(contentType string) bool {
 // media type is empty when the URL names none. A URL of another scheme, such
 // as http or gs, is an error: the content is not in it.
 //
-//	contentType, data, err := ParseDataURL(part.Text)
+//	contentType, data, err := genkit.ParseDataURL(part.Text)
 func ParseDataURL(url string) (contentType string, data []byte, err error) {
 	rest, ok := strings.CutPrefix(url, "data:")
 	if !ok {

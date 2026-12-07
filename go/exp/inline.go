@@ -22,12 +22,12 @@ import genkit "github.com/genkit-ai/genkit-go/v2"
 // [genkit.PromptOption] values that configure the agent's prompt. Pass one to
 // [DefineAgent], which registers the prompt under the agent's name:
 //
-//	agent := DefineAgent(r, "pirate",
-//		InlinePrompt{
+//	agent := genkitx.DefineAgent(g, "pirate",
+//		genkitx.InlinePrompt{
 //			genkit.WithModelName("googleai/gemini-flash-latest"),
 //			genkit.WithSystem("You are a sarcastic pirate."),
 //		},
-//		WithSessionStore(store),
+//		genkitx.WithSessionStore(store),
 //	)
 //
 // Any option [genkit.DefinePrompt] accepts is valid here; see its documentation

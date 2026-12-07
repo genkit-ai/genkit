@@ -618,10 +618,10 @@ func WithPromptFn[In any](fn func(context.Context, In) (string, error)) Promptin
 // input.
 //
 //	genkit.Generate(ctx, g,
-//		WithModelName("googleai/gemini-flash-latest"),
-//		WithPromptParts(
-//			NewTextPart("What is in this image?"),
-//			NewMediaPart("image/png", imageURL),
+//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithPromptParts(
+//			genkit.NewTextPart("What is in this image?"),
+//			genkit.NewMediaPart("image/png", imageURL),
 //		),
 //	)
 //
@@ -991,9 +991,9 @@ func (o *generateOptions) applyGenerate(genOpts *generateOptions) {
 // partial resume does, rather than reaching the model.
 //
 //	resp, err = genkit.Generate(ctx, g,
-//		WithMessages(resp.History()...),
-//		WithTools(transferMoney),
-//		WithResume(parts...),
+//		genkit.WithMessages(resp.History()...),
+//		genkit.WithTools(transferMoney),
+//		genkit.WithResume(parts...),
 //	)
 func WithResume(parts ...*Part) GenerateOption {
 	o := &generateOptions{resume: true}

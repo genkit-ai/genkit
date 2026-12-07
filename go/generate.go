@@ -2541,7 +2541,7 @@ type outputer interface {
 // takes the text as it is. It is [ModelResponse.Output] that returns the value
 // instead of filling a pointer:
 //
-//	joke, err := OutputAs[Joke](resp)
+//	joke, err := genkit.OutputAs[Joke](resp)
 func OutputAs[Out any, S *ModelResponse | *ModelResponseChunk](src S) (Out, error) {
 	return extractTypedOutput[Out](any(src).(outputer))
 }
