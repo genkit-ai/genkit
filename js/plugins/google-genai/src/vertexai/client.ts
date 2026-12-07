@@ -634,23 +634,6 @@ async function makeRequest(
           apiError.message
         ) {
           errorMessage = apiError.message;
-          if (Array.isArray(apiError.details)) {
-            const detailsText = apiError.details
-              .map((d: any) => {
-                if (d.detail && typeof d.detail === 'string') {
-                  const match = d.detail.match(
-                    /\[ORIGINAL ERROR\]\s*(?:generic::[^:]+:\s*)?(.*?)(?:\s+\[|\s+\d+\s+\{|$)/
-                  );
-                  return match ? match[1].trim() : d.detail;
-                }
-                return JSON.stringify(d);
-              })
-              .filter(Boolean)
-              .join('\n');
-            if (detailsText) {
-              errorMessage += `\nDetails: ${detailsText}`;
-            }
-          }
         }
       } catch (e) {
         // Not JSON or expected format, use the raw text

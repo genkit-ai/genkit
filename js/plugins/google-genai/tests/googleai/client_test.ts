@@ -428,7 +428,7 @@ describe('Google AI Client', () => {
       });
     });
 
-    it('adds the error details to the message', async () => {
+    it('uses error.message without appending error.details', async () => {
       mockFetchResponse(
         {
           error: {
@@ -443,10 +443,8 @@ describe('Google AI Client', () => {
       );
       await assert.rejects(createInteraction(apiKey, request), (err) => {
         assert.ok(err instanceof Error);
-        assert.ok(
-          err.message.includes('] Bad request\nDetails:\nfield x is invalid'),
-          err.message
-        );
+        assert.ok(err.message.endsWith('] Bad request'), err.message);
+        assert.ok(!err.message.includes('Details:'), err.message);
         return true;
       });
     });
