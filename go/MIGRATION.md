@@ -1275,6 +1275,39 @@ full name.
 If a model fake or a `WrapModel` middleware checks the tool names in a request,
 expect the bare names there.
 
+## Tool actions advertise their declared output, and tools take metadata
+
+A tool's action has the tool's declared output schema as its output schema,
+the schema of the `output` field of the tool response it returns, as in Genkit
+JS and Dart. It used to have the schema of the whole response, and the
+declared schema was in the `originalOutputSchema` metadata key, which is gone.
+The Dev UI shows the declared schema. A `tool.v2` action's output is not
+validated against its output schema.
+
+`ai.WithMetadata` is also a tool option. The metadata is on the tool's action
+and on its `ToolDefinition.Metadata`, where middleware can read it.
+
+## Model plugins deliver the content of tool responses
+
+Each model plugin of this repository delivers `ToolResponse.Content`, the
+content parts a tool returns with `tool.AttachParts` or that an MCP tool
+returns, in the way its API allows, as in Genkit JS. Before, Gemini failed on
+text parts, and OpenAI-compatible models and Ollama dropped the content.
+
+- **Gemini**: media that function responses accept goes in their parts; text,
+  resources, and other media are added to the JSON response under `"text"`. A
+  nil output no longer sends `"content": null`.
+- **Anthropic**: text, images, and PDFs go in the `tool_result`; audio, video,
+  resources, and other files become text notes instead of failing the request.
+- **OpenAI-compatible models and Ollama**: text is added to the tool message,
+  and media goes in a user message right after the tool messages, or becomes a
+  note for a model without media support. Ollama sends each tool response as
+  its own tool message, with the tool's name.
+
+For a model plugin from elsewhere that does not deliver content, add
+`ai.WithUse(&middleware.FoldToolResponseContent{})`. It adds text to the
+output and sends media in a user message.
+
 ## Plugins are shut down with Genkit
 
 `Genkit.Shutdown` and `Genkit.Close` call `Shutdown(ctx)`, or `Close()`, on
@@ -1310,9 +1343,11 @@ Behavior changes:
 - `Connect` fails when the server cannot be started or reached, instead of
   returning a client that fails later.
 - Tool names are `<server>_<tool>`, made safe for every model provider.
-- A tool's result reaches the model as text output and media content, not as
-  the JSON of the whole MCP result. `mcp.WithToolResult(mcp.RawResult)` keeps
-  the old shape. An error result reaches the model as a tool failure.
+- A tool's result reaches the model as content parts, one for each block of
+  the result, with no output, as in Genkit JS. It is not the JSON of the
+  whole MCP result. `mcp.WithToolResult(mcp.StructuredResult)` gives the
+  structured content as the output, and `mcp.WithToolResult(mcp.RawResult)`
+  keeps the old shape. An error result reaches the model as a tool failure.
 - An MCP server exposes only what its `Expose*` options name, instead of every
   registered tool and resource. `mcp.ExposeAll()` exposes everything
   registered.
