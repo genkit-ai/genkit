@@ -300,4 +300,47 @@ describe('startCLI', () => {
 
     expect(mockLogger.level).toBe('info');
   });
+
+  it.each([
+    { name: '--help', argv: ['node', 'genkit', '--help'] },
+    { name: '-h', argv: ['node', 'genkit', '-h'] },
+    { name: 'help', argv: ['node', 'genkit', 'help'] },
+    { name: '--version', argv: ['node', 'genkit', '--version'] },
+    { name: '-V', argv: ['node', 'genkit', '-V'] },
+    { name: 'unknown command', argv: ['node', 'genkit', 'unknown-cmd'] },
+  ])('skips update notification on $name', async ({ argv }) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = argv;
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(exitSpy).toHaveBeenCalled();
+    expect(mockShowUpdateNotification).not.toHaveBeenCalled();
+  });
+
+  it('renders structured help with tagline, sections, and LEARN MORE footer on --help', async () => {
+    let stdout = '';
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      stdout += String(chunk);
+      return true;
+    });
+    vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = ['node', 'genkit', '--help'];
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(stdout).toContain(
+      'Build, test, and inspect Genkit AI applications from the command line.'
+    );
+    expect(stdout).toContain('USAGE');
+    expect(stdout).toContain('genkit <command> [flags]');
+    expect(stdout).toContain('COMMANDS');
+    expect(stdout).toContain('FLAGS');
+    expect(stdout).toContain('LEARN MORE');
+    expect(stdout).toContain('https://genkit.dev/docs/devtools/');
+  });
 });

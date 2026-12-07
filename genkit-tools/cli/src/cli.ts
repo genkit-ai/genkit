@@ -40,6 +40,7 @@ import { startFlutter } from './commands/start-flutter.js';
 import { start } from './commands/start.js';
 import { traceGet } from './commands/trace-get.js';
 import { traceList } from './commands/trace-list.js';
+import { applyHelpConfig, formatHelpSection } from './utils/help.js';
 import { warnIfLegacyGenkitContext } from './utils/legacy-context-warning.js';
 import { parseCliLogLevel } from './utils/option-parsers.js';
 import { isInteractive, isStderrTTY, writeStderr } from './utils/output.js';
@@ -73,7 +74,10 @@ const commands: Command[] = [
 export async function startCLI(): Promise<void> {
   program
     .name('genkit')
-    .description('Genkit CLI')
+    .description(
+      'Build, test, and inspect Genkit AI applications from the command line.'
+    )
+    .usage('<command> [flags]')
     .version(version)
     .option('--no-update-notification', 'Do not show update notification')
     .option(
@@ -90,7 +94,7 @@ export async function startCLI(): Promise<void> {
       // For now only record known command names, to avoid tools plugins causing
       // arbitrary text to get recorded. Once we launch tools plugins, we'll have
       // to give this more thought
-      const commandNames = commands.map((c) => c.name()).concat('help');
+      const commandNames = commands.map((c) => c.name());
       let commandName: string;
       if (commandNames.includes(actionCommand.name())) {
         commandName = actionCommand.name();
@@ -101,6 +105,24 @@ export async function startCLI(): Promise<void> {
         commandName = actionCommand.parent.name();
       } else {
         commandName = 'unknown';
+      }
+
+      const opts = program.opts<{
+        nonInteractive?: boolean;
+        updateNotification?: boolean;
+      }>();
+      if (
+        isStderrTTY() &&
+        !opts.nonInteractive &&
+        opts.updateNotification !== false &&
+        commandName !== 'mcp'
+      ) {
+        try {
+          await showUpdateNotification();
+        } catch (e) {
+          logger.debug('Failed to show update notification', e);
+          // Silently ignore errors - update notifications shouldn't break the CLI
+        }
       }
 
       const { isCompiledBinary } = detectCLIRuntime();
@@ -136,31 +158,10 @@ export async function startCLI(): Promise<void> {
       );
     });
 
-  // Check for updates and show notification if available,
-  // unless --no-update-notification is set or running the mcp stdio server
-  // Run this synchronously to ensure it shows before command execution
-  const hasNoUpdateNotification = process.argv.includes(
-    '--no-update-notification'
-  );
-  const isNonInteractive = process.argv.includes('--non-interactive');
-  const { operands } = program.parseOptions(process.argv.slice(2));
+  program.parseOptions(process.argv.slice(2));
   logger.level =
     program.opts<{ logLevel?: LogLevel }>().logLevel ??
     resolveInitialLogLevel();
-  const isMcpCommand = operands[0] === 'mcp';
-  if (
-    isStderrTTY() &&
-    !isNonInteractive &&
-    !hasNoUpdateNotification &&
-    !isMcpCommand
-  ) {
-    try {
-      await showUpdateNotification();
-    } catch (e) {
-      logger.debug('Failed to show update notification', e);
-      // Silently ignore errors - update notifications shouldn't break the CLI
-    }
-  }
 
   for (const command of commands) {
     program.addCommand(command);
@@ -173,6 +174,15 @@ export async function startCLI(): Promise<void> {
       program.addCommand(command);
     }
   }
+
+  applyHelpConfig(program);
+  program.addHelpText(
+    'after',
+    formatHelpSection('LEARN MORE', [
+      'Use `genkit <command> --help` for more information about a command.',
+      'Read the docs at https://genkit.dev/docs/devtools/',
+    ])
+  );
   // Handle unknown commands.
   program.on('command:*', (operands) => {
     logger.error(`unknown command '${operands[0]}'`);
