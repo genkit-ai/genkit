@@ -21,7 +21,11 @@ import {
   collectToolResponses,
   pairStepToolActions,
 } from '../../../src/utils/trajectory/tool-pairing.js';
-import { makeModelSpan, makeToolSpan, makeTurnSpan } from './mock_data.js';
+import {
+  makeModelSpan,
+  makeToolSpan,
+  makeTurnSpan,
+} from '../../fixtures/trajectory.js';
 
 function makeTrajectorySpans(
   toolSpans: NestedSpanData[],

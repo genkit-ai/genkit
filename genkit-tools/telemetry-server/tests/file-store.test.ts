@@ -55,7 +55,7 @@ import {
   stopTelemetryApi,
 } from '../src/index.js';
 import type { TraceQueryResponse } from '../src/types.js';
-import { sleep, span } from './utils.js';
+import { sleep, span } from './fixtures/trace.js';
 
 const TRACE_ID = '1234';
 const TRACE_ID_1 = '1234';

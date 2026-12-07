@@ -32,7 +32,7 @@ import {
   makeToolSpan,
   makeTrace,
   makeTurnSpan,
-} from './mock_data.js';
+} from '../../fixtures/trajectory.js';
 
 describe('extractTrajectoryFromTrace', () => {
   it('projects single-turn agent trace into schema-valid steps, actions, and usage', () => {

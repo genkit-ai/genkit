@@ -44,7 +44,7 @@ import {
   makeStep,
   makeToolSpan,
   makeTrace,
-} from './mock_data.js';
+} from '../../fixtures/trajectory.js';
 
 describe('extractTrajectoryFromTraces', () => {
   it('returns an empty bundle when given no traces', () => {
