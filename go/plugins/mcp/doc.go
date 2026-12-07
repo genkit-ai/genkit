@@ -46,7 +46,9 @@
 // each block of its content as a content part of the tool response, and no
 // output. Model plugins deliver content parts; for a model whose plugin does
 // not, use the FoldToolResponseContent middleware. An error result is
-// returned to the model, which can correct the call, as with tool.Fail.
+// returned to the model, which can correct the call, as with tool.Fail. A
+// tool's MCP annotations are in its metadata, under "mcp", and become its
+// [ai.ToolHints] with [WithTrustedHints].
 //
 // The client also fetches the server's prompts ([Client.GetPrompt],
 // [Client.PromptMessages]), reads its resources ([Client.ReadResource],

@@ -120,7 +120,9 @@ func main() {
 				return url.QueryEscape(in.Text), nil
 			}
 			return "", tool.Fail(ctx, fmt.Errorf("unknown method %q", in.Method))
-		})
+		},
+		// Hints reach clients as MCP annotations: this tool changes nothing.
+		ai.WithHints(ai.ToolHints{ReadOnly: true}))
 
 	// A struct output reaches clients as text and as structured content
 	// that matches the output schema the tool declares.
@@ -135,7 +137,8 @@ func main() {
 				return HashOutput{Algorithm: "sha256", Hex: hex.EncodeToString(sum[:])}, nil
 			}
 			return HashOutput{}, tool.Fail(ctx, fmt.Errorf("unknown algorithm %q", in.Algorithm))
-		})
+		},
+		ai.WithHints(ai.ToolHints{ReadOnly: true}))
 
 	countWords := genkit.DefineFlow(g, "countWords", func(ctx context.Context, text string) (int, error) {
 		return len(strings.Fields(text)), nil

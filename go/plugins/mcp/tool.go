@@ -185,13 +185,43 @@ func (c *Client) newTool(name string, t *sdk.Tool) ai.AnyTool {
 	if desc == "" {
 		desc = t.Title
 	}
+	opts := []ai.ToolOption{
+		ai.WithInputSchema(inputSchema(t)),
+		ai.WithMetadata(map[string]any{metadataKey: toolMetadata(c.name, t)}),
+	}
+	if c.opts.trustHints && t.Annotations != nil {
+		opts = append(opts, ai.WithHints(hintsFromAnnotations(t.Annotations)))
+	}
 	return ai.NewResumableTool(name, desc,
 		func(ctx context.Context, in any, resume *elicitationResume) (any, error) {
 			return c.callTool(ctx, t, in, resume)
 		},
-		ai.WithInputSchema(inputSchema(t)),
-		ai.WithMetadata(map[string]any{metadataKey: toolMetadata(c.name, t)}),
+		opts...,
 	)
+}
+
+// hintsFromAnnotations returns the Genkit hints of MCP tool annotations.
+func hintsFromAnnotations(a *sdk.ToolAnnotations) ai.ToolHints {
+	return ai.ToolHints{
+		ReadOnly:    a.ReadOnlyHint,
+		Idempotent:  a.IdempotentHint,
+		Destructive: a.DestructiveHint,
+		OpenWorld:   a.OpenWorldHint,
+	}
+}
+
+// annotationsFromHints returns the MCP tool annotations of Genkit hints, nil
+// for none.
+func annotationsFromHints(h ai.ToolHints) *sdk.ToolAnnotations {
+	if h == (ai.ToolHints{}) {
+		return nil
+	}
+	return &sdk.ToolAnnotations{
+		ReadOnlyHint:    h.ReadOnly,
+		IdempotentHint:  h.Idempotent,
+		DestructiveHint: h.Destructive,
+		OpenWorldHint:   h.OpenWorld,
+	}
 }
 
 // toolMetadata returns what the Genkit tool's metadata records about the

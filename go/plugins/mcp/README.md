@@ -57,6 +57,20 @@ gives the whole result. The structured content is also in the response
 metadata, under `mcp`. The model plugins of this repository deliver content
 parts; for another plugin, add `ai.WithUse(&middleware.FoldToolResponseContent{})`.
 
+A server's annotations, such as `readOnlyHint`, are in each tool's metadata
+under `mcp`. They are what the server says about its tools, so they become
+the tool's `ai.ToolHints` only for a server you trust:
+
+```go
+fs, err := mcp.Connect(ctx, "fs", transport, mcp.WithTrustedHints())
+
+resp, err := genkit.Generate(ctx, g,
+	ai.WithPrompt("Tidy up the notes folder."),
+	ai.WithTools(fs),
+	ai.WithUse(&middleware.ToolApproval{AllowReadOnly: true}), // read-only tools run; others wait for approval
+)
+```
+
 ## Register servers with the plugin
 
 The plugin connects when Genkit starts and registers the servers' tools under
@@ -123,6 +137,9 @@ if err != nil {
 srv.ServeStdio(ctx)                                                 // a process a client starts
 http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true})) // or over HTTP
 ```
+
+A tool's hints, declared with `ai.WithHints`, reach clients as its MCP
+annotations.
 
 ## Samples
 

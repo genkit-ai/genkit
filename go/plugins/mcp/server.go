@@ -433,7 +433,7 @@ func decodeArguments(raw json.RawMessage, wrapped bool) (any, error) {
 func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 	def := t.Definition()
 	in, wrapped := objectSchema(def.InputSchema)
-	mt := &sdk.Tool{Name: mcpToolName(def.Name), Description: def.Description, InputSchema: in}
+	mt := &sdk.Tool{Name: mcpToolName(def.Name), Description: def.Description, InputSchema: in, Annotations: annotationsFromHints(def.Hints())}
 	if isObjectSchema(def.OutputSchema) {
 		mt.OutputSchema = def.OutputSchema
 	}

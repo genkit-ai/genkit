@@ -128,6 +128,15 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 	}
 }
 
+func TestToolHintsNeedTrust(t *testing.T) {
+	if h := clientTool(t, connect(t), "weather").Definition().Hints(); h != (ai.ToolHints{}) {
+		t.Errorf("hints without WithTrustedHints = %+v, want none", h)
+	}
+	if h := clientTool(t, connect(t, WithTrustedHints()), "weather").Definition().Hints(); !h.ReadOnly {
+		t.Errorf("hints with WithTrustedHints = %+v, want read-only", h)
+	}
+}
+
 func TestToolMetadataHasAnnotations(t *testing.T) {
 	c := connect(t)
 	want := map[string]any{"server": "fx", "name": "weather", "annotations": map[string]any{"readOnlyHint": true, "idempotentHint": false}}
