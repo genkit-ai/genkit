@@ -76,7 +76,12 @@ func TestToInteractionRequestConversation(t *testing.T) {
 				"$schema":              "https://json-schema.org/draft/2020-12/schema",
 				"type":                 "object",
 				"additionalProperties": false,
-				"properties":           map[string]any{"city": map[string]any{"type": []any{"string", "null"}}},
+				"properties": map[string]any{
+					"city": map[string]any{"type": []any{"string", "null"}},
+					// Shapes a schema built in Go can hold.
+					"country": map[string]any{"type": []string{"string", "null"}},
+					"unit":    map[string]any{"anyOf": []map[string]any{{"type": "object", "additionalProperties": false}}},
+				},
 			},
 		}},
 		ToolChoice: ai.ToolChoiceRequired,
@@ -98,7 +103,11 @@ func TestToInteractionRequestConversation(t *testing.T) {
 			"type":        "function",
 			"name":        "weather",
 			"description": "Gets the weather.",
-			"parameters":  map[string]any{"type": "object", "properties": map[string]any{"city": map[string]any{"type": "string"}}},
+			"parameters": map[string]any{"type": "object", "properties": map[string]any{
+				"city":    map[string]any{"type": "string"},
+				"country": map[string]any{"type": "string"},
+				"unit":    map[string]any{"anyOf": []any{map[string]any{"type": "object"}}},
+			}},
 		}},
 		"generation_config": map[string]any{"temperature": 0.5, "tool_choice": "any"},
 	}

@@ -841,7 +841,8 @@ func cleanInteractionSchema(schema map[string]any) map[string]any {
 		case "$schema", "additionalProperties":
 			continue
 		case "type":
-			if types, ok := v.([]any); ok {
+			// JSON decoding gives []any; a schema built in Go can hold []string.
+			if types := castToStringArray(v); len(types) > 0 {
 				for _, t := range types {
 					if t != "null" {
 						v = t
@@ -863,6 +864,13 @@ func cleanSchemaValue(v any) any {
 		out := make([]any, len(v))
 		for i, e := range v {
 			out[i] = cleanSchemaValue(e)
+		}
+		return out
+	case []map[string]any:
+		// A schema built in Go can hold subschema lists (anyOf) of this type.
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = cleanInteractionSchema(e)
 		}
 		return out
 	}
