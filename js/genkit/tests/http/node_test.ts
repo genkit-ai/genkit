@@ -45,7 +45,6 @@ import {
   genkitRouter,
   type FetchHandler,
 } from '../../src/http.js';
-import { toWebRequest } from '../../src/http/node/request.js';
 import { genkit, z, type Genkit } from '../../src/index.js';
 
 /** Resolves with a function that settles the promise; for test sync points. */

@@ -78,11 +78,14 @@ describe('fastifyHandler(action)', () => {
   let aborted: ReturnType<typeof gate<boolean>>;
   /** Opened once `abortableFlow` is running. */
   let started: ReturnType<typeof gate>;
+  /** Opened once a request reaches the `/afterDisconnect` hook. */
+  let arrived: ReturnType<typeof gate>;
 
   beforeEach(async () => {
     release = gate();
     aborted = gate<boolean>();
     started = gate();
+    arrived = gate();
     ai = genkit({});
     const echoModel = defineEchoModel(ai);
 
@@ -129,6 +132,8 @@ describe('fastifyHandler(action)', () => {
         sendChunk('started');
         started.open();
         await new Promise((resolve) => {
+          // Aborted before the flow ran: 'abort' already fired.
+          if (abortSignal.aborted) return resolve(undefined);
           const timer = setTimeout(resolve, 5000);
           abortSignal.addEventListener('abort', () => {
             clearTimeout(timer);
@@ -193,6 +198,17 @@ describe('fastifyHandler(action)', () => {
       fastifyHandler(abortableFlow, { public: true })
     );
     app.post('/failingStream', fastifyHandler(failingStream, { public: true }));
+    // Stands in for a slow hook that only finishes after the client left.
+    app.post(
+      '/afterDisconnect',
+      {
+        preHandler: async (_req, reply) => {
+          arrived.open();
+          await new Promise((resolve) => reply.raw.once('close', resolve));
+        },
+      },
+      fastifyHandler(abortableFlow, { public: true })
+    );
     app.post('/withInit', fastifyHandler(withInit, { public: true }));
     app.post(
       '/whoAmI',
@@ -274,6 +290,33 @@ describe('fastifyHandler(action)', () => {
       });
       assert.strictEqual(res.status, 400);
       assert.strictEqual((await res.json()).status, 'INVALID_ARGUMENT');
+    });
+
+    for (const body of ['null', '42']) {
+      it(`rejects a JSON ${body} body with 400 INVALID_ARGUMENT`, async () => {
+        const res = await fetch(`${url}/voidInput`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        });
+        assert.strictEqual(res.status, 400);
+        assert.strictEqual((await res.json()).status, 'INVALID_ARGUMENT');
+      });
+    }
+
+    it('rejects an empty body with 400', async () => {
+      // Without a content type Fastify leaves the body undefined, and the
+      // Genkit handler rejects it.
+      const bare = await fetch(`${url}/voidInput`, { method: 'POST' });
+      assert.strictEqual(bare.status, 400);
+      assert.strictEqual((await bare.json()).status, 'INVALID_ARGUMENT');
+      // With a JSON content type Fastify's parser rejects it first, with its
+      // own error body.
+      const json = await fetch(`${url}/voidInput`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+      });
+      assert.strictEqual(json.status, 400);
     });
 
     it('sends trace headers and headers set by hooks', async () => {
@@ -457,6 +500,18 @@ describe('fastifyHandler(action)', () => {
       await started.promise;
       controller.abort();
       await assert.rejects(call);
+      assert.strictEqual(await aborted.promise, true);
+    });
+
+    it('aborts the action when the client left before the handler ran', async () => {
+      const controller = new AbortController();
+      const call = runFlow({
+        url: `${url}/afterDisconnect`,
+        abortSignal: controller.signal,
+      });
+      call.catch(() => {});
+      await arrived.promise;
+      controller.abort();
       assert.strictEqual(await aborted.promise, true);
     });
 

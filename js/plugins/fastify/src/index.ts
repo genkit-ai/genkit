@@ -82,48 +82,66 @@ export function fastifyHandler<
     const abort = new AbortController();
     // 'close' also fires after a normal finish; only an early one means the
     // client went away. sendWebResponse also cancels streaming bodies.
-    reply.raw.once('close', () => {
+    const onClose = () => {
       if (!reply.raw.writableFinished) {
         abort.abort(new Error('Client disconnected'));
       }
-    });
-
-    const response = await handle(
-      toWebRequest(request.raw, {
-        signal: abort.signal,
-        body: parsedBody(request.body, request.headers['content-type']),
-      })
-    );
-    if (!response) return reply.callNotFound();
-    if (!isEventStream(response)) {
-      // Fastify sends a web Response natively and keeps its hooks (onSend,
-      // onResponse, logging) in the loop.
-      return reply.send(response);
-    }
-    // Fastify can send a streaming Response too, but it only writes headers
-    // with the first chunk. Genkit clients read `x-genkit-stream-id` and
-    // trace headers before the first frame, which can take a while (model
-    // latency, durable stream resubscribe), so take over the socket and flush
-    // headers right away. onSend/onResponse hooks don't run for these.
-    const pending = reply.getHeaders(); // e.g. CORS headers set by a hook
-    reply.hijack();
+    };
+    // The client may have left while hooks ran; 'close' won't fire again.
+    if (reply.raw.closed || reply.raw.destroyed) onClose();
+    else reply.raw.once('close', onClose);
     try {
-      for (const [key, value] of Object.entries(pending)) {
-        if (value !== undefined) reply.raw.setHeader(key, value);
-      }
-      await sendWebResponse(reply.raw, response);
-    } catch (e) {
-      // Fastify's error handling is bypassed after hijack(), so don't leave
-      // the socket hanging (e.g. on a header value Node rejects).
-      request.log.error(e, 'Genkit streaming response failed');
-      // writeHead(500).end() finishes normally, so the 'close' listener won't
-      // abort; cancel the body to stop the action / stream subscription.
-      void response.body?.cancel().catch(() => {});
-      if (reply.raw.headersSent) reply.raw.destroy();
-      else reply.raw.writeHead(500).end();
+      return await respond(handle, request, reply, abort.signal);
+    } finally {
+      reply.raw.off('close', onClose);
     }
-    return reply;
   };
+}
+
+async function respond(
+  handle: (request: Request) => Promise<Response | undefined>,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  signal: AbortSignal
+): Promise<FastifyReply | undefined> {
+  const response = await handle(
+    toWebRequest(request.raw, {
+      signal,
+      body: parsedBody(request.body, request.headers['content-type']),
+    })
+  );
+  if (!response) {
+    reply.callNotFound();
+    return undefined;
+  }
+  if (!isEventStream(response)) {
+    // Fastify sends a web Response natively and keeps its hooks (onSend,
+    // onResponse, logging) in the loop.
+    return reply.send(response);
+  }
+  // Fastify can send a streaming Response too, but it only writes headers
+  // with the first chunk. Genkit clients read `x-genkit-stream-id` and
+  // trace headers before the first frame, which can take a while (model
+  // latency, durable stream resubscribe), so take over the socket and flush
+  // headers right away. onSend/onResponse hooks don't run for these.
+  const pending = reply.getHeaders(); // e.g. CORS headers set by a hook
+  reply.hijack();
+  try {
+    for (const [key, value] of Object.entries(pending)) {
+      if (value !== undefined) reply.raw.setHeader(key, value);
+    }
+    await sendWebResponse(reply.raw, response);
+  } catch (e) {
+    // Fastify's error handling is bypassed after hijack(), so don't leave
+    // the socket hanging (e.g. on a header value Node rejects).
+    request.log.error(e, 'Genkit streaming response failed');
+    // writeHead(500).end() finishes normally, so the 'close' listener won't
+    // abort; cancel the body to stop the action / stream subscription.
+    void response.body?.cancel().catch(() => {});
+    if (reply.raw.headersSent) reply.raw.destroy();
+    else reply.raw.writeHead(500).end();
+  }
+  return reply;
 }
 
 function isEventStream(response: Response): boolean {
