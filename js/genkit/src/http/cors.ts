@@ -73,6 +73,17 @@ const DEFAULT_EXPOSED_HEADERS = [
 
 /** Applies defaults. `true` means all defaults. */
 export function resolveCors(options: true | CorsOptions): ResolvedCors {
+  // Plain JS callers bypass the types. `cors: ['https://x']`, a bare string or
+  // a function would otherwise read as options without `allowedOrigins` and
+  // allow any origin.
+  if (
+    options !== true &&
+    (typeof options !== 'object' || options === null || Array.isArray(options))
+  ) {
+    throw new Error(
+      `genkitRouter(): cors must be true or an options object like { allowedOrigins: [...] }, got ${Array.isArray(options) ? 'an array' : typeof options}.`
+    );
+  }
   const opts: CorsOptions = options === true ? {} : options;
   const origins = opts.allowedOrigins ?? ['*'];
   let allowOrigin: ResolvedCors['allowOrigin'];

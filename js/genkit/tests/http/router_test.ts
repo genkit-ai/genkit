@@ -582,6 +582,34 @@ describe('genkitRouter', () => {
       }
     });
 
+    it('rejects cors that is not true or an options object', () => {
+      const cases: [unknown, string][] = [
+        [['https://a.dev'], 'an array'],
+        ['https://a.dev', 'string'],
+        [() => true, 'function'],
+      ];
+      for (const [cors, got] of cases) {
+        assert.throws(
+          () => Reflect.apply(genkitRouter, undefined, [{ cors }]),
+          {
+            message: `genkitRouter(): cors must be true or an options object like { allowedOrigins: [...] }, got ${got}.`,
+          }
+        );
+      }
+    });
+
+    it('leaves CORS off for false', async () => {
+      const api = genkitRouter({ cors: false }).add(defineEcho(), {
+        public: true,
+      });
+      const response = await api.fetch(echoRequest('https://a.dev'));
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(
+        response.headers.get('access-control-allow-origin'),
+        null
+      );
+    });
+
     it('adds headers to error responses', async () => {
       const api = genkitRouter({
         cors: true,
