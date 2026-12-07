@@ -388,6 +388,23 @@ func TestListTools(t *testing.T) {
 	}
 }
 
+func TestListPrompts(t *testing.T) {
+	g := MustInit(context.Background(), WithPromptFS(fstest.MapFS{
+		"prompts/loaded.prompt": {Data: []byte("hi")},
+	}))
+	DefinePrompt[any](g, "zeta", ai.WithPrompt("z"))
+	DefinePrompt[any](g, "alpha", ai.WithPrompt("a"))
+	DefineFlow(g, "beta", func(ctx context.Context, in string) (string, error) { return in, nil })
+
+	var got []string
+	for _, p := range ListPrompts(g) {
+		got = append(got, p.Name())
+	}
+	if want := []string{"alpha", "loaded", "zeta"}; !slices.Equal(got, want) {
+		t.Errorf("ListPrompts() names = %v, want %v", got, want)
+	}
+}
+
 func TestPluginCanReturnTools(t *testing.T) {
 	g := MustInit(context.Background(), WithPlugins(&pluginWithTool{}))
 

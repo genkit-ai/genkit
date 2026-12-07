@@ -1201,6 +1201,27 @@ func LookupPrompt(g *Genkit, name string) *ai.TextPrompt[any] {
 	return ai.LookupPrompt(g.reg, name)
 }
 
+// ListPrompts returns the prompts registered with g, defined with
+// [DefinePrompt] or loaded from .prompt files, sorted by name. Like
+// [LookupPrompt], it returns them untyped. This is useful for exposing
+// prompts to external systems like MCP servers.
+func ListPrompts(g *Genkit) []*ai.TextPrompt[any] {
+	var names []string
+	for _, a := range g.reg.ListActions() {
+		if desc := a.Desc(); desc.Type == core.ActionTypeExecutablePrompt {
+			names = append(names, desc.Name)
+		}
+	}
+	slices.Sort(names)
+	prompts := make([]*ai.TextPrompt[any], 0, len(names))
+	for _, name := range names {
+		if p := ai.LookupPrompt(g.reg, name); p != nil {
+			prompts = append(prompts, p)
+		}
+	}
+	return prompts
+}
+
 // DefineSchema defines a named JSON schema and registers it in the registry.
 //
 // Registered schemas can be referenced by name in prompts (both `.prompt` files
