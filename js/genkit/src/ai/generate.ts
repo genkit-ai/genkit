@@ -216,15 +216,6 @@ export interface GenerateOptions<
   context?: ActionContext;
   /** Abort signal for the generate request. */
   abortSignal?: AbortSignal;
-  /**
-   * Whether a failed generation throws (the default) or resolves with a
-   * response that reports it. With `false`, a failure once the request has
-   * resolved returns a {@link GenerateResponse} carrying `error` and the
-   * conversation the loop completed, ending at a turn seam (see
-   * {@link generate}); a failure before that (an unknown model or tool,
-   * invalid options) still throws, since there is nothing to return.
-   */
-  throwOnError?: boolean;
   /** Custom step name for this generate call to display in trace views. Defaults to "generate". */
   stepName?: string;
   /**
@@ -514,41 +505,30 @@ export function assertNoDocsOption(options: object, where: string): void {
  *
  * See `GenerateOptions` for detailed information about available options.
  *
- * A failed generation throws by default: a tool's own error, the model's own
- * error, the validation error for structured output that does not match the
- * schema, a {@link GenerationBlockedError} for a blocked response, a
- * {@link GenerationResponseError} for a response without a message, a
- * {@link GenerationAbortedError} for the `maxTurns` limit, and a middleware
- * hook's own error. At `maxTurns`, `detail.response` is the round the loop
- * refused to run: it ends in tool requests nothing answered, so it is not a
- * conversation to send again.
- *
- * With `throwOnError: false`, a failure once the request has resolved
- * resolves instead with a {@link GenerateResponse} that reports it. The
+ * Once the request has resolved, a failed generation resolves with a
+ * {@link GenerateResponse} that reports it instead of throwing (call
+ * {@link GenerateResponse.throwIfError} to throw on `res.error`). The
  * response's `error` is the failure classified (a status, a message, and the
  * error's own structured details) and its `finishMessage` the same text. It
- * reports `finishReason` `failed` when something broke (a model call, a
- * tool, a hook) and `aborted` when the caller stopped the loop: the
- * `abortSignal` fired, the model call was cancelled or timed out, or
- * `maxTurns` was reached. Such a response has no `message`, and its
- * `messages` end at a turn seam: the messages the failing turn started from,
- * which are the caller's own or a run of completed [model with tool requests,
- * tool with every response] rounds, and nothing from the failing turn, since
- * a conversation ending in a tool request nothing answered is one no provider
- * accepts. A failed tool discards the whole round it opened and is reported
- * as INTERNAL under `tool "<name>" failed`; text streamed before a failure
- * still reached `onChunk`. Three failures keep the model's own message and
- * finish reason beside `error`: a blocked response, a response without a
- * message, and a response the model completed but post-processing rejected
- * (structured output that does not match the schema). A resume whose
- * restarted tool interrupted again keeps `finishReason` `interrupted` under
- * its FAILED_PRECONDITION error and is answered with `resume` rather than
- * sent again.
+ * reports `finishReason` `failed` when something broke (a model call, a tool,
+ * a hook) and `aborted` when the caller stopped the loop: the `abortSignal`
+ * fired, the model call was cancelled or timed out, or `maxTurns` was reached.
+ * Such a response has no `message`, and its `messages` end at a turn seam: the
+ * messages the failing turn started from, which are the caller's own or a run
+ * of completed [model with tool requests, tool with every response] rounds, and
+ * nothing from the failing turn, since a conversation ending in a tool request
+ * nothing answered is one no provider accepts. A failed tool discards the whole
+ * round it opened and is reported as INTERNAL under `tool "<name>" failed`;
+ * text streamed before a failure still reached `onChunk`. Three failures keep
+ * the model's own message and finish reason beside `error` (with `output` set
+ * to `null`): a blocked response, a response without a message, and a response
+ * the model completed but post-processing rejected (structured output that does
+ * not match the schema). A resume whose restarted tool interrupts again returns
+ * `finishReason` `interrupted` with no error, to be answered with `resume`.
  *
  * Errors raised before the request resolves (an unknown model, tool, or
- * resource, invalid options, or a `generate` middleware hook that fails
- * before running the first turn) throw in both modes: there is no response
- * to return.
+ * resource, invalid options, or a `generate` middleware hook that fails before
+ * running the first turn) still throw: there is no response to return.
  *
  * @param options The options for this generation request.
  * @returns The generated response based on the provided parameters.
@@ -617,13 +597,13 @@ export async function generate<
       })
     );
   } catch (e) {
-    // The loop records a failure with the conversation it completed. A
-    // caller that asked for failures on the response gets that response.
+    // The loop records a failure with the conversation it completed.
+    // Post-resolution failures resolve with that response; errors raised before
+    // the request resolved have no response and still throw.
     const failure = loopFailureOf(record, e);
-    if (failure && resolvedOptions.throwOnError === false) {
-      // Safe: a failed or aborted partial has no message, so its `output` is
-      // null, and a rejected completion's partial is the turn's own response,
-      // parsed with this request's output format.
+    if (failure) {
+      // Safe: a failed or aborted partial has no message, and a rejected
+      // completion carries `error`, so `output` returns `null` either way.
       return failure.partial as GenerateResponse<InferOutput<O>>;
     }
     throw e;
@@ -661,7 +641,6 @@ export async function generate<
         },
         request: generateResponse.request,
         parser,
-        throwOnError: resolvedOptions.throwOnError,
       }
     );
   }

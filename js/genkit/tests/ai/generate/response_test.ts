@@ -141,6 +141,115 @@ describe('GenerateResponse', () => {
         assert.deepStrictEqual(response.output, test.expectedOutput);
       });
     }
+
+    it('returns null when error is set', () => {
+      const response = new GenerateResponse({
+        message: { role: 'model', content: [{ text: '{"name": 42}' }] },
+        finishReason: 'stop',
+        error: { status: 'INVALID_ARGUMENT', message: 'schema mismatch' },
+      });
+      assert.strictEqual(response.output, null);
+      assert.strictEqual(response.text, '{"name": 42}');
+    });
+
+    it('returns null when finishReason is blocked or failed', () => {
+      const blocked = new GenerateResponse({
+        message: { role: 'model', content: [{ text: '{"name": "Bob"}' }] },
+        finishReason: 'blocked',
+      });
+      assert.strictEqual(blocked.output, null);
+
+      const failed = new GenerateResponse({
+        message: { role: 'model', content: [{ text: '{"name": "Bob"}' }] },
+        finishReason: 'failed',
+      });
+      assert.strictEqual(failed.output, null);
+    });
+  });
+
+  describe('#throwIfError()', () => {
+    it('returns this when there is no error', () => {
+      const response = new GenerateResponse({
+        message: { role: 'model', content: [{ text: 'ok' }] },
+        finishReason: 'stop',
+      });
+      assert.strictEqual(response.throwIfError(), response);
+    });
+
+    it('throws GenerationResponseError with status and details', () => {
+      const response = new GenerateResponse({
+        finishReason: 'failed',
+        finishMessage: 'model melted',
+        error: {
+          status: 'UNAVAILABLE',
+          message: 'model melted',
+          details: { provider: 'x' },
+        },
+      });
+      assert.throws(
+        () => response.throwIfError(),
+        (err: unknown) => {
+          assert.ok(err instanceof GenerationResponseError);
+          assert.ok(!(err instanceof GenerationAbortedError));
+          assert.ok(!(err instanceof GenerationBlockedError));
+          assert.strictEqual(err.status, 'UNAVAILABLE');
+          assert.strictEqual(err.originalMessage, 'model melted');
+          assert.strictEqual(err.detail.response, response);
+          assert.strictEqual(err.detail.provider, 'x');
+          return true;
+        }
+      );
+    });
+
+    it('throws GenerationBlockedError when blocked', () => {
+      const response = new GenerateResponse({
+        finishReason: 'blocked',
+        finishMessage: 'safety',
+        error: { status: 'FAILED_PRECONDITION', message: 'blocked: safety' },
+      });
+      assert.throws(
+        () => response.throwIfError(),
+        (err: unknown) =>
+          err instanceof GenerationBlockedError &&
+          err.status === 'FAILED_PRECONDITION' &&
+          err.detail.response === response
+      );
+    });
+
+    it('throws GenerationAbortedError when aborted', () => {
+      const response = new GenerateResponse({
+        finishReason: 'aborted',
+        finishMessage: 'stopped',
+        error: { status: 'CANCELLED', message: 'stopped' },
+      });
+      assert.throws(
+        () => response.throwIfError(),
+        (err: unknown) =>
+          err instanceof GenerationAbortedError &&
+          err.status === 'CANCELLED' &&
+          err.detail.response === response
+      );
+    });
+
+    it('falls back to INTERNAL for unrecognized error statuses and preserves non-object details', () => {
+      const response = new GenerateResponse({
+        finishReason: 'failed',
+        error: {
+          status: 'NOT_A_STATUS',
+          message: 'weird',
+          details: ['a', 'b'],
+        },
+      });
+      assert.throws(
+        () => response.throwIfError(),
+        (err: unknown) =>
+          err instanceof GenerationResponseError &&
+          err.status === 'INTERNAL' &&
+          err.originalMessage === 'weird' &&
+          Array.isArray(err.detail.details) &&
+          err.detail.details[0] === 'a'
+      );
+    });
   });
 
   describe('#assertValidSchema() with a falsy scalar', () => {

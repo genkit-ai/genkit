@@ -51,15 +51,6 @@ export interface WaitOptions extends OperationOptions {
    */
   abortSignal?: AbortSignal;
   /**
-   * With `false`, an operation that finished with an error, or a response
-   * that fails validation, resolves with a {@link GenerateResponse} that
-   * reports it on `error` instead of rejecting, as with `generate()`.
-   * Defaults to the `throwOnError` of the `generate()` call that started the
-   * operation. Timeouts and aborts always reject: the operation has not
-   * finished, so there is no response to report on.
-   */
-  throwOnError?: boolean;
-  /**
    * Retries a status check that fails with a transient error (a network
    * failure, or a `GenkitError` with one of `statuses`), so one blip doesn't
    * end a long wait. On by default; `false` rejects on the first failure.
@@ -113,7 +104,6 @@ export interface OperationHandleInit<O> {
   request?: GenerateRequest;
   /** Parses `output.output` with the request's output format. */
   parser?: MessageParser<O>;
-  throwOnError?: boolean;
 }
 
 /**
@@ -204,11 +194,14 @@ export class OperationHandle<O = unknown> implements Operation<
 
   /**
    * Polls until the operation is done and resolves to its response, checked
-   * the way `generate()` checks one: a blocked response, one without a
-   * message, or output that does not match the schema rejects. An operation
-   * that finished with an error rejects with a {@link GenkitError} carrying
-   * the error's status (`UNKNOWN` if it has none) and the final snapshot on
-   * `detail.operation`. The response's `operation` is the final snapshot.
+   * the way `generate()` checks one: an operation that finished with an error,
+   * or a blocked, empty, or schema-invalid response, resolves with a
+   * {@link GenerateResponse} carrying `error` (call
+   * {@link GenerateResponse.throwIfError} to throw). The response's `operation`
+   * is the final snapshot.
+   *
+   * Timeouts, aborts, and non-retryable or exhausted check failures reject:
+   * the operation has not finished, so there is no response to return.
    *
    * A check that fails with a transient error is retried with backoff (see
    * {@link WaitOptions.retry}); other check failures reject with the error.
@@ -218,7 +211,6 @@ export class OperationHandle<O = unknown> implements Operation<
       timeoutMs,
       intervalMs = DEFAULT_POLL_INTERVAL_MS,
       abortSignal,
-      throwOnError = this.#init.throwOnError,
       retry,
       ...checkOptions
     } = options ?? {};
@@ -262,7 +254,7 @@ export class OperationHandle<O = unknown> implements Operation<
       }
       abortSignal?.throwIfAborted();
     }
-    return op.#settle(throwOnError);
+    return op.#settle();
   }
 
   /** Plain operation data for storage and the wire. Context is not included. */
@@ -294,17 +286,10 @@ export class OperationHandle<O = unknown> implements Operation<
   }
 
   /** The final response of a done operation, validated like `generate()`. */
-  #settle(throwOnError: boolean | undefined): GenerateResponse<O> {
+  #settle(): GenerateResponse<O> {
     if (this.error) {
       const status = operationErrorStatus(this.error);
       const message = this.error.message;
-      if (throwOnError !== false) {
-        throw new GenkitError({
-          status,
-          message,
-          detail: { operation: this.toJSON() },
-        });
-      }
       // No details: the snapshot is already on `response.operation`.
       const partial = new GenerateResponse<O>(
         {
@@ -339,7 +324,6 @@ export class OperationHandle<O = unknown> implements Operation<
     }
     response.operation = this;
     if (invalid !== undefined) {
-      if (throwOnError !== false) throw invalid;
       response.error = runtimeErrorOf(invalid);
     }
     return response;

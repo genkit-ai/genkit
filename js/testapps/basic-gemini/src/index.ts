@@ -77,7 +77,9 @@ ai.defineFlow('deep-research-code-execution', async () => {
 
   if (!operation) throw new Error('No operation returned');
 
-  const response = await operation.wait({ intervalMs: 30_000 });
+  const response = (
+    await operation.wait({ intervalMs: 30_000 })
+  ).throwIfError();
   return response.message?.content;
 });
 
@@ -323,10 +325,10 @@ ai.defineFlow('streaming-google-search', async (_, { sendChunk }) => {
   };
 });
 
-// A tool that fails, and a generate call that reports the failure on the
-// response instead of throwing: `res.error` says what broke, and
-// `res.messages` is the conversation up to the last finished tool round, so
-// it can be sent again once the service is back.
+// A tool that fails: generate() reports the failure on `res.error` instead of
+// throwing, and `res.messages` is the conversation up to the last finished
+// tool round, so it can be sent again once the service is back. Call
+// `res.throwIfError()` if you want failures to throw instead.
 const flakyLookup = ai.defineTool(
   {
     name: 'flakyLookup',
@@ -344,7 +346,6 @@ ai.defineFlow('tool-failure-on-response', async () => {
     model: googleAI.model('gemini-flash-latest'),
     prompt: 'What time is it in Tokyo? Use the flakyLookup tool.',
     tools: [flakyLookup],
-    throwOnError: false,
   });
   if (res.error) {
     return {
@@ -354,6 +355,17 @@ ai.defineFlow('tool-failure-on-response', async () => {
     };
   }
   return { text: res.text };
+});
+
+ai.defineFlow('tool-failure-throw', async () => {
+  const { text } = (
+    await ai.generate({
+      model: googleAI.model('gemini-flash-latest'),
+      prompt: 'What time is it in Tokyo? Use the flakyLookup tool.',
+      tools: [flakyLookup],
+    })
+  ).throwIfError();
+  return text;
 });
 
 ai.defineFlow('basic-hi', async () => {

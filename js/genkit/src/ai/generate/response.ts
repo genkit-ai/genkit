@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { StatusNameSchema } from '../../core/index.js';
 import { parseSchema } from '../../core/schema.js';
 import { Message, type MessageParser } from '../message.js';
 import type {
@@ -26,19 +27,23 @@ import type {
   ToolRequestPart,
 } from '../model.js';
 import type { OperationHandle } from '../operation-handle.js';
-import { GenerationBlockedError, GenerationResponseError } from './errors.js';
+import {
+  GenerationAbortedError,
+  GenerationBlockedError,
+  GenerationResponseError,
+} from './errors.js';
 
 /**
  * GenerateResponse is the result from a `generate()` call and contains one or
  * more generated candidate messages.
  *
- * A response can also be the partial result of a generation that failed: the
- * generate loop attaches one to the {@link GenerationResponseError} it throws
- * once the request has resolved. Such a partial has no `message`, reports
- * `finishReason` `failed` (something broke) or `aborted` (the caller stopped
- * the loop), carries the cause on `finishMessage` and, classified, on
- * `error`, and its {@link messages} end at a turn seam: the conversation the
- * failing turn started from, which can be sent again.
+ * A response can also carry the result of a generation that failed once the
+ * request resolved. When the loop failed (`finishReason` `failed`) or was
+ * stopped (`aborted`), the partial has no `message`, carries the cause on
+ * `finishMessage` and classified on `error`, and its {@link messages} end at a
+ * turn seam: the conversation the failing turn started from, which can be sent
+ * again. Call {@link throwIfError} to turn a response with `error` into a
+ * thrown {@link GenerationResponseError}.
  */
 export class GenerateResponse<O = unknown> implements ModelResponseData {
   /** The generated message. */
@@ -161,13 +166,59 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   }
 
   /**
+   * Throws a {@link GenerationResponseError} (or {@link GenerationBlockedError}
+   * / {@link GenerationAbortedError}) if this response carries an `error`,
+   * preserving its status and structured details; otherwise returns `this`.
+   *
+   * ```ts
+   * const { text } = (await ai.generate({ model, prompt })).throwIfError();
+   * ```
+   */
+  throwIfError(): this {
+    if (!this.error) return this;
+    const { status, message, details } = this.error;
+    const Ctor =
+      this.finishReason === 'blocked'
+        ? GenerationBlockedError
+        : this.finishReason === 'aborted'
+          ? GenerationAbortedError
+          : GenerationResponseError;
+    const known = StatusNameSchema.safeParse(status);
+    const detail =
+      details !== undefined
+        ? typeof details === 'object' &&
+          details !== null &&
+          !Array.isArray(details)
+          ? (details as Record<string, unknown>)
+          : { details }
+        : undefined;
+    throw new Ctor(
+      this,
+      message,
+      known.success ? known.data : 'INTERNAL',
+      detail
+    );
+  }
+
+  /**
    * If the generated message contains a `data` part, it is returned. Otherwise,
    * the `output()` method extracts the first valid JSON object or array from the text
    * contained in the selected candidate's message and returns it.
    *
-   * @returns The structured output contained in the selected candidate.
+   * Returns `null` when the response carries an `error` or finished with
+   * `blocked` or `failed`, so callers never receive unvalidated data typed as
+   * `O`.
+   *
+   * @returns The structured output contained in the selected candidate, or `null`.
    */
   get output(): O | null {
+    if (
+      this.error ||
+      this.finishReason === 'blocked' ||
+      this.finishReason === 'failed'
+    ) {
+      return null;
+    }
     return this.message?.output ?? null;
   }
 
@@ -251,6 +302,7 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       request: this.request,
       operation: this.operation?.toJSON(),
     };
+    if (!out.message) delete out.message;
     if (!out.finishMessage) delete out.finishMessage;
     if (!out.error) delete out.error;
     if (out.raw === undefined) delete out.raw;

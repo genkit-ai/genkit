@@ -24,10 +24,12 @@ import { defineTool } from '../tool.js';
 
 const tests: Record<string, TestCase> = {
   'basic hi': async (registry: Registry, model: string) => {
-    const response = await generate(registry, {
-      model,
-      prompt: 'just say "Hi", literally',
-    });
+    const response = (
+      await generate(registry, {
+        model,
+        prompt: 'just say "Hi", literally',
+      })
+    ).throwIfError();
 
     const got = response.text.trim();
     assert.match(got, /Hi/i);
@@ -39,19 +41,21 @@ const tests: Record<string, TestCase> = {
     if (!resolvedModel.__action.metadata?.model.supports?.media) {
       skip();
     }
-    const response = await generate(registry, {
-      model,
-      prompt: [
-        {
-          media: {
-            url: 'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAABhGlDQ1BJQ0MgcHJvZmlsZQAAKJF9kT1Iw0AcxV9TpSoVETOIOGSoulgQFXHUKhShQqgVWnUwufRDaNKQtLg4Cq4FBz8Wqw4uzro6uAqC4AeIs4OToouU+L+k0CLGg+N+vLv3uHsHCLUi0+22MUA3ylYyHpPSmRUp9IpOhCCiFyMKs81ZWU7Ad3zdI8DXuyjP8j/35+jWsjYDAhLxDDOtMvE68dRm2eS8TyyygqIRnxOPWnRB4keuqx6/cc67LPBM0Uol54hFYinfwmoLs4KlE08SRzTdoHwh7bHGeYuzXqywxj35C8NZY3mJ6zQHEccCFiFDgooKNlBEGVFaDVJsJGk/5uMfcP0yuVRybYCRYx4l6FBcP/gf/O7Wzk2Me0nhGND+4jgfQ0BoF6hXHef72HHqJ0DwGbgymv5SDZj+JL3a1CJHQM82cHHd1NQ94HIH6H8yFUtxpSBNIZcD3s/omzJA3y3Qter11tjH6QOQoq4SN8DBITCcp+w1n3d3tPb275lGfz9aC3Kd0jYiSQAAAAlwSFlzAAAuIwAALiMBeKU/dgAAAAd0SU1FB+gJBxQRO1/5qB8AAAAZdEVYdENvbW1lbnQAQ3JlYXRlZCB3aXRoIEdJTVBXgQ4XAAAAsUlEQVQoz61SMQqEMBDcO5SYToUE/IBPyRMCftAH+INUviApUwYjNkKCVcTiQK7IHSw45czODrMswCOQUkopEQZjzDiOWemdZfu+b5oGYYgx1nWNMPwB2vACAK01Y4wQ8qGqqirL8jzPlNI9t64r55wQUgBA27be+xDCfaJhGJxzSqnv3UKIn7ne+2VZEB2stZRSRLN93+d5RiRs28Y5RySEEI7jyEpFlp2mqeu6Zx75ApQwPdsIcq0ZAAAAAElFTkSuQmCC',
+    const response = (
+      await generate(registry, {
+        model,
+        prompt: [
+          {
+            media: {
+              url: 'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAABhGlDQ1BJQ0MgcHJvZmlsZQAAKJF9kT1Iw0AcxV9TpSoVETOIOGSoulgQFXHUKhShQqgVWnUwufRDaNKQtLg4Cq4FBz8Wqw4uzro6uAqC4AeIs4OToouU+L+k0CLGg+N+vLv3uHsHCLUi0+22MUA3ylYyHpPSmRUp9IpOhCCiFyMKs81ZWU7Ad3zdI8DXuyjP8j/35+jWsjYDAhLxDDOtMvE68dRm2eS8TyyygqIRnxOPWnRB4keuqx6/cc67LPBM0Uol54hFYinfwmoLs4KlE08SRzTdoHwh7bHGeYuzXqywxj35C8NZY3mJ6zQHEccCFiFDgooKNlBEGVFaDVJsJGk/5uMfcP0yuVRybYCRYx4l6FBcP/gf/O7Wzk2Me0nhGND+4jgfQ0BoF6hXHef72HHqJ0DwGbgymv5SDZj+JL3a1CJHQM82cHHd1NQ94HIH6H8yFUtxpSBNIZcD3s/omzJA3y3Qter11tjH6QOQoq4SN8DBITCcp+w1n3d3tPb275lGfz9aC3Kd0jYiSQAAAAlwSFlzAAAuIwAALiMBeKU/dgAAAAd0SU1FB+gJBxQRO1/5qB8AAAAZdEVYdENvbW1lbnQAQ3JlYXRlZCB3aXRoIEdJTVBXgQ4XAAAAsUlEQVQoz61SMQqEMBDcO5SYToUE/IBPyRMCftAH+INUviApUwYjNkKCVcTiQK7IHSw45czODrMswCOQUkopEQZjzDiOWemdZfu+b5oGYYgx1nWNMPwB2vACAK01Y4wQ8qGqqirL8jzPlNI9t64r55wQUgBA27be+xDCfaJhGJxzSqnv3UKIn7ne+2VZEB2stZRSRLN93+d5RiRs28Y5RySEEI7jyEpFlp2mqeu6Zx75ApQwPdsIcq0ZAAAAAElFTkSuQmCC',
+            },
           },
-        },
-        {
-          text: 'what math operation is this? plus, minus, multiply or divide?',
-        },
-      ],
-    });
+          {
+            text: 'what math operation is this? plus, minus, multiply or divide?',
+          },
+        ],
+      })
+    ).throwIfError();
 
     const want = /plus/i;
     const got = response.text.trim();
@@ -64,51 +68,59 @@ const tests: Record<string, TestCase> = {
     if (!resolvedModel.__action.metadata?.model.supports?.multiturn) {
       skip();
     }
-    const response1 = await generate(registry, {
-      model,
-      prompt: 'My name is Glorb',
-    });
-    const response = await generate(registry, {
-      model,
-      prompt: "What's my name?",
-      messages: response1.messages,
-    });
+    const response1 = (
+      await generate(registry, {
+        model,
+        prompt: 'My name is Glorb',
+      })
+    ).throwIfError();
+    const response = (
+      await generate(registry, {
+        model,
+        prompt: "What's my name?",
+        messages: response1.messages,
+      })
+    ).throwIfError();
 
     const got = response.text.trim();
     assert.match(got, /Glorb/);
   },
   'system prompt': async (registry: Registry, model: string) => {
-    const { text } = await generate(registry, {
-      model,
-      prompt: 'Hi',
-      messages: [
-        {
-          role: 'system',
-          content: [
-            {
-              text: 'If the user says "Hi", just say "Bye" ',
-            },
-          ],
-        },
-      ],
-    });
+    const { text } = (
+      await generate(registry, {
+        model,
+        prompt: 'Hi',
+        messages: [
+          {
+            role: 'system',
+            content: [
+              {
+                text: 'If the user says "Hi", just say "Bye" ',
+              },
+            ],
+          },
+        ],
+      })
+    ).throwIfError();
 
     const want = 'Bye';
     const got = text.trim();
     assert.equal(got, want);
   },
   'structured output': async (registry: Registry, model: string) => {
-    const response = await generate(registry, {
-      model,
-      prompt: 'extract data as json from: Jack was a Lumberjack',
-      output: {
-        format: 'json',
-        schema: z.object({
-          name: z.string(),
-          occupation: z.string(),
-        }),
-      },
-    });
+    const response = (
+      await generate(registry, {
+        model,
+        prompt: 'extract data as json from: Jack was a Lumberjack',
+        output: {
+          format: 'json',
+          schema: z.object({
+            name: z.string(),
+            occupation: z.string(),
+          }),
+        },
+      })
+    ).throwIfError();
 
     const want = {
       name: 'Jack',
@@ -125,11 +137,13 @@ const tests: Record<string, TestCase> = {
       skip();
     }
 
-    const { text } = await generate(registry, {
-      model,
-      prompt: 'what is a gablorken of 2? use provided tool',
-      tools: ['gablorkenTool'],
-    });
+    const { text } = (
+      await generate(registry, {
+        model,
+        prompt: 'what is a gablorken of 2? use provided tool',
+        tools: ['gablorkenTool'],
+      })
+    ).throwIfError();
 
     const got = text.trim();
     assert.match(got, /9.407/);

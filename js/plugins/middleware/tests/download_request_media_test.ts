@@ -15,7 +15,7 @@
  */
 
 import * as assert from 'assert';
-import { GenkitError, genkit } from 'genkit';
+import { genkit } from 'genkit';
 import type { GenerateRequest } from 'genkit/model';
 import { describe, it, mock } from 'node:test';
 import { downloadRequestMedia } from '../src/download-request-media.js';
@@ -111,17 +111,14 @@ describe('downloadRequestMedia', () => {
         message: { role: 'model', content: [{ text: 'ok' }] },
       }));
 
-      await assert.rejects(
-        ai.generate({
-          model: pm,
-          prompt: [{ media: { url: 'https://example.com/big.png' } }],
-          use: [downloadRequestMedia({ maxBytes: 5 })],
-        }),
-        (err: unknown) =>
-          err instanceof GenkitError &&
-          err.status === 'INVALID_ARGUMENT' &&
-          err.message.includes('exceeds maxBytes limit')
-      );
+      const res = await ai.generate({
+        model: pm,
+        prompt: [{ media: { url: 'https://example.com/big.png' } }],
+        use: [downloadRequestMedia({ maxBytes: 5 })],
+      });
+      assert.strictEqual(res.finishReason, 'failed');
+      assert.strictEqual(res.error?.status, 'INVALID_ARGUMENT');
+      assert.ok(res.error?.message.includes('exceeds maxBytes limit'));
     } finally {
       fetchMock.mock.restore();
     }
@@ -199,23 +196,20 @@ describe('downloadRequestMedia', () => {
         message: { role: 'model', content: [{ text: 'ok' }] },
       }));
 
-      await assert.rejects(
-        ai.generate({
-          model: pm,
-          prompt: [{ media: { url: 'https://example.com/nullbody.png' } }],
-          use: [downloadRequestMedia({ maxBytes: 5 })],
-        }),
-        (err: unknown) =>
-          err instanceof GenkitError &&
-          err.status === 'INVALID_ARGUMENT' &&
-          err.message.includes('exceeds maxBytes limit')
-      );
+      const res = await ai.generate({
+        model: pm,
+        prompt: [{ media: { url: 'https://example.com/nullbody.png' } }],
+        use: [downloadRequestMedia({ maxBytes: 5 })],
+      });
+      assert.strictEqual(res.finishReason, 'failed');
+      assert.strictEqual(res.error?.status, 'INVALID_ARGUMENT');
+      assert.ok(res.error?.message.includes('exceeds maxBytes limit'));
     } finally {
       fetchMock.mock.restore();
     }
   });
 
-  it('throws on non-2xx HTTP status', async () => {
+  it('reports error on non-2xx HTTP status', async () => {
     const fetchMock = mock.method(globalThis, 'fetch', async () => {
       return new Response('not found', { status: 404 });
     });
@@ -226,14 +220,13 @@ describe('downloadRequestMedia', () => {
         message: { role: 'model', content: [{ text: 'ok' }] },
       }));
 
-      await assert.rejects(
-        ai.generate({
-          model: pm,
-          prompt: [{ media: { url: 'https://example.com/missing.png' } }],
-          use: [downloadRequestMedia()],
-        }),
-        /HTTP error downloading media/
-      );
+      const res = await ai.generate({
+        model: pm,
+        prompt: [{ media: { url: 'https://example.com/missing.png' } }],
+        use: [downloadRequestMedia()],
+      });
+      assert.strictEqual(res.finishReason, 'failed');
+      assert.match(res.error?.message ?? '', /HTTP error downloading media/);
     } finally {
       fetchMock.mock.restore();
     }

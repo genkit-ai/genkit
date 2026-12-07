@@ -191,7 +191,7 @@ describe('generate', () => {
       ai = genkit({});
     });
 
-    it('rethrows response errors', async () => {
+    it('reports response errors on the final response', async () => {
       ai.defineModel(
         {
           name: 'blockingModel',
@@ -236,15 +236,16 @@ describe('generate', () => {
         }
       );
 
-      await assert.rejects(async () => {
-        const { response, stream } = ai.generateStream({
-          prompt: 'hi',
-          model: 'blockingModel',
-        });
-        for await (const _ of stream) {
-        }
-        await response;
+      const { response, stream } = ai.generateStream({
+        prompt: 'hi',
+        model: 'blockingModel',
       });
+      for await (const _ of stream) {
+      }
+      const res = await response;
+      assert.strictEqual(res.finishReason, 'blocked');
+      assert.strictEqual(res.error?.status, 'FAILED_PRECONDITION');
+      assert.throws(() => res.throwIfError(), /blocked/i);
     });
 
     it('rethrows initialization errors', async () => {
@@ -1042,7 +1043,7 @@ describe('generate', () => {
       ]);
     });
 
-    it('throws when exceeding max tool call iterations', async () => {
+    it('reports aborted when exceeding max tool call iterations', async () => {
       ai.defineTool(
         { name: 'testTool', description: 'description' },
         async () => 'tool called'
@@ -1066,17 +1067,21 @@ describe('generate', () => {
         };
       };
 
-      await assert.rejects(
-        ai.generate({
-          prompt: 'call the tool',
-          tools: ['testTool'],
-          maxTurns: 17,
-        }),
-        (err: Error) => {
-          return err.message.includes(
-            'Exceeded maximum tool call iterations (17)'
-          );
-        }
+      const res = await ai.generate({
+        prompt: 'call the tool',
+        tools: ['testTool'],
+        maxTurns: 17,
+      });
+      assert.strictEqual(res.finishReason, 'aborted');
+      assert.strictEqual(res.error?.status, 'ABORTED');
+      assert.ok(
+        res.error?.message.includes(
+          'Exceeded maximum tool call iterations (17)'
+        )
+      );
+      assert.throws(
+        () => res.throwIfError(),
+        /Exceeded maximum tool call iterations \(17\)/
       );
     });
 

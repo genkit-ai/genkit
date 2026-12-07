@@ -264,38 +264,34 @@ describe('Anthropic Integration', () => {
     );
   });
 
-  it('should throw helpful error for text/plain media', async () => {
+  it('should report helpful error for text/plain media', async () => {
     const mockClient = createMockAnthropicClient();
     const ai = genkit({
       plugins: [anthropic({ [__testClient]: mockClient } as PluginOptions)],
     });
 
-    await assert.rejects(
-      async () => {
-        await ai.generate({
-          model: 'anthropic/claude-3-5-haiku',
-          messages: [
+    const res = await ai.generate({
+      model: 'anthropic/claude-3-5-haiku',
+      messages: [
+        {
+          role: 'user',
+          content: [
             {
-              role: 'user',
-              content: [
-                {
-                  media: {
-                    url: 'data:text/plain;base64,AAA',
-                    contentType: 'text/plain',
-                  },
-                },
-              ],
+              media: {
+                url: 'data:text/plain;base64,AAA',
+                contentType: 'text/plain',
+              },
             },
           ],
-        });
-      },
-      (error: Error) => {
-        return (
-          error.message.includes('Text files should be sent as text content') &&
-          error.message.includes('text:')
-        );
-      },
-      'Should throw helpful error for text/plain media'
+        },
+      ],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.ok(
+      res.error?.message.includes(
+        'Text files should be sent as text content'
+      ) && res.error?.message.includes('text:'),
+      'Should report helpful error for text/plain media'
     );
   });
 
@@ -360,18 +356,12 @@ describe('Anthropic Integration', () => {
       plugins: [anthropic({ [__testClient]: mockClient } as PluginOptions)],
     });
 
-    await assert.rejects(
-      async () => {
-        await ai.generate({
-          model: 'anthropic/claude-3-5-haiku',
-          prompt: 'Hello',
-        });
-      },
-      (error: Error) => {
-        assert.strictEqual(error.message, 'API Error: 401 Unauthorized');
-        return true;
-      }
-    );
+    const res = await ai.generate({
+      model: 'anthropic/claude-3-5-haiku',
+      prompt: 'Hello',
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.strictEqual(res.error?.message, 'API Error: 401 Unauthorized');
   });
 
   it('should respect abort signals for cancellation', async () => {
@@ -384,21 +374,14 @@ describe('Anthropic Integration', () => {
       plugins: [anthropic({ [__testClient]: mockClient } as PluginOptions)],
     });
 
-    await assert.rejects(
-      async () => {
-        await ai.generate({
-          model: 'anthropic/claude-3-5-haiku',
-          prompt: 'Hello',
-        });
-      },
-      (error: Error) => {
-        // Should propagate the error
-        assert.ok(
-          error.message.includes('AbortError'),
-          'Should propagate errors'
-        );
-        return true;
-      }
+    const res = await ai.generate({
+      model: 'anthropic/claude-3-5-haiku',
+      prompt: 'Hello',
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.ok(
+      res.error?.message.includes('AbortError'),
+      'Should propagate errors'
     );
   });
 

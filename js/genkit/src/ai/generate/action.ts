@@ -19,10 +19,8 @@ import {
   GenkitError,
   StreamingCallback,
   defineAction,
-  inheritSpanMarks,
   stripUndefinedProps,
   type Action,
-  type StatusName,
   type z,
 } from '../../core/index.js';
 import { logger } from '../../core/logging.js';
@@ -65,11 +63,7 @@ import {
 } from '../resource.js';
 import { resolveTools, toToolDefinition, type ToolAction } from '../tool.js';
 import { GenerateResponseChunk } from './chunk.js';
-import {
-  GenerationAbortedError,
-  GenerationResponseError,
-  runtimeErrorOf,
-} from './errors.js';
+import { GenerationAbortedError, runtimeErrorOf } from './errors.js';
 import { GenerateMiddlewareDef, resolveMiddleware } from './middleware.js';
 import {
   ToolFailureError,
@@ -129,10 +123,13 @@ export function defineGenerateAction(registry: Registry): GenerateAction {
             )
           : generateFn());
       } catch (e) {
-        // The action's callers (the reflection API) get the failure as the
-        // loop classified it, with the partial response it completed.
+        // Post-resolution failures return the partial response, matching
+        // generate(). Pre-resolution failures still throw.
         const failure = loopFailureOf(record, e);
-        throw failure ? loopError(failure) : e;
+        if (failure) {
+          return failure.partial.toJSON();
+        }
+        throw e;
       }
     }
   );
@@ -272,18 +269,12 @@ export function shouldInjectFormatInstructions(
  */
 export interface LoopFailure {
   /**
-   * The error the loop throws, which a caller and a `generate` hook catch: a
-   * tool's own error, the model's, the validation error, a hook's.
+   * The error the loop throws, which a `generate` hook catches: a tool's own
+   * error, the model's, the validation error, a hook's.
    */
   error: unknown;
   /** The partial response, which reports the failure on its `error`. */
   partial: GenerateResponse;
-  /**
-   * The failure as the loop classified it. It is `error` itself except for a
-   * tool's failure, whose classification names the tool; the error the
-   * `generate` action reports is built from it.
-   */
-  cause: unknown;
   /** The partial's serialized form for span metadata, built on first use. */
   serialized?: string;
 }
@@ -574,30 +565,14 @@ async function generateActionTurn(
     })
   );
   if (interruptedResponse) {
-    // A restarted tool interrupted again. The response keeps `interrupted`
-    // under its FAILED_PRECONDITION error: its message is the conversation's
-    // revised last message (resolveResumeOption revises it in place), so the
-    // request carries the messages before it and `messages` reproduces the
-    // full conversation. That is the one non-seam shape a partial carries,
-    // because it is answered with `resume` rather than sent again.
-    const message =
-      'One or more tools triggered an interrupt during a restarted execution.';
-    const error = new GenkitError({
-      status: 'FAILED_PRECONDITION',
-      message,
-      detail: { message: interruptedResponse.message },
-    });
-    const partial = new GenerateResponse(
-      {
-        ...interruptedResponse,
-        error: { status: 'FAILED_PRECONDITION', message },
-      },
-      {
-        request: { ...request, messages: rawRequest.messages.slice(0, -1) },
-        parser,
-      }
-    );
-    throw fail({ error, partial, cause: error });
+    // A restarted tool interrupted again. Like any pause, return the
+    // interrupted response with no error: the revised last message sits on
+    // top of the messages before it, so `messages` reproduces the full
+    // conversation to answer with `resume`. The model is not called.
+    return {
+      ...interruptedResponse,
+      request: { ...request, messages: rawRequest.messages.slice(0, -1) },
+    };
   }
   if (revisedRequest && revisedRequest !== rawRequest) {
     if (resumedToolMessage && streamingCallback) {
@@ -748,10 +723,8 @@ async function generateActionTurn(
     const message = `Exceeded maximum tool call iterations (${maxIterations})`;
     const cause = new GenkitError({ status: 'ABORTED', message });
     throw fail({
-      // What a caller catches: the ABORTED error for the limit, with the
-      // refused round's own response, as the subclass that names a stop so a
-      // caller's own turn loop can tell it from a break. That response is
-      // the raw last turn, not a conversation to send again.
+      // What a `generate` hook catches: the ABORTED error for the limit, with
+      // the refused round's own response, as the subclass that names a stop.
       error: new GenerationAbortedError(response, message, 'ABORTED', {
         request,
       }),
@@ -760,7 +733,6 @@ async function generateActionTurn(
         base: response.toJSON(),
         parser,
       }),
-      cause,
     });
   }
 
@@ -880,16 +852,6 @@ export function abortReason(
 }
 
 /**
- * The message safe to send to a client for a failure with this cause. A
- * GenkitError's message is already user-facing (or carries its own public
- * one); anything else is arbitrary text that stays in-process.
- */
-function publicMessageOf(cause: unknown, aborted: boolean): string | undefined {
-  if (cause instanceof GenkitError) return cause.publicMessage;
-  return aborted ? 'generation aborted' : 'generation failed';
-}
-
-/**
  * Builds the partial response that accompanies the error when the generate
  * loop stops before it produced a final response.
  *
@@ -951,7 +913,7 @@ function failureAt(
     ...opts,
     finishReason: callerStopped(opts.abortSignal, cause) ? 'aborted' : 'failed',
   });
-  return { error: ownError(cause), partial, cause };
+  return { error: ownError(cause), partial };
 }
 
 /**
@@ -966,7 +928,7 @@ function invalidOutput(
   cause: unknown
 ): LoopFailure {
   response.error = runtimeErrorOf(cause);
-  return { error: cause, partial: response, cause };
+  return { error: cause, partial: response };
 }
 
 /**
@@ -1000,34 +962,12 @@ function settleFailure(
     ) {
       partial.finishMessage = partial.error.message;
     }
-    record.failure = { error: e, partial, cause: e };
+    record.failure = { error: e, partial };
   } else if (turnState.request) {
     record.failure = failureAt(turnState.request, e, { abortSignal });
   } else {
     record.failure = undefined;
   }
-}
-
-/**
- * The error the `generate` action reports for a failure: a
- * {@link GenerationAbortedError} when the partial says the caller stopped
- * the loop, a {@link GenerationResponseError} otherwise, carrying the
- * classified failure as its `cause` and the partial on `detail.response`.
- */
-function loopError(failure: LoopFailure): GenerationResponseError {
-  const { partial, cause } = failure;
-  const aborted = partial.finishReason === 'aborted';
-  const Ctor = aborted ? GenerationAbortedError : GenerationResponseError;
-  const error = new Ctor(
-    partial,
-    partial.error!.message,
-    partial.error!.status as StatusName,
-    undefined,
-    { cause, publicMessage: publicMessageOf(cause, aborted) }
-  );
-  // The thrown error passed the loop's spans; the classification did not.
-  inheritSpanMarks(error, failure.error);
-  return error;
 }
 
 async function actionToGenerateRequest(

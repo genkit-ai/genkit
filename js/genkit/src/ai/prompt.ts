@@ -507,6 +507,9 @@ function wrapInExecutablePrompt<
         const output = await generate(wrapOpts.registry, {
           ...(await wrapOpts.renderOptionsFn(await parseInput(input), opts)),
         });
+        if (output.error) {
+          metadata.state = 'error';
+        }
         metadata.output = output;
         return output;
       }

@@ -70,7 +70,7 @@ function formatFlow(name: string, options: GenerateOptions) {
         console.log('output:', chunk.output);
       }
       console.log();
-      console.log('final output:', (await response).output);
+      console.log('final output:', (await response).throwIfError().output);
     }
   );
 }

@@ -15,6 +15,7 @@
  */
 
 import {
+  GenerationAbortedError,
   genkit,
   modelRef,
   resource,
@@ -4344,7 +4345,8 @@ describe('contextCompression middleware', () => {
             }),
           ],
         }),
-      (err: Error) => err.name === 'AbortError'
+      (err: unknown) =>
+        err instanceof GenerationAbortedError && err.status === 'CANCELLED'
     );
     assert.strictEqual(mainCalledAfterAbort, false);
   });
