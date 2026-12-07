@@ -1,6 +1,9 @@
-# Genkit MCP Plugin
+# Genkit MCP plugin
 
-Model Context Protocol (MCP) integration for Go Genkit
+Connects Genkit Go to the [Model Context Protocol](https://modelcontextprotocol.io)
+in both directions: use the tools, prompts, and resources of MCP servers, and
+serve Genkit tools, flows, prompts, and resources to MCP clients. Built on the
+official [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk).
 
 > **Building with a coding agent? Install the Genkit Go skill first.**
 >
@@ -12,234 +15,117 @@ Model Context Protocol (MCP) integration for Go Genkit
 > Source, manual install and skills for other languages:
 > [genkit-ai/skills](https://github.com/genkit-ai/skills).
 
-Connect to MCP servers and expose Genkit tools as MCP servers.
-
-## GenkitMCPClient - Single Server Connection
-
-Connect to and use tools/prompts from a single MCP server:
-
-```go
-package main
-
-import (
-  "context"
-  "log"
-
-  genkit "github.com/genkit-ai/genkit-go/v2"
-  "github.com/genkit-ai/genkit-go/plugins/mcp"
-)
-
-func main() {
-  ctx := context.Background()
-  g, err := genkit.Init(ctx)
-  if err != nil {
-      log.Fatal(err)
-  }
-
-  // Connect to the MCP everything server
-  client, err := mcp.NewGenkitMCPClient(mcp.MCPClientOptions{
-    Name: "everything-server",
-    Stdio: &mcp.StdioConfig{
-      Command: "npx",
-      Args:    []string{"-y", "@modelcontextprotocol/server-everything"},
-    },
-  })
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // Get specific prompts from the everything server
-  simplePrompt, err := client.GetPrompt(ctx, g, "simple-prompt", nil)
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // Get all available tools
-  tools, err := client.GetActiveTools(ctx, g)
-  if err != nil {
-    log.Fatal(err)
-  }
-}
-```
-
-## GenkitMCPManager - Multiple Server Management
-
-Manage connections to multiple MCP servers:
-
-```go
-package main
-
-import (
-    "context"
-    "log"
-
-    genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/plugins/mcp"
-)
-
-func main() {
-    ctx := context.Background()
-    g, err := genkit.Init(ctx)
-    if err != nil {
-        log.Fatal(err)
-    }
-
-    // Create manager with multiple servers
-    manager, err := mcp.NewMCPManager(mcp.MCPManagerOptions{
-        Name: "my-app",
-        MCPServers: map[string]mcp.MCPClientOptions{
-            "everything": {
-                Name: "everything-server",
-                Stdio: &mcp.StdioConfig{
-                    Command: "npx",
-                    Args: []string{"-y", "@modelcontextprotocol/server-everything"},
-                },
-            },
-            "filesystem": {
-                Name: "fs-server",
-                Stdio: &mcp.StdioConfig{
-                    Command: "npx",
-                    Args: []string{"@modelcontextprotocol/server-filesystem", "/tmp"},
-                },
-            },
-        },
-    })
-    if err != nil {
-        log.Fatal(err)
-    }
-
-    // Connect to new server at runtime
-    err = manager.ConnectServer(ctx, "weather", mcp.MCPClientOptions{
-        Name: "weather-server",
-        Stdio: &mcp.StdioConfig{
-            Command: "python",
-            Args: []string{"weather_server.py"},
-        },
-    })
-    if err != nil {
-        log.Fatal(err)
-    }
-
-    // Temporarily disable/enable servers
-    manager.DisableServer("filesystem")
-    manager.EnableServer("filesystem")
-
-    // Disconnect server
-    manager.DisconnectServer("weather")
-
-    // Get tools from all active servers
-    tools, err := manager.GetActiveTools(ctx, g)
-    if err != nil {
-        log.Fatal(err)
-    }
-}
-```
-
-## GenkitMCPServer - Expose Genkit Tools
-
-Turn your Genkit app into an MCP server:
-
-```go
-package main
-
-import (
-  "context"
-  "log"
-
-  genkit "github.com/genkit-ai/genkit-go/v2"
-  "github.com/genkit-ai/genkit-go/plugins/mcp"
-)
-
-func main() {
-  ctx := context.Background()
-  g, err := genkit.Init(ctx)
-  if err != nil {
-      log.Fatal(err)
-  }
-
-  // Create a host with multiple servers
-  host, err := mcp.NewMCPHost(g, mcp.MCPHostOptions{
-    Name: "my-app",
-    MCPServers: []mcp.MCPServerConfig{
-      {
-        Name: "everything-server",
-        Config: mcp.MCPClientOptions{
-          Name: "everything-server",
-          Stdio: &mcp.StdioConfig{
-            Command: "npx",
-            Args:    []string{"-y", "@modelcontextprotocol/server-everything"},
-          },
-        },
-      },
-      {
-        Name: "fs-server",
-        Config: mcp.MCPClientOptions{
-          Name: "fs-server",
-          Stdio: &mcp.StdioConfig{
-            Command: "npx",
-            Args:    []string{"@modelcontextprotocol/server-filesystem", "/tmp"},
-          },
-        },
-      },
-    },
-  })
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // Connect to new server at runtime
-  err = host.Connect(ctx, g, "weather", mcp.MCPClientOptions{
-    Name: "weather-server",
-    Stdio: &mcp.StdioConfig{
-      Command: "python",
-      Args:    []string{"weather_server.py"},
-    },
-  })
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // Reconnect server
-  host.Reconnect(ctx, "fs-server")
-
-  // Disconnect server
-  host.Disconnect(ctx, "weather")
-
-  // Get tools from all active servers
-  tools, err := host.GetActiveTools(ctx, g)
-  if err != nil {
-    log.Fatal(err)
-  }
-}
-
-```
-
-## Testing Your Server
-
 ```bash
-# Run your server
-go run main.go
-
-# Test with MCP Inspector
-npx @modelcontextprotocol/inspector go run main.go
+go get github.com/genkit-ai/genkit-go/plugins/mcp
 ```
 
-## Transport Options
+## Use an MCP server's tools
 
-### Stdio (Standard)
+A client is a toolset: pass it to `ai.WithTools`.
 
 ```go
-Stdio: &mcp.StdioConfig{
-    Command: "uvx",
-    Args: []string{"mcp-server-time"},
-    Env: []string{"DEBUG=1"},
+fs, err := mcp.Connect(ctx, "fs",
+	mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir),
+	mcp.WithToolFilter(mcp.AllowTools("read_text_file", "list_directory")),
+)
+if err != nil {
+	return err
 }
+defer fs.Close()
+
+text, err := genkit.GenerateText(ctx, g,
+	ai.WithPrompt("What is in notes.txt?"),
+	ai.WithTools(fs),
+)
 ```
 
-### SSE (Web clients)
+Remote servers use Streamable HTTP:
 
 ```go
-SSE: &mcp.SSEConfig{
-    BaseURL: "http://localhost:3000/sse",
-}
+github, err := mcp.Connect(ctx, "github",
+	mcp.HTTP("https://api.githubcopilot.com/mcp/", mcp.WithBearerToken(token)),
+)
 ```
+
+Tool names are prefixed with the server name (`fs_read_text_file`), so two
+servers never collide. `WithToolPrefix` changes the prefix.
+
+## Register servers with the plugin
+
+The plugin connects when Genkit starts and registers the servers' tools under
+`mcp/`, so `.prompt` files and the Developer UI can name them:
+
+```go
+g := genkit.MustInit(ctx, genkit.WithPlugins(&mcp.MCP{
+	Servers: map[string]mcp.ServerConfig{
+		"fs": {Transport: mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir)},
+	},
+}))
+defer g.Close() // stops the servers
+```
+
+```yaml
+---
+model: googleai/gemini-flash-latest
+tools: [mcp/fs_read_text_file]
+---
+Summarize notes.txt.
+```
+
+`mcp.LookupClient(g, "fs")` returns a server's client.
+
+## Ask the user for input
+
+A server can ask the user for input mid-call. With
+`WithElicitationInterrupts`, the generation stops with an interrupt and
+resumes with the answer, from any process:
+
+```go
+srv, _ := mcp.Connect(ctx, "shop", mcp.HTTP(url), mcp.WithElicitationInterrupts())
+resp, _ := genkit.Generate(ctx, g, ai.WithPrompt("Order more coffee."), ai.WithTools(srv))
+
+for _, p := range resp.Interrupts() {
+	if el, ok := mcp.ElicitationFrom(p); ok {
+		restarts = append(restarts, el.Accept(askUser(el.Requests)))
+	}
+}
+resp, _ = genkit.Generate(ctx, g,
+	ai.WithMessages(resp.History()...),
+	ai.WithTools(srv),
+	ai.WithResume(restarts...),
+)
+```
+
+`WithElicitation` answers right away with a handler instead.
+
+## Serve a Genkit app to MCP clients
+
+The server exposes only what its options name:
+
+```go
+srv, err := mcp.NewServer(g, "notes",
+	mcp.ExposeTools(addNote, searchNotes),
+	mcp.ExposeFlows(summarize),
+	mcp.ExposePrompts(review),
+	mcp.ExposeResources(readme),
+)
+if err != nil {
+	return err
+}
+
+srv.ServeStdio(ctx)                                                 // a process a client starts
+http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true})) // or over HTTP
+```
+
+## Samples
+
+- [`mcp-client`](../../samples/mcp-client): a client and the plugin, with
+  local servers.
+- [`mcp-server`](../../samples/mcp-server): a Genkit app served over stdio
+  or HTTP.
+- [`mcp-ception`](../../samples/mcp-ception): an agent that books a table
+  through an MCP server that asks the user to confirm.
+- [`mcp-git-pr-explainer`](../../samples/mcp-git-pr-explainer): GitHub's
+  remote MCP server, read-only.
+
+Reference: [pkg.go.dev](https://pkg.go.dev/github.com/genkit-ai/genkit-go/plugins/mcp).

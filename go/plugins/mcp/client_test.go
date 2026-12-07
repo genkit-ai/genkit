@@ -1,0 +1,413 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/google/go-cmp/cmp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// pngBytes is the start of a PNG file, enough for MIME sniffing.
+var pngBytes = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+type echoArgs struct {
+	Text string `json:"text"`
+}
+
+// newFixtureServer returns an SDK server with a tool for each kind of result
+// the client handles, a prompt, and resources.
+func newFixtureServer() *sdk.Server {
+	s := sdk.NewServer(&sdk.Implementation{Name: "fixture", Version: "v1"}, &sdk.ServerOptions{
+		Instructions: "Use echo to repeat text.",
+		SubscribeHandler: func(context.Context, *sdk.SubscribeRequest) error {
+			return nil
+		},
+		UnsubscribeHandler: func(context.Context, *sdk.UnsubscribeRequest) error {
+			return nil
+		},
+	})
+	sdk.AddTool(s, &sdk.Tool{Name: "echo", Description: "Repeats text."},
+		func(ctx context.Context, req *sdk.CallToolRequest, in echoArgs) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "echo: " + in.Text}}}, nil, nil
+		})
+	sdk.AddTool(s, &sdk.Tool{Name: "image", Description: "Draws."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{
+				&sdk.TextContent{Text: "a drawing"},
+				&sdk.ImageContent{Data: pngBytes},
+			}}, nil, nil
+		})
+	type weather struct {
+		Temp int `json:"temp"`
+	}
+	sdk.AddTool(s, &sdk.Tool{Name: "weather", Description: "Reports the weather."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, weather, error) {
+			return nil, weather{Temp: 21}, nil
+		})
+	sdk.AddTool(s, &sdk.Tool{Name: "fail", Description: "Fails."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			return nil, nil, errors.New("no such city")
+		})
+	sdk.AddTool(s, &sdk.Tool{Name: "slow", Description: "Reports progress."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			for i := 1; i <= 2; i++ {
+				if err := req.Session.NotifyProgress(ctx, &sdk.ProgressNotificationParams{
+					ProgressToken: req.Params.GetProgressToken(), Progress: float64(i), Total: 2, Message: fmt.Sprintf("step %d", i),
+				}); err != nil {
+					return nil, nil, err
+				}
+			}
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil, nil
+		})
+	sdk.AddTool(s, &sdk.Tool{Name: "ask", Description: "Asks the user's name."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			res, ok := req.Params.InputResponses["name"].(*sdk.ElicitResult)
+			if !ok {
+				return &sdk.CallToolResult{
+					InputRequests: sdk.InputRequestMap{"name": &sdk.ElicitParams{
+						Message: "What is your name?",
+						RequestedSchema: map[string]any{
+							"type":       "object",
+							"properties": map[string]any{"name": map[string]any{"type": "string"}},
+						},
+					}},
+					RequestState: "asked-once",
+				}, nil, nil
+			}
+			if req.Params.RequestState != "asked-once" {
+				return nil, nil, fmt.Errorf("request state %q was not passed back", req.Params.RequestState)
+			}
+			if res.Action != "accept" {
+				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "user said " + res.Action}}}, nil, nil
+			}
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: fmt.Sprintf("hello, %v", res.Content["name"])}}}, nil, nil
+		})
+	s.AddTool(&sdk.Tool{
+		Name:        "dialect",
+		Description: "Declares a JSON Schema dialect.",
+		InputSchema: map[string]any{
+			"$schema":    "https://json-schema.org/draft/2020-12/schema",
+			"type":       "object",
+			"properties": map[string]any{"n": map[string]any{"type": "integer"}},
+		},
+	}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(req.Params.Arguments)}}}, nil
+	})
+
+	s.AddPrompt(&sdk.Prompt{Name: "greet", Arguments: []*sdk.PromptArgument{{Name: "name", Required: true}}},
+		func(ctx context.Context, req *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
+			return &sdk.GetPromptResult{Messages: []*sdk.PromptMessage{
+				{Role: "user", Content: &sdk.TextContent{Text: "Greet " + req.Params.Arguments["name"]}},
+				{Role: "user", Content: &sdk.ImageContent{Data: pngBytes, MIMEType: "image/png"}},
+				{Role: "assistant", Content: &sdk.TextContent{Text: "Hello!"}},
+			}}, nil
+		})
+	s.AddPrompt(&sdk.Prompt{Name: "ask-greet"},
+		func(ctx context.Context, req *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
+			res, ok := req.Params.InputResponses["name"].(*sdk.ElicitResult)
+			if !ok {
+				return &sdk.GetPromptResult{InputRequests: sdk.InputRequestMap{"name": &sdk.ElicitParams{Message: "Whom to greet?"}}}, nil
+			}
+			return &sdk.GetPromptResult{Messages: []*sdk.PromptMessage{
+				{Role: "user", Content: &sdk.TextContent{Text: fmt.Sprintf("Greet %v (%s)", res.Content["name"], res.Action)}},
+			}}, nil
+		})
+	s.AddResource(&sdk.Resource{URI: "docs://readme", Name: "readme", MIMEType: "text/plain"},
+		func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: req.Params.URI, MIMEType: "text/plain", Text: "Read me."}}}, nil
+		})
+	s.AddResourceTemplate(&sdk.ResourceTemplate{URITemplate: "docs://pages/{id}", Name: "page"},
+		func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: req.Params.URI, Blob: pngBytes, MIMEType: "image/png"}}}, nil
+		})
+	return s
+}
+
+// transportFunc is a [Transport] made of a function.
+type transportFunc func(context.Context) (sdk.Connection, error)
+
+func (f transportFunc) Connect(ctx context.Context) (sdk.Connection, error) { return f(ctx) }
+
+// serving returns a transport that connects to srv in memory, with a new
+// session for each connection, and records the sessions.
+func serving(t *testing.T, srv *sdk.Server) (Transport, func() []*sdk.ServerSession) {
+	t.Helper()
+	var (
+		mu       sync.Mutex
+		sessions []*sdk.ServerSession
+	)
+	tr := transportFunc(func(ctx context.Context) (sdk.Connection, error) {
+		ct, st := sdk.NewInMemoryTransports()
+		ss, err := srv.Connect(ctx, st, nil)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		sessions = append(sessions, ss)
+		mu.Unlock()
+		t.Cleanup(func() { ss.Close() })
+		return ct.Connect(ctx)
+	})
+	return tr, func() []*sdk.ServerSession {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(sessions)
+	}
+}
+
+// connect connects to a fixture server.
+func connect(t *testing.T, opts ...ClientOption) *Client {
+	t.Helper()
+	tr, _ := serving(t, newFixtureServer())
+	c, err := Connect(context.Background(), "fx", tr, opts...)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func toolNames(tools []ai.AnyTool) []string {
+	var names []string
+	for _, t := range tools {
+		names = append(names, t.Name())
+	}
+	slices.Sort(names)
+	return names
+}
+
+func TestConnectErrors(t *testing.T) {
+	ctx := context.Background()
+	if _, err := Connect(ctx, "", Stdio("true")); err == nil {
+		t.Error("Connect with no name succeeded")
+	}
+	if _, err := Connect(ctx, "x", nil); err == nil {
+		t.Error("Connect with no transport succeeded")
+	}
+	failing := transportFunc(func(context.Context) (sdk.Connection, error) {
+		return nil, errors.New("connection refused")
+	})
+	_, err := Connect(ctx, "down", failing)
+	if err == nil || !strings.Contains(err.Error(), `server "down"`) || !strings.Contains(err.Error(), "connection refused") {
+		t.Errorf("Connect error = %v, want it to name the server and the cause", err)
+	}
+}
+
+func TestClientTools(t *testing.T) {
+	ctx := context.Background()
+	all := []string{"fx_ask", "fx_dialect", "fx_echo", "fx_fail", "fx_image", "fx_slow", "fx_weather"}
+	tests := []struct {
+		name string
+		opts []ClientOption
+		want []string
+	}{
+		{"default prefix", nil, all},
+		{"no prefix", []ClientOption{WithToolPrefix("")}, []string{"ask", "dialect", "echo", "fail", "image", "slow", "weather"}},
+		{"allow", []ClientOption{WithToolFilter(AllowTools("echo", "fail"))}, []string{"fx_echo", "fx_fail"}},
+		{"filters combine", []ClientOption{WithToolFilter(AllowTools("echo", "fail")), WithToolFilter(DenyTools("fail"))}, []string{"fx_echo"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := connect(t, tc.opts...)
+			tools, err := c.Tools(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.want, toolNames(tools)); diff != "" {
+				t.Errorf("tool names (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	c := connect(t)
+	selected, err := c.Select("echo", "weather").Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"fx_echo", "fx_weather"}, toolNames(selected)); diff != "" {
+		t.Errorf("Select tool names (-want +got):\n%s", diff)
+	}
+}
+
+func TestSafeToolName(t *testing.T) {
+	long := strings.Repeat("a", 70)
+	tests := []struct{ in, want string }{
+		{"fs_read_file", "fs_read_file"},
+		{"my server_get.thing/x", "my_server_get_thing_x"},
+		{"9lives", "_9lives"},
+		{"-x", "_-x"},
+		{"", "_"},
+	}
+	for _, tc := range tests {
+		if got := safeToolName(tc.in); got != tc.want {
+			t.Errorf("safeToolName(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	got := safeToolName(long)
+	if len(got) != 64 || got == safeToolName(long+"b") {
+		t.Errorf("safeToolName of a long name = %q (%d chars), want 64 chars and distinct from a similar name", got, len(got))
+	}
+}
+
+func TestClientReconnects(t *testing.T) {
+	ctx := context.Background()
+	tr, sessions := serving(t, newFixtureServer())
+	c, err := Connect(ctx, "fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	// The server ends the session, as when a server process exits.
+	sessions()[0].Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c.mu.Lock()
+		lost := c.session == nil
+		c.mu.Unlock()
+		if lost {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("client did not notice the lost connection")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatalf("Tools after reconnect: %v", err)
+	}
+	if len(tools) == 0 {
+		t.Error("Tools after reconnect returned no tools")
+	}
+	if n := len(sessions()); n != 2 {
+		t.Errorf("server saw %d sessions, want 2", n)
+	}
+
+	if err := c.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if _, err := c.Tools(ctx); !errors.Is(err, ErrClosed) {
+		t.Errorf("Tools after Close error = %v, want ErrClosed", err)
+	}
+}
+
+func TestClientInstructions(t *testing.T) {
+	c := connect(t)
+	got, err := c.Instructions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Use echo to repeat text."; got != want {
+		t.Errorf("Instructions() = %q, want %q", got, want)
+	}
+}
+
+func TestRequestMeta(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "meta", Version: "v1"}, nil)
+	var got map[string]any
+	sdk.AddTool(srv, &sdk.Tool{Name: "peek"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		got = req.Params.Meta
+		return &sdk.CallToolResult{Content: []sdk.Content{}}, nil, nil
+	})
+	tr, _ := serving(t, srv)
+	type tenantKey struct{}
+	c, err := Connect(ctx, "meta", tr, WithRequestMeta(func(ctx context.Context) map[string]any {
+		return map[string]any{"tenant": ctx.Value(tenantKey{})}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tools[0].RunRaw(context.WithValue(ctx, tenantKey{}, "acme"), map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if got["tenant"] != "acme" {
+		t.Errorf("_meta sent = %v, want tenant acme", got)
+	}
+}
+
+// scriptedModel defines a model that calls toolName with input on its first
+// turn and, once the tool answered, replies with the tool's output.
+func scriptedModel(t *testing.T, g *genkit.Genkit, toolName string, input map[string]any) {
+	t.Helper()
+	genkit.DefineModel(g, "test/scripted", &ai.ModelOptions{Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
+		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+			last := req.Messages[len(req.Messages)-1]
+			if last.Role == ai.RoleTool {
+				out := last.Content[0].ToolResponse.Output
+				b, _ := json.Marshal(out)
+				if s, ok := out.(string); ok {
+					return &ai.ModelResponse{Message: ai.NewModelTextMessage(s)}, nil
+				}
+				return &ai.ModelResponse{Message: ai.NewModelTextMessage(string(b))}, nil
+			}
+			var offered []string
+			for _, d := range req.Tools {
+				offered = append(offered, d.Name)
+			}
+			if !slices.Contains(offered, toolName) {
+				return nil, fmt.Errorf("tool %q not offered to the model, got %v", toolName, offered)
+			}
+			return &ai.ModelResponse{Message: ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Name: toolName, Ref: "r1", Input: input}))}, nil
+		})
+}
+
+func TestGenerateWithClient(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.MustInit(ctx)
+	scriptedModel(t, g, "fx_echo", map[string]any{"text": "hi"})
+	c := connect(t)
+
+	got, err := genkit.GenerateText(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("say hi"), ai.WithTools(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "echo: hi"; got != want {
+		t.Errorf("GenerateText() = %q, want %q", got, want)
+	}
+}
+
+// waitFor waits up to five seconds for cond to hold.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

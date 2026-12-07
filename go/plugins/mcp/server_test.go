@@ -1,0 +1,414 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/google/go-cmp/cmp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type noteIn struct {
+	Title string `json:"title"`
+}
+
+type noteOut struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+}
+
+// genkitApp is a Genkit app with one of each thing a server can expose.
+type genkitApp struct {
+	g         *genkit.Genkit
+	addNote   *ai.Tool[noteIn, noteOut]
+	shout     *ai.Tool[string, string]
+	draw      *ai.Tool[struct{}, string]
+	broken    *ai.Tool[struct{}, string]
+	hidden    *ai.Tool[struct{}, string]
+	summarize *core.Flow[string, string, struct{}]
+	review    *ai.TextPrompt[reviewIn]
+	readme    *ai.Resource
+	page      *ai.Resource
+}
+
+type reviewIn struct {
+	Topic string `json:"topic" jsonschema:"description=What to review"`
+	Depth int    `json:"depth,omitempty"`
+}
+
+func newGenkitApp(t *testing.T) *genkitApp {
+	t.Helper()
+	g := genkit.MustInit(context.Background())
+	a := &genkitApp{g: g}
+	a.addNote = genkit.DefineTool(g, "notes/add", "Adds a note.", func(ctx context.Context, in noteIn) (noteOut, error) {
+		return noteOut{ID: 7, Title: in.Title}, nil
+	})
+	a.shout = genkit.DefineTool(g, "shout", "Shouts.", func(ctx context.Context, in string) (string, error) {
+		return strings.ToUpper(in), nil
+	})
+	a.draw = genkit.DefineTool(g, "draw", "Draws.", func(ctx context.Context, _ struct{}) (string, error) {
+		tool.AttachParts(ctx, ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))
+		return "a drawing", nil
+	})
+	a.broken = genkit.DefineTool(g, "broken", "Breaks.", func(ctx context.Context, _ struct{}) (string, error) {
+		return "", errors.New("disk full")
+	})
+	a.hidden = genkit.DefineTool(g, "hidden", "Not exposed.", func(ctx context.Context, _ struct{}) (string, error) {
+		return "secret", nil
+	})
+	a.summarize = genkit.DefineFlow(g, "summarize", func(ctx context.Context, in string) (string, error) {
+		if err := NotifyProgress(ctx, 1, 1, "summarized"); err != nil {
+			return "", err
+		}
+		return "summary of " + in, nil
+	})
+	a.review = genkit.DefinePrompt[reviewIn](g, "review",
+		ai.WithDescription("Reviews a topic."),
+		ai.WithSystem("You review things."),
+		ai.WithPrompt("Review {{topic}} at depth {{depth}}."),
+	)
+	a.readme = genkit.DefineResource(g, "readme", &ai.ResourceOptions{URI: "app://readme", Description: "The readme."},
+		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Read me.")}}, nil
+		})
+	a.page = genkit.DefineResource(g, "page", &ai.ResourceOptions{Template: "app://pages/{id}"},
+		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Page " + in.Variables["id"])}}, nil
+		})
+	return a
+}
+
+// connectServer connects a client to srv in memory.
+func connectServer(t *testing.T, srv *Server, opts ...ClientOption) *Client {
+	t.Helper()
+	tr, _ := serving(t, srv.SDK())
+	c, err := Connect(context.Background(), "app", tr, append([]ClientOption{WithToolPrefix("")}, opts...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func TestServerTools(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	srv, err := NewServer(a.g, "app",
+		ExposeTools(a.addNote, a.shout, ai.ToolName("draw"), a.broken),
+		ExposeFlows(a.summarize),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"broken", "draw", "notes_add", "shout", "summarize"}, toolNames(tools)); diff != "" {
+		t.Errorf("served tools (-want +got):\n%s", diff)
+	}
+	byName := map[string]ai.AnyTool{}
+	for _, tl := range tools {
+		byName[tl.Name()] = tl
+	}
+
+	// An object output is sent as text and structured content.
+	resp, err := byName["notes_add"].RunRawMultipart(ctx, map[string]any{"title": "milk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Output != `{"id":7,"title":"milk"}` {
+		t.Errorf("notes_add output = %v", resp.Output)
+	}
+	if md, _ := resp.Metadata[metadataKey].(map[string]any); md["structuredContent"] == nil {
+		t.Errorf("notes_add sent no structured content: %v", resp.Metadata)
+	}
+
+	// A tool whose input is not an object takes it in an "input" field.
+	if s := byName["shout"].Definition().InputSchema; !isObjectSchema(s) {
+		t.Errorf("shout input schema = %v, want an object", s)
+	}
+	out, err := byName["shout"].RunRaw(ctx, map[string]any{"input": "hey"})
+	if err != nil || out != "HEY" {
+		t.Errorf("shout = %v, %v; want HEY", out, err)
+	}
+
+	// Content parts follow the output.
+	resp, err = byName["draw"].RunRawMultipart(ctx, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Output != "a drawing" || len(resp.Content) != 1 || resp.Content[0].ContentType != "image/png" {
+		t.Errorf("draw = %v with %v, want text and an image", resp.Output, resp.Content)
+	}
+
+	// A failing tool is an error result for the model.
+	_, err = byName["broken"].RunRaw(ctx, map[string]any{})
+	if !ai.IsToolFailError(err) || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("broken error = %v, want a tool failure", err)
+	}
+
+	out, err = byName["summarize"].RunRaw(ctx, map[string]any{"input": "the news"})
+	if err != nil || out != "summary of the news" {
+		t.Errorf("summarize = %v, %v", out, err)
+	}
+}
+
+func TestServerToolFailMessage(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.MustInit(ctx)
+	picky := genkit.DefineTool(g, "picky", "Rejects input.", func(ctx context.Context, _ struct{}) (string, error) {
+		return "", tool.Fail(ctx, errors.New("bad input"))
+	})
+	srv, err := NewServer(g, "app", ExposeTools(picky))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv, WithToolResult(RawResult))
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := tools[0].RunRaw(ctx, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := out.(map[string]any)
+	text := res["content"].([]any)[0].(map[string]any)["text"]
+	if res["isError"] != true || text != "bad input" {
+		t.Errorf("result = %v, want an error result with the tool's own message", res)
+	}
+}
+
+func TestServerPromptsAndResources(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	srv, err := NewServer(a.g, "app", ExposePrompts(a.review), ExposeResources(a.readme, a.page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+
+	prompts, err := c.ListPrompts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 1 || prompts[0].Name != "review" || len(prompts[0].Arguments) != 2 {
+		t.Fatalf("prompts = %+v, want review with two arguments", prompts)
+	}
+	msgs, err := c.GetPrompt(ctx, "review", map[string]string{"topic": "Go", "depth": "3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, m := range msgs {
+		texts = append(texts, string(m.Role)+": "+m.Text())
+	}
+	if diff := cmp.Diff([]string{"user: You review things.Review Go at depth 3."}, texts); diff != "" {
+		t.Errorf("prompt messages (-want +got):\n%s", diff)
+	}
+
+	parts, err := c.ReadResource(ctx, "app://readme")
+	if err != nil || len(parts) != 1 || parts[0].Text != "Read me." {
+		t.Errorf("readme = %v, %v", parts, err)
+	}
+	parts, err = c.ReadResource(ctx, "app://pages/42")
+	if err != nil || len(parts) != 1 || parts[0].Text != "Page 42" {
+		t.Errorf("page 42 = %v, %v", parts, err)
+	}
+
+	// The client's resources fill in resource parts of a generation.
+	resources, err := c.Resources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := genkit.MustInit(ctx)
+	var sent string
+	genkit.DefineModel(g, "test/echo", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
+		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+			sent = req.Messages[0].Text()
+			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+		})
+	_, err = genkit.Generate(ctx, g, ai.WithModelName("test/echo"),
+		ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Summarize: "), ai.NewResourcePart("app://pages/9"))),
+		ai.WithResources(resources...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent != "Summarize: Page 9" {
+		t.Errorf("model got %q, want the resource's contents in place of the resource part", sent)
+	}
+}
+
+func TestServerExposesOnlyWhatIsNamed(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	srv, err := NewServer(a.g, "app", ExposeTools(a.shout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"shout"}, toolNames(tools)); diff != "" {
+		t.Errorf("served tools (-want +got):\n%s", diff)
+	}
+	if prompts, err := c.ListPrompts(ctx); err != nil || len(prompts) != 0 {
+		t.Errorf("served prompts = %v, %v; want none", prompts, err)
+	}
+
+	all, err := NewServer(a.g, "app", ExposeAll())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = connectServer(t, all)
+	tools, err = c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"broken", "draw", "hidden", "notes_add", "shout", "summarize"}, toolNames(tools)); diff != "" {
+		t.Errorf("ExposeAll tools (-want +got):\n%s", diff)
+	}
+}
+
+func TestNewServerErrors(t *testing.T) {
+	a := newGenkitApp(t)
+	tests := []struct {
+		name string
+		opts []ServerOption
+		want string
+	}{
+		{"unknown tool", []ServerOption{ExposeTools(ai.ToolName("nope"))}, `no tool named "nope"`},
+		{"tool as flow", []ServerOption{ExposeFlows(a.shout)}, "is not a flow"},
+		{"flow as prompt", []ServerOption{ExposePrompts(a.summarize)}, "is not a prompt"},
+		{"same MCP name", []ServerOption{ExposeTools(a.shout), ExposeFlows(genkit.DefineFlow(a.g, "shout", func(ctx context.Context, in string) (string, error) { return in, nil }))}, `both served as the MCP tool "shout"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewServer(a.g, "app", tc.opts...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("NewServer error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestServerToolsets serves the tools of another MCP server, which the
+// server lists again as they change.
+func TestServerToolsets(t *testing.T) {
+	ctx := context.Background()
+	upstream := sdk.NewServer(&sdk.Implementation{Name: "up", Version: "v1"}, nil)
+	sdk.AddTool(upstream, &sdk.Tool{Name: "one"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "1"}}}, nil, nil
+	})
+	tr, _ := serving(t, upstream)
+	up, err := Connect(ctx, "up", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+
+	srv, err := NewServer(genkit.MustInit(ctx), "gateway", ExposeTools(up))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"up_one"}, toolNames(tools)); diff != "" {
+		t.Errorf("gateway tools (-want +got):\n%s", diff)
+	}
+	if out, err := tools[0].RunRaw(ctx, map[string]any{}); err != nil || out != "1" {
+		t.Errorf("up_one = %v, %v", out, err)
+	}
+
+	sdk.AddTool(upstream, &sdk.Tool{Name: "two"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "2"}}}, nil, nil
+	})
+	upstream.RemoveTools("one")
+	// The upstream's list_changed notification reaches the gateway's client
+	// asynchronously; the gateway client lists again once it does.
+	waitFor(t, func() bool {
+		tools, err = c.Tools(ctx)
+		return err == nil && cmp.Equal([]string{"up_two"}, toolNames(tools))
+	})
+}
+
+func TestServerHTTP(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	srv, err := NewServer(a.g, "app", ExposeTools(a.shout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(srv.Handler(&HTTPHandlerOptions{Stateless: true}))
+	defer hs.Close()
+
+	c, err := Connect(ctx, "app", HTTP(hs.URL, WithHeader("X-Test", "1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := tools[0].RunRaw(ctx, map[string]any{"input": "over http"})
+	if err != nil || out != "OVER HTTP" {
+		t.Errorf("shout over HTTP = %v, %v", out, err)
+	}
+}
+
+func TestServerRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := newGenkitApp(t)
+	srv, err := NewServer(a.g, "app", ExposeTools(a.shout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, st := sdk.NewInMemoryTransports()
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx, st) }()
+
+	c, err := Connect(ctx, "app", ct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools, err := c.Tools(ctx); err != nil || len(tools) != 1 {
+		t.Errorf("Tools() = %v, %v", tools, err)
+	}
+	c.Close()
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("Run() = %v after the client left", err)
+	}
+}

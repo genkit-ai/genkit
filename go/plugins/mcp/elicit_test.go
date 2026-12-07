@@ -1,0 +1,143 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestElicitationInterrupts(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.MustInit(ctx)
+	scriptedModel(t, g, "fx_ask", map[string]any{})
+	c := connect(t, WithElicitationInterrupts())
+
+	resp, err := genkit.Generate(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("greet me"), ai.WithTools(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.FinishReason != ai.FinishReasonInterrupted {
+		t.Fatalf("finish reason = %q, want interrupted", resp.FinishReason)
+	}
+	interrupts := resp.Interrupts()
+	if len(interrupts) != 1 {
+		t.Fatalf("got %d interrupts, want 1", len(interrupts))
+	}
+	el, ok := ElicitationFrom(interrupts[0])
+	if !ok {
+		t.Fatalf("ElicitationFrom(%v) = false, want the elicitation", interrupts[0])
+	}
+	if el.Server != "fx" || el.Tool != "ask" || el.Requests["name"] == nil || el.Requests["name"].Message != "What is your name?" {
+		t.Errorf("elicitation = %+v, want the server's request for a name", el)
+	}
+
+	// The history survives a trip through JSON, as it does when the answer
+	// comes from another process.
+	b, err := json.Marshal(resp.History())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var history []*ai.Message
+	if err := json.Unmarshal(b, &history); err != nil {
+		t.Fatal(err)
+	}
+	last := history[len(history)-1]
+	var part *ai.Part
+	for _, p := range last.Content {
+		if p.IsInterrupt() {
+			part = p
+		}
+	}
+	el, ok = ElicitationFrom(part)
+	if !ok {
+		t.Fatal("ElicitationFrom of the decoded interrupt = false")
+	}
+
+	got, err := genkit.GenerateText(ctx, g,
+		ai.WithModelName("test/scripted"),
+		ai.WithMessages(history...),
+		ai.WithTools(c),
+		ai.WithResume(el.Accept(map[string]any{"name": "Ada"})),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "hello, Ada"; got != want {
+		t.Errorf("resumed GenerateText() = %q, want %q", got, want)
+	}
+}
+
+// TestElicitationInterruptsOverHTTP checks interrupts against a stateless
+// Streamable HTTP server, where each retry of the call is a new request.
+func TestElicitationInterruptsOverHTTP(t *testing.T) {
+	ctx := context.Background()
+	hs := httptest.NewServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return newFixtureServer() },
+		&sdk.StreamableHTTPOptions{Stateless: true}))
+	defer hs.Close()
+	c, err := Connect(ctx, "fx", HTTP(hs.URL), WithElicitationInterrupts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	_, err = clientTool(t, c, "ask").RunRaw(ctx, map[string]any{})
+	if ok, data := ai.IsToolInterruptError(err); !ok || data["mcpElicitation"] == nil {
+		t.Fatalf("RunRaw error = %v, want an elicitation interrupt", err)
+	}
+}
+
+func TestElicitationFromOtherInterrupt(t *testing.T) {
+	p := ai.NewToolRequestPart(&ai.ToolRequest{Name: "x"})
+	if _, ok := ElicitationFrom(p); ok {
+		t.Error("ElicitationFrom of a plain tool request = true")
+	}
+	if _, ok := ElicitationFrom(nil); ok {
+		t.Error("ElicitationFrom(nil) = true")
+	}
+}
+
+func TestElicitationHandler(t *testing.T) {
+	ctx := context.Background()
+	var asked string
+	c := connect(t, WithElicitation(func(ctx context.Context, req *ElicitParams) (*ElicitResult, error) {
+		asked = req.Message
+		return &ElicitResult{Action: "accept", Content: map[string]any{"name": "Grace"}}, nil
+	}))
+	out, err := clientTool(t, c, "ask").RunRaw(ctx, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "hello, Grace" || asked != "What is your name?" {
+		t.Errorf("RunRaw() = %v after asking %q, want the handler's answer to the server's question", out, asked)
+	}
+}
+
+func TestElicitationDeclinedWithoutHandler(t *testing.T) {
+	c := connect(t)
+	out, err := clientTool(t, c, "ask").RunRaw(context.Background(), map[string]any{})
+	if err == nil {
+		t.Fatalf("RunRaw() = %v, want an error: the client cannot answer", out)
+	}
+}

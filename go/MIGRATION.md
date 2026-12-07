@@ -1283,3 +1283,38 @@ initialized in, and so does an `Init` that fails after a plugin initialized. A
 plugin whose `Init` fails is not shut down; it releases what it started before
 it returns the error.
 
+## The MCP plugin is rebuilt on the official MCP SDK
+
+`plugins/mcp` is built on
+[`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk)
+instead of `github.com/mark3labs/mcp-go`, and its API is new.
+
+| v1 | v2 |
+| --- | --- |
+| `mcp.NewGenkitMCPClient(mcp.MCPClientOptions{Name: "fs", Stdio: &mcp.StdioConfig{...}})` | `mcp.Connect(ctx, "fs", mcp.Stdio(command, args...))` |
+| `StreamableHTTP: &mcp.StreamableHTTPConfig{BaseURL: url, Headers: h}` | `mcp.HTTP(url, mcp.WithHeader(k, v))` |
+| `SSE: &mcp.SSEConfig{BaseURL: url}` | `mcp.SSE(url)` |
+| `client.GetActiveTools(ctx, g)`, then `ai.WithTools(tools...)` | `ai.WithTools(client)`: a client is an `ai.Toolset` |
+| `client.GetPrompt(ctx, g, name, args)` | `client.GetPrompt(ctx, name, args)` returns the messages; `client.PromptMessages(name)` renders it on each execution |
+| `client.GetActiveResources(ctx)` | `client.Resources(ctx)` |
+| `client.Disconnect()` | `client.Close()` |
+| `mcp.NewMCPHost(g, mcp.MCPHostOptions{MCPServers: ...})` | the `mcp.MCP` plugin, with `Servers` |
+| `host.Connect`, `host.Disconnect` | `(*mcp.MCP).Connect`, `(*mcp.MCP).Disconnect` |
+| `host.GetActiveTools(ctx, g)` | tools named `mcp/<server>_<tool>`, or `ai.WithTools(mcp.LookupClient(g, name))` |
+| `mcp.NewMCPServer(g, mcp.MCPServerOptions{Name: n})` | `mcp.NewServer(g, n, mcp.ExposeTools(...))` |
+| `server.ServeStdio()` | `server.ServeStdio(ctx)` |
+| `server.GetServer()` wrapped in an mcp-go HTTP server | `server.Handler(opts)` |
+
+Behavior changes:
+
+- `Connect` fails when the server cannot be started or reached, instead of
+  returning a client that fails later.
+- Tool names are `<server>_<tool>`, made safe for every model provider.
+- A tool's result reaches the model as text output and media content, not as
+  the JSON of the whole MCP result. `mcp.WithToolResult(mcp.RawResult)` keeps
+  the old shape. An error result reaches the model as a tool failure.
+- An MCP server exposes only what its `Expose*` options name, instead of every
+  registered tool and resource. `mcp.ExposeAll()` exposes everything
+  registered.
+- A Genkit tool's error reaches MCP clients as an error result
+  (`isError: true`), not a protocol error.

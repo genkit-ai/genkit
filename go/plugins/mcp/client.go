@@ -1,0 +1,400 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+
+	"github.com/genkit-ai/genkit-go/v2/ai"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// The MCP types that appear in this package's API, so that most programs need
+// not import the SDK, whose package is also named mcp.
+type (
+	// Tool is a tool an MCP server offers.
+	Tool = sdk.Tool
+	// CallToolResult is the result of an MCP tool call.
+	CallToolResult = sdk.CallToolResult
+	// ElicitParams is an MCP server's request for input from the user.
+	ElicitParams = sdk.ElicitParams
+	// ElicitResult is the user's answer to an [ElicitParams].
+	ElicitResult = sdk.ElicitResult
+	// Root is a directory or file that a server may operate on.
+	Root = sdk.Root
+	// CreateMessageParams is an MCP server's request to sample a model.
+	CreateMessageParams = sdk.CreateMessageParams
+	// CreateMessageResult is the model's answer to a [CreateMessageParams].
+	CreateMessageResult = sdk.CreateMessageResult
+	// Implementation names an MCP client or server and its version.
+	Implementation = sdk.Implementation
+)
+
+// ErrClosed is returned by the methods of a [Client] after [Client.Close].
+var ErrClosed = errors.New("mcp: client is closed")
+
+// Client is a connection to one MCP server. It turns the server's tools,
+// prompts, and resources into Genkit ones. It is a [ai.Toolset], so it can be
+// passed to [ai.WithTools] as is:
+//
+//	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
+//	if err != nil {
+//		return err
+//	}
+//	defer fs.Close()
+//
+//	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("What is in notes.txt?"), ai.WithTools(fs))
+//
+// A Client is safe for concurrent use. When its connection is lost, for
+// example because a server process exited, the next call connects again; the
+// call that found the connection lost fails.
+type Client struct {
+	// toolset makes Client an [ai.ToolArg]. Its methods are shadowed by
+	// Client's own.
+	toolset
+
+	name      string
+	transport Transport
+	opts      *clientOptions
+	sdkClient *sdk.Client
+
+	mu      sync.Mutex
+	session *sdk.ClientSession
+	closed  bool
+	// tools caches the server's tools while the server notifies changes to
+	// them; nil when nothing is cached.
+	tools []*sdk.Tool
+
+	progress progressRoutes
+	subs     subscriptions
+}
+
+type toolset = ai.Toolset
+
+// Connect connects to the MCP server that transport reaches and returns a
+// client for it. name identifies the server: it prefixes the names of the
+// server's tools (see [WithToolPrefix]) and appears in errors and logs.
+// Connect fails when the server cannot be started or reached, or rejects the
+// connection.
+//
+// The client owns the connection: call [Client.Close] when done with it.
+func Connect(ctx context.Context, name string, transport Transport, opts ...ClientOption) (*Client, error) {
+	c, err := newClient(name, transport, opts)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.connectedSession(ctx); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func newClient(name string, transport Transport, opts []ClientOption) (*Client, error) {
+	if name == "" {
+		return nil, errors.New("mcp: a server name is required")
+	}
+	if transport == nil {
+		return nil, fmt.Errorf("mcp: server %q: a transport is required", name)
+	}
+	o := &clientOptions{}
+	for _, opt := range opts {
+		opt.applyClient(o)
+	}
+	c := &Client{name: name, transport: transport, opts: o}
+	c.toolset = ai.NewToolset(name, c.Tools)
+	c.sdkClient = sdk.NewClient(o.implementation(), c.sdkOptions())
+	if len(o.roots) > 0 {
+		c.sdkClient.AddRoots(o.roots...)
+	}
+	return c, nil
+}
+
+// sdkOptions returns the options of the SDK client: the handlers of what the
+// server sends.
+func (c *Client) sdkOptions() *sdk.ClientOptions {
+	o := c.opts
+	so := &sdk.ClientOptions{
+		ToolListChangedHandler: func(ctx context.Context, _ *sdk.ToolListChangedRequest) {
+			c.mu.Lock()
+			c.tools = nil
+			c.mu.Unlock()
+		},
+		ResourceUpdatedHandler: func(ctx context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
+			c.subs.notify(ctx, req.Params.URI)
+		},
+		ProgressNotificationHandler: func(ctx context.Context, req *sdk.ProgressNotificationClientRequest) {
+			c.progress.notify(req.Params)
+		},
+		LoggingMessageHandler: func(ctx context.Context, req *sdk.LoggingMessageRequest) {
+			c.logServerMessage(ctx, req.Params)
+		},
+	}
+	if o.elicit != nil || o.elicitInterrupts {
+		so.ElicitationHandler = func(ctx context.Context, req *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+			return c.elicit(ctx, req.Params)
+		}
+	}
+	if o.elicitInterrupts {
+		// Input requests are handled by the client itself, so that an
+		// elicitation can interrupt the tool call (see callTool).
+		so.MultiRoundTrip = &sdk.MultiRoundTripOptions{Disabled: true}
+	}
+	if o.sampling != nil {
+		so.CreateMessageHandler = func(ctx context.Context, req *sdk.CreateMessageRequest) (*sdk.CreateMessageResult, error) {
+			return o.sampling(ctx, req.Params)
+		}
+	}
+	return so
+}
+
+// Name returns the name of the server.
+func (c *Client) Name() string { return c.name }
+
+// Session returns the SDK session of the client, connecting if the
+// connection was lost, for what this package does not cover. Do not close it:
+// close the client.
+func (c *Client) Session(ctx context.Context) (*sdk.ClientSession, error) {
+	return c.connectedSession(ctx)
+}
+
+// Instructions returns the instructions the server gave for using it, if any,
+// for example to add to a system prompt.
+func (c *Client) Instructions(ctx context.Context) (string, error) {
+	s, err := c.connectedSession(ctx)
+	if err != nil {
+		return "", err
+	}
+	if res := s.InitializeResult(); res != nil {
+		return res.Instructions, nil
+	}
+	return "", nil
+}
+
+// Close closes the connection to the server; for a server process, it stops
+// the process. Close is idempotent.
+func (c *Client) Close() error {
+	c.mu.Lock()
+	s := c.session
+	c.session = nil
+	c.closed = true
+	c.tools = nil
+	c.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	if err := s.Close(); err != nil && !errors.Is(err, sdk.ErrConnectionClosed) {
+		return fmt.Errorf("mcp: server %q: %w", c.name, err)
+	}
+	return nil
+}
+
+// connectedSession returns the session with the server, connecting when there
+// is none.
+func (c *Client) connectedSession(ctx context.Context) (*sdk.ClientSession, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, ErrClosed
+	}
+	if c.session != nil {
+		return c.session, nil
+	}
+	s, err := c.sdkClient.Connect(ctx, c.transport, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcp: connect to server %q: %w", c.name, err)
+	}
+	c.session = s
+	c.tools = nil
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		// Forget the session when its connection ends, so that the next
+		// call connects again.
+		err := s.Wait()
+		c.mu.Lock()
+		lost := c.session == s
+		if lost {
+			c.session = nil
+			c.tools = nil
+		}
+		c.mu.Unlock()
+		if lost {
+			logger.Warn(ctx, "MCP server connection lost; reconnecting on next use", "server", c.name, "error", err)
+		}
+	}()
+	return s, nil
+}
+
+// dropSession forgets s after a call on it found its connection closed.
+func (c *Client) dropSession(s *sdk.ClientSession, err error) {
+	if !errors.Is(err, sdk.ErrConnectionClosed) {
+		return
+	}
+	c.mu.Lock()
+	if c.session == s {
+		c.session = nil
+		c.tools = nil
+	}
+	c.mu.Unlock()
+}
+
+// serverCaps returns the capabilities the server declared.
+func serverCaps(s *sdk.ClientSession) *sdk.ServerCapabilities {
+	if res := s.InitializeResult(); res != nil && res.Capabilities != nil {
+		return res.Capabilities
+	}
+	return &sdk.ServerCapabilities{}
+}
+
+// logServerMessage logs a message the server sent at the level it gave.
+func (c *Client) logServerMessage(ctx context.Context, p *sdk.LoggingMessageParams) {
+	level := slog.LevelInfo
+	switch p.Level {
+	case "debug":
+		level = slog.LevelDebug
+	case "notice", "info":
+		level = slog.LevelInfo
+	case "warning":
+		level = slog.LevelWarn
+	case "error", "critical", "alert", "emergency":
+		level = slog.LevelError
+	}
+	attrs := []any{"server", c.name, "data", p.Data}
+	if p.Logger != "" {
+		attrs = append(attrs, "logger", p.Logger)
+	}
+	logger.FromContext(ctx).Log(ctx, level, "MCP server log message", attrs...)
+}
+
+// ToolFilter reports whether a tool of an MCP server is offered to models.
+// ctx is that of the generation, so the filter can depend on its caller.
+type ToolFilter func(ctx context.Context, tool *Tool) bool
+
+// AllowTools returns a [ToolFilter] that offers only the tools named, by
+// their names on the server.
+func AllowTools(names ...string) ToolFilter {
+	return func(_ context.Context, t *Tool) bool { return slices.Contains(names, t.Name) }
+}
+
+// DenyTools returns a [ToolFilter] that offers every tool but those named, by
+// their names on the server.
+func DenyTools(names ...string) ToolFilter {
+	return func(_ context.Context, t *Tool) bool { return !slices.Contains(names, t.Name) }
+}
+
+// ClientOption configures a [Client].
+type ClientOption interface {
+	applyClient(*clientOptions)
+}
+
+type clientOptions struct {
+	prefix           *string
+	filter           ToolFilter
+	result           ToolResultFunc
+	elicit           ElicitationHandler
+	elicitInterrupts bool
+	sampling         SamplingHandler
+	roots            []*Root
+	meta             func(context.Context) map[string]any
+	impl             *Implementation
+}
+
+func (o *clientOptions) implementation() *Implementation {
+	if o.impl != nil {
+		return o.impl
+	}
+	return &Implementation{Name: "genkit", Version: "v2"}
+}
+
+type clientOptionFunc func(*clientOptions)
+
+func (f clientOptionFunc) applyClient(o *clientOptions) { f(o) }
+
+// WithToolFilter offers models only the tools of the server that filter
+// accepts. Repeating the option offers the tools every filter accepts.
+//
+//	mcp.WithToolFilter(mcp.AllowTools("read_text_file", "list_directory"))
+func WithToolFilter(filter ToolFilter) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) {
+		if prev := o.filter; prev != nil {
+			o.filter = func(ctx context.Context, t *Tool) bool { return prev(ctx, t) && filter(ctx, t) }
+			return
+		}
+		o.filter = filter
+	})
+}
+
+// WithToolPrefix sets the prefix of the Genkit names of the server's tools.
+// It defaults to the server name and an underscore, as in "fs_read_file", so
+// that the tools of different servers do not collide; pass "" to use the
+// tools' own names. Names are then made safe for every model provider: other
+// characters than letters, digits, "_", and "-" become "_", and names longer
+// than 64 characters are shortened.
+func WithToolPrefix(prefix string) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.prefix = &prefix })
+}
+
+// WithToolResult sets how the results of the server's tools become Genkit
+// tool responses: [ContentResult], the default, [StructuredResult],
+// [RawResult], or a function of your own.
+func WithToolResult(fn ToolResultFunc) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.result = fn })
+}
+
+// WithRequestMeta adds the metadata fn returns to the _meta of each request
+// to the server: tool calls, prompt fetches, and resource reads. ctx is the
+// request's, so fn can pass on, for example, a trace or tenant ID.
+func WithRequestMeta(fn func(ctx context.Context) map[string]any) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.meta = fn })
+}
+
+// WithClientInfo sets the name and version the client gives the server. It
+// defaults to "genkit".
+func WithClientInfo(impl *Implementation) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.impl = impl })
+}
+
+// WithRoots tells the server it may operate on roots, the directories or
+// files given as file:// URIs. Roots are deprecated as of MCP spec
+// 2026-07-28; servers on it take paths through configuration instead.
+func WithRoots(roots ...*Root) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.roots = append(o.roots, roots...) })
+}
+
+// SamplingHandler answers an MCP server's request to sample a model. See
+// [Sampler] for one that uses a Genkit model.
+type SamplingHandler func(ctx context.Context, req *CreateMessageParams) (*CreateMessageResult, error)
+
+// WithSampling lets the server sample a model through handler, which decides
+// which model answers and whether the request is allowed at all. Sampling is
+// deprecated as of MCP spec 2026-07-28.
+func WithSampling(handler SamplingHandler) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.sampling = handler })
+}
+
+// meta returns the _meta to send with a request.
+func (c *Client) meta(ctx context.Context) sdk.Meta {
+	if c.opts.meta == nil {
+		return nil
+	}
+	return c.opts.meta(ctx)
+}
