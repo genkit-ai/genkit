@@ -488,7 +488,7 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	// Resolve the input schema if it contains a $ref.
 	inputSchema := desc.InputSchema
 	if t.registry != nil {
-		if resolved, err := resolveSchemaMap(t.registry, inputSchema); err == nil {
+		if resolved, err := resolveSchema(t.registry, inputSchema); err == nil {
 			inputSchema = resolved
 		}
 	}
@@ -506,7 +506,7 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 
 	// Resolve the output schema if it contains a $ref.
 	if t.registry != nil && outputSchema != nil {
-		if resolved, err := resolveSchemaMap(t.registry, outputSchema); err == nil {
+		if resolved, err := resolveSchema(t.registry, outputSchema); err == nil {
 			outputSchema = resolved
 		}
 	}

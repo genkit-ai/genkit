@@ -50,7 +50,7 @@ func TestResolveSchemaMap(t *testing.T) {
 	t.Run("returns nil for nil schema", func(t *testing.T) {
 		r := newRegistry()
 
-		resolved, err := resolveSchemaMap(r, nil)
+		resolved, err := resolveSchema(r, nil)
 
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -66,7 +66,7 @@ func TestResolveSchemaMap(t *testing.T) {
 			"type": "string",
 		}
 
-		resolved, err := resolveSchemaMap(r, schema)
+		resolved, err := resolveSchema(r, schema)
 
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -90,7 +90,7 @@ func TestResolveSchemaMap(t *testing.T) {
 			"$ref": "genkit:Entity",
 		}
 
-		resolved, err := resolveSchemaMap(r, refSchema)
+		resolved, err := resolveSchema(r, refSchema)
 
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -106,7 +106,7 @@ func TestResolveSchemaMap(t *testing.T) {
 			"$ref": "#/definitions/Other",
 		}
 
-		resolved, err := resolveSchemaMap(r, schema)
+		resolved, err := resolveSchema(r, schema)
 
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -122,7 +122,7 @@ func TestResolveSchemaMap(t *testing.T) {
 			"$ref": "genkit:NonExistent",
 		}
 
-		_, err := resolveSchemaMap(r, refSchema)
+		_, err := resolveSchema(r, refSchema)
 
 		if err == nil {
 			t.Error("expected error for missing schema, got nil")

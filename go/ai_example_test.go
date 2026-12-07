@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package ai_test provides examples for ai package helper functions.
+// Package genkit_test provides examples for genkit helper functions.
 //
 // The ai package contains helper types and functions used with genkit.
 // Most generation and definition functions are in the genkit package;

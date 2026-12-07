@@ -92,31 +92,31 @@ Changed plugins:
   and the distance strategies are removed. For AlloyDB, connect with
   `postgresql.WithPool`.
 
-`ai.Document`, `genkit.Embed`, `ai.WithDocs`, `ai.WithTextDocs`, and
-`ai.WithDocsFn` stay. To ground a prompt in your own search, fetch the
+`genkit.Document`, `genkit.Embed`, `genkit.WithDocs`, `genkit.WithTextDocs`, and
+`genkit.WithDocsFn` stay. To ground a prompt in your own search, fetch the
 documents in `WithDocsFn`:
 
 ```go
 genkit.DefinePrompt(g, "answer",
-	ai.WithDocsFn(func(ctx context.Context, in Question) ([]*ai.Document, error) {
+	genkit.WithDocsFn(func(ctx context.Context, in Question) ([]*genkit.Document, error) {
 		return myStore.Search(ctx, in.Text, 5)
 	}),
 	// ...
 )
 ```
 
-## Model middleware uses `ai.Middleware` only
+## Model middleware uses `genkit.Middleware` only
 
-The `ModelMiddleware` function type is removed. Write middleware as an
-`ai.Middleware` and attach it with `ai.WithUse`. Its `WrapModel` hook replaces
-a `ModelMiddleware`, and it can also hook the generate loop (`WrapGenerate`)
-and tool calls (`WrapTool`).
+The `ModelMiddleware` function type is removed. Write middleware as a
+`genkit.Middleware` and attach it with `genkit.WithUse`. Its `WrapModel` hook
+replaces a `ModelMiddleware`, and it can also hook the generate loop
+(`WrapGenerate`) and tool calls (`WrapTool`).
 
 | v1 | v2 |
 | --- | --- |
-| `ai.ModelMiddleware` | `ai.Middleware` with a `WrapModel` hook |
-| `ai.WithMiddleware(mw)` | `ai.WithUse(mw)` |
-| `ai.GenerateWithRequest(ctx, r, opts, mw, cb)` | `ai.GenerateWithRequest(ctx, r, opts, cb)`, with middleware in `opts.Use` |
+| `ai.ModelMiddleware` | `genkit.Middleware` with a `WrapModel` hook |
+| `ai.WithMiddleware(mw)` | `genkit.WithUse(mw)` |
+| `ai.GenerateWithRequest(ctx, r, opts, mw, cb)` | `genkit.GenerateWithRequest(ctx, g, opts, cb)`, with middleware in `opts.Use` |
 | `genkit.GenerateWithRequest(ctx, g, opts, mw, cb)` | `genkit.GenerateWithRequest(ctx, g, opts, cb)` |
 | `ai.DownloadRequestMedia(&ai.DownloadMediaOptions{...})` | `&middleware.DownloadRequestMedia{...}` from `middleware` |
 | `ai.AugmentWithContextOptions` | removed; models add context documents to the prompt when they do not support them natively |
@@ -134,15 +134,15 @@ logRequests := func(next ai.ModelFunc) ai.ModelFunc {
 resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"), ai.WithMiddleware(logRequests))
 
 // v2
-logRequests := ai.MiddlewareFunc(func(ctx context.Context) (*ai.Hooks, error) {
-	return &ai.Hooks{
-		WrapModel: func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+logRequests := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
+	return &genkit.Hooks{
+		WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 			log.Printf("model request: %d messages", len(params.Request.Messages))
 			return next(ctx, params)
 		},
 	}, nil
 })
-resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"), ai.WithUse(logRequests))
+resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi"), genkit.WithUse(logRequests))
 ```
 
 To make a middleware available by name to the Developer UI and to prompt
@@ -189,7 +189,7 @@ if errors.As(err, &ge) && ge.Status == core.NOT_FOUND { ... }
 
 // v2
 if errors.Is(err, status.ErrNotFound) { ... }       // any NOT_FOUND
-if errors.Is(err, ai.ErrModelNotFound) { ... }      // a missing model only
+if errors.Is(err, genkit.ErrModelNotFound) { ... }  // a missing model only
 ```
 
 Define your own sentinels with `Subtype`. They keep the parent's status, so
@@ -231,8 +231,7 @@ The prompt loaders also return errors now:
 | `genkit.LoadPromptDir(g, dir, ns)` | `err := genkit.LoadPromptDir(g, dir, ns)` |
 | `genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` | `err := genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` |
 | `p := genkit.LoadPrompt(g, path, ns)` (nil on failure) | `p, err := genkit.LoadPrompt(g, path, ns)` |
-| `ai.LoadPromptDir`, `ai.LoadPromptDirFromFS` | return `error` |
-| `ai.LoadPrompt`, `ai.LoadPromptFromFS` | return `(ai.Prompt, error)` |
+| `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `p, err := genkit.LoadPromptFromFS(g, fsys, filePath, ns)` |
 
 A prompt or partial file that cannot be read or parsed used to be logged and
 skipped. Now the directory loaders, and so `Init`, stop and return an error
@@ -272,7 +271,7 @@ server (such as tests) should call `g.Close()` or `g.Shutdown(ctx)` instead.
 
 ## `Plugin.Init` returns an error
 
-For plugin authors. `core.Plugin.Init` returns `([]core.AnyAction, error)`, and
+For plugin authors. `genkit.Plugin.Init` returns `([]genkit.AnyAction, error)`, and
 `genkit.Init` fails with that error, naming the plugin. Report configuration
 problems as errors, not panics.
 
@@ -286,11 +285,11 @@ func (p *MyPlugin) Init(ctx context.Context) []api.Action {
 }
 
 // v2
-func (p *MyPlugin) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	if p.APIKey == "" {
 		return nil, errors.New("myplugin: APIKey is required")
 	}
-	return []core.AnyAction{p.newModel()}, nil
+	return []genkit.AnyAction{p.newModel()}, nil
 }
 ```
 
@@ -303,8 +302,8 @@ returned error instead.
 
 ## `DynamicPlugin.ListActions` returns an error
 
-For plugin authors. `core.DynamicPlugin.ListActions` returns
-`([]core.ActionDesc, error)`. Return a failed listing (an unreachable server, a
+For plugin authors. `genkit.DynamicPlugin.ListActions` returns
+`([]genkit.ActionDesc, error)`. Return a failed listing (an unreachable server, a
 rejected key) as an error rather than logging it and returning nothing. The
 Dev UI's action list logs the error once per run of failures and still shows
 the actions of the other plugins. Descriptors returned together with an error
@@ -323,7 +322,7 @@ func (p *MyPlugin) ListActions(ctx context.Context) []api.ActionDesc {
 }
 
 // v2
-func (p *MyPlugin) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+func (p *MyPlugin) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	ids, err := p.client.ListModels(ctx)
 	if err != nil {
 		return nil, err
@@ -333,7 +332,7 @@ func (p *MyPlugin) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 ```
 
 `compat_oai.ListChatActions` and `compat_oai.ListModelActions` also return
-`([]core.ActionDesc, error)`.
+`([]genkit.ActionDesc, error)`.
 
 `ResolveAction` is unchanged. It only builds the action, has no context, and
 must not call the network. The provider decides whether an ID exists when the
@@ -367,16 +366,16 @@ constructors are removed, and the typed ones take their names.
 | `genkit.DefineModel` | `genkit.DefineModelAction` | `genkit.DefineModel` |
 | `genkit.DefineBackgroundModel` | `genkit.DefineBackgroundModelAction` | `genkit.DefineBackgroundModel` |
 | `genkit.DefineEmbedder` | `genkit.DefineEmbedderAction` | `genkit.DefineEmbedder` |
-| `ai.NewModel` | `ai.NewModelAction` | `ai.NewModel` |
-| `ai.NewBackgroundModel` | `ai.NewBackgroundModelAction` | `ai.NewBackgroundModel` |
-| `ai.NewEmbedder` | `ai.NewEmbedderAction` | `ai.NewEmbedder` |
-| `ai.ModelFunc` | `ai.ModelActionFunc[Config]` | `ai.ModelFunc[Config]` |
-| `ai.StartModelOpFunc` | `ai.BackgroundModelActionFunc[Config]` | `ai.BackgroundModelFunc[Config]` |
-| `ai.EmbedderFunc` | `ai.EmbedderActionFunc[Config]` | `ai.EmbedderFunc[Config]` |
-| `core.NewAction` | `core.NewActionOf` | `core.NewAction` |
-| `core.NewStreamingAction` | `core.NewStreamingActionOf` | `core.NewStreamingAction` |
-| `core.NewBackgroundAction` | `core.NewBackgroundActionOf` | `core.NewBackgroundAction` |
-| `core.NewBidiAction` | `core.NewBidiActionOf` | `core.NewBidiAction` |
+| `ai.NewModel` | `ai.NewModelAction` | `genkit.NewModel` |
+| `ai.NewBackgroundModel` | `ai.NewBackgroundModelAction` | `genkit.NewBackgroundModel` |
+| `ai.NewEmbedder` | `ai.NewEmbedderAction` | `genkit.NewEmbedder` |
+| `ai.ModelFunc` | `ai.ModelActionFunc[Config]` | `genkit.ModelFunc[Config]` |
+| `ai.StartModelOpFunc` | `ai.BackgroundModelActionFunc[Config]` | `genkit.BackgroundModelFunc[Config]` |
+| `ai.EmbedderFunc` | `ai.EmbedderActionFunc[Config]` | `genkit.EmbedderFunc[Config]` |
+| `core.NewAction` | `core.NewActionOf` | `genkit.NewAction` |
+| `core.NewStreamingAction` | `core.NewStreamingActionOf` | `genkit.NewStreamingAction` |
+| `core.NewBackgroundAction` | `core.NewBackgroundActionOf` | `genkit.NewBackgroundAction` |
+| `core.NewBidiAction` | `core.NewBidiActionOf` | `genkit.NewBidiAction` |
 
 Code that already uses the typed forms only renames them. Code on the untyped
 forms adds a config parameter. `Config` is inferred from the function, and
@@ -392,18 +391,18 @@ genkit.DefineModel(g, "acme/echo", nil,
 
 // v2, config untyped as before
 genkit.DefineModel(g, "acme/echo", nil,
-	func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		...
 	})
 
 // v2, config typed and validated against its schema
 genkit.DefineModel(g, "acme/echo", nil,
-	func(ctx context.Context, req *ai.ModelRequest, cfg EchoConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	func(ctx context.Context, req *genkit.ModelRequest, cfg EchoConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		...
 	})
 ```
 
-The `core` constructors take the action type first and an options struct:
+The action constructors take the action type first and an options struct:
 
 ```go
 // v1
@@ -411,47 +410,47 @@ core.NewAction(name, atype, metadata, inputSchema, fn)
 core.NewBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
 
 // v2
-core.NewAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-core.NewBackgroundAction(atype, name, &core.BackgroundActionOptions[In, Out]{
+genkit.NewAction(atype, name, &genkit.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+genkit.NewBackgroundAction(atype, name, &genkit.BackgroundActionOptions[In, Out]{
 	Metadata: metadata, Check: checkFn, Cancel: cancelFn,
 }, startFn)
 ```
 
 ## Model, embedder, and tool arguments are sealed
 
-`ai.ModelArg`, `ai.EmbedderArg`, and `ai.ToolArg` each carry an unexported
+`genkit.ModelArg`, `genkit.EmbedderArg`, and `genkit.ToolArg` each carry an unexported
 marker method, so only the models, embedders, tools, and references of the
-`ai` package satisfy them. In v1 all three were `interface{ Name() string }`,
+`genkit` package satisfy them. In v1 all three were `interface{ Name() string }`,
 so any model, embedder, or tool fit any of them: passing a model to
-`ai.WithTools` compiled and failed at generation time with a "not found"
+`WithTools` compiled and failed at generation time with a "not found"
 error. It is now a compile error.
 
-`ai.ToolRef` is renamed to `ai.ToolArg` to match the other two.
+`ai.ToolRef` is renamed to `genkit.ToolArg` to match the other two.
 
 ```go
 // v1: compiles, fails when generating
 genkit.Generate(ctx, g, ai.WithTools(myModel))
 
 // v2: does not compile
-// cannot use myModel (variable of type *ai.Model) as ai.ToolArg value
+// cannot use myModel (variable of type *genkit.Model) as genkit.ToolArg value
 ```
 
 ## Prompts are one generic type
 
 The `ai.Prompt` interface and the `ai.DataPrompt[In, Out]` struct are merged
-into one generic type, `ai.Prompt[In, Out, Stream]`. Two aliases name its
+into one generic type, `genkit.Prompt[In, Out, Stream]`. Two aliases name its
 shapes, and the constructor sets `Stream`, so code never writes it:
 
 ```go
-type ai.TextPrompt[In any]      = ai.Prompt[In, string, *ai.ModelResponseChunk]
-type ai.DataPrompt[In, Out any] = ai.Prompt[In, Out, Out]
+type genkit.TextPrompt[In any]      = genkit.Prompt[In, string, *genkit.ModelResponseChunk]
+type genkit.DataPrompt[In, Out any] = genkit.Prompt[In, Out, Out]
 ```
 
 | v1 | v2 |
 | --- | --- |
-| `genkit.DefinePrompt(g, name, ...)` returns `ai.Prompt` | `genkit.DefinePrompt[In](g, name, ...)` returns `*ai.TextPrompt[In]` |
-| `genkit.LookupPrompt(g, name)` returns `ai.Prompt` | returns `*ai.TextPrompt[any]` |
-| `genkit.LoadPrompt`, `genkit.LoadPromptFromSource` return `ai.Prompt` | return `*ai.TextPrompt[any]` |
+| `genkit.DefinePrompt(g, name, ...)` returns `ai.Prompt` | `genkit.DefinePrompt[In](g, name, ...)` returns `*genkit.TextPrompt[In]` |
+| `genkit.LookupPrompt(g, name)` returns `ai.Prompt` | returns `*genkit.TextPrompt[any]` |
+| `genkit.LoadPrompt`, `genkit.LoadPromptFromSource` return `ai.Prompt` | return `*genkit.TextPrompt[any]` |
 | `ai.AsDataPrompt[In, Out](p)` | `genkit.LookupDataPrompt[In, Out](g, name)` |
 | `ai.WithInput(v)` | the `input` parameter of `Execute`, `ExecuteStream`, and `Render` |
 
@@ -469,7 +468,7 @@ fmt.Println(resp.Text())
 
 // v2
 p := genkit.DefinePrompt[Greeting](g, "greeting",
-	ai.WithPrompt("Write a {{style}} greeting for {{name}}."),
+	genkit.WithPrompt("Write a {{style}} greeting for {{name}}."),
 )
 text, resp, err := p.Execute(ctx, Greeting{Name: "Ana", Style: "formal"})
 fmt.Println(text)
@@ -477,7 +476,7 @@ fmt.Println(text)
 
 `DefinePrompt` needs its type parameter. Use `any` to keep a prompt untyped, and
 pass `nil` as the input of a prompt that takes none:
-`p.Execute(ctx, nil, ai.WithModelName(...))`.
+`p.Execute(ctx, nil, genkit.WithModelName(...))`.
 
 Behavior that changes:
 
@@ -485,11 +484,11 @@ Behavior that changes:
   An interface type such as `any` leaves the input untyped. `In` must be a
   struct, a pointer to one, or a map with string keys, and other types panic
   where the prompt is defined. The zero value of `In` is not a default input;
-  `ai.WithInputType` still sets one.
+  `genkit.WithInputType` still sets one.
 - **A text `ExecuteStream` fills `Output`** on the `Done` value with the
-  response text. Its chunks are still the raw `*ai.ModelResponseChunk`.
+  response text. Its chunks are still the raw `*genkit.ModelResponseChunk`.
 - **An option in the input position is an error.** On a prompt whose `In` is
-  an interface type, `p.Execute(ctx, ai.WithConfig(c))` compiles. It returns
+  an interface type, `p.Execute(ctx, genkit.WithConfig(c))` compiles. It returns
   an `INVALID_ARGUMENT` error, not a request rendered from the option.
 - **A data prompt keeps the `GenerateData` rules**: a blocked response is an
   error, and a response with no text yields the zero value. A text prompt
@@ -545,7 +544,7 @@ genkit.DefineMultipartTool(g, "chart", "Draws a chart",
 // v2
 genkit.DefineTool(g, "chart", "Draws a chart",
 	func(ctx context.Context, in ChartInput) (string, error) {
-		tool.AttachParts(ctx, ai.NewMediaPart("image/png", png))
+		tool.AttachParts(ctx, genkit.NewMediaPart("image/png", png))
 		tool.AttachMetadata(ctx, map[string]any{"source": "plotter"})
 		return "drawn", nil
 	})
@@ -554,18 +553,18 @@ genkit.DefineTool(g, "chart", "Draws a chart",
 The output schema now comes from the output type, as for any tool.
 
 On the caller side, the verbs that answer an interrupt are on the part or on
-the claimed call, and `ai.WithResume` takes both kinds of part:
+the claimed call, and `genkit.WithResume` takes both kinds of part:
 
 | v1 | v2 |
 | --- | --- |
 | `t.Restart(part, &ai.RestartOptions{...})`, `t.RestartWith(part, ...)` | `call, _ := t.Interrupted(part)` then `call.Restart(resume)` or `call.RestartWithInput(in, resume)`; or `part.ToToolRestart(resume)` |
 | `t.Respond(part, out, ...)`, `t.RespondWith(part, out, ...)` | `call.Respond(out)`, or `part.ToToolResponse(out)` |
-| `ai.WithToolRestarts(parts...)`, `ai.WithToolResponses(parts...)` | `ai.WithResume(parts...)` |
+| `ai.WithToolRestarts(parts...)`, `ai.WithToolResponses(parts...)` | `genkit.WithResume(parts...)` |
 
 Also removed: `genkit.DefineToolWithInputSchema` and
 `ai.NewToolWithInputSchema` (use `DefineTool` or `NewTool` with
-`ai.WithInputSchema` and `In = any`), `ai.MultipartToolFunc`, the `ai.ToolDef`
-alias (use `ai.Tool`), the `Respond` and `Restart` methods of the v1
+`genkit.WithInputSchema` and `In = any`), `ai.MultipartToolFunc`, the `ai.ToolDef`
+alias (use `genkit.Tool`), the `Respond` and `Restart` methods of the v1
 `ai.Tool` interface, and the option types `ai.InterruptOptions`,
 `ai.RestartOptions`, `ai.RespondOptions`, `ai.RestartWithOption`,
 `ai.RespondWithOption`, `ai.WithNewInput`, `ai.WithResumedMetadata`, and
@@ -573,12 +572,12 @@ alias (use `ai.Tool`), the `Respond` and `Restart` methods of the v1
 
 ## `RunJSON` returns the run's trace and span IDs
 
-For code that runs actions through `core.AnyAction`. `RunJSON` returns a
-`core.RunResult` value, which has the output in `Output` and the run's
+For code that runs actions through `genkit.AnyAction`. `RunJSON` returns a
+`genkit.RunResult` value, which has the output in `Output` and the run's
 `TraceID` and `SpanID`. `RunJSONWithTelemetry` and `api.ActionRunResult`,
-which it returned, are removed. `core.AnyBidiAction.RunBidiJSON` returns
-`core.RunResult` too. This applies to each action type, such as `core.Action`,
-`core.Flow`, and the model, embedder, and tool types.
+which it returned, are removed. `genkit.AnyBidiAction.RunBidiJSON` returns
+`genkit.RunResult` too. This applies to each action type, such as `genkit.Action`,
+`genkit.Flow`, and the model, embedder, and tool types.
 
 ```go
 // v1
@@ -593,7 +592,7 @@ out, traceID := res.Output, res.TraceID
 
 When `RunJSON` returns an error, the result still holds the trace and span
 IDs if the run started, and the output if the action returned output together
-with its error. `core.BidiAction.RunBidi` also returns that output with its
+with its error. `genkit.BidiAction.RunBidi` also returns that output with its
 error, the same as `Run`.
 
 ## Explicit context caching is removed
@@ -612,7 +611,7 @@ at the front of the prompt and read the hit from
 ai.WithMessages(ai.NewUserTextMessage(largeContent).WithCacheTTL(300))
 
 // v2
-ai.WithMessages(ai.NewUserTextMessage(largeContent))
+genkit.WithMessages(genkit.NewUserTextMessage(largeContent))
 ```
 
 The `cachedContent` field of `genai.GenerateContentConfig` is still rejected
@@ -622,24 +621,24 @@ with `INVALID_ARGUMENT`.
 
 The primitives are exported structs with the plain names, and the interfaces
 of the same names are removed. Constructors and lookups return the structs.
-Each one implements `core.AnyAction`, so it goes to `genkit.RegisterAction` or a
+Each one implements `genkit.AnyAction`, so it goes to `genkit.RegisterAction` or a
 plugin's `Init` result without a type assertion.
 
 | v1 interface | v1 concrete type | v2 |
 | --- | --- | --- |
-| `ai.Model` | `*ai.ModelAction` | `*ai.Model` |
-| `ai.BackgroundModel` | `*ai.BackgroundModelAction` | `*ai.BackgroundModel` |
-| `ai.Embedder` | `*ai.EmbedderAction` | `*ai.Embedder` |
-| `ai.Resource` | (unexported) | `*ai.Resource` |
-| `ai.Tool` | `*ai.ToolAction[In, Out]` | `*ai.Tool[In, Out]` |
-| | `*ai.ResumableToolAction[In, Out, Res]` | `*ai.ResumableTool[In, Out, Res]` |
+| `ai.Model` | `*ai.ModelAction` | `*genkit.Model` |
+| `ai.BackgroundModel` | `*ai.BackgroundModelAction` | `*genkit.BackgroundModel` |
+| `ai.Embedder` | `*ai.EmbedderAction` | `*genkit.Embedder` |
+| `ai.Resource` | (unexported) | `*genkit.Resource` |
+| `ai.Tool` | `*ai.ToolAction[In, Out]` | `*genkit.Tool[In, Out]` |
+| | `*ai.ResumableToolAction[In, Out, Res]` | `*genkit.ResumableTool[In, Out, Res]` |
 
 `Tool` and `ResumableTool` are generic, so a list of tools with different
-types needs a view without type parameters. That view is the `ai.AnyTool`
-interface. `ai.LookupTool`, `genkit.LookupTool`, `genkit.ListTools`,
-`ai.Hooks.Tools`, and `ai.ToolParams.Tool` use it. `AnyTool` has no `Register`
-method. A tool from a lookup is registered already, and generation registers
-the tools passed to `ai.WithTools` and `ai.Hooks.Tools` itself.
+types needs a view without type parameters. That view is the `genkit.AnyTool`
+interface. `genkit.LookupTool`, `genkit.ListTools`, `genkit.Hooks.Tools`, and
+`genkit.ToolParams.Tool` use it. `AnyTool` has no `Register` method. A tool
+from a lookup is registered already, and generation registers the tools passed
+to `genkit.WithTools` and `genkit.Hooks.Tools` itself.
 
 ```go
 // v1
@@ -647,31 +646,31 @@ var m ai.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
 action, ok := m.(api.Action)
 
 // v2
-var m *ai.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
-var action core.AnyAction = m // no assertion needed
+var m *genkit.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
+var action genkit.AnyAction = m // no assertion needed
 ```
 
 A lookup that finds nothing returns a nil pointer. Passing it to
-`ai.WithModel` or `ai.WithEmbedder` acts as if no model or embedder was set,
+`genkit.WithModel` or `genkit.WithEmbedder` acts as if no model or embedder was set,
 the same as the nil interface did in v1.
 
 ## The primitives do not expose their core action
 
 A model, background model, embedder, resource, prompt, or flow holds its
-`core.Action` in an unexported field. The methods that each type declares are
+`genkit.Action` in an unexported field. The methods that each type declares are
 its full API, and the package documentation shows all of them. These changes
 follow:
 
-- `core.Flow` has no `Action` field. Use `Run` or `Stream` on the flow, and
-  `Name`, `Desc`, or `RunJSON` where the flow is a `core.AnyAction`.
+- `genkit.Flow` has no `Action` field. Use `Run` or `Stream` on the flow, and
+  `Name`, `Desc`, or `RunJSON` where the flow is a `genkit.AnyAction`.
 - The three-argument `Run(ctx, input, cb)` is removed from the model,
   background model, and embedder types. Use the method of the type:
 
 | v1 | v2 |
 | --- | --- |
-| `(*ai.ModelAction).Run(ctx, req, cb)` | `(*ai.Model).Generate(ctx, req, cb)` |
-| `(*ai.EmbedderAction).Run(ctx, req, nil)` | `(*ai.Embedder).Embed(ctx, req)` |
-| `(*ai.BackgroundModelAction).Run(ctx, req, nil)` | `(*ai.BackgroundModel).Start(ctx, req)` |
+| `(*ai.ModelAction).Run(ctx, req, cb)` | `(*genkit.Model).Generate(ctx, req, cb)` |
+| `(*ai.EmbedderAction).Run(ctx, req, nil)` | `(*genkit.Embedder).Embed(ctx, req)` |
+| `(*ai.BackgroundModelAction).Run(ctx, req, nil)` | `(*genkit.BackgroundModel).Start(ctx, req)` |
 | `flow.Action.Run(ctx, input, cb)` | `flow.Stream(ctx, input)` |
 
 ## `core/api` is merged into `genkit`
@@ -737,21 +736,18 @@ agent through `genkit.FromContext`. Register a remote agent with
 `genkitx.NewRemoteAgent(name, url, ...).Register(r)`. A handle from
 `genkitx.LookupAgent` or `Agent.Handle` names an agent that is registered already.
 
-These other changes make the `core` API smaller:
+These other changes make the action API smaller:
 
 - `core.Middleware`, `core.Middlewares`, and `core.ChainMiddleware` are
-  removed. Wrap the function yourself, or use `ai.Middleware` for model calls.
+  removed. Wrap the function yourself, or use `genkit.Middleware` for model calls.
 - `core.ResolveActionFor` and `core.ResolveBidiActionFor` are removed. Use a
   typed lookup such as `genkit.LookupModel`, which also resolves an action
   that a dynamic plugin has not loaded yet. `genkit.LookupAction` with a key
-  from `core.KeyFromName` finds only actions that are registered already.
-- `genkit.NewFlow`, `genkit.NewStreamingFlow`, and `genkit.NewResource` are
-  removed. They only called `core.NewFlow`, `core.NewStreamingFlow`, and
-  `ai.NewResource`, which you call instead.
+  from `genkit.KeyFromName` finds only actions that are registered already.
 
 ## Flow steps take a context, and `FlowStreamValue` replaces `StreamingFlowValue`
 
-`genkit.Run` and `core.Run` pass the step's context to the function, and
+`genkit.Run` passes the step's context to the function, and
 `RunWithContext`, which did that before, is removed. Work started with that
 context nests under the step in the trace.
 
@@ -765,9 +761,9 @@ out, err := genkit.Run(ctx, "clean", func(ctx context.Context) (string, error) {
 file, err := genkit.Run(ctx, "upload", func(ctx context.Context) (*File, error) { ... })
 ```
 
-`core.StreamingFlowValue` is renamed `core.FlowStreamValue`, to match
-`ai.ModelStreamValue`, and its `Stream` field is renamed `Chunk`, to match
-`ai.StreamValue`:
+`core.StreamingFlowValue` is renamed `genkit.FlowStreamValue`, to match
+`genkit.ModelStreamValue`, and its `Stream` field is renamed `Chunk`, to match
+`genkit.GenerateStreamValue`:
 
 ```go
 // v1
@@ -793,14 +789,14 @@ the replacement that the deprecation notice gave.
 | Removed | Use |
 | --- | --- |
 | `genkit.DefineFormat(g, name, f)` | `genkit.DefineFormats(g, f)`, which takes the name from `f.Name()` |
-| `core.ActionDef`, `core.BackgroundActionDef` | `core.Action`, `core.BackgroundAction` |
-| `core.LookupActionFor` | `genkit.LookupAction(g, core.KeyFromName(typ, name))` with a type assertion, or a typed lookup such as `genkit.LookupModel` |
+| `core.ActionDef`, `core.BackgroundActionDef` | `genkit.Action`, `genkit.BackgroundAction` |
+| `core.LookupActionFor` | `genkit.LookupAction(g, genkit.KeyFromName(typ, name))` with a type assertion, or a typed lookup such as `genkit.LookupModel` |
 | `tracing.TracerProvider()`, `tracing.Tracer()` | Your own OpenTelemetry setup: `otel.SetTracerProvider`, `otel.GetTracerProvider().Tracer(...)` |
 | `tracing.WriteTelemetryImmediate`, `WriteTelemetryBatch`, `WriteTelemetryRealtime` | `tracing.SetInstrumentation(&tracing.OTelInstrumentation{}, tracing.NewDirectTelemetryInstrumentation(client))` |
 | `(*anthropic.Anthropic).DefineModel`, `(*compat_oai/anthropic.Anthropic).DefineModel`, `(*openai.OpenAI).DefineModel`, `(*googlegenai.GoogleAI).DefineModel`, `(*googlegenai.VertexAI).DefineModel` | An entry in the plugin's `Models` field |
 | `(*openai.OpenAI).DefineEmbedder`, `(*googlegenai.GoogleAI).DefineEmbedder`, `(*googlegenai.VertexAI).DefineEmbedder` | An entry in the plugin's `Embedders` field |
-| `anthropic.Model`, `(*compat_oai/anthropic.Anthropic).Model`, `(*openai.OpenAI).Model`, `(*compat_oai.OpenAICompatible).Model`, `googlegenai.GoogleAIModel`, `googlegenai.VertexAIModel` | `ai.WithModelName("provider/id")`, the plugin's `ModelRef`, or `genkit.LookupModel` |
-| `(*openai.OpenAI).Embedder`, `(*compat_oai.OpenAICompatible).Embedder`, `googlegenai.GoogleAIEmbedder`, `googlegenai.VertexAIEmbedder` | `ai.WithEmbedderName("provider/id")`, `openai.NewEmbedderRef`, or `genkit.LookupEmbedder` |
+| `anthropic.Model`, `(*compat_oai/anthropic.Anthropic).Model`, `(*openai.OpenAI).Model`, `(*compat_oai.OpenAICompatible).Model`, `googlegenai.GoogleAIModel`, `googlegenai.VertexAIModel` | `genkit.WithModelName("provider/id")`, the plugin's `ModelRef`, or `genkit.LookupModel` |
+| `(*openai.OpenAI).Embedder`, `(*compat_oai.OpenAICompatible).Embedder`, `googlegenai.GoogleAIEmbedder`, `googlegenai.VertexAIEmbedder` | `genkit.WithEmbedderName("provider/id")`, `openai.NewEmbedderRef`, or `genkit.LookupEmbedder` |
 | `anthropic.IsDefinedModel`, `(*compat_oai.OpenAICompatible).IsDefinedModel`, `IsDefinedEmbedder`, `(*googlegenai.GoogleAI).IsDefinedEmbedder`, `(*googlegenai.VertexAI).IsDefinedEmbedder` | Nothing. Configure capabilities through `Models` and `Embedders`. |
 | `googlegenai.GoogleAIModelRef(id, cfg)`, `googlegenai.VertexAIModelRef(id, cfg)` | `googlegenai.ModelRef("googleai/"+id, cfg)`, `googlegenai.ModelRef("vertexai/"+id, cfg)` |
 | `openai.EmbedderRef` (struct) | `openai.NewEmbedderRef(id, cfg)` |
@@ -890,14 +886,14 @@ import "github.com/genkit-ai/genkit-go/v2/middleware"
 
 These are also new:
 
-- `(*ai.Part).InlineData()` returns the content type and bytes of a media or
+- `(*genkit.Part).InlineData()` returns the content type and bytes of a media or
   data part whose content is an inline `data:` URL, with the part's own
-  content type first. `ai.ParseDataURL(url)` decodes a `data:` URL string.
+  content type first. `genkit.ParseDataURL(url)` decodes a `data:` URL string.
   Plugins that send inline media no longer accept an `http` or `gs` URL in its
   place: the anthropic and ollama plugins now return an error for one.
-- `ai.MergeAdjacentText(parts)` merges runs of plain text and reasoning parts,
+- `genkit.MergeAdjacentText(parts)` merges runs of plain text and reasoning parts,
   for a plugin that folds a stream into its final message.
-- `core.Version()` returns the Genkit version that the program was built
+- `genkit.Version()` returns the Genkit version that the program was built
   with.
 - `anthropic.NewModel(client, provider, name, opts)` builds a Claude model on
   any Anthropic SDK client. `plugins/vertexai/modelgarden` uses it.
@@ -934,7 +930,7 @@ keeps its schema until it moves to `schema.Provider`.
 
 ## `GenerateData` returns its output by value
 
-`GenerateData[Out]` returns `(Out, *ai.ModelResponse, error)`, the same as
+`GenerateData[Out]` returns `(Out, *genkit.ModelResponse, error)`, the same as
 `GenerateDataStream` and a data prompt's `Execute`. Out is the output type
 itself, so `GenerateData[Joke]` returns a `Joke`, not a `*Joke`.
 
@@ -943,7 +939,7 @@ itself, so `GenerateData[Joke]` returns a `Joke`, not a `*Joke`.
 joke, _, err := genkit.GenerateData[Joke](ctx, g, ai.WithPrompt("Tell a joke."))
 fmt.Println(joke.Text) // joke is a *Joke, nil when there was no output
 // v2
-joke, _, err := genkit.GenerateData[Joke](ctx, g, ai.WithPrompt("Tell a joke."))
+joke, _, err := genkit.GenerateData[Joke](ctx, g, genkit.WithPrompt("Tell a joke."))
 fmt.Println(joke.Text) // joke is a Joke, the zero value when there was no output
 ```
 
@@ -964,10 +960,10 @@ or carried a wire format only Genkit's own tools read.
 | --- | --- |
 | `genkit.Reflection*Params`, `genkit.Reflection*Response` | Unexported. They are the reflection API's wire format. |
 | `ai.ActionMetadata`, `ai.ModelInfo`, `ai.ModelReference`, `ai.PathMetadata`, `ai.TraceMetadata` | Removed. Nothing in Go built or read them. |
-| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | Takes a `core.Registry`. Applications call `genkit.GenerateOperation`. |
-| `ai.DefineGenerateAction(ctx, r)` | `ai.DefineGenerateAction(r)`, returning the concrete `*core.Action`. `genkit.Init` calls it. |
+| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | `genkit.GenerateOperation(ctx, g, ...)` |
+| `ai.DefineGenerateAction(ctx, r)` | Unexported. `genkit.Init` calls it. |
 | `tracing.NewHTTPTelemetryClient(url)` | Unexported. |
-| `ai.OutputFrom[Out](resp) Out` | `ai.OutputAs[Out](resp) (Out, error)` |
+| `ai.OutputFrom[Out](resp) Out` | `genkit.OutputAs[Out](resp) (Out, error)` |
 
 `OutputFrom` returned the zero value when the output did not parse.
 `OutputAs` returns the parse error:
@@ -976,13 +972,13 @@ or carried a wire format only Genkit's own tools read.
 // v1
 joke := ai.OutputFrom[Joke](resp)
 // v2
-joke, err := ai.OutputAs[Joke](resp)
+joke, err := genkit.OutputAs[Joke](resp)
 ```
 
 ## Operation errors are `*status.Error`
 
-`core.Operation.Error` and `ai.Operation.Error` are `*status.Error`, the same
-as `ai.ModelResponse.Error`. A failed operation keeps its status class through
+`genkit.Operation.Error` is `*status.Error`, the same as
+`genkit.ModelResponse.Error`. A failed operation keeps its status class through
 `GenerateOperation` and across the wire, so `errors.Is` works on it. The
 `error` interface field could not be decoded from JSON, and a plain error
 encoded as `{}`.
@@ -990,11 +986,11 @@ encoded as `{}`.
 | v1 | v2 |
 | --- | --- |
 | `core.Operation[Out].Error error` | `*status.Error` |
-| `ai.Operation.Error *ai.OperationError` | `*status.Error`. Read the text with `Error.Message`. |
-| `ai.OperationError` | Removed |
+| `ai.Operation.Error *ai.OperationError` | `genkit.Operation[Out].Error *status.Error`. Read the text with `Error.Message`. |
+| `ai.Operation`, `ai.OperationError` | Removed (`ModelResponse.Operation` is `*genkit.ModelOperation`) |
 
 ```go
-op, err := genkit.GenerateOperation(ctx, g, ai.WithModelName(model), ai.WithPrompt(p))
+op, err := genkit.GenerateOperation(ctx, g, genkit.WithModelName(model), genkit.WithPrompt(p))
 // ...
 if errors.Is(op.Error, status.ErrInvalidArgument) {
 	// The provider rejected the request.
@@ -1034,7 +1030,7 @@ middleware:
 | `server.Start(ctx, addr, mux)` (`plugins/server`) | `http.ListenAndServe` or your own `http.Server` |
 | `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
 | `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
-| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `core.WithActionContextValue` |
+| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `genkit.WithActionContextValue` |
 | `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` (or `firebase.NewAuthMiddleware(client, policy)`) + `firebase.AuthFromContext(ctx)`; the policy signature changes (see below) |
 
 **Before:**
@@ -1060,7 +1056,7 @@ func requireAuth(next http.Handler) http.Handler {
 			genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(core.WithActionContextValue(r.Context(), "auth", user)))
+		next.ServeHTTP(w, r.WithContext(genkit.WithActionContextValue(r.Context(), "auth", user)))
 	})
 }
 
@@ -1080,9 +1076,9 @@ library such as `github.com/rs/cors`, and allow `genkithttp.DefaultAllowedHeader
 and expose `genkithttp.DefaultExposedHeaders()` so clients can send and read
 the Genkit headers.
 
-`core.WithActionContextValue(ctx, name, v)` adds `v` to the action context,
+`genkit.WithActionContextValue(ctx, name, v)` adds `v` to the action context,
 where the Dev UI and CLI `--context` also put values. Flows read it with
-`core.ActionContextValue[T](ctx, name)`, which also converts the decoded JSON
+`genkit.ActionContextValue[T](ctx, name)`, which also converts the decoded JSON
 that a Dev UI run holds in place of your Go type. Dotprompt templates read it
 as `{{@name}}`, addressing a struct's fields by their JSON names
 (`{{@auth.uid}}`). For a value that only Go code reads, use plain
@@ -1090,7 +1086,7 @@ as `{{@name}}`, addressing a struct's fields by their JSON names
 
 ```go
 flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (string, error) {
-	user, ok := core.ActionContextValue[User](ctx, "auth")
+	user, ok := genkit.ActionContextValue[User](ctx, "auth")
 	if !ok {
 		return "", status.PublicErrorf(status.ErrUnauthenticated, "sign in required")
 	}
@@ -1160,21 +1156,18 @@ genkit.DefineFlow(g, "getOrder", func(ctx context.Context, in OrderRequest) (*Or
 
 - **The action context is read and written one value at a time.**
   `core.FromContext`, `core.WithActionContext`, and the `core.ActionContext`
-  map type are removed. Add a value with `core.WithActionContextValue` and
-  read one with `core.ActionContextValue[T]`; `ActionContextValue[any]`
+  map type are removed. Add a value with `genkit.WithActionContextValue` and
+  read one with `genkit.ActionContextValue[T]`; `ActionContextValue[any]`
   returns a value as stored. `core.FromContext` returned the stored map, so a
   flow that wrote to it changed the values its caller's context held.
-- **`core.Registry` is sealed.** Only Genkit implements it, so Genkit can add
-  a method to it in a minor release. A test that needs a registry calls
-  `genkit.Init`.
 - **`WithPlugins` accumulates.** A second `genkit.WithPlugins` option adds to
   the first instead of making `genkit.Init` return an error, so a helper can
   extend a base option list.
-- **A nil model or embedder sets nothing.** `ai.WithModel` and
-  `ai.WithEmbedder` ignore the nil `*ai.Model`, `*ai.BackgroundModel`, or
-  `*ai.Embedder` of a lookup that found nothing. It no longer replaces a model
+- **A nil model or embedder sets nothing.** `genkit.WithModel` and
+  `genkit.WithEmbedder` ignore the nil `*genkit.Model`, `*genkit.BackgroundModel`, or
+  `*genkit.Embedder` of a lookup that found nothing. It no longer replaces a model
   set by an earlier option.
-- **Tools have a typed `Run`.** `(*ai.Tool[In, Out]).Run(ctx, in)` returns an
+- **Tools have a typed `Run`.** `(*genkit.Tool[In, Out]).Run(ctx, in)` returns an
   `Out`. `RunRaw` stays for a tool looked up by name.
 - **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
   always returned false.

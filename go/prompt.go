@@ -587,7 +587,7 @@ func (p *Prompt[In, Out, Stream]) Desc() ActionDesc {
 		if inputMeta, ok := promptMeta["input"].(map[string]any); ok {
 			inputMeta = maps.Clone(inputMeta)
 			if inputSchema, ok := inputMeta["schema"].(map[string]any); ok {
-				if resolved, err := resolveSchemaMap(p.g.reg, inputSchema); err == nil {
+				if resolved, err := resolveSchema(p.g.reg, inputSchema); err == nil {
 					inputMeta["schema"] = resolved
 				}
 			}
@@ -596,7 +596,7 @@ func (p *Prompt[In, Out, Stream]) Desc() ActionDesc {
 		if outputMeta, ok := promptMeta["output"].(map[string]any); ok {
 			outputMeta = maps.Clone(outputMeta)
 			if outputSchema, ok := outputMeta["schema"].(map[string]any); ok {
-				if resolved, err := resolveSchemaMap(p.g.reg, outputSchema); err == nil {
+				if resolved, err := resolveSchema(p.g.reg, outputSchema); err == nil {
 					outputMeta["schema"] = resolved
 				}
 			}
@@ -717,7 +717,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		modelName = p.opts.Model.Name()
 	}
 
-	outputSchema, err := resolveSchemaMap(p.g.reg, p.opts.OutputSchema)
+	outputSchema, err := resolveSchema(p.g.reg, p.opts.OutputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "invalid output schema for prompt %q: %w", p.Name(), err)
 	}
@@ -1130,7 +1130,7 @@ func loadPromptDirFromFS(r *Genkit, fsys fs.FS, root, subdir, namespace string, 
 
 // LoadPromptFromFS loads a single prompt from a filesystem into the registry.
 // The fsys parameter should be an fs.FS implementation (e.g., embed.FS or os.DirFS).
-// The dir parameter specifies the directory within the filesystem where the prompt is located.
+// The filePath parameter specifies the path to the prompt file within fsys.
 func LoadPromptFromFS(g *Genkit, fsys fs.FS, filePath, namespace string) (*TextPrompt[any], error) {
 	dir, filename := path.Split(filePath)
 	if dir == "" {

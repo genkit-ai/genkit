@@ -345,29 +345,6 @@ func (a *Action[In, Out, Stream]) resolveOutputSchema() (map[string]any, error) 
 	return schema, nil
 }
 
-// resolveSchema returns schema with a "genkit:" $ref replaced by the schema
-// registered under that name. A nil schema, or one without such a reference,
-// is returned as it is. A reference to a name that is not registered is an
-// error.
-func resolveSchema(r *registry, schema map[string]any) (map[string]any, error) {
-	if schema == nil {
-		return nil, nil
-	}
-	ref, ok := schema["$ref"].(string)
-	if !ok {
-		return schema, nil
-	}
-	name, found := strings.CutPrefix(ref, "genkit:")
-	if !found {
-		return schema, nil
-	}
-	resolved := r.lookupSchema(name)
-	if resolved == nil {
-		return nil, fmt.Errorf("schema %q not found", name)
-	}
-	return resolved, nil
-}
-
 // validateOutput checks a final output value against the resolved output
 // schema.
 func (a *Action[In, Out, Stream]) validateOutput(out Out, schema map[string]any) error {

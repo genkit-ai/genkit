@@ -433,11 +433,11 @@ func (r *registry) cloneDotprompt() *dotprompt.Dotprompt {
 	return r.dotprompt.Clone()
 }
 
-// resolveSchemaMap returns schema with a "genkit:" $ref replaced by the schema
+// resolveSchema returns schema with a "genkit:" $ref replaced by the schema
 // registered under that name. A nil schema, or one without such a reference,
 // is returned as it is. A reference to a name that is not registered is an
 // error.
-func resolveSchemaMap(r *registry, schema map[string]any) (map[string]any, error) {
+func resolveSchema(r *registry, schema map[string]any) (map[string]any, error) {
 	if schema == nil {
 		return nil, nil
 	}
@@ -448,9 +448,6 @@ func resolveSchemaMap(r *registry, schema map[string]any) (map[string]any, error
 	name, found := strings.CutPrefix(ref, "genkit:")
 	if !found {
 		return schema, nil
-	}
-	if r == nil {
-		return nil, fmt.Errorf("schema %q not found", name)
 	}
 	resolved := r.lookupSchema(name)
 	if resolved == nil {

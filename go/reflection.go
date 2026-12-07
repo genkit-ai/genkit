@@ -799,10 +799,10 @@ func logListFailure(ctx context.Context, g *Genkit, plugin string, err error) {
 // the descriptor's InputSchema and OutputSchema. Unresolvable references are
 // left as-is.
 func resolveDescSchemas(r *registry, desc *ActionDesc) {
-	if resolved, err := resolveSchemaMap(r, desc.InputSchema); err == nil {
+	if resolved, err := resolveSchema(r, desc.InputSchema); err == nil {
 		desc.InputSchema = resolved
 	}
-	if resolved, err := resolveSchemaMap(r, desc.OutputSchema); err == nil {
+	if resolved, err := resolveSchema(r, desc.OutputSchema); err == nil {
 		desc.OutputSchema = resolved
 	}
 }

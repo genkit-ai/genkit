@@ -1308,7 +1308,7 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 	}
 
 	if genOpts.OutputSchema != nil {
-		resolved, err := resolveSchemaMap(r.reg, genOpts.OutputSchema)
+		resolved, err := resolveSchema(r.reg, genOpts.OutputSchema)
 		if err != nil {
 			return nil, status.Errorf(status.ErrInvalidArgument, "Generate: invalid output schema: %w", err)
 		}

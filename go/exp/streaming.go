@@ -14,16 +14,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package corex holds experimental core APIs. Import it as corex.
-//
-// It provides durable streaming: a [StreamManager] keeps the chunks and the
-// result of a streamed action run, so that a client that loses its connection
-// can subscribe again and receive the stream from the start.
-// [InMemoryStreamManager] keeps streams in memory for one instance. Serve a
-// flow with one through genkithttpx.WithStreamManager.
-//
-// APIs in this package are under active development and may change in any
-// minor version release. When an API is stable, it moves to core.
 package genkitx
 
 import (
