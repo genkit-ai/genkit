@@ -242,6 +242,18 @@ describe('jsonFormat with a scalar root', () => {
         want: null,
       },
       {
+        desc: 'NaN',
+        schema: { type: 'number' },
+        text: 'NaN',
+        want: null,
+      },
+      {
+        desc: 'Infinity',
+        schema: { type: 'number' },
+        text: '-Infinity',
+        want: null,
+      },
+      {
         desc: 'prose',
         schema: { type: 'number' },
         text: 'The answer is 42.',
@@ -291,14 +303,19 @@ describe('jsonFormat with a scalar root', () => {
     assert.ok(Date.now() - start < 500, `took ${Date.now() - start}ms`);
   });
 
-  it('leaves chunks to the final message', () => {
-    const parser = jsonFormatter.handler({ type: 'number' });
-    const chunk = new GenerateResponseChunk(
-      { index: 0, role: 'model', content: [{ text: '4' }] },
-      { index: 0, role: 'model', previousChunks: [] }
-    );
-    assert.strictEqual(parser.parseChunk!(chunk), null);
-  });
+  for (const [desc, schema, text] of [
+    ['a partial number', { type: 'number' }, '4'],
+    ['brackets in a string answer', { type: 'string' }, "'[1,2]'"],
+  ] as const) {
+    it(`leaves chunks to the final message: ${desc}`, () => {
+      const parser = jsonFormatter.handler(schema);
+      const chunk = new GenerateResponseChunk(
+        { index: 0, role: 'model', content: [{ text }] },
+        { index: 0, role: 'model', previousChunks: [] }
+      );
+      assert.strictEqual(parser.parseChunk!(chunk), null);
+    });
+  }
 });
 
 describe('jsonFormat e2e', () => {

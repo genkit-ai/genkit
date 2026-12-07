@@ -41,9 +41,10 @@ ${JSON.stringify(schema)}
     const scalar = hasScalarRoot(schema);
     return {
       // A scalar root is left to the final message: any prefix of a number
-      // is a number too, so a partial scalar can't be told from a whole one.
+      // is a number too, so a partial scalar can't be told from a whole one,
+      // and brackets inside a string answer aren't the output.
       parseChunk: (chunk) => {
-        return extractJson(chunk.accumulatedText);
+        return scalar ? null : extractJson(chunk.accumulatedText);
       },
 
       parseMessage: (message) => {
@@ -89,18 +90,24 @@ function hasScalarRoot(schema?: JSONSchema): boolean {
   return values.length > 0 && values.every(hasScalarRoot);
 }
 
-/** `text`, without whitespace or a code fence around it, as one JSON value. */
+/**
+ * `text`, without whitespace or a code fence around it, as one JSON value.
+ * JSON5, as extractJson uses, but NaN and Infinity are refused: JSON has no
+ * way to write them, so they'd come back as null.
+ */
 function parseWholeText(text: string): unknown {
   const trimmed = text.trim();
   // Any language tag, kept apart from the value by whitespace so ```true```
   // still reads as true. One unbounded group keeps the match linear; JSON5
   // ignores the whitespace around the value.
   const fenced = /^```(?:[A-Za-z][\w-]*(?=\s))?([\s\S]*)```$/.exec(trimmed);
+  let value: unknown;
   try {
-    return JSON5.parse(fenced ? fenced[1] : trimmed);
+    value = JSON5.parse(fenced ? fenced[1] : trimmed);
   } catch {
     return null;
   }
+  return typeof value === 'number' && !Number.isFinite(value) ? null : value;
 }
 
 function isScalar(value: unknown): boolean {
