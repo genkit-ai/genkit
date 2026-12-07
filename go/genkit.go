@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -110,9 +111,13 @@ type Genkit struct {
 	// once at warning level rather than on every poll.
 	listFailing sync.Map
 
-	// reflectionMu guards reflectionStop so Close/Shutdown runs it at most once.
-	reflectionMu   sync.Mutex
+	// shutdownMu guards reflectionStop and closePlugins so Close/Shutdown
+	// stops each at most once.
+	shutdownMu     sync.Mutex
 	reflectionStop func(context.Context) error
+	// closePlugins are the initialized plugins, in initialization order,
+	// that Shutdown stops (see [shutdownPlugin]).
+	closePlugins []core.Plugin
 }
 
 var _ io.Closer = (*Genkit)(nil)
@@ -371,6 +376,15 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	r := registry.New()
 	g = &Genkit{reg: r}
 
+	// A failed Init stops what it started: the plugins initialized so far and
+	// the reflection server. A panic is recovered above, after this runs.
+	started := g
+	defer func() {
+		if err != nil {
+			_ = started.Close()
+		}
+	}()
+
 	for _, plugin := range gOpts.Plugins {
 		logger.Debug(ctx, "initializing plugin", "plugin", plugin.Name())
 		pluginStart := time.Now()
@@ -378,6 +392,7 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("genkit.Init: plugin %q: %w", plugin.Name(), err)
 		}
+		g.closePlugins = append(g.closePlugins, plugin)
 		for _, action := range actions {
 			registry.Register(r, action)
 		}
@@ -443,20 +458,49 @@ func Init(ctx context.Context, opts ...GenkitOption) (g *Genkit, err error) {
 	return g, nil
 }
 
-// Shutdown gracefully stops background resources owned by g, including the
-// Reflection API server and its runtime discovery file, waiting until shutdown
-// finishes or ctx expires. Calling Shutdown more than once is a no-op.
+// Shutdown gracefully stops background resources owned by g, waiting until
+// shutdown finishes or ctx expires: the Reflection API server and its runtime
+// discovery file, and then the plugins, in the reverse of the order they were
+// initialized in. A plugin takes part by implementing
+// Shutdown(context.Context) error, or [io.Closer] when it needs no deadline;
+// an MCP client, for example, stops the server processes it started. Calling
+// Shutdown more than once is a no-op.
 func (g *Genkit) Shutdown(ctx context.Context) error {
 	if g == nil {
 		return nil
 	}
-	g.reflectionMu.Lock()
+	g.shutdownMu.Lock()
 	stop := g.reflectionStop
 	g.reflectionStop = nil
-	g.reflectionMu.Unlock()
+	plugins := g.closePlugins
+	g.closePlugins = nil
+	g.shutdownMu.Unlock()
 
+	var errs []error
 	if stop != nil {
-		return stop(ctx)
+		errs = append(errs, stop(ctx))
+	}
+	for _, p := range slices.Backward(plugins) {
+		if err := shutdownPlugin(ctx, p); err != nil {
+			errs = append(errs, fmt.Errorf("plugin %q: %w", p.Name(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// pluginShutdowner is implemented by plugins that release resources with a
+// deadline when Genkit shuts down.
+type pluginShutdowner interface {
+	Shutdown(ctx context.Context) error
+}
+
+// shutdownPlugin shuts p down, if it has anything to release.
+func shutdownPlugin(ctx context.Context, p core.Plugin) error {
+	switch p := p.(type) {
+	case pluginShutdowner:
+		return p.Shutdown(ctx)
+	case io.Closer:
+		return p.Close()
 	}
 	return nil
 }

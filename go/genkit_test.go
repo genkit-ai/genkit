@@ -27,6 +27,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestStreamFlow(t *testing.T) {
@@ -499,6 +500,61 @@ func TestInitReturnsErrors(t *testing.T) {
 				t.Error("Init() returned a Genkit alongside its error")
 			}
 		})
+	}
+}
+
+// closingPlugin records when Genkit closes it.
+type closingPlugin struct {
+	name string
+	log  *[]string
+}
+
+func (p *closingPlugin) Name() string { return p.name }
+
+func (p *closingPlugin) Init(context.Context) ([]core.AnyAction, error) { return nil, nil }
+
+func (p *closingPlugin) Close() error {
+	*p.log = append(*p.log, "close "+p.name)
+	return nil
+}
+
+// deadlinePlugin records when Genkit shuts it down; it is also an io.Closer.
+type deadlinePlugin struct{ closingPlugin }
+
+func (p *deadlinePlugin) Shutdown(ctx context.Context) error {
+	*p.log = append(*p.log, "shutdown "+p.name)
+	return errors.New("stuck")
+}
+
+func TestShutdownStopsPlugins(t *testing.T) {
+	var log []string
+	g, err := Init(context.Background(), WithPlugins(
+		&closingPlugin{name: "a", log: &log},
+		core.Plugin(&pluginWithTool{}),
+		&deadlinePlugin{closingPlugin{name: "b", log: &log}},
+	))
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	err = g.Shutdown(context.Background())
+	if err == nil || !strings.Contains(err.Error(), `plugin "b": stuck`) {
+		t.Errorf("Shutdown() error = %v, want the error of plugin b", err)
+	}
+	if err := g.Close(); err != nil {
+		t.Errorf("second Close() = %v, want nil", err)
+	}
+	// Reverse order, each once, Shutdown preferred over Close.
+	if diff := cmp.Diff([]string{"shutdown b", "close a"}, log); diff != "" {
+		t.Errorf("shutdown calls (-want +got):\n%s", diff)
+	}
+
+	log = nil
+	_, err = Init(context.Background(), WithPlugins(&closingPlugin{name: "a", log: &log}, failingPlugin{}))
+	if err == nil {
+		t.Fatal("Init() succeeded, want the failing plugin's error")
+	}
+	if diff := cmp.Diff([]string{"close a"}, log); diff != "" {
+		t.Errorf("shutdown calls after a failed Init (-want +got):\n%s", diff)
 	}
 }
 

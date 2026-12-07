@@ -22,6 +22,13 @@ import "context"
 // Plugins are typically used to integrate external services like model providers,
 // vector databases, or monitoring tools.
 // They are registered and initialized via genkit.WithPlugins during genkit.Init.
+//
+// A plugin that holds resources, such as connections or child processes,
+// releases them when Genkit shuts down by also implementing
+// Shutdown(context.Context) error, or io.Closer when it needs no deadline.
+// genkit.Genkit.Shutdown calls it on each initialized plugin, in the reverse of
+// the order they were initialized in, and so does a genkit.Init that fails
+// after the plugin was initialized.
 type Plugin interface {
 	// Name returns the unique identifier for the plugin.
 	// This name is used for registration and lookup.
@@ -29,6 +36,8 @@ type Plugin interface {
 	// Init initializes the plugin and returns the actions to register. It is
 	// called once during genkit.Init, which fails with any error it returns.
 	// Report configuration problems, such as a missing API key, as errors.
+	// A plugin whose Init fails is not shut down: release anything it
+	// started before returning the error.
 	Init(ctx context.Context) ([]AnyAction, error)
 }
 
