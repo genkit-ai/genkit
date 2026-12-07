@@ -8,7 +8,7 @@ Demonstrates serving Genkit flows from Next.js App Router route handlers with
 | Feature | Flow | Description |
 |---------|------|-------------|
 | Joke Generation | `tellJoke` | Streaming joke generation via Next.js API route |
-| Next.js App Router | `actionHandler()` | `export const POST = actionHandler(flow, { public: true })` in `app/api/joke/route.ts` |
+| Next.js App Router | `actionHandler()` | `export const POST = actionHandler(flow, { public: true })` in `src/app/api/joke/route.ts` |
 | Streaming | `generateStream` | Token-by-token streaming in Next.js |
 
 ## Setup
