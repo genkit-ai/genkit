@@ -50,6 +50,11 @@ import {
 } from '../../../src/core/index.js';
 import { initNodeFeatures } from '../../../src/core/node.js';
 import { Registry } from '../../../src/core/registry.js';
+import {
+  configureInstrumentation,
+  resetInstrumentation,
+} from '../../../src/core/tracing.js';
+import { TestInstrumentation } from '../../core/utils.js';
 
 initNodeFeatures();
 
@@ -2080,6 +2085,27 @@ describe('generate failures', () => {
         runAction({ model: 'does-not-exist', prompt: 'go' }),
         { status: 'NOT_FOUND' }
       );
+    });
+
+    it('marks the /util/generate span as error on post-resolution failures', async () => {
+      defineModel(registry, { name: 'censor' }, async () => ({
+        finishReason: 'blocked',
+        finishMessage: 'safety',
+      }));
+      const recorder = new TestInstrumentation();
+      configureInstrumentation(recorder);
+      try {
+        const res = await runAction({ model: 'censor', prompt: 'go' });
+        assert.strictEqual(res.finishReason, 'blocked');
+        assert.strictEqual(res.error?.status, 'FAILED_PRECONDITION');
+        const actionSpan = recorder.exportedSpans.find(
+          (s) => s.attributes['genkit:key'] === '/util/generate'
+        );
+        assert.ok(actionSpan, 'expected /util/generate span');
+        assert.strictEqual(actionSpan.attributes['genkit:state'], 'error');
+      } finally {
+        resetInstrumentation();
+      }
     });
   });
 });

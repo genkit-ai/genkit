@@ -368,6 +368,52 @@ describe('GenerateResponse', () => {
         response.assertValidSchema(request);
       });
     });
+
+    it('still fails validation for invalid JSON on a nullable schema when error is set', () => {
+      const schema = z.object({ a: z.number() }).nullable();
+      const request: GenerateRequest = {
+        messages: [],
+        output: { schema: toJsonSchema({ schema }) },
+      };
+      const response = new GenerateResponse(
+        {
+          message: {
+            role: 'model',
+            content: [{ text: '{"a": "not a number"}' }],
+          },
+          finishReason: 'stop',
+          error: { status: 'INVALID_ARGUMENT', message: 'schema mismatch' },
+        },
+        { request }
+      );
+
+      assert.strictEqual(response.output, null);
+      assert.throws(() => response.assertValidSchema());
+      assert.strictEqual(response.isValid(), false);
+    });
+
+    it('keeps a valid JSON reply valid when a model wrote error on it', () => {
+      const schema = z.object({ a: z.number() });
+      const request: GenerateRequest = {
+        messages: [],
+        output: { schema: toJsonSchema({ schema }) },
+      };
+      const response = new GenerateResponse(
+        {
+          message: {
+            role: 'model',
+            content: [{ text: '{"a": 1}' }],
+          },
+          finishReason: 'stop',
+          error: { status: 'RATE_LIMITED', message: 'slow down' },
+        },
+        { request }
+      );
+
+      assert.strictEqual(response.output, null);
+      assert.doesNotThrow(() => response.assertValidSchema());
+      assert.strictEqual(response.isValid(), true);
+    });
   });
 
   describe('#toolRequests()', () => {

@@ -158,7 +158,7 @@ describe('ollama models', () => {
     ]);
   });
 
-  it('should throw for primitive tools', async () => {
+  it('should report error for primitive tools', async () => {
     const get_current_weather = ai.defineTool(
       {
         name: 'get_current_weather',
@@ -180,13 +180,13 @@ describe('ollama models', () => {
       }
     );
 
-    await assert.rejects(async () => {
-      await ai.generate({
-        model: 'ollama/test-model',
-        prompt: 'Hello',
-        tools: [get_current_weather, fooz],
-      });
+    const res = await ai.generate({
+      model: 'ollama/test-model',
+      prompt: 'Hello',
+      tools: [get_current_weather, fooz],
     });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.ok(res.error);
   });
 });
 

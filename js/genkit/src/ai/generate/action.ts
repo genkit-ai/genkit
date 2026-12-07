@@ -25,7 +25,11 @@ import {
 } from '../../core/index.js';
 import { logger } from '../../core/logging.js';
 import { Registry } from '../../core/registry.js';
-import { SPAN_TYPE_ATTR, runInNewSpan } from '../../core/tracing.js';
+import {
+  SPAN_TYPE_ATTR,
+  recordSpanError,
+  runInNewSpan,
+} from '../../core/tracing.js';
 import {
   injectInstructions,
   resolveFormat,
@@ -124,9 +128,12 @@ export function defineGenerateAction(registry: Registry): GenerateAction {
           : generateFn());
       } catch (e) {
         // Post-resolution failures return the partial response, matching
-        // generate(). Pre-resolution failures still throw.
+        // generate(). Record the failure on the action span (error status and
+        // exception event) so traces reflect it. Pre-resolution failures still
+        // throw.
         const failure = loopFailureOf(record, e);
         if (failure) {
+          recordSpanError(e);
           return failure.partial.toJSON();
         }
         throw e;

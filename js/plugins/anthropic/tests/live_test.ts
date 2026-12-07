@@ -471,60 +471,54 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     }
   });
 
-  it('should throw descriptive error for invalid image media types in document content', async () => {
+  it('should report descriptive error for invalid image media types in document content', async () => {
     const ai = genkit({
       plugins: [anthropic({ apiKey: API_KEY, apiVersion: 'beta' })],
     });
 
-    // Test that invalid media type throws descriptive error
-    await assert.rejects(
-      async () => {
-        await ai.generate({
-          model: anthropic.model('claude-sonnet-5-5'),
-          messages: [
-            {
-              role: 'user',
-              content: [
-                anthropicDocument({
-                  source: {
-                    type: 'content',
-                    content: [
-                      {
-                        type: 'image',
-                        source: {
-                          type: 'base64',
-                          mediaType: 'image/bmp', // Invalid - not supported
-                          data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-                        },
-                      },
-                    ],
+    const res = await ai.generate({
+      model: anthropic.model('claude-sonnet-5-5'),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            anthropicDocument({
+              source: {
+                type: 'content',
+                content: [
+                  {
+                    type: 'image',
+                    source: {
+                      type: 'base64',
+                      mediaType: 'image/bmp', // Invalid - not supported
+                      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+                    },
                   },
-                  citations: { enabled: true },
-                }),
-                { text: 'What is in this image?' },
-              ],
-            },
+                ],
+              },
+              citations: { enabled: true },
+            }),
+            { text: 'What is in this image?' },
           ],
-        });
-      },
-      (error: Error) => {
-        assert.ok(
-          error.message.includes('Unsupported image media type'),
-          'Error should mention unsupported media type'
-        );
-        assert.ok(
-          error.message.includes('image/bmp'),
-          'Error should include the invalid media type'
-        );
-        assert.ok(
-          error.message.includes('image/jpeg') ||
-            error.message.includes('image/png') ||
-            error.message.includes('image/gif') ||
-            error.message.includes('image/webp'),
-          'Error should include supported types'
-        );
-        return true;
-      }
+        },
+      ],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    const message = res.error?.message ?? '';
+    assert.ok(
+      message.includes('Unsupported image media type'),
+      'Error should mention unsupported media type'
+    );
+    assert.ok(
+      message.includes('image/bmp'),
+      'Error should include the invalid media type'
+    );
+    assert.ok(
+      message.includes('image/jpeg') ||
+        message.includes('image/png') ||
+        message.includes('image/gif') ||
+        message.includes('image/webp'),
+      'Error should include supported types'
     );
   });
 

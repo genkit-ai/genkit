@@ -148,7 +148,11 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
    */
   assertValidSchema(request?: GenerateRequest): void {
     if (request?.output?.schema || this.request?.output?.schema) {
-      const o = this.output;
+      // Read the raw parsed message output rather than `this.output`, which
+      // returns `null` whenever `this.error` is set (otherwise a nullable
+      // schema would pass after a failure and a model-written error on valid
+      // JSON would fail validation).
+      const o = this.message?.output ?? null;
       parseSchema(o, {
         jsonSchema: request?.output?.schema || this.request?.output?.schema,
       });
