@@ -347,9 +347,9 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 				g = nil
 			}
 			if e, ok := rec.(error); ok {
-				err = fmt.Errorf("genkit.Init: %w", e)
+				err = fmt.Errorf("Init: %w", e)
 			} else {
-				err = fmt.Errorf("genkit.Init: %v", rec)
+				err = fmt.Errorf("Init: %v", rec)
 			}
 		}
 	}()
@@ -359,7 +359,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	gOpts := &genkitOptions{}
 	for _, opt := range opts {
 		if err := opt.apply(gOpts); err != nil {
-			return nil, fmt.Errorf("genkit.Init: error applying options: %w", err)
+			return nil, fmt.Errorf("Init: error applying options: %w", err)
 		}
 	}
 
@@ -368,7 +368,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	// silently falling back. Resolved once here and shared with logging setup.
 	reflectCfg, err := resolveReflectionConfig(os.Getenv, gOpts.ReflectionPort)
 	if err != nil {
-		return nil, fmt.Errorf("genkit.Init: %w", err)
+		return nil, fmt.Errorf("Init: %w", err)
 	}
 	configureLoggingOnce.Do(func() { configureLogging(reflectCfg.enabled()) })
 
@@ -380,7 +380,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 		pluginStart := time.Now()
 		actions, err := plugin.Init(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("genkit.Init: plugin %q: %w", plugin.Name(), err)
+			return nil, fmt.Errorf("Init: plugin %q: %w", plugin.Name(), err)
 		}
 		for _, action := range actions {
 			registerAction(g, action)
@@ -390,7 +390,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 		if mp, ok := plugin.(MiddlewarePlugin); ok {
 			descs, err := mp.Middlewares(ctx)
 			if err != nil {
-				return nil, fmt.Errorf("genkit.Init: plugin %q Middlewares failed: %w", plugin.Name(), err)
+				return nil, fmt.Errorf("Init: plugin %q Middlewares failed: %w", plugin.Name(), err)
 			}
 			for _, d := range descs {
 				r.registerValue(base.MiddlewareRegistryPrefix+d.Name, d)
@@ -410,10 +410,10 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 			dir = "prompts"
 		}
 		if err := LoadPromptDirFromFS(g, gOpts.PromptFS, dir, ""); err != nil {
-			return nil, fmt.Errorf("genkit.Init: %w", err)
+			return nil, fmt.Errorf("Init: %w", err)
 		}
 	} else if err := loadPromptDirOS(g, gOpts.PromptDir, ""); err != nil {
-		return nil, fmt.Errorf("genkit.Init: %w", err)
+		return nil, fmt.Errorf("Init: %w", err)
 	}
 
 	r.registerValue(base.DefaultModelKey, gOpts.DefaultModel)
@@ -427,13 +427,13 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 				Secret: reflectCfg.secret,
 			})
 			if err != nil {
-				return nil, fmt.Errorf("genkit.Init: reflection server startup failed: %w", err)
+				return nil, fmt.Errorf("Init: reflection server startup failed: %w", err)
 			}
 			g.reflectionStop = srv.shutdown
 		} else {
 			srv, err := startReflectionServer(ctx, g, reflectCfg)
 			if err != nil {
-				return nil, fmt.Errorf("genkit.Init: reflection server startup failed: %w", err)
+				return nil, fmt.Errorf("Init: reflection server startup failed: %w", err)
 			}
 			g.reflectionStop = srv.shutdown
 		}

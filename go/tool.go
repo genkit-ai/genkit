@@ -252,7 +252,7 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 // A tool that pauses generation to ask the caller something is made with
 // [NewResumableTool] instead, which hands it the caller's answer.
 func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
-	return newTool[In, Out, map[string]any]("genkit.NewTool", name, description, opts, fn)
+	return newTool[In, Out, map[string]any]("NewTool", name, description, opts, fn)
 }
 
 // NewResumableTool creates a new unregistered [ResumableTool]: a
@@ -278,7 +278,7 @@ func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts .
 // follows In's rules, so a field the caller may leave unset needs an omitempty
 // tag.
 func NewResumableTool[In, Out, Res any](name, description string, fn ResumableToolFunc[In, Out, Res], opts ...ToolOption) *ResumableTool[In, Out, Res] {
-	const ctor = "genkit.NewResumableTool"
+	const ctor = "NewResumableTool"
 	requireObjectTypeParam[Res](ctor, name, "the resume type Res")
 	resumeSchema := resumeSchemaFor[Res]()
 	return newTool[In, Out, Res](ctor, name, description, opts, func(ctx context.Context, input In) (Out, error) {

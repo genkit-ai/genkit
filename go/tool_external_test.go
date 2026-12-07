@@ -1066,8 +1066,8 @@ func TestResumableTool_OutputSchemaOptions(t *testing.T) {
 			t.Fatal("expected panic for an output schema option with concrete Out")
 		}
 		err, ok := r.(error)
-		if !ok || !strings.Contains(err.Error(), "genkit.NewResumableTool") {
-			t.Errorf("panic = %v, want it to name genkit.NewResumableTool", r)
+		if !ok || !strings.Contains(err.Error(), "NewResumableTool") {
+			t.Errorf("panic = %v, want it to name NewResumableTool", r)
 		}
 	}()
 	genkit.NewResumableTool("t", "d",
@@ -1639,8 +1639,8 @@ func TestNewResumableTool_RejectsNonObjectResumeType(t *testing.T) {
 					t.Fatalf("expected a panic defining a tool whose resume type is %s", tc.name)
 				}
 				err, ok := r.(error)
-				if !ok || !strings.Contains(err.Error(), "genkit.NewResumableTool") || !strings.Contains(err.Error(), "JSON object") {
-					t.Errorf("panic = %v, want it to name genkit.NewResumableTool and the JSON object constraint", r)
+				if !ok || !strings.Contains(err.Error(), "NewResumableTool") || !strings.Contains(err.Error(), "JSON object") {
+					t.Errorf("panic = %v, want it to name NewResumableTool and the JSON object constraint", r)
 				}
 			}()
 			tc.define()
