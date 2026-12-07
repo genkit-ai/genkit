@@ -78,6 +78,9 @@ type Client struct {
 	// tools caches the server's tools while the server notifies changes to
 	// them; nil when nothing is cached.
 	tools []*sdk.Tool
+	// toolsChanges counts the server's notices that its tools changed, so
+	// that a list fetched before a notice is not kept.
+	toolsChanges uint64
 
 	progress progressRoutes
 	subs     subscriptions
@@ -128,6 +131,7 @@ func (c *Client) sdkOptions() *sdk.ClientOptions {
 		ToolListChangedHandler: func(ctx context.Context, _ *sdk.ToolListChangedRequest) {
 			c.mu.Lock()
 			c.tools = nil
+			c.toolsChanges++
 			c.mu.Unlock()
 		},
 		ResourceUpdatedHandler: func(ctx context.Context, req *sdk.ResourceUpdatedNotificationRequest) {

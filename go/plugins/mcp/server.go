@@ -165,10 +165,13 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 	sopts := &sdk.ServerOptions{Instructions: o.instructions, Logger: sdkLogger}
 	if slices.ContainsFunc(o.tools, func(t ai.ToolArg) bool { _, ok := t.(ai.Toolset); return ok }) {
 		// The SDK declares tools only once one is added, and the tools of
-		// toolsets are added when a client first lists them.
+		// toolsets are added when a client first lists them. The server
+		// learns of a change to a toolset only when a client lists tools
+		// again, so it does not promise to notify changes: clients must not
+		// keep a list of its tools.
 		sopts.Capabilities = &sdk.ServerCapabilities{
 			Logging: &sdk.LoggingCapabilities{},
-			Tools:   &sdk.ToolCapabilities{ListChanged: true},
+			Tools:   &sdk.ToolCapabilities{ListChanged: false},
 		}
 	}
 	s := &Server{

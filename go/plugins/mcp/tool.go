@@ -96,6 +96,7 @@ func (c *Client) listTools(ctx context.Context) ([]*sdk.Tool, error) {
 	}
 	c.mu.Lock()
 	cached, ok := c.tools, c.tools != nil && c.session == s
+	changes := c.toolsChanges
 	c.mu.Unlock()
 	if ok {
 		return cached, nil
@@ -115,7 +116,7 @@ func (c *Client) listTools(ctx context.Context) ([]*sdk.Tool, error) {
 	}
 	if caps.Tools.ListChanged {
 		c.mu.Lock()
-		if c.session == s {
+		if c.session == s && c.toolsChanges == changes {
 			c.tools = defs
 		}
 		c.mu.Unlock()
