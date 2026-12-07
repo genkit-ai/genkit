@@ -875,12 +875,11 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 				},
 			})
 		} else if part.IsToolResponse() {
-			toolResp := part.ToolResponse
-			outputJSON, err := json.Marshal(toolResp.Output)
+			output, err := toolOutputText(part.ToolResponse.Output)
 			if err != nil {
-				return nil, fmt.Errorf("failed to marshal tool response: %v", err)
+				return nil, err
 			}
-			contentBuilder.WriteString(string(outputJSON))
+			contentBuilder.WriteString(output)
 		} else if part.IsReasoning() {
 			contentBuilder.WriteString(part.Text)
 		} else {
@@ -938,11 +937,11 @@ func toolMessages(parts []*ai.Part) ([]*ollamaMessage, error) {
 			}
 		}
 		if resp.Output != nil || len(text) == 0 {
-			output, err := json.Marshal(resp.Output)
+			output, err := toolOutputText(resp.Output)
 			if err != nil {
-				return nil, fmt.Errorf("failed to marshal tool response: %v", err)
+				return nil, err
 			}
-			text = slices.Insert(text, 0, string(output))
+			text = slices.Insert(text, 0, output)
 		}
 		messages = append(messages, &ollamaMessage{
 			Role:     roleMapping[ai.RoleTool],
@@ -1184,4 +1183,17 @@ func parseThinking(content string) (string, string) {
 
 	rest := thinkingRegex.ReplaceAllString(content, "")
 	return strings.Join(thinkingParts, "\n\n"), strings.TrimSpace(rest)
+}
+
+// toolOutputText returns the text of a tool's output for its tool message: a
+// string as it is, as in the JS plugin, and any other value as JSON.
+func toolOutputText(output any) (string, error) {
+	if s, ok := output.(string); ok {
+		return s, nil
+	}
+	b, err := json.Marshal(output)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal tool response: %v", err)
+	}
+	return string(b), nil
 }

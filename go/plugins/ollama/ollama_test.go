@@ -1453,4 +1453,17 @@ func TestGenerateSendsToolResponseContent(t *testing.T) {
 	if got := body.Messages[len(body.Messages)-1]["content"]; got != "first\n\nsecond" {
 		t.Errorf("tool message content = %q, want %q", got, "first\n\nsecond")
 	}
+
+	// A string output is sent as it is, not as JSON.
+	_, err = g.generate(t.Context(), &ai.ModelRequest{Messages: []*ai.Message{
+		ai.NewUserTextMessage("weather"),
+		ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Name: "weather", Input: map[string]any{}})),
+		ai.NewMessage(ai.RoleTool, nil, ai.NewToolResponsePart(&ai.ToolResponse{Name: "weather", Output: "sunny"})),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+	if got := body.Messages[len(body.Messages)-1]["content"]; got != "sunny" {
+		t.Errorf("tool message content = %q, want %q", got, "sunny")
+	}
 }
