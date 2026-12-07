@@ -14,8 +14,13 @@
  * limitations under the License.
  */
 
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import * as path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  flushStream,
   isInteractive,
   isStderrTTY,
   writeStderr,
@@ -154,4 +159,110 @@ describe('TTY and interactivity helpers', () => {
       expect(isInteractive()).toBe(expected);
     }
   );
+});
+
+describe('flushStream', () => {
+  it('resolves immediately when stream is already destroyed or ended', async () => {
+    const writeSpy = vi.fn();
+    const destroyed = Object.assign(new EventEmitter(), {
+      destroyed: true,
+      write: writeSpy,
+    });
+    const ended = Object.assign(new EventEmitter(), {
+      writableEnded: true,
+      write: writeSpy,
+    });
+
+    await flushStream(destroyed);
+    await flushStream(ended);
+
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it('waits for queued writes to invoke the flush callback', async () => {
+    let flushCallback: (() => void) | undefined;
+    const stream = Object.assign(new EventEmitter(), {
+      write: (_chunk: string, cb?: () => void) => {
+        flushCallback = cb;
+        return false;
+      },
+    });
+
+    let resolved = false;
+    const promise = flushStream(stream).then(() => {
+      resolved = true;
+    });
+
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    flushCallback?.();
+    await promise;
+    expect(resolved).toBe(true);
+  });
+
+  it('resolves cleanly when the stream emits an error (e.g. EPIPE)', async () => {
+    const stream = Object.assign(new EventEmitter(), {
+      write: () => false,
+    });
+
+    const promise = flushStream(stream);
+    stream.emit('error', Object.assign(new Error('EPIPE'), { code: 'EPIPE' }));
+
+    await expect(promise).resolves.toBeUndefined();
+  });
+
+  it('resolves cleanly when write throws synchronously', async () => {
+    const stream = Object.assign(new EventEmitter(), {
+      write: () => {
+        throw new Error('stream closed');
+      },
+    });
+
+    await expect(flushStream(stream)).resolves.toBeUndefined();
+  });
+});
+
+describe('flushStdio', () => {
+  it('flushes > 64 KB piped stdout completely before process.exit()', async () => {
+    const cliRoot = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../..'
+    );
+    const outputModuleUrl = pathToFileURL(
+      path.join(cliRoot, 'src/utils/output.ts')
+    ).href;
+    const payloadLength = 256 * 1024;
+    const script = [
+      `import { writeStdout, flushStdio } from ${JSON.stringify(outputModuleUrl)};`,
+      `const payload = JSON.stringify({ data: 'x'.repeat(${payloadLength}) });`,
+      'writeStdout(payload);',
+      'await flushStdio();',
+      'process.exit(0);',
+    ].join('\n');
+
+    const child = spawn(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+
+    // Delay draining stdout so the child fills the 64 KB OS pipe buffer and
+    // must wait for backpressure to drain before process.exit(0).
+    await new Promise((r) => setTimeout(r, 50));
+
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    const exitCode = await new Promise<number | null>((resolve) => {
+      child.on('close', resolve);
+    });
+
+    expect(exitCode).toBe(0);
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+      data: string;
+    };
+    expect(parsed.data).toHaveLength(payloadLength);
+  });
 });

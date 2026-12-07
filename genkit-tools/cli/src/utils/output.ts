@@ -53,3 +53,52 @@ export function isInteractive(): boolean {
     !process.argv.includes('--non-interactive')
   );
 }
+
+/**
+ * Minimal writable stream contract needed by {@link flushStream}.
+ */
+export interface FlushableStream {
+  destroyed?: boolean;
+  writableEnded?: boolean;
+  write(chunk: string, cb?: (err?: Error | null) => void): boolean;
+  once(event: string, listener: (...args: unknown[]) => void): unknown;
+  off(event: string, listener: (...args: unknown[]) => void): unknown;
+}
+
+/**
+ * Waits for all queued writes on a writable stream to flush to the underlying
+ * file descriptor or pipe. Safe to call on already-closed or broken pipes.
+ */
+export function flushStream(stream: FlushableStream): Promise<void> {
+  if (stream.destroyed || stream.writableEnded) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      stream.off('close', done);
+      stream.off('error', done);
+      resolve();
+    };
+    stream.once('close', done);
+    stream.once('error', done);
+    try {
+      stream.write('', done);
+    } catch {
+      done();
+    }
+  });
+}
+
+/**
+ * Flushes buffered writes on `process.stdout` and `process.stderr` so piped
+ * output exceeding the OS pipe buffer (e.g. 64 KB) is not truncated when
+ * calling `process.exit()`.
+ */
+export async function flushStdio(): Promise<void> {
+  await Promise.all([flushStream(process.stdout), flushStream(process.stderr)]);
+}
