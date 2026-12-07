@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+import {
+  LOG_LEVELS,
+  parseLogLevel,
+  type LogLevel,
+} from '@genkit-ai/tools-common/utils';
 import { InvalidArgumentError } from 'commander';
 
 /**
@@ -90,4 +95,15 @@ export function parseJson(value: string): any {
     const detail = e instanceof Error ? e.message : String(e);
     throw new InvalidArgumentError(`Must be valid JSON (${detail}).`);
   }
+}
+
+/** Parses a CLI log level ("debug", "info", "warn", or "error", case-insensitive). */
+export function parseCliLogLevel(value: string): LogLevel {
+  const parsed = parseLogLevel(value);
+  if (!parsed) {
+    throw new InvalidArgumentError(
+      `Allowed choices are ${LOG_LEVELS.join(', ')}.`
+    );
+  }
+  return parsed;
 }

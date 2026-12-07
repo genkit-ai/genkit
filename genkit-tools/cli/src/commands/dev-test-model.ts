@@ -14,17 +14,15 @@
  * limitations under the License.
  */
 
-import {
+import type {
   GenerateRequestData,
   GenerateResponseChunkData,
   GenerateResponseData,
-  GenerateResponseSchema,
   Part,
 } from '@genkit-ai/tools-common';
-import {
-  BaseRuntimeManager,
-  GenkitToolsError,
-} from '@genkit-ai/tools-common/manager';
+import { GenerateResponseSchema } from '@genkit-ai/tools-common';
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
+import { GenkitToolsError } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import { readFileSync } from 'fs';
@@ -34,6 +32,7 @@ import {
   startDevProcessManager,
   startManager,
 } from '../utils/manager-utils.js';
+import { writeStderr } from '../utils/output.js';
 
 interface TestOptions {
   supports: string;
@@ -131,7 +130,8 @@ const VALIDATORS: Record<
       JSON.parse(textPart.text!);
     } catch (e) {
       throw new Error(
-        `Response text is not valid JSON. Text: ${textPart.text}`
+        `Response text is not valid JSON. Text: ${textPart.text}`,
+        { cause: e }
       );
     }
   },
@@ -190,7 +190,9 @@ const VALIDATORS: Record<
     try {
       JSON.parse(streamedText);
     } catch (e) {
-      throw new Error(`Streamed text is not valid JSON: ${streamedText}`);
+      throw new Error(`Streamed text is not valid JSON: ${streamedText}`, {
+        cause: e,
+      });
     }
   },
   'text-starts-with': (response, expected) => {
@@ -233,7 +235,7 @@ const VALIDATORS: Record<
         try {
           new URL(url);
         } catch (e) {
-          throw new Error(`Invalid URL: ${url}`);
+          throw new Error(`Invalid URL: ${url}`, { cause: e });
         }
       } else {
         throw new Error(`Unknown URL format: ${url}`);
@@ -516,13 +518,13 @@ async function waitForActions(
       const registeredKeys = new Set(Object.keys(actions));
       const missing = [...requiredKeys].filter((k) => !registeredKeys.has(k));
       if (missing.length === 0) {
-        logger.info(
+        writeStderr(
           `All ${requiredKeys.size} model actions registered. Starting tests.`
         );
         return;
       }
       if (attempt % 10 === 0 && attempt > 0) {
-        logger.info(
+        writeStderr(
           `Waiting for ${missing.length} model action(s) to register: ${missing.join(', ')}...`
         );
       }
@@ -542,7 +544,7 @@ async function runTest(
   model: string,
   testCase: TestCase
 ): Promise<boolean> {
-  logger.info(`Running test: ${testCase.name}...`);
+  writeStderr(`Running test: ${testCase.name}...`);
   try {
     // Adjust model name if needed (e.g. /model/ prefix)
     const modelKey = model.startsWith('/') ? model : `/model/${model}`;
@@ -575,7 +577,7 @@ async function runTest(
       validator(response, arg, collectedChunks);
     }
 
-    logger.info(`✅ Passed: ${testCase.name}`);
+    writeStderr(`✅ Passed: ${testCase.name}`);
     return true;
   } catch (e) {
     if (e instanceof GenkitToolsError) {
@@ -600,7 +602,7 @@ async function runTestSuite(
 ): Promise<{ passed: number; failed: number }> {
   const supports = suite.supports || (suite.tests ? [] : defaultSupports);
 
-  logger.info(`Testing model: ${suite.model}`);
+  writeStderr(`Testing model: ${suite.model}`);
 
   const promises: Promise<boolean>[] = [];
 
@@ -727,8 +729,8 @@ export const devTestModel = new Command('dev:test-model')
           totalFailed += failed;
         }
 
-        logger.info('--------------------------------------------------');
-        logger.info(
+        writeStderr('--------------------------------------------------');
+        writeStderr(
           `Tests Completed: ${totalPassed} Passed, ${totalFailed} Failed`
         );
 
