@@ -586,10 +586,10 @@ func DefineRemoteAgent(g *genkit.Genkit, name, url string, opts ...RemoteAgentOp
 	return h
 }
 
-// register registers with r an agent action, plus the snapshot companions the
+// register registers with g an agent action, plus the snapshot companions the
 // metadata allows (all three when it is unknown), that forward to the agent
 // through the handle's transport. See [DefineRemoteAgent], its only caller.
-func (h *AgentHandle) register(r *genkit.Genkit) {
+func (h *AgentHandle) register(g *genkit.Genkit) {
 	meta := h.Metadata()
 	metadata := map[string]any{wire.RemoteAgentMetadataKey: true}
 	if meta != nil {
@@ -598,7 +598,7 @@ func (h *AgentHandle) register(r *genkit.Genkit) {
 	if d := h.Description(); d != "" {
 		metadata["description"] = d
 	}
-	genkit.RegisterAction(r, genkit.NewBidiAction(genkit.ActionTypeAgent, h.name,
+	genkit.RegisterAction(g, genkit.NewBidiAction(genkit.ActionTypeAgent, h.name,
 		&genkit.BidiActionOptions{Metadata: metadata}, h.forwardTurns))
 
 	st, ok := h.transport.(SnapshotTransport)
@@ -606,14 +606,14 @@ func (h *AgentHandle) register(r *genkit.Genkit) {
 		return
 	}
 	if meta == nil || meta.StateManagement == AgentStateManagementServer {
-		genkit.RegisterAction(r, genkit.NewAction(genkit.ActionTypeAgentSnapshot, h.name, nil,
+		genkit.RegisterAction(g, genkit.NewAction(genkit.ActionTypeAgentSnapshot, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkGetSnapshotRequest(req); err != nil {
 					return nil, err
 				}
 				return st.GetSnapshot(ctx, req)
 			}))
-		genkit.RegisterAction(r, genkit.NewAction(genkit.ActionTypeAgentWait, h.name, nil,
+		genkit.RegisterAction(g, genkit.NewAction(genkit.ActionTypeAgentWait, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkWaitRequest(req); err != nil {
 					return nil, err
@@ -622,7 +622,7 @@ func (h *AgentHandle) register(r *genkit.Genkit) {
 			}))
 	}
 	if meta == nil || meta.Abortable {
-		genkit.RegisterAction(r, genkit.NewAction(genkit.ActionTypeAgentAbort, h.name, nil,
+		genkit.RegisterAction(g, genkit.NewAction(genkit.ActionTypeAgentAbort, h.name, nil,
 			func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 				if err := checkAbortRequest(req); err != nil {
 					return nil, err

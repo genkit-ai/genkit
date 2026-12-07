@@ -196,8 +196,7 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //	}
 //	fmt.Println(text)
 func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPrompt[In] {
-	r := g
-	return definePrompt[In, string, *ModelResponseChunk]("DefinePrompt", r, name, opts)
+	return definePrompt[In, string, *ModelResponseChunk]("DefinePrompt", g, name, opts)
 }
 
 // DefineDataPrompt creates a prompt with input of type In and output of type
@@ -234,12 +233,11 @@ func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPro
 //	}
 //	fmt.Printf("Capital: %s\n", output.Capital)
 func DefineDataPrompt[In, Out any](g *Genkit, name string, opts ...PromptOption) *DataPrompt[In, Out] {
-	r := g
-	return definePrompt[In, Out, Out]("DefineDataPrompt", r, name, opts)
+	return definePrompt[In, Out, Out]("DefineDataPrompt", g, name, opts)
 }
 
 // definePrompt is the shared body of [DefinePrompt] and [DefineDataPrompt].
-func definePrompt[In, Out, Stream any](ctor string, r *Genkit, name string, opts []PromptOption) *Prompt[In, Out, Stream] {
+func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts []PromptOption) *Prompt[In, Out, Stream] {
 	if name == "" {
 		panic(ctor + ": name is required")
 	}
@@ -269,7 +267,7 @@ func definePrompt[In, Out, Stream any](ctor string, r *Genkit, name string, opts
 		}
 	}
 
-	p := newPromptHandle[In, Out, Stream](nil, r)
+	p := newPromptHandle[In, Out, Stream](nil, g)
 	p.opts = *pOpts
 
 	var modelName string
@@ -326,7 +324,7 @@ func definePrompt[In, Out, Stream any](ctor string, r *Genkit, name string, opts
 	}
 
 	a := NewAction(ActionTypeExecutablePrompt, name, &ActionOptions{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
-	registerAction(r, a)
+	registerAction(g, a)
 	p.action = a
 
 	return p
@@ -376,27 +374,26 @@ type promptFallback struct {
 // alone, "main", when no other prompt has that name. That fallback logs a
 // warning and goes away in the next major version.
 func LookupPrompt(g *Genkit, name string) *TextPrompt[any] {
-	r := g
-	action := lookupPromptAction(r, name)
+	action := lookupPromptAction(g, name)
 	if action == nil {
 		return nil
 	}
-	return newPromptHandle[any, string, *ModelResponseChunk](action, r)
+	return newPromptHandle[any, string, *ModelResponseChunk](action, g)
 }
 
 // lookupPromptAction resolves the action of the prompt named name, with the
 // file-name fallback [LookupPrompt] describes, or returns nil.
-func lookupPromptAction(r *Genkit, name string) *Action[any, *GenerateActionOptions, struct{}] {
-	action := resolveActionFor[any, *GenerateActionOptions, struct{}](r, ActionTypeExecutablePrompt, name)
+func lookupPromptAction(g *Genkit, name string) *Action[any, *GenerateActionOptions, struct{}] {
+	action := resolveActionFor[any, *GenerateActionOptions, struct{}](g, ActionTypeExecutablePrompt, name)
 	if action == nil {
-		f, ok := r.reg.lookupValue(promptFallbackPrefix + name).(*promptFallback)
+		f, ok := g.reg.lookupValue(promptFallbackPrefix + name).(*promptFallback)
 		if !ok {
 			return nil
 		}
 		f.warn.Do(func() {
 			slog.Warn("prompt looked up by its file name; use its full name, the file-name fallback is removed in the next major version", "name", name, "prompt", f.name)
 		})
-		if action = resolveActionFor[any, *GenerateActionOptions, struct{}](r, ActionTypeExecutablePrompt, f.name); action == nil {
+		if action = resolveActionFor[any, *GenerateActionOptions, struct{}](g, ActionTypeExecutablePrompt, f.name); action == nil {
 			return nil
 		}
 	}
@@ -409,12 +406,11 @@ func lookupPromptAction(r *Genkit, name string) *Action[any, *GenerateActionOpti
 // the prompt declares; the input is validated when the prompt runs.
 // It returns nil if the prompt was not defined.
 func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] {
-	r := g
-	action := lookupPromptAction(r, name)
+	action := lookupPromptAction(g, name)
 	if action == nil {
 		return nil
 	}
-	return newPromptHandle[In, Out, Out](action, r)
+	return newPromptHandle[In, Out, Out](action, g)
 }
 
 // Execute renders the prompt with input and sends the result to the model the
@@ -1225,7 +1221,6 @@ func convertToPartPointers(parts []dotprompt.Part) ([]*Part, error) {
 //		}
 //	}
 func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
-	r := g
 	if fsys == nil {
 		return errors.New("LoadPromptDirFromFS: no prompt filesystem provided")
 	}
@@ -1234,13 +1229,13 @@ func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
 		return fmt.Errorf("failed to access prompt directory %q in filesystem: %w", dir, err)
 	}
 
-	return loadPromptDirFromFS(r, fsys, dir, "", namespace, r.reg.cloneDotprompt().Partials)
+	return loadPromptDirFromFS(g, fsys, dir, "", namespace, g.reg.cloneDotprompt().Partials)
 }
 
 // loadPromptDirFromFS loads the prompts and partials in root/subdir, then recurses
 // into its subdirectories. partials holds every partial name registered so far and
 // is updated as the walk registers more.
-func loadPromptDirFromFS(r *Genkit, fsys fs.FS, root, subdir, namespace string, partials map[string]string) error {
+func loadPromptDirFromFS(g *Genkit, fsys fs.FS, root, subdir, namespace string, partials map[string]string) error {
 	dir := path.Join(root, subdir)
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
@@ -1255,13 +1250,13 @@ func loadPromptDirFromFS(r *Genkit, fsys fs.FS, root, subdir, namespace string, 
 			continue
 		}
 		if !strings.HasPrefix(filename, "_") {
-			p, err := loadPromptFromFS(r, fsys, root, path.Join(subdir, filename), namespace)
+			p, err := loadPromptFromFS(g, fsys, root, path.Join(subdir, filename), namespace)
 			if err != nil {
 				return err
 			}
 			if subdir != "" {
 				shortName, variant := splitVariant(strings.TrimSuffix(filename, ".prompt"))
-				registerPromptFallback(r, p.Name(), promptKey(shortName, variant, namespace))
+				registerPromptFallback(g, p.Name(), promptKey(shortName, variant, namespace))
 			}
 			continue
 		}
@@ -1282,7 +1277,7 @@ func loadPromptDirFromFS(r *Genkit, fsys fs.FS, root, subdir, namespace string, 
 			}
 		}
 		for _, name := range names {
-			r.reg.registerPartial(name, source)
+			g.reg.registerPartial(name, source)
 			partials[name] = source
 			slog.Debug("registered dotprompt partial", "partial", name, "file", filePath)
 		}
@@ -1290,7 +1285,7 @@ func loadPromptDirFromFS(r *Genkit, fsys fs.FS, root, subdir, namespace string, 
 
 	for _, entry := range entries {
 		if entry.IsDir() {
-			if err := loadPromptDirFromFS(r, fsys, root, path.Join(subdir, entry.Name()), namespace, partials); err != nil {
+			if err := loadPromptDirFromFS(g, fsys, root, path.Join(subdir, entry.Name()), namespace, partials); err != nil {
 				return err
 			}
 		}
@@ -1319,7 +1314,7 @@ func LoadPromptFromFS(g *Genkit, fsys fs.FS, filePath, namespace string) (*TextP
 	return loadPromptFromFS(g, fsys, dir, filename, namespace)
 }
 
-func loadPromptFromFS(r *Genkit, fsys fs.FS, dir, filename, namespace string) (*TextPrompt[any], error) {
+func loadPromptFromFS(g *Genkit, fsys fs.FS, dir, filename, namespace string) (*TextPrompt[any], error) {
 	name := strings.TrimSuffix(filename, ".prompt")
 
 	sourceFile := path.Join(dir, filename)
@@ -1328,7 +1323,7 @@ func loadPromptFromFS(r *Genkit, fsys fs.FS, dir, filename, namespace string) (*
 		return nil, fmt.Errorf("failed to read prompt file %q: %w", sourceFile, err)
 	}
 
-	p, err := LoadPromptFromSource(r, string(source), name, namespace)
+	p, err := LoadPromptFromSource(g, string(source), name, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load prompt file %q: %w", sourceFile, err)
 	}
@@ -1340,12 +1335,12 @@ func loadPromptFromFS(r *Genkit, fsys fs.FS, dir, filename, namespace string) (*
 // registerPromptFallback lets [LookupPrompt] find the prompt named name by
 // shortName, unless another fallback already has that name. A prompt actually
 // named shortName always wins at lookup.
-func registerPromptFallback(r *Genkit, name, shortName string) {
-	if r.reg.lookupValue(promptFallbackPrefix+shortName) != nil {
+func registerPromptFallback(g *Genkit, name, shortName string) {
+	if g.reg.lookupValue(promptFallbackPrefix+shortName) != nil {
 		slog.Debug("dotprompt file name is taken, prompt is reachable by its full name only", "prompt", name, "taken", shortName)
 		return
 	}
-	r.reg.registerValue(promptFallbackPrefix+shortName, &promptFallback{name: name})
+	g.reg.registerValue(promptFallbackPrefix+shortName, &promptFallback{name: name})
 }
 
 // LoadPromptFromSource loads a prompt from raw `.prompt` file content (frontmatter + template)
@@ -1379,10 +1374,9 @@ func registerPromptFallback(r *Genkit, name, shortName string) {
 //	text, _, err := prompt.Execute(ctx, map[string]any{"name": "World"})
 //	// ...
 func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPrompt[any], error) {
-	r := g
 	name, variant := splitVariant(name)
 
-	dp := r.reg.cloneDotprompt()
+	dp := g.reg.cloneDotprompt()
 
 	parsedPrompt, err := dp.Parse(source)
 	if err != nil {
@@ -1494,7 +1488,7 @@ func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 
 	key := promptKey(name, variant, namespace)
 
-	prompt := DefinePrompt[any](r, key, opts, WithMessagesTemplate(parsedPrompt.Template))
+	prompt := DefinePrompt[any](g, key, opts, WithMessagesTemplate(parsedPrompt.Template))
 
 	return prompt, nil
 }

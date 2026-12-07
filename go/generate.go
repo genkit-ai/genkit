@@ -177,15 +177,14 @@ type ModelOptions struct {
 // which runs a [GenerateActionOptions] request through the generate loop.
 // [genkit.Init] defines it.
 func defineGenerateAction(g *Genkit) *Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk] {
-	r := g
 	a := NewStreamingAction(ActionTypeUtil, "generate", nil,
 		func(ctx context.Context, actionOpts *GenerateActionOptions, cb ModelStreamCallback) (resp *ModelResponse, err error) {
 			// The action's own span records the request and response, and
 			// stands in for the first turn's: opening one would nest a
 			// duplicate "generate" span directly inside it.
-			return generateWithRequest(ctx, r, actionOpts, nil, cb, false /* spanTurnZero */)
+			return generateWithRequest(ctx, g, actionOpts, nil, cb, false /* spanTurnZero */)
 		})
-	registerAction(r, a)
+	registerAction(g, a)
 	return a
 }
 
@@ -287,8 +286,7 @@ func modelActionMetadata(actionType ActionType, opts *ModelOptions, configSchema
 // resolve the model dynamically by matching the provider prefix; this does not
 // necessarily mean the model ID is valid.
 func LookupModel(g *Genkit, name string) *Model {
-	r := g
-	action := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](r, ActionTypeModel, name)
+	action := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](g, ActionTypeModel, name)
 	if action == nil {
 		return nil
 	}
@@ -470,8 +468,7 @@ func failurePartial(ctx context.Context, base *ModelResponse, req *ModelRequest,
 //	}
 //	fmt.Println(resp.Text())
 func GenerateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOptions, cb ModelStreamCallback) (*ModelResponse, error) {
-	r := g
-	return generateWithRequest(ctx, r, opts, nil, cb, true /* spanTurnZero */)
+	return generateWithRequest(ctx, g, opts, nil, cb, true /* spanTurnZero */)
 }
 
 // withoutToolCall returns ctx without the state of a tool call it may run
@@ -494,20 +491,20 @@ func withoutToolCall(ctx context.Context) context.Context {
 // argument, if any, named by opts.Model (see [resolveModel]). spanTurnZero
 // reports whether the first turn opens its own "generate" span; the generate
 // action passes false because its own span already serves as that one.
-func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOptions, model ModelArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
+func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOptions, model ModelArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
 	// Every path into the loop (genkit.Generate, Prompt.Execute, the generate
 	// action the Dev UI runs) puts the *genkit.Genkit backing r on the
 	// context, so middleware that resolves other actions through
 	// genkit.FromContext works the same on all of them. It replaces an
 	// instance already there, so those lookups use the loop's registry.
-	ctx = withGenkit(ctx, r)
+	ctx = withGenkit(ctx, g)
 	// The soft-failure policy belongs to the call whose middleware set it: a
 	// Generate run from inside a tool starts without its parent's.
 	ctx = base.SoftToolErrorsKey.NewContext(ctx, nil)
 	ctx = withoutToolCall(ctx)
 
 	if opts.Model == "" {
-		if defaultModel, ok := r.reg.lookupValue(base.DefaultModelKey).(string); ok && defaultModel != "" {
+		if defaultModel, ok := g.reg.lookupValue(base.DefaultModelKey).(string); ok && defaultModel != "" {
 			opts.Model = defaultModel
 			logger.Debug(ctx, "no model specified, using default model", "model", opts.Model)
 		}
@@ -516,12 +513,12 @@ func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOpt
 		}
 	}
 
-	m, bm := resolveModel(r, opts.Model, model)
+	m, bm := resolveModel(g, opts.Model, model)
 	if m == nil && bm == nil {
 		return nil, status.Errorf(ErrModelNotFound, "GenerateWithRequest: model %q not found", opts.Model)
 	}
 
-	mws, err := resolveRefs(ctx, r, opts.Use)
+	mws, err := resolveRefs(ctx, g, opts.Use)
 	if err != nil {
 		return nil, err
 	}
@@ -540,7 +537,7 @@ func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOpt
 			return nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: duplicate tool %q", t)
 		}
 
-		tool := LookupTool(r, t)
+		tool := LookupTool(g, t)
 		if tool == nil {
 			return nil, status.Errorf(ErrToolNotFound, "GenerateWithRequest: tool %q not found", t)
 		}
@@ -562,14 +559,14 @@ func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOpt
 		}
 	}
 	if len(middlewareTools) > 0 {
-		if !r.isChild() {
-			r = r.newChild()
+		if !g.isChild() {
+			g = g.newChild()
 		}
 		// Definitions are captured only after registration: Definition resolves
 		// schema $refs (e.g. from WithOutputSchemaName) only once the tool has
 		// a registry.
 		for _, t := range middlewareTools {
-			t.registerTool(r)
+			t.registerTool(g)
 			toolDefs = append(toolDefs, t.Definition())
 		}
 	}
@@ -586,7 +583,7 @@ func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOpt
 	var formatHandler FormatHandler
 
 	if opts.Output != nil {
-		formatter, err := resolveFormat(r, opts.Output.JsonSchema, opts.Output.Format)
+		formatter, err := resolveFormat(g, opts.Output.JsonSchema, opts.Output.Format)
 		if err != nil {
 			return nil, err
 		}
@@ -735,7 +732,7 @@ func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOpt
 			// turn, as it does from one turn to the next.
 			turnOpts := *opts
 			turnOpts.Messages = req.Messages
-			resumeOutput, err := handleResumeOption(ctx, r, &turnOpts, runTool, wrappedCb)
+			resumeOutput, err := handleResumeOption(ctx, g, &turnOpts, runTool, wrappedCb)
 			if err != nil {
 				if resumeOutput == nil || resumeOutput.failedMessage == nil {
 					return nil, err
@@ -831,7 +828,7 @@ func generateWithRequest(ctx context.Context, r *Genkit, opts *GenerateActionOpt
 			return failurePartial(ctx, resp, req, err), err
 		}
 
-		newReq, revisedMsg, err := handleToolRequests(ctx, r, req, resp, wrappedCb, currentIndex, runTool)
+		newReq, revisedMsg, err := handleToolRequests(ctx, g, req, resp, wrappedCb, currentIndex, runTool)
 		if err != nil {
 			// The whole round goes, the model message that opened it
 			// included: a failed tool leaves its request unanswered, and
@@ -1396,14 +1393,13 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 // Errors reported before a request is made (unknown model or tool, invalid
 // options) carry a nil response.
 func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelResponse, error) {
-	r := g
 	genOpts := &generateOptions{}
 	for _, opt := range opts {
 		opt.applyGenerate(genOpts)
 	}
 
 	if genOpts.OutputSchema != nil {
-		resolved, err := resolveSchema(r.reg, genOpts.OutputSchema)
+		resolved, err := resolveSchema(g.reg, genOpts.OutputSchema)
 		if err != nil {
 			return nil, status.Errorf(status.ErrInvalidArgument, "Generate: invalid output schema: %w", err)
 		}
@@ -1418,26 +1414,26 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		modelName = genOpts.Model.Name()
 	}
 
-	toolNames, dynamicTools, err := resolveUniqueTools(r, genOpts.Tools)
+	toolNames, dynamicTools, err := resolveUniqueTools(g, genOpts.Tools)
 	if err != nil {
 		return nil, err
 	}
 
 	if len(dynamicTools) > 0 {
-		if !r.isChild() {
-			r = r.newChild()
+		if !g.isChild() {
+			g = g.newChild()
 		}
 		for _, t := range dynamicTools {
-			t.registerTool(r)
+			t.registerTool(g)
 		}
 	}
 
 	if len(genOpts.Resources) > 0 {
-		if !r.isChild() {
-			r = r.newChild()
+		if !g.isChild() {
+			g = g.newChild()
 		}
 		for _, res := range genOpts.Resources {
-			registerAction(r, res)
+			registerAction(g, res)
 		}
 	}
 
@@ -1523,13 +1519,13 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		actionOpts.Use = refs
 	}
 
-	processedMessages, err := processResources(ctx, r, messages)
+	processedMessages, err := processResources(ctx, g, messages)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInternal, "Generate: error processing resources: %w", err)
 	}
 	actionOpts.Messages = processedMessages
 
-	return generateWithRequest(ctx, r, actionOpts, genOpts.Model, genOpts.Stream, true /* spanTurnZero */)
+	return generateWithRequest(ctx, g, actionOpts, genOpts.Model, genOpts.Stream, true /* spanTurnZero */)
 }
 
 // GenerateText performs a model generation request similar to [Generate], but
@@ -1551,8 +1547,7 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 //	}
 //	fmt.Println(joke)
 func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (string, error) {
-	r := g
-	res, err := Generate(ctx, r, opts...)
+	res, err := Generate(ctx, g, opts...)
 	return res.Text(), err
 }
 
@@ -1598,7 +1593,6 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (strin
 //
 //	log.Printf("Book: %+v\n", book) // Output: Book: {Title:The Hitchhiker's Guide to the Galaxy Author:Douglas Adams Year:1979}
 func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) (Out, *ModelResponse, error) {
-	r := g
 	var value Out
 	// Prepend the inferred output type so an explicit WithOutputSchema or
 	// WithOutputSchemaName passed by the caller wins the schema slot (last set
@@ -1606,7 +1600,7 @@ func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...GenerateOptio
 	// output keeps working whether or not the caller overrode the schema.
 	opts = append([]GenerateOption{WithOutputType(value)}, opts...)
 
-	resp, err := Generate(ctx, r, opts...)
+	resp, err := Generate(ctx, g, opts...)
 	if err != nil {
 		return value, resp, err
 	}
@@ -1679,7 +1673,6 @@ type ModelStreamValue = GenerateStreamValue[struct{}, *ModelResponseChunk]
 //		}
 //	}
 func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*ModelStreamValue, error] {
-	r := g
 	return func(yield func(*ModelStreamValue, error) bool) {
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
@@ -1700,7 +1693,7 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 		// WithStreaming still receives every chunk.
 		allOpts := append(slices.Clone(opts), withChainedStreaming(cb))
 
-		resp, err := Generate(ctx, r, allOpts...)
+		resp, err := Generate(ctx, g, allOpts...)
 		if done || errors.Is(err, errStop) {
 			return
 		}
@@ -1761,7 +1754,6 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 //		}
 //	}
 func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*GenerateStreamValue[Out, Out], error] {
-	r := g
 	return func(yield func(*GenerateStreamValue[Out, Out], error) bool) {
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
@@ -1795,7 +1787,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 		allOpts := append([]GenerateOption{WithOutputType(value)}, opts...)
 		allOpts = append(allOpts, withChainedStreaming(cb))
 
-		resp, err := Generate(ctx, r, allOpts...)
+		resp, err := Generate(ctx, g, allOpts...)
 		if done || errors.Is(err, errStop) {
 			return
 		}
@@ -1847,7 +1839,7 @@ func (m *Model) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamC
 // runs without being registered, and in preference to a registered model of
 // the same name; any other arg (a [ModelRef], a nil model value, or none) is
 // resolved by name.
-func resolveModel(r *Genkit, name string, arg ModelArg) (*Model, *BackgroundModel) {
+func resolveModel(g *Genkit, name string, arg ModelArg) (*Model, *BackgroundModel) {
 	switch v := arg.(type) {
 	case *Model:
 		if v != nil {
@@ -1858,7 +1850,7 @@ func resolveModel(r *Genkit, name string, arg ModelArg) (*Model, *BackgroundMode
 			return nil, v
 		}
 	}
-	return LookupModel(r, name), LookupBackgroundModel(r, name)
+	return LookupModel(g, name), LookupBackgroundModel(g, name)
 }
 
 // supportsConstrained returns whether the model supports constrained output.
@@ -2105,7 +2097,7 @@ func stampPendingToolOutcome(part *Part, resp *MultipartToolResponse) {
 // whole round, so the results that did arrive have nowhere to go. The error
 // is reported as soon as it arrives; a still-running sibling is left to
 // finish detached and its result is discarded.
-func handleToolRequests(ctx context.Context, r *Genkit, req *ModelRequest, resp *ModelResponse, cb ModelStreamCallback, messageIndex int, runTool toolRunnerFunc) (*ModelRequest, *Message, error) {
+func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp *ModelResponse, cb ModelStreamCallback, messageIndex int, runTool toolRunnerFunc) (*ModelRequest, *Message, error) {
 	toolRequests := resp.ToolRequests()
 	if len(toolRequests) == 0 {
 		return nil, nil, nil
@@ -2157,7 +2149,7 @@ func handleToolRequests(ctx context.Context, r *Genkit, req *ModelRequest, resp 
 				res.value = resp
 			}
 
-			tool := LookupTool(r, p.ToolRequest.Name)
+			tool := LookupTool(g, p.ToolRequest.Name)
 			if tool == nil {
 				err := status.Errorf(ErrToolNotFound, "tool %q not found", toolReq.Name)
 				if resp := toolErrorAnswer(ctx, toolReq.Name, err, true); resp != nil {
@@ -2726,7 +2718,7 @@ type resumeStep struct {
 // schema, a restart whose resume data is not a JSON object, and a restart
 // payload for the tool that does not match its resume schema. A rejected
 // resume thus leaves no tool half-run next to it.
-func planResumedToolRequest(r *Genkit, genOpts *GenerateActionOptions, p *Part) (*resumeStep, error) {
+func planResumedToolRequest(g *Genkit, genOpts *GenerateActionOptions, p *Part) (*resumeStep, error) {
 	if p == nil || !p.IsToolRequest() {
 		return nil, status.Errorf(ErrInvalidPart, "handleResumedToolRequest: part is not a tool request")
 	}
@@ -2761,7 +2753,7 @@ func planResumedToolRequest(r *Genkit, genOpts *GenerateActionOptions, p *Part) 
 		return nil, status.Errorf(ErrUnresolvedToolRequest, "unresolved tool request %q was not handled by the Resume argument; you must supply Respond or Restart directives, or ensure there is pending output from a previous tool call.%s", refStr, hint)
 	}
 
-	tool := LookupTool(r, toolReq.Name)
+	tool := LookupTool(g, toolReq.Name)
 	if tool == nil {
 		// Not answered under a soft-failure policy: the caller named this
 		// tool in the resume, not the model.
@@ -3009,7 +3001,7 @@ func resumeRequested(opts *GenerateActionOptions) bool {
 
 // handleResumeOption amends message history to handle `resume` arguments.
 // It returns the amended history.
-func handleResumeOption(ctx context.Context, r *Genkit, genOpts *GenerateActionOptions, runTool toolRunnerFunc, cb ModelStreamCallback) (*resumeOptionOutput, error) {
+func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionOptions, runTool toolRunnerFunc, cb ModelStreamCallback) (*resumeOptionOutput, error) {
 	if !resumeRequested(genOpts) {
 		return &resumeOptionOutput{revisedRequest: genOpts}, nil
 	}
@@ -3035,7 +3027,7 @@ func handleResumeOption(ctx context.Context, r *Genkit, genOpts *GenerateActionO
 	}
 
 	for _, t := range genOpts.Tools {
-		if LookupTool(r, t) == nil {
+		if LookupTool(g, t) == nil {
 			return nil, status.Errorf(ErrToolNotFound, "handleResumeOption: tool %q not found", t)
 		}
 	}
@@ -3070,7 +3062,7 @@ func handleResumeOption(ctx context.Context, r *Genkit, genOpts *GenerateActionO
 			newContent[i] = part
 			continue
 		}
-		step, err := planResumedToolRequest(r, genOpts, part)
+		step, err := planResumedToolRequest(g, genOpts, part)
 		if err != nil {
 			return nil, fmt.Errorf("handleResumeOption: failed to resolve resumed tool request: %w", err)
 		}
@@ -3204,7 +3196,7 @@ func handleResumeOption(ctx context.Context, r *Genkit, genOpts *GenerateActionO
 }
 
 // processResources processes messages to replace resource parts with actual content.
-func processResources(ctx context.Context, r *Genkit, messages []*Message) ([]*Message, error) {
+func processResources(ctx context.Context, g *Genkit, messages []*Message) ([]*Message, error) {
 	processedMessages := make([]*Message, len(messages))
 	for i, msg := range messages {
 		processedContent := []*Part{}
@@ -3212,7 +3204,7 @@ func processResources(ctx context.Context, r *Genkit, messages []*Message) ([]*M
 		for _, part := range msg.Content {
 			if part.IsResource() {
 				// Find and execute the matching resource
-				resourceParts, err := executeResourcePart(ctx, r, part.Resource.Uri)
+				resourceParts, err := executeResourcePart(ctx, g, part.Resource.Uri)
 				if err != nil {
 					return nil, fmt.Errorf("failed to process resource %q: %w", part.Resource, err)
 				}
@@ -3235,8 +3227,8 @@ func processResources(ctx context.Context, r *Genkit, messages []*Message) ([]*M
 }
 
 // executeResourcePart finds and executes a resource, returning the content parts.
-func executeResourcePart(ctx context.Context, r *Genkit, resourceURI string) ([]*Part, error) {
-	resource, input, err := FindMatchingResource(r, resourceURI)
+func executeResourcePart(ctx context.Context, g *Genkit, resourceURI string) ([]*Part, error) {
+	resource, input, err := FindMatchingResource(g, resourceURI)
 	if err != nil {
 		return nil, err
 	}
