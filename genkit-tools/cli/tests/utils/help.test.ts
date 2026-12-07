@@ -144,18 +144,20 @@ describe('GenkitHelp', () => {
     expect(invokedWith).toBe('myFlow');
   });
 
-  it('shows GLOBAL FLAGS on subcommands and omits them on root', () => {
-    const root = createConfiguredProgram();
+  it('shows GLOBAL FLAGS on subcommands (excluding --version) and omits them on root', () => {
+    const root = createConfiguredProgram().version('1.2.3');
     const child = root.command('start').description('Start dev mode');
     applyHelpConfig(root);
 
     const rootHelp = root.helpInformation();
     const childHelp = child.helpInformation();
 
+    expect(rootHelp).toContain('-V, --version');
     expect(rootHelp).not.toContain('GLOBAL FLAGS');
     expect(childHelp).toContain('GLOBAL FLAGS');
     expect(childHelp).toContain('--non-interactive');
     expect(childHelp).toContain('--log-level <level>');
+    expect(childHelp).not.toContain('--version');
   });
 
   it('recursively attaches GenkitHelp to nested subcommands and preserves configureHelp overrides', () => {

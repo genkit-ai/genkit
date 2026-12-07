@@ -15,7 +15,12 @@
  */
 
 import { createColors } from 'colorette';
-import { Help, type AddHelpTextContext, type Command } from 'commander';
+import {
+  Help,
+  type AddHelpTextContext,
+  type Command,
+  type Option,
+} from 'commander';
 
 const { bold } = createColors({ useColor: true });
 
@@ -47,6 +52,12 @@ export class GenkitHelp extends Help {
 
   override subcommandTerm(cmd: Command): string {
     return cmd.name();
+  }
+
+  override visibleGlobalOptions(cmd: Command): Option[] {
+    return super
+      .visibleGlobalOptions(cmd)
+      .filter((option) => option.long !== '--version');
   }
 
   override formatHelp(cmd: Command, helper: Help): string {
