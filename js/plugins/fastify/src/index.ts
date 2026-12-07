@@ -103,7 +103,7 @@ async function respond(
   request: FastifyRequest,
   reply: FastifyReply,
   signal: AbortSignal
-): Promise<FastifyReply | undefined> {
+): Promise<FastifyReply> {
   const response = await handle(
     toWebRequest(request.raw, {
       signal,
@@ -111,8 +111,11 @@ async function respond(
     })
   );
   if (!response) {
+    // Returning the reply tells Fastify the not-found handler owns it now.
+    // Resolving with nothing would fail the request (500) if that handler
+    // is async and awaits before sending.
     reply.callNotFound();
-    return undefined;
+    return reply;
   }
   if (!isEventStream(response)) {
     // Fastify sends a web Response natively and keeps its hooks (onSend,

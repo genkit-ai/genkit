@@ -623,9 +623,13 @@ describe('fastifyHandler(router)', () => {
     app = Fastify();
     app.get('/health', async () => 'ok');
     app.all('/api/*', fastifyHandler(api));
-    app.setNotFoundHandler(async (_req, reply) =>
-      reply.code(404).send({ from: 'fastify' })
-    );
+    // Awaits before sending, so the miss test also checks that fastifyHandler
+    // hands the reply over to the not-found handler instead of resolving
+    // with nothing (Fastify would answer 500 first).
+    app.setNotFoundHandler(async (_req, reply) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return reply.code(404).send({ from: 'fastify' });
+    });
     url = await listen(app);
   });
 
