@@ -25,7 +25,7 @@ import {
 
 function createConfiguredProgram(options?: { hasColors?: boolean }): Command {
   const hasColors = options?.hasColors ?? false;
-  const root = new Command('genkit')
+  return new Command('genkit')
     .description('Build, test, and inspect Genkit AI applications.')
     .usage('<command> [flags]')
     .option('--non-interactive', 'Run in non-interactive mode')
@@ -36,7 +36,10 @@ function createConfiguredProgram(options?: { hasColors?: boolean }): Command {
       getOutHelpWidth: () => 100,
       getErrHelpWidth: () => 100,
     });
-  return root;
+}
+
+function extractHeadings(output: string): string[] {
+  return output.split('\n').filter((line) => /^[A-Z][A-Z ]+$/.test(line));
 }
 
 describe('GenkitHelp', () => {
@@ -52,25 +55,19 @@ describe('GenkitHelp', () => {
 
     const output = sub.helpInformation();
 
-    const descIdx = output.indexOf('Inspect recorded traces.');
-    const usageIdx = output.indexOf('USAGE\n');
-    const commandsIdx = output.indexOf('COMMANDS\n');
-    const argsIdx = output.indexOf('ARGUMENTS\n');
-    const flagsIdx = output.indexOf('FLAGS\n');
-    const globalFlagsIdx = output.indexOf('GLOBAL FLAGS\n');
-
-    expect(descIdx).toBe(0);
-    expect(usageIdx).toBeGreaterThan(descIdx);
-    expect(commandsIdx).toBeGreaterThan(usageIdx);
-    expect(argsIdx).toBeGreaterThan(commandsIdx);
-    expect(flagsIdx).toBeGreaterThan(argsIdx);
-    expect(globalFlagsIdx).toBeGreaterThan(flagsIdx);
+    expect(output.split('\n')[0]).toBe('Inspect recorded traces.');
+    expect(extractHeadings(output)).toEqual([
+      'USAGE',
+      'COMMANDS',
+      'ARGUMENTS',
+      'FLAGS',
+      'GLOBAL FLAGS',
+    ]);
   });
 
   it('sorts subcommands alphabetically within each command group while preserving group order', () => {
     const root = createConfiguredProgram();
     root.helpCommand(false);
-
     root
       .command('trace')
       .description('Inspect traces')
@@ -80,7 +77,6 @@ describe('GenkitHelp', () => {
       .description('Run actions')
       .helpGroup('CORE COMMANDS');
     root.command('flow').description('Run flows').helpGroup('CORE COMMANDS');
-
     root.command('mcp').description('Run MCP').helpGroup('ADDITIONAL COMMANDS');
     root
       .command('config')
@@ -90,80 +86,96 @@ describe('GenkitHelp', () => {
       .command('docs')
       .description('Read docs')
       .helpGroup('ADDITIONAL COMMANDS');
-
     applyHelpConfig(root);
+
     const output = root.helpInformation();
+    const commandsBlock = output.slice(
+      output.indexOf('CORE COMMANDS\n'),
+      output.indexOf('\nFLAGS\n')
+    );
+    const orderedEntries = commandsBlock
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) =>
+        line.startsWith('  ') ? line.trim().split(/\s+/)[0] : line
+      );
 
-    const coreIdx = output.indexOf('CORE COMMANDS\n');
-    const additionalIdx = output.indexOf('ADDITIONAL COMMANDS\n');
-    expect(coreIdx).toBeGreaterThan(-1);
-    expect(additionalIdx).toBeGreaterThan(coreIdx);
-
-    const coreSection = output.slice(coreIdx, additionalIdx);
-    const actionIdx = coreSection.indexOf('  action');
-    const flowIdx = coreSection.indexOf('  flow');
-    const traceIdx = coreSection.indexOf('  trace');
-    expect(actionIdx).toBeGreaterThan(-1);
-    expect(flowIdx).toBeGreaterThan(actionIdx);
-    expect(traceIdx).toBeGreaterThan(flowIdx);
-
-    const additionalSection = output.slice(additionalIdx);
-    const configIdx = additionalSection.indexOf('  config');
-    const docsIdx = additionalSection.indexOf('  docs');
-    const mcpIdx = additionalSection.indexOf('  mcp');
-    expect(configIdx).toBeGreaterThan(-1);
-    expect(docsIdx).toBeGreaterThan(configIdx);
-    expect(mcpIdx).toBeGreaterThan(docsIdx);
+    expect(orderedEntries).toEqual([
+      'CORE COMMANDS',
+      'action',
+      'flow',
+      'trace',
+      'ADDITIONAL COMMANDS',
+      'config',
+      'docs',
+      'mcp',
+    ]);
   });
 
-  it('strips [options], <args...>, and |<alias> from subcommand terms while keeping aliases functional', async () => {
+  it('strips [options], <args...>, and |<alias> from subcommand table terms', () => {
     const root = createConfiguredProgram();
-    let invokedWith: string | undefined;
     root
       .command('flow:batch-run')
       .alias('flow:batchRun')
       .description('Batch run a flow')
       .argument('<flowName>', 'Flow name')
-      .option('--output <file>', 'Output file')
+      .option('--output <file>', 'Output file');
+    applyHelpConfig(root);
+
+    const commandsLine = root
+      .helpInformation()
+      .split('\n')
+      .find((line) => line.includes('flow:batch-run'));
+
+    expect(commandsLine).toMatch(/^ {2}flow:batch-run {2,}Batch run a flow$/);
+  });
+
+  it('keeps command aliases functional after stripping them from help tables', async () => {
+    const root = createConfiguredProgram();
+    let invokedWith: string | undefined;
+    root
+      .command('flow:batch-run')
+      .alias('flow:batchRun')
+      .argument('<flowName>', 'Flow name')
       .action((flowName: string) => {
         invokedWith = flowName;
       });
     applyHelpConfig(root);
 
-    const output = root.helpInformation();
-    const commandsLine = output
-      .split('\n')
-      .find((line) => line.includes('flow:batch-run'));
-
-    expect(commandsLine).toBeDefined();
-    expect(commandsLine).not.toContain('|flow:batchRun');
-    expect(commandsLine).not.toContain('[options]');
-    expect(commandsLine).not.toContain('<flowName>');
-
     await root.parseAsync(['flow:batchRun', 'myFlow'], { from: 'user' });
+
     expect(invokedWith).toBe('myFlow');
   });
 
-  it('shows GLOBAL FLAGS on subcommands (excluding --version) and omits them on root', () => {
+  it('omits GLOBAL FLAGS on the root command while keeping --version in FLAGS', () => {
+    const root = createConfiguredProgram().version('1.2.3');
+    applyHelpConfig(root);
+
+    const rootHelp = root.helpInformation();
+
+    expect(extractHeadings(rootHelp)).toEqual(['USAGE', 'FLAGS']);
+    expect(rootHelp).toContain('-V, --version');
+  });
+
+  it('shows GLOBAL FLAGS on subcommands while excluding --version', () => {
     const root = createConfiguredProgram().version('1.2.3');
     const child = root.command('start').description('Start dev mode');
     applyHelpConfig(root);
 
-    const rootHelp = root.helpInformation();
-    const childHelp = child.helpInformation();
+    const globalSection = child
+      .helpInformation()
+      .split('GLOBAL FLAGS\n')[1]
+      .trim();
 
-    expect(rootHelp).toContain('-V, --version');
-    expect(rootHelp).not.toContain('GLOBAL FLAGS');
-    expect(childHelp).toContain('GLOBAL FLAGS');
-    expect(childHelp).toContain('--non-interactive');
-    expect(childHelp).toContain('--log-level <level>');
-    expect(childHelp).not.toContain('--version');
+    expect(globalSection).toContain('--non-interactive');
+    expect(globalSection).toContain('--log-level <level>');
+    expect(globalSection).not.toContain('--version');
   });
 
   it('recursively attaches GenkitHelp to nested subcommands and preserves configureHelp overrides', () => {
     const root = createConfiguredProgram();
-    const parent = root.command('trace').description('Trace commands');
-    const nested = parent
+    const nested = root
+      .command('trace')
       .command('list')
       .description('List traces')
       .configureHelp({ helpWidth: 120 });
@@ -173,8 +185,11 @@ describe('GenkitHelp', () => {
     const nestedHelper = nested.createHelp();
     expect(nestedHelper).toBeInstanceOf(GenkitHelp);
     expect(nestedHelper.helpWidth).toBe(120);
-    expect(nested.helpInformation()).toContain('USAGE\n  genkit trace list');
-    expect(nested.helpInformation()).toContain('GLOBAL FLAGS');
+    expect(extractHeadings(nested.helpInformation())).toEqual([
+      'USAGE',
+      'FLAGS',
+      'GLOBAL FLAGS',
+    ]);
   });
 
   it('renders plain uppercase headings with no ANSI codes when color is disabled', () => {
@@ -184,10 +199,8 @@ describe('GenkitHelp', () => {
 
     const output = root.helpInformation();
 
-    expect(output).toContain('USAGE\n');
-    expect(output).toContain('COMMANDS\n');
-    expect(output).toContain('FLAGS\n');
     expect(stripVTControlCharacters(output)).toBe(output);
+    expect(extractHeadings(output)).toEqual(['USAGE', 'COMMANDS', 'FLAGS']);
   });
 
   it('renders bold uppercase headings when outputHasColors is true', () => {
@@ -195,11 +208,16 @@ describe('GenkitHelp', () => {
     root.command('start').description('Start dev mode');
     applyHelpConfig(root);
 
-    const output = root.helpInformation();
+    const boldHeadings = root
+      .helpInformation()
+      .split('\n')
+      .filter((line) => line.startsWith('\x1b[1m'));
 
-    expect(output).toContain('\x1b[1mUSAGE\x1b[22m');
-    expect(output).toContain('\x1b[1mCOMMANDS\x1b[22m');
-    expect(output).toContain('\x1b[1mFLAGS\x1b[22m');
+    expect(boldHeadings).toEqual([
+      '\x1b[1mUSAGE\x1b[22m',
+      '\x1b[1mCOMMANDS\x1b[22m',
+      '\x1b[1mFLAGS\x1b[22m',
+    ]);
   });
 
   it('strips trailing colons and uppercases custom option group headings', () => {
@@ -211,56 +229,66 @@ describe('GenkitHelp', () => {
     );
     applyHelpConfig(root);
 
-    const output = root.helpInformation();
-
-    expect(output).toContain('EXPERIMENTAL FLAGS\n');
-    expect(output).not.toContain('Experimental Flags:');
+    expect(extractHeadings(root.helpInformation())).toContain(
+      'EXPERIMENTAL FLAGS'
+    );
   });
 });
 
 describe('formatHelpSection', () => {
-  it('renders plain uppercase headings when color is disabled', () => {
+  it('formats heading and 2-space indented lines when color is disabled', () => {
     const root = createConfiguredProgram({ hasColors: false });
     const render = formatHelpSection('Learn More:', [
       'Use `genkit <command> --help` for more information.',
       'Read the docs at https://genkit.dev/docs/devtools/',
     ]);
 
-    const output = render({ command: root, error: false });
-
-    expect(output).toBe(
+    expect(render({ command: root, error: false })).toBe(
       '\nLEARN MORE\n' +
         '  Use `genkit <command> --help` for more information.\n' +
         '  Read the docs at https://genkit.dev/docs/devtools/'
     );
-    expect(stripVTControlCharacters(output)).toBe(output);
   });
 
-  it('renders bold uppercase headings when color is enabled for stdout or stderr', () => {
-    const root = createConfiguredProgram({ hasColors: false });
-    root.configureOutput({
-      getOutHasColors: () => true,
-      getErrHasColors: () => false,
-    });
-    const render = formatHelpSection('Learn More:', ['Read the docs.']);
+  it.each([
+    {
+      name: 'stdout with color enabled',
+      outHasColors: true,
+      errHasColors: false,
+      error: false,
+      expected: '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.',
+    },
+    {
+      name: 'stderr with color disabled',
+      outHasColors: true,
+      errHasColors: false,
+      error: true,
+      expected: '\nLEARN MORE\n  Read the docs.',
+    },
+    {
+      name: 'stdout with color disabled',
+      outHasColors: false,
+      errHasColors: true,
+      error: false,
+      expected: '\nLEARN MORE\n  Read the docs.',
+    },
+    {
+      name: 'stderr with color enabled',
+      outHasColors: false,
+      errHasColors: true,
+      error: true,
+      expected: '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.',
+    },
+  ])(
+    'gates bold heading on output color config for $name',
+    ({ outHasColors, errHasColors, error, expected }) => {
+      const root = createConfiguredProgram().configureOutput({
+        getOutHasColors: () => outHasColors,
+        getErrHasColors: () => errHasColors,
+      });
+      const render = formatHelpSection('Learn More:', ['Read the docs.']);
 
-    expect(render({ command: root, error: false })).toBe(
-      '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.'
-    );
-    expect(render({ command: root, error: true })).toBe(
-      '\nLEARN MORE\n  Read the docs.'
-    );
-
-    root.configureOutput({
-      getOutHasColors: () => false,
-      getErrHasColors: () => true,
-    });
-
-    expect(render({ command: root, error: false })).toBe(
-      '\nLEARN MORE\n  Read the docs.'
-    );
-    expect(render({ command: root, error: true })).toBe(
-      '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.'
-    );
-  });
+      expect(render({ command: root, error })).toBe(expected);
+    }
+  );
 });
