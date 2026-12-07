@@ -65,7 +65,7 @@ func TestPluginResolvesToolsByName(t *testing.T) {
 	if tool == nil {
 		t.Fatal(`LookupTool("mcp/fx_echo") = nil`)
 	}
-	if out, err := tool.RunRaw(ctx, map[string]any{"text": "a"}); err != nil || out != "echo: a" {
+	if out, err := runText(ctx, tool, map[string]any{"text": "a"}); err != nil || out != "echo: a" {
 		t.Errorf("mcp/fx_echo = %v, %v", out, err)
 	}
 	if genkit.LookupTool(g, "mcp/fx_fail") != nil {

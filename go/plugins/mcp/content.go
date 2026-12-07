@@ -104,6 +104,28 @@ func partFromContent(c sdk.Content) (*ai.Part, error) {
 	return nil, fmt.Errorf("unsupported content type %T", c)
 }
 
+// toolPartFromContent converts a block of an MCP tool result to a content
+// part of a Genkit tool response. A resource link, and an embedded resource
+// with neither text nor a blob, become a resource part, which each model
+// plugin delivers in its own way; other blocks convert as in
+// [partFromContent].
+func toolPartFromContent(c sdk.Content) (*ai.Part, error) {
+	switch c := c.(type) {
+	case *sdk.ResourceLink:
+		return withMCPMetadata(ai.NewResourcePart(c.URI), map[string]any{
+			"name": c.Name, "title": c.Title, "description": c.Description, "mimeType": c.MIMEType, "size": c.Size,
+			"annotations": c.Annotations, "_meta": c.Meta,
+		}), nil
+	case *sdk.EmbeddedResource:
+		if rc := c.Resource; rc != nil && rc.Blob == nil && rc.Text == "" {
+			return withMCPMetadata(ai.NewResourcePart(rc.URI), map[string]any{
+				"mimeType": rc.MIMEType, "annotations": c.Annotations, "_meta": rc.Meta,
+			}), nil
+		}
+	}
+	return partFromContent(c)
+}
+
 // resourceLinkText describes a resource link for a model, which cannot follow
 // it itself.
 func resourceLinkText(l *sdk.ResourceLink) string {

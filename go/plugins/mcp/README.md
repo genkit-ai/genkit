@@ -50,6 +50,13 @@ github, err := mcp.Connect(ctx, "github",
 Tool names are prefixed with the server name (`fs_read_text_file`), so two
 servers never collide. `WithToolPrefix` changes the prefix.
 
+A tool's result reaches the model as content parts, one for each block of the
+result, with no output. `WithToolResult` picks another mapping:
+`StructuredResult` gives the structured content as the output, and `RawResult`
+gives the whole result. The structured content is also in the response
+metadata, under `mcp`. The model plugins of this repository deliver content
+parts; for another plugin, add `ai.WithUse(&middleware.FoldToolResponseContent{})`.
+
 ## Register servers with the plugin
 
 The plugin connects when Genkit starts and registers the servers' tools under

@@ -125,7 +125,7 @@ func TestElicitationHandler(t *testing.T) {
 		asked = req.Message
 		return &ElicitResult{Action: "accept", Content: map[string]any{"name": "Grace"}}, nil
 	}))
-	out, err := clientTool(t, c, "ask").RunRaw(ctx, map[string]any{})
+	out, err := runText(ctx, clientTool(t, c, "ask"), map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}

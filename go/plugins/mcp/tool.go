@@ -190,7 +190,24 @@ func (c *Client) newTool(name string, t *sdk.Tool) ai.AnyTool {
 			return c.callTool(ctx, t, in, resume)
 		},
 		ai.WithInputSchema(inputSchema(t)),
+		ai.WithMetadata(map[string]any{metadataKey: toolMetadata(c.name, t)}),
 	)
+}
+
+// toolMetadata returns what the Genkit tool's metadata records about the
+// server's tool t, under "mcp": the server, the tool's name there, and its
+// annotations, such as readOnlyHint, with their MCP names. Middleware can
+// read them from the tool's definition. Annotations are hints that the
+// server gives: trust them only as much as the server.
+func toolMetadata(server string, t *sdk.Tool) map[string]any {
+	md := map[string]any{"server": server, "name": t.Name}
+	if t.Annotations != nil {
+		var annotations map[string]any
+		if b, err := json.Marshal(t.Annotations); err == nil && json.Unmarshal(b, &annotations) == nil && len(annotations) > 0 {
+			md["annotations"] = annotations
+		}
+	}
+	return md
 }
 
 // callTool calls the server's tool t with in and returns the output of the
@@ -293,57 +310,56 @@ func (c *Client) answerInput(ctx context.Context, reqs sdk.InputRequestMap) (sdk
 type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error)
 
 // ContentResult is the [ToolResultFunc] that clients use by default. It
-// gives the model the content of the result, the representation MCP servers
-// write for models: the text of text blocks, embedded text resources, and
-// resource links becomes the output, and images, audio, and other embedded
-// resources become content parts. A result with no text gives its structured
-// content as the output instead. The structured content and _meta of the
-// result are kept in the response's metadata, under "mcp".
+// gives the model the content of the result, the representation that MCP
+// servers write for models, as the content parts of the tool response: one
+// part for each block. The response has no output. A result with no content
+// gives its structured content as JSON text, which the server should have
+// sent itself. The structured content, _meta, and error flag of the result
+// are kept in the response's metadata, under "mcp". The same mapping is the
+// default of the JS runtime.
 //
-// A result that is an error is reported to the model with [tool.Fail], so it
-// can correct the call.
+// Each model plugin delivers content parts in its own way; for a model that
+// does not, use the FoldToolResponseContent middleware.
+//
+// A result that is an error is reported to the model with [tool.Fail], with
+// the text of its content, so the model can correct the call.
 func ContentResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error) {
-	resp, text, err := contentResponse(res)
+	resp, err := contentResponse(res, res.Content)
 	if err != nil {
 		return nil, err
 	}
 	if res.IsError {
-		return nil, toolError(ctx, text)
+		return nil, toolError(ctx, resp.Content)
 	}
-	switch {
-	case text != "":
-		resp.Output = text
-	case res.StructuredContent != nil:
-		resp.Output = res.StructuredContent
+	if len(resp.Content) == 0 && res.StructuredContent != nil {
+		if b, err := json.Marshal(res.StructuredContent); err == nil {
+			resp.Content = []*ai.Part{ai.NewTextPart(string(b))}
+		}
 	}
 	return resp, nil
 }
 
 // StructuredResult is a [ToolResultFunc] that gives the model the structured
 // content of the result as the output, for servers whose tools declare an
-// output schema. Text blocks that only repeat the structured content as JSON
-// are dropped; other content is kept as with [ContentResult]. A result with
-// no structured content is handled as by [ContentResult].
+// output schema. The content is kept as with [ContentResult], except text
+// blocks that only repeat the structured content as JSON. A result with no
+// structured content is handled as by [ContentResult].
 func StructuredResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error) {
 	if res.StructuredContent == nil || res.IsError {
 		return ContentResult(ctx, res)
 	}
-	trimmed := *res
-	trimmed.Content = nil
+	var blocks []sdk.Content
 	for _, c := range res.Content {
 		if tc, ok := c.(*sdk.TextContent); ok && sameJSON(tc.Text, res.StructuredContent) {
 			continue
 		}
-		trimmed.Content = append(trimmed.Content, c)
+		blocks = append(blocks, c)
 	}
-	resp, text, err := contentResponse(&trimmed)
+	resp, err := contentResponse(res, blocks)
 	if err != nil {
 		return nil, err
 	}
 	resp.Output = res.StructuredContent
-	if text != "" {
-		resp.Content = append([]*ai.Part{ai.NewTextPart(text)}, resp.Content...)
-	}
 	return resp, nil
 }
 
@@ -353,20 +369,14 @@ func RawResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolRespo
 	return &ai.MultipartToolResponse{Output: res}, nil
 }
 
-// contentResponse converts the content of res: it returns the joined text of
-// its textual blocks and a response with its other blocks as parts and its
-// details as metadata.
-func contentResponse(res *CallToolResult) (*ai.MultipartToolResponse, string, error) {
+// contentResponse returns a response with blocks, content of res, as parts
+// and the details of res as metadata.
+func contentResponse(res *CallToolResult, blocks []sdk.Content) (*ai.MultipartToolResponse, error) {
 	resp := &ai.MultipartToolResponse{}
-	var texts []string
-	for _, c := range res.Content {
-		p, err := partFromContent(c)
+	for _, c := range blocks {
+		p, err := toolPartFromContent(c)
 		if err != nil {
-			return nil, "", fmt.Errorf("mcp: tool result: %w", err)
-		}
-		if p.IsText() {
-			texts = append(texts, p.Text)
-			continue
+			return nil, fmt.Errorf("mcp: tool result: %w", err)
 		}
 		resp.Content = append(resp.Content, p)
 	}
@@ -383,11 +393,19 @@ func contentResponse(res *CallToolResult) (*ai.MultipartToolResponse, string, er
 	if len(details) > 0 {
 		resp.Metadata = map[string]any{metadataKey: details}
 	}
-	return resp, strings.Join(texts, "\n"), nil
+	return resp, nil
 }
 
-// toolError reports a tool's error result to the model.
-func toolError(ctx context.Context, text string) error {
+// toolError reports a tool's error result, with content parts, to the
+// model.
+func toolError(ctx context.Context, parts []*ai.Part) error {
+	var texts []string
+	for _, p := range parts {
+		if p.IsText() {
+			texts = append(texts, p.Text)
+		}
+	}
+	text := strings.Join(texts, "\n")
 	if text == "" {
 		text = "the tool reported an error without a message"
 	}

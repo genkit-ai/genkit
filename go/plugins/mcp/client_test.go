@@ -66,7 +66,7 @@ func newFixtureServer() *sdk.Server {
 	type weather struct {
 		Temp int `json:"temp"`
 	}
-	sdk.AddTool(s, &sdk.Tool{Name: "weather", Description: "Reports the weather."},
+	sdk.AddTool(s, &sdk.Tool{Name: "weather", Description: "Reports the weather.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, weather, error) {
 			return nil, weather{Temp: 21}, nil
 		})
@@ -370,7 +370,11 @@ func scriptedModel(t *testing.T, g *genkit.Genkit, toolName string, input map[st
 		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
 			if last.Role == ai.RoleTool {
-				out := last.Content[0].ToolResponse.Output
+				tr := last.Content[0].ToolResponse
+				if tr.Output == nil {
+					return &ai.ModelResponse{Message: ai.NewModelTextMessage(contentText(tr.Content))}, nil
+				}
+				out := tr.Output
 				b, _ := json.Marshal(out)
 				if s, ok := out.(string); ok {
 					return &ai.ModelResponse{Message: ai.NewModelTextMessage(s)}, nil
@@ -401,6 +405,28 @@ func TestGenerateWithClient(t *testing.T) {
 	if want := "echo: hi"; got != want {
 		t.Errorf("GenerateText() = %q, want %q", got, want)
 	}
+}
+
+// contentText returns the text of the text parts of a tool response's
+// content.
+func contentText(parts []*ai.Part) string {
+	var texts []string
+	for _, p := range parts {
+		if p.IsText() {
+			texts = append(texts, p.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// runText runs tool with input and returns the text of the content of its
+// response.
+func runText(ctx context.Context, tool ai.AnyTool, input any) (string, error) {
+	resp, err := tool.RunRawMultipart(ctx, input)
+	if err != nil {
+		return "", err
+	}
+	return contentText(resp.Content), nil
 }
 
 // waitFor waits up to five seconds for cond to hold.

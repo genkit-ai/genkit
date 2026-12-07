@@ -142,8 +142,8 @@ func TestServerTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Output != `{"id":7,"title":"milk"}` {
-		t.Errorf("notes_add output = %v", resp.Output)
+	if got := contentText(resp.Content); got != `{"id":7,"title":"milk"}` {
+		t.Errorf("notes_add text = %v", got)
 	}
 	if md, _ := resp.Metadata[metadataKey].(map[string]any); md["structuredContent"] == nil {
 		t.Errorf("notes_add sent no structured content: %v", resp.Metadata)
@@ -153,7 +153,7 @@ func TestServerTools(t *testing.T) {
 	if s := byName["shout"].Definition().InputSchema; !isObjectSchema(s) {
 		t.Errorf("shout input schema = %v, want an object", s)
 	}
-	out, err := byName["shout"].RunRaw(ctx, map[string]any{"input": "hey"})
+	out, err := runText(ctx, byName["shout"], map[string]any{"input": "hey"})
 	if err != nil || out != "HEY" {
 		t.Errorf("shout = %v, %v; want HEY", out, err)
 	}
@@ -163,8 +163,8 @@ func TestServerTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Output != "a drawing" || len(resp.Content) != 1 || resp.Content[0].ContentType != "image/png" {
-		t.Errorf("draw = %v with %v, want text and an image", resp.Output, resp.Content)
+	if len(resp.Content) != 2 || resp.Content[0].Text != "a drawing" || resp.Content[1].ContentType != "image/png" {
+		t.Errorf("draw = %v, want text and an image", resp.Content)
 	}
 
 	// A failing tool is an error result for the model.
@@ -173,7 +173,7 @@ func TestServerTools(t *testing.T) {
 		t.Errorf("broken error = %v, want a tool failure", err)
 	}
 
-	out, err = byName["summarize"].RunRaw(ctx, map[string]any{"input": "the news"})
+	out, err = runText(ctx, byName["summarize"], map[string]any{"input": "the news"})
 	if err != nil || out != "summary of the news" {
 		t.Errorf("summarize = %v, %v", out, err)
 	}
@@ -347,7 +347,7 @@ func TestServerToolsets(t *testing.T) {
 	if diff := cmp.Diff([]string{"up_one"}, toolNames(tools)); diff != "" {
 		t.Errorf("gateway tools (-want +got):\n%s", diff)
 	}
-	if out, err := tools[0].RunRaw(ctx, map[string]any{}); err != nil || out != "1" {
+	if out, err := runText(ctx, tools[0], map[string]any{}); err != nil || out != "1" {
 		t.Errorf("up_one = %v, %v", out, err)
 	}
 
@@ -382,7 +382,7 @@ func TestServerHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := tools[0].RunRaw(ctx, map[string]any{"input": "over http"})
+	out, err := runText(ctx, tools[0], map[string]any{"input": "over http"})
 	if err != nil || out != "OVER HTTP" {
 		t.Errorf("shout over HTTP = %v, %v", out, err)
 	}

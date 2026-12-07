@@ -42,8 +42,10 @@
 // [WithToolFilter] narrows the tools a model gets, and [Client.Select] takes
 // some of them for one generation.
 //
-// A tool's result reaches the model as [WithToolResult] says: by default, its
-// text as the output and its images and audio as content. An error result is
+// A tool's result reaches the model as [WithToolResult] says: by default,
+// each block of its content as a content part of the tool response, and no
+// output. Model plugins deliver content parts; for a model whose plugin does
+// not, use the FoldToolResponseContent middleware. An error result is
 // returned to the model, which can correct the call, as with tool.Fail.
 //
 // The client also fetches the server's prompts ([Client.GetPrompt],

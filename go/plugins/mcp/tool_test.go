@@ -49,14 +49,14 @@ func TestToolResults(t *testing.T) {
 		result      ToolResultFunc
 		tool        string
 		wantOutput  any
-		wantContent []string // content types of the parts
+		wantContent []string // the text of text parts, the content type of others
 		wantStruct  bool     // whether the metadata keeps structured content
 	}{
-		{name: "content text", tool: "echo", wantOutput: "echo: hi"},
-		{name: "content media", tool: "image", wantOutput: "a drawing", wantContent: []string{"image/png"}},
-		{name: "content structured only", tool: "weather", wantOutput: `{"temp":21}`, wantStruct: true},
+		{name: "content text", tool: "echo", wantContent: []string{"echo: hi"}},
+		{name: "content media", tool: "image", wantContent: []string{"a drawing", "image/png"}},
+		{name: "content structured only", tool: "weather", wantContent: []string{`{"temp":21}`}, wantStruct: true},
 		{name: "structured", result: StructuredResult, tool: "weather", wantOutput: map[string]any{"temp": float64(21)}, wantStruct: true},
-		{name: "structured falls back", result: StructuredResult, tool: "echo", wantOutput: "echo: hi"},
+		{name: "structured falls back", result: StructuredResult, tool: "echo", wantContent: []string{"echo: hi"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,12 +76,16 @@ func TestToolResults(t *testing.T) {
 			if diff := cmp.Diff(tc.wantOutput, resp.Output); diff != "" {
 				t.Errorf("output (-want +got):\n%s", diff)
 			}
-			var contentTypes []string
+			var content []string
 			for _, p := range resp.Content {
-				contentTypes = append(contentTypes, p.ContentType)
+				if p.IsText() {
+					content = append(content, p.Text)
+				} else {
+					content = append(content, p.ContentType)
+				}
 			}
-			if diff := cmp.Diff(tc.wantContent, contentTypes); diff != "" {
-				t.Errorf("content types (-want +got):\n%s", diff)
+			if diff := cmp.Diff(tc.wantContent, content); diff != "" {
+				t.Errorf("content (-want +got):\n%s", diff)
 			}
 			details, _ := resp.Metadata[metadataKey].(map[string]any)
 			if _, ok := details["structuredContent"]; ok != tc.wantStruct {
@@ -124,13 +128,21 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 	}
 }
 
+func TestToolMetadataHasAnnotations(t *testing.T) {
+	c := connect(t)
+	want := map[string]any{"server": "fx", "name": "weather", "annotations": map[string]any{"readOnlyHint": true, "idempotentHint": false}}
+	if diff := cmp.Diff(want, clientTool(t, c, "weather").Definition().Metadata[metadataKey]); diff != "" {
+		t.Errorf("tool metadata (-want +got):\n%s", diff)
+	}
+}
+
 func TestToolInputSchemaDropsDialect(t *testing.T) {
 	c := connect(t)
 	tool := clientTool(t, c, "dialect")
 	if _, ok := tool.Definition().InputSchema["$schema"]; ok {
 		t.Errorf("input schema keeps $schema: %v", tool.Definition().InputSchema)
 	}
-	out, err := tool.RunRaw(context.Background(), map[string]any{"n": 3})
+	out, err := runText(context.Background(), tool, map[string]any{"n": 3})
 	if err != nil {
 		t.Fatal(err)
 	}
