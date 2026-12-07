@@ -57,7 +57,10 @@ func TestToInteractionRequestConversation(t *testing.T) {
 		Messages: []*ai.Message{
 			ai.NewSystemTextMessage("Be brief."),
 			ai.NewUserTextMessage("Weather in Paris?"),
+			nil,
 			{Role: ai.RoleModel, Content: []*ai.Part{
+				{Kind: ai.PartReasoning}, // carries nothing, so it is dropped
+				nil,
 				{Kind: ai.PartReasoning, Text: "", Metadata: map[string]any{"signature": "c2ln"}},
 				ai.NewTextPart("Checking."),
 				ai.NewToolRequestPart(&ai.ToolRequest{Name: "weather", Ref: "call_1", Input: map[string]any{"city": "Paris"}}),

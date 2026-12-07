@@ -246,7 +246,7 @@ func enumValue(v, prefix string) string {
 // a new interaction starts.
 func continuedMessages(msgs []*ai.Message) ([]*ai.Message, string) {
 	for i, m := range slices.Backward(msgs) {
-		if m.Role != ai.RoleModel {
+		if m == nil || m.Role != ai.RoleModel {
 			continue
 		}
 		if id, _ := m.Metadata[interactionIDKey].(string); id != "" {
@@ -261,10 +261,13 @@ func continuedMessages(msgs []*ai.Message) ([]*ai.Message, string) {
 func interactionSystemInstruction(msgs []*ai.Message) (string, error) {
 	var texts []string
 	for _, m := range msgs {
-		if m.Role != ai.RoleSystem {
+		if m == nil || m.Role != ai.RoleSystem {
 			continue
 		}
 		for _, p := range m.Content {
+			if p == nil {
+				continue
+			}
 			if !p.IsText() {
 				return "", status.Errorf(status.ErrInvalidArgument, "the Interactions API accepts only text in a system message")
 			}
@@ -282,7 +285,7 @@ func interactionSystemInstruction(msgs []*ai.Message) (string, error) {
 func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
 	var steps []gi.Step
 	for _, m := range msgs {
-		if m.Role == ai.RoleSystem {
+		if m == nil || m.Role == ai.RoleSystem {
 			continue
 		}
 		var content []gi.Content
@@ -298,6 +301,9 @@ func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
 			content = nil
 		}
 		for _, p := range m.Content {
+			if p == nil {
+				continue
+			}
 			step, ok, err := toInteractionStep(p)
 			if err != nil {
 				return nil, err
@@ -469,6 +475,9 @@ func toInteractionContent(p *ai.Part) (gi.Content, bool, error) {
 	case p.IsMedia(), p.IsData():
 		c, err := toInteractionMedia(p)
 		return c, err == nil, err
+	case p.IsReasoning():
+		// A reasoning part with neither text nor a signature carries nothing.
+		return gi.Content{}, false, nil
 	}
 	return gi.Content{}, false, status.Errorf(status.ErrInvalidArgument, "unknown part kind %d in the request", p.Kind)
 }
