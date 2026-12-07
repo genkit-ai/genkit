@@ -1155,6 +1155,44 @@ genkit.DefineFlow(g, "getOrder", func(ctx context.Context, in OrderRequest) (*Or
 })
 ```
 
+## Gemini models use the Interactions API
+
+The `googlegenai` plugins serve Gemini models through the
+[Interactions API](https://ai.google.dev/gemini-api/docs/interactions) on both
+Google AI and Vertex AI. Models the Interactions API does not serve stay on
+generateContent: older models such as `gemini-2.5-flash` and
+`gemini-3.5-flash`, TTS models, Gemma models, tuned Vertex AI endpoints, and
+Gemini image models on Vertex AI. The config type is still
+`genai.GenerateContentConfig`, and model names do not change.
+
+The Interactions API cannot express some config fields. A request to an
+Interactions model that sets one fails with `INVALID_ARGUMENT` and names the
+field:
+
+| Field | Instead |
+| --- | --- |
+| `ThinkingConfig.ThinkingBudget` | `ThinkingConfig.ThinkingLevel` |
+| `TopK`, `PresencePenalty`, `FrequencyPenalty` | Remove it, or use `UseGenerateContent` |
+| `CandidateCount` above 1, `ResponseLogprobs`, `Logprobs` | Remove it, or use `UseGenerateContent` |
+| `MediaResolution`, `AudioTimestamp`, `RoutingConfig`, `ModelSelectionConfig`, `ModelArmorConfig`, `EnableEnhancedCivicAnswers` | Remove it, or use `UseGenerateContent` |
+| `HTTPOptions` other than `Timeout` | Set it on the plugin |
+| The `Retrieval`, `EnterpriseWebSearch`, `ExaAISearch`, and `ParallelAISearch` tools | Use `UseGenerateContent` |
+
+To keep every model on generateContent, for example behind a gateway that
+implements only that API, set `UseGenerateContent`:
+
+```go
+// v2
+g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{
+	BaseURL:            "https://my-gateway.example.com",
+	UseGenerateContent: true,
+}))
+```
+
+Requests stay stateless: the plugin sends the whole history each turn and asks
+the server not to store it. Set `Store` in the config to have the server keep
+the interaction and continue it on the next turn.
+
 ## Smaller changes
 
 - **The action context is read and written one value at a time.**
