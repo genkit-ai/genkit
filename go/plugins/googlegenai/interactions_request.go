@@ -626,8 +626,7 @@ func toInteractionSpeechConfig(sc *genai.SpeechConfig) *gi.SpeechConfigUnion {
 			if s == nil {
 				continue
 			}
-			speaker := s.Speaker
-			speakers = append(speakers, gi.SpeechConfig{Speaker: &speaker, Voice: voiceName(s.VoiceConfig), Language: lang})
+			speakers = append(speakers, gi.SpeechConfig{Speaker: &s.Speaker, Voice: voiceName(s.VoiceConfig), Language: lang})
 		}
 	} else if v := voiceName(sc.VoiceConfig); v != nil || lang != nil {
 		speakers = append(speakers, gi.SpeechConfig{Voice: v, Language: lang})
@@ -816,14 +815,12 @@ func toInteractionBuiltInTools(t *genai.Tool, latLng *genai.LatLng) ([]gi.Tool, 
 		if s == nil {
 			continue
 		}
-		name := s.Name
-		m := gi.MCPServer{Name: &name}
+		m := gi.MCPServer{Name: &s.Name}
 		if tr := s.StreamableHTTPTransport; tr != nil {
 			if tr.Timeout != 0 || tr.SseReadTimeout != 0 || tr.TerminateOnClose != nil {
 				return nil, false, errUnsupportedInteractionsField("Tools.MCPServers.StreamableHTTPTransport timeouts")
 			}
-			u := tr.URL
-			m.URL = &u
+			m.URL = &tr.URL
 			m.Headers = tr.Headers
 		}
 		tools = append(tools, gi.NewTool(m))

@@ -228,9 +228,9 @@ func fromInteraction(in *gi.Interaction, steps []step) (*ai.ModelResponse, error
 func fromFailedInteraction(r *ai.ModelResponse, errs []gi.Error) (*ai.ModelResponse, error) {
 	var details []string
 	for _, e := range errs {
-		d := strings.TrimSpace(fmt.Sprintf("[%s] %s", deref(e.Code), deref(e.Message)))
-		if d != "[]" {
-			details = append(details, d)
+		code, msg := deref(e.Code), deref(e.Message)
+		if code != "" || msg != "" {
+			details = append(details, strings.TrimSpace(fmt.Sprintf("[%s] %s", code, msg)))
 		}
 	}
 	msg := "interaction failed"
