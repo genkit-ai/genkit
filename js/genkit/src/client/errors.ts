@@ -77,7 +77,8 @@ export function isGenkitErrorBody(body: string): boolean {
 /**
  * Builds the {@link GenkitError} for a failed call from the raw error body
  * (a response body or a stream frame's payload), keeping the server's status
- * and message. The raw body is kept in `detail`.
+ * and message. The raw body is kept in `detail`, unless `opts.detail`
+ * overrides it (ex. with the full response `body` was extracted from).
  *
  * `httpStatus` only decides the status when the body does not state a known
  * one (a proxy's HTML page, say): the HTTP mapping is lossy, e.g. both
@@ -85,7 +86,7 @@ export function isGenkitErrorBody(body: string): boolean {
  */
 export function errorFromBody(
   body: string,
-  opts: { httpStatus?: number; fallbackMessage: string }
+  opts: { httpStatus?: number; fallbackMessage: string; detail?: string }
 ): GenkitError {
   const json = tryParseJson(body);
   const wire = readWireError(json);
@@ -100,7 +101,7 @@ export function errorFromBody(
       wire.message ??
       (json === undefined ? plainTextMessage(body) : undefined) ??
       opts.fallbackMessage,
-    detail: body,
+    detail: opts.detail ?? body,
     responseMetadata: httpStatus === undefined ? undefined : { httpStatus },
   });
 }

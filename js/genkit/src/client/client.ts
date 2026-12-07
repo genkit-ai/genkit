@@ -139,7 +139,7 @@ async function __flowRunEnvelope<O, S>({
     });
   }
   if (response.status !== 200) {
-    throw await httpError(response);
+    throw await streamHttpError(response);
   }
   if (!response.body) {
     throw new GenkitError({
@@ -240,6 +240,25 @@ async function httpError(response: Response): Promise<GenkitError> {
   return errorFromBody(await response.text(), {
     httpStatus: response.status,
     fallbackMessage: `Server returned HTTP ${response.status}.`,
+  });
+}
+
+/**
+ * Like {@link httpError}, but also reads an SSE-framed body
+ * (`error: {...}\n\nEND`), which some servers (ex. `@genkit-ai/next` when
+ * the context provider fails) send with a non-200 status on streaming calls.
+ * The whole raw body stays in `detail`.
+ */
+async function streamHttpError(response: Response): Promise<GenkitError> {
+  const body = await response.text();
+  const match = __flowStreamDelimiter.exec(body);
+  const sseError = match
+    ? parseSseFields(body.substring(0, match.index)).get('error')
+    : undefined;
+  return errorFromBody(sseError ?? body, {
+    httpStatus: response.status,
+    fallbackMessage: `Server returned HTTP ${response.status}.`,
+    detail: body,
   });
 }
 

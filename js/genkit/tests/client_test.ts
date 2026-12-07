@@ -315,6 +315,22 @@ describe('client errors', () => {
       await assert.rejects(drained);
     });
 
+    it('reads an SSE-framed error body on non-200', async () => {
+      // `@genkit-ai/next` answers a failed context provider this way.
+      const body =
+        'error: {"status":"FAILED_PRECONDITION","message":"no session"}\n\nEND';
+      respond = () => new Response(body, { status: 400 });
+      const res = streamFlow({ url: '/flow' });
+      const drained = drain(res.stream);
+      await assertGenkitError(res.output, {
+        status: 'FAILED_PRECONDITION',
+        message: 'no session',
+        detail: body,
+        httpStatus: 400,
+      });
+      await assert.rejects(drained);
+    });
+
     it('throws NOT_FOUND when resubscribing to a missing stream (204)', async () => {
       respond = () => new Response(null, { status: 204 });
       const res = streamFlow({ url: '/flow', streamId: 'gone' });
