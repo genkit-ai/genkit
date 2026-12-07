@@ -17,6 +17,7 @@
 package googlegenai
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/genai"
 	"google.golang.org/genai/interactions/models/apierrors"
 	"google.golang.org/genai/interactions/models/components"
 	gi "google.golang.org/genai/interactions/models/interactions"
@@ -270,5 +272,20 @@ func TestUnquoteEnumReply(t *testing.T) {
 	unquoteEnumReply(plain)
 	if got := plain.Text(); got != "yellow" {
 		t.Errorf("unquoted reply changed to %q", got)
+	}
+}
+
+// Google AI answers labels with an unhelpful error, so the plugin rejects them
+// before sending the request.
+func TestGenerateInteractionLabelsOnGoogleAI(t *testing.T) {
+	ctx := context.Background()
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: "unused", Backend: genai.BackendGeminiAPI})
+	if err != nil {
+		t.Fatalf("genai.NewClient() error = %v", err)
+	}
+	input := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}
+	_, err = generateInteraction(ctx, client, "gemini-3.8-flash", input, &genai.GenerateContentConfig{Labels: map[string]string{"team": "a"}}, nil)
+	if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "Labels") {
+		t.Errorf("generateInteraction() error = %v, want INVALID_ARGUMENT naming Labels", err)
 	}
 }

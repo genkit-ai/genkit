@@ -46,10 +46,16 @@ func generateInteraction(
 	if err != nil {
 		return nil, err
 	}
+	cc := client.ClientConfig()
+	// Labels are a Vertex AI feature. Google AI rejects them with an error
+	// that asks for another API version, which does not help.
+	if len(body.Labels) > 0 && cc.Backend != genai.BackendVertexAI {
+		return nil, status.Errorf(status.ErrInvalidArgument, "config field Labels is supported only on Vertex AI")
+	}
 	stream := cb != nil
 	body.Stream = &stream
 
-	baseURL := client.ClientConfig().HTTPOptions.BaseURL
+	baseURL := cc.HTTPOptions.BaseURL
 	res, err := client.Interactions.Create(ctx, operations.CreateInteractionRequest{
 		Body: operations.NewCreateInteractionRequestBody(*body),
 	}, opts...)
