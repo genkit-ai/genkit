@@ -2178,6 +2178,29 @@ func TestGenerateDataStream(t *testing.T) {
 		})
 	})
 
+	t.Run("streams a string as raw deltas", func(t *testing.T) {
+		model := defineModel(r, "test/streamString", &ModelOptions{
+			Supports: &ModelSupports{Multiturn: true, Constrained: ConstrainedSupportAll},
+		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			for _, c := range []*ModelResponseChunk{
+				{Content: []*Part{NewTextPart(`"hel`)}},
+				{Content: []*Part{NewReasoningPart("thinking", nil)}},
+				{Content: []*Part{NewTextPart(`lo"`)}},
+			} {
+				if cb != nil {
+					cb(ctx, c)
+				}
+			}
+			return &ModelResponse{Request: req, Message: NewModelTextMessage(`"hello"`)}, nil
+		})
+		// Like DataPrompt.ExecuteStream[string]: each chunk is its own text,
+		// and a reasoning-only chunk is "".
+		chunks, _ := collectStream[string](t, r, model)
+		if want := []string{`"hel`, "", `lo"`}; !slices.Equal(chunks, want) {
+			t.Errorf("chunks = %q, want %q", chunks, want)
+		}
+	})
+
 	t.Run("skips jsonl chunks without a line", func(t *testing.T) {
 		type item struct {
 			A int `json:"a"`

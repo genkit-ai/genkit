@@ -2393,8 +2393,11 @@ func decodeOutput(output, v any) error {
 // streamedOutput decodes a chunk's output into Out for the typed streams.
 // ok is false when the chunk has nothing parseable yet (incomplete JSON, no
 // jsonl line, a reasoning-only chunk); that is checked before decoding, since
-// nil decodes into a non-pointer Out as its zero value. A string Out takes
-// the chunk's text, as [extractTypedOutput] does.
+// nil decodes into a non-pointer Out as its zero value.
+//
+// A string Out is the exception: it takes the chunk's own text, as
+// [extractTypedOutput] does, and is never skipped, so a chunk carries its raw
+// delta and a reasoning-only chunk comes through as "".
 func streamedOutput[Out any](chunk *ModelResponseChunk) (value Out, ok bool, err error) {
 	if _, isString := any(value).(string); isString {
 		value, err = extractTypedOutput[Out](chunk)

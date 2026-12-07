@@ -2070,7 +2070,6 @@ func TestDataPromptExecute(t *testing.T) {
 	})
 }
 
-// TestDataPromptAbnormalFinish verifies that DataPrompt.Execute and
 // TestDataPromptExecuteStreamSkipsUnparsedChunks pins that DataPrompt streams
 // skip chunks with nothing parseable yet, as GenerateDataStream does, rather
 // than yielding a zero value for them.
@@ -2130,6 +2129,7 @@ func TestDataPromptExecuteStreamSkipsUnparsedChunks(t *testing.T) {
 	})
 }
 
+// TestDataPromptAbnormalFinish verifies that DataPrompt.Execute and
 // DataPrompt.ExecuteStream apply the same abnormal-finish rule as Generate and
 // GenerateData: a response that ended blocked, aborted, interrupted, or other
 // is handed back unparsed so the caller reads the finish reason, instead of
