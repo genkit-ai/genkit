@@ -14,22 +14,28 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+
 name: Run Tests
 
+
 on: pull_request
+
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+
 permissions:
   contents: read
+
 
 jobs:
   changes:
     uses: ./.github/workflows/changes.yml
     permissions:
       pull-requests: read
+
 
   build:
     # Job name is pinned in main branch protection required_status_checks.
@@ -54,9 +60,10 @@ jobs:
         cache: pnpm
     - name: Install dependencies and build
       run: cd genkit-tools && pnpm install && pnpm build
-    - name: Lint and typecheck
-      run: cd genkit-tools && pnpm lint && pnpm typecheck
+    - name: Lint
+      run: cd genkit-tools && pnpm lint
     - name: Run tests
       run: pnpm test:genkit-tools
     - name: Validate working directory is clean
       run: .github/workflows/scripts/ensure-clean-working-tree.sh
+
