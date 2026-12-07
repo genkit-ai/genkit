@@ -20,7 +20,6 @@ import { z } from 'zod';
 import type { BaseRuntimeManager } from '../manager/manager.js';
 import type {
   Action,
-  CandidateData,
   Dataset,
   EvalInput,
   EvalKeyAugments,
@@ -565,6 +564,7 @@ function getErrorFromModelResponse(obj: any): string | undefined {
 
   // Legacy response is present
   const hasLegacyResponse =
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- backward-compatible fallback for legacy model responses
     !!response.candidates && response.candidates.length > 0;
   // New (non-deprecated) response is present
   const hasNewResponse = !!response.message;
@@ -575,7 +575,8 @@ function getErrorFromModelResponse(obj: any): string | undefined {
 
   if (hasLegacyResponse) {
     // We currently only support the first candidate
-    const candidate = response.candidates![0] as CandidateData;
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- backward-compatible fallback for legacy model responses
+    const candidate = response.candidates![0];
     if (candidate.finishReason === 'blocked') {
       return candidate.finishMessage || `Generation was blocked by the model.`;
     }

@@ -26,7 +26,7 @@ describe('eval:flow', () => {
   it("fails if flow isn't passed", () => {
     expect(() => {
       command.parse(['node', 'eval:flow']);
-    }).toThrowError("error: missing required argument 'flowName'");
+    }).toThrow("error: missing required argument 'flowName'");
   });
 
   it('fails if invalid output-format is passed', () => {

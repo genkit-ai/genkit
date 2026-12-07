@@ -21,7 +21,7 @@ import {
   REFLECTION_AUTH_ERROR_CODE,
   REFLECTION_SECRET_ENV,
 } from '../../src/manager/reflection-auth.js';
-import { RuntimeEvent } from '../../src/manager/types.js';
+import { RuntimeEvent, type RuntimeInfo } from '../../src/manager/types.js';
 
 describe('RuntimeManagerV2', () => {
   let manager: RuntimeManagerV2;
@@ -46,19 +46,11 @@ describe('RuntimeManagerV2', () => {
   it('should accept connections and handle registration', async () => {
     wsClient = new WebSocket(`ws://localhost:${port}`);
 
-    await new Promise<void>((resolve, reject) => {
-      const unsubscribe = manager.onRuntimeEvent((event, runtime) => {
+    const runtime = await new Promise<RuntimeInfo>((resolve, reject) => {
+      const unsubscribe = manager.onRuntimeEvent((event, info) => {
         if (event === RuntimeEvent.ADD) {
-          try {
-            expect(runtime.id).toBe('test-runtime-1');
-            expect(runtime.pid).toBe(1234);
-            expect(manager.listRuntimes()).toHaveLength(1);
-            unsubscribe();
-            resolve();
-          } catch (err) {
-            unsubscribe();
-            reject(err);
-          }
+          unsubscribe();
+          resolve(info);
         }
       });
 
@@ -79,6 +71,10 @@ describe('RuntimeManagerV2', () => {
         wsClient.send(JSON.stringify(registerMessage));
       });
     });
+
+    expect(runtime.id).toBe('test-runtime-1');
+    expect(runtime.pid).toBe(1234);
+    expect(manager.listRuntimes()).toHaveLength(1);
   });
 
   it('should allow unsubscribing from runtime events', async () => {
@@ -320,8 +316,8 @@ describe('RuntimeManagerV2', () => {
     });
 
     const chunks: any[] = [];
-    try {
-      await manager.runAction(
+    const err = await manager
+      .runAction(
         {
           key: 'testAction',
           input: {},
@@ -329,20 +325,24 @@ describe('RuntimeManagerV2', () => {
         (chunk) => {
           chunks.push(chunk);
         }
+      )
+      .then(
+        () => {
+          throw new Error('Should have thrown');
+        },
+        (e: any) => e
       );
-      throw new Error('Should have thrown');
-    } catch (err: any) {
-      expect(chunks).toHaveLength(1);
-      expect(chunks[0]).toEqual({ content: 'Hello' });
-      expect(err.message).toBe('Test Error');
-      expect(err.data).toBeDefined();
-      expect(err.data.data.genkitErrorMessage).toBe('Test Error');
-      expect(err.data.stack).toBe('Error stack...');
-      expect(err.data.data.genkitErrorDetails).toEqual({
-        stack: 'Error stack...',
-        traceId: 'trace-123',
-      });
-    }
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toEqual({ content: 'Hello' });
+    expect(err.message).toBe('Test Error');
+    expect(err.data).toBeDefined();
+    expect(err.data.data.genkitErrorMessage).toBe('Test Error');
+    expect(err.data.stack).toBe('Error stack...');
+    expect(err.data.data.genkitErrorDetails).toEqual({
+      stack: 'Error stack...',
+      traceId: 'trace-123',
+    });
   });
 
   it('should send cancelAction request', async () => {
