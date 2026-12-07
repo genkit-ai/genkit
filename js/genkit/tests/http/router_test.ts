@@ -329,6 +329,54 @@ describe('genkitRouter', () => {
       );
     });
 
+    it('keeps access options per route', async () => {
+      const seen: string[] = [];
+      const tagging =
+        (tag: string): ContextProvider<{ auth: { user: string } }> =>
+        () => {
+          seen.push(tag);
+          return { auth: { user: tag } };
+        };
+      const api = genkitRouter({ contextProvider: tagging('default') })
+        .add(defineEcho('a'))
+        .add(defineEcho('b'), {
+          contextProvider: tagging('override'),
+          streamManager: new InMemoryStreamManager(),
+        })
+        .add(defineEcho('c'), { public: true })
+        .add(defineEcho('d'));
+      const call = async (path: string) => {
+        const response = await api.fetch(
+          request(path, {
+            headers: { 'content-type': 'application/json' },
+            body: '{"data":"hi"}',
+          })
+        );
+        return (await response.json()).result;
+      };
+
+      assert.strictEqual(await call('/a'), 'hi from default');
+      assert.strictEqual(await call('/b'), 'hi from override');
+      assert.strictEqual(await call('/c'), 'hi from anyone');
+      assert.strictEqual(await call('/d'), 'hi from default');
+      // Each request ran exactly its own route's provider, none for public.
+      assert.deepStrictEqual(seen, ['default', 'override', 'default']);
+
+      // Only the route given a stream manager hands out stream ids.
+      const streamId = async (path: string) => {
+        const response = await api.fetch(
+          request(path, {
+            headers: { accept: 'text/event-stream' },
+            body: '{"data":"hi"}',
+          })
+        );
+        await response.text();
+        return response.headers.get('x-genkit-stream-id');
+      };
+      assert.ok(await streamId('/b'));
+      assert.strictEqual(await streamId('/a'), null);
+    });
+
     it('throws at add() without an access choice', () => {
       const api = genkitRouter({ basePath: '/api' });
       // Plain JS callers bypass the types; `Reflect.apply` stands in for them.
@@ -493,6 +541,45 @@ describe('genkitRouter', () => {
         await api.handle(preflight('/nope', 'https://a.dev')),
         undefined
       );
+    });
+
+    it('answers preflight on a protected route without auth', async () => {
+      let providerCalls = 0;
+      let actionCalls = 0;
+      const flow = ai.defineFlow('guarded', async () => {
+        actionCalls++;
+        return 'ok';
+      });
+      const api = genkitRouter({
+        cors: true,
+        contextProvider: (request) => {
+          providerCalls++;
+          return openSesame(request);
+        },
+      }).add(flow);
+      const response = await api.fetch(preflight('/guarded', 'https://a.dev'));
+      assert.strictEqual(response.status, 204);
+      assert.strictEqual(
+        response.headers.get('access-control-allow-origin'),
+        '*'
+      );
+      assert.strictEqual(providerCalls, 0);
+      assert.strictEqual(actionCalls, 0);
+    });
+
+    it('rejects allowedOrigins that is not an array or a function', () => {
+      for (const allowedOrigins of ['https://a.dev', '*']) {
+        assert.throws(
+          () =>
+            Reflect.apply(genkitRouter, undefined, [
+              { cors: { allowedOrigins } },
+            ]),
+          {
+            message:
+              'genkitRouter(): cors.allowedOrigins must be an array of origins or a function, got string.',
+          }
+        );
+      }
     });
 
     it('adds headers to error responses', async () => {

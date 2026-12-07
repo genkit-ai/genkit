@@ -78,11 +78,19 @@ export function resolveCors(options: true | CorsOptions): ResolvedCors {
   let allowOrigin: ResolvedCors['allowOrigin'];
   if (typeof origins === 'function') {
     allowOrigin = origins;
-  } else if (origins.includes('*')) {
-    allowOrigin = '*';
+  } else if (Array.isArray(origins)) {
+    if (origins.includes('*')) {
+      allowOrigin = '*';
+    } else {
+      const allowed = new Set(origins);
+      allowOrigin = (origin) => allowed.has(origin);
+    }
   } else {
-    const allowed = new Set(origins);
-    allowOrigin = (origin) => allowed.has(origin);
+    // Plain JS callers bypass the types. A bare string would otherwise be
+    // iterated per character (or match '*'), silently opening CORS.
+    throw new Error(
+      `genkitRouter(): cors.allowedOrigins must be an array of origins or a function, got ${typeof origins}.`
+    );
   }
   return {
     allowOrigin,
