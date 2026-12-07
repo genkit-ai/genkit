@@ -146,7 +146,8 @@ Multi-turn conversations with snapshots you can resume, branch, and run in the b
 **Tools**
 [Define Tools](#define-tools) &middot;
 [Tool Interrupts](#tool-interrupts) &middot;
-[Middleware](#middleware)
+[Middleware](#middleware) &middot;
+[MCP](#mcp)
 
 **Prompts**
 [Define Prompts](#define-prompts) &middot;
@@ -630,6 +631,35 @@ Experimental, in `middleware/exp`: [`ContextCompression`](samples/basic-middlewa
 To build your own, implement [`ai.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `ai.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `aix.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
 
 [Docs](https://genkit.dev/docs/go/middleware/) &middot; [Example](samples/basic-middleware/retry-fallback/main.go)
+
+### MCP
+
+Give models the tools of any [Model Context Protocol](https://modelcontextprotocol.io) server. A client is a toolset, so it goes straight into `ai.WithTools`:
+
+```go
+fs, err := mcp.Connect(ctx, "fs",
+    mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir),
+)
+defer fs.Close()
+
+resp, err := genkit.Generate(ctx, g,
+    ai.WithModelName("googleai/gemini-flash-latest"),
+    ai.WithPrompt("What is in notes.txt?"),
+    ai.WithTools(fs),
+)
+fmt.Println(resp.Text())
+```
+
+Serve your own tools, flows, prompts, and resources to MCP clients:
+
+```go
+srv, err := mcp.NewServer(g, "notes", mcp.ExposeTools(addNote), mcp.ExposeFlows(summarize))
+http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true}))
+```
+
+`mcp.HTTP` reaches remote servers, the `mcp.MCP` plugin registers a server's tools by name for `.prompt` files, and `mcp.WithElicitationInterrupts` turns a server's questions for the user into tool interrupts.
+
+[Docs](https://genkit.dev/docs/go/model-context-protocol/) &middot; [Example](samples/mcp-client/main.go)
 
 ### Define Prompts
 
