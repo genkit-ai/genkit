@@ -311,7 +311,7 @@ func (g *ModelGenerator) toolResponseContent(resp *ai.ToolResponse) (string, []o
 		text = append(text, fmt.Sprintf("[%d media part(s) follow in the next message]", len(media)))
 	}
 	if resp.Output != nil || len(text) == 0 {
-		output, err := anyToJSONString(resp.Output)
+		output, err := toolOutputText(resp.Output)
 		if err != nil {
 			return "", nil, err
 		}
@@ -1508,6 +1508,15 @@ func jsonStringToMap(jsonString string) (map[string]any, error) {
 		return nil, status.Errorf(status.ErrInvalidOutput, "unmarshal failed to parse json string %s: %w", jsonString, err)
 	}
 	return result, nil
+}
+
+// toolOutputText returns the text of a tool's output for its tool message: a
+// string as it is, as in the JS plugin, and any other value as JSON.
+func toolOutputText(output any) (string, error) {
+	if s, ok := output.(string); ok {
+		return s, nil
+	}
+	return anyToJSONString(output)
 }
 
 func anyToJSONString(data any) (string, error) {

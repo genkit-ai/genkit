@@ -1317,6 +1317,11 @@ func TestWithMessagesToolResponseContent(t *testing.T) {
 			want: `[{"role":"tool","tool_call_id":"call_1","content":"first\n\nsecond"}]`,
 		},
 		{
+			name: "string output is sent as it is",
+			resp: &ai.ToolResponse{Ref: "call_1", Name: "weather", Output: "sunny", Content: []*ai.Part{ai.NewTextPart("mild")}},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"sunny\n\nmild"}]`,
+		},
+		{
 			name: "no output and no content still answers the call",
 			resp: &ai.ToolResponse{Ref: "call_1", Name: "noop"},
 			want: `[{"role":"tool","tool_call_id":"call_1","content":"null"}]`,
