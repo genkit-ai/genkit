@@ -21,7 +21,7 @@ snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager],
 [HeaderStreamID], [HeaderLastEventID]). Its API can change in a minor release.
 
 	import (
-		corex "github.com/genkit-ai/genkit-go/v2/core/exp"
+		genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 		"github.com/genkit-ai/genkit-go/v2/genkithttp"
 		genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	)
@@ -31,7 +31,7 @@ snapshot routes ([AgentRoutes]) and durable streaming ([WithStreamManager],
 		mux.Handle(rt.Pattern(), rt.Handler)
 	}
 	mux.Handle("POST /countdown", genkithttp.NewHandler(countdownFlow,
-		genkithttpx.WithStreamManager(corex.NewInMemoryStreamManager()),
+		genkithttpx.WithStreamManager(genkitx.NewInMemoryStreamManager()),
 	))
 
 Routers other than [http.ServeMux] take [Route.Method], [Route.Path], and

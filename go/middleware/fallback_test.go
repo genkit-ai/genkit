@@ -26,9 +26,8 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 func newTestGenkit(t *testing.T) *genkit.Genkit {
@@ -36,10 +35,10 @@ func newTestGenkit(t *testing.T) *genkit.Genkit {
 	return genkit.MustInit(context.Background())
 }
 
-func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *ai.Model {
+func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *genkit.Model {
 	t.Helper()
-	return genkit.DefineModel(g, name, &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
+	return genkit.DefineModel(g, name, &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
 	}, withAnyConfig(fn))
 }
 
@@ -48,18 +47,18 @@ func TestFallbackNotTriggeredOnSuccess(t *testing.T) {
 	primaryCalls := 0
 	secondaryCalls := 0
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		primaryCalls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("primary")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("primary")}, nil
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		secondaryCalls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,16 +76,16 @@ func TestFallbackNotTriggeredOnSuccess(t *testing.T) {
 func TestFallbackTriggeredOnRetryableError(t *testing.T) {
 	g := newTestGenkit(t)
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,22 +98,22 @@ func TestFallbackTriesMultipleModels(t *testing.T) {
 	g := newTestGenkit(t)
 	var callOrder []string
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		callOrder = append(callOrder, "primary")
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		callOrder = append(callOrder, "secondary")
 		return nil, status.Errorf(status.ErrResourceExhausted, "secondary exhausted")
 	})
-	tertiary := defineTestModel(t, g, "test/tertiary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	tertiary := defineTestModel(t, g, "test/tertiary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		callOrder = append(callOrder, "tertiary")
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("tertiary ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("tertiary ok")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil), ai.NewModelRef(tertiary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil), genkit.NewModelRef(tertiary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,16 +134,16 @@ func TestFallbackTriesMultipleModels(t *testing.T) {
 func TestFallbackAllModelsFail(t *testing.T) {
 	g := newTestGenkit(t)
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "secondary down")
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -157,17 +156,17 @@ func TestFallbackDoesNotTriggerOnNonRetryableError(t *testing.T) {
 	g := newTestGenkit(t)
 	secondaryCalls := 0
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrInvalidArgument, "bad input")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		secondaryCalls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -188,17 +187,17 @@ func TestFallbackPropagatesUnclassifiedError(t *testing.T) {
 	g := newTestGenkit(t)
 	secondaryCalls := 0
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, fmt.Errorf("plain error")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		secondaryCalls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected the unclassified error to propagate, got nil")
 	}
@@ -216,17 +215,17 @@ func TestFallbackDoesNotTriggerOnCancelledContext(t *testing.T) {
 	g := newTestGenkit(t)
 	secondaryCalls := 0
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, context.Canceled
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		secondaryCalls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	if _, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb)); err == nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb)); err == nil {
 		t.Fatal("expected error, got nil")
 	}
 	if secondaryCalls != 0 {
@@ -238,20 +237,20 @@ func TestFallbackStopsOnNonRetryableFallbackError(t *testing.T) {
 	g := newTestGenkit(t)
 	tertiaryCalls := 0
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrInvalidArgument, "bad request from secondary")
 	})
-	tertiary := defineTestModel(t, g, "test/tertiary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	tertiary := defineTestModel(t, g, "test/tertiary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		tertiaryCalls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("tertiary")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("tertiary")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil), ai.NewModelRef(tertiary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil), genkit.NewModelRef(tertiary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -266,19 +265,19 @@ func TestFallbackStopsOnNonRetryableFallbackError(t *testing.T) {
 func TestFallbackCustomStatuses(t *testing.T) {
 	g := newTestGenkit(t)
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrPermissionDenied, "forbidden")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
 	fb := &Fallback{
-		Models:   []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)},
+		Models:   []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)},
 		Statuses: []status.Name{status.PermissionDenied},
 	}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,18 +290,18 @@ func TestFallbackUsesRefConfig(t *testing.T) {
 	g := newTestGenkit(t)
 	var secondaryConfig any
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		secondaryConfig = req.Config
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
 	refConfig := map[string]any{"temperature": 0.5, "source": "ref"}
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), refConfig)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), refConfig)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithConfig(map[string]any{"temperature": 0.9, "source": "req"}), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"temperature": 0.9, "source": "req"}), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,17 +318,17 @@ func TestFallbackPassesNilConfigWhenRefHasNone(t *testing.T) {
 	g := newTestGenkit(t)
 	var secondaryConfig any
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		secondaryConfig = req.Config
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithConfig(map[string]any{"source": "req"}), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"source": "req"}), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,18 +341,18 @@ func TestFallbackDoesNotMutateOriginalRequest(t *testing.T) {
 	g := newTestGenkit(t)
 	var primaryConfig any
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		primaryConfig = req.Config
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
 	refConfig := map[string]any{"source": "ref"}
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), refConfig)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), refConfig)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithConfig(map[string]any{"source": "req"}), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"source": "req"}), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,13 +368,13 @@ func TestFallbackDoesNotMutateOriginalRequest(t *testing.T) {
 func TestFallbackModelNotFound(t *testing.T) {
 	g := newTestGenkit(t)
 
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef("test/nonexistent", nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef("test/nonexistent", nil)}}
 
-	_, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -391,11 +390,11 @@ func TestFallbackModelNotFound(t *testing.T) {
 func TestFallbackThroughGenerateAction(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&Middleware{}))
 
-	defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+	defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
 	action := genkit.LookupAction(g, "/util/generate")
@@ -411,7 +410,7 @@ func TestFallbackThroughGenerateAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var resp ai.ModelResponse
+	var resp genkit.ModelResponse
 	if err := json.Unmarshal(out.Output, &resp); err != nil {
 		t.Fatal(err)
 	}
@@ -420,21 +419,21 @@ func TestFallbackThroughGenerateAction(t *testing.T) {
 	}
 }
 
-// TestFallbackOnBareRegistry runs Fallback through ai.Generate on a bare
+// TestFallbackOnBareRegistry runs Fallback through genkit.Generate on a bare
 // registry rather than genkit.Generate. The loop puts a Genkit backing the
 // registry on the context itself, so the fallback model still resolves.
 func TestFallbackOnBareRegistry(t *testing.T) {
 	r := newTestRegistry(t)
-	primary := defineModel(t, r, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineModel(t, r, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	defineModel(t, r, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+	defineModel(t, r, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef("test/secondary", nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef("test/secondary", nil)}}
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,17 +446,17 @@ func TestFallbackOnBareRegistry(t *testing.T) {
 // separate attributes; it once logged only the next model under "model".
 func TestFallbackLogsFailedModel(t *testing.T) {
 	g := newTestGenkit(t)
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "primary down")
 	})
-	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("secondary ok")}, nil
+	secondary := defineTestModel(t, g, "test/secondary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
 	var buf bytes.Buffer
 	logCtx := logger.WithContext(ctx, slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
-	if _, err := genkit.Generate(logCtx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithUse(fb)); err != nil {
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
+	if _, err := genkit.Generate(logCtx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -485,7 +484,7 @@ func TestFallbackLogsFailedModel(t *testing.T) {
 func TestFallbackSkipsDeadModelForRestOfCall(t *testing.T) {
 	g := newTestGenkit(t)
 	primaryCalls, secondaryCalls := 0, 0
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		primaryCalls++
 		return nil, status.Errorf(status.ErrNotFound, "model not found")
 	})
@@ -495,11 +494,11 @@ func TestFallbackSkipsDeadModelForRestOfCall(t *testing.T) {
 	}) (string, error) {
 		return in.V, nil
 	})
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
 	for run := 1; run <= 2; run++ {
 		secondaryCalls = 0
-		resp, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithTools(tool), ai.WithUse(fb))
+		resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithTools(tool), genkit.WithUse(fb))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -520,12 +519,12 @@ func TestFallbackSkipsDeadModelForRestOfCall(t *testing.T) {
 func TestFallbackRetriesTransientFailureNextTurn(t *testing.T) {
 	g := newTestGenkit(t)
 	primaryCalls, secondaryCalls := 0, 0
-	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	primary := defineTestModel(t, g, "test/primary", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		primaryCalls++
 		if primaryCalls == 1 {
 			return nil, status.Errorf(status.ErrUnavailable, "primary down")
 		}
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("primary ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("primary ok")}, nil
 	})
 	secondary := defineTestModel(t, g, "test/secondary", echoLoopModel(&secondaryCalls, 2))
 	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx context.Context, in struct {
@@ -533,9 +532,9 @@ func TestFallbackRetriesTransientFailureNextTurn(t *testing.T) {
 	}) (string, error) {
 		return in.V, nil
 	})
-	fb := &Fallback{Models: []ai.ModelRef{ai.NewModelRef(secondary.Name(), nil)}}
+	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(primary), ai.WithPrompt("hello"), ai.WithTools(tool), ai.WithUse(fb))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithTools(tool), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,14 +549,14 @@ func TestFallbackRetriesTransientFailureNextTurn(t *testing.T) {
 // echoLoopModel returns a model that requests the echo tool on each of its
 // first turns-1 calls and answers "done" after that, counting calls in calls.
 func echoLoopModel(calls *int, turns int) untypedModelFunc {
-	return func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	return func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		*calls++
 		if *calls >= turns {
-			return &ai.ModelResponse{Message: ai.NewModelTextMessage("done")}, nil
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("done")}, nil
 		}
-		return &ai.ModelResponse{Message: &ai.Message{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewToolRequestPart(&ai.ToolRequest{Name: "echo", Input: map[string]any{"v": "x"}})},
+		return &genkit.ModelResponse{Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "echo", Input: map[string]any{"v": "x"}})},
 		}}, nil
 	}
 }

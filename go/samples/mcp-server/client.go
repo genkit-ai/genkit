@@ -24,8 +24,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 func client() {
@@ -61,7 +60,7 @@ func client() {
 	logger.FromContext(ctx).Info("Connected to MCP server", "tools", getToolNames(tools))
 
 	// Convert to ToolArg
-	var toolRefs []ai.ToolArg
+	var toolRefs []genkit.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
@@ -70,10 +69,10 @@ func client() {
 	logger.FromContext(ctx).Info("Starting demo: Fetch and summarize content")
 
 	response, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Fetch content from https://httpbin.org/json and give me a summary of what you find"),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Fetch content from https://httpbin.org/json and give me a summary of what you find"),
+		genkit.WithTools(toolRefs...),
+		genkit.WithToolChoice(genkit.ToolChoiceAuto),
 	)
 
 	if err != nil {
@@ -83,7 +82,7 @@ func client() {
 	}
 }
 
-func getToolNames(tools []ai.AnyTool) []string {
+func getToolNames(tools []genkit.AnyTool) []string {
 	var names []string
 	for _, tool := range tools {
 		names = append(names, tool.Name())

@@ -23,8 +23,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 func TestDownloadMedia(t *testing.T) {
@@ -38,10 +38,10 @@ func TestDownloadMedia(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	request := func(url, contentType string) *ai.ModelRequest {
-		return &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewMediaPart(contentType, url))}}
+	request := func(url, contentType string) *genkit.ModelRequest {
+		return &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart(contentType, url))}}
 	}
-	partURL := func(req *ai.ModelRequest) string { return req.Messages[0].Content[0].Text }
+	partURL := func(req *genkit.ModelRequest) string { return req.Messages[0].Content[0].Text }
 
 	t.Run("inlines the body with the server's content type", func(t *testing.T) {
 		req := request(srv.URL+"/img", "")
@@ -65,7 +65,7 @@ func TestDownloadMedia(t *testing.T) {
 
 	t.Run("leaves parts the filter rejects", func(t *testing.T) {
 		req := request(srv.URL+"/img", "image/png")
-		if err := downloadMedia(context.Background(), req, 0, func(*ai.Part) bool { return false }); err != nil {
+		if err := downloadMedia(context.Background(), req, 0, func(*genkit.Part) bool { return false }); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := partURL(req), srv.URL+"/img"; got != want {

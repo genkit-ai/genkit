@@ -19,14 +19,13 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // EmbedderSuite describes how to drive one embedder through the shared
 // checklist.
 type EmbedderSuite struct {
 	// Embedder is the embedder under test. Required.
-	Embedder ai.EmbedderArg
+	Embedder genkit.EmbedderArg
 	// Dimensions is the length every vector must have. Required.
 	Dimensions int
 	// Normalized reports whether the provider returns unit-length vectors.
@@ -50,7 +49,7 @@ func RunEmbedder(t *testing.T, g *genkit.Genkit, s EmbedderSuite) {
 			"Stock markets fell sharply today.",
 			"A kitten rested on the rug.",
 		}
-		res, err := genkit.Embed(ctx, g, ai.WithEmbedder(s.Embedder), ai.WithTextDocs(docs...))
+		res, err := genkit.Embed(ctx, g, genkit.WithEmbedder(s.Embedder), genkit.WithTextDocs(docs...))
 		if err != nil {
 			t.Fatalf("Embed() error = %v", err)
 		}

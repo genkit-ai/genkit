@@ -22,7 +22,6 @@ import (
 	"os"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func menu(ctx context.Context, _ any) ([]*menuItem, error) {
@@ -38,11 +37,11 @@ func menu(ctx context.Context, _ any) ([]*menuItem, error) {
 	return s, nil
 }
 
-func setup02(g *genkit.Genkit, m *ai.Model) error {
+func setup02(g *genkit.Genkit, m *genkit.Model) error {
 	menuTool := genkit.DefineTool(g, "todaysMenu", "Use this tool to retrieve all the items on today's menu", menu)
 
 	dataMenuPrompt := genkit.DefinePrompt[*menuQuestionInput](g, "s02_dataMenu",
-		ai.WithPrompt(`
+		genkit.WithPrompt(`
 You are acting as a helpful AI assistant named Walt that can answer
 questions about the food available on the menu at Walt's Burgers.
 
@@ -53,8 +52,8 @@ DO NOT INVENT ITEMS NOT ON THE MENU.
 
 Question:
 {{question}} ?`),
-		ai.WithModel(m),
-		ai.WithTools(menuTool),
+		genkit.WithModel(m),
+		genkit.WithTools(menuTool),
 	)
 
 	genkit.DefineFlow(g, "s02_menuQuestion",

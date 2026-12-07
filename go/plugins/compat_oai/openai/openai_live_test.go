@@ -21,7 +21,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -67,13 +66,13 @@ func TestPluginLive(t *testing.T) {
 	// models accept only at effort none. gpt-5.6-luna rejects stop sequences.
 	t.Run("sdk config", func(t *testing.T) {
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(openai.ModelRef("gpt-5.6-luna", &openaiGo.ChatCompletionNewParams{
+			genkit.WithModel(openai.ModelRef("gpt-5.6-luna", &openaiGo.ChatCompletionNewParams{
 				ReasoningEffort:     shared.ReasoningEffort("none"),
 				Temperature:         openaiGo.Float(0.2),
 				MaxCompletionTokens: openaiGo.Int(50),
 				TopP:                openaiGo.Float(0.5),
 			})),
-			ai.WithPrompt("Write a short sentence about artificial intelligence."),
+			genkit.WithPrompt("Write a short sentence about artificial intelligence."),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)

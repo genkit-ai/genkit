@@ -29,22 +29,22 @@ func TestDefineModel_NilOpts(t *testing.T) {
 	t.Run("Anthropic", func(t *testing.T) {
 		a := &Anthropic{initted: true}
 		_, err := a.DefineModel("claude-test", nil)
-		if err == nil || !strings.Contains(err.Error(), "nil ai.ModelOptions") {
-			t.Fatalf("err = %v, want one mentioning nil ai.ModelOptions", err)
+		if err == nil || !strings.Contains(err.Error(), "nil genkit.ModelOptions") {
+			t.Fatalf("err = %v, want one mentioning nil genkit.ModelOptions", err)
 		}
 	})
 	t.Run("Llama", func(t *testing.T) {
 		l := &Llama{initted: true}
 		_, err := l.DefineModel("llama-test", nil)
-		if err == nil || !strings.Contains(err.Error(), "nil ai.ModelOptions") {
-			t.Fatalf("err = %v, want one mentioning nil ai.ModelOptions", err)
+		if err == nil || !strings.Contains(err.Error(), "nil genkit.ModelOptions") {
+			t.Fatalf("err = %v, want one mentioning nil genkit.ModelOptions", err)
 		}
 	})
 	t.Run("Mistral", func(t *testing.T) {
 		m := &Mistral{initted: true}
 		_, err := m.DefineModel("mistral-test", nil)
-		if err == nil || !strings.Contains(err.Error(), "nil ai.ModelOptions") {
-			t.Fatalf("err = %v, want one mentioning nil ai.ModelOptions", err)
+		if err == nil || !strings.Contains(err.Error(), "nil genkit.ModelOptions") {
+			t.Fatalf("err = %v, want one mentioning nil genkit.ModelOptions", err)
 		}
 	})
 }

@@ -20,7 +20,7 @@ import (
 	"context"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // Capability sets shared by the entries below. claudeSupports is what every
@@ -34,33 +34,33 @@ import (
 // the schema instructions from the prompt. See
 // https://platform.claude.com/docs/en/build-with-claude/structured-outputs.
 var (
-	claudeSupports = ai.ModelSupports{
+	claudeSupports = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		ToolChoice: true,
 		SystemRole: true,
 		Media:      true,
 	}
-	structuredClaudeSupports = ai.ModelSupports{
+	structuredClaudeSupports = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		ToolChoice:  true,
 		SystemRole:  true,
 		Media:       true,
 		Output:      []string{"text", "json"},
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
 )
 
 // structuredModel builds the ModelOptions for a Claude model on Anthropic's
 // Structured Outputs list, so it can be constrained natively. The label prefix
 // is shared by every entry, so it lives here rather than in each one.
-func structuredModel(label string) ai.ModelOptions {
-	return ai.ModelOptions{
+func structuredModel(label string) genkit.ModelOptions {
+	return genkit.ModelOptions{
 		Label:    providerLabel(anthropicLabelPrefix, label),
 		Supports: &structuredClaudeSupports,
 		Versions: []string{},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	}
 }
 
@@ -75,7 +75,7 @@ func structuredModel(label string) ai.ModelOptions {
 //
 // Catalog: https://platform.claude.com/docs/en/models/overview
 // Retirements: https://platform.claude.com/docs/en/about-claude/model-deprecations
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	"claude-fable-5-2":  structuredModel("Claude Fable 5.2"),
 	"claude-fable-5-1":  structuredModel("Claude Fable 5.1"),
 	"claude-fable-5":    structuredModel("Claude Fable 5"),
@@ -97,10 +97,10 @@ var supportedModels = map[string]ai.ModelOptions{
 // the model ID. It claims no constrained generation: a model Anthropic serves
 // but this list does not name may predate Structured Outputs, and schema
 // instructions in the prompt work on every Claude model.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &claudeSupports,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // listModels returns a list of model names supported by the Anthropic client

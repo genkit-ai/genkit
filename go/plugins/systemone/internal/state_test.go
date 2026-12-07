@@ -23,13 +23,13 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestStateJSONKeepsNumbersVerbatim(t *testing.T) {
 	// The JSON goes out as written, so an ID past a float64's integer range
 	// is not rounded.
-	wire, _, err := BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage(`{"id": 9007199254740993}`)}}, true, Reads{})
+	wire, _, err := BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage(`{"id": 9007199254740993}`)}}, true, Reads{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,15 +41,15 @@ func TestStateJSONKeepsNumbersVerbatim(t *testing.T) {
 func TestMedia(t *testing.T) {
 	const png = "data:image/png;base64,iVBORw0KGgo="
 	const wav, mp4 = "data:audio/wav;base64,UklGRg==", "data:video/mp4;base64,AAAAIGZ0eXA="
-	req := &ai.ModelRequest{
-		Messages: []*ai.Message{
-			ai.NewUserMessage(ai.NewTextPart("Is this the product?"), ai.NewMediaPart("image/png", png), ai.NewMediaPart("audio/wav", wav)),
-			ai.NewModelMessage(ai.NewTextPart("Which one?")),
-			ai.NewUserMessage(ai.NewMediaPart("", "data:image/jpeg;base64,/9j/4AAQ"), ai.NewMediaPart("video/mp4", mp4)),
+	req := &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			genkit.NewUserMessage(genkit.NewTextPart("Is this the product?"), genkit.NewMediaPart("image/png", png), genkit.NewMediaPart("audio/wav", wav)),
+			genkit.NewModelMessage(genkit.NewTextPart("Which one?")),
+			genkit.NewUserMessage(genkit.NewMediaPart("", "data:image/jpeg;base64,/9j/4AAQ"), genkit.NewMediaPart("video/mp4", mp4)),
 		},
-		Docs: []*ai.Document{
-			{Content: []*ai.Part{ai.NewMediaPart("image/webp", "data:image/webp;base64,UklGRg==")}},
-			ai.DocumentFromText("The catalog photo.", nil),
+		Docs: []*genkit.Document{
+			{Content: []*genkit.Part{genkit.NewMediaPart("image/webp", "data:image/webp;base64,UklGRg==")}},
+			genkit.DocumentFromText("The catalog photo.", nil),
 		},
 	}
 	state, media, err := BuildState(req, false, Reads{Images: true, Audio: true, Video: true})
@@ -78,28 +78,28 @@ func TestMedia(t *testing.T) {
 	}
 
 	// An image alone is a request with an empty state.
-	state, media, err = BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewMediaPart("image/png", png))}}, false, Reads{Images: true})
+	state, media, err = BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("image/png", png))}}, false, Reads{Images: true})
 	if err != nil || state != "" || len(media.Images) != 1 {
 		t.Errorf("image alone: state = %q, images = %v, err = %v", state, media.Images, err)
 	}
 
 	// A data URL that is not base64 is encoded; the part's type names it.
-	_, media, err = BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewMediaPart("image/svg+xml", "data:,<svg/>"))}}, false, Reads{Images: true})
+	_, media, err = BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("image/svg+xml", "data:,<svg/>"))}}, false, Reads{Images: true})
 	if err != nil || len(media.Images) != 1 || media.Images[0] != "data:image/svg+xml;base64,PHN2Zy8+" {
 		t.Errorf("plain data URL: images = %v, err = %v", media.Images, err)
 	}
 
 	// A payload that is not base64 is percent-decoded first.
-	_, media, err = BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewMediaPart("", "data:image/png,%89PNG%0D%0A%1A%0A"))}}, false, Reads{Images: true})
+	_, media, err = BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("", "data:image/png,%89PNG%0D%0A%1A%0A"))}}, false, Reads{Images: true})
 	if err != nil || len(media.Images) != 1 || media.Images[0] != png {
 		t.Errorf("percent-encoded data URL: images = %v, err = %v", media.Images, err)
 	}
 
 	// A message of images alone is still a turn, so another message is
 	// not sent as the state with its role lost.
-	state, _, err = BuildState(&ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserMessage(ai.NewMediaPart("image/png", png)),
-		ai.NewModelTextMessage("Looks like water damage."),
+	state, _, err = BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserMessage(genkit.NewMediaPart("image/png", png)),
+		genkit.NewModelTextMessage("Looks like water damage."),
 	}}, false, Reads{Images: true})
 	if want := []map[string]any{{"role": "user", "content": ""}, {"role": "model", "content": "Looks like water damage."}}; err != nil || !reflect.DeepEqual(state, want) {
 		t.Errorf("image-only turn: state = %s, err = %v, want %s", plugintest.JSONString(state), err, plugintest.JSONString(want))
@@ -107,13 +107,13 @@ func TestMedia(t *testing.T) {
 
 	// The base64 token is read without regard to case, and the payload
 	// goes out as it is.
-	_, media, err = BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewMediaPart("image/png", "data:image/png;BASE64,iVBORw0KGgo="))}}, false, Reads{Images: true})
+	_, media, err = BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("image/png", "data:image/png;BASE64,iVBORw0KGgo="))}}, false, Reads{Images: true})
 	if err != nil || len(media.Images) != 1 || media.Images[0] != png {
 		t.Errorf("upper-case base64 token: images = %v, err = %v", media.Images, err)
 	}
 
 	// The scheme and the media type are read without regard to case.
-	_, media, err = BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewMediaPart("", "DATA:Image/PNG;base64,iVBORw0KGgo="))}}, false, Reads{Images: true})
+	_, media, err = BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewMediaPart("", "DATA:Image/PNG;base64,iVBORw0KGgo="))}}, false, Reads{Images: true})
 	if err != nil || len(media.Images) != 1 || media.Images[0] != png {
 		t.Errorf("upper-case data URL: images = %v, err = %v", media.Images, err)
 	}
@@ -121,9 +121,9 @@ func TestMedia(t *testing.T) {
 
 func TestNoStateRefused(t *testing.T) {
 	// Documents are context for a state, not the state itself.
-	_, _, err := BuildState(&ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewSystemTextMessage("Judge the ticket.")},
-		Docs:     []*ai.Document{ai.DocumentFromText("The catalog photo.", nil)},
+	_, _, err := BuildState(&genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewSystemTextMessage("Judge the ticket.")},
+		Docs:     []*genkit.Document{genkit.DocumentFromText("The catalog photo.", nil)},
 	}, false, Reads{Images: true})
 	if err == nil || !strings.Contains(err.Error(), "no state") {
 		t.Errorf("error = %v, want a request without messages refused", err)
@@ -134,19 +134,19 @@ func TestMediaRefused(t *testing.T) {
 	images := Reads{Images: true}
 	for _, tt := range []struct {
 		name  string
-		part  *ai.Part
+		part  *genkit.Part
 		reads Reads
 		want  string
 	}{
-		{"text-only model", ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="), Reads{}, "reads no image/png media"},
-		{"audio to a vision model", ai.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="), images, "reads no audio/wav media"},
-		{"video to a vision model", ai.NewMediaPart("video/mp4", "data:video/mp4;base64,AAAAIGZ0eXA="), images, "reads no video/mp4 media"},
-		{"remote URL", ai.NewMediaPart("image/png", "https://example.com/cat.png"), images, "DownloadRequestMedia"},
-		{"upper-case remote URL", ai.NewMediaPart("image/png", "HTTPS://example.com/cat.png"), images, "DownloadRequestMedia"},
-		{"not an image, audio, or video", ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="), Reads{Images: true, Audio: true, Video: true}, "not an image, audio, or video"},
+		{"text-only model", genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="), Reads{}, "reads no image/png media"},
+		{"audio to a vision model", genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="), images, "reads no audio/wav media"},
+		{"video to a vision model", genkit.NewMediaPart("video/mp4", "data:video/mp4;base64,AAAAIGZ0eXA="), images, "reads no video/mp4 media"},
+		{"remote URL", genkit.NewMediaPart("image/png", "https://example.com/cat.png"), images, "DownloadRequestMedia"},
+		{"upper-case remote URL", genkit.NewMediaPart("image/png", "HTTPS://example.com/cat.png"), images, "DownloadRequestMedia"},
+		{"not an image, audio, or video", genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="), Reads{Images: true, Audio: true, Video: true}, "not an image, audio, or video"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := BuildState(&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"), tt.part)}}, false, tt.reads)
+			_, _, err := BuildState(&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"), tt.part)}}, false, tt.reads)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error = %v, want one containing %q", err, tt.want)
 			}

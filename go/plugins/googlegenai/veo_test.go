@@ -20,9 +20,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"google.golang.org/genai"
 )
 
@@ -31,16 +28,16 @@ func TestExtractTextFromRequest(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		request  *ai.ModelRequest
+		request  *genkit.ModelRequest
 		expected string
 	}{
 		{
 			name: "single text message",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
 							{Text: "Generate a video of a dancing robot"},
 						},
 					},
@@ -50,17 +47,17 @@ func TestExtractTextFromRequest(t *testing.T) {
 		},
 		{
 			name: "multiple messages with text",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
 							{Text: "First message"},
 						},
 					},
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
 							{Text: "Second message"},
 						},
 					},
@@ -70,24 +67,24 @@ func TestExtractTextFromRequest(t *testing.T) {
 		},
 		{
 			name: "empty messages",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{},
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{},
 			},
 			expected: "",
 		},
 		{
 			name: "messages with empty text",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
 							{Text: ""}, // Empty text part
 						},
 					},
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
 							{Text: "Valid text"},
 						},
 					},
@@ -97,7 +94,7 @@ func TestExtractTextFromRequest(t *testing.T) {
 		},
 		{
 			name:     "nil request",
-			request:  &ai.ModelRequest{Messages: nil},
+			request:  &genkit.ModelRequest{Messages: nil},
 			expected: "",
 		},
 	}
@@ -117,16 +114,16 @@ func TestExtractVeoImageFromRequest(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		request  *ai.ModelRequest
+		request  *genkit.ModelRequest
 		expected *genai.Image
 	}{
 		{
 			name: "text-only request",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
 							{Text: "Generate a video"},
 						},
 					},
@@ -136,12 +133,12 @@ func TestExtractVeoImageFromRequest(t *testing.T) {
 		},
 		{
 			name: "request with media (not yet implemented)",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role: ai.RoleUser,
-						Content: []*ai.Part{
-							ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,/9j/4AAQ..."),
+						Role: genkit.RoleUser,
+						Content: []*genkit.Part{
+							genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,/9j/4AAQ..."),
 						},
 					},
 				},
@@ -150,8 +147,8 @@ func TestExtractVeoImageFromRequest(t *testing.T) {
 		},
 		{
 			name: "empty messages",
-			request: &ai.ModelRequest{
-				Messages: []*ai.Message{},
+			request: &genkit.ModelRequest{
+				Messages: []*genkit.Message{},
 			},
 			expected: nil,
 		},
@@ -178,7 +175,7 @@ func TestFromVeoOperation(t *testing.T) {
 		expectedError        error
 		expectedHasOutput    bool
 		expectedStatusMsg    string
-		expectedFinishReason ai.FinishReason
+		expectedFinishReason genkit.FinishReason
 		expectedMediaParts   int
 	}{
 		{
@@ -215,7 +212,7 @@ func TestFromVeoOperation(t *testing.T) {
 			expectedError:        nil,
 			expectedHasOutput:    true,
 			expectedStatusMsg:    "",
-			expectedFinishReason: ai.FinishReasonStop,
+			expectedFinishReason: genkit.FinishReasonStop,
 			expectedMediaParts:   1,
 		},
 		{
@@ -279,7 +276,7 @@ func TestFromVeoOperation(t *testing.T) {
 			expectedError:        nil,
 			expectedHasOutput:    true,
 			expectedStatusMsg:    "",
-			expectedFinishReason: ai.FinishReasonStop,
+			expectedFinishReason: genkit.FinishReasonStop,
 			expectedMediaParts:   2,
 		},
 		{
@@ -296,7 +293,7 @@ func TestFromVeoOperation(t *testing.T) {
 			expectedError:        nil,
 			expectedHasOutput:    true,
 			expectedStatusMsg:    "Video generation completed but no videos were generated",
-			expectedFinishReason: ai.FinishReasonStop,
+			expectedFinishReason: genkit.FinishReasonStop,
 			expectedMediaParts:   0,
 		},
 	}
@@ -348,8 +345,8 @@ func TestFromVeoOperation(t *testing.T) {
 				t.Fatal("fromVeoOperation() ModelResponse.Message is nil")
 			}
 
-			if result.Output.Message.Role != ai.RoleModel {
-				t.Errorf("fromVeoOperation() Message.Role = %v, want %v", result.Output.Message.Role, ai.RoleModel)
+			if result.Output.Message.Role != genkit.RoleModel {
+				t.Errorf("fromVeoOperation() Message.Role = %v, want %v", result.Output.Message.Role, genkit.RoleModel)
 			}
 
 			if len(result.Output.Message.Content) == 0 {
@@ -394,7 +391,7 @@ func TestCheckVeoOperationStructure(t *testing.T) {
 	// This test verifies the function exists and has the correct signature
 	// In a real test environment, you would mock the genai.Client and its methods
 
-	ops := &core.Operation[*ai.ModelResponse]{
+	ops := &genkit.Operation[*genkit.ModelResponse]{
 		ID:   "operations/test-123",
 		Done: false,
 	}
@@ -426,21 +423,21 @@ func TestResolveVeoActions(t *testing.T) {
 	}
 
 	const modelName = "veo-3.0-generate-001"
-	startKey := core.KeyFromName(core.ActionTypeBackgroundModel, core.NewName(googleAIProvider, modelName))
-	checkKey := core.KeyFromName(core.ActionTypeCheckOperation, core.NewName(googleAIProvider, modelName+"/check"))
-	cancelKey := core.KeyFromName(core.ActionTypeCancelOperation, core.NewName(googleAIProvider, modelName+"/cancel"))
+	startKey := genkit.KeyFromName(genkit.ActionTypeBackgroundModel, genkit.NewName(googleAIProvider, modelName))
+	checkKey := genkit.KeyFromName(genkit.ActionTypeCheckOperation, genkit.NewName(googleAIProvider, modelName+"/check"))
+	cancelKey := genkit.KeyFromName(genkit.ActionTypeCancelOperation, genkit.NewName(googleAIProvider, modelName+"/cancel"))
 
 	// Resolving either key yields the background model bundle, and registering
 	// it makes both the start and check actions resolvable.
 	for _, tc := range []struct {
 		name  string
-		atype core.ActionType
+		atype genkit.ActionType
 		// id is what the registry hands the resolver: the bare model for the
 		// start action, the model plus its operation for the check companion.
 		id string
 	}{
-		{"resolved as background model", core.ActionTypeBackgroundModel, modelName},
-		{"resolved as check operation", core.ActionTypeCheckOperation, modelName + "/check"},
+		{"resolved as background model", genkit.ActionTypeBackgroundModel, modelName},
+		{"resolved as check operation", genkit.ActionTypeCheckOperation, modelName + "/check"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			action := resolveAction(client, catalog{provider: googleAIProvider}, tc.atype, tc.id)
@@ -468,7 +465,7 @@ func TestResolveVeoActions(t *testing.T) {
 	}
 
 	t.Run("start action carries model metadata", func(t *testing.T) {
-		action := resolveAction(client, catalog{provider: googleAIProvider}, core.ActionTypeBackgroundModel, modelName)
+		action := resolveAction(client, catalog{provider: googleAIProvider}, genkit.ActionTypeBackgroundModel, modelName)
 		if action == nil {
 			t.Fatal("resolveAction returned nil")
 		}
@@ -481,8 +478,8 @@ func TestResolveVeoActions(t *testing.T) {
 
 	t.Run("non-veo models do not resolve as background models", func(t *testing.T) {
 		for _, id := range []string{"gemini-flash-latest", "gemini-flash-latest/check", "gemini-flash-latest/cancel"} {
-			for _, atype := range []core.ActionType{
-				core.ActionTypeBackgroundModel, core.ActionTypeCheckOperation, core.ActionTypeCancelOperation,
+			for _, atype := range []genkit.ActionType{
+				genkit.ActionTypeBackgroundModel, genkit.ActionTypeCheckOperation, genkit.ActionTypeCancelOperation,
 			} {
 				if action := resolveAction(client, catalog{provider: googleAIProvider}, atype, id); action != nil {
 					t.Errorf("resolveAction(%s, %q) = %v, want nil", atype, id, action)

@@ -23,8 +23,6 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -44,8 +42,8 @@ type GenkitMCPServer struct {
 	mcpServer *server.MCPServer
 
 	// Discovered actions from Genkit registry
-	toolActions     []ai.AnyTool
-	resourceActions []core.AnyAction
+	toolActions     []genkit.AnyTool
+	resourceActions []genkit.AnyAction
 	actionsResolved bool
 }
 
@@ -110,12 +108,12 @@ func (s *GenkitMCPServer) setup() error {
 }
 
 // discoverAndCategorizeActions discovers all actions from Genkit registry and categorizes them
-func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.AnyTool, []core.AnyAction, error) {
+func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]genkit.AnyTool, []genkit.AnyAction, error) {
 	// Use the existing List functions which properly handle the registry access
 	toolActions := genkit.ListTools(s.genkit)
 	resources := genkit.ListResources(s.genkit)
 
-	resourceActions := make([]core.AnyAction, len(resources))
+	resourceActions := make([]genkit.AnyAction, len(resources))
 	for i, resource := range resources {
 		resourceActions[i] = resource
 	}
@@ -125,7 +123,7 @@ func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.AnyTool, []core.A
 
 // convertGenkitToolToMCP converts a Genkit tool to MCP format, advertising
 // the tool's full input JSON schema.
-func (s *GenkitMCPServer) convertGenkitToolToMCP(tool ai.AnyTool) mcp.Tool {
+func (s *GenkitMCPServer) convertGenkitToolToMCP(tool genkit.AnyTool) mcp.Tool {
 	def := tool.Definition()
 	return mcp.NewToolWithRawSchema(def.Name, def.Description, inputSchemaForMCP(def))
 }
@@ -134,7 +132,7 @@ func (s *GenkitMCPServer) convertGenkitToolToMCP(tool ai.AnyTool) mcp.Tool {
 // an object schema, so a tool without one or whose input is not an object
 // gets an empty object schema; a strict client would otherwise reject the
 // whole tools/list response.
-func inputSchemaForMCP(def *ai.ToolDefinition) json.RawMessage {
+func inputSchemaForMCP(def *genkit.ToolDefinition) json.RawMessage {
 	emptyObject := json.RawMessage(`{"type":"object"}`)
 	if def.InputSchema == nil {
 		return emptyObject
@@ -152,7 +150,7 @@ func inputSchemaForMCP(def *ai.ToolDefinition) json.RawMessage {
 }
 
 // createToolHandler creates an MCP tool handler for a Genkit tool
-func (s *GenkitMCPServer) createToolHandler(tool ai.AnyTool) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *GenkitMCPServer) createToolHandler(tool genkit.AnyTool) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		resp, err := tool.RunRawMultipart(ctx, request.Params.Arguments)
 		if err != nil {
@@ -168,9 +166,9 @@ func (s *GenkitMCPServer) createToolHandler(tool ai.AnyTool) func(context.Contex
 // JSON encoding, and image or audio media given as a data: URI as image or
 // audio content. MCP has no content type for other media or for media given
 // by URL, so those parts are dropped with a warning.
-func toolResultToMCP(name string, resp *ai.MultipartToolResponse) (*mcp.CallToolResult, error) {
+func toolResultToMCP(name string, resp *genkit.MultipartToolResponse) (*mcp.CallToolResult, error) {
 	if resp == nil {
-		resp = &ai.MultipartToolResponse{}
+		resp = &genkit.MultipartToolResponse{}
 	}
 	var content []mcp.Content
 	switch v := resp.Output.(type) {
@@ -202,7 +200,7 @@ func toolResultToMCP(name string, resp *ai.MultipartToolResponse) (*mcp.CallTool
 }
 
 // partToMCP converts one content part of a tool response to MCP content.
-func partToMCP(p *ai.Part) (mcp.Content, error) {
+func partToMCP(p *genkit.Part) (mcp.Content, error) {
 	switch {
 	case p.IsText():
 		return mcp.NewTextContent(p.Text), nil
@@ -229,7 +227,7 @@ func partToMCP(p *ai.Part) (mcp.Content, error) {
 }
 
 // registerResourceWithMCP registers a Genkit resource with the MCP server
-func (s *GenkitMCPServer) registerResourceWithMCP(resourceAction core.AnyAction) error {
+func (s *GenkitMCPServer) registerResourceWithMCP(resourceAction genkit.AnyAction) error {
 	desc := resourceAction.Desc()
 	resourceName := strings.TrimPrefix(desc.Key, "/resource/")
 

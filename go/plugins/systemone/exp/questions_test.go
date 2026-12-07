@@ -24,12 +24,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // The decision type the tests share: one question of each kind.
@@ -625,7 +625,7 @@ func TestAnswerRoundTripKeepsZeros(t *testing.T) {
 }
 
 func TestResponseInfoOfNilInfo(t *testing.T) {
-	if info := ResponseInfo(&ai.ModelResponse{Raw: (*Info)(nil)}); info.Model != "" {
+	if info := ResponseInfo(&genkit.ModelResponse{Raw: (*Info)(nil)}); info.Model != "" {
 		t.Errorf("info of a nil Info = %+v, want zero", info)
 	}
 }

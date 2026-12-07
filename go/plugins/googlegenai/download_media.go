@@ -24,15 +24,15 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // downloadMedia replaces each media part in req whose URL is HTTP(S) with an
 // inline base64 data URL, changing req in place. maxBytes caps the bytes read
 // per URL; zero reads all of it. A non-nil filter skips each part it returns
 // false for.
-func downloadMedia(ctx context.Context, req *ai.ModelRequest, maxBytes int64, filter func(*ai.Part) bool) error {
+func downloadMedia(ctx context.Context, req *genkit.ModelRequest, maxBytes int64, filter func(*genkit.Part) bool) error {
 	for _, msg := range req.Messages {
 		if msg == nil {
 			continue
@@ -51,7 +51,7 @@ func downloadMedia(ctx context.Context, req *ai.ModelRequest, maxBytes int64, fi
 	return nil
 }
 
-func fetch(ctx context.Context, part *ai.Part, maxBytes int64) (*ai.Part, error) {
+func fetch(ctx context.Context, part *genkit.Part, maxBytes int64) (*genkit.Part, error) {
 	url := part.Text
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -82,5 +82,5 @@ func fetch(ctx context.Context, part *ai.Part, maxBytes int64) (*ai.Part, error)
 		return nil, status.Errorf(status.ErrUnknown, "error reading media %q: %w", url, err)
 	}
 
-	return ai.NewMediaPart(contentType, fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data))), nil
+	return genkit.NewMediaPart(contentType, fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data))), nil
 }

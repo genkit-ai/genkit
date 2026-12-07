@@ -21,7 +21,7 @@
 // Every model resolves by name on demand, under an ID that keeps the
 // upstream vendor's prefix:
 //
-//	ai.WithModelName("openrouter/anthropic/claude-sonnet-4.5")
+//	genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5")
 //
 // A resolved model is described with permissive capabilities, which is what
 // makes an arbitrary model usable without an entry per model. Correct a model
@@ -38,9 +38,8 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -512,10 +511,10 @@ type OpenRouter struct {
 	//
 	// Supply an entry to correct what a model can actually do:
 	//
-	//	&openrouter.OpenRouter{Models: map[string]ai.ModelOptions{
+	//	&openrouter.OpenRouter{Models: map[string]genkit.ModelOptions{
 	//		// A text-only model, so Genkit refuses media locally rather
 	//		// than paying for the upstream rejection.
-	//		"mistralai/mistral-7b-instruct": {Supports: &ai.ModelSupports{
+	//		"mistralai/mistral-7b-instruct": {Supports: &genkit.ModelSupports{
 	//			Multiturn: true, Tools: true, SystemRole: true,
 	//		}},
 	//	}}
@@ -525,7 +524,7 @@ type OpenRouter struct {
 	// keeps the upstream vendor's prefix, so it contains a slash; the
 	// optional provider prefix is this plugin's own, as in
 	// "openrouter/mistralai/mistral-7b-instruct".
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -538,7 +537,7 @@ func (o *OpenRouter) Name() string {
 // Init implements genkit.Plugin. It registers no models: OpenRouter's catalog
 // is too large and too fast-moving to enumerate, so every model is resolved on
 // demand by [OpenRouter.ResolveAction].
-func (o *OpenRouter) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (o *OpenRouter) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	baseURL := os.Getenv("OPENROUTER_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -577,7 +576,7 @@ func (o *OpenRouter) Init(ctx context.Context) ([]core.AnyAction, error) {
 //
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative.
-func (o *OpenRouter) modelOptions(id string) ai.ModelOptions {
+func (o *OpenRouter) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, nil, compat_oai.DefaultModelOptions(), o.Models)
 }
 
@@ -585,14 +584,14 @@ func (o *OpenRouter) modelOptions(id string) ai.ModelOptions {
 // config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(openrouter.ModelRef("anthropic/claude-sonnet-4.5", &openrouter.ChatConfig{
+//	genkit.WithModel(openrouter.ModelRef("anthropic/claude-sonnet-4.5", &openrouter.ChatConfig{
 //		Provider: &openrouter.ProviderRouting{Sort: openrouter.ProviderSortThroughput},
 //	}))
 //
 // id is the model ID, with or without this plugin's provider prefix. It keeps
 // the upstream vendor's prefix either way.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions returns no descriptors. OpenRouter serves hundreds of models,
@@ -600,14 +599,14 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 // so listing the catalog would put megabytes on every reflection poll for a
 // list nobody reads in full. Models stay reachable by name through
 // [OpenRouter.ResolveAction].
-func (o *OpenRouter) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+func (o *OpenRouter) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	return nil, nil
 }
 
 // ResolveAction dynamically builds a model served by OpenRouter, described by
 // the plugin's config schema and capabilities. Any model ID the gateway
 // serves resolves, whether or not this plugin has heard of it.
-func (o *OpenRouter) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+func (o *OpenRouter) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
 	return compat_oai.ResolveChatAction[ChatConfig](&o.openAICompatible, atype, id, o.modelOptions)
 }
 

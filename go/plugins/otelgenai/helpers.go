@@ -30,23 +30,23 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
-// asModelRequest returns the input as an *ai.ModelRequest when it is one.
-func asModelRequest(input any) *ai.ModelRequest {
-	if req, ok := input.(*ai.ModelRequest); ok {
+// asModelRequest returns the input as an *genkit.ModelRequest when it is one.
+func asModelRequest(input any) *genkit.ModelRequest {
+	if req, ok := input.(*genkit.ModelRequest); ok {
 		return req
 	}
 	return nil
 }
 
-// asModelResponse returns the action output as an *ai.ModelResponse when it is
+// asModelResponse returns the action output as an *genkit.ModelResponse when it is
 // one.
-func asModelResponse(output any) *ai.ModelResponse {
-	if resp, ok := output.(*ai.ModelResponse); ok {
+func asModelResponse(output any) *genkit.ModelResponse {
+	if resp, ok := output.(*genkit.ModelResponse); ok {
 		return resp
 	}
 	return nil

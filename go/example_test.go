@@ -24,8 +24,6 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -93,7 +91,7 @@ func ExampleDefineStreamingFlow() {
 
 	// Stream results using the iterator
 	iter := countdownFlow.Stream(ctx, 3)
-	iter(func(val *core.FlowStreamValue[string, int], err error) bool {
+	iter(func(val *genkit.FlowStreamValue[string, int], err error) bool {
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -160,7 +158,7 @@ func ExampleDefineTool() {
 		},
 	)
 
-	// The tool is now registered and can be used with ai.WithTools()
+	// The tool is now registered and can be used with genkit.WithTools()
 	// when calling genkit.Generate()
 	fmt.Println("Tool registered: add")
 	// Output: Tool registered: add
@@ -179,7 +177,7 @@ func ExampleDefinePrompt() {
 	// Define a prompt with Handlebars template syntax. The type parameter is
 	// the input type, from which the input schema comes.
 	prompt := genkit.DefinePrompt[Greeting](g, "greeting",
-		ai.WithPrompt("Say hello to {{name}} in a {{style}} way."),
+		genkit.WithPrompt("Say hello to {{name}} in a {{style}} way."),
 	)
 
 	// Render the prompt (without executing - useful for inspection)
@@ -281,9 +279,9 @@ func ExampleDefineDataPrompt() {
 	}
 
 	// Define a type-safe prompt
-	// Note: In production, you'd also set ai.WithModel(...)
+	// Note: In production, you'd also set genkit.WithModel(...)
 	_ = genkit.DefineDataPrompt[JokeRequest, *Joke](g, "joke",
-		ai.WithPrompt("Tell a joke about {{topic}}. Return JSON with setup and punchline."),
+		genkit.WithPrompt("Tell a joke about {{topic}}. Return JSON with setup and punchline."),
 	)
 
 	// The prompt can now be executed with:
@@ -310,7 +308,7 @@ func ExampleLookupPrompt() {
 
 	// Define a prompt programmatically (simulating a loaded prompt)
 	genkit.DefinePrompt[any](g, "greeting",
-		ai.WithPrompt("Hello {{name}}!"),
+		genkit.WithPrompt("Hello {{name}}!"),
 	)
 
 	// Look up the prompt by name

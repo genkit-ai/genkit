@@ -40,8 +40,8 @@ Initialize Genkit with a plugin to connect to an AI provider:
 Generate text with a simple prompt:
 
 	text, err := genkit.GenerateText(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Tell me a joke"),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Tell me a joke"),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -55,8 +55,8 @@ models from providers like Google AI, Vertex AI, Anthropic, or Ollama. Models ar
 referenced by name and can include provider-specific configuration:
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Explain quantum computing in simple terms"),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Explain quantum computing in simple terms"),
 	)
 
 You can set a default model during initialization:
@@ -80,7 +80,7 @@ Define a simple flow:
 	jokesFlow := genkit.DefineFlow(g, "jokesFlow",
 		func(ctx context.Context, topic string) (string, error) {
 			return genkit.GenerateText(ctx, g,
-				ai.WithPrompt("Share a joke about %s.", topic),
+				genkit.WithPrompt("Share a joke about %s.", topic),
 			)
 		},
 	)
@@ -90,10 +90,10 @@ Define a simple flow:
 Define a streaming flow that sends chunks as they're generated:
 
 	streamingFlow := genkit.DefineStreamingFlow(g, "streamingJokes",
-		func(ctx context.Context, topic string, sendChunk ai.ModelStreamCallback) (string, error) {
+		func(ctx context.Context, topic string, sendChunk genkit.ModelStreamCallback) (string, error) {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithPrompt("Share a joke about %s.", topic),
-				ai.WithStreaming(sendChunk),
+				genkit.WithPrompt("Share a joke about %s.", topic),
+				genkit.WithStreaming(sendChunk),
 			)
 			if err != nil {
 				return "", err
@@ -121,8 +121,8 @@ They encapsulate model configuration, input schemas, and template logic for reus
 Define a prompt in code:
 
 	jokePrompt := genkit.DefinePrompt[JokeRequest](g, "joke",
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Share a joke about {{topic}}."),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Share a joke about {{topic}}."),
 	)
 
 	for result, err := range jokePrompt.ExecuteStream(ctx, JokeRequest{Topic: "cats"}) {
@@ -151,8 +151,8 @@ comes. [DefinePrompt] produces text; for structured output, use
 	}
 
 	recipePrompt := genkit.DefineDataPrompt[RecipeRequest, *Recipe](g, "recipe",
-		ai.WithSystem("You are an experienced chef."),
-		ai.WithPrompt("Create a {{cuisine}} {{dish}} recipe for {{servingSize}} people."),
+		genkit.WithSystem("You are an experienced chef."),
+		genkit.WithPrompt("Create a {{cuisine}} {{dish}} recipe for {{servingSize}} people."),
 	)
 
 	for result, err := range recipePrompt.ExecuteStream(ctx, RecipeRequest{
@@ -167,22 +167,22 @@ returns is used as written, so text from a user or a database never has to be
 escaped:
 
 	supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
-		ai.WithSystem("You are a support agent."),
-		ai.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*ai.Part, error) {
-			parts := []*ai.Part{ai.NewTextPart(t.Question)}
+		genkit.WithSystem("You are a support agent."),
+		genkit.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*genkit.Part, error) {
+			parts := []*genkit.Part{genkit.NewTextPart(t.Question)}
 			if t.Screenshot != "" {
-				parts = append(parts, ai.NewMediaPart("image/png", t.Screenshot))
+				parts = append(parts, genkit.NewMediaPart("image/png", t.Screenshot))
 			}
 			return parts, nil
 		}),
 	)
 
-[ai.WithSystemFn], [ai.WithPromptFn], [ai.WithMessagesFn], and [ai.WithDocsFn]
+[WithSystemFn], [WithPromptFn], [WithMessagesFn], and [WithDocsFn]
 fill the other slots the same way.
 
-A prompt that sets any of [ai.WithMessages], [ai.WithMessagesTemplate], or
-[ai.WithMessagesFn] owns the conversation handed to Execute, placing it with
-{{history}} in the template or [ai.HistoryFromContext] in the function. A prompt
+A prompt that sets any of [WithMessages], [WithMessagesTemplate], or
+[WithMessagesFn] owns the conversation handed to Execute, placing it with
+{{history}} in the template or [HistoryFromContext] in the function. A prompt
 that sets none of them has that conversation used directly, between the system
 message and the user prompt.
 
@@ -220,8 +220,8 @@ Define tools that the model can invoke to perform actions or retrieve informatio
 	)
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithPrompt("What's the weather in Paris?"),
-		ai.WithTools(weatherTool),
+		genkit.WithPrompt("What's the weather in Paris?"),
+		genkit.WithTools(weatherTool),
 	)
 
 # Structured Output
@@ -236,13 +236,13 @@ constraints that help the model understand the expected output:
 	}
 
 	joke, resp, err := genkit.GenerateData[Joke](ctx, g,
-		ai.WithPrompt("Tell me a programming joke"),
+		genkit.WithPrompt("Tell me a programming joke"),
 	)
 
 For streaming structured output:
 
 	stream := genkit.GenerateDataStream[Recipe](ctx, g,
-		ai.WithPrompt("Create a pasta recipe"),
+		genkit.WithPrompt("Create a pasta recipe"),
 	)
 	for result, err := range stream {
 		if err != nil {
@@ -261,7 +261,7 @@ Genkit supports streaming at multiple levels. Use [GenerateStream] for streaming
 model responses:
 
 	stream := genkit.GenerateStream(ctx, g,
-		ai.WithPrompt("Write a short story"),
+		genkit.WithPrompt("Write a short story"),
 	)
 	for result, err := range stream {
 		if err != nil {
@@ -329,8 +329,8 @@ survives reconnects, use
 [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.WithStreamManager]:
 
 	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown,
-		genkithttpx.WithStreamManager(corex.NewInMemoryStreamManager(
-			corex.WithStreamTTL(10*time.Minute),
+		genkithttpx.WithStreamManager(genkitx.NewInMemoryStreamManager(
+			genkitx.WithStreamTTL(10*time.Minute),
 		)),
 	))
 
@@ -357,90 +357,90 @@ Initialize plugins during [Init]:
 
 # Messages and Parts
 
-Build conversation messages using helper functions from the [ai] package. These
-are used with [ai.WithMessages] or when building custom conversation flows:
+Build conversation messages using message helper functions. These
+are used with [WithMessages] or when building custom conversation flows:
 
 	// Create messages for a conversation
-	messages := []*ai.Message{
-		ai.NewSystemTextMessage("You are a helpful assistant."),
-		ai.NewUserTextMessage("Hello!"),
-		ai.NewModelTextMessage("Hi there! How can I help?"),
+	messages := []*genkit.Message{
+		genkit.NewSystemTextMessage("You are a helpful assistant."),
+		genkit.NewUserTextMessage("Hello!"),
+		genkit.NewModelTextMessage("Hi there! How can I help?"),
 	}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithMessages(messages...),
-		ai.WithPrompt("What can you do?"),
+		genkit.WithMessages(messages...),
+		genkit.WithPrompt("What can you do?"),
 	)
 
 For multi-modal content, combine text and media parts:
 
-	userMsg := ai.NewUserMessage(
-		ai.NewTextPart("What's in this image?"),
-		ai.NewMediaPart("image/png", base64ImageData),
+	userMsg := genkit.NewUserMessage(
+		genkit.NewTextPart("What's in this image?"),
+		genkit.NewMediaPart("image/png", base64ImageData),
 	)
 
-Available message constructors in the [ai] package:
+Available message constructors:
 
-  - [ai.NewUserTextMessage], [ai.NewUserMessage]: User messages
-  - [ai.NewModelTextMessage], [ai.NewModelMessage]: Model responses
-  - [ai.NewSystemTextMessage], [ai.NewSystemMessage]: System instructions
+  - [NewUserTextMessage], [NewUserMessage]: User messages
+  - [NewModelTextMessage], [NewModelMessage]: Model responses
+  - [NewSystemTextMessage], [NewSystemMessage]: System instructions
 
-Available part constructors in the [ai] package:
+Available part constructors:
 
-  - [ai.NewTextPart]: Text content
-  - [ai.NewMediaPart]: Images, audio, video (base64-encoded)
-  - [ai.NewDataPart]: Arbitrary structured data (a string, map, slice, or any JSON-serializable value)
-  - [ai.NewToolRequestPart], [ai.NewToolResponsePart]: Tool interactions
+  - [NewTextPart]: Text content
+  - [NewMediaPart]: Images, audio, video (base64-encoded)
+  - [NewDataPart]: Arbitrary structured data (a string, map, slice, or any JSON-serializable value)
+  - [NewToolRequestPart], [NewToolResponsePart]: Tool interactions
 
 # Generation Options
 
 Generation functions ([Generate], [GenerateText], [GenerateData], [GenerateStream])
-accept options from the [ai] package to control behavior. The most common options:
+accept functional options to control behavior. The most common options:
 
 Model and Configuration:
 
-  - [ai.WithModel]: Specify the model (accepts [ai.ModelRef] or plugin model refs)
-  - [ai.WithModelName]: Specify model by name string (e.g., "googleai/gemini-flash-latest")
-  - [ai.WithConfig]: Set generation parameters (temperature, max tokens, etc.)
+  - [WithModel]: Specify the model (accepts [ModelRef] or plugin model refs)
+  - [WithModelName]: Specify model by name string (e.g., "googleai/gemini-flash-latest")
+  - [WithConfig]: Set generation parameters (temperature, max tokens, etc.)
 
 Prompting:
 
-  - [ai.WithPrompt]: Set the user prompt (supports format strings)
-  - [ai.WithPromptParts]: Set multi-part user content, such as text plus media
-  - [ai.WithSystem]: Set system instructions
-  - [ai.WithSystemParts]: Set multi-part system content
-  - [ai.WithMessages]: Provide conversation history, used verbatim
+  - [WithPrompt]: Set the user prompt (supports format strings)
+  - [WithPromptParts]: Set multi-part user content, such as text plus media
+  - [WithSystem]: Set system instructions
+  - [WithSystemParts]: Set multi-part system content
+  - [WithMessages]: Provide conversation history, used verbatim
 
 Tools and Output:
 
-  - [ai.WithTools]: Enable tools the model can call
-  - [ai.WithOutputType]: Request structured output matching a Go type
-  - [ai.WithOutputFormat]: Specify output format (json, text, etc.)
+  - [WithTools]: Enable tools the model can call
+  - [WithOutputType]: Request structured output matching a Go type
+  - [WithOutputFormat]: Specify output format (json, text, etc.)
 
 Streaming:
 
-  - [ai.WithStreaming]: Enable streaming with a callback function
+  - [WithStreaming]: Enable streaming with a callback function
 
 Example combining multiple options:
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithSystem("You are a helpful coding assistant."),
-		ai.WithMessages(conversationHistory...),
-		ai.WithPrompt("Explain this code: %s", code),
-		ai.WithTools(searchTool, calculatorTool),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithSystem("You are a helpful coding assistant."),
+		genkit.WithMessages(conversationHistory...),
+		genkit.WithPrompt("Explain this code: %s", code),
+		genkit.WithTools(searchTool, calculatorTool),
 		// Config is provider-specific (e.g., genai.GenerateContentConfig for Google AI)
 	)
 
 # Unregistered Components
 
-For advanced use cases, the [ai] package provides New* functions to create
+For advanced use cases, New* functions to create
 components without registering them in Genkit. This is useful for plugins
 or when you need to pass components directly:
 
-  - [ai.NewTool]: Create an unregistered tool
-  - [ai.NewModel]: Create an unregistered model
-  - [ai.NewEmbedder]: Create an unregistered embedder
+  - [NewTool]: Create an unregistered tool
+  - [NewModel]: Create an unregistered model
+  - [NewEmbedder]: Create an unregistered embedder
 
 Use the corresponding Define* functions in this package to create and register
 components for use with Genkit's action system, tracing, and Dev UI.

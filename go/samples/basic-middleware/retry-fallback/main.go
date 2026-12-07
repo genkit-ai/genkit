@@ -15,9 +15,9 @@
 // This sample demonstrates composing the Retry and Fallback middlewares into a
 // resilient model pipeline.
 //
-// ai.WithUse composes outer-to-inner, so this:
+// genkit.WithUse composes outer-to-inner, so this:
 //
-//	ai.WithUse(&middleware.Retry{...}, &middleware.Fallback{...})
+//	genkit.WithUse(&middleware.Retry{...}, &middleware.Fallback{...})
 //
 // becomes Retry { Fallback { model } } at call time. Fallback moves down its
 // model list on a fallback-eligible status (UNAVAILABLE, NOT_FOUND,
@@ -53,8 +53,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
 	"google.golang.org/genai"
@@ -87,21 +85,21 @@ func main() {
 	// Streaming starts only once the cascade settles on a model that answers,
 	// so nothing arrives until Fallback has done its work.
 	genkit.DefineStreamingFlow(g, "resilientFlow",
-		func(ctx context.Context, input TopicRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input TopicRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
 				// Deliberately non-existent, so Fallback fires on every request.
-				ai.WithModelName("googleai/gemini-does-not-exist"),
-				ai.WithPrompt("Explain %s in one concise paragraph.", input.Topic),
-				ai.WithUse(
+				genkit.WithModelName("googleai/gemini-does-not-exist"),
+				genkit.WithPrompt("Explain %s in one concise paragraph.", input.Topic),
+				genkit.WithUse(
 					&middleware.Retry{MaxRetries: 1},
 					&middleware.Fallback{
-						Models: []ai.ModelRef{model},
+						Models: []genkit.ModelRef{model},
 					},
 				),
 				// Forwarding every chunk is all this flow does, so WithStreaming
 				// says it in one option. GenerateStream is for a flow that has to
 				// act on the chunks, as basic-tools does.
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)

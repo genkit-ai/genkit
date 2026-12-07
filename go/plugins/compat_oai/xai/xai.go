@@ -24,9 +24,8 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -196,23 +195,23 @@ func (c ChatConfig) ApplyToChatCompletion(params *openai.ChatCompletionNewParams
 // falls back to schema instructions in the prompt once a request carries
 // tools. See https://docs.x.ai/developers/model-capabilities/text/structured-outputs.
 var (
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       true,
 		ToolChoice:  true,
 		Output:      []string{"text", "json", "array", "enum"},
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
-	multimodalNoToolConstraint = ai.ModelSupports{
+	multimodalNoToolConstraint = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       true,
 		ToolChoice:  true,
 		Output:      []string{"text", "json", "array", "enum"},
-		Constrained: ai.ConstrainedSupportNoTools,
+		Constrained: genkit.ConstrainedSupportNoTools,
 	}
 )
 
@@ -228,7 +227,7 @@ var mediaTypes = []string{"image/*"}
 // version pinning unconstrained.
 //
 // Catalog: https://docs.x.ai/docs/models
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	// The flagship, and the one model xAI documents ReasoningEffortXHigh for.
 	"grok-4.6": {Label: "Grok 4.6", Supports: &multimodal},
 	"grok-4.5": {Label: "Grok 4.5", Supports: &multimodal},
@@ -249,10 +248,10 @@ var supportedModels = map[string]ai.ModelOptions{
 // dynamicModelOptions is advertised for Grok models that resolve dynamically
 // rather than appearing in supportedModels. A model xAI adds later may sit
 // outside the Grok 4 family, so it takes the narrower constrained support.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &multimodalNoToolConstraint,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // XAI configures the xAI Grok plugin.
@@ -272,8 +271,8 @@ type XAI struct {
 	// plugin resolves, most often for a model released after this version of
 	// the plugin.
 	//
-	//	&xai.XAI{Models: map[string]ai.ModelOptions{
-	//		"grok-4.5": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&xai.XAI{Models: map[string]genkit.ModelOptions{
+	//		"grok-4.5": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -282,7 +281,7 @@ type XAI struct {
 	// ones [XAI.ListActions] advertises and [XAI.ResolveAction] builds,
 	// which is the way to describe a curated model differently: Init has
 	// already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -293,7 +292,7 @@ func (x *XAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (x *XAI) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (x *XAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	baseURL := os.Getenv("XAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -330,7 +329,7 @@ func (x *XAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 }
 
 // newModel creates a Grok model without registering it.
-func (x *XAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
+func (x *XAI) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&x.openAICompatible, id, opts)
 }
 
@@ -341,7 +340,7 @@ func (x *XAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (x *XAI) modelOptions(id string) ai.ModelOptions {
+func (x *XAI) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, supportedModels, dynamicModelOptions, x.Models)
 }
 
@@ -349,24 +348,24 @@ func (x *XAI) modelOptions(id string) ai.ModelOptions {
 // config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(xai.ModelRef("grok-4.3", &xai.ChatConfig{
+//	genkit.WithModel(xai.ModelRef("grok-4.3", &xai.ChatConfig{
 //		ReasoningEffort: "high",
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the models the configured xAI endpoint exposes, described
 // by the plugin's config schema and capabilities.
-func (x *XAI) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+func (x *XAI) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &x.openAICompatible, x.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the xAI endpoint,
 // described by the plugin's config schema and capabilities.
-func (x *XAI) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+func (x *XAI) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
 	return compat_oai.ResolveChatAction[ChatConfig](&x.openAICompatible, atype, id, x.modelOptions)
 }
 

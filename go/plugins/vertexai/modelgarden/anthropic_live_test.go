@@ -23,7 +23,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/anthropiclive"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // vertexEnv gates a Model Garden live test on the project and location the
@@ -40,8 +40,8 @@ func TestAnthropicLive(t *testing.T) {
 
 	const model = "vertexai/claude-haiku-4-5"
 	anthropiclive.Run(t, g, livetest.Suite{
-		Model: ai.NewModelRef(model, nil),
-		ReasoningModel: ai.NewModelRef(model, &anthropic.MessageNewParams{
+		Model: genkit.NewModelRef(model, nil),
+		ReasoningModel: genkit.NewModelRef(model, &anthropic.MessageNewParams{
 			MaxTokens: 4096,
 			Thinking: anthropic.ThinkingConfigParamUnion{
 				OfEnabled: &anthropic.ThinkingConfigEnabledParam{BudgetTokens: 2048},

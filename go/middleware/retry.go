@@ -26,9 +26,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // defaultRetryStatuses are the status codes that trigger a retry by default.
@@ -66,10 +66,10 @@ var sleepFunc = func(ctx context.Context, d time.Duration) error {
 //
 // Usage:
 //
-//	resp, err := ai.Generate(ctx, r,
-//	    ai.WithModel(m),
-//	    ai.WithPrompt("hello"),
-//	    ai.WithUse(&middleware.Retry{MaxRetries: 3}),
+//	resp, err := genkit.Generate(ctx, r,
+//	    genkit.WithModel(m),
+//	    genkit.WithPrompt("hello"),
+//	    genkit.WithUse(&middleware.Retry{MaxRetries: 3}),
 //	)
 type Retry struct {
 	// MaxRetries is the maximum number of retry attempts. Defaults to 3.
@@ -89,12 +89,12 @@ type Retry struct {
 	NoJitter bool `json:"noJitter,omitempty" jsonschema_description:"Disables random jitter on the delay. Jitter helps prevent thundering-herd problems when many clients retry at the same time. Defaults to false."`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (r Retry) Name() string { return provider + "/retry" }
 
-// New implements [ai.Middleware], hooking the model stage.
-func (r Retry) New(ctx context.Context) (*ai.Hooks, error) {
-	return &ai.Hooks{
+// New implements [genkit.Middleware], hooking the model stage.
+func (r Retry) New(ctx context.Context) (*genkit.Hooks, error) {
+	return &genkit.Hooks{
 		WrapModel: r.wrapModel,
 	}, nil
 }
@@ -134,7 +134,7 @@ func (r *Retry) backoffFactor() float64 {
 	return 2
 }
 
-func (r *Retry) wrapModel(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+func (r *Retry) wrapModel(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 	maxRetries := r.maxRetries()
 	statuses := r.statuses()
 	currentDelay := r.initialDelay()

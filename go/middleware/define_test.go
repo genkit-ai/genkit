@@ -19,40 +19,35 @@ package middleware
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // Test-local define helpers: New* + registry.Register in one call, mirroring
-// the removed registry-taking ai.Define* helpers so tests stay concise.
+// the removed registry-taking genkit.Define* helpers so tests stay concise.
 
 // untypedModelFunc is a test model function that reads its config from the
 // request rather than taking it as a parameter.
-type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+type untypedModelFunc = func(context.Context, *genkit.ModelRequest, genkit.ModelStreamCallback) (*genkit.ModelResponse, error)
 
-// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
-func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
-	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+// withAnyConfig adapts fn to an [genkit.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) genkit.ModelFunc[any] {
+	return func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return fn(ctx, req, cb)
 	}
 }
 
-func registerTestModel(r core.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
-	m := ai.NewModel(name, opts, withAnyConfig(fn))
-	registry.Register(r, m)
+func registerTestModel(r *genkit.Genkit, name string, opts *genkit.ModelOptions, fn untypedModelFunc) *genkit.Model {
+	m := genkit.NewModel(name, opts, withAnyConfig(fn))
+	genkit.RegisterAction(r, m)
 	return m
 }
 
-func registerTestTool[In, Out any](r core.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
-	t := ai.NewTool(name, description, fn, opts...)
-	registry.Register(r, t)
+func registerTestTool[In, Out any](r *genkit.Genkit, name, description string, fn genkit.ToolFunc[In, Out], opts ...genkit.ToolOption) *genkit.Tool[In, Out] {
+	t := genkit.NewTool(name, description, fn, opts...)
+	genkit.RegisterAction(r, t)
 	return t
 }
 
-func registerTestMiddleware[M ai.Middleware](r core.Registry, description string, prototype M) *ai.MiddlewareDesc {
-	d := ai.NewMiddleware(description, prototype)
-	r.RegisterValue(base.MiddlewareRegistryPrefix+d.Name, d)
-	return d
+func registerTestMiddleware[M genkit.Middleware](r *genkit.Genkit, description string, prototype M) *genkit.MiddlewareDesc {
+	return genkit.DefineMiddleware(r, description, prototype)
 }

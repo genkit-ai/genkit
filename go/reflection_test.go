@@ -33,15 +33,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
-
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/schema"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -322,8 +318,8 @@ func TestGenkitLifecycle(t *testing.T) {
 func TestServeMux(t *testing.T) {
 	g := MustInit(context.Background())
 
-	defineTestAction(g.reg, "test/inc", core.ActionTypeCustom, nil, nil, inc)
-	defineTestAction(g.reg, "test/dec", core.ActionTypeCustom, nil, nil, dec)
+	defineTestAction(g, "test/inc", ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g, "test/dec", ActionTypeCustom, nil, nil, dec)
 
 	s := &reflectionServer{
 		Server:        &http.Server{},
@@ -373,7 +369,7 @@ func TestServeMux(t *testing.T) {
 		}
 		defer res.Body.Close()
 
-		var actions map[string]core.ActionDesc
+		var actions map[string]ActionDesc
 		if err := json.NewDecoder(res.Body).Decode(&actions); err != nil {
 			t.Fatal(err)
 		}
@@ -387,13 +383,13 @@ func TestServeMux(t *testing.T) {
 	})
 
 	t.Run("list actions resolves schema references", func(t *testing.T) {
-		g.reg.RegisterSchema("AgentRequest", map[string]any{
+		g.reg.registerSchema("AgentRequest", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query": map[string]any{"type": "string"},
 			},
 		})
-		defineTestAction(g.reg, "test/withRef", core.ActionTypeCustom, nil,
+		defineTestAction(g, "test/withRef", ActionTypeCustom, nil,
 			schema.Ref("AgentRequest"),
 			func(ctx context.Context, in any) (any, error) { return nil, nil })
 
@@ -403,7 +399,7 @@ func TestServeMux(t *testing.T) {
 		}
 		defer res.Body.Close()
 
-		var actions map[string]core.ActionDesc
+		var actions map[string]ActionDesc
 		if err := json.NewDecoder(res.Body).Decode(&actions); err != nil {
 			t.Fatal(err)
 		}
@@ -421,7 +417,7 @@ func TestServeMux(t *testing.T) {
 	})
 
 	t.Run("run action", func(t *testing.T) {
-		defineTestAction(g.reg, "test/checkLabels", core.ActionTypeCustom, nil,
+		defineTestAction(g, "test/checkLabels", ActionTypeCustom, nil,
 			nil,
 			func(ctx context.Context, in any) (any, error) {
 				labels := tracing.TelemetryLabelsFromContext(ctx)
@@ -509,7 +505,7 @@ func TestServeMux(t *testing.T) {
 			}
 			return x, nil
 		}
-		defineTestStreamingAction(g.reg, "test/streaming", core.ActionTypeCustom, nil, nil, streamingInc)
+		defineTestStreamingAction(g, "test/streaming", ActionTypeCustom, nil, nil, streamingInc)
 
 		body := `{"key": "/custom/test/streaming", "input": 3}`
 		req, err := http.NewRequest("POST", ts.URL+"/api/runAction?stream=true", strings.NewReader(body))
@@ -593,7 +589,7 @@ func TestEarlyTraceIDTransmission(t *testing.T) {
 		// goroutine, not with the httptest server's request goroutine.
 		actionStarted := make(chan struct{})
 		actionCanProceed := make(chan struct{})
-		defineTestAction(g.reg, "test/slow", core.ActionTypeCustom, nil, nil,
+		defineTestAction(g, "test/slow", ActionTypeCustom, nil, nil,
 			func(ctx context.Context, input any) (any, error) {
 				close(actionStarted)
 				<-actionCanProceed
@@ -660,7 +656,7 @@ func TestEarlyTraceIDTransmission(t *testing.T) {
 		// previous subtest.
 		actionStarted := make(chan struct{})
 		actionCanProceed := make(chan struct{})
-		defineTestAction(g.reg, "test/slow2", core.ActionTypeCustom, nil, nil,
+		defineTestAction(g, "test/slow2", ActionTypeCustom, nil, nil,
 			func(ctx context.Context, input any) (any, error) {
 				close(actionStarted)
 				<-actionCanProceed
@@ -725,7 +721,7 @@ func TestActionCancellation(t *testing.T) {
 	gotCancelled := make(chan struct{})
 
 	// Long-running action that respects cancellation
-	defineTestStreamingAction(g.reg, "test/cancellable", core.ActionTypeCustom, nil, nil,
+	defineTestStreamingAction(g, "test/cancellable", ActionTypeCustom, nil, nil,
 		func(ctx context.Context, input any, cb func(context.Context, any) error) (any, error) {
 			// Send trace ID so test can cancel us
 			gotTraceID <- tracing.SpanTraceInfo(ctx).TraceID
@@ -813,7 +809,7 @@ func TestRunActionWithoutProviderIDs(t *testing.T) {
 
 	g := MustInit(context.Background())
 	gotTraceID := make(chan string, 1)
-	defineTestAction(g.reg, "test/blocking", core.ActionTypeCustom, nil, nil,
+	defineTestAction(g, "test/blocking", ActionTypeCustom, nil, nil,
 		func(ctx context.Context, _ any) (any, error) {
 			gotTraceID <- tracing.SpanTraceInfo(ctx).TraceID
 			<-ctx.Done()
@@ -977,7 +973,7 @@ func TestRunActionWithInit(t *testing.T) {
 	type initConfig struct {
 		Prefix string `json:"prefix"`
 	}
-	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-prefix", nil,
+	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-prefix", nil,
 		func(ctx context.Context, cfg initConfig, inCh <-chan string, outCh chan<- string) (string, error) {
 			var out string
 			for chunk := range inCh {
@@ -985,7 +981,7 @@ func TestRunActionWithInit(t *testing.T) {
 			}
 			return out, nil
 		})
-	defineTestAction(g.reg, "test/no-init", core.ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g, "test/no-init", ActionTypeCustom, nil, nil, inc)
 
 	s := &reflectionServer{
 		Server:        &http.Server{},
@@ -1179,7 +1175,7 @@ func TestReflectionErrorCodeYieldsValidHTTPStatus(t *testing.T) {
 func TestRunActionPlainErrorResponse(t *testing.T) {
 
 	g := MustInit(context.Background())
-	defineTestAction(g.reg, "test/boom", core.ActionTypeCustom, nil, nil,
+	defineTestAction(g, "test/boom", ActionTypeCustom, nil, nil,
 		func(_ context.Context, x int) (int, error) {
 			// Deliberately unclassified, as a provider SDK's error would be.
 			return 0, errors.New("provider rejected the request")
@@ -1238,24 +1234,24 @@ func TestRunActionPlainErrorResponse(t *testing.T) {
 
 // defineTestBidiAction creates and registers a bidi action in one call for
 // the reflection and server tests in this package.
-func defineTestBidiAction[In, Out, Stream, Init any](r core.Registry, atype core.ActionType, name string, opts *core.BidiActionOptions, fn core.BidiFunc[In, Out, Stream, Init]) *core.BidiAction[In, Out, Stream, Init] {
-	b := core.NewBidiAction(atype, name, opts, fn)
-	registry.Register(r, b)
+func defineTestBidiAction[In, Out, Stream, Init any](r *Genkit, atype ActionType, name string, opts *BidiActionOptions, fn BidiFunc[In, Out, Stream, Init]) *BidiAction[In, Out, Stream, Init] {
+	b := NewBidiAction(atype, name, opts, fn)
+	registerAction(r, b)
 	return b
 }
 
 // defineTestAction and defineTestStreamingAction register actions in one
 // call for the tests in this package, mirroring the removed registry-taking
-// core.Define* helpers.
-func defineTestAction[In, Out any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.Func[In, Out]) *core.Action[In, Out, struct{}] {
-	a := core.NewAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-	registry.Register(r, a)
+// Define* helpers.
+func defineTestAction[In, Out any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn ActionFunc[In, Out]) *Action[In, Out, struct{}] {
+	a := NewAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registerAction(r, a)
 	return a
 }
 
-func defineTestStreamingAction[In, Out, Stream any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.StreamingFunc[In, Out, Stream]) *core.Action[In, Out, Stream] {
-	a := core.NewStreamingAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-	registry.Register(r, a)
+func defineTestStreamingAction[In, Out, Stream any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn StreamingActionFunc[In, Out, Stream]) *Action[In, Out, Stream] {
+	a := NewStreamingAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registerAction(r, a)
 	return a
 }
 

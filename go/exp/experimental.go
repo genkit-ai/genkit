@@ -21,7 +21,6 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 )
 
 // requireExperimental panics unless g was initialized with
@@ -30,8 +29,7 @@ import (
 // caller has explicitly opted in. fn is the name of the calling constructor and
 // is woven into the panic message to make it actionable.
 func requireExperimental(g *genkit.Genkit, fn string) {
-	reg := genkitbridge.RegistryOf(g)
-	if enabled, _ := reg.LookupValue(base.ExperimentalKey).(bool); enabled {
+	if enabled, _ := genkit.LookupValue(g, base.ExperimentalKey).(bool); enabled {
 		return
 	}
 	panic(fmt.Sprintf(

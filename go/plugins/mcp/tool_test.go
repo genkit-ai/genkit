@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -170,7 +170,7 @@ func TestPrepareToolArguments(t *testing.T) {
 
 // inProcessTools serves an MCP server in process and returns its tools as
 // Genkit tools, keyed by name, as GetActiveTools builds them.
-func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]ai.AnyTool {
+func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]genkit.AnyTool {
 	t.Helper()
 	ctx := context.Background()
 	c, err := client.NewInProcessClient(srv)
@@ -192,7 +192,7 @@ func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]ai.AnyTool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byName := make(map[string]ai.AnyTool, len(tools))
+	byName := make(map[string]genkit.AnyTool, len(tools))
 	for _, tl := range tools {
 		byName[tl.Name()] = tl
 	}
@@ -229,7 +229,7 @@ func TestToolErrorsAnswerTheCall(t *testing.T) {
 			if err == nil {
 				t.Fatal("got no error")
 			}
-			marked := ai.IsToolFailError(err)
+			marked := genkit.IsToolFailError(err)
 			if tt.wantFail == "" {
 				if marked {
 					t.Errorf("err = %v is marked for the model, want it to stop the loop", err)

@@ -26,7 +26,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 
 	"github.com/xeipuuv/gojsonschema"
 )
@@ -76,13 +76,13 @@ func JSONString(v any) string {
 // type is an error matching [status.ErrInvalidArgument].
 func DecodeConfig[C any](config any) (C, error) {
 	var got C
-	m := ai.NewModel("plugintest/decode", &ai.ModelOptions{ConfigSchema: map[string]any{}},
-		func(ctx context.Context, req *ai.ModelRequest, cfg C, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := genkit.NewModel("plugintest/decode", &genkit.ModelOptions{ConfigSchema: map[string]any{}},
+		func(ctx context.Context, req *genkit.ModelRequest, cfg C, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			got = cfg
-			return &ai.ModelResponse{Message: ai.NewModelTextMessage("")}, nil
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("")}, nil
 		})
-	_, err := m.Generate(context.Background(), &ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewUserTextMessage("hi")},
+	_, err := m.Generate(context.Background(), &genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")},
 		Config:   config,
 	}, nil)
 	return got, err

@@ -27,12 +27,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
 )
@@ -196,12 +195,12 @@ func TestRejectManagedSDKConfig(t *testing.T) {
 		config openai.ChatCompletionNewParams
 		want   string
 	}{
-		{"messages", openai.ChatCompletionNewParams{Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hi")}}, "ai.WithMessages()"},
-		{"tools", openai.ChatCompletionNewParams{Tools: []openai.ChatCompletionToolParam{{Function: shared.FunctionDefinitionParam{Name: "t"}}}}, "ai.WithTools()"},
-		{"functions", openai.ChatCompletionNewParams{Functions: []openai.ChatCompletionNewParamsFunction{{Name: "f"}}}, "ai.WithTools()"},
-		{"tool_choice", openai.ChatCompletionNewParams{ToolChoice: openai.ChatCompletionToolChoiceOptionUnionParam{OfAuto: openai.String("auto")}}, "ai.WithToolChoice()"},
-		{"function_call", openai.ChatCompletionNewParams{FunctionCall: openai.ChatCompletionNewParamsFunctionCallUnion{OfFunctionCallMode: openai.String("none")}}, "ai.WithToolChoice()"},
-		{"response_format", openai.ChatCompletionNewParams{ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{OfJSONObject: &shared.ResponseFormatJSONObjectParam{}}}, "ai.WithOutputType()"},
+		{"messages", openai.ChatCompletionNewParams{Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hi")}}, "genkit.WithMessages()"},
+		{"tools", openai.ChatCompletionNewParams{Tools: []openai.ChatCompletionToolParam{{Function: shared.FunctionDefinitionParam{Name: "t"}}}}, "genkit.WithTools()"},
+		{"functions", openai.ChatCompletionNewParams{Functions: []openai.ChatCompletionNewParamsFunction{{Name: "f"}}}, "genkit.WithTools()"},
+		{"tool_choice", openai.ChatCompletionNewParams{ToolChoice: openai.ChatCompletionToolChoiceOptionUnionParam{OfAuto: openai.String("auto")}}, "genkit.WithToolChoice()"},
+		{"function_call", openai.ChatCompletionNewParams{FunctionCall: openai.ChatCompletionNewParamsFunctionCallUnion{OfFunctionCallMode: openai.String("none")}}, "genkit.WithToolChoice()"},
+		{"response_format", openai.ChatCompletionNewParams{ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{OfJSONObject: &shared.ResponseFormatJSONObjectParam{}}}, "genkit.WithOutputType()"},
 		{"n", openai.ChatCompletionNewParams{N: openai.Int(2)}, "first candidate only"},
 	}
 	for _, tc := range cases {
@@ -341,7 +340,7 @@ func TestNewChatModelDescriptor(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key"}
 	o.Init(context.Background())
 
-	desc := NewChatModel[testChatConfig](o, "test-model", ai.ModelOptions{}).Desc()
+	desc := NewChatModel[testChatConfig](o, "test-model", genkit.ModelOptions{}).Desc()
 	if desc.Name != "testprovider/test-model" {
 		t.Errorf("name = %q, want testprovider/test-model", desc.Name)
 	}
@@ -398,14 +397,14 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key"}
 	o.Init(context.Background())
 
-	req := func(config any) *ai.ModelRequest {
-		return &ai.ModelRequest{
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"))},
+	req := func(config any) *genkit.ModelRequest {
+		return &genkit.ModelRequest{
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
 			Config:   config,
 		}
 	}
 
-	sdkSchema := newSDKModel(o, "sdk-model", ai.ModelOptions{}).Desc().InputSchema
+	sdkSchema := newSDKModel(o, "sdk-model", genkit.ModelOptions{}).Desc().InputSchema
 	if err := plugintest.ValidateValue(req(openai.ChatCompletionNewParams{Temperature: openai.Float(0.5)}), sdkSchema); err != nil {
 		t.Errorf("partial typed SDK config rejected at the boundary: %v", err)
 	}
@@ -413,7 +412,7 @@ func TestConfigValidationAtBoundary(t *testing.T) {
 		t.Error("expected a mistyped max_tokens to be rejected")
 	}
 
-	chatSchema := NewChatModel[testChatConfig](o, "chat-model", ai.ModelOptions{}).Desc().InputSchema
+	chatSchema := NewChatModel[testChatConfig](o, "chat-model", genkit.ModelOptions{}).Desc().InputSchema
 	typed := testChatConfig{
 		Temperature:     openai.Ptr(0.0),
 		MaxOutputTokens: 5,
@@ -465,7 +464,7 @@ func TestAPIKeyNeverSerializes(t *testing.T) {
 
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key"}
 	o.Init(context.Background())
-	model, _ := NewChatModel[testChatConfig](o, "keyed-model", ai.ModelOptions{}).Desc().Metadata["model"].(map[string]any)
+	model, _ := NewChatModel[testChatConfig](o, "keyed-model", genkit.ModelOptions{}).Desc().Metadata["model"].(map[string]any)
 	schema, _ := model["customOptions"].(map[string]any)
 	props, _ := schema["properties"].(map[string]any)
 	if props["apiKey"] != nil {
@@ -647,7 +646,7 @@ func TestNewEmbedderWithConfig(t *testing.T) {
 
 	o := &OpenAICompatible{Provider: "acme", APIKey: "plugin-key", BaseURL: server.URL}
 	o.Init(context.Background())
-	embedder := NewEmbedderWithConfig[testEmbedConfig](o, "acme-embed", ai.EmbedderOptions{})
+	embedder := NewEmbedderWithConfig[testEmbedConfig](o, "acme-embed", genkit.EmbedderOptions{})
 
 	desc := embedder.Desc()
 	if desc.Name != "acme/acme-embed" {
@@ -664,8 +663,8 @@ func TestNewEmbedderWithConfig(t *testing.T) {
 		t.Errorf("customOptions properties = %v, want the config type's schema without the key", props)
 	}
 
-	_, err := embedder.Embed(context.Background(), &ai.EmbedRequest{
-		Input:   []*ai.Document{ai.DocumentFromText("hi", nil)},
+	_, err := embedder.Embed(context.Background(), &genkit.EmbedRequest{
+		Input:   []*genkit.Document{genkit.DocumentFromText("hi", nil)},
 		Options: testEmbedConfig{Size: 2, APIKey: "request-key", Extra: map[string]any{"output_dtype": "float"}},
 	})
 	if err != nil {
@@ -710,12 +709,12 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "test-key", BaseURL: server.URL}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", ai.ModelOptions{}))
+	genkit.RegisterAction(g, NewChatModel[testChatConfig](o, "extra-model", genkit.ModelOptions{}))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/extra-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("testprovider/extra-model"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{
 			"maxOutputTokens": 5,
 			"enableSearch":    false,
 			"extra": map[string]any{
@@ -748,9 +747,9 @@ func TestExtraFieldsReachTheWire(t *testing.T) {
 	mu.Unlock()
 
 	_, err = genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/extra-model"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{"extra": map[string]any{"messages": "mine now"}}),
+		genkit.WithModelName("testprovider/extra-model"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{"extra": map[string]any{"messages": "mine now"}}),
 	)
 	if err == nil || !strings.Contains(err.Error(), "messages") {
 		t.Fatalf("Generate() error = %v, want the managed field named in a rejection", err)

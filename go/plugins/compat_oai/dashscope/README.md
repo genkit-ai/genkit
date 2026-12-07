@@ -34,7 +34,6 @@ import (
     "context"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
     "github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
 )
 
@@ -48,7 +47,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 Qwen's `reasoning_content` output is returned as Genkit reasoning parts and
@@ -63,7 +62,7 @@ resolves on demand, and the `Models` field describes or corrects any model,
 curated or not:
 
 ```go
-plugin := &dashscope.DashScope{Models: map[string]ai.ModelOptions{
+plugin := &dashscope.DashScope{Models: map[string]genkit.ModelOptions{
     "qwen4-max": {Label: "Qwen4 Max", Supports: &compat_oai.Multimodal},
 }}
 ```
@@ -80,11 +79,11 @@ carries the config with the model ID:
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(dashscope.ModelRef("qwen-plus", &dashscope.ChatConfig{
+    genkit.WithModel(dashscope.ModelRef("qwen-plus", &dashscope.ChatConfig{
         EnableThinking: openai.Ptr(true),
         ThinkingBudget: openai.Ptr(2048),
     })),
-    ai.WithPrompt("Explain mixture-of-experts models."),
+    genkit.WithPrompt("Explain mixture-of-experts models."),
 )
 ```
 

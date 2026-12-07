@@ -19,16 +19,15 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
 	g := genkit.MustInit(context.Background())
-	genkit.DefineResource(g, "company-policy", &ai.ResourceOptions{
+	genkit.DefineResource(g, "company-policy", &genkit.ResourceOptions{
 		Template: "docs://policy/{section}",
-	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
-		return &ai.ResourceOutput{
-			Content: []*ai.Part{ai.NewTextPart("VACATION_POLICY: Employees get 20 days vacation per year.")},
+	}, func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+		return &genkit.ResourceOutput{
+			Content: []*genkit.Part{genkit.NewTextPart("VACATION_POLICY: Employees get 20 days vacation per year.")},
 		}, nil
 	})
 	server := mcp.NewMCPServer(g, mcp.MCPServerOptions{Name: "test"})

@@ -21,6 +21,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/genkit-ai/genkit-go/v2/internal"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 	"log/slog"
 	"net"
 	"net/http"
@@ -31,17 +37,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
-	"github.com/genkit-ai/genkit-go/v2/internal"
-	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
-	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
 
 type streamingCallback[Stream any] = func(context.Context, Stream) error
@@ -698,7 +693,7 @@ func handleNotify() func(w http.ResponseWriter, r *http.Request) error {
 func handleListActions(g *Genkit) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		ads := listResolvableActions(r.Context(), g)
-		descMap := map[string]core.ActionDesc{}
+		descMap := map[string]ActionDesc{}
 		for _, d := range ads {
 			descMap[d.Key] = d
 		}
@@ -716,7 +711,7 @@ func handleListValues(g *Genkit) func(w http.ResponseWriter, r *http.Request) er
 		}
 		prefix := "/" + valueType + "/"
 		result := map[string]any{}
-		for key, val := range g.reg.ListValues() {
+		for key, val := range g.reg.listValues() {
 			if strings.HasPrefix(key, prefix) {
 				name := strings.TrimPrefix(key, prefix)
 				result[name] = val
@@ -727,10 +722,10 @@ func handleListValues(g *Genkit) func(w http.ResponseWriter, r *http.Request) er
 }
 
 // listActions lists all the registered actions.
-func listActions(g *Genkit) []core.ActionDesc {
-	ads := []core.ActionDesc{}
+func listActions(g *Genkit) []ActionDesc {
+	ads := []ActionDesc{}
 
-	actions := g.reg.ListActions()
+	actions := g.reg.listActions()
 	for _, a := range actions {
 		ads = append(ads, a.Desc())
 	}
@@ -745,16 +740,16 @@ func listActions(g *Genkit) []core.ActionDesc {
 // listResolvableActions lists all the registered and resolvable actions.
 // Schema references in the descriptors are resolved to their concrete schemas
 // so that consumers (e.g., the Dev UI) don't have to perform secondary lookups.
-func listResolvableActions(ctx context.Context, g *Genkit) []core.ActionDesc {
+func listResolvableActions(ctx context.Context, g *Genkit) []ActionDesc {
 	ads := listActions(g)
 	keys := make(map[string]struct{}, len(ads))
 	for _, d := range ads {
 		keys[d.Name] = struct{}{}
 	}
 
-	plugins := g.reg.ListPlugins()
+	plugins := g.reg.listPlugins()
 	for _, p := range plugins {
-		dp, ok := p.(core.DynamicPlugin)
+		dp, ok := p.(DynamicPlugin)
 		if !ok {
 			// Not all plugins are DynamicPlugins; skip if not.
 			continue
@@ -803,11 +798,11 @@ func logListFailure(ctx context.Context, g *Genkit, plugin string, err error) {
 // resolveDescSchemas best-effort resolves any "genkit:" schema references in
 // the descriptor's InputSchema and OutputSchema. Unresolvable references are
 // left as-is.
-func resolveDescSchemas(r core.Registry, desc *core.ActionDesc) {
-	if resolved, err := registry.ResolveSchema(r, desc.InputSchema); err == nil {
+func resolveDescSchemas(r *registry, desc *ActionDesc) {
+	if resolved, err := resolveSchemaMap(r, desc.InputSchema); err == nil {
 		desc.InputSchema = resolved
 	}
-	if resolved, err := registry.ResolveSchema(r, desc.OutputSchema); err == nil {
+	if resolved, err := resolveSchemaMap(r, desc.OutputSchema); err == nil {
 		desc.OutputSchema = resolved
 	}
 }
@@ -827,12 +822,23 @@ type errorResponse struct {
 	Error reflectionError `json:"error"`
 }
 
+func runActionWithOptionalInit(ctx context.Context, a AnyAction, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+	if base.HasJSONValue(init) {
+		bidi, ok := a.(AnyBidiAction)
+		if !ok {
+			return RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
+		}
+		return bidi.RunBidiJSON(ctx, input, cb, &BidiJSONOptions{Init: init})
+	}
+	return a.RunJSON(ctx, input, cb)
+}
+
 func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawMessage, telemetryLabels json.RawMessage, cb streamingCallback[json.RawMessage], runtimeContext map[string]any) (*runActionResponse, error) {
-	action := g.reg.ResolveAction(key)
+	action := g.resolveAction(key)
 	if action == nil {
 		return nil, status.Errorf(status.ErrActionNotFound, "action %q not found", key)
 	}
-	ctx = actionctx.With(ctx, runtimeContext)
+	ctx = withActionContext(ctx, runtimeContext)
 
 	// Parse telemetry attributes if provided
 	if base.HasJSONValue(telemetryLabels) {
@@ -844,7 +850,7 @@ func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawM
 		ctx = tracing.WithTelemetryLabels(ctx, telemetryAttributes)
 	}
 
-	res, err := wire.RunActionWithOptionalInit(ctx, action, input, init, cb)
+	res, err := runActionWithOptionalInit(ctx, action, input, init, cb)
 	if err != nil {
 		return &runActionResponse{Telemetry: telemetry{TraceID: res.TraceID}}, err
 	}

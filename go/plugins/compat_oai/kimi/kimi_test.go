@@ -27,7 +27,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go/option"
 )
 
@@ -141,12 +140,12 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 	}
 	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").
 		Desc().Metadata["model"].(map[string]any)
-	if got := k25Metadata["stage"]; got != ai.ModelStageDeprecated {
-		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, ai.ModelStageDeprecated)
+	if got := k25Metadata["stage"]; got != genkit.ModelStageDeprecated {
+		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, genkit.ModelStageDeprecated)
 	}
 
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Solve this."))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Solve this."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -168,8 +167,8 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		resp, err := genkit.Generate(
 			ctx,
 			g,
-			ai.WithPrompt("Solve this."),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Solve this."),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				for _, part := range chunk.Content {
 					switch {
 					case part.IsReasoning():
@@ -318,10 +317,10 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 	resp, err := genkit.Generate(
 		ctx,
 		g,
-		ai.WithPrompt("Use the lookup tool."),
-		ai.WithTools(lookup),
-		ai.WithToolChoice(ai.ToolChoiceRequired),
-		ai.WithConfig(map[string]any{
+		genkit.WithPrompt("Use the lookup tool."),
+		genkit.WithTools(lookup),
+		genkit.WithToolChoice(genkit.ToolChoiceRequired),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{
 				"type": "enabled",
 				"keep": "all",
@@ -371,9 +370,9 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("kimi/kimi-k3"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("kimi/kimi-k3"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{"type": "disabled"},
 			"extra": map[string]any{
 				"thinking":  map[string]any{"type": "enabled"},
@@ -511,10 +510,10 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 
 	for _, model := range []string{"kimi-k2.5", "kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"} {
 		if _, err := genkit.Generate(ctx, g,
-			ai.WithModelName("kimi/"+model),
-			ai.WithPrompt("Use the lookup tool."),
-			ai.WithTools(lookup),
-			ai.WithToolChoice(ai.ToolChoiceRequired),
+			genkit.WithModelName("kimi/"+model),
+			genkit.WithPrompt("Use the lookup tool."),
+			genkit.WithTools(lookup),
+			genkit.WithToolChoice(genkit.ToolChoiceRequired),
 		); err == nil {
 			t.Errorf("%s Generate() error = nil, want the tool choice rejected", model)
 		}
@@ -535,9 +534,9 @@ func TestStopSequenceLengthRejected(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("kimi/kimi-k3"),
-		ai.WithPrompt("Say OK."),
-		ai.WithConfig(map[string]any{"stopSequences": []string{strings.Repeat("x", 33)}}),
+		genkit.WithModelName("kimi/kimi-k3"),
+		genkit.WithPrompt("Say OK."),
+		genkit.WithConfig(map[string]any{"stopSequences": []string{strings.Repeat("x", 33)}}),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the 33-character stop sequence rejected")

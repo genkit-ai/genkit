@@ -26,7 +26,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/ollama"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // getContentTypeFromExtension returns a MIME type based on file extension
@@ -100,16 +99,16 @@ func main() {
 	ctx := context.Background()
 
 	// Create a request with text and image
-	request := &ai.ModelRequest{
+	request := &genkit.ModelRequest{
 		Config: &ollama.GenerateContentConfig{
 			Temperature: ollama.Ptr(0.4),
 		},
-		Messages: []*ai.Message{
+		Messages: []*genkit.Message{
 			{
-				Role: ai.RoleUser,
-				Content: []*ai.Part{
-					ai.NewTextPart("Describe what you see in this image:"),
-					ai.NewMediaPart(contentType, dataURI),
+				Role: genkit.RoleUser,
+				Content: []*genkit.Part{
+					genkit.NewTextPart("Describe what you see in this image:"),
+					genkit.NewMediaPart(contentType, dataURI),
 				},
 			},
 		},

@@ -3,12 +3,14 @@
 This guide lists the breaking changes in Genkit Go v2 and how to update your
 code for each one.
 
-## Genkit is `github.com/genkit-ai/genkit-go/v2`, and each plugin is a module
+## Genkit is consolidated under `github.com/genkit-ai/genkit-go/v2`, and each plugin is a module
 
 Genkit Go moves to its own repository. The core module is
-`github.com/genkit-ai/genkit-go/v2`, and the `genkit` package is at its root,
-so its import path no longer repeats "genkit". The package name is still
-`genkit`, and the experimental `genkitx` package moves with it.
+`github.com/genkit-ai/genkit-go/v2`, and the `genkit` package is at its root.
+`ai`, `core`, and `core/api` are consolidated into `genkit`, so application and
+plugin code imports one primary package instead of bridging `genkit`, `ai`, and
+`core`. Focused subpackages live directly at the module root (`status`,
+`logger`, `schema`, `tracing`, `tool`, `exp`, `genkithttp`, `middleware`).
 
 Each plugin is a separate module under `github.com/genkit-ai/genkit-go/plugins/`,
 with its own versions. An application downloads only the dependencies of the
@@ -18,9 +20,13 @@ needs.
 
 | v1 import path | v2 import path |
 | --- | --- |
-| `github.com/firebase/genkit/go/genkit` | `github.com/genkit-ai/genkit-go/v2` |
-| `github.com/firebase/genkit/go/genkit/exp` | `github.com/genkit-ai/genkit-go/v2/exp` |
-| `github.com/firebase/genkit/go/ai`, `.../core` | `github.com/genkit-ai/genkit-go/v2/ai`, `.../v2/core` |
+| `github.com/firebase/genkit/go/genkit`, `.../ai`, `.../core`, `.../core/api` | `github.com/genkit-ai/genkit-go/v2` (`genkit`) |
+| `github.com/firebase/genkit/go/genkit/exp`, `.../ai/exp`, `.../core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/exp` (`genkitx`) |
+| `github.com/firebase/genkit/go/ai/exp/localstore`, `.../sessionstoretest` | `github.com/genkit-ai/genkit-go/v2/exp/localstore`, `.../exp/sessionstoretest` |
+| `github.com/firebase/genkit/go/ai/tool` | `github.com/genkit-ai/genkit-go/v2/tool` |
+| `github.com/firebase/genkit/go/core/status` | `github.com/genkit-ai/genkit-go/v2/status` |
+| `github.com/firebase/genkit/go/core/logger` | `github.com/genkit-ai/genkit-go/v2/logger` |
+| `github.com/firebase/genkit/go/core/tracing` | `github.com/genkit-ai/genkit-go/v2/tracing` |
 | `github.com/firebase/genkit/go/plugins/middleware` | `github.com/genkit-ai/genkit-go/v2/middleware` |
 | `github.com/firebase/genkit/go/plugins/googlegenai` (and each other plugin) | `github.com/genkit-ai/genkit-go/plugins/googlegenai` |
 
@@ -30,18 +36,23 @@ Because the last element of the core path is not `genkit`, tools such as
 ```go
 import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 ```
 
-To update a module, rewrite the import paths, and then let `go mod tidy` fetch
-the core and each plugin that the code imports:
+Notable renames from the package consolidation:
 
-```bash
-perl -pi -e 's#github\.com/firebase/genkit/go/genkit/exp"#github.com/genkit-ai/genkit-go/v2/exp"#g; s#"github\.com/firebase/genkit/go/genkit"#"github.com/genkit-ai/genkit-go/v2"#g; s#github\.com/firebase/genkit/go/plugins/middleware#github.com/genkit-ai/genkit-go/v2/middleware#g; s#github\.com/firebase/genkit/go/plugins/#github.com/genkit-ai/genkit-go/plugins/#g; s#github\.com/firebase/genkit/go/#github.com/genkit-ai/genkit-go/v2/#g' $(git ls-files '*.go')
-go mod tidy
-```
+| v1 | v2 (`genkit`) |
+| --- | --- |
+| `genkit.GenkitOption` | `genkit.InitOption` |
+| `core.Func[In, Out]` | `genkit.ActionFunc[In, Out]` |
+| `core.StreamingFunc[In, Out, Stream]` | `genkit.StreamingActionFunc[In, Out, Stream]` |
+| `ai.StreamValue[Out, Stream]` | `genkit.GenerateStreamValue[Out, Stream]` |
+| `ai.Operation` / `core.Operation[Out]` | `genkit.Operation[Out]` (`ModelResponse.Operation` is `*genkit.ModelOperation`) |
+| `api.Registry` | Removed. Pass `*genkit.Genkit` directly. |
+| `ai.LoadPrompt(r, dir, file, ns)` | `genkit.LoadPrompt(g, path, ns)` |
+| `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `genkit.LoadPromptFromFS(g, fsys, path, ns)` |
+| `ai.ConfigureFormats`, `ai.DefineGenerateAction`, `ai.DEFAULT_FORMATS` | Unexported; handled automatically by `genkit.Init`. |
 
 v1 and v2 are different modules, so one binary can import both while you
 migrate. They do not share a registry: an action defined with one is not
@@ -138,7 +149,7 @@ To make a middleware available by name to the Developer UI and to prompt
 files, define it as a struct and register it with `genkit.DefineMiddleware` or
 a plugin's `Middlewares` method.
 
-## Errors come from `core/status` only
+## Errors come from `status` only
 
 The error types in `core` are removed. `status.Error` is the one error type,
 and sentinels classify failures so callers match them with `errors.Is`.
@@ -493,7 +504,7 @@ Behavior that changes:
 ## Tools take a `context.Context`, and `ToolContext` is removed
 
 A tool function takes a plain `context.Context`. The verbs in package
-`ai/tool` act on the running call through it, so `ai.ToolContext` and the
+`tool` act on the running call through it, so `ai.ToolContext` and the
 deprecated tool API around it are removed.
 
 ```go
@@ -663,22 +674,23 @@ follow:
 | `(*ai.BackgroundModelAction).Run(ctx, req, nil)` | `(*ai.BackgroundModel).Start(ctx, req)` |
 | `flow.Action.Run(ctx, input, cb)` | `flow.Stream(ctx, input)` |
 
-## `core/api` is merged into `core`
+## `core/api` is merged into `genkit`
 
-The `core/api` package is removed. Its types and functions are in `core`, so
-plugin authors import one package. The interfaces that see any action without
-its type parameters are renamed, because `core.Action` and `core.BidiAction`
-already name the concrete generic types.
+The `core/api`, `core`, and `ai` packages are merged into `genkit`, so
+application and plugin authors import one package. The interfaces that see any
+action without its type parameters are renamed, because `genkit.Action` and
+`genkit.BidiAction` already name the concrete generic types.
 
 | v1 | v2 |
 | --- | --- |
-| `api.Action` | `core.AnyAction` |
-| `api.BidiAction` | `core.AnyBidiAction` |
-| `api.Plugin`, `api.DynamicPlugin`, `api.Registry` | `core.Plugin`, `core.DynamicPlugin`, `core.Registry` |
-| `api.ActionDesc`, `api.ActionType`, `api.ActionType*` constants | `core.ActionDesc`, `core.ActionType`, `core.ActionType*` constants |
-| `api.KeyFromName`, `api.NewKey`, `api.ParseKey`, `api.NewName`, `api.ParseName` | Same names in `core` |
-| `api.RunResult`, `api.BidiJSONOptions`, `api.BidiJSONConnection` | Same names in `core` |
-| `api.Registerable` | Removed. `genkit.RegisterAction` takes a `core.AnyAction`. |
+| `api.Action` | `genkit.AnyAction` |
+| `api.BidiAction` | `genkit.AnyBidiAction` |
+| `api.Plugin`, `api.DynamicPlugin` | `genkit.Plugin`, `genkit.DynamicPlugin` |
+| `api.Registry` | Removed. Use `*genkit.Genkit`. |
+| `api.ActionDesc`, `api.ActionType`, `api.ActionType*` constants | `genkit.ActionDesc`, `genkit.ActionType`, `genkit.ActionType*` constants |
+| `api.KeyFromName`, `api.NewKey`, `api.ParseKey`, `api.NewName`, `api.ParseName` | Same names in `genkit` |
+| `api.RunResult`, `api.BidiJSONOptions`, `api.BidiJSONConnection` | Same names in `genkit` |
+| `api.Registerable` | Removed. `genkit.RegisterAction` takes a `genkit.AnyAction`. |
 | `api.Environment`, `api.CurrentEnvironment`, `api.EnvironmentDev`, `api.EnvironmentProd` | Removed. Read the `GENKIT_ENV` environment variable: `os.Getenv("GENKIT_ENV") == "dev"`. |
 | `api.DefaultModelKey`, `api.PromptDirKey`, `api.ExperimentalKey` | Removed. Use `genkit.WithDefaultModel`, `genkit.WithPromptDir`, and `genkit.WithExperimental`. |
 
@@ -688,35 +700,24 @@ import "github.com/firebase/genkit/go/core/api"
 
 func (p *MyPlugin) Init(ctx context.Context) []api.Action { ... }
 // v2
-import "github.com/genkit-ai/genkit-go/v2/core"
+import genkit "github.com/genkit-ai/genkit-go/v2"
 
-func (p *MyPlugin) Init(ctx context.Context) ([]core.AnyAction, error) { ... }
+func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) { ... }
 ```
-
-To update a module, rewrite the import and the interface names first, and then
-the other qualifiers:
-
-```bash
-perl -pi -e 's#"github\.com/genkit-ai/genkit-go/v2/core/api"#"github.com/genkit-ai/genkit-go/v2/core"#g; s/\bapi\.BidiAction\b/core.AnyBidiAction/g; s/\bapi\.Action\b/core.AnyAction/g; s/\bapi\./core./g' $(git ls-files '*.go')
-goimports -w $(git ls-files '*.go')
-```
-
-The last pattern rewrites any identifier named `api`, such as a variable, so
-review the diff before you commit it.
 
 ## Actions are registered through `genkit.RegisterAction`
 
-The `Register(r)` method is removed from `core.Action`, `core.Flow`,
-`core.BackgroundAction`, `core.BidiAction`, the `ai` primitives,
-`aix.Agent`, `aix.AgentHandle`, and `ai.MiddlewareDesc`. Registration goes
-through the Genkit instance, so the registry is not part of each type's API.
+The `Register(r)` method is removed from `Action`, `Flow`, `BackgroundAction`,
+`BidiAction`, the AI primitives, `genkitx.Agent`, `genkitx.AgentHandle`, and
+`MiddlewareDesc`. Registration goes through the Genkit instance, so the
+registry is not part of each type's API.
 
 ```go
 // v1
 model := ai.NewModel("myplugin/model", opts, fn)
 model.Register(r) // r is an api.Registry
 // v2
-model := ai.NewModel("myplugin/model", opts, fn)
+model := genkit.NewModel("myplugin/model", opts, fn)
 genkit.RegisterAction(g, model)
 ```
 
@@ -724,17 +725,17 @@ A middleware descriptor is not an action. Register one with
 `genkit.DefineMiddleware`, or return it from a plugin's `Middlewares` method.
 
 `genkit.RegisterAction` panics for a type of your own that embeds a Genkit
-primitive, such as a struct that embeds a `*core.Flow` to override `RunJSON`.
+primitive, such as a struct that embeds a `*genkit.Flow` to override `RunJSON`.
 In v1 the promoted `Register` registered the embedded primitive and dropped the
 type's own methods without an error. Register the primitive itself, or
-implement `core.AnyAction` without embedding one.
+implement `genkit.AnyAction` without embedding one.
 
-An agent from `aix.NewCustomAgent` goes to `genkit.RegisterAction`, which also
+An agent from `genkitx.NewCustomAgent` goes to `genkit.RegisterAction`, which also
 registers its snapshot companions and makes the instance available to the
 agent through `genkit.FromContext`. Register a remote agent with
 `genkitx.DefineRemoteAgent(g, name, url, ...)` instead of
-`aix.NewRemoteAgent(name, url, ...).Register(r)`. A handle from
-`aix.LookupAgent` or `Agent.Handle` names an agent that is registered already.
+`genkitx.NewRemoteAgent(name, url, ...).Register(r)`. A handle from
+`genkitx.LookupAgent` or `Agent.Handle` names an agent that is registered already.
 
 These other changes make the `core` API smaller:
 
@@ -852,9 +853,9 @@ output schema: a `ParseMessage` error then fails generation with
 `ErrInvalidOutput`. The `json` format with no schema no longer rejects text that
 is not valid JSON.
 
-## Schema helpers are in `core/schema`, and `middleware` is a root package
+## Schema helpers are in `schema`, and `middleware` is a root package
 
-The schema functions of `core` move to the new `core/schema` package. The
+The schema functions of `core` move to the new `schema` package. The
 package also has the config-schema helpers that the first-party plugins use,
 so a third-party plugin can curate a reflected SDK schema the same way.
 
@@ -865,7 +866,7 @@ so a third-party plugin can curate a reflected SDK schema the same way.
 | `core.ResolveSchema(r, s)` | Removed. It took a registry, which only Genkit holds. |
 
 ```go
-// New in core/schema
+// New in schema
 type Overrides struct {
 	Descriptions map[string]string // path -> dev UI help text
 	Hidden       []string          // paths a Genkit option owns
@@ -1186,8 +1187,7 @@ no longer have the same name.
 
 | Import path | v1 package name | v2 package name |
 | --- | --- | --- |
-| `github.com/genkit-ai/genkit-go/v2/exp` | `exp` | `genkitx` |
-| `github.com/genkit-ai/genkit-go/v2/ai/exp` | `exp` | `aix` |
+| `github.com/genkit-ai/genkit-go/v2/exp` (includes v1 `ai/exp` and `core/x/streaming`) | `exp` | `genkitx` |
 | `github.com/genkit-ai/genkit-go/v2/middleware/exp` | `exp` | `middlewarex` |
 | `github.com/genkit-ai/genkit-go/plugins/a2ui/exp` | `exp` | `a2uix` |
 | `github.com/genkit-ai/genkit-go/plugins/firebase/exp` | `exp` | `firebasex` |
@@ -1204,24 +1204,24 @@ import "github.com/firebase/genkit/go/ai/exp"
 
 opt := exp.WithSessionStore(store)
 // v2
-import aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
+import genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 
-opt := aix.WithSessionStore(store)
+opt := genkitx.WithSessionStore(store)
 ```
 
-## Durable streaming is in `core/exp` and `genkithttp/exp`
+## Durable streaming is in `exp` (`genkitx`) and `genkithttp/exp`
 
-The durable streaming types move from `core/x/streaming` to `core/exp`,
-imported as `corex`, and `WithStreamManager` moves from `genkit` to
+The durable streaming types move from `core/x/streaming` to `exp`,
+imported as `genkitx`, and `WithStreamManager` moves from `genkit` to
 `genkithttp/exp` (`genkithttpx`), next to the handler it configures. No
 stable package names an experimental type, so a change to durable streaming
 cannot change a stable signature.
 
 | v1 | v2 |
 | --- | --- |
-| `github.com/firebase/genkit/go/core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/core/exp` (`corex`) |
-| `streaming.StreamManager`, `streaming.NewInMemoryStreamManager`, and the other types | Same names in `corex` |
-| `streaming.WithTTL` | `corex.WithStreamTTL` |
+| `github.com/firebase/genkit/go/core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/exp` (`genkitx`) |
+| `streaming.StreamManager`, `streaming.NewInMemoryStreamManager`, and the other types | Same names in `genkitx` |
+| `streaming.WithTTL` | `genkitx.WithStreamTTL` |
 | `genkit.WithStreamManager` | `genkithttpx.WithStreamManager` |
 
 ```go
@@ -1230,7 +1230,7 @@ genkit.Handler(countdown, genkit.WithStreamManager(
 	streaming.NewInMemoryStreamManager(streaming.WithTTL(10*time.Minute))))
 // v2
 genkithttp.NewHandler(countdown, genkithttpx.WithStreamManager(
-	corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))))
+	genkitx.NewInMemoryStreamManager(genkitx.WithStreamTTL(10*time.Minute))))
 ```
 
 `genkithttpx.WithStreamManager` does not require `genkit.WithExperimental`.

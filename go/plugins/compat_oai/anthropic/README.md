@@ -40,7 +40,6 @@ import (
     "context"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
     "github.com/genkit-ai/genkit-go/plugins/compat_oai/anthropic"
 )
 
@@ -54,7 +53,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain constitutional AI."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain constitutional AI."))
 ```
 
 ## Models
@@ -67,7 +66,7 @@ what Anthropic's native models API reports (paged, authenticated with
 after this plugin:
 
 ```go
-plugin := &anthropic.Anthropic{Models: map[string]ai.ModelOptions{
+plugin := &anthropic.Anthropic{Models: map[string]genkit.ModelOptions{
     "claude-opus-6": {Label: "Claude Opus 6"},
 }}
 ```
@@ -84,11 +83,11 @@ caps it. `anthropic.ModelRef` carries the config with the model ID:
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(anthropic.ModelRef("claude-haiku-4-5-20251001", &anthropic.ChatConfig{
+    genkit.WithModel(anthropic.ModelRef("claude-haiku-4-5-20251001", &anthropic.ChatConfig{
         MaxOutputTokens: 2048,
         Thinking:        &anthropic.ThinkingConfig{Type: "enabled", BudgetTokens: 2000},
     })),
-    ai.WithPrompt("Work through this carefully."),
+    genkit.WithPrompt("Work through this carefully."),
 )
 ```
 

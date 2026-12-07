@@ -28,11 +28,9 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // lenientDelegation decodes a delegation tool output without failing the test,
@@ -61,35 +59,35 @@ func TestAgentsAsyncDelegationLifecycle(t *testing.T) {
 	t.Cleanup(release)
 
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			var last *ai.Message
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			var last *genkit.Message
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-gate:
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
-				resp.SendArtifact(&aix.Artifact{
+				resp.SendArtifact(&genkitx.Artifact{
 					Name:  "findings.md",
-					Parts: []*ai.Part{ai.NewTextPart("the findings body")},
+					Parts: []*genkit.Part{genkit.NewTextPart("the findings body")},
 				})
-				last = ai.NewModelTextMessage("research complete")
+				last = genkit.NewModelTextMessage("research complete")
 				sess.AddMessages(last)
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
+			return &genkitx.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Scripted orchestrator: launch in background, check, release the gate,
 	// wait, then finish. Each step keys off the tool responses accumulated in
 	// the request so far.
 	var capturedSystem string
-	orch := toolModel(t, g, "test/orch-async", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-async", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if sys := findSystem(req.Messages); sys != nil {
 			capturedSystem = systemText(sys)
 		}
@@ -98,18 +96,18 @@ func TestAgentsAsyncDelegationLifecycle(t *testing.T) {
 		waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_researcher",
 				Input: map[string]any{"task": "dig into X", "background": true},
 			}), nil
 		case len(checks) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  checkBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
 		case len(waits) == 0:
 			release()
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -118,8 +116,8 @@ func TestAgentsAsyncDelegationLifecycle(t *testing.T) {
 		}
 	})
 
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"), ai.WithUse(mw))
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,24 +176,24 @@ func TestAgentsBackgroundTasksPickUpAcrossInstantiations(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher-bg", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher-bg", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "background answer"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// First call: launch in the background and stop without waiting.
-	launcher := toolModel(t, g, "test/orch-launch", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	launcher := toolModel(t, g, "test/orch-launch", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if hasToolResponse(req.Messages) {
 			return textResp(req, "launched"), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{
+		return toolReqResp(req, &genkit.ToolRequest{
 			Name:  "delegate_to_researcher",
 			Input: map[string]any{"task": "long dig", "background": true},
 		}), nil
 	})
-	resp1, err := genkit.Generate(ctx, g, ai.WithModel(launcher), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp1, err := genkit.Generate(ctx, g, genkit.WithModel(launcher), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,18 +209,18 @@ func TestAgentsBackgroundTasksPickUpAcrossInstantiations(t *testing.T) {
 	// conversation launched; the missing snapshot is seeded the same way.
 	badSnapshot := "researcher:no-such-snapshot"
 	badAgent := "ghost:whatever"
-	waiter := toolModel(t, g, "test/orch-wait", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	waiter := toolModel(t, g, "test/orch-wait", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if len(toolOutputs(req.Messages, waitBackgroundTasksToolName)) > 0 {
 			return textResp(req, "collected"), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{
+		return toolReqResp(req, &genkit.ToolRequest{
 			Name:  waitBackgroundTasksToolName,
 			Input: map[string]any{"taskIds": []string{taskID, badSnapshot, badAgent}},
 		}), nil
 	})
-	resp2, err := genkit.Generate(ctx, g, ai.WithModel(waiter),
-		ai.WithMessages(append(resp1.History(), launchMessages(badSnapshot)...)...), ai.WithPrompt("collect"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp2, err := genkit.Generate(ctx, g, genkit.WithModel(waiter),
+		genkit.WithMessages(append(resp1.History(), launchMessages(badSnapshot)...)...), genkit.WithPrompt("collect"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +237,7 @@ func TestAgentsBackgroundTasksPickUpAcrossInstantiations(t *testing.T) {
 		t.Errorf("picked-up task: want completed with the sub-agent's answer, got %+v", got)
 	}
 	// "Delegate the task again" is the not-found sentinel branch: it proves
-	// errors.Is matched aix.ErrSnapshotNotFound through the companion action,
+	// errors.Is matched genkitx.ErrSnapshotNotFound through the companion action,
 	// rather than the generic read-failure branch relaying the same text.
 	if got := res.Tasks[1]; got.Status != taskStatusUnknown ||
 		!strings.Contains(got.Error, "not found") || !strings.Contains(got.Error, "Delegate the task again") {
@@ -270,36 +268,36 @@ func TestAgentsBackgroundCompletedWithoutAnswerReportsFailed(t *testing.T) {
 	t.Cleanup(release)
 
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-gate:
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
-				sess.AddMessages(ai.NewModelTextMessage("partial notes"))
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonFailed}, nil
+				sess.AddMessages(genkit.NewModelTextMessage("partial notes"))
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonFailed}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	orch := toolModel(t, g, "test/orch-no-answer", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-no-answer", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		launches := toolOutputs(req.Messages, "delegate_to_researcher")
 		waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_researcher",
 				Input: map[string]any{"task": "dig into X", "background": true},
 			}), nil
 		case len(waits) == 0:
 			release()
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -308,8 +306,8 @@ func TestAgentsBackgroundCompletedWithoutAnswerReportsFailed(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,8 +321,8 @@ func TestAgentsBackgroundCompletedWithoutAnswerReportsFailed(t *testing.T) {
 		t.Fatalf("expected 1 task report, got %+v", res.Tasks)
 	}
 	got := res.Tasks[0]
-	if got.Status != string(aix.SnapshotStatusFailed) {
-		t.Errorf("Status = %q, want %q: the task produced no answer", got.Status, aix.SnapshotStatusFailed)
+	if got.Status != string(genkitx.SnapshotStatusFailed) {
+		t.Errorf("Status = %q, want %q: the task produced no answer", got.Status, genkitx.SnapshotStatusFailed)
 	}
 	if got.Error == "" {
 		t.Error("Error is empty, want the reason the task carries no answer")
@@ -347,8 +345,8 @@ func TestAgentsWaitTimeoutKeepsUnresolvableErrors(t *testing.T) {
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-gate:
 				case <-ctx.Done():
@@ -358,22 +356,22 @@ func TestAgentsWaitTimeoutKeepsUnresolvableErrors(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	orch := toolModel(t, g, "test/orch-wait-timeout", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-wait-timeout", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		launches := toolOutputs(req.Messages, "delegate_to_researcher")
 		waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_researcher",
 				Input: map[string]any{"task": "dig into X", "background": true},
 			}), nil
 		case len(waits) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name: waitBackgroundTasksToolName,
 				Input: map[string]any{
 					"taskIds":        []string{lenientDelegation(launches[0]).TaskID, "ghost:whatever"},
@@ -385,8 +383,8 @@ func TestAgentsWaitTimeoutKeepsUnresolvableErrors(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +400,7 @@ func TestAgentsWaitTimeoutKeepsUnresolvableErrors(t *testing.T) {
 	if !res.TimedOut {
 		t.Errorf("TimedOut = false, want true with a task still running: %+v", res)
 	}
-	if got := res.Tasks[0]; got.Status != string(aix.SnapshotStatusPending) || got.Error != "" {
+	if got := res.Tasks[0]; got.Status != string(genkitx.SnapshotStatusPending) || got.Error != "" {
 		t.Errorf("running task: want pending with no error, got %+v", got)
 	}
 	if got := res.Tasks[1]; got.Status != taskStatusUnknown ||
@@ -417,7 +415,7 @@ func TestAgentsWaitTimeoutKeepsUnresolvableErrors(t *testing.T) {
 // over. Deciding "still pending" from ctx alone would blank the error here and
 // send the orchestrator back to re-check a handle that can never settle.
 func TestAwaitTaskKeepsUnresolvableErrorPastCancellation(t *testing.T) {
-	a := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}}
+	a := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
 	st := &agentsState{settledReports: map[string]backgroundTaskReport{}}
 
 	over, cancel := context.WithCancel(context.Background())
@@ -438,7 +436,7 @@ func TestAwaitTaskKeepsUnresolvableErrorPastCancellation(t *testing.T) {
 // name containing ':' keeps its tasks even when another configured name is a
 // prefix of it, regardless of configuration order.
 func TestResolveTaskIDLongestPrefix(t *testing.T) {
-	a := &Agents{Agents: []aix.AgentRef{{Name: "a"}, {Name: "a:b"}}}
+	a := &Agents{Agents: []genkitx.AgentRef{{Name: "a"}, {Name: "a:b"}}}
 	ref, snap, err := a.resolveTaskID("a:b:1234")
 	if err != nil || ref.Name != "a:b" || snap != "1234" {
 		t.Fatalf("resolveTaskID(a:b:1234) = %q, %q, %v; want a:b, 1234", ref.Name, snap, err)
@@ -464,23 +462,23 @@ func TestAgentsBackgroundLaunchRejectedWithoutStore(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher-nostore", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher-nostore", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "should never be needed"), nil
 		}))},
 	)
 
-	orch := toolModel(t, g, "test/orch-nostore", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-nostore", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if hasToolResponse(req.Messages) {
 			return textResp(req, "done"), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{
+		return toolReqResp(req, &genkit.ToolRequest{
 			Name:  "delegate_to_researcher",
 			Input: map[string]any{"task": "dig", "background": true},
 		}), nil
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,11 +497,11 @@ func TestAgentsBackgroundLaunchRejectedWithoutStore(t *testing.T) {
 }
 
 // answerAgent is an agent body that answers every turn with text.
-func answerAgent(text string) aix.AgentFunc[any] {
-	return func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-		if err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
-			sess.AddMessages(ai.NewModelTextMessage(text))
-			return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+func answerAgent(text string) genkitx.AgentFunc[any] {
+	return func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+		if err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+			sess.AddMessages(genkit.NewModelTextMessage(text))
+			return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 		}); err != nil {
 			return nil, err
 		}
@@ -517,24 +515,24 @@ func answerAgent(text string) aix.AgentFunc[any] {
 func TestAgentsBackgroundDelegationToRemoteAgent(t *testing.T) {
 	server := newTestGenkit(t)
 	researcher := genkitx.DefineCustomAgent(server, "researcher", answerAgent("research complete"),
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
 	base := serveAgents(t, researcher)
 
 	g := newTestGenkit(t)
 	genkitx.DefineRemoteAgent(g, "researcher", base+"/agents/researcher",
-		aix.WithAgentMetadata(&aix.AgentMetadata{StateManagement: aix.AgentStateManagementServer, Abortable: true}))
+		genkitx.WithAgentMetadata(&genkitx.AgentMetadata{StateManagement: genkitx.AgentStateManagementServer, Abortable: true}))
 
-	orch := toolModel(t, g, "test/orch-remote", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-remote", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		launches := toolOutputs(req.Messages, "delegate_to_researcher")
 		waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_researcher",
 				Input: map[string]any{"task": "dig into X", "background": true},
 			}), nil
 		case len(waits) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -543,8 +541,8 @@ func TestAgentsBackgroundDelegationToRemoteAgent(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,15 +574,15 @@ func TestAgentsRemoteDetachRefusalRefundsSlot(t *testing.T) {
 	g := newTestGenkit(t)
 	genkitx.DefineRemoteAgent(g, "helper", base+"/agents/helper")
 
-	orch := toolModel(t, g, "test/orch-refund", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-refund", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		switch len(toolOutputs(req.Messages, "delegate_to_helper")) {
 		case 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_helper",
 				Input: map[string]any{"task": "help", "background": true},
 			}), nil
 		case 1:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_helper",
 				Input: map[string]any{"task": "help"},
 			}), nil
@@ -593,8 +591,8 @@ func TestAgentsRemoteDetachRefusalRefundsSlot(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "helper"}}, Async: true, MaxDelegations: 1}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "helper"}}, Async: true, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,21 +616,21 @@ func TestAgentsAsyncInstancesCoexistWithPrefixes(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher-coexist", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher-coexist", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "unused"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	model := toolModel(t, g, "test/orch-coexist", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	model := toolModel(t, g, "test/orch-coexist", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return textResp(req, "done"), nil
 	})
 
 	research, code := "research", "code"
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("go"),
-		ai.WithUse(
-			&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, ToolPrefix: &research, Async: true},
-			&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, ToolPrefix: &code, Async: true},
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("go"),
+		genkit.WithUse(
+			&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, ToolPrefix: &research, Async: true},
+			&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, ToolPrefix: &code, Async: true},
 		))
 	if err != nil {
 		t.Fatalf("two prefixed Async instances should coexist, got %v", err)
@@ -651,21 +649,21 @@ func TestAgentsWaitTimeoutOverflowIsUnbounded(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher-overflow", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher-overflow", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "unused"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// A missing snapshot on a configured agent settles on the first pass
 	// (NOT_FOUND is a dead end), so the wait returns without waiting out the
 	// absurd timeout; before the clamp, the dead context instead failed every
 	// read and the result came back timedOut with a read error.
-	waiter := toolModel(t, g, "test/orch-overflow", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	waiter := toolModel(t, g, "test/orch-overflow", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if len(toolOutputs(req.Messages, waitBackgroundTasksToolName)) > 0 {
 			return textResp(req, "collected"), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{
+		return toolReqResp(req, &genkit.ToolRequest{
 			Name: waitBackgroundTasksToolName,
 			Input: map[string]any{
 				"taskIds":        []string{"researcher:no-such-snapshot"},
@@ -673,9 +671,9 @@ func TestAgentsWaitTimeoutOverflowIsUnbounded(t *testing.T) {
 			},
 		}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(waiter),
-		ai.WithMessages(launchMessages("researcher:no-such-snapshot")...), ai.WithPrompt("collect"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(waiter),
+		genkit.WithMessages(launchMessages("researcher:no-such-snapshot")...), genkit.WithPrompt("collect"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -703,38 +701,38 @@ func TestAgentsWaitFollowsACappedSubAgentWait(t *testing.T) {
 
 	const limit = 20 * time.Millisecond
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			var last *ai.Message
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			var last *genkit.Message
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-time.After(10 * limit):
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
-				last = ai.NewModelTextMessage("slow answer")
+				last = genkit.NewModelTextMessage("slow answer")
 				sess.AddMessages(last)
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{Message: last}, nil
+			return &genkitx.AgentResult{Message: last}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
-		aix.WithMaxSnapshotWait[any](limit),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithMaxSnapshotWait[any](limit),
 	)
 
-	orch := toolModel(t, g, "test/orch-capped", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-capped", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		launches := toolOutputs(req.Messages, "delegate_to_researcher")
 		waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_researcher",
 				Input: map[string]any{"task": "slow dig", "background": true},
 			}), nil
 		case len(waits) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -743,8 +741,8 @@ func TestAgentsWaitFollowsACappedSubAgentWait(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,8 +770,8 @@ func TestAgentsWaitBoundClampsTheModelTimeout(t *testing.T) {
 			gate := make(chan struct{})
 			t.Cleanup(func() { close(gate) })
 			genkitx.DefineCustomAgent[any](g, "researcher",
-				func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-					return nil, sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+				func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+					return nil, sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 						select {
 						case <-gate:
 						case <-ctx.Done():
@@ -781,20 +779,20 @@ func TestAgentsWaitBoundClampsTheModelTimeout(t *testing.T) {
 						return nil, ctx.Err()
 					})
 				},
-				aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+				genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 			)
 
-			orch := toolModel(t, g, "test/orch-bound", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+			orch := toolModel(t, g, "test/orch-bound", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 				launches := toolOutputs(req.Messages, "delegate_to_researcher")
 				waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 				switch {
 				case len(launches) == 0:
-					return toolReqResp(req, &ai.ToolRequest{
+					return toolReqResp(req, &genkit.ToolRequest{
 						Name:  "delegate_to_researcher",
 						Input: map[string]any{"task": "endless dig", "background": true},
 					}), nil
 				case len(waits) == 0:
-					return toolReqResp(req, &ai.ToolRequest{
+					return toolReqResp(req, &genkit.ToolRequest{
 						Name: waitBackgroundTasksToolName,
 						Input: map[string]any{
 							"taskIds":        []string{lenientDelegation(launches[0]).TaskID},
@@ -807,8 +805,8 @@ func TestAgentsWaitBoundClampsTheModelTimeout(t *testing.T) {
 			})
 
 			start := time.Now()
-			resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research"),
-				ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: 1}))
+			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research"),
+				genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: 1}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -837,12 +835,12 @@ func TestAgentsWaitBoundClampsTheModelTimeout(t *testing.T) {
 func TestAgentsWaitBoundInSchema(t *testing.T) {
 	g := newTestGenkit(t)
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			return &aix.AgentResult{}, nil
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
-	timeoutDescription := func(t *testing.T, mw *Agents) (string, ai.AnyTool) {
+	timeoutDescription := func(t *testing.T, mw *Agents) (string, genkit.AnyTool) {
 		t.Helper()
 		hooks, err := mw.New(ctx)
 		if err != nil {
@@ -861,11 +859,11 @@ func TestAgentsWaitBoundInSchema(t *testing.T) {
 		return "", nil
 	}
 
-	unbounded, _ := timeoutDescription(t, &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true})
+	unbounded, _ := timeoutDescription(t, &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true})
 	if unbounded == "" || strings.Contains(unbounded, "at most") {
 		t.Errorf("unbounded timeoutSeconds description = %q, want one without a bound", unbounded)
 	}
-	bounded, tool := timeoutDescription(t, &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: 7})
+	bounded, tool := timeoutDescription(t, &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: 7})
 	if !strings.Contains(bounded, "until every task settles, for at most 7 seconds") {
 		t.Errorf("bounded timeoutSeconds description = %q, want it to name the 7-second bound", bounded)
 	}
@@ -879,7 +877,7 @@ func TestAgentsWaitBoundInSchema(t *testing.T) {
 }
 
 func TestAgentsRejectsNegativeMaxWaitSeconds(t *testing.T) {
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: -1}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: -1}
 	if _, err := mw.New(ctx); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Fatalf("New error = %v, want INVALID_ARGUMENT", err)
 	}
@@ -894,8 +892,8 @@ func TestAgentsRefuseTasksFromAnotherConversation(t *testing.T) {
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			return nil, sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			return nil, sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-gate:
 				case <-ctx.Done():
@@ -903,17 +901,17 @@ func TestAgentsRefuseTasksFromAnotherConversation(t *testing.T) {
 				return nil, ctx.Err()
 			})
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 	h := genkitx.LookupAgent(g, "researcher")
-	task, err := h.RunDetached(ctx, &aix.AgentInput{Message: ai.NewUserTextMessage("someone else's work")})
+	task, err := h.RunDetached(ctx, &genkitx.AgentInput{Message: genkit.NewUserTextMessage("someone else's work")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	taskID := formatTaskID("researcher", task.SnapshotID())
 
 	tools := []string{checkBackgroundTasksToolName, waitBackgroundTasksToolName, abortBackgroundTasksToolName, "continue_task"}
-	orch := toolModel(t, g, "test/orch-foreign", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-foreign", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		for _, name := range tools {
 			if len(toolOutputs(req.Messages, name)) > 0 {
 				continue
@@ -922,12 +920,12 @@ func TestAgentsRefuseTasksFromAnotherConversation(t *testing.T) {
 			if name == "continue_task" {
 				input = map[string]any{"taskId": taskID, "instructions": "go on"}
 			}
-			return toolReqResp(req, &ai.ToolRequest{Name: name, Input: input}), nil
+			return toolReqResp(req, &genkit.ToolRequest{Name: name, Input: input}), nil
 		}
 		return textResp(req, "done"), nil
 	})
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("steer"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("steer"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -947,12 +945,12 @@ func TestAgentsRefuseTasksFromAnotherConversation(t *testing.T) {
 	if len(continues) != 1 || !strings.Contains(continues[0].Response, "was not issued in this conversation") {
 		t.Errorf("continue_task: want the refusal, got %+v", continues)
 	}
-	snap, err := h.GetSnapshot(ctx, task.SnapshotID(), aix.WithMetadataOnly())
+	snap, err := h.GetSnapshot(ctx, task.SnapshotID(), genkitx.WithMetadataOnly())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Status != aix.SnapshotStatusPending {
-		t.Errorf("task status = %q, want %q: a refused abort must not touch it", snap.Status, aix.SnapshotStatusPending)
+	if snap.Status != genkitx.SnapshotStatusPending {
+		t.Errorf("task status = %q, want %q: a refused abort must not touch it", snap.Status, genkitx.SnapshotStatusPending)
 	}
 }
 
@@ -963,18 +961,18 @@ func TestAgentsWaitForFirstSettled(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "quick",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/quick", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/quick", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "quick answer"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 	// The slow sub-agent finishes only when released, so the race can only be
 	// won by the quick one.
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	genkitx.DefineCustomAgent[any](g, "slow",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				select {
 				case <-release:
 				case <-ctx.Done():
@@ -984,29 +982,29 @@ func TestAgentsWaitForFirstSettled(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	orch := toolModel(t, g, "test/orch-race", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-race", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		slowLaunches := toolOutputs(req.Messages, "delegate_to_slow")
 		quickLaunches := toolOutputs(req.Messages, "delegate_to_quick")
 		switch {
 		case len(slowLaunches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_slow",
 				Input: map[string]any{"task": "dig forever", "background": true},
 			}), nil
 		case len(quickLaunches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_quick",
 				Input: map[string]any{"task": "answer fast", "background": true},
 			}), nil
 		case len(toolOutputs(req.Messages, waitBackgroundTasksToolName)) == 0:
 			// The slow task first in the list, so a settled result in slot 1
 			// proves the join raced instead of following input order.
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name: waitBackgroundTasksToolName,
 				Input: map[string]any{
 					"taskIds": []string{
@@ -1021,8 +1019,8 @@ func TestAgentsWaitForFirstSettled(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "quick"}, {Name: "slow"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "quick"}, {Name: "slow"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1037,10 +1035,10 @@ func TestAgentsWaitForFirstSettled(t *testing.T) {
 	if len(res.Tasks) != 2 {
 		t.Fatalf("expected 2 reports, got %+v", res.Tasks)
 	}
-	if got := res.Tasks[0]; got.Status != string(aix.SnapshotStatusPending) {
+	if got := res.Tasks[0]; got.Status != string(genkitx.SnapshotStatusPending) {
 		t.Errorf("slow task report = %+v, want pending", got)
 	}
-	if got := res.Tasks[1]; got.Status != string(aix.SnapshotStatusCompleted) || got.Response != "quick answer" {
+	if got := res.Tasks[1]; got.Status != string(genkitx.SnapshotStatusCompleted) || got.Response != "quick answer" {
 		t.Errorf("quick task report = %+v, want the settled answer", got)
 	}
 	if !strings.Contains(res.Note, "first settled") {
@@ -1053,22 +1051,22 @@ func TestAgentsWaitForFirstSettled(t *testing.T) {
 func TestAgentsWaitForUnknownJoinRefused(t *testing.T) {
 	g := newTestGenkit(t)
 	genkitx.DefineAgent[any](g, "quick",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/quick2", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/quick2", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "unused"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
-	orch := toolModel(t, g, "test/orch-badjoin", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-badjoin", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if len(toolOutputs(req.Messages, waitBackgroundTasksToolName)) > 0 {
 			return textResp(req, "done"), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{
+		return toolReqResp(req, &genkit.ToolRequest{
 			Name:  waitBackgroundTasksToolName,
 			Input: map[string]any{"taskIds": []string{"quick:whatever"}, "waitFor": "any"},
 		}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "quick"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "quick"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1093,8 +1091,8 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 	stopped := make(chan struct{})
 	var stopOnce sync.Once
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				<-ctx.Done()
 				stopOnce.Do(func() { close(stopped) })
 				return nil, ctx.Err()
@@ -1102,15 +1100,15 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Scripted orchestrator: launch in background, abort, then collect the
 	// settled row through the wait tool.
 	var capturedSystem string
-	orch := toolModel(t, g, "test/orch-abort", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-abort", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if sys := findSystem(req.Messages); sys != nil {
 			capturedSystem = systemText(sys)
 		}
@@ -1119,17 +1117,17 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 		waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_researcher",
 				Input: map[string]any{"task": "dig into X", "background": true},
 			}), nil
 		case len(aborts) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  abortBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
 		case len(waits) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -1138,8 +1136,8 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1160,7 +1158,7 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 	// The flip's own return decides the report, so stopping a live task
 	// answers "aborting" deterministically: no re-read races the worker's
 	// finalize, and the raw mid-flip window is never exposed.
-	if got := aborted.Tasks[0]; got.Status != string(aix.SnapshotStatusAborting) || got.Error == "" {
+	if got := aborted.Tasks[0]; got.Status != string(genkitx.SnapshotStatusAborting) || got.Error == "" {
 		t.Errorf("unexpected abort report: %+v", got)
 	}
 
@@ -1177,7 +1175,7 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 		t.Fatalf("expected 1 wait response, got %d", len(waitOuts))
 	}
 	waited := decodeToolOutput[backgroundTasksResult](t, waitOuts[0])
-	if len(waited.Tasks) != 1 || waited.Tasks[0].Status != string(aix.SnapshotStatusAborted) {
+	if len(waited.Tasks) != 1 || waited.Tasks[0].Status != string(genkitx.SnapshotStatusAborted) {
 		t.Fatalf("wait after abort: want 1 settled aborted task, got %+v", waited.Tasks)
 	}
 	if got := waited.Tasks[0].Error; !strings.Contains(got, continueTaskToolName) {
@@ -1191,21 +1189,21 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 func TestAgentsBackgroundLaunchEchoesLabel(t *testing.T) {
 	g := newTestGenkit(t)
 	genkitx.DefineAgent[any](g, "quick",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/quick-label", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/quick-label", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "quick answer"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
-	orch := toolModel(t, g, "test/orch-label", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-label", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		launches := toolOutputs(req.Messages, "delegate_to_quick")
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_quick",
 				Input: map[string]any{"task": "answer fast", "background": true, "name": "fast-lane"},
 			}), nil
 		case len(toolOutputs(req.Messages, waitBackgroundTasksToolName)) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -1213,8 +1211,8 @@ func TestAgentsBackgroundLaunchEchoesLabel(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "quick"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "quick"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1249,8 +1247,8 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 	genkitx.DefineCustomAgent[any](g, "stubborn",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				<-release
 				// Bounded so a stop that never arrives fails the assertion
 				// below instead of hanging the unbounded wait.
@@ -1263,21 +1261,21 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	orch := toolModel(t, g, "test/orch-stubborn", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-stubborn", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		launches := toolOutputs(req.Messages, "delegate_to_stubborn")
 		switch {
 		case len(launches) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  "delegate_to_stubborn",
 				Input: map[string]any{"task": "dig in", "background": true},
 			}), nil
 		case len(toolOutputs(req.Messages, abortBackgroundTasksToolName)) == 0:
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  abortBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -1285,7 +1283,7 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 			// The abort has reported; let the worker wind down and follow the
 			// row to its settled state.
 			unblock()
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  waitBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 			}), nil
@@ -1294,8 +1292,8 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "stubborn"}}, Async: true}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "stubborn"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1304,13 +1302,13 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 		t.Fatalf("expected 1 abort response, got %d", len(abortOuts))
 	}
 	aborted := decodeToolOutput[backgroundTasksResult](t, abortOuts[0])
-	if len(aborted.Tasks) != 1 || aborted.Tasks[0].Status != string(aix.SnapshotStatusAborting) {
-		t.Errorf("abort of an unfinalized task: want an %q report, got %+v", string(aix.SnapshotStatusAborting), aborted.Tasks)
+	if len(aborted.Tasks) != 1 || aborted.Tasks[0].Status != string(genkitx.SnapshotStatusAborting) {
+		t.Errorf("abort of an unfinalized task: want an %q report, got %+v", string(genkitx.SnapshotStatusAborting), aborted.Tasks)
 	} else if got := aborted.Tasks[0].Error; !strings.Contains(got, waitBackgroundTasksToolName) {
 		t.Errorf("the aborting report should point at the wait tool, got %q", got)
 	}
 	waited := decodeToolOutput[backgroundTasksResult](t, toolOutputs(resp.History(), waitBackgroundTasksToolName)[0])
-	if waited.TimedOut || len(waited.Tasks) != 1 || waited.Tasks[0].Status != string(aix.SnapshotStatusAborted) {
+	if waited.TimedOut || len(waited.Tasks) != 1 || waited.Tasks[0].Status != string(genkitx.SnapshotStatusAborted) {
 		t.Errorf("wait after abort: want 1 settled aborted task, got %+v", waited)
 	}
 }
@@ -1323,30 +1321,30 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 func TestAgentsAbortAfterCompletionReportsTheResult(t *testing.T) {
 	g := newTestGenkit(t)
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			var last *ai.Message
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
-				resp.SendArtifact(&aix.Artifact{
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			var last *genkit.Message
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+				resp.SendArtifact(&genkitx.Artifact{
 					Name:  "findings.md",
-					Parts: []*ai.Part{ai.NewTextPart("the findings body")},
+					Parts: []*genkit.Part{genkit.NewTextPart("the findings body")},
 				})
-				last = ai.NewModelTextMessage("research complete")
+				last = genkit.NewModelTextMessage("research complete")
 				sess.AddMessages(last)
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
+			return &genkitx.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Launch and settle the task outside the middleware. Collecting it through
 	// the tools first would cache its report, and the abort would then answer
 	// from that cache without ever dispatching the call under test.
 	h := genkitx.LookupAgent(g, "researcher")
-	task, err := h.RunDetached(ctx, &aix.AgentInput{Message: ai.NewUserTextMessage("dig into X")})
+	task, err := h.RunDetached(ctx, &genkitx.AgentInput{Message: genkit.NewUserTextMessage("dig into X")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1354,15 +1352,15 @@ func TestAgentsAbortAfterCompletionReportsTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}
+	a := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}
 	taskID := formatTaskID("researcher", task.SnapshotID())
 	st := &agentsState{settledReports: map[string]backgroundTaskReport{}, launched: map[string]struct{}{taskID: {}}}
 	got, err := a.reportTask(ctx, g, st, taskID, a.abortSnapshot())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != string(aix.SnapshotStatusCompleted) {
-		t.Errorf("Status = %q, want %q: the abort had nothing to stop", got.Status, aix.SnapshotStatusCompleted)
+	if got.Status != string(genkitx.SnapshotStatusCompleted) {
+		t.Errorf("Status = %q, want %q: the abort had nothing to stop", got.Status, genkitx.SnapshotStatusCompleted)
 	}
 	if got.Response != "research complete" {
 		t.Errorf("Response = %q, want the answer the task had already produced", got.Response)
@@ -1381,19 +1379,19 @@ func TestAgentsAbortAfterCompletionReportsTheResult(t *testing.T) {
 // reporting a bare placeholder discards the only account of the outcome a
 // completed-but-failed row ever carries.
 func TestFoldDelegationNonAnswerReasons(t *testing.T) {
-	a := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}}
-	ref := aix.AgentRef{Name: "researcher"}
-	tip := ai.NewModelTextMessage("partial notes: found 3 of 5 sources")
+	a := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
+	ref := genkitx.AgentRef{Name: "researcher"}
+	tip := genkit.NewModelTextMessage("partial notes: found 3 of 5 sources")
 
-	for _, reason := range []aix.AgentFinishReason{
-		aix.AgentFinishReasonFailed,
-		aix.AgentFinishReasonBlocked,
-		aix.AgentFinishReasonLength,
-		aix.AgentFinishReasonAborted,
+	for _, reason := range []genkitx.AgentFinishReason{
+		genkitx.AgentFinishReasonFailed,
+		genkitx.AgentFinishReasonBlocked,
+		genkitx.AgentFinishReasonLength,
+		genkitx.AgentFinishReasonAborted,
 	} {
 		t.Run(string(reason), func(t *testing.T) {
 			got := a.foldDelegationOutput(t.Context(), ref,
-				&aix.AgentOutput[json.RawMessage]{FinishReason: reason, Message: tip}, 0)
+				&genkitx.AgentOutput[json.RawMessage]{FinishReason: reason, Message: tip}, 0)
 			if !strings.Contains(got.Response, "Error calling agent") {
 				t.Errorf("Response = %q, want it reported as a failure", got.Response)
 			}
@@ -1409,8 +1407,8 @@ func TestFoldDelegationNonAnswerReasons(t *testing.T) {
 	}
 
 	// A structured failure still wins: it is the better explanation.
-	got := a.foldDelegationOutput(t.Context(), ref, &aix.AgentOutput[json.RawMessage]{
-		FinishReason: aix.AgentFinishReasonFailed,
+	got := a.foldDelegationOutput(t.Context(), ref, &genkitx.AgentOutput[json.RawMessage]{
+		FinishReason: genkitx.AgentFinishReasonFailed,
 		Message:      tip,
 		Error:        &status.Error{Status: status.Internal, Message: "upstream model refused"},
 	}, 0)
@@ -1420,34 +1418,34 @@ func TestFoldDelegationNonAnswerReasons(t *testing.T) {
 
 	// A reason that does carry a result is untouched.
 	got = a.foldDelegationOutput(t.Context(), ref,
-		&aix.AgentOutput[json.RawMessage]{FinishReason: aix.AgentFinishReasonStop, Message: tip}, 0)
+		&genkitx.AgentOutput[json.RawMessage]{FinishReason: genkitx.AgentFinishReasonStop, Message: tip}, 0)
 	if got.Response != "partial notes: found 3 of 5 sources" {
 		t.Errorf("Response = %q, want the message reported as the answer", got.Response)
 	}
 }
 
 func TestFoldDelegationNoFinalMessage(t *testing.T) {
-	a := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}}
-	ref := aix.AgentRef{Name: "researcher"}
-	toolOnly := &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{
-		ai.NewToolRequestPart(&ai.ToolRequest{Name: "search", Input: map[string]any{"q": "x"}}),
+	a := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
+	ref := genkitx.AgentRef{Name: "researcher"}
+	toolOnly := &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{
+		genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "search", Input: map[string]any{"q": "x"}}),
 	}}
-	arts := func(n int) []*aix.Artifact {
-		var out []*aix.Artifact
+	arts := func(n int) []*genkitx.Artifact {
+		var out []*genkitx.Artifact
 		for i := range n {
-			out = append(out, &aix.Artifact{Name: fmt.Sprintf("a%d.md", i), Parts: []*ai.Part{ai.NewTextPart("body")}})
+			out = append(out, &genkitx.Artifact{Name: fmt.Sprintf("a%d.md", i), Parts: []*genkit.Part{genkit.NewTextPart("body")}})
 		}
 		return out
 	}
 
 	// A silent success must read as a success, and say where the result is.
 	got := a.foldDelegationOutput(t.Context(), ref,
-		&aix.AgentOutput[json.RawMessage]{FinishReason: aix.AgentFinishReasonStop}, 0)
+		&genkitx.AgentOutput[json.RawMessage]{FinishReason: genkitx.AgentFinishReasonStop}, 0)
 	if !strings.Contains(got.Response, "completed") || !strings.Contains(got.Response, "no final message") || !strings.Contains(got.Response, "no artifacts") {
 		t.Errorf("Response = %q, want a completed-without-message notice naming the missing artifacts", got.Response)
 	}
 	got = a.foldDelegationOutput(t.Context(), ref,
-		&aix.AgentOutput[json.RawMessage]{FinishReason: aix.AgentFinishReasonStop, Message: toolOnly, Artifacts: arts(2)}, 0)
+		&genkitx.AgentOutput[json.RawMessage]{FinishReason: genkitx.AgentFinishReasonStop, Message: toolOnly, Artifacts: arts(2)}, 0)
 	if !strings.Contains(got.Response, "no final message") || !strings.Contains(got.Response, "2 artifacts") {
 		t.Errorf("Response = %q, want the notice to point at the 2 artifacts", got.Response)
 	}
@@ -1455,30 +1453,30 @@ func TestFoldDelegationNoFinalMessage(t *testing.T) {
 		t.Errorf("Artifacts = %d, want 2 surfaced alongside the notice", len(got.Artifacts))
 	}
 	got = a.foldDelegationOutput(t.Context(), ref,
-		&aix.AgentOutput[json.RawMessage]{FinishReason: aix.AgentFinishReasonStop, Artifacts: arts(1)}, 0)
+		&genkitx.AgentOutput[json.RawMessage]{FinishReason: genkitx.AgentFinishReasonStop, Artifacts: arts(1)}, 0)
 	if !strings.Contains(got.Response, "one artifact") {
 		t.Errorf("Response = %q, want the notice to point at the one artifact", got.Response)
 	}
 }
 
 func TestLastModelMessage(t *testing.T) {
-	said := ai.NewModelTextMessage("working on it")
-	toolMsg := &ai.Message{Role: ai.RoleTool, Content: []*ai.Part{
-		ai.NewToolResponsePart(&ai.ToolResponse{Name: "search", Output: "raw results"}),
+	said := genkit.NewModelTextMessage("working on it")
+	toolMsg := &genkit.Message{Role: genkit.RoleTool, Content: []*genkit.Part{
+		genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "search", Output: "raw results"}),
 	}}
-	snap := func(msgs ...*ai.Message) *aix.SessionSnapshot[json.RawMessage] {
-		return &aix.SessionSnapshot[json.RawMessage]{State: &aix.SessionState[json.RawMessage]{Messages: msgs}}
+	snap := func(msgs ...*genkit.Message) *genkitx.SessionSnapshot[json.RawMessage] {
+		return &genkitx.SessionSnapshot[json.RawMessage]{State: &genkitx.SessionState[json.RawMessage]{Messages: msgs}}
 	}
 
 	// The transcript's tip is a tool response; the answer is what the model
 	// said before it.
-	if got := lastModelMessage(snap(ai.NewUserTextMessage("go"), said, toolMsg)); got != said {
+	if got := lastModelMessage(snap(genkit.NewUserTextMessage("go"), said, toolMsg)); got != said {
 		t.Errorf("lastModelMessage = %+v, want the model message before the tool response", got)
 	}
-	if got := lastModelMessage(snap(ai.NewUserTextMessage("go"), toolMsg)); got != nil {
+	if got := lastModelMessage(snap(genkit.NewUserTextMessage("go"), toolMsg)); got != nil {
 		t.Errorf("lastModelMessage = %+v, want nil when no model message exists", got)
 	}
-	if got := lastModelMessage(&aix.SessionSnapshot[json.RawMessage]{}); got != nil {
+	if got := lastModelMessage(&genkitx.SessionSnapshot[json.RawMessage]{}); got != nil {
 		t.Errorf("lastModelMessage = %+v, want nil for a stateless row", got)
 	}
 }
@@ -1490,28 +1488,28 @@ func TestLastModelMessage(t *testing.T) {
 // message holding only a tool request, so there is nothing the model said and
 // the report says so, pointing at the artifact that holds the result.
 func TestAgentsBackgroundReportUsesLastModelMessage(t *testing.T) {
-	toolMsg := &ai.Message{Role: ai.RoleTool, Content: []*ai.Part{
-		ai.NewToolResponsePart(&ai.ToolResponse{Name: "search", Output: "raw results"}),
+	toolMsg := &genkit.Message{Role: genkit.RoleTool, Content: []*genkit.Part{
+		genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "search", Output: "raw results"}),
 	}}
-	toolOnly := &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{
-		ai.NewToolRequestPart(&ai.ToolRequest{Name: "search", Input: map[string]any{"q": "x"}}),
+	toolOnly := &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{
+		genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "search", Input: map[string]any{"q": "x"}}),
 	}}
 	cases := []struct {
 		name         string
-		turn         func(resp aix.Responder, sess *aix.SessionRunner[any])
+		turn         func(resp genkitx.Responder, sess *genkitx.SessionRunner[any])
 		wantResponse string
 	}{
 		{
 			name: "tool response ends the transcript",
-			turn: func(_ aix.Responder, sess *aix.SessionRunner[any]) {
-				sess.AddMessages(ai.NewModelTextMessage("working on it"), toolMsg)
+			turn: func(_ genkitx.Responder, sess *genkitx.SessionRunner[any]) {
+				sess.AddMessages(genkit.NewModelTextMessage("working on it"), toolMsg)
 			},
 			wantResponse: "working on it",
 		},
 		{
 			name: "model ends on a bare tool request",
-			turn: func(resp aix.Responder, sess *aix.SessionRunner[any]) {
-				resp.SendArtifact(&aix.Artifact{Name: "report.md", Parts: []*ai.Part{ai.NewTextPart("the report body")}})
+			turn: func(resp genkitx.Responder, sess *genkitx.SessionRunner[any]) {
+				resp.SendArtifact(&genkitx.Artifact{Name: "report.md", Parts: []*genkit.Part{genkit.NewTextPart("the report body")}})
 				sess.AddMessages(toolOnly)
 			},
 			wantResponse: noFinalMessageResponse(1),
@@ -1526,36 +1524,36 @@ func TestAgentsBackgroundReportUsesLastModelMessage(t *testing.T) {
 			t.Cleanup(release)
 
 			genkitx.DefineCustomAgent[any](g, "researcher",
-				func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-					err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+				func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+					err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 						select {
 						case <-gate:
 						case <-ctx.Done():
 							return nil, ctx.Err()
 						}
 						tc.turn(resp, sess)
-						return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+						return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 					})
 					if err != nil {
 						return nil, err
 					}
-					return &aix.AgentResult{Artifacts: sess.Artifacts()}, nil
+					return &genkitx.AgentResult{Artifacts: sess.Artifacts()}, nil
 				},
-				aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+				genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 			)
 
-			orch := toolModel(t, g, "test/orch-last-model-"+tc.name, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+			orch := toolModel(t, g, "test/orch-last-model-"+tc.name, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 				launches := toolOutputs(req.Messages, "delegate_to_researcher")
 				waits := toolOutputs(req.Messages, waitBackgroundTasksToolName)
 				switch {
 				case len(launches) == 0:
-					return toolReqResp(req, &ai.ToolRequest{
+					return toolReqResp(req, &genkit.ToolRequest{
 						Name:  "delegate_to_researcher",
 						Input: map[string]any{"task": "dig into X", "background": true},
 					}), nil
 				case len(waits) == 0:
 					release()
-					return toolReqResp(req, &ai.ToolRequest{
+					return toolReqResp(req, &genkit.ToolRequest{
 						Name:  waitBackgroundTasksToolName,
 						Input: map[string]any{"taskIds": []string{lenientDelegation(launches[0]).TaskID}},
 					}), nil
@@ -1564,8 +1562,8 @@ func TestAgentsBackgroundReportUsesLastModelMessage(t *testing.T) {
 				}
 			})
 
-			resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"),
-				ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}))
+			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+				genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1578,8 +1576,8 @@ func TestAgentsBackgroundReportUsesLastModelMessage(t *testing.T) {
 				t.Fatalf("expected 1 task report, got %+v", res.Tasks)
 			}
 			got := res.Tasks[0]
-			if got.Status != string(aix.SnapshotStatusCompleted) {
-				t.Errorf("Status = %q, want %q", got.Status, aix.SnapshotStatusCompleted)
+			if got.Status != string(genkitx.SnapshotStatusCompleted) {
+				t.Errorf("Status = %q, want %q", got.Status, genkitx.SnapshotStatusCompleted)
 			}
 			if got.Response != tc.wantResponse {
 				t.Errorf("Response = %q, want %q", got.Response, tc.wantResponse)
@@ -1598,19 +1596,19 @@ func TestAgentsBackgroundReportUsesLastModelMessage(t *testing.T) {
 func TestBackgroundTaskToolsAcceptNoArguments(t *testing.T) {
 	g := newTestGenkit(t)
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			return &aix.AgentResult{}, nil
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			return &genkitx.AgentResult{}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, Async: true}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}
 	hooks, err := mw.New(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	names := mw.backgroundToolNames().all()
-	byName := map[string]ai.AnyTool{}
+	byName := map[string]genkit.AnyTool{}
 	for _, tool := range hooks.Tools {
 		byName[tool.Name()] = tool
 	}
@@ -1647,60 +1645,60 @@ func TestAgentsSyncTaskCheckDoesNotDuplicateArtifacts(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineCustomAgent[any](g, "writer",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
-				resp.SendArtifact(&aix.Artifact{
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+				resp.SendArtifact(&genkitx.Artifact{
 					Name:  "report.md",
-					Parts: []*ai.Part{ai.NewTextPart("the report body")},
+					Parts: []*genkit.Part{genkit.NewTextPart("the report body")},
 				})
-				sess.AddMessages(ai.NewModelTextMessage("wrote the report"))
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				sess.AddMessages(genkit.NewModelTextMessage("wrote the report"))
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{
-				Message:   ai.NewModelTextMessage("wrote the report"),
+			return &genkitx.AgentResult{
+				Message:   genkit.NewModelTextMessage("wrote the report"),
 				Artifacts: sess.Artifacts(),
 			}, nil
 		},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
-	delegating := toolModel(t, g, "test/orch-sync-check", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	delegating := toolModel(t, g, "test/orch-sync-check", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if len(toolOutputs(req.Messages, checkBackgroundTasksToolName)) > 0 {
 			return textResp(req, "done"), nil
 		}
 		if res, ok := lastDelegationOutput(req.Messages, "delegate_to_writer"); ok {
-			return toolReqResp(req, &ai.ToolRequest{
+			return toolReqResp(req, &genkit.ToolRequest{
 				Name:  checkBackgroundTasksToolName,
 				Input: map[string]any{"taskIds": []string{res.TaskID}},
 			}), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{Name: "delegate_to_writer", Input: map[string]any{"task": "write a report"}}), nil
+		return toolReqResp(req, &genkit.ToolRequest{Name: "delegate_to_writer", Input: map[string]any{"task": "write a report"}}), nil
 	})
 
 	// The orchestrator is itself an agent, so the delegation runs within a
 	// session the artifacts can merge into.
 	orchestrator := genkitx.DefineCustomAgent[any](g, "orchestrator",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			var last *ai.Message
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			var last *genkit.Message
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				r, err := genkit.Generate(ctx, g,
-					ai.WithModel(delegating),
-					ai.WithMessages(input.Message),
-					ai.WithUse(&Agents{Agents: []aix.AgentRef{{Name: "writer"}}, Async: true}),
+					genkit.WithModel(delegating),
+					genkit.WithMessages(input.Message),
+					genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "writer"}}, Async: true}),
 				)
 				if err != nil {
 					return nil, err
 				}
 				last = r.Message
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
+			return &genkitx.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
 		},
 	)
 

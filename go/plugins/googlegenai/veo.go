@@ -25,9 +25,8 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // newVeoModel creates a new Veo background model for video generation using
@@ -37,14 +36,14 @@ import (
 func newVeoModel(
 	client *genai.Client,
 	name string,
-	info ai.ModelOptions,
-) *ai.BackgroundModel {
+	info genkit.ModelOptions,
+) *genkit.BackgroundModel {
 	provider := googleAIProvider
 	if client.ClientConfig().Backend == genai.BackendVertexAI {
 		provider = vertexAIProvider
 	}
 
-	startFunc := func(ctx context.Context, req *ai.ModelRequest, videoConfig genai.GenerateVideosConfig) (*ai.ModelOperation, error) {
+	startFunc := func(ctx context.Context, req *genkit.ModelRequest, videoConfig genai.GenerateVideosConfig) (*genkit.ModelOperation, error) {
 		// Extract text prompt from the request
 		prompt := extractTextFromRequest(req)
 		if prompt == "" {
@@ -87,7 +86,7 @@ func newVeoModel(
 		return op, nil
 	}
 
-	checkFunc := func(ctx context.Context, op *ai.ModelOperation) (*ai.ModelOperation, error) {
+	checkFunc := func(ctx context.Context, op *genkit.ModelOperation) (*genkit.ModelOperation, error) {
 		veoOp, err := checkVeoOperation(ctx, client, op)
 		if err != nil {
 			return nil, fmt.Errorf("veo operation status check failed: %w", wrapAPIError(err))
@@ -107,10 +106,10 @@ func newVeoModel(
 
 		// Add telemetry metrics when operation completes
 		if updatedOp.Done && updatedOp.Output != nil {
-			if req, ok := updatedOp.Metadata["inputRequest"].(*ai.ModelRequest); ok {
-				ai.CalculateInputOutputUsage(req, updatedOp.Output)
+			if req, ok := updatedOp.Metadata["inputRequest"].(*genkit.ModelRequest); ok {
+				genkit.CalculateInputOutputUsage(req, updatedOp.Output)
 			} else {
-				ai.CalculateInputOutputUsage(nil, updatedOp.Output)
+				genkit.CalculateInputOutputUsage(nil, updatedOp.Output)
 			}
 
 			// Calculate latency if startTime is available
@@ -125,11 +124,11 @@ func newVeoModel(
 		return updatedOp, nil
 	}
 
-	return ai.NewBackgroundModel(core.NewName(provider, name), &ai.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
+	return genkit.NewBackgroundModel(genkit.NewName(provider, name), &genkit.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
 }
 
 // extractTextFromRequest extracts the text prompt from a model request.
-func extractTextFromRequest(request *ai.ModelRequest) string {
+func extractTextFromRequest(request *genkit.ModelRequest) string {
 	if len(request.Messages) == 0 {
 		return ""
 	}
@@ -144,7 +143,7 @@ func extractTextFromRequest(request *ai.ModelRequest) string {
 }
 
 // extractVeoImageFromRequest extracts image content from a model request for Veo.
-func extractVeoImageFromRequest(request *ai.ModelRequest) *genai.Image {
+func extractVeoImageFromRequest(request *genkit.ModelRequest) *genai.Image {
 	if len(request.Messages) == 0 {
 		return nil
 	}
@@ -168,7 +167,7 @@ func extractVeoImageFromRequest(request *ai.ModelRequest) *genai.Image {
 }
 
 // extractVeoVideoFromRequest extracts video content from a model request for Veo.
-func extractVeoVideoFromRequest(request *ai.ModelRequest) *genai.Video {
+func extractVeoVideoFromRequest(request *genkit.ModelRequest) *genai.Video {
 	if len(request.Messages) == 0 {
 		return nil
 	}
@@ -198,8 +197,8 @@ func extractVeoVideoFromRequest(request *ai.ModelRequest) *genai.Video {
 }
 
 // fromVeoOperation converts a Veo API operation to a Genkit core operation.
-func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *ai.ModelOperation {
-	operation := &ai.ModelOperation{
+func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *genkit.ModelOperation {
+	operation := &genkit.ModelOperation{
 		ID:       veoOp.Name,
 		Done:     veoOp.Done,
 		Metadata: make(map[string]any),
@@ -228,10 +227,10 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *ai.ModelOperation {
 
 	// Handle in-progress operations
 	if !veoOp.Done {
-		operation.Output = &ai.ModelResponse{
-			Message: &ai.Message{
-				Role:    ai.RoleModel,
-				Content: []*ai.Part{ai.NewTextPart("Video generation in progress...")},
+		operation.Output = &genkit.ModelResponse{
+			Message: &genkit.Message{
+				Role:    genkit.RoleModel,
+				Content: []*genkit.Part{genkit.NewTextPart("Video generation in progress...")},
 			},
 		}
 		return operation
@@ -239,25 +238,25 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *ai.ModelOperation {
 
 	// Handle completed operations with response
 	if veoOp.Done && veoOp.Response != nil && veoOp.Response.GeneratedVideos != nil && len(veoOp.Response.GeneratedVideos) > 0 {
-		content := make([]*ai.Part, 0, len(veoOp.Response.GeneratedVideos))
+		content := make([]*genkit.Part, 0, len(veoOp.Response.GeneratedVideos))
 		for _, sample := range veoOp.Response.GeneratedVideos {
 			if sample.Video != nil {
 				if sample.Video.URI != "" {
-					content = append(content, ai.NewMediaPart("video/mp4", sample.Video.URI))
+					content = append(content, genkit.NewMediaPart("video/mp4", sample.Video.URI))
 				} else if len(sample.Video.VideoBytes) > 0 {
 					importBase64 := "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(sample.Video.VideoBytes)
-					content = append(content, ai.NewMediaPart("video/mp4", importBase64))
+					content = append(content, genkit.NewMediaPart("video/mp4", importBase64))
 				}
 			}
 		}
 
 		if len(content) > 0 {
-			operation.Output = &ai.ModelResponse{
-				Message: &ai.Message{
-					Role:    ai.RoleModel,
+			operation.Output = &genkit.ModelResponse{
+				Message: &genkit.Message{
+					Role:    genkit.RoleModel,
 					Content: content,
 				},
-				FinishReason: ai.FinishReasonStop,
+				FinishReason: genkit.FinishReasonStop,
 				Raw:          veoOp.Response,
 			}
 			return operation
@@ -267,12 +266,12 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *ai.ModelOperation {
 	// Handle Responsible AI (Safety) filtering
 	if veoOp.Done && veoOp.Response != nil && veoOp.Response.RAIMediaFilteredCount > 0 {
 		reasons := strings.Join(veoOp.Response.RAIMediaFilteredReasons, ", ")
-		operation.Output = &ai.ModelResponse{
-			Message: &ai.Message{
-				Role:    ai.RoleModel,
-				Content: []*ai.Part{ai.NewTextPart(fmt.Sprintf("Video generation blocked by safety filters. Reasons: %s", reasons))},
+		operation.Output = &genkit.ModelResponse{
+			Message: &genkit.Message{
+				Role:    genkit.RoleModel,
+				Content: []*genkit.Part{genkit.NewTextPart(fmt.Sprintf("Video generation blocked by safety filters. Reasons: %s", reasons))},
 			},
-			FinishReason:  ai.FinishReasonBlocked,
+			FinishReason:  genkit.FinishReasonBlocked,
 			FinishMessage: fmt.Sprintf("%d videos filtered due to RAI policies", veoOp.Response.RAIMediaFilteredCount),
 			Raw:           veoOp.Response,
 		}
@@ -280,12 +279,12 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *ai.ModelOperation {
 	}
 
 	// Handle completed operations without valid response
-	operation.Output = &ai.ModelResponse{
-		Message: &ai.Message{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewTextPart("Video generation completed but no videos were generated")},
+	operation.Output = &genkit.ModelResponse{
+		Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewTextPart("Video generation completed but no videos were generated")},
 		},
-		FinishReason: ai.FinishReasonStop,
+		FinishReason: genkit.FinishReasonStop,
 		Raw:          veoOp.Response,
 	}
 
@@ -293,7 +292,7 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *ai.ModelOperation {
 }
 
 // checkVeoOperation checks the status of a long-running Veo video generation operation.
-func checkVeoOperation(ctx context.Context, client *genai.Client, ops *core.Operation[*ai.ModelResponse]) (*genai.GenerateVideosOperation, error) {
+func checkVeoOperation(ctx context.Context, client *genai.Client, ops *genkit.Operation[*genkit.ModelResponse]) (*genai.GenerateVideosOperation, error) {
 	genaiOps := &genai.GenerateVideosOperation{
 		Name: ops.ID,
 	}

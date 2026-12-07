@@ -23,7 +23,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"google.golang.org/genai"
 )
@@ -72,12 +71,12 @@ func main() {
 		}
 
 		searchResp, err := genkit.Generate(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithTools(searchTool),
-			ai.WithConfig(&genai.GenerateContentConfig{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithTools(searchTool),
+			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.7),
 			}),
-			ai.WithPrompt("Research information about %s. Use the webSearch tool to find relevant details.", topic))
+			genkit.WithPrompt("Research information about %s. Use the webSearch tool to find relevant details.", topic))
 		if err != nil {
 			return "", fmt.Errorf("research failed: %w", err)
 		}
@@ -97,14 +96,14 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithMessages(
-				ai.NewUserMessage(
-					ai.NewTextPart(prompt),
-					ai.NewMediaPart("", req.ImageURL),
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithMessages(
+				genkit.NewUserMessage(
+					genkit.NewTextPart(prompt),
+					genkit.NewMediaPart("", req.ImageURL),
 				),
 			),
-			ai.WithConfig(&genai.GenerateContentConfig{
+			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](0.7),
 			}))
 		if err != nil {
@@ -119,11 +118,11 @@ func main() {
 
 		for _, topic := range topics {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModelName("googleai/gemini-flash-latest"),
-				ai.WithConfig(&genai.GenerateContentConfig{
+				genkit.WithModelName("googleai/gemini-flash-latest"),
+				genkit.WithConfig(&genai.GenerateContentConfig{
 					Temperature: genai.Ptr[float32](0.8),
 				}),
-				ai.WithPrompt("Generate a brief, interesting fact about %s", topic))
+				genkit.WithPrompt("Generate a brief, interesting fact about %s", topic))
 			if err != nil {
 				results[topic] = fmt.Sprintf("Error: %v", err)
 			} else {

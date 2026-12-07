@@ -36,7 +36,6 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -167,7 +166,7 @@ func main() {
 
 	// streamy: streams a running count, then returns a summary.
 	genkit.DefineStreamingFlow(g, "streamy",
-		func(ctx context.Context, count int, stream core.StreamCallback[int]) (string, error) {
+		func(ctx context.Context, count int, stream genkit.StreamCallback[int]) (string, error) {
 			i := 0
 			for ; i < count; i++ {
 				time.Sleep(200 * time.Millisecond)
@@ -182,7 +181,7 @@ func main() {
 
 	// streamyThrowy: streams a few chunks, then fails.
 	genkit.DefineStreamingFlow(g, "streamyThrowy",
-		func(ctx context.Context, count int, stream core.StreamCallback[int]) (string, error) {
+		func(ctx context.Context, count int, stream genkit.StreamCallback[int]) (string, error) {
 			i := 0
 			for ; i < count; i++ {
 				if i == 3 {

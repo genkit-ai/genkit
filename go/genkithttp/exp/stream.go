@@ -19,7 +19,7 @@ package genkithttpx
 import (
 	"time"
 
-	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/internal/httpbridge"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
@@ -48,7 +48,7 @@ const (
 // continues after the client disconnects, bounded by [WithStreamTimeout]; call
 // [genkithttp.Handler.Shutdown] during process shutdown to wait for detached
 // runs to finish. nil turns durable streaming off.
-func WithStreamManager(sm corex.StreamManager) genkithttp.HandlerOption {
+func WithStreamManager(sm genkitx.StreamManager) genkithttp.HandlerOption {
 	return httpbridge.StreamManagerOption(sm).(genkithttp.HandlerOption)
 }
 

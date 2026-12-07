@@ -19,16 +19,15 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
 	g := genkit.MustInit(context.Background())
-	genkit.DefineResource(g, "server-a-docs", &ai.ResourceOptions{
+	genkit.DefineResource(g, "server-a-docs", &genkit.ResourceOptions{
 		Template: "a://docs/{file}",
-	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
-		return &ai.ResourceOutput{
-			Content: []*ai.Part{ai.NewTextPart("Content from Server A")},
+	}, func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+		return &genkit.ResourceOutput{
+			Content: []*genkit.Part{genkit.NewTextPart("Content from Server A")},
 		}, nil
 	})
 	server := mcp.NewMCPServer(g, mcp.MCPServerOptions{Name: "server-a"})
