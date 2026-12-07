@@ -365,7 +365,18 @@ async function openDurableStream(
   const queue = new AsyncTaskQueue();
   return {
     id,
-    write: (chunk) => queue.enqueue(() => stream.write(chunk)),
+    // The queue swallows task failures, so log them here. A failed chunk
+    // write does not stop the live response; resubscribers miss that chunk.
+    write: (chunk) =>
+      queue.enqueue(async () => {
+        try {
+          await stream.write(chunk);
+        } catch (e) {
+          logger.error(
+            `Failed to write a chunk to the durable stream: ${getErrorMessage(e)}`
+          );
+        }
+      }),
     done: async (result) => {
       queue.enqueue(() => stream.done(result));
       await queue.merge();
@@ -402,8 +413,17 @@ async function resubscribe(
   const sse = new SseStream(detach);
   // Ending normally needs no unsubscribe, only the listener cleanup.
   const finish = () => requestSignal.removeEventListener('abort', onAbort);
-  if (requestSignal.aborted) onAbort();
-  else requestSignal.addEventListener('abort', onAbort, { once: true });
+  const response = () =>
+    new Response(sse.body, {
+      status: 200,
+      headers: { ...SSE_HEADERS, 'x-genkit-stream-id': streamId },
+    });
+  if (requestSignal.aborted) {
+    // Nobody is listening; skip the subscription entirely.
+    onAbort();
+    return response();
+  }
+  requestSignal.addEventListener('abort', onAbort, { once: true });
   try {
     const subscription = await streamManager.subscribe<unknown, unknown>(
       streamId,
@@ -432,10 +452,7 @@ async function resubscribe(
     logStreamError(e, false);
     sse.end({ error: getCallableJSON(e) });
   }
-  return new Response(sse.body, {
-    status: 200,
-    headers: { ...SSE_HEADERS, 'x-genkit-stream-id': streamId },
-  });
+  return response();
 }
 
 function logStreamError(e: unknown, clientGone: boolean): void {

@@ -878,6 +878,124 @@ describe('actionHandler', () => {
       );
     });
 
+    /** A stream manager whose `subscribe` waits for `gate`, then counts unsubscribes. */
+    function countingSubscribeManager(gate: Promise<void> = Promise.resolve()) {
+      const streamManager = new InMemoryStreamManager();
+      const counts = { subscribed: 0, unsubscribed: 0 };
+      streamManager.subscribe = async () => {
+        counts.subscribed++;
+        await gate;
+        return { unsubscribe: () => counts.unsubscribed++ };
+      };
+      return { streamManager, counts };
+    }
+
+    function resubscribeRequest(signal?: AbortSignal): Request {
+      return new Request(BASE + '/counter', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          'x-genkit-stream-id': 'live',
+        },
+        body: '{"data":1}',
+        signal,
+      });
+    }
+
+    it('detaches a resubscriber when it cancels the body', async () => {
+      const { streamManager, counts } = countingSubscribeManager();
+      const response = await actionHandler(defineCounter(), {
+        public: true,
+        streamManager,
+      })(resubscribeRequest());
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(counts.unsubscribed, 0);
+      await response.body!.getReader().cancel();
+      assert.strictEqual(counts.unsubscribed, 1);
+    });
+
+    it('unsubscribes when the request aborts while subscribe is pending', async () => {
+      const gate = signal();
+      const { streamManager, counts } = countingSubscribeManager(gate.promise);
+      const controller = new AbortController();
+      const pending = actionHandler(defineCounter(), {
+        public: true,
+        streamManager,
+      })(resubscribeRequest(controller.signal));
+      // Let the handler reach `subscribe` before aborting.
+      while (counts.subscribed === 0) await new Promise((r) => setTimeout(r));
+      controller.abort();
+      assert.strictEqual(counts.unsubscribed, 0);
+      gate.fire();
+      const response = await pending;
+      assert.strictEqual(counts.unsubscribed, 1);
+      assert.strictEqual(await response.text(), '');
+    });
+
+    it('does not subscribe when the request is already aborted', async () => {
+      const { streamManager, counts } = countingSubscribeManager();
+      const response = await actionHandler(defineCounter(), {
+        public: true,
+        streamManager,
+      })(resubscribeRequest(AbortSignal.abort()));
+      assert.strictEqual(counts.subscribed, 0);
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(
+        response.headers.get('content-type'),
+        'text/event-stream'
+      );
+      assert.strictEqual(response.headers.get('x-genkit-stream-id'), 'live');
+      assert.strictEqual(await response.text(), '');
+    });
+
+    it('answers a failure to open the stream with the error status', async () => {
+      for (const [failure, status, body] of [
+        [
+          new GenkitError({ status: 'UNAVAILABLE', message: 'store down' }),
+          503,
+          { status: 'UNAVAILABLE', message: 'store down' },
+        ],
+        [
+          new Error('redis://admin:pw@host refused'),
+          500,
+          { status: 'INTERNAL', message: 'Internal Error' },
+        ],
+      ] as const) {
+        const streamManager = new InMemoryStreamManager();
+        streamManager.open = async () => {
+          throw failure;
+        };
+        const response = await actionHandler(defineCounter(), {
+          public: true,
+          streamManager,
+        })(post('/counter', '{"data":1}', { Accept: 'text/event-stream' }));
+        assert.strictEqual(response.status, status);
+        assert.deepStrictEqual(await response.json(), body);
+      }
+    });
+
+    it('keeps streaming when a durable chunk write fails', async () => {
+      const streamManager = new InMemoryStreamManager();
+      const open = streamManager.open.bind(streamManager);
+      streamManager.open = async (streamId) => {
+        const stream = await open(streamId);
+        return {
+          ...stream,
+          write: async () => {
+            throw new Error('store timed out');
+          },
+        };
+      };
+      const url = serve(
+        '/counter',
+        actionHandler(defineCounter(), { public: true, streamManager })
+      );
+      const live = streamFlow<string, number>({ url, input: 2 });
+      assert.deepStrictEqual(await collect(live.stream), [1, 2]);
+      assert.strictEqual(await live.output, 'counted to 2');
+    });
+
     it('still ends the live stream when the stream manager fails to finish', async () => {
       const failingManager = () => {
         const manager = new InMemoryStreamManager();
