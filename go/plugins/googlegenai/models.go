@@ -131,6 +131,25 @@ const (
 	gemini31FlashLiteImage = "gemini-3.1-flash-lite-image"
 	gemini3ProImage        = "gemini-3-pro-image"
 
+	gemini38Flash      = "gemini-3.8-flash"
+	gemini4Argon       = "gemini-4-argon"
+	gemini4Carbon      = "gemini-4-carbon"
+	gemini4Hydrogen    = "gemini-4-hydrogen"
+	gemini4Neon        = "gemini-4-neon"
+	geminiNanoBanana21 = "gemini-nano-banana-2.1"
+
+	// Google AI serves the omni 1.1 pair without a "-preview" suffix; Vertex
+	// keeps the preview spelling, matching the gemini-omni-flash split. Omni
+	// 1.2 is GA under the same ID on both backends.
+	geminiOmni11Flash        = "gemini-omni-1.1-flash"
+	geminiOmni11FlashPreview = "gemini-omni-1.1-flash-preview"
+	geminiOmni12Flash        = "gemini-omni-1.2-flash"
+
+	// Both backends serve the 3.8 TTS pair under the same ID, without the
+	// 2.5-style preview infix.
+	gemini38FlashTTS     = "gemini-3.8-flash-tts"
+	gemini38FlashLiteTTS = "gemini-3.8-flash-lite-tts"
+
 	// Google AI TTS names. Vertex AI serves the 2.5 pair without the
 	// "-preview-" infix, so the two backends need separate IDs.
 	gemini25FlashPreviewTTS = "gemini-2.5-flash-preview-tts"
@@ -180,11 +199,21 @@ var (
 		gemini31FlashImage,
 		gemini31FlashLiteImage,
 		gemini3ProImage,
+		gemini38Flash,
+		gemini4Argon,
+		gemini4Carbon,
+		gemini4Hydrogen,
+		gemini4Neon,
+		geminiNanoBanana21,
+		geminiOmni11FlashPreview,
+		geminiOmni12Flash,
 
 		gemini25FlashTTS,
 		gemini25ProTTS,
 		gemini25FlashLitePreviewTTS,
 		gemini31FlashTTSPreview,
+		gemini38FlashTTS,
+		gemini38FlashLiteTTS,
 
 		veo31Generate001,
 		veo31FastGenerate001,
@@ -207,10 +236,20 @@ var (
 		gemini31FlashImage,
 		gemini31FlashLiteImage,
 		gemini3ProImage,
+		gemini38Flash,
+		gemini4Argon,
+		gemini4Carbon,
+		gemini4Hydrogen,
+		gemini4Neon,
+		geminiNanoBanana21,
+		geminiOmni11Flash,
+		geminiOmni12Flash,
 
 		gemini25FlashPreviewTTS,
 		gemini25ProPreviewTTS,
 		gemini31FlashTTSPreview,
+		gemini38FlashTTS,
+		gemini38FlashLiteTTS,
 
 		veo31GeneratePreview,
 		veo31FastGeneratePreview,
@@ -314,6 +353,60 @@ var (
 			Supports: &Multimodal,
 			Stage:    ai.ModelStageStable,
 		},
+		gemini38Flash: {
+			Label:    "Gemini 3.8 Flash",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		gemini4Argon: {
+			Label:    "Gemini 4 Argon",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		gemini4Carbon: {
+			Label:    "Gemini 4 Carbon",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		gemini4Hydrogen: {
+			Label:    "Gemini 4 Hydrogen",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		gemini4Neon: {
+			Label:    "Gemini 4 Neon",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		geminiNanoBanana21: {
+			Label:    "Gemini Nano Banana 2.1",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		geminiOmni11Flash: {
+			Label:    "Gemini Omni 1.1 Flash",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		geminiOmni11FlashPreview: {
+			Label:    "Gemini Omni 1.1 Flash",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
+		geminiOmni12Flash: {
+			Label:    "Gemini Omni 1.2 Flash",
+			Versions: []string{},
+			Supports: &Multimodal,
+			Stage:    ai.ModelStageStable,
+		},
 		gemini25FlashPreviewTTS: {
 			Label:    "Gemini 2.5 Flash Preview TTS",
 			Versions: []string{},
@@ -346,6 +439,18 @@ var (
 		},
 		gemini31FlashTTSPreview: {
 			Label:    "Gemini 3.1 Flash TTS Preview",
+			Versions: []string{},
+			Supports: &TTSSupports,
+			Stage:    ai.ModelStageStable,
+		},
+		gemini38FlashTTS: {
+			Label:    "Gemini 3.8 Flash TTS",
+			Versions: []string{},
+			Supports: &TTSSupports,
+			Stage:    ai.ModelStageStable,
+		},
+		gemini38FlashLiteTTS: {
+			Label:    "Gemini 3.8 Flash Lite TTS",
 			Versions: []string{},
 			Supports: &TTSSupports,
 			Stage:    ai.ModelStageStable,

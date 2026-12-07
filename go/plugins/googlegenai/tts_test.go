@@ -17,11 +17,13 @@ var ttsModels = []string{
 	gemini25ProTTS,
 	gemini25FlashLitePreviewTTS,
 	gemini31FlashTTSPreview,
+	gemini38FlashTTS,
+	gemini38FlashLiteTTS,
 }
 
 // The two backends spell the 2.5 TTS models differently: Google AI uses the
-// -preview- infix, Vertex AI does not. Only gemini-3.1-flash-tts-preview is
-// served under one ID by both.
+// -preview- infix, Vertex AI does not. gemini-3.1-flash-tts-preview and the
+// 3.8 TTS pair are served under one ID by both.
 var (
 	googleAIOnlyTTSModels = []string{
 		gemini25FlashPreviewTTS,
@@ -115,11 +117,13 @@ func TestTTSModelsPerBackend(t *testing.T) {
 		}
 	}
 
-	// gemini-3.1-flash-tts-preview is the one TTS model both backends serve
-	// under the same ID.
-	for _, models := range []map[string]ai.ModelOptions{googleModels, vertexModels} {
-		if _, ok := models[gemini31FlashTTSPreview]; !ok {
-			t.Errorf("model list is missing TTS model %q", gemini31FlashTTSPreview)
+	// gemini-3.1-flash-tts-preview and the 3.8 TTS pair are the TTS models
+	// both backends serve under the same ID.
+	for _, name := range []string{gemini31FlashTTSPreview, gemini38FlashTTS, gemini38FlashLiteTTS} {
+		for _, models := range []map[string]ai.ModelOptions{googleModels, vertexModels} {
+			if _, ok := models[name]; !ok {
+				t.Errorf("model list is missing TTS model %q", name)
+			}
 		}
 	}
 }
