@@ -369,7 +369,7 @@ func TestUnwrapText(t *testing.T) {
 		{"```json\n{\"value\":[1,", `[1,`},
 		{"```json\n[1,2]\n```", "```json\n[1,2]\n```"},
 	} {
-		if got := unwrapText(tc.in); got != tc.want {
+		if got := unwrapText(tc.in, false); got != tc.want {
 			t.Errorf("unwrapText(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -381,7 +381,7 @@ func runUnwrapper(deltas []string) string {
 	for _, d := range deltas {
 		b.WriteString(u.push(d))
 	}
-	b.WriteString(u.flush())
+	b.WriteString(u.flush(false))
 	return b.String()
 }
 
@@ -421,8 +421,37 @@ func TestStreamUnwrapperNeverEmitsTheClosingBraceEarly(t *testing.T) {
 	if emitted != "[1,2]" {
 		t.Errorf("emitted before flush = %q, want %q", emitted, "[1,2]")
 	}
-	if rest := u.flush(); rest != "" {
+	if rest := u.flush(false); rest != "" {
 		t.Errorf("flush() = %q, want nothing left", rest)
+	}
+}
+
+func TestUnwrapKeepsTheValuesBraceWhenCutOff(t *testing.T) {
+	// The wrapper's brace never came, so the last brace is the value's.
+	cut := `{"value":["a}`
+	if got, want := unwrapText(cut, true), `["a}`; got != want {
+		t.Errorf("unwrapText(%q, cut off) = %q, want %q", cut, got, want)
+	}
+	u := &streamUnwrapper{}
+	if got, want := u.push(cut)+u.flush(true), `["a}`; got != want {
+		t.Errorf("streamed %q, cut off = %q, want %q", cut, got, want)
+	}
+	// A whole reply still loses the wrapper's brace.
+	if got, want := unwrapText(`{"value":["a}"]}`, false), `["a}"]`; got != want {
+		t.Errorf("unwrapText of a whole reply = %q, want %q", got, want)
+	}
+}
+
+func TestStreamUnwrapperWithKeysBesideTheValue(t *testing.T) {
+	// Chunks can't know keys follow the value until they arrive, so they are
+	// unwrapped as far as the reply looks like a wrapper, while the final
+	// text, which sees the whole object, keeps it as sent.
+	reply := `{"value":[{"name":"a"}],"x":1}`
+	if got, want := runUnwrapper(strings.Split(reply, "")), `[{"name":"a"}],"x":1`; got != want {
+		t.Errorf("streamed = %q, want %q", got, want)
+	}
+	if got := unwrapText(reply, false); got != reply {
+		t.Errorf("unwrapText = %q, want it unchanged", got)
 	}
 }
 

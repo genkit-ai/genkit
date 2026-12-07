@@ -673,14 +673,14 @@ func (g *ModelGenerator) applyResponseFormat(output *ai.ModelOutputConfig) {
 
 // unwrapMessage replaces a wrapped reply's text with the wrapped value. Text
 // that accompanies tool calls is a preamble, not the output, and is left
-// alone.
-func unwrapMessage(m *ai.Message) {
+// alone. cutOff is as for [unwrapText].
+func unwrapMessage(m *ai.Message, cutOff bool) {
 	if m == nil || slices.ContainsFunc(m.Content, (*ai.Part).IsToolRequest) {
 		return
 	}
 	for _, p := range m.Content {
 		if p.IsText() {
-			p.Text = unwrapText(p.Text)
+			p.Text = unwrapText(p.Text, cutOff)
 		}
 	}
 }
@@ -952,7 +952,8 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 	}
 
 	if unwrapper != nil {
-		if rest := unwrapper.flush(); rest != "" {
+		cutOff := len(acc.Choices) > 0 && acc.Choices[0].FinishReason == "length"
+		if rest := unwrapper.flush(cutOff); rest != "" {
 			if err := handleChunk(ctx, &ai.ModelResponseChunk{Content: []*ai.Part{ai.NewTextPart(rest)}}); err != nil {
 				return nil, fmt.Errorf("callback error: %w", err)
 			}
@@ -969,7 +970,7 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *ai.ModelReques
 		return nil, err
 	}
 	if g.unwrapRoot {
-		unwrapMessage(resp.Message)
+		unwrapMessage(resp.Message, resp.FinishReason == ai.FinishReasonLength)
 	}
 	if reasoningSeen && !slices.ContainsFunc(resp.Message.Content, (*ai.Part).IsReasoning) {
 		if openThinking.Len() > 0 {
@@ -1493,7 +1494,7 @@ func (g *ModelGenerator) generateComplete(ctx context.Context, req *ai.ModelRequ
 		return nil, err
 	}
 	if g.unwrapRoot {
-		unwrapMessage(resp.Message)
+		unwrapMessage(resp.Message, resp.FinishReason == ai.FinishReasonLength)
 	}
 
 	// Set the original request

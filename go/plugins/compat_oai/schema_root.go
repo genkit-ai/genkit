@@ -363,7 +363,10 @@ var fenced = regexp.MustCompile("(?s)^\\s*```(?:json)?\\s*(.*?)\\s*(?:```\\s*)?$
 // The wrapper is stripped as text, as [streamUnwrapper] does, so a reply cut
 // off mid-value is unwrapped as far as it goes and the value keeps its key
 // order and number formatting.
-func unwrapText(text string) string {
+//
+// cutOff says the reply stopped at the token limit, so its last brace is the
+// value's own rather than the wrapper's.
+func unwrapText(text string, cutOff bool) string {
 	body := text
 	if m := fenced.FindStringSubmatch(text); m != nil {
 		body = m[1]
@@ -378,7 +381,7 @@ func unwrapText(text string) string {
 		return text
 	}
 	var u streamUnwrapper
-	unwrapped := u.push(body) + u.flush()
+	unwrapped := u.push(body) + u.flush(cutOff)
 	if unwrapped == body {
 		return text
 	}
@@ -491,8 +494,9 @@ func (u *streamUnwrapper) passThrough() string {
 }
 
 // flush returns what is left at the end of the stream: anything held except
-// the wrapper's closing brace and the whitespace around it.
-func (u *streamUnwrapper) flush() string {
+// the wrapper's closing brace and the whitespace around it. A stream cutOff
+// at the token limit never sent that brace, so what is held is all kept.
+func (u *streamUnwrapper) flush(cutOff bool) string {
 	if !u.started {
 		out := u.head
 		u.head = ""
@@ -500,7 +504,7 @@ func (u *streamUnwrapper) flush() string {
 	}
 	text := u.held
 	u.held = ""
-	if !u.wrapped {
+	if !u.wrapped || cutOff {
 		return text
 	}
 	if i := strings.LastIndex(text, "}"); i >= 0 {
