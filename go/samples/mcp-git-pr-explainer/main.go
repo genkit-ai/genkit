@@ -1,10 +1,10 @@
-// Copyright 2025 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-//	http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -13,9 +13,21 @@
 // limitations under the License.
 //
 // SPDX-License-Identifier: Apache-2.0
-//
-// Run with: export GITHUB_PERSONAL_ACCESS_TOKEN=your_token_here && go run . -repo owner/name
 
+// This sample explains a GitHub pull request with the tools of GitHub's
+// remote MCP server, which it reaches over Streamable HTTP with a token.
+//
+// GitHub's server offers dozens of tools, many of which change things. The
+// client offers the model only the read-only ones, which the server marks
+// with the readOnlyHint annotation, and the server itself is asked for the
+// pull request tools only, through a header it reads. Fewer tools mean a
+// shorter prompt and a model that picks the right one.
+//
+// To run it:
+//
+//	export GEMINI_API_KEY=<your key>
+//	export GITHUB_TOKEN=<a token that can read the repository>
+//	go run . -repo genkit-ai/genkit -pr 1234
 package main
 
 import (
@@ -24,112 +36,52 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"strings"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
 func main() {
-	var repo string
-	var pr int
-	flag.StringVar(&repo, "repo", "firebase/genkit", "GitHub repo in the form owner/name")
-	flag.IntVar(&pr, "pr", 0, "Pull request number")
+	repo := flag.String("repo", "genkit-ai/genkit", "the repository, as owner/name")
+	pr := flag.Int("pr", 0, "the pull request number")
 	flag.Parse()
+	token := os.Getenv("GITHUB_TOKEN")
+	if token == "" || *pr <= 0 {
+		log.Fatal("set GITHUB_TOKEN and pass -pr <number>")
+	}
 
 	ctx := context.Background()
 	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer g.Close()
 
-	ghToken := os.Getenv("GITHUB_PERSONAL_ACCESS_TOKEN")
-	if ghToken == "" {
-		logger.FromContext(ctx).Error("GITHUB_PERSONAL_ACCESS_TOKEN is required")
-		os.Exit(1)
-	}
-
-	serverCmd := os.Getenv("GITHUB_MCP_CMD")
-	if serverCmd == "" {
-		logger.FromContext(ctx).Error("GITHUB_MCP_CMD is required")
-		os.Exit(1)
-	}
-	if pr <= 0 {
-		logger.FromContext(ctx).Error("-pr <number> is required")
-		os.Exit(1)
-	}
-
-	toolsets := "pull_requests"
-	args := []string{"stdio", "--toolsets", toolsets, "--read-only"}
-
-	client, err := mcp.NewGenkitMCPClient(mcp.MCPClientOptions{
-		Name:    "github",
-		Version: "1.0.0",
-		Stdio: &mcp.StdioConfig{
-			Command: serverCmd,
-			Env: []string{
-				"GITHUB_PERSONAL_ACCESS_TOKEN=" + ghToken,
-				"GITHUB_TOOLSETS=" + toolsets,
-				"GITHUB_READ_ONLY=1",
-			},
-			Args: args,
-		},
-	})
-	if err != nil {
-		logger.FromContext(ctx).Error("failed to start GitHub MCP server", "error", err)
-		os.Exit(1)
-	}
-	defer client.Disconnect()
-
-	tools, err := client.GetActiveTools(ctx, g)
-	if err != nil {
-		logger.FromContext(ctx).Error("failed to list GitHub tools", "error", err)
-		os.Exit(1)
-	}
-	var toolRefs []ai.ToolArg
-	for _, t := range tools {
-		toolRefs = append(toolRefs, t)
-	}
-
-	owner, name := splitRepo(repo)
-
-	prompt := fmt.Sprintf(`Summarize and explain what pull request #%d in %s is doing.
-
-Instructions:
-1) Use pull request tools to retrieve details and diffs (e.g., get_pull_request, list_pull_request_files, get_pull_request_diff).
-2) Provide:
-   - TL;DR (one sentence)
-   - What changed (3–6 bullets)
-   - Why it changed (intent)
-3) Keep it concise. Return markdown only.
-
-Always pass owner='%s' repo='%s' pull_number='%d'.`,
-		pr, repo, owner, name, pr,
-	)
-
-	m := genkit.LookupModel(g, "googleai/gemini-flash-latest")
-	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithPrompt(prompt),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
+	github, err := mcp.Connect(ctx, "github",
+		mcp.HTTP("https://api.githubcopilot.com/mcp/",
+			mcp.WithBearerToken(token),
+			mcp.WithHeader("X-MCP-Toolsets", "pull_requests,repos"),
+			mcp.WithHeader("X-MCP-Readonly", "true"),
+		),
+		mcp.WithToolFilter(func(ctx context.Context, t *mcp.Tool) bool {
+			return t.Annotations != nil && t.Annotations.ReadOnlyHint
+		}),
 	)
 	if err != nil {
-		logger.FromContext(ctx).Error("generation failed", "error", err)
-		os.Exit(1)
+		log.Fatal(err)
 	}
-	fmt.Println(resp.Text())
-}
+	defer github.Close()
 
-func splitRepo(repo string) (string, string) {
-	owner := repo
-	name := repo
-	if i := strings.Index(repo, "/"); i > 0 {
-		owner = repo[:i]
-		name = repo[i+1:]
+	explanation, err := genkit.GenerateText(ctx, g,
+		ai.WithModelName("googleai/gemini-flash-latest"),
+		ai.WithSystem("You explain pull requests to reviewers. Read the pull request and its diff with the tools before you answer. Answer in markdown."),
+		ai.WithPrompt("Explain pull request #%d of %s: a one-sentence summary, what changed (3 to 6 bullets), and why.", *pr, *repo),
+		ai.WithTools(github),
+	)
+	if err != nil {
+		log.Fatal(err)
 	}
-	return owner, name
+	fmt.Println(explanation)
 }

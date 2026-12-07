@@ -1,35 +1,17 @@
-# GitHub PR Explainer (Genkit + MCP)
+# GitHub pull request explainer
 
-This sample summarizes a GitHub pull request by calling GitHub tools via an MCP server and asking a model to produce a concise explanation (TL;DR, what changed, why).
-
-## Prerequisites
-
-- Install the GitHub MCP server and ensure the binary is on your PATH, or set an explicit command via `GITHUB_MCP_CMD`.
-  - Official repo: https://github.com/github/github-mcp-server
-  - Build from source (no Docker): https://github.com/github/github-mcp-server?tab=readme-ov-file#build-from-source
-
-- Point to the built MCP server:
-
-```bash
-export GITHUB_MCP_CMD=/absolute/path/to/github-mcp-server
-```
-
-- Export a GitHub Personal Access Token with repo read access:
-
-```bash
-export GITHUB_PERSONAL_ACCESS_TOKEN=your_token_here
-```
-
-- Export a Google AI API key (required by the model plugin):
-
-```bash
-export GOOGLE_API_KEY=your_gemini_api_key
-```
+This sample explains a GitHub pull request with the tools of
+[GitHub's remote MCP server](https://github.com/github/github-mcp-server),
+which it reaches over Streamable HTTP. It offers the model only the
+server's read-only pull request tools.
 
 ## Run
 
-From this directory:
-
 ```bash
-go run . -repo owner/name -pr 1234
+export GEMINI_API_KEY=<your key>
+export GITHUB_TOKEN=<a token that can read the repository>
+go run . -repo genkit-ai/genkit -pr 1234
 ```
+
+With the GitHub CLI installed, `export GITHUB_TOKEN=$(gh auth token)` uses
+the token it signed in with.

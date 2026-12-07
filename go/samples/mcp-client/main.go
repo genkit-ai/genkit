@@ -1,4 +1,4 @@
-// Copyright 2025 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -11,7 +11,36 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
 
+// This sample gives a model the tools of MCP servers, in the two ways the MCP
+// plugin offers:
+//
+//   - mcp.Connect returns a client for one server, here mcp-server-time. The
+//     client is a toolset: pass it to ai.WithTools and the model gets the
+//     server's tools, listed when each generation starts.
+//   - The mcp.MCP plugin connects to servers when Genkit starts, here the
+//     filesystem server, and registers their tools under "mcp/<name>". A
+//     .prompt file, ai.ToolName, and the Developer UI can then name them. The
+//     model sees each tool without the "mcp/" prefix.
+//
+// Each server's tools are prefixed with its name ("time_get_current_time",
+// "fs_read_text_file"), so servers never collide, and the filesystem server's
+// tools are filtered down to the ones that only read: a model should not
+// get a tool it does not need.
+//
+// The servers run as local processes, started with uvx and npx. Genkit stops
+// them when it closes.
+//
+// To run it:
+//
+//	export GEMINI_API_KEY=<your key>
+//	go run .
+//
+// To try the flows in the Developer UI, where the fs tools are listed too:
+//
+//	genkit start -- go run .
 package main
 
 import (
@@ -19,139 +48,83 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
-// MCP Client Example - connects to time server
-func clientExample() {
+func main() {
 	ctx := context.Background()
 
-	// Initialize Genkit with Google AI
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	dir, err := os.Getwd()
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// Create and connect to MCP time server
-	client, err := mcp.NewGenkitMCPClient(mcp.MCPClientOptions{
-		Name:    "mcp-time",
-		Version: "1.0.0",
-		Stdio: &mcp.StdioConfig{
-			Command: "uvx",
-			Args:    []string{"mcp-server-time", "--local-timezone=America/New_York"},
-		},
-	})
+	g, err := genkit.Init(ctx, genkit.WithPlugins(
+		&googlegenai.GoogleAI{},
+		&mcp.MCP{Servers: map[string]mcp.ServerConfig{
+			"fs": {
+				Transport: mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir),
+				// MCP servers mark the tools that change nothing as read-only.
+				Options: []mcp.ClientOption{mcp.WithToolFilter(func(ctx context.Context, t *mcp.Tool) bool {
+					return t.Annotations != nil && t.Annotations.ReadOnlyHint
+				})},
+			},
+		}},
+	))
 	if err != nil {
-		logger.FromContext(ctx).Error("Failed to create MCP client", "error", err)
+		log.Fatal(err)
+	}
+	defer g.Close()
+
+	// A client of its own, for a server only this flow uses.
+	clock, err := mcp.Connect(ctx, "time", mcp.Stdio("uvx", "mcp-server-time"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer clock.Close()
+
+	worldTime := genkit.DefineFlow(g, "worldTime", func(ctx context.Context, city string) (string, error) {
+		if city == "" {
+			city = "Tokyo"
+		}
+		return genkit.GenerateText(ctx, g,
+			ai.WithModelName("googleai/gemini-flash-latest"),
+			ai.WithPrompt("What time is it in %s right now, and how far ahead of or behind UTC is it?", city),
+			ai.WithTools(clock),
+		)
+	})
+
+	// The tools registered by the plugin are named like any registered tool.
+	describeFile := genkit.DefineFlow(g, "describeFile", func(ctx context.Context, name string) (string, error) {
+		if name == "" {
+			name = "main.go"
+		}
+		return genkit.GenerateText(ctx, g,
+			ai.WithModelName("googleai/gemini-flash-latest"),
+			ai.WithPrompt("In two sentences, what does the file %s do?", filepath.Join(dir, name)),
+			ai.WithTools(ai.ToolName("mcp/fs_read_text_file"), ai.ToolName("mcp/fs_list_directory")),
+		)
+	})
+
+	if os.Getenv("GENKIT_ENV") == "dev" {
+		<-ctx.Done()
 		return
 	}
 
-	// Get tools and generate response
-	tools, _ := client.GetActiveTools(ctx, g)
-	logger.FromContext(ctx).Info("Found MCP time tools", "count", len(tools), "client", "mcp-time")
-
-	var toolRefs []ai.ToolArg
-	for _, tool := range tools {
-		toolRefs = append(toolRefs, tool)
-	}
-
-	response, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Convert the current time from New York to London timezone."),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
-	)
-	if err != nil {
-		logger.FromContext(ctx).Error("Generation failed", "error", err)
-	} else {
-		logger.FromContext(ctx).Info("Generation completed", "response", response.Text())
-	}
-
-	// Disconnect from server
-	logger.FromContext(ctx).Info("Disconnecting from MCP server", "client", "mcp-time")
-	client.Disconnect()
-	logger.FromContext(ctx).Info("Disconnected from MCP server", "client", "mcp-time")
-}
-
-// MCP Host Example - connects to time server and demonstrates both tools and resources
-func managerExample() {
-	ctx := context.Background()
-
-	// Initialize Genkit with Google AI
-	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
+	out, err := worldTime.Run(ctx, "Tokyo")
 	if err != nil {
 		log.Fatal(err)
 	}
+	fmt.Println("worldTime:", out)
 
-	// Create and connect to MCP time server
-	host, _ := mcp.NewMCPHost(g, mcp.MCPHostOptions{
-		Name: "time-example",
-		MCPServers: []mcp.MCPServerConfig{
-			{
-				Name: "time",
-				Config: mcp.MCPClientOptions{
-					Name:    "mcp-time",
-					Version: "1.0.0",
-					Stdio: &mcp.StdioConfig{
-						Command: "uvx",
-						Args:    []string{"mcp-server-time", "--local-timezone=America/New_York"},
-					},
-				},
-			},
-		},
-	})
-
-	// Get tools and resources from MCP servers
-	tools, _ := host.GetActiveTools(ctx, g)
-	logger.FromContext(ctx).Info("Found MCP tools", "count", len(tools))
-
-	var toolRefs []ai.ToolArg
-	for _, tool := range tools {
-		toolRefs = append(toolRefs, tool)
-	}
-
-	response, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("What time is it in New York and Tokyo?"),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
-	)
+	out, err = describeFile.Run(ctx, "main.go")
 	if err != nil {
-		logger.FromContext(ctx).Error("Generation failed", "error", err)
-	} else {
-		logger.FromContext(ctx).Info("Generation completed", "response", response.Text())
+		log.Fatal(err)
 	}
-
-	// Disconnect from server
-	host.Disconnect(ctx, "time")
-	logger.FromContext(ctx).Info("Disconnected from MCP server", "server", "time")
-}
-
-func main() {
-	if len(os.Args) < 2 {
-		fmt.Println("Usage: go run main.go [manager|client]")
-		fmt.Println("  manager        - MCP Host example with time server (tools & resources)")
-		fmt.Println("  client         - MCP Client example with time server")
-		os.Exit(1)
-	}
-
-	ctx := context.Background()
-
-	switch os.Args[1] {
-	case "client":
-		logger.FromContext(ctx).Info("Running MCP Client example")
-		clientExample()
-	case "manager":
-		logger.FromContext(ctx).Info("Running MCP Host example")
-		managerExample()
-	default:
-		fmt.Printf("Unknown example: %s\n", os.Args[1])
-		fmt.Println("Use 'client' or 'manager'")
-		os.Exit(1)
-	}
+	fmt.Println("describeFile:", out)
 }
