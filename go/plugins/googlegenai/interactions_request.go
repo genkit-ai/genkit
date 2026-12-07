@@ -202,7 +202,7 @@ func toInteractionRequest(model string, input *ai.ModelRequest, cfg *genai.Gener
 	}
 	req.Tools = tools
 
-	if rf := toInteractionResponseFormat(cfg, input.Output); rf != nil {
+	if rf := toInteractionResponseFormat(model, cfg, input.Output); rf != nil {
 		req.ResponseFormat = rf
 	}
 
@@ -864,9 +864,10 @@ func cleanSchemaValue(v any) any {
 
 // toInteractionResponseFormat converts the requested output: the response
 // modalities, the image settings, and the JSON schema of a structured
-// output. Enum output is asked for as a JSON string limited to the enum's
-// values; Genkit's enum parser strips the quotes.
-func toInteractionResponseFormat(c *genai.GenerateContentConfig, out *ai.ModelOutputConfig) *gi.CreateModelInteractionResponseFormat {
+// output. Gemini image models default to text and image output, as on
+// generateContent. Enum output is asked for as a JSON string limited to the
+// enum's values; Genkit's enum parser strips the quotes.
+func toInteractionResponseFormat(model string, c *genai.GenerateContentConfig, out *ai.ModelOutputConfig) *gi.CreateModelInteractionResponseFormat {
 	var formats []gi.ResponseFormat
 	seen := map[string]int{}
 	add := func(kind string, f gi.ResponseFormat) {
@@ -877,7 +878,11 @@ func toInteractionResponseFormat(c *genai.GenerateContentConfig, out *ai.ModelOu
 		seen[kind] = len(formats)
 		formats = append(formats, f)
 	}
-	for _, m := range c.ResponseModalities {
+	modalities := c.ResponseModalities
+	if len(modalities) == 0 && isImageModelName(model) {
+		modalities = []string{string(genai.ModalityText), string(genai.ModalityImage)}
+	}
+	for _, m := range modalities {
 		switch kind := strings.ToLower(m); kind {
 		case "text":
 			add(kind, gi.NewResponseFormat(gi.TextResponseFormat{}))

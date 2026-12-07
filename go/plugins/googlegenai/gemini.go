@@ -555,10 +555,12 @@ func isTTSModelName(name string) bool {
 }
 
 // isImageModelName reports whether name is a Gemini model that generates
-// images (e.g. gemini-3.1-flash-image), as opposed to Imagen.
+// images (e.g. gemini-3.1-flash-image or gemini-nano-banana-2.1), as opposed
+// to Imagen.
 func isImageModelName(name string) bool {
 	id := modelID(name)
-	return strings.HasPrefix(id, "gemini-") && strings.Contains(id, "-image")
+	return strings.HasPrefix(id, "gemini-nano-banana-") ||
+		strings.HasPrefix(id, "gemini-") && strings.Contains(id, "-image")
 }
 
 // translateCandidate translates from a genai.GenerateContentResponse to an ai.ModelResponse.

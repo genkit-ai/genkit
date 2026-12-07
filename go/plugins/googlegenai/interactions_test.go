@@ -217,6 +217,8 @@ func TestUsesInteractions(t *testing.T) {
 		{google, "gemma-4-31b-it", false},
 		{google, "gemini-3.8-flash-image", true},
 		{vertex, "gemini-3.8-flash-image", false},
+		{google, "gemini-nano-banana-2.1", true},
+		{vertex, "gemini-nano-banana-2.1", false},
 		{vertex, "endpoints/123", false},
 		{catalog{provider: googleAIProvider, useGenerateContent: true}, "gemini-3.8-flash", false},
 	}

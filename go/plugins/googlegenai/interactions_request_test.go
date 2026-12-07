@@ -285,3 +285,21 @@ func TestToInteractionStepsResendsServerSteps(t *testing.T) {
 		t.Errorf("resent step mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestToInteractionRequestImageModelModalities(t *testing.T) {
+	input := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("Draw a circle.")}}
+	req, _, err := toInteractionRequest("gemini-nano-banana-2.1", input, &genai.GenerateContentConfig{})
+	if err != nil {
+		t.Fatalf("toInteractionRequest() error = %v", err)
+	}
+	var kinds []gi.ResponseFormatType
+	if req.ResponseFormat != nil {
+		for _, f := range req.ResponseFormat.ArrayOfResponseFormat {
+			kinds = append(kinds, f.Type)
+		}
+	}
+	want := []gi.ResponseFormatType{gi.ResponseFormatTypeTextResponseFormat, gi.ResponseFormatTypeImageResponseFormat}
+	if diff := cmp.Diff(want, kinds); diff != "" {
+		t.Errorf("response formats mismatch (-want +got):\n%s", diff)
+	}
+}
