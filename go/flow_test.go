@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package genkit_test
+package genkit
 
 import (
 	"context"
@@ -22,14 +22,13 @@ import (
 	"strings"
 	"testing"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 func TestRunInFlow(t *testing.T) {
-	r := genkit.MustInit(context.Background())
+	r := MustInit(context.Background())
 	n := 0
 	stepf := func(context.Context) (int, error) {
 		n++
@@ -37,11 +36,11 @@ func TestRunInFlow(t *testing.T) {
 	}
 
 	flow := defineFlow(r, "run", func(ctx context.Context, _ any) ([]int, error) {
-		g1, err := genkit.Run(ctx, "s1", stepf)
+		g1, err := Run(ctx, "s1", stepf)
 		if err != nil {
 			return nil, err
 		}
-		g2, err := genkit.Run(ctx, "s2", stepf)
+		g2, err := Run(ctx, "s2", stepf)
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +57,7 @@ func TestRunInFlow(t *testing.T) {
 }
 
 func TestRunFlow(t *testing.T) {
-	r := genkit.MustInit(context.Background())
+	r := MustInit(context.Background())
 	f := defineFlow(r, "inc", func(ctx context.Context, i int) (int, error) {
 		return i + 1, nil
 	})
@@ -72,13 +71,13 @@ func TestRunFlow(t *testing.T) {
 }
 
 func TestFlowNameFromContext(t *testing.T) {
-	r := genkit.MustInit(context.Background())
-	flows := []*genkit.Flow[struct{}, string, struct{}]{
+	r := MustInit(context.Background())
+	flows := []*Flow[struct{}, string, struct{}]{
 		defineFlow(r, "DefineFlow", func(ctx context.Context, _ struct{}) (string, error) {
-			return genkit.FlowNameFromContext(ctx), nil
+			return FlowNameFromContext(ctx), nil
 		}),
-		defineStreamingFlow(r, "DefineStreamingFlow", func(ctx context.Context, _ struct{}, s genkit.StreamCallback[struct{}]) (string, error) {
-			return genkit.FlowNameFromContext(ctx), nil
+		defineStreamingFlow(r, "DefineStreamingFlow", func(ctx context.Context, _ struct{}, s StreamCallback[struct{}]) (string, error) {
+			return FlowNameFromContext(ctx), nil
 		}),
 	}
 	for _, flow := range flows {
@@ -96,8 +95,8 @@ func TestFlowNameFromContext(t *testing.T) {
 
 func TestFlowStream(t *testing.T) {
 	t.Run("streams values correctly", func(t *testing.T) {
-		r := genkit.MustInit(context.Background())
-		f := defineStreamingFlow(r, "counter", func(ctx context.Context, n int, cb genkit.StreamCallback[int]) (int, error) {
+		r := MustInit(context.Background())
+		f := defineStreamingFlow(r, "counter", func(ctx context.Context, n int, cb StreamCallback[int]) (int, error) {
 			for i := 0; i < n; i++ {
 				if err := cb(ctx, i); err != nil {
 					return 0, err
@@ -135,8 +134,8 @@ func TestFlowStream(t *testing.T) {
 	})
 
 	t.Run("yields error on flow failure", func(t *testing.T) {
-		r := genkit.MustInit(context.Background())
-		f := defineStreamingFlow(r, "failing", func(ctx context.Context, input int, cb genkit.StreamCallback[int]) (int, error) {
+		r := MustInit(context.Background())
+		f := defineStreamingFlow(r, "failing", func(ctx context.Context, input int, cb StreamCallback[int]) (int, error) {
 			return 0, status.Errorf(status.ErrInternal, "flow failed")
 		})
 
@@ -155,7 +154,7 @@ func TestFlowStream(t *testing.T) {
 
 func TestFlowRegister(t *testing.T) {
 	t.Run("flow can be registered with registry", func(t *testing.T) {
-		r := genkit.MustInit(context.Background())
+		r := MustInit(context.Background())
 		f := defineFlow(r, "test/registerable", func(ctx context.Context, input string) (string, error) {
 			return input, nil
 		})
@@ -169,7 +168,7 @@ func TestFlowRegister(t *testing.T) {
 
 func TestFlowDesc(t *testing.T) {
 	t.Run("returns flow descriptor", func(t *testing.T) {
-		r := genkit.MustInit(context.Background())
+		r := MustInit(context.Background())
 		f := defineFlow(r, "test/described", func(ctx context.Context, input struct {
 			Name string `json:"name"`
 		}) (struct {
@@ -196,7 +195,7 @@ func TestFlowDesc(t *testing.T) {
 
 func TestFlowRunJSON(t *testing.T) {
 	t.Run("runs flow with JSON input and output", func(t *testing.T) {
-		r := genkit.MustInit(context.Background())
+		r := MustInit(context.Background())
 		f := defineFlow(r, "test/jsonFlow", func(ctx context.Context, input int) (int, error) {
 			return input * 2, nil
 		})
@@ -214,7 +213,7 @@ func TestFlowRunJSON(t *testing.T) {
 
 func TestFlowRunJSONTelemetry(t *testing.T) {
 	t.Run("returns telemetry info with result", func(t *testing.T) {
-		r := genkit.MustInit(context.Background())
+		r := MustInit(context.Background())
 		f := defineFlow(r, "test/telemetryFlow", func(ctx context.Context, input int) (int, error) {
 			return input + 1, nil
 		})
@@ -239,9 +238,9 @@ func TestFlowRunJSONTelemetry(t *testing.T) {
 func TestFlowNameFromContextOutsideFlow(t *testing.T) {
 	t.Run("returns empty string outside flow", func(t *testing.T) {
 		ctx := context.Background()
-		got := genkit.FlowNameFromContext(ctx)
+		got := FlowNameFromContext(ctx)
 		if got != "" {
-			t.Errorf("genkit.FlowNameFromContext outside flow = %q, want empty string", got)
+			t.Errorf("FlowNameFromContext outside flow = %q, want empty string", got)
 		}
 	})
 }
@@ -249,11 +248,11 @@ func TestFlowNameFromContextOutsideFlow(t *testing.T) {
 // TestRunNesting pins that work started with the context Run hands to fn
 // belongs to the step in the trace.
 func TestRunNesting(t *testing.T) {
-	r := genkit.MustInit(context.Background())
+	r := MustInit(context.Background())
 	c := tracingtest.Capture(t)
 
 	flow := defineFlow(r, "nesting", func(ctx context.Context, _ any) (int, error) {
-		return genkit.Run(ctx, "step", func(ctx context.Context) (int, error) {
+		return Run(ctx, "step", func(ctx context.Context) (int, error) {
 			return tracing.RunInNewSpan(ctx, &tracing.SpanMetadata{Name: "inner"}, nil,
 				func(context.Context, any) (int, error) { return 1, nil })
 		})
@@ -273,7 +272,7 @@ func TestRunNesting(t *testing.T) {
 }
 
 func TestRunOutsideFlow(t *testing.T) {
-	_, err := genkit.Run(context.Background(), "step", func(context.Context) (int, error) {
+	_, err := Run(context.Background(), "step", func(context.Context) (int, error) {
 		return 42, nil
 	})
 	if err == nil {

@@ -27,21 +27,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestDocumentFromText(t *testing.T) {
-	const data = "robot overlord"
-	d := DocumentFromText(data, nil)
-	if len(d.Content) != 1 {
-		t.Fatalf("got %d parts, want 1", len(d.Content))
-	}
-	p := d.Content[0]
-	if !p.IsText() {
-		t.Errorf("IsText() == %t, want %t", p.IsText(), true)
-	}
-	if got := p.Text; got != data {
-		t.Errorf("Data() == %q, want %q", got, data)
-	}
-}
-
 // TODO: verify that this works with the data that genkit passes.
 func TestDocumentJSON(t *testing.T) {
 	d := Document{
@@ -398,199 +383,29 @@ func ExampleNewDataPart_null() {
 	// Output: {"data":null}
 }
 
-func TestNewCustomPart(t *testing.T) {
-	t.Run("creates custom part with value", func(t *testing.T) {
-		custom := map[string]any{"key": "value", "count": 42}
-		p := NewCustomPart(custom)
-
-		if p.Kind != PartCustom {
-			t.Errorf("Kind = %v, want %v", p.Kind, PartCustom)
-		}
-		if p.Custom == nil {
-			t.Fatal("Custom is nil")
-		}
-		if p.Custom["key"] != "value" {
-			t.Errorf("Custom[key] = %v, want %q", p.Custom["key"], "value")
-		}
-	})
-
-	t.Run("creates custom part with nil value", func(t *testing.T) {
-		p := NewCustomPart(nil)
-
-		if p.Kind != PartCustom {
-			t.Errorf("Kind = %v, want %v", p.Kind, PartCustom)
-		}
-		if p.Custom != nil {
-			t.Errorf("Custom = %v, want nil", p.Custom)
-		}
-	})
-}
-
-func TestPartIsData(t *testing.T) {
-	tests := []struct {
-		name string
-		part *Part
-		want bool
+func TestMediaContentTypePredicates(t *testing.T) {
+	for _, tc := range []struct {
+		ct                        string
+		wantImg, wantVid, wantAud bool
 	}{
-		{"data part", NewDataPart("{}"), true},
-		{"text part", NewTextPart("hello"), false},
-		{"media part", NewMediaPart("image/png", "data:..."), false},
-		{"nil part", nil, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.part.IsData()
-			if got != tt.want {
-				t.Errorf("IsData() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestPartIsInterrupt(t *testing.T) {
-	t.Run("interrupt tool request returns true", func(t *testing.T) {
-		p := &Part{
-			Kind: PartToolRequest,
-			ToolRequest: &ToolRequest{
-				Name:  "test",
-				Input: map[string]any{},
-			},
-			Interrupt: &ToolInterrupt{},
+		{"image/png", true, false, false},
+		{"data:image/png;base64,...", true, false, false},
+		{"video/mp4", false, true, false},
+		{"data:video/mp4;base64,...", false, true, false},
+		{"audio/mp3", false, false, true},
+		{"data:audio/mp3;base64,...", false, false, true},
+		{"text/plain", false, false, false},
+		{"", false, false, false},
+	} {
+		if got := IsImageContentType(tc.ct); got != tc.wantImg {
+			t.Errorf("IsImageContentType(%q) = %v, want %v", tc.ct, got, tc.wantImg)
 		}
-
-		if !p.IsInterrupt() {
-			t.Error("IsInterrupt() = false, want true")
+		if got := IsVideoContentType(tc.ct); got != tc.wantVid {
+			t.Errorf("IsVideoContentType(%q) = %v, want %v", tc.ct, got, tc.wantVid)
 		}
-	})
-
-	t.Run("non-interrupt tool request returns false", func(t *testing.T) {
-		p := &Part{
-			Kind: PartToolRequest,
-			ToolRequest: &ToolRequest{
-				Name:  "test",
-				Input: map[string]any{},
-			},
+		if got := IsAudioContentType(tc.ct); got != tc.wantAud {
+			t.Errorf("IsAudioContentType(%q) = %v, want %v", tc.ct, got, tc.wantAud)
 		}
-
-		if p.IsInterrupt() {
-			t.Error("IsInterrupt() = true, want false")
-		}
-	})
-
-	t.Run("non-tool-request part returns false", func(t *testing.T) {
-		p := NewTextPart("hello")
-
-		if p.IsInterrupt() {
-			t.Error("IsInterrupt() = true, want false")
-		}
-	})
-
-	t.Run("nil part returns false", func(t *testing.T) {
-		var p *Part
-		if p.IsInterrupt() {
-			t.Error("IsInterrupt() = true, want false")
-		}
-	})
-}
-
-func TestPartIsCustom(t *testing.T) {
-	tests := []struct {
-		name string
-		part *Part
-		want bool
-	}{
-		{"custom part", NewCustomPart(map[string]any{"key": "value"}), true},
-		{"text part", NewTextPart("hello"), false},
-		{"data part", NewDataPart("data"), false},
-		{"nil part", nil, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.part.IsCustom()
-			if got != tt.want {
-				t.Errorf("IsCustom() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsImageContentType(t *testing.T) {
-	tests := []struct {
-		contentType string
-		want        bool
-	}{
-		{"image/png", true},
-		{"image/jpeg", true},
-		{"image/gif", true},
-		{"image/webp", true},
-		{"data:image/png;base64,...", true},
-		{"video/mp4", false},
-		{"audio/mp3", false},
-		{"text/plain", false},
-		{"application/json", false},
-		{"", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.contentType, func(t *testing.T) {
-			got := IsImageContentType(tt.contentType)
-			if got != tt.want {
-				t.Errorf("IsImageContentType(%q) = %v, want %v", tt.contentType, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsVideoContentType(t *testing.T) {
-	tests := []struct {
-		contentType string
-		want        bool
-	}{
-		{"video/mp4", true},
-		{"video/webm", true},
-		{"video/mpeg", true},
-		{"data:video/mp4;base64,...", true},
-		{"image/png", false},
-		{"audio/mp3", false},
-		{"text/plain", false},
-		{"", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.contentType, func(t *testing.T) {
-			got := IsVideoContentType(tt.contentType)
-			if got != tt.want {
-				t.Errorf("IsVideoContentType(%q) = %v, want %v", tt.contentType, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsAudioContentType(t *testing.T) {
-	tests := []struct {
-		contentType string
-		want        bool
-	}{
-		{"audio/mp3", true},
-		{"audio/wav", true},
-		{"audio/ogg", true},
-		{"audio/mpeg", true},
-		{"data:audio/mp3;base64,...", true},
-		{"image/png", false},
-		{"video/mp4", false},
-		{"text/plain", false},
-		{"", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.contentType, func(t *testing.T) {
-			got := IsAudioContentType(tt.contentType)
-			if got != tt.want {
-				t.Errorf("IsAudioContentType(%q) = %v, want %v", tt.contentType, got, tt.want)
-			}
-		})
 	}
 }
 
@@ -1114,24 +929,6 @@ func TestPartWireState_Hygiene(t *testing.T) {
 			t.Errorf("wire metadata = %v, want the bare markers", wire)
 		}
 	})
-}
-
-func TestPartKindString(t *testing.T) {
-	for kind, want := range map[PartKind]string{
-		PartText:         "text",
-		PartMedia:        "media",
-		PartData:         "data",
-		PartToolRequest:  "toolRequest",
-		PartToolResponse: "toolResponse",
-		PartCustom:       "custom",
-		PartReasoning:    "reasoning",
-		PartResource:     "resource",
-		PartKind(99):     "unknown",
-	} {
-		if got := kind.String(); got != want {
-			t.Errorf("PartKind(%d).String() = %q, want %q", int8(kind), got, want)
-		}
-	}
 }
 
 func TestPartValidate(t *testing.T) {

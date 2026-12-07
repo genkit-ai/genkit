@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"reflect"
 	"runtime"
 	"slices"
@@ -33,7 +34,9 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	test_utils "github.com/genkit-ai/genkit-go/v2/tests/utils"
+	"github.com/goccy/go-yaml"
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 type StructuredResponse struct {
@@ -5887,5 +5890,212 @@ func TestArgContractsAreDisjoint(t *testing.T) {
 			t.Errorf("%s: ModelArg %v, EmbedderArg %v, ToolArg %v; want %v, %v, %v",
 				tt.name, isModel, isEmbedder, isTool, tt.model, tt.embedder, tt.isTool)
 		}
+	}
+}
+
+type specSuite struct {
+	Tests []testCase `yaml:"tests"`
+}
+
+type testCase struct {
+	Name           string                  `yaml:"name"`
+	Input          *GenerateActionOptions  `yaml:"input"`
+	StreamChunks   [][]*ModelResponseChunk `yaml:"streamChunks,omitempty"`
+	ModelResponses []*ModelResponse        `yaml:"modelResponses"`
+	ExpectResponse *ModelResponse          `yaml:"expectResponse,omitempty"`
+	Stream         bool                    `yaml:"stream,omitempty"`
+	ExpectChunks   []*ModelResponseChunk   `yaml:"expectChunks,omitempty"`
+}
+
+type programmableModel struct {
+	r           *Genkit
+	handleResp  func(ctx context.Context, req *ModelRequest, cb func(context.Context, *ModelResponseChunk) error) (*ModelResponse, error)
+	lastRequest *ModelRequest
+}
+
+func (pm *programmableModel) Name() string {
+	return "programmableModel"
+}
+
+func (pm *programmableModel) Generate(ctx context.Context, r *Genkit, req *ModelRequest, toolCfg *ToolConfig, cb func(context.Context, *ModelResponseChunk) error) (*ModelResponse, error) {
+	// Make a copy of the request to modify for testing purposes
+	if req != nil && req.Tools != nil {
+		for _, tool := range req.Tools {
+			if tool.Name == "testTool" {
+				// Set the schema fields directly
+				tool.InputSchema = map[string]any{"$schema": "http://json-schema.org/draft-07/schema#"}
+				tool.OutputSchema = map[string]any{"$schema": "http://json-schema.org/draft-07/schema#"}
+			}
+		}
+	}
+	pm.lastRequest = req
+	return pm.handleResp(ctx, req, cb)
+}
+
+func defineProgrammableModel(r *Genkit) *programmableModel {
+	pm := &programmableModel{r: r}
+	supports := &ModelSupports{
+		Tools:     true,
+		Multiturn: true,
+	}
+	defineModel(r, "programmableModel", &ModelOptions{Supports: supports}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		return pm.Generate(ctx, r, req, &ToolConfig{MaxTurns: 5}, cb)
+	})
+	return pm
+}
+
+func TestGenerateAction(t *testing.T) {
+	data, err := os.ReadFile("../tests/specs/generate.yaml")
+	if err != nil {
+		t.Fatalf("failed to read spec file: %v", err)
+	}
+
+	var suite specSuite
+	if err := yaml.Unmarshal(data, &suite); err != nil {
+		t.Fatalf("failed to parse spec file: %v", err)
+	}
+
+	for _, tc := range suite.Tests {
+		t.Run(tc.Name, func(t *testing.T) {
+			ctx := context.Background()
+
+			r := &Genkit{reg: newRegistry()}
+			configureFormats(r)
+
+			pm := defineProgrammableModel(r)
+
+			defineTool(r, "testTool", "description",
+				func(ctx context.Context, input any) (any, error) {
+					return "tool called", nil
+				})
+
+			if len(tc.ModelResponses) > 0 || len(tc.StreamChunks) > 0 {
+				reqCounter := 0
+				pm.handleResp = func(ctx context.Context, req *ModelRequest, cb func(context.Context, *ModelResponseChunk) error) (*ModelResponse, error) {
+					if len(tc.StreamChunks) > 0 && cb != nil {
+						for _, chunk := range tc.StreamChunks[reqCounter] {
+							if err := cb(ctx, chunk); err != nil {
+								return nil, err
+							}
+						}
+					}
+					resp := tc.ModelResponses[reqCounter]
+					resp.Request = req
+					resp.Custom = map[string]any{}
+					resp.Request.Output = &ModelOutputConfig{}
+					resp.Usage = &GenerationUsage{}
+					reqCounter++
+					return resp, nil
+				}
+			}
+
+			genAction := defineGenerateAction(r)
+
+			if tc.Stream {
+				chunks := []*ModelResponseChunk{}
+				streamCb := func(ctx context.Context, chunk *ModelResponseChunk) error {
+					chunks = append(chunks, chunk)
+					return nil
+				}
+
+				resp, err := genAction.Run(ctx, tc.Input, streamCb)
+				if err != nil {
+					t.Fatalf("action failed: %v", err)
+				}
+
+				if diff := cmp.Diff(tc.ExpectChunks, chunks, cmp.Options{
+					cmpopts.IgnoreFields(ModelResponseChunk{}, "formatHandler"),
+				}); diff != "" {
+					t.Errorf("chunks mismatch (-want +got):\n%s", diff)
+				}
+
+				if diff := cmp.Diff(tc.ExpectResponse, resp, cmp.Options{
+					cmpopts.EquateEmpty(),
+					// The shared spec states totalUsage only once every runtime
+					// sets it; TestGenerateTotalUsage covers it here.
+					cmpopts.IgnoreFields(ModelResponse{}, "LatencyMs", "TotalUsage", "formatHandler"),
+					cmpopts.IgnoreFields(GenerationUsage{}, "InputCharacters", "OutputCharacters"),
+					cmpopts.IgnoreFields(ToolDefinition{}, "Metadata"),
+				}); diff != "" {
+					t.Errorf("response mismatch (-want +got):\n%s", diff)
+				}
+			} else {
+				resp, err := genAction.Run(ctx, tc.Input, nil)
+				if err != nil {
+					t.Fatalf("action failed: %v", err)
+				}
+
+				if diff := cmp.Diff(tc.ExpectResponse, resp, cmp.Options{
+					cmpopts.EquateEmpty(),
+					// The shared spec states totalUsage only once every runtime
+					// sets it; TestGenerateTotalUsage covers it here.
+					cmpopts.IgnoreFields(ModelResponse{}, "LatencyMs", "TotalUsage", "formatHandler"),
+					cmpopts.IgnoreFields(GenerationUsage{}, "InputCharacters", "OutputCharacters"),
+					cmpopts.IgnoreFields(ToolDefinition{}, "Metadata"),
+				}); diff != "" {
+					t.Errorf("response mismatch (-want +got):\n%s", diff)
+				}
+			}
+		})
+	}
+}
+
+func TestNewPartialToolResponsePart(t *testing.T) {
+	p := NewPartialToolResponsePart(&ToolResponse{Name: "t", Output: map[string]any{"progress": 50}})
+	if !p.IsToolResponse() {
+		t.Fatal("partial part must be a tool response")
+	}
+	if !p.IsPartial() {
+		t.Error("NewPartialToolResponsePart must be marked partial")
+	}
+	if NewToolResponsePart(&ToolResponse{Name: "t"}).IsPartial() {
+		t.Error("a plain tool response must not be partial")
+	}
+	if NewToolRequestPart(&ToolRequest{Name: "t"}).IsPartial() {
+		t.Error("a tool request must not be partial")
+	}
+	if (*Part)(nil).IsPartial() {
+		t.Error("nil part must not be partial")
+	}
+}
+
+func TestModelResponseChunk_ToolResponses(t *testing.T) {
+	partial := NewPartialToolResponsePart(&ToolResponse{Name: "t", Output: "progress"})
+	final := NewToolResponsePart(&ToolResponse{Name: "t", Output: "done"})
+	chunk := &ModelResponseChunk{Content: []*Part{NewTextPart("hi"), partial, final}}
+
+	got := chunk.ToolResponses()
+	if len(got) != 2 {
+		t.Fatalf("ToolResponses() len = %d, want 2", len(got))
+	}
+	if !got[0].IsPartial() {
+		t.Error("first tool response should be the streamed partial")
+	}
+	if got[1].IsPartial() {
+		t.Error("second tool response should be the final (non-partial) result")
+	}
+
+	if got := (*ModelResponseChunk)(nil).ToolResponses(); len(got) != 0 {
+		t.Errorf("nil chunk ToolResponses() = %v, want empty", got)
+	}
+}
+
+func TestModelResponseChunk_TextIgnoresNonTextParts(t *testing.T) {
+	// A lone non-text part (here reasoning) must not leak into Text(); the old
+	// single-part fast path returned Content[0].Text regardless of kind.
+	if got := (&ModelResponseChunk{Content: []*Part{NewReasoningPart("thinking", nil)}}).Text(); got != "" {
+		t.Errorf("Text() with a single reasoning part = %q, want empty", got)
+	}
+	// Text and data parts concatenate; other kinds are skipped.
+	mixed := &ModelResponseChunk{Content: []*Part{
+		NewTextPart("a"),
+		NewReasoningPart("ignore", nil),
+		NewTextPart("b"),
+	}}
+	if got := mixed.Text(); got != "ab" {
+		t.Errorf("Text() = %q, want %q", got, "ab")
+	}
+	if got := (*ModelResponseChunk)(nil).Text(); got != "" {
+		t.Errorf("nil chunk Text() = %q, want empty", got)
 	}
 }

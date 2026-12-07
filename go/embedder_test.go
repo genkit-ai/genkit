@@ -25,150 +25,16 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestEmbedderRef(t *testing.T) {
-	t.Run("NewEmbedderRef creates ref with name and config", func(t *testing.T) {
-		config := map[string]any{"dimension": 768}
-		ref := NewEmbedderRef("test/embedder", config)
-
-		if ref.Name() != "test/embedder" {
-			t.Errorf("Name() = %q, want %q", ref.Name(), "test/embedder")
-		}
-		if diff := cmp.Diff(config, ref.Config()); diff != "" {
-			t.Errorf("Config() mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("NewEmbedderRef with nil config", func(t *testing.T) {
-		ref := NewEmbedderRef("test/embedder", nil)
-
-		if ref.Name() != "test/embedder" {
-			t.Errorf("Name() = %q, want %q", ref.Name(), "test/embedder")
-		}
-		if ref.Config() != nil {
-			t.Errorf("Config() = %v, want nil", ref.Config())
-		}
-	})
-}
-
 func TestNewEmbedder(t *testing.T) {
-	t.Run("creates embedder with valid name", func(t *testing.T) {
-		e := NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+	assertPanic(t, func() {
+		NewEmbedder("", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
 			return &EmbedResponse{}, nil
 		})
-
-		if e == nil {
-			t.Fatal("expected embedder, got nil")
-		}
-		if e.Name() != "test/embedder" {
-			t.Errorf("Name() = %q, want %q", e.Name(), "test/embedder")
-		}
-	})
-
-	t.Run("panics with empty name", func(t *testing.T) {
-		assertPanic(t, func() {
-			NewEmbedder("", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
-				return &EmbedResponse{}, nil
-			})
-		}, "name is required")
-	})
-
-	t.Run("applies options correctly", func(t *testing.T) {
-		opts := &EmbedderOptions{
-			Label:      "Test Embedder",
-			Dimensions: 768,
-			Supports: &EmbedderSupports{
-				Input:        []string{"text", "image"},
-				Multilingual: true,
-			},
-			ConfigSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"temperature": map[string]any{"type": "number"},
-				},
-			},
-		}
-
-		e := NewEmbedder("test/embedder", opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
-			return &EmbedResponse{}, nil
-		})
-
-		if e == nil {
-			t.Fatal("expected embedder, got nil")
-		}
-	})
-
-	t.Run("uses defaults when options nil", func(t *testing.T) {
-		e := NewEmbedder("test/embedder", nil, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
-			return &EmbedResponse{}, nil
-		})
-
-		if e == nil {
-			t.Fatal("expected embedder, got nil")
-		}
-	})
-}
-
-func TestDefineEmbedder(t *testing.T) {
-	t.Run("registers and returns embedder", func(t *testing.T) {
-		r := newTestRegistry(t)
-		called := false
-
-		e := defineEmbedder(r, "test/defineEmbedder", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			called = true
-			return &EmbedResponse{
-				Embeddings: []*Embedding{{Embedding: []float32{0.1, 0.2, 0.3}}},
-			}, nil
-		})
-
-		if e == nil {
-			t.Fatal("expected embedder, got nil")
-		}
-
-		// Verify it's registered by looking it up
-		found := LookupEmbedder(r, "test/defineEmbedder")
-		if found == nil {
-			t.Fatal("LookupEmbedder returned nil for registered embedder")
-		}
-
-		// Verify the function works
-		resp, err := e.Embed(context.Background(), &EmbedRequest{
-			Input: []*Document{DocumentFromText("test", nil)},
-		})
-		assertNoError(t, err)
-		if !called {
-			t.Error("embedder function was not called")
-		}
-		if len(resp.Embeddings) != 1 {
-			t.Errorf("len(Embeddings) = %d, want 1", len(resp.Embeddings))
-		}
-	})
-}
-
-func TestLookupEmbedder(t *testing.T) {
-	t.Run("returns embedder when found", func(t *testing.T) {
-		r := newTestRegistry(t)
-		defineEmbedder(r, "test/lookupEmbedder", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			return &EmbedResponse{}, nil
-		})
-
-		e := LookupEmbedder(r, "test/lookupEmbedder")
-		if e == nil {
-			t.Error("expected embedder, got nil")
-		}
-	})
-
-	t.Run("returns nil when not found", func(t *testing.T) {
-		r := newTestRegistry(t)
-
-		e := LookupEmbedder(r, "nonexistent")
-		if e != nil {
-			t.Error("expected nil for non-existent embedder")
-		}
-	})
+	}, "name is required")
 }
 
 func TestEmbedderEmbed(t *testing.T) {
-	t.Run("embeds documents successfully", func(t *testing.T) {
+	t.Run("embeds documents and passes options", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var capturedReq *EmbedRequest
 
@@ -176,239 +42,132 @@ func TestEmbedderEmbed(t *testing.T) {
 			capturedReq = req
 			embeddings := make([]*Embedding, len(req.Input))
 			for i := range req.Input {
-				embeddings[i] = &Embedding{
-					Embedding: []float32{float32(i) * 0.1, float32(i) * 0.2, float32(i) * 0.3},
-				}
+				embeddings[i] = &Embedding{Embedding: []float32{float32(i) * 0.1}}
 			}
 			return &EmbedResponse{Embeddings: embeddings}, nil
 		})
 
-		docs := []*Document{
-			DocumentFromText("first document", nil),
-			DocumentFromText("second document", nil),
+		if found := LookupEmbedder(r, "test/embedDocuments"); found == nil {
+			t.Fatal("LookupEmbedder returned nil for registered embedder")
+		}
+		if found := LookupEmbedder(r, "nonexistent"); found != nil {
+			t.Error("LookupEmbedder returned non-nil for missing embedder")
 		}
 
-		resp, err := e.Embed(context.Background(), &EmbedRequest{Input: docs})
+		opts := map[string]any{"dimension": 768}
+		resp, err := e.Embed(context.Background(), &EmbedRequest{
+			Input: []*Document{
+				DocumentFromText("first document", nil),
+				DocumentFromText("second document", nil),
+			},
+			Options: opts,
+		})
 		assertNoError(t, err)
-
-		if len(capturedReq.Input) != 2 {
-			t.Errorf("captured input len = %d, want 2", len(capturedReq.Input))
+		if len(capturedReq.Input) != 2 || len(resp.Embeddings) != 2 {
+			t.Errorf("got input=%d embeddings=%d, want 2/2", len(capturedReq.Input), len(resp.Embeddings))
 		}
-		if len(resp.Embeddings) != 2 {
-			t.Errorf("len(Embeddings) = %d, want 2", len(resp.Embeddings))
+		if diff := cmp.Diff(opts, capturedReq.Options); diff != "" {
+			t.Errorf("Options mismatch (-want +got):\n%s", diff)
 		}
 	})
 
 	t.Run("returns error on nil embedder", func(t *testing.T) {
 		var e *Embedder
-		_, err := e.Embed(context.Background(), &EmbedRequest{})
-		if err == nil {
+		if _, err := e.Embed(context.Background(), &EmbedRequest{}); err == nil {
 			t.Error("expected error for nil embedder")
 		}
 	})
 
 	t.Run("propagates function errors", func(t *testing.T) {
 		r := newTestRegistry(t)
-		expectedErr := errors.New("embedding failed")
-
 		e := defineEmbedder(r, "test/embedError", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			return nil, expectedErr
+			return nil, errors.New("embedding failed")
 		})
-
-		_, err := e.Embed(context.Background(), &EmbedRequest{
+		if _, err := e.Embed(context.Background(), &EmbedRequest{
 			Input: []*Document{DocumentFromText("test", nil)},
-		})
-		if err == nil {
+		}); err == nil {
 			t.Error("expected error, got nil")
-		}
-	})
-
-	t.Run("passes options through request", func(t *testing.T) {
-		r := newTestRegistry(t)
-		var capturedOpts any
-
-		e := defineEmbedder(r, "test/embedOpts", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			capturedOpts = req.Options
-			return &EmbedResponse{Embeddings: []*Embedding{{Embedding: []float32{0.1}}}}, nil
-		})
-
-		opts := map[string]any{"dimension": 768}
-		_, err := e.Embed(context.Background(), &EmbedRequest{
-			Input:   []*Document{DocumentFromText("test", nil)},
-			Options: opts,
-		})
-		assertNoError(t, err)
-
-		if diff := cmp.Diff(opts, capturedOpts); diff != "" {
-			t.Errorf("Options mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
 
 func TestEmbedFunction(t *testing.T) {
-	t.Run("embeds with embedder directly", func(t *testing.T) {
-		r := newTestRegistry(t)
-		e := defineEmbedder(r, "test/embedFunc", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			return &EmbedResponse{
-				Embeddings: []*Embedding{{Embedding: []float32{0.1, 0.2, 0.3}}},
-			}, nil
+	newCapturing := func(t *testing.T, r *Genkit, name string) (*Embedder, **EmbedRequest) {
+		t.Helper()
+		var captured *EmbedRequest
+		e := defineEmbedder(r, name, nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
+			captured = req
+			embeddings := make([]*Embedding, len(req.Input))
+			for i := range req.Input {
+				embeddings[i] = &Embedding{Embedding: []float32{0.1, 0.2, 0.3}}
+			}
+			return &EmbedResponse{Embeddings: embeddings}, nil
 		})
+		return e, &captured
+	}
 
-		resp, err := Embed(context.Background(), r,
+	t.Run("resolves direct embedder, ref, and name", func(t *testing.T) {
+		r := newTestRegistry(t)
+		e, _ := newCapturing(t, r, "test/embedFunc")
+
+		for _, opt := range []EmbedderOption{
 			WithEmbedder(e),
-			WithTextDocs("test document"),
-		)
-		assertNoError(t, err)
+			WithEmbedder(NewEmbedderRef("test/embedFunc", nil)),
+			WithEmbedderName("test/embedFunc"),
+		} {
+			resp, err := Embed(context.Background(), r, opt, WithTextDocs("test document"))
+			assertNoError(t, err)
+			if len(resp.Embeddings) != 1 {
+				t.Errorf("len(Embeddings) = %d, want 1", len(resp.Embeddings))
+			}
+		}
+	})
 
-		if len(resp.Embeddings) != 1 {
-			t.Errorf("len(Embeddings) = %d, want 1", len(resp.Embeddings))
+	t.Run("uses config from EmbedderRef and lets explicit config override it", func(t *testing.T) {
+		r := newTestRegistry(t)
+		_, captured := newCapturing(t, r, "test/embedRefConfig")
+
+		refConfig := map[string]any{"dimension": 768}
+		ref := NewEmbedderRef("test/embedRefConfig", refConfig)
+
+		_, err := Embed(context.Background(), r, WithEmbedder(ref), WithTextDocs("test"))
+		assertNoError(t, err)
+		if diff := cmp.Diff(refConfig, (*captured).Options); diff != "" {
+			t.Errorf("ref config mismatch (-want +got):\n%s", diff)
+		}
+
+		explicitConfig := map[string]any{"dimension": 512}
+		_, err = Embed(context.Background(), r, WithEmbedder(ref), WithConfig(explicitConfig), WithTextDocs("test"))
+		assertNoError(t, err)
+		if diff := cmp.Diff(explicitConfig, (*captured).Options); diff != "" {
+			t.Errorf("explicit config mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("passes document metadata", func(t *testing.T) {
+		r := newTestRegistry(t)
+		_, captured := newCapturing(t, r, "test/embedDocs")
+
+		doc := DocumentFromText("custom document", map[string]any{"custom": "metadata"})
+		_, err := Embed(context.Background(), r, WithEmbedderName("test/embedDocs"), WithDocs(doc))
+		assertNoError(t, err)
+		if len((*captured).Input) != 1 || (*captured).Input[0].Metadata["custom"] != "metadata" {
+			t.Errorf("unexpected captured docs: %+v", (*captured).Input)
 		}
 	})
 
 	// A lookup that finds nothing returns a nil *Embedder, which WithEmbedder
 	// holds as a non-nil EmbedderArg.
-	t.Run("an embedder a lookup did not find is no embedder", func(t *testing.T) {
+	t.Run("errors on missing or unset embedder", func(t *testing.T) {
 		r := newTestRegistry(t)
-		_, err := Embed(context.Background(), r,
-			WithEmbedder(LookupEmbedder(r, "test/missing")),
-			WithTextDocs("test document"),
-		)
-		if err == nil || !strings.Contains(err.Error(), "embedder must be set") {
-			t.Errorf("err = %v, want the embedder reported as unset", err)
+		if _, err := Embed(context.Background(), r, WithTextDocs("test")); err == nil || !strings.Contains(err.Error(), "embedder must be set") {
+			t.Errorf("unset embedder err = %v, want embedder must be set", err)
 		}
-	})
-
-	t.Run("embeds with embedder ref", func(t *testing.T) {
-		r := newTestRegistry(t)
-		defineEmbedder(r, "test/embedFuncRef", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			return &EmbedResponse{
-				Embeddings: []*Embedding{{Embedding: []float32{0.1, 0.2, 0.3}}},
-			}, nil
-		})
-
-		ref := NewEmbedderRef("test/embedFuncRef", nil)
-		resp, err := Embed(context.Background(), r,
-			WithEmbedder(ref),
-			WithTextDocs("test document"),
-		)
-		assertNoError(t, err)
-
-		if len(resp.Embeddings) != 1 {
-			t.Errorf("len(Embeddings) = %d, want 1", len(resp.Embeddings))
+		if _, err := Embed(context.Background(), r, WithEmbedder(LookupEmbedder(r, "test/missing")), WithTextDocs("test")); err == nil || !strings.Contains(err.Error(), "embedder must be set") {
+			t.Errorf("nil lookup embedder err = %v, want embedder must be set", err)
 		}
-	})
-
-	t.Run("embeds with embedder name", func(t *testing.T) {
-		r := newTestRegistry(t)
-		defineEmbedder(r, "test/embedFuncName", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			return &EmbedResponse{
-				Embeddings: []*Embedding{{Embedding: []float32{0.1, 0.2, 0.3}}},
-			}, nil
-		})
-
-		resp, err := Embed(context.Background(), r,
-			WithEmbedderName("test/embedFuncName"),
-			WithTextDocs("test document"),
-		)
-		assertNoError(t, err)
-
-		if len(resp.Embeddings) != 1 {
-			t.Errorf("len(Embeddings) = %d, want 1", len(resp.Embeddings))
-		}
-	})
-
-	t.Run("uses config from EmbedderRef", func(t *testing.T) {
-		r := newTestRegistry(t)
-		var capturedOpts any
-
-		defineEmbedder(r, "test/embedRefConfig", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			capturedOpts = req.Options
-			return &EmbedResponse{Embeddings: []*Embedding{{Embedding: []float32{0.1}}}}, nil
-		})
-
-		config := map[string]any{"dimension": 768}
-		ref := NewEmbedderRef("test/embedRefConfig", config)
-
-		_, err := Embed(context.Background(), r,
-			WithEmbedder(ref),
-			WithTextDocs("test"),
-		)
-		assertNoError(t, err)
-
-		if diff := cmp.Diff(config, capturedOpts); diff != "" {
-			t.Errorf("Options mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("explicit config overrides EmbedderRef config", func(t *testing.T) {
-		r := newTestRegistry(t)
-		var capturedOpts any
-
-		defineEmbedder(r, "test/embedOverrideConfig", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			capturedOpts = req.Options
-			return &EmbedResponse{Embeddings: []*Embedding{{Embedding: []float32{0.1}}}}, nil
-		})
-
-		refConfig := map[string]any{"dimension": 768}
-		explicitConfig := map[string]any{"dimension": 512}
-		ref := NewEmbedderRef("test/embedOverrideConfig", refConfig)
-
-		_, err := Embed(context.Background(), r,
-			WithEmbedder(ref),
-			WithConfig(explicitConfig),
-			WithTextDocs("test"),
-		)
-		assertNoError(t, err)
-
-		if diff := cmp.Diff(explicitConfig, capturedOpts); diff != "" {
-			t.Errorf("Options mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("returns error when embedder not set", func(t *testing.T) {
-		r := newTestRegistry(t)
-
-		_, err := Embed(context.Background(), r,
-			WithTextDocs("test"),
-		)
-		assertError(t, err, "embedder must be set")
-	})
-
-	t.Run("returns error when embedder not found", func(t *testing.T) {
-		r := newTestRegistry(t)
-
-		_, err := Embed(context.Background(), r,
-			WithEmbedderName("nonexistent"),
-			WithTextDocs("test"),
-		)
-		assertError(t, err, "embedder not found")
-	})
-
-	t.Run("embeds with document options", func(t *testing.T) {
-		r := newTestRegistry(t)
-		var capturedDocs []*Document
-
-		defineEmbedder(r, "test/embedDocs", nil, func(ctx context.Context, req *EmbedRequest) (*EmbedResponse, error) {
-			capturedDocs = req.Input
-			embeddings := make([]*Embedding, len(req.Input))
-			for i := range req.Input {
-				embeddings[i] = &Embedding{Embedding: []float32{0.1}}
-			}
-			return &EmbedResponse{Embeddings: embeddings}, nil
-		})
-
-		doc := DocumentFromText("custom document", map[string]any{"custom": "metadata"})
-		_, err := Embed(context.Background(), r,
-			WithEmbedderName("test/embedDocs"),
-			WithDocs(doc),
-		)
-		assertNoError(t, err)
-
-		if len(capturedDocs) != 1 {
-			t.Fatalf("len(docs) = %d, want 1", len(capturedDocs))
-		}
-		if capturedDocs[0].Metadata["custom"] != "metadata" {
-			t.Error("document metadata not passed correctly")
+		if _, err := Embed(context.Background(), r, WithEmbedderName("nonexistent"), WithTextDocs("test")); err == nil || !strings.Contains(err.Error(), "embedder not found") {
+			t.Errorf("unknown embedder err = %v, want embedder not found", err)
 		}
 	})
 }

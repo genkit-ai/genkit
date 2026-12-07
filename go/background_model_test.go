@@ -165,3 +165,60 @@ func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
 		t.Errorf("op.Error = %v, want it to match ErrInvalidArgument", op.Error)
 	}
 }
+
+// A background model's lifecycle methods are forwarders too, and Cancel and
+// SupportsCancel have no other coverage on the concrete type.
+func TestBackgroundModelActionLifecycleForwarders(t *testing.T) {
+	startFn := func(ctx context.Context, req *ModelRequest, _ any) (*ModelOperation, error) {
+		return &ModelOperation{ID: "op-1"}, nil
+	}
+	checkFn := func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
+		return &ModelOperation{ID: op.ID, Done: true}, nil
+	}
+
+	t.Run("without cancel", func(t *testing.T) {
+		b := NewBackgroundModel("test/no-cancel", nil, startFn, checkFn)
+		if b.SupportsCancel() {
+			t.Error("SupportsCancel() = true, want false when no cancel function is given")
+		}
+		if _, err := b.Cancel(context.Background(), &ModelOperation{ID: "op-1"}); err == nil {
+			t.Error("Cancel() error = nil, want an error when cancellation is unsupported")
+		}
+	})
+
+	t.Run("with cancel", func(t *testing.T) {
+		b := NewBackgroundModel("test/cancel", &BackgroundModelOptions{
+			Cancel: func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) {
+				return &ModelOperation{ID: op.ID, Done: true}, nil
+			},
+		}, startFn, checkFn)
+
+		if !b.SupportsCancel() {
+			t.Error("SupportsCancel() = false, want true")
+		}
+
+		op, err := b.Start(context.Background(), &ModelRequest{Messages: []*Message{NewUserTextMessage("hi")}})
+		if err != nil {
+			t.Fatalf("Start() error: %v", err)
+		}
+		if op.ID != "op-1" {
+			t.Errorf("Start() ID = %q, want %q", op.ID, "op-1")
+		}
+
+		checked, err := b.Check(context.Background(), op)
+		if err != nil {
+			t.Fatalf("Check() error: %v", err)
+		}
+		if !checked.Done {
+			t.Error("Check() Done = false, want true")
+		}
+
+		cancelled, err := b.Cancel(context.Background(), op)
+		if err != nil {
+			t.Fatalf("Cancel() error: %v", err)
+		}
+		if !cancelled.Done {
+			t.Error("Cancel() Done = false, want true")
+		}
+	})
+}

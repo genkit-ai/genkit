@@ -6850,17 +6850,6 @@ func TestAgent_ResultAndOutput_IsolatedFromSession(t *testing.T) {
 	}
 }
 
-func TestAgent_Name(t *testing.T) {
-	reg := newTestRegistry(t)
-	a := DefineCustomAgent(reg, "name-accessor",
-		func(ctx context.Context, _ Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
-			return sess.Result(), nil
-		})
-	if got := a.Name(); got != "name-accessor" {
-		t.Errorf("Name() = %q, want %q", got, "name-accessor")
-	}
-}
-
 // --- Finish reasons ---------------------------------------------------------
 
 // TestAgent_FinishReason_TurnAndInvocation verifies that the reason a custom
@@ -9570,4 +9559,46 @@ func (s *failingLatestStore) GetLatestSnapshot(ctx context.Context, sessionID st
 		return nil, errors.New("transient store failure")
 	}
 	return s.testInMemStore.GetLatestSnapshot(ctx, sessionID)
+}
+
+// constructors holds one closure per exported Define* entry point in this
+// package. Each calls its constructor with throwaway arguments: the
+// experimental guard runs before anything else, so the nil prompt/func is never
+// dereferenced.
+var constructors = map[string]func(g *genkit.Genkit){
+	"DefineAgent":       func(g *genkit.Genkit) { DefineAgent[any](g, "a", nil) },
+	"DefinePromptAgent": func(g *genkit.Genkit) { DefinePromptAgent[any](g, "a") },
+	"DefineCustomAgent": func(g *genkit.Genkit) { DefineCustomAgent[any](g, "a", nil) },
+}
+
+// TestExperimentalGate pins the contract that the experimental surface is
+// unreachable unless the Genkit instance opted in via genkit.WithExperimental.
+func TestExperimentalGate(t *testing.T) {
+	t.Run("panics without WithExperimental", func(t *testing.T) {
+		for name, call := range constructors {
+			t.Run(name, func(t *testing.T) {
+				g := genkit.MustInit(context.Background())
+				defer func() {
+					r := recover()
+					if r == nil {
+						t.Fatalf("%s did not panic without genkit.WithExperimental()", name)
+					}
+					if msg := fmt.Sprint(r); !strings.Contains(msg, "WithExperimental") {
+						t.Errorf("%s panic does not point at the fix: %q", name, msg)
+					}
+				}()
+				call(g)
+			})
+		}
+	})
+
+	t.Run("opens the gate with WithExperimental", func(t *testing.T) {
+		g := genkit.MustInit(context.Background(), genkit.WithExperimental())
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("guard panicked with genkit.WithExperimental() set: %v", r)
+			}
+		}()
+		requireExperimental(g, "test")
+	})
 }

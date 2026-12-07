@@ -3838,3 +3838,83 @@ func (c *AgentConnection[State]) Output() (*AgentOutput[State], error) {
 func (c *AgentConnection[State]) Done() <-chan struct{} {
 	return c.conn.Done()
 }
+
+// requireExperimental panics unless g was initialized with
+// [genkit.WithExperimental]. Every constructor in this package calls it before
+// registering anything, so the experimental surface is unreachable until the
+// caller has explicitly opted in. fn is the name of the calling constructor and
+// is woven into the panic message to make it actionable.
+func requireExperimental(g *genkit.Genkit, fn string) {
+	if enabled, _ := genkit.LookupValue(g, base.ExperimentalKey).(bool); enabled {
+		return
+	}
+	panic(fmt.Sprintf(
+		"genkitx.%s: experimental features are not enabled. "+
+			"Pass genkit.WithExperimental() to genkit.Init() before using the genkitx surface.\n\n"+
+			"These features are in preview and/or under active development, so their APIs may have "+
+			"breaking or backward-incompatible changes between minor releases.",
+		fn))
+}
+
+// InlinePrompt is an inline prompt definition for an agent: the list of
+// [genkit.PromptOption] values that configure the agent's prompt. Pass one to
+// [DefineAgent], which registers the prompt under the agent's name:
+//
+//	agent := genkitx.DefineAgent(g, "pirate",
+//		genkitx.InlinePrompt{
+//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithSystem("You are a sarcastic pirate."),
+//		},
+//		genkitx.WithSessionStore(store),
+//	)
+//
+// Any option [genkit.DefinePrompt] accepts is valid here; see its documentation
+// for the full list. To give the template a default render input, include
+// [genkit.WithInputType] among the options. For an agent backed by a prompt already
+// in the registry (e.g. one defined via [genkit.DefinePrompt] or loaded from a
+// .prompt file), use [DefinePromptAgent] instead, which takes no InlinePrompt.
+//
+// The options are registered as a prompt whose definition is visible as JSON
+// (to the Dev UI and other runtimes). [genkit.WithUse] accepts any middleware,
+// including an [genkit.MiddlewareFunc] closure, which runs on this process's
+// turns but cannot be replayed from that JSON; see [genkit.MiddlewareFunc].
+//
+// The session's conversation is handed to the prompt on every turn, under the
+// usual placement rules: a prompt that sets [genkit.WithMessages],
+// [genkit.WithMessagesTemplate], or [genkit.WithMessagesFn] must place it with
+// {{history}} or [genkit.HistoryFromContext], which is what lets an agent trim or
+// summarize its own history. One that sets none of them, the common case, has
+// it placed between the system message and the user prompt.
+type InlinePrompt []genkit.PromptOption
+
+// AgentRef refers to an agent by name, optionally carrying a description. It is
+// the agent analog of [genkit.ModelRef] / [genkit.ToolName]: a small, JSON-serializable
+// value that names an agent for resolution against a registry. Like those, it
+// resolves by name (the path the Dev UI, HTTP serving, and ListAgents all use),
+// so the referenced agent must be registered wherever the ref is consumed.
+//
+// Build one by name with a struct literal, or derive it from an agent value
+// with [Agent.Ref], which fills in the name and description so callers need not
+// restate either:
+//
+//	genkitx.AgentRef{Name: "researcher"}
+//	coderAgent.Ref()
+type AgentRef struct {
+	// Name identifies the agent, resolved as /agent/<Name>. Required.
+	Name string `json:"name" jsonschema_description:"Name of the agent. Resolved as /agent/<Name>. Required."`
+	// Description is a human-readable description used by consumers that list
+	// agents (e.g. the agents middleware's system prompt). [Agent.Ref] fills it
+	// from the agent's descriptor. Optional.
+	Description string `json:"description,omitempty" jsonschema_description:"Human-readable description used by consumers that list agents. Overrides the description discovered from the registry."`
+}
+
+// Ref returns an [AgentRef] for this agent, capturing its name and description
+// so callers can reference it without restating either, and without a name
+// string that can drift from the agent. Resolution remains by name, so the
+// agent must be registered (as [DefineAgent] does) wherever the ref is used.
+func (a *Agent[State]) Ref() AgentRef {
+	return AgentRef{
+		Name:        a.Name(),
+		Description: a.Desc().Description,
+	}
+}

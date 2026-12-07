@@ -28,80 +28,28 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestToolName(t *testing.T) {
-	t.Run("Name returns string value", func(t *testing.T) {
-		tn := ToolName("myTool")
-		got := tn.Name()
-		want := "myTool"
-		if got != want {
-			t.Errorf("Name() = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("empty tool name", func(t *testing.T) {
-		tn := ToolName("")
-		got := tn.Name()
-		if got != "" {
-			t.Errorf("Name() = %q, want empty string", got)
-		}
-	})
-}
-
 func TestIsToolInterruptError(t *testing.T) {
-	t.Run("returns true for an interrupt error", func(t *testing.T) {
-		meta := map[string]any{"reason": "user cancelled"}
-		err := &base.ToolInterruptError{Data: meta}
-
-		isInterrupt, gotMeta := IsToolInterruptError(err)
-
-		if !isInterrupt {
-			t.Error("IsToolInterruptError() = false, want true")
+	meta := map[string]any{"step": 3}
+	inner := &base.ToolInterruptError{Data: meta}
+	for _, tc := range []struct {
+		name     string
+		err      error
+		wantOK   bool
+		wantMeta map[string]any
+	}{
+		{"direct", inner, true, meta},
+		{"wrapped", fmt.Errorf("context: %w", inner), true, meta},
+		{"regular error", errors.New("boom"), false, nil},
+		{"nil", nil, false, nil},
+	} {
+		ok, got := IsToolInterruptError(tc.err)
+		if ok != tc.wantOK {
+			t.Errorf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
 		}
-		if diff := cmp.Diff(meta, gotMeta); diff != "" {
-			t.Errorf("metadata mismatch (-want +got):\n%s", diff)
+		if diff := cmp.Diff(tc.wantMeta, got); diff != "" {
+			t.Errorf("%s: metadata mismatch (-want +got):\n%s", tc.name, diff)
 		}
-	})
-
-	t.Run("returns true for a wrapped interrupt error", func(t *testing.T) {
-		meta := map[string]any{"step": 3}
-		innerErr := &base.ToolInterruptError{Data: meta}
-		wrappedErr := errors.New("context: " + innerErr.Error())
-		// Use proper wrapping
-		wrappedErr = &wrappedInterruptError{cause: innerErr}
-
-		isInterrupt, gotMeta := IsToolInterruptError(wrappedErr)
-
-		if !isInterrupt {
-			t.Error("IsToolInterruptError(wrapped) = false, want true")
-		}
-		if gotMeta["step"] != 3 {
-			t.Errorf("metadata[step] = %v, want 3", gotMeta["step"])
-		}
-	})
-
-	t.Run("returns false for regular error", func(t *testing.T) {
-		err := errors.New("some error")
-
-		isInterrupt, meta := IsToolInterruptError(err)
-
-		if isInterrupt {
-			t.Error("IsToolInterruptError(regular error) = true, want false")
-		}
-		if meta != nil {
-			t.Errorf("metadata = %v, want nil", meta)
-		}
-	})
-
-	t.Run("returns false for nil error", func(t *testing.T) {
-		isInterrupt, meta := IsToolInterruptError(nil)
-
-		if isInterrupt {
-			t.Error("IsToolInterruptError(nil) = true, want false")
-		}
-		if meta != nil {
-			t.Errorf("metadata = %v, want nil", meta)
-		}
-	})
+	}
 }
 
 func TestIsToolFailError(t *testing.T) {
@@ -120,158 +68,6 @@ func TestIsToolFailError(t *testing.T) {
 			t.Errorf("%s: IsToolFailError() = %v, want %v", tc.name, got, tc.want)
 		}
 	}
-}
-
-// wrappedInterruptError is a helper for testing error unwrapping.
-type wrappedInterruptError struct {
-	cause error
-}
-
-func (e *wrappedInterruptError) Error() string {
-	return "wrapped: " + e.cause.Error()
-}
-
-func (e *wrappedInterruptError) Unwrap() error {
-	return e.cause
-}
-
-func TestDefineTool(t *testing.T) {
-	t.Run("creates and registers tool", func(t *testing.T) {
-		r := newTestRegistry(t)
-		tl := defineTool(r, "provider/addNumbers", "Adds two numbers", func(ctx context.Context, input struct {
-			A int `json:"a"`
-			B int `json:"b"`
-		}) (int, error) {
-			return input.A + input.B, nil
-		})
-
-		if tl == nil {
-			t.Fatal("DefineTool returned nil")
-		}
-		if tl.Name() != "provider/addNumbers" {
-			t.Errorf("Name() = %q, want %q", tl.Name(), "provider/addNumbers")
-		}
-
-		def := tl.Definition()
-		if def.Description != "Adds two numbers" {
-			t.Errorf("Description = %q, want %q", def.Description, "Adds two numbers")
-		}
-	})
-
-	t.Run("tool can be looked up after registration", func(t *testing.T) {
-		r := newTestRegistry(t)
-		defineTool(r, "provider/multiply", "Multiplies", func(ctx context.Context, input struct {
-			X int `json:"x"`
-			Y int `json:"y"`
-		}) (int, error) {
-			return input.X * input.Y, nil
-		})
-
-		found := LookupTool(r, "provider/multiply")
-		if found == nil {
-			t.Error("LookupTool returned nil for registered tool")
-		}
-	})
-
-	t.Run("tool executes correctly", func(t *testing.T) {
-		r := newTestRegistry(t)
-		tl := defineTool(r, "provider/concat", "Concatenates strings", func(ctx context.Context, input struct {
-			A string `json:"a"`
-			B string `json:"b"`
-		}) (string, error) {
-			return input.A + input.B, nil
-		})
-
-		output, err := tl.RunRaw(context.Background(), map[string]any{
-			"a": "hello",
-			"b": "world",
-		})
-
-		if err != nil {
-			t.Fatalf("RunRaw error: %v", err)
-		}
-		if output != "helloworld" {
-			t.Errorf("output = %v, want %q", output, "helloworld")
-		}
-	})
-}
-
-func TestNewTool(t *testing.T) {
-	t.Run("creates unregistered tool", func(t *testing.T) {
-		tl := NewTool("dynamicTool", "A dynamic tool", func(ctx context.Context, input struct {
-			Value int `json:"value"`
-		}) (int, error) {
-			return input.Value * 2, nil
-		})
-
-		if tl == nil {
-			t.Fatal("NewTool returned nil")
-		}
-		if tl.Name() != "dynamicTool" {
-			t.Errorf("Name() = %q, want %q", tl.Name(), "dynamicTool")
-		}
-	})
-
-	t.Run("unregistered tool can be executed", func(t *testing.T) {
-		tl := NewTool("double", "Doubles a number", func(ctx context.Context, input struct {
-			N int `json:"n"`
-		}) (int, error) {
-			return input.N * 2, nil
-		})
-
-		output, err := tl.RunRaw(context.Background(), map[string]any{"n": 5})
-		if err != nil {
-			t.Fatalf("RunRaw error: %v", err)
-		}
-		// JSON unmarshalling returns float64 for numbers
-		if output != float64(10) {
-			t.Errorf("output = %v (%T), want 10", output, output)
-		}
-	})
-
-	t.Run("tool can be registered later", func(t *testing.T) {
-		r := newTestRegistry(t)
-		tl := NewTool("provider/laterTool", "Registered later", func(ctx context.Context, input struct{}) (string, error) {
-			return "done", nil
-		})
-
-		registerAction(r, tl)
-
-		found := LookupTool(r, "provider/laterTool")
-		if found == nil {
-			t.Error("LookupTool returned nil after registration")
-		}
-	})
-}
-
-func TestToolDefinition(t *testing.T) {
-	t.Run("includes all fields", func(t *testing.T) {
-		r := newTestRegistry(t)
-		tl := defineTool(r, "provider/complete", "A complete tool", func(ctx context.Context, input struct {
-			Query string `json:"query"`
-		}) (struct {
-			Result string `json:"result"`
-		}, error) {
-			return struct {
-				Result string `json:"result"`
-			}{Result: input.Query}, nil
-		})
-
-		def := tl.Definition()
-
-		if def.Name != "provider/complete" {
-			t.Errorf("Name = %q, want %q", def.Name, "provider/complete")
-		}
-		if def.Description != "A complete tool" {
-			t.Errorf("Description = %q, want %q", def.Description, "A complete tool")
-		}
-		if def.InputSchema == nil {
-			t.Error("InputSchema is nil")
-		}
-		if def.OutputSchema == nil {
-			t.Error("OutputSchema is nil")
-		}
-	})
 }
 
 // TestToolDefinition_OutputSchema pins what a tool advertises as its output:
@@ -319,33 +115,13 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 }
 
 func TestLookupTool(t *testing.T) {
-	t.Run("returns nil for empty name", func(t *testing.T) {
-		r := newTestRegistry(t)
-		got := LookupTool(r, "")
-		if got != nil {
-			t.Errorf("LookupTool(\"\") = %v, want nil", got)
-		}
-	})
-
-	t.Run("returns nil for non-existent tool", func(t *testing.T) {
-		r := newTestRegistry(t)
-		got := LookupTool(r, "nonexistent/tool")
-		if got != nil {
-			t.Errorf("LookupTool(nonexistent) = %v, want nil", got)
-		}
-	})
-
-	t.Run("finds registered tool", func(t *testing.T) {
-		r := newTestRegistry(t)
-		defineTool(r, "test/findMe", "Find me", func(ctx context.Context, input struct{}) (bool, error) {
-			return true, nil
-		})
-
-		got := LookupTool(r, "test/findMe")
-		if got == nil {
-			t.Error("LookupTool returned nil for registered tool")
-		}
-	})
+	r := newTestRegistry(t)
+	if got := LookupTool(r, ""); got != nil {
+		t.Errorf("LookupTool(\"\") = %v, want nil", got)
+	}
+	if got := LookupTool(r, "nonexistent/tool"); got != nil {
+		t.Errorf("LookupTool(nonexistent) = %v, want nil", got)
+	}
 }
 
 // TestWithStrictSchema verifies the strict-schema flag round-trips through

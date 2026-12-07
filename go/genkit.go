@@ -14,7 +14,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Package genkit provides Genkit functionality for application developers.
+// Run the npm script that generates JSON Schemas from the zod types
+// in the *.ts files. It writes the result to genkit-tools/genkit-schema.json
+//go:generate npm --prefix ../genkit-tools run export:schemas
+
+// Run the Go code generator on the file just created.
+//go:generate go run ./internal/cmd/jsonschemagen -outdir . -config schemas.config ../genkit-tools/genkit-schema.json .
+
 package genkit
 
 import (
@@ -31,10 +37,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/internal"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/schema"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
@@ -1184,3 +1192,123 @@ func ListResources(g *Genkit) []*Resource {
 	}
 	return resources
 }
+
+// Version returns the version of the Genkit module the running program was
+// built with, without the "v" prefix (for example "2.1.0"). It is read from
+// the binary's build info, so it follows the program's go.mod. It is "dev"
+// when Genkit is built from source: from within its own repository, or
+// through a directory replace directive.
+func Version() string {
+	return internal.Version
+}
+
+// Plugin is the interface implemented by types that extend Genkit's functionality.
+// Plugins are typically used to integrate external services like model providers,
+// vector databases, or monitoring tools.
+// They are registered and initialized via genkit.WithPlugins during genkit.Init.
+type Plugin interface {
+	// Name returns the unique identifier for the plugin.
+	// This name is used for registration and lookup.
+	Name() string
+	// Init initializes the plugin and returns the actions to register. It is
+	// called once during genkit.Init, which fails with any error it returns.
+	// Report configuration problems, such as a missing API key, as errors.
+	Init(ctx context.Context) ([]AnyAction, error)
+}
+
+// DynamicPlugin is a [Plugin] that can dynamically resolve actions.
+type DynamicPlugin interface {
+	Plugin
+	// ListActions returns descriptors of the actions the plugin can resolve
+	// to [AnyAction]s. It may call the provider's API, for example to list its
+	// models. When it returns an error, the descriptors it returns with the
+	// error are still listed, so a plugin can report a failed listing and
+	// still describe the actions it knows without one.
+	ListActions(ctx context.Context) ([]ActionDesc, error)
+	// ResolveAction resolves an action type and ID to an [AnyAction]. id is the
+	// bare action ID: the registry has already parsed the key and matched the
+	// provider to this plugin, so the prefix is gone by the time it arrives.
+	// It returns nil when the plugin does not serve the action.
+	//
+	// ResolveAction only builds the action. It has no context and must not
+	// call the network: the provider decides whether an ID exists when the
+	// action runs, with the request's context.
+	//
+	// The registry registers the returned action and then looks up the
+	// requested key, so the action's registration may cover sibling keys beyond
+	// the requested one. In particular, an action bundle (e.g. a background
+	// action, whose registration covers its start, check, and cancel actions)
+	// is the correct return value for a request for any of its component types;
+	// do not hand-roll a standalone action per component type.
+	ResolveAction(atype ActionType, id string) AnyAction
+}
+
+// Failure modes generation reports. Match them with errors.Is rather than by
+// inspecting message text:
+//
+//	if errors.Is(err, genkit.ErrMaxTurnsExceeded) { ... }
+//
+// Each also matches the base sentinel it derives from, so
+// errors.Is(err, status.ErrNotFound) still catches a missing model or tool.
+var (
+	// ErrModelNotFound means the named model is not registered. Usually the
+	// providing plugin is missing from genkit.Init.
+	ErrModelNotFound = status.ErrNotFound.Subtype("model not found")
+
+	// ErrToolNotFound means the named tool is not registered, either on the
+	// request or in the registry the model's tool call resolved against.
+	ErrToolNotFound = status.ErrNotFound.Subtype("tool not found")
+
+	// ErrMaxTurnsExceeded means the tool-calling loop hit its turn limit before
+	// the model produced a final response. Raise the limit with WithMaxTurns, or
+	// look for a tool the model keeps retrying. The loop's partial
+	// [ModelResponse] rides alongside this error (see [Generate]).
+	ErrMaxTurnsExceeded = status.ErrAborted.Subtype("max turns exceeded")
+
+	// ErrBudgetExceeded means a limit on what the run may consume, such as a
+	// token budget that middleware enforces, stopped the run. Like
+	// [ErrMaxTurnsExceeded], it is a limit the caller set, so the loop's
+	// partial [ModelResponse] reports [FinishReasonAborted], not
+	// [FinishReasonFailed].
+	ErrBudgetExceeded = status.ErrAborted.Subtype("budget exceeded")
+
+	// ErrToolFailed means a tool returned an error or produced output that does
+	// not match its declared schema. The tool's own error is wrapped, so
+	// errors.Is and errors.As still reach it; the status is INTERNAL because a
+	// tool's failure is not a failure of the caller's request. The loop's
+	// partial [ModelResponse] rides alongside this error (see [Generate]).
+	//
+	// A tool that stopped because the call's context ended is not a tool
+	// failure: that error carries CANCELLED instead, so the partial response
+	// reports [FinishReasonAborted].
+	ErrToolFailed = status.ErrInternal.Subtype("tool failed")
+
+	// ErrUnsupportedByModel means the request used a capability the model does
+	// not advertise (media, tools, tool choice, a system role, ...).
+	ErrUnsupportedByModel = status.ErrInvalidArgument.Subtype("unsupported by model")
+
+	// ErrInvalidPart means a Part is malformed for the operation at hand: the
+	// wrong kind, missing a required field, or carrying a field its kind does
+	// not allow.
+	ErrInvalidPart = status.ErrInvalidArgument.Subtype("invalid part")
+
+	// ErrInputTypeMismatch means a prompt's input could not be interpreted as
+	// the type a content function declared, so the function was never called.
+	// The input may have come from [WithInput], the default recorded by
+	// [WithInputType], or the wire.
+	ErrInputTypeMismatch = status.ErrInvalidArgument.Subtype("input type mismatch")
+
+	// ErrUnresolvedToolRequest means a resumed generation left an interrupted
+	// tool request without a Respond or Restart directive.
+	ErrUnresolvedToolRequest = status.ErrInvalidArgument.Subtype("unresolved tool request")
+
+	// ErrGenerationBlocked means the provider refused to generate, which is
+	// usually a safety filter firing. Only the typed helpers report it
+	// ([GenerateData], [GenerateDataStream], [DataPrompt.Execute],
+	// [DataPrompt.ExecuteStream]): a refusal cannot produce the value they
+	// promise, so returning a zero value with no error would read as success.
+	// [Generate] still hands the response back unwrapped, so read
+	// FinishReason there. The status is FAILED_PRECONDITION, matching the
+	// GenerationBlockedError that JS and Python raise on the same event.
+	ErrGenerationBlocked = status.ErrFailedPrecondition.Subtype("generation blocked")
+)

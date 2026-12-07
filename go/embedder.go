@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -258,4 +259,34 @@ func Embed(ctx context.Context, g *Genkit, opts ...EmbedderOption) (*EmbedRespon
 	}
 
 	return e.Embed(ctx, req)
+}
+
+// Overlay returns o with every field set in override replacing o's. A field
+// left at its zero value in override keeps o's.
+func (o EmbedderOptions) Overlay(override EmbedderOptions) EmbedderOptions {
+	if override.ConfigSchema != nil {
+		o.ConfigSchema = override.ConfigSchema
+	}
+	if override.Label != "" {
+		o.Label = override.Label
+	}
+	if override.Supports != nil {
+		o.Supports = override.Supports
+	}
+	if override.Dimensions != 0 {
+		o.Dimensions = override.Dimensions
+	}
+	if override.Metadata != nil {
+		o.Metadata = override.Metadata
+	}
+	return o
+}
+
+func cloneEmbedderSupports(s *EmbedderSupports) *EmbedderSupports {
+	if s == nil {
+		return &EmbedderSupports{}
+	}
+	c := *s
+	c.Input = slices.Clone(s.Input)
+	return &c
 }

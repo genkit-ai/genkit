@@ -388,3 +388,93 @@ func restartPart(p *Part, resume, newInput any) *Part {
 func respondPart(p *Part, output any, metadata map[string]any) *Part {
 	return newResponsePart(p, output, metadata)
 }
+
+// Test-local define helpers: New* + registerAction in one call.
+
+func defineAction[In, Out any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn ActionFunc[In, Out]) *Action[In, Out, struct{}] {
+	a := NewAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registerAction(r, a)
+	return a
+}
+
+func defineStreamingAction[In, Out, Stream any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn StreamingActionFunc[In, Out, Stream]) *Action[In, Out, Stream] {
+	a := NewStreamingAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registerAction(r, a)
+	return a
+}
+
+func defineBackgroundAction[In, Out any](r *Genkit, name string, atype ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
+	a := newBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
+	registerAction(r, a)
+	return a
+}
+
+func newBackgroundAction[In, Out any](name string, atype ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
+	return NewBackgroundAction(atype, name, &BackgroundActionOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
+}
+
+func defineFlow[In, Out any](r *Genkit, name string, fn ActionFunc[In, Out]) *Flow[In, Out, struct{}] {
+	f := NewFlow(name, fn)
+	registerAction(r, f)
+	return f
+}
+
+func defineStreamingFlow[In, Out, Stream any](r *Genkit, name string, fn StreamingActionFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
+	f := NewStreamingFlow(name, fn)
+	registerAction(r, f)
+	return f
+}
+
+func defineModel(r *Genkit, name string, opts *ModelOptions, fn modelFunc) *Model {
+	m := NewModel(name, opts, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return fn(ctx, req, cb)
+	})
+	registerAction(r, m)
+	return m
+}
+
+func defineEmbedder(r *Genkit, name string, opts *EmbedderOptions, fn func(context.Context, *EmbedRequest) (*EmbedResponse, error)) *Embedder {
+	e := NewEmbedder(name, opts, func(ctx context.Context, req *EmbedRequest, _ any) (*EmbedResponse, error) {
+		return fn(ctx, req)
+	})
+	registerAction(r, e)
+	return e
+}
+
+func defineTool[In, Out any](r *Genkit, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
+	t := NewTool(name, description, fn, opts...)
+	registerAction(r, t)
+	return t
+}
+
+// defineMultipartTool registers a tool made by [newMultipartTool].
+func defineMultipartTool[In any](r *Genkit, name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+	t := newMultipartTool(name, description, fn, opts...)
+	registerAction(r, t)
+	return t
+}
+
+// newMultipartTool makes a tool that builds its whole response envelope,
+// splitting it the way a tool does through the tool verbs: the output is
+// returned, and the content and metadata are attached to the call.
+func newMultipartTool[In any](name, description string, fn func(context.Context, In) (*MultipartToolResponse, error), opts ...ToolOption) *Tool[In, any] {
+	return NewTool(name, description, func(ctx context.Context, in In) (any, error) {
+		resp, err := fn(ctx, in)
+		if err != nil || resp == nil {
+			return nil, err
+		}
+		if sink := base.ToolPartSinkKey.FromContext(ctx); sink != nil {
+			for _, p := range resp.Content {
+				sink.Add(p)
+			}
+			sink.AddMetadata(resp.Metadata)
+		}
+		return resp.Output, nil
+	}, opts...)
+}
+
+func defineResource(r *Genkit, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
+	res := NewResource(name, opts, fn)
+	registerAction(r, res)
+	return res
+}
