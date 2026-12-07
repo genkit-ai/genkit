@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/google/go-cmp/cmp"
 )
@@ -235,7 +237,7 @@ func TestNewTool(t *testing.T) {
 			return "done", nil
 		})
 
-		tl.Register(r)
+		registry.Register(r, tl)
 
 		found := LookupTool(r, "provider/laterTool")
 		if found == nil {
@@ -418,7 +420,7 @@ func TestWithStrictSchema(t *testing.T) {
 		)
 		check(false)(t, tl)
 
-		tl.Register(r)
+		registry.Register(r, tl)
 		found := LookupTool(r, "strict/dynamic-false")
 		if found == nil {
 			t.Fatal("LookupTool returned nil")

@@ -20,7 +20,8 @@ import (
 	"context"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
@@ -37,14 +38,14 @@ func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
 	}
 }
 
-func defineTestModel(r api.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
+func defineTestModel(r core.Registry, name string, opts *ai.ModelOptions, fn untypedModelFunc) *ai.Model {
 	m := ai.NewModel(name, opts, withAnyConfig(fn))
-	m.Register(r)
+	registry.Register(r, m)
 	return m
 }
 
-func defineTestTool[In, Out any](r api.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
+func defineTestTool[In, Out any](r core.Registry, name, description string, fn ai.ToolFunc[In, Out], opts ...ai.ToolOption) *ai.Tool[In, Out] {
 	t := ai.NewTool(name, description, fn, opts...)
-	t.Register(r)
+	registry.Register(r, t)
 	return t
 }

@@ -26,7 +26,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
@@ -672,19 +671,19 @@ func waitSnapshot[State any](
 // newSnapshotActions creates the agent's companion actions, without
 // registering them, when the agent has a [SessionStore] configured:
 //
-//   - The agent's name under [api.ActionTypeAgentSnapshot] — getSnapshot,
+//   - The agent's name under [core.ActionTypeAgentSnapshot] — getSnapshot,
 //     the remote counterpart to [SnapshotReader.GetSnapshot] (by snapshot
 //     ID) and [SnapshotReader.GetLatestSnapshot] (by session ID) for Dev UI
 //     and non-Go clients. Local Go callers use the store reference directly.
 //
-//   - The agent's name under [api.ActionTypeAgentWait] — waitForSnapshot,
+//   - The agent's name under [core.ActionTypeAgentWait] — waitForSnapshot,
 //     getSnapshot's blocking counterpart: it resolves the same request and
 //     returns once the snapshot settles, or as it stands once maxWait passes
 //     (see [WithMaxSnapshotWait]). It is how a caller that holds only actions
 //     follows a detached invocation without re-dispatching a read per tick,
 //     which is one call and one span per maxWait instead of a stream of them.
 //
-//   - The agent's name under [api.ActionTypeAgentAbort] — abort,
+//   - The agent's name under [core.ActionTypeAgentAbort] — abort,
 //     created only when the store also implements [SnapshotSubscriber], so the
 //     runtime can react to the abort it writes via SaveSnapshot.
 //
@@ -694,7 +693,7 @@ func waitSnapshot[State any](
 // aligned with what the agent can actually do.
 //
 // The [Agent] retains the returned actions (an absent one is nil) and
-// registers them alongside its run action; see [Agent.Register],
+// registers them alongside its run action; see
 // [Agent.GetSnapshotAction], [Agent.WaitForSnapshotAction], and
 // [Agent.AbortAction].
 func newSnapshotActions[State any](
@@ -702,16 +701,16 @@ func newSnapshotActions[State any](
 	store SessionStore[State],
 	transform StateTransform[State],
 	maxWait time.Duration,
-) (getSnapshot, waitForSnapshot, abort api.Action) {
+) (getSnapshot, waitForSnapshot, abort core.AnyAction) {
 	if store == nil {
 		return nil, nil, nil
 	}
 	if maxWait <= 0 {
 		maxWait = defaultMaxSnapshotWait
 	}
-	getSnapshotKey := api.KeyFromName(api.ActionTypeAgentSnapshot, agentName)
-	waitKey := api.KeyFromName(api.ActionTypeAgentWait, agentName)
-	getSnapshotAction := core.NewAction(api.ActionTypeAgentSnapshot, agentName, nil,
+	getSnapshotKey := core.KeyFromName(core.ActionTypeAgentSnapshot, agentName)
+	waitKey := core.KeyFromName(core.ActionTypeAgentWait, agentName)
+	getSnapshotAction := core.NewAction(core.ActionTypeAgentSnapshot, agentName, nil,
 		func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[State], error) {
 			if err := checkGetSnapshotRequest(req); err != nil {
 				return nil, err
@@ -729,7 +728,7 @@ func newSnapshotActions[State any](
 	// does on a read. One request holds for at most maxWait, so a long task
 	// does not outlive a proxy's or a platform's request timeout: the caller
 	// asks again.
-	waitAction := core.NewAction(api.ActionTypeAgentWait, agentName, nil,
+	waitAction := core.NewAction(core.ActionTypeAgentWait, agentName, nil,
 		func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[State], error) {
 			if err := checkWaitRequest(req); err != nil {
 				return nil, err
@@ -743,7 +742,7 @@ func newSnapshotActions[State any](
 		// abort lifecycle is unsupported; don't surface the action.
 		return getSnapshotAction, waitAction, nil
 	}
-	abortAction := core.NewAction(api.ActionTypeAgentAbort, agentName, nil,
+	abortAction := core.NewAction(core.ActionTypeAgentAbort, agentName, nil,
 		func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 			if err := checkAbortRequest(req); err != nil {
 				return nil, err
@@ -764,7 +763,7 @@ func newSnapshotActions[State any](
 
 // checkGetSnapshotRequest, checkWaitRequest, and checkAbortRequest reject a
 // snapshot companion request that names no snapshot, for the companions an
-// agent defines and the ones [AgentHandle.Register] forwards alike.
+// agent defines and the ones [DefineRemoteAgent] forwards alike.
 func checkGetSnapshotRequest(req *GetSnapshotRequest) error {
 	if req == nil || (req.SnapshotID == "" && req.SessionID == "") {
 		return status.PublicErrorf(status.ErrInvalidArgument, "getSnapshot: snapshotId or sessionId is required")

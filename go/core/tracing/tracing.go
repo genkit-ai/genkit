@@ -29,7 +29,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"go.opentelemetry.io/otel/attribute"
@@ -426,7 +425,7 @@ func (sm *spanMetadata) hasChildPanic(r any) bool {
 // so dev keeps the bytes.
 func ioAttrJSON(v any) string {
 	s := base.JSONString(v)
-	if api.CurrentEnvironment() == api.EnvironmentDev {
+	if base.CurrentEnvironment() == base.EnvironmentDev {
 		return s
 	}
 	return redactInlineMedia(s)

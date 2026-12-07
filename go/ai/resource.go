@@ -25,8 +25,9 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/yosida95/uritemplate/v3"
 )
 
@@ -117,14 +118,21 @@ type ResourceFunc = func(context.Context, *ResourceInput) (*ResourceOutput, erro
 // [FindMatchingResource]. Pass it to [WithResources] to make it available
 // during generation.
 //
-// It implements [api.Action].
+// It implements [core.AnyAction].
 type Resource struct {
+	regBinder
 	action *core.Action[*ResourceInput, *ResourceOutput, struct{}] // named, not embedded; see Model
+}
+
+func newResourceHandle(action *core.Action[*ResourceInput, *ResourceOutput, struct{}]) *Resource {
+	h := &Resource{action: action}
+	h.regBinder = base.NewRegisterBinder(h, func(r any) { registry.Register(r.(core.Registry), action) })
+	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type
 // rather than at a call site.
-var _ api.Action = (*Resource)(nil)
+var _ core.AnyAction = (*Resource)(nil)
 
 // Name returns the registry name of the resource, or "" for a nil resource.
 func (r *Resource) Name() string {
@@ -134,27 +142,23 @@ func (r *Resource) Name() string {
 	return r.action.Name()
 }
 
-// Register registers the resource with reg, making it available to lookups
-// and to the Dev UI.
-func (r *Resource) Register(reg api.Registry) { r.action.Register(reg) }
-
 // Desc returns the resource's action descriptor: its name, schemas, and
 // metadata.
-func (r *Resource) Desc() api.ActionDesc { return r.action.Desc() }
+func (r *Resource) Desc() core.ActionDesc { return r.action.Desc() }
 
 // RunJSON runs the resource with a JSON-encoded [ResourceInput] and returns the
 // JSON-encoded [ResourceOutput]. The framework calls it to serve the resource;
 // application code calls [Resource.Execute].
-func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
 	return r.action.RunJSON(ctx, input, cb)
 }
 
-// NewResource creates a resource but does not register it in the registry.
-// It can be registered later via the Register method.
+// NewResource creates a resource without registering it.
+// Register it later with genkit.RegisterAction, or pass it per call via [WithResources].
 func NewResource(name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
 	metadata := resourceMetadata(name, opts)
 	metadata["dynamic"] = true
-	return &Resource{action: core.NewAction(api.ActionTypeResource, name, &core.ActionOptions{Metadata: metadata}, fn)}
+	return newResourceHandle(core.NewAction(core.ActionTypeResource, name, &core.ActionOptions{Metadata: metadata}, fn))
 }
 
 // resourceMetadata creates the metadata common to both DefineResource and NewResource.
@@ -172,7 +176,7 @@ func resourceMetadata(name string, opts *ResourceOptions) map[string]any {
 
 	// Create metadata with resource-specific information
 	metadata := map[string]any{
-		"type":        api.ActionTypeResource,
+		"type":        core.ActionTypeResource,
 		"name":        name,
 		"description": opts.Description,
 		"resource": map[string]any{
@@ -245,10 +249,10 @@ func (r *Resource) Execute(ctx context.Context, input *ResourceInput) (*Resource
 }
 
 // FindMatchingResource finds a resource that matches the given URI.
-func FindMatchingResource(r api.Registry, uri string) (*Resource, *ResourceInput, error) {
+func FindMatchingResource(r core.Registry, uri string) (*Resource, *ResourceInput, error) {
 	for _, a := range r.ListActions() {
 		if action, ok := a.(*core.Action[*ResourceInput, *ResourceOutput, struct{}]); ok {
-			res := &Resource{action: action}
+			res := newResourceHandle(action)
 			if res.Matches(uri) {
 				variables, err := res.ExtractVariables(uri)
 				if err != nil {
@@ -263,10 +267,10 @@ func FindMatchingResource(r api.Registry, uri string) (*Resource, *ResourceInput
 }
 
 // LookupResource looks up the resource in the registry by provided name and returns it.
-func LookupResource(r api.Registry, name string) *Resource {
-	action := core.ResolveActionFor[*ResourceInput, *ResourceOutput, struct{}](r, api.ActionTypeResource, name)
+func LookupResource(r core.Registry, name string) *Resource {
+	action := registry.ResolveActionFor[*ResourceInput, *ResourceOutput, struct{}](r, core.ActionTypeResource, name)
 	if action == nil {
 		return nil
 	}
-	return &Resource{action: action}
+	return newResourceHandle(action)
 }

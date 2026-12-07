@@ -29,7 +29,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -79,7 +79,7 @@ func ClientMessage(err error) (msg string, own bool) {
 	switch {
 	case public:
 		return msg, true
-	case api.CurrentEnvironment() == api.EnvironmentDev:
+	case base.CurrentEnvironment() == base.EnvironmentDev:
 		if err != nil {
 			return err.Error(), true
 		}
@@ -126,7 +126,7 @@ const SSEDataPrefix = "data: "
 
 // RemoteAgentMetadataKey is the action descriptor metadata key that marks an
 // agent action as a proxy for an agent in another process (see
-// AgentHandle.Register in ai/exp). Code that serves every registered agent
+// DefineRemoteAgent in ai/exp). Code that serves every registered agent
 // skips such actions, so a server does not expose another service's agent
 // with its own credentials.
 const RemoteAgentMetadataKey = "remoteAgent"
@@ -154,9 +154,9 @@ func ServesAction(ctx context.Context, key string) bool {
 // action is not bidi, and nil otherwise. Transports call it before committing
 // to a response shape (e.g. before writing SSE headers) so the rejection
 // surfaces as a proper request error on every path.
-func CheckInitSupported(a api.Action, init json.RawMessage) error {
+func CheckInitSupported(a core.AnyAction, init json.RawMessage) error {
 	if base.HasJSONValue(init) {
-		if _, ok := a.(api.BidiAction); !ok {
+		if _, ok := a.(core.AnyBidiAction); !ok {
 			return status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
 		}
 	}
@@ -167,12 +167,12 @@ func CheckInitSupported(a api.Action, init json.RawMessage) error {
 // dispatching to the bidi one-shot path when init carries a value. Init on a
 // non-bidi action is rejected with INVALID_ARGUMENT. Shared by the reflection
 // servers and genkithttp so the init-acceptance contract stays in one place.
-func RunActionWithOptionalInit(ctx context.Context, a api.Action, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+func RunActionWithOptionalInit(ctx context.Context, a core.AnyAction, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
 	if err := CheckInitSupported(a, init); err != nil {
-		return api.RunResult{}, err
+		return core.RunResult{}, err
 	}
-	if bidi, ok := a.(api.BidiAction); ok && base.HasJSONValue(init) {
-		return bidi.RunBidiJSON(ctx, input, cb, &api.BidiJSONOptions{Init: init})
+	if bidi, ok := a.(core.AnyBidiAction); ok && base.HasJSONValue(init) {
+		return bidi.RunBidiJSON(ctx, input, cb, &core.BidiJSONOptions{Init: init})
 	}
 	return a.RunJSON(ctx, input, cb)
 }

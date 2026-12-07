@@ -27,7 +27,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // provider prefixes the action name of every model this plugin serves.
@@ -119,7 +119,7 @@ func (a *Anthropic) Name() string {
 // It returns an error when no authentication is configured (an API key in
 // APIKey or ANTHROPIC_API_KEY, an auth token in ANTHROPIC_AUTH_TOKEN, or a
 // non-empty Opts, which is trusted to carry its own) and when called twice.
-func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
+func (a *Anthropic) Init(ctx context.Context) ([]core.AnyAction, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.initted {
@@ -157,13 +157,13 @@ func (a *Anthropic) Init(ctx context.Context) ([]api.Action, error) {
 }
 
 // ListActions describes every model the API currently advertises.
-func (a *Anthropic) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (a *Anthropic) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	models, err := a.discoveredModels(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	actions := []api.ActionDesc{}
+	actions := []core.ActionDesc{}
 	for _, id := range models {
 		// A discovered model is named by the same ID the API serves it under,
 		// so the action name and the API model ID are identical here.
@@ -180,8 +180,8 @@ func (a *Anthropic) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
 // nothing to look up and nothing to validate here: the API is the authority on
 // whether a model exists, and it answers when the request is made. Building an
 // action is local work either way.
-func (a *Anthropic) ResolveAction(atype api.ActionType, id string) api.Action {
-	if atype != api.ActionTypeModel {
+func (a *Anthropic) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+	if atype != core.ActionTypeModel {
 		return nil
 	}
 	return newModel(a.client, id, a.modelOptions(id))
@@ -239,7 +239,7 @@ func newModel(client anthropic.Client, name string, opts ai.ModelOptions) *ai.Mo
 // so without the trim an already-prefixed ID would double up and name a model
 // that resolves nowhere.
 func modelName(id string) string {
-	return api.NewName(provider, trimProvider(provider, id))
+	return core.NewName(provider, trimProvider(provider, id))
 }
 
 // baseModelName strips the release date off a dated model ID, mapping it onto

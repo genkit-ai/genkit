@@ -14,48 +14,49 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package core
+package core_test
 
 import (
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
-// Test-local define helpers: New* + Register in one call, mirroring the
-// removed registry-taking Define functions so tests stay concise.
+// Test-local define helpers: New* + registry.Register in one call, mirroring
+// the removed registry-taking Define functions so tests stay concise.
 
-func defineAction[In, Out any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, inputSchema map[string]any, fn Func[In, Out]) *Action[In, Out, struct{}] {
-	a := NewAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-	a.Register(r)
+func defineAction[In, Out any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.Func[In, Out]) *core.Action[In, Out, struct{}] {
+	a := core.NewAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registry.Register(r, a)
 	return a
 }
 
-func defineStreamingAction[In, Out, Stream any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, inputSchema map[string]any, fn StreamingFunc[In, Out, Stream]) *Action[In, Out, Stream] {
-	a := NewStreamingAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-	a.Register(r)
+func defineStreamingAction[In, Out, Stream any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.StreamingFunc[In, Out, Stream]) *core.Action[In, Out, Stream] {
+	a := core.NewStreamingAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registry.Register(r, a)
 	return a
 }
 
-func defineBackgroundAction[In, Out any](r api.Registry, name string, atype api.ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
+func defineBackgroundAction[In, Out any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, startFn core.StartOpFunc[In, Out], checkFn core.CheckOpFunc[Out], cancelFn core.CancelOpFunc[Out]) *core.BackgroundAction[In, Out] {
 	a := newBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
-	a.Register(r)
+	registry.Register(r, a)
 	return a
 }
 
 // newBackgroundAction builds a background action from positional lifecycle
 // functions, so tests can leave Check nil to exercise the constructor's
 // checks.
-func newBackgroundAction[In, Out any](name string, atype api.ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
-	return NewBackgroundAction(atype, name, &BackgroundActionOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
+func newBackgroundAction[In, Out any](name string, atype core.ActionType, metadata map[string]any, startFn core.StartOpFunc[In, Out], checkFn core.CheckOpFunc[Out], cancelFn core.CancelOpFunc[Out]) *core.BackgroundAction[In, Out] {
+	return core.NewBackgroundAction(atype, name, &core.BackgroundActionOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
 }
 
-func defineFlow[In, Out any](r api.Registry, name string, fn Func[In, Out]) *Flow[In, Out, struct{}] {
-	f := NewFlow(name, fn)
-	f.Register(r)
+func defineFlow[In, Out any](r core.Registry, name string, fn core.Func[In, Out]) *core.Flow[In, Out, struct{}] {
+	f := core.NewFlow(name, fn)
+	registry.Register(r, f)
 	return f
 }
 
-func defineStreamingFlow[In, Out, Stream any](r api.Registry, name string, fn StreamingFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
-	f := NewStreamingFlow(name, fn)
-	f.Register(r)
+func defineStreamingFlow[In, Out, Stream any](r core.Registry, name string, fn core.StreamingFunc[In, Out, Stream]) *core.Flow[In, Out, Stream] {
+	f := core.NewStreamingFlow(name, fn)
+	registry.Register(r, f)
 	return f
 }

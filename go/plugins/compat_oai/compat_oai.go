@@ -29,7 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core/schema"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/invopop/jsonschema"
 	"github.com/openai/openai-go"
@@ -255,7 +255,7 @@ type OpenAICompatible struct {
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAICompatible) Init(ctx context.Context) ([]api.Action, error) {
+func (o *OpenAICompatible) Init(ctx context.Context) ([]core.AnyAction, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
@@ -388,7 +388,7 @@ func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model
 		opts.Label = providerLabel(o.Provider, id)
 	}
 
-	return ai.NewModel(api.NewName(o.Provider, id), &opts, func(
+	return ai.NewModel(core.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
 		input *ai.ModelRequest,
 		config openai.ChatCompletionNewParams,
@@ -458,7 +458,7 @@ func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.Mod
 		opts.Label = providerLabel(o.Provider, id)
 	}
 
-	return ai.NewModel(api.NewName(o.Provider, id), &opts, func(
+	return ai.NewModel(core.NewName(o.Provider, id), &opts, func(
 		ctx context.Context,
 		input *ai.ModelRequest,
 		config Config,
@@ -563,7 +563,7 @@ func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string
 func newConfigEmbedder[Config EmbedderConfig](o *OpenAICompatible, provider, id string, embedOpts *ai.EmbedderOptions) *ai.Embedder {
 	o.checkInitted()
 
-	return ai.NewEmbedder(api.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, config Config) (*ai.EmbedResponse, error) {
+	return ai.NewEmbedder(core.NewName(provider, id), embedOpts, func(ctx context.Context, req *ai.EmbedRequest, config Config) (*ai.EmbedResponse, error) {
 		var data openai.EmbeddingNewParamsInputUnion
 		for _, doc := range req.Input {
 			for _, p := range doc.Content {
@@ -633,8 +633,8 @@ func embeddingFloats(emb openai.Embedding) ([]float32, error) {
 // ListActions lists the models the provider's API reports, described with the
 // SDK config schema and generic multimodal capabilities. Plugins with a config
 // type and curated capabilities of their own use [ListChatActions].
-func (o *OpenAICompatible) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
-	return listActions(ctx, o, func(id string) api.ActionDesc {
+func (o *OpenAICompatible) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+	return listActions(ctx, o, func(id string) core.ActionDesc {
 		return newSDKModel(o, id, sdkModelOptions(o.Provider, id)).Desc()
 	})
 }
@@ -642,9 +642,9 @@ func (o *OpenAICompatible) ListActions(ctx context.Context) ([]api.ActionDesc, e
 // ResolveAction resolves a model not registered up front, described with the
 // SDK config schema and generic multimodal capabilities. Plugins with a config
 // type and curated capabilities of their own use [ResolveChatAction].
-func (o *OpenAICompatible) ResolveAction(atype api.ActionType, id string) api.Action {
+func (o *OpenAICompatible) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 	switch atype {
-	case api.ActionTypeModel:
+	case core.ActionTypeModel:
 		return newSDKModel(o, id, sdkModelOptions(o.Provider, id))
 	}
 	return nil
@@ -677,7 +677,7 @@ func DefaultModelOptions() ai.ModelOptions {
 // already-prefixed name would double up and name an action that resolves
 // nowhere.
 func ActionName(provider, id string) string {
-	return api.NewName(provider, trimProvider(provider, id))
+	return core.NewName(provider, trimProvider(provider, id))
 }
 
 // ModelOptionsFor resolves the options a plugin describes a model with:
@@ -712,17 +712,17 @@ func ModelOptionsFor(provider, id string, curated map[string]ai.ModelOptions, dy
 //
 // [OpenAICompatible.ListActions] is the same listing for a plugin with no
 // catalog of its own, describing every model with the generic defaults.
-func ListModelActions(ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) ([]api.ActionDesc, error) {
-	return listActions(ctx, o, func(id string) api.ActionDesc {
+func ListModelActions(ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) ([]core.ActionDesc, error) {
+	return listActions(ctx, o, func(id string) core.ActionDesc {
 		return newSDKModel(o, id, modelOptions(id)).Desc()
 	})
 }
 
 // ResolveModelAction resolves a model not registered up front, described by
 // modelOptions and the SDK config schema; see [ListModelActions].
-func ResolveModelAction(o *OpenAICompatible, atype api.ActionType, id string, modelOptions func(id string) ai.ModelOptions) api.Action {
+func ResolveModelAction(o *OpenAICompatible, atype core.ActionType, id string, modelOptions func(id string) ai.ModelOptions) core.AnyAction {
 	switch atype {
-	case api.ActionTypeModel:
+	case core.ActionTypeModel:
 		return newSDKModel(o, id, modelOptions(id))
 	}
 	return nil
@@ -732,8 +732,8 @@ func ResolveModelAction(o *OpenAICompatible, atype api.ActionType, id string, mo
 // by modelOptions and the schema of the plugin's Config type. Plugins with
 // curated capabilities pass the same options lookup their ResolveAction uses,
 // so listing and resolving a model can never disagree.
-func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) ([]api.ActionDesc, error) {
-	return listActions(ctx, o, func(id string) api.ActionDesc {
+func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible, modelOptions func(id string) ai.ModelOptions) ([]core.ActionDesc, error) {
+	return listActions(ctx, o, func(id string) core.ActionDesc {
 		return NewChatModel[Config](o, id, modelOptions(id)).Desc()
 	})
 }
@@ -741,16 +741,16 @@ func ListChatActions[Config ChatConfig](ctx context.Context, o *OpenAICompatible
 // ResolveChatAction resolves a model not registered up front, described by
 // modelOptions and the schema of the plugin's Config type; see
 // [ListChatActions].
-func ResolveChatAction[Config ChatConfig](o *OpenAICompatible, atype api.ActionType, id string, modelOptions func(id string) ai.ModelOptions) api.Action {
+func ResolveChatAction[Config ChatConfig](o *OpenAICompatible, atype core.ActionType, id string, modelOptions func(id string) ai.ModelOptions) core.AnyAction {
 	switch atype {
-	case api.ActionTypeModel:
+	case core.ActionTypeModel:
 		return NewChatModel[Config](o, id, modelOptions(id))
 	}
 	return nil
 }
 
 // listActions lists the models the provider's API reports, described by desc.
-func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) api.ActionDesc) ([]api.ActionDesc, error) {
+func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) core.ActionDesc) ([]core.ActionDesc, error) {
 	listModels := o.ListModels
 	if listModels == nil {
 		listModels = listOpenAIModels
@@ -759,12 +759,12 @@ func listActions(ctx context.Context, o *OpenAICompatible, desc func(id string) 
 	if err != nil {
 		return nil, err
 	}
-	actions := make([]api.ActionDesc, 0, len(models))
+	actions := make([]core.ActionDesc, 0, len(models))
 	// Descriptors are cached per ID: they are deterministic, and reflection
 	// polls the list often.
 	for _, id := range models {
 		if cached, ok := o.descs.Load(id); ok {
-			actions = append(actions, cached.(api.ActionDesc))
+			actions = append(actions, cached.(core.ActionDesc))
 			continue
 		}
 		d := desc(id)

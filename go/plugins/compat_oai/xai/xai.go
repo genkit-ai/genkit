@@ -25,7 +25,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -293,7 +293,7 @@ func (x *XAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (x *XAI) Init(ctx context.Context) ([]api.Action, error) {
+func (x *XAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 	baseURL := os.Getenv("XAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -360,13 +360,13 @@ func ModelRef(id string, config *ChatConfig) ai.ModelRef {
 
 // ListActions lists the models the configured xAI endpoint exposes, described
 // by the plugin's config schema and capabilities.
-func (x *XAI) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (x *XAI) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &x.openAICompatible, x.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the xAI endpoint,
 // described by the plugin's config schema and capabilities.
-func (x *XAI) ResolveAction(atype api.ActionType, id string) api.Action {
+func (x *XAI) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 	return compat_oai.ResolveChatAction[ChatConfig](&x.openAICompatible, atype, id, x.modelOptions)
 }
 

@@ -30,7 +30,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // canonicalTypes is the JSON type each shared config field must have wherever
@@ -74,7 +74,7 @@ func TestConfigSchemaConformance(t *testing.T) {
 	// same either way; TestModelsOverrideConformance is where registration is
 	// pinned.
 	plugins := []struct {
-		plugin api.DynamicPlugin
+		plugin core.DynamicPlugin
 		id     string
 	}{
 		{&anthropic.Anthropic{}, "claude-haiku-4-5-20251001"},
@@ -87,16 +87,16 @@ func TestConfigSchemaConformance(t *testing.T) {
 		{&zai.ZAI{}, "glm-5.1"},
 	}
 
-	all := make([]api.Plugin, len(plugins))
+	all := make([]core.Plugin, len(plugins))
 	for i, p := range plugins {
 		all[i] = p.plugin
 	}
 	genkit.MustInit(context.Background(), genkit.WithPlugins(all...))
 
 	for _, tc := range plugins {
-		name := api.NewName(tc.plugin.Name(), tc.id)
+		name := core.NewName(tc.plugin.Name(), tc.id)
 		t.Run(name, func(t *testing.T) {
-			action := tc.plugin.ResolveAction(api.ActionTypeModel, tc.id)
+			action := tc.plugin.ResolveAction(core.ActionTypeModel, tc.id)
 			if action == nil {
 				t.Fatalf("%s did not resolve", name)
 			}

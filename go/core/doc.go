@@ -34,18 +34,18 @@ provide:
 
 Define a non-streaming action:
 
-	action := core.NewAction(api.ActionTypeCustom, "myAction", nil,
+	action := core.NewAction(core.ActionTypeCustom, "myAction", nil,
 		func(ctx context.Context, input string) (string, error) {
 			return "processed: " + input, nil
 		},
 	)
-	action.Register(registry)
+	genkit.RegisterAction(g, action)
 
-	result, err := action.Run(context.Background(), "hello")
+	result, err := action.Run(ctx, "hello", nil)
 
 Define a streaming action that sends chunks during execution:
 
-	streamingAction := core.NewStreamingAction(api.ActionTypeCustom, "countdown", nil,
+	streamingAction := core.NewStreamingAction(core.ActionTypeCustom, "countdown", nil,
 		func(ctx context.Context, start int, cb core.StreamCallback[string]) (string, error) {
 			for i := start; i > 0; i-- {
 				if cb != nil {
@@ -58,12 +58,14 @@ Define a streaming action that sends chunks during execution:
 			return "Liftoff!", nil
 		},
 	)
-	streamingAction.Register(registry)
+	genkit.RegisterAction(g, streamingAction)
 
 # Flows
 
 Flows are user-defined actions that orchestrate AI operations. They are the
-primary way application developers define business logic in Genkit:
+primary way application developers define business logic in Genkit. Most
+applications call genkit.DefineFlow; [NewFlow] creates a flow without
+registering it:
 
 	flow := core.NewFlow("myFlow",
 		func(ctx context.Context, input string) (string, error) {
@@ -77,7 +79,7 @@ primary way application developers define business logic in Genkit:
 			return result, nil
 		},
 	)
-	flow.Register(registry)
+	genkit.RegisterAction(g, flow)
 
 Streaming flows can send intermediate results to callers:
 
@@ -92,7 +94,7 @@ Streaming flows can send intermediate results to callers:
 			return Report{...}, nil
 		},
 	)
-	streamingFlow.Register(registry)
+	genkit.RegisterAction(g, streamingFlow)
 
 # Traced Steps with Run
 
@@ -107,31 +109,12 @@ a span in the trace that's visible in the Genkit Developer UI:
 		return process(result)
 	})
 
-# Middleware
-
-Actions support middleware for cross-cutting concerns like logging, metrics,
-or authentication:
-
-	loggingMiddleware := func(next core.StreamingFunc[string, string, struct{}]) core.StreamingFunc[string, string, struct{}] {
-		return func(ctx context.Context, input string, cb core.StreamCallback[struct{}]) (string, error) {
-			log.Printf("Input: %s", input)
-			output, err := next(ctx, input, cb)
-			log.Printf("Output: %s, Error: %v", output, err)
-			return output, err
-		}
-	}
-
-Chain multiple middleware together:
-
-	combined := core.ChainMiddleware(loggingMiddleware, metricsMiddleware)
-	wrappedFn := combined(originalFunc)
-
 # Schema Management
 
 Register JSON schemas for use in prompts and validation:
 
 	// Register a schema from a map
-	registry.RegisterSchema("Person", map[string]any{
+	genkit.DefineSchema(g, "Person", map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"name": map[string]any{"type": "string"},
@@ -141,14 +124,14 @@ Register JSON schemas for use in prompts and validation:
 	})
 
 	// Register a schema inferred from a Go type (recommended)
-	registry.RegisterSchema("Person", schema.Infer(Person{}))
+	genkit.DefineSchemaFor[Person](g)
 
 Schemas can be referenced in .prompt files by name.
 
 # Plugin Development
 
 Plugins extend Genkit's functionality by providing models, tools, embedders,
-and other capabilities. Implement the [api.Plugin] interface:
+and other capabilities. Implement the [Plugin] interface:
 
 	type MyPlugin struct {
 		APIKey string
@@ -158,30 +141,30 @@ and other capabilities. Implement the [api.Plugin] interface:
 		return "myplugin"
 	}
 
-	func (p *MyPlugin) Init(ctx context.Context) ([]api.Action, error) {
+	func (p *MyPlugin) Init(ctx context.Context) ([]core.AnyAction, error) {
 		if p.APIKey == "" {
 			return nil, errors.New("myplugin: APIKey is required")
 		}
 		// Initialize the plugin and return actions to register
 		model := ai.NewModel(...)
 		tool := ai.NewTool(...)
-		return []api.Action{model, tool}, nil
+		return []core.AnyAction{model, tool}, nil
 	}
 
 For plugins that resolve actions dynamically (e.g., listing available models
-from an API), implement [api.DynamicPlugin]:
+from an API), implement [DynamicPlugin]:
 
 	type DynamicModelPlugin struct{}
 
-	func (p *DynamicModelPlugin) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+	func (p *DynamicModelPlugin) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 		// Return descriptors of available actions, often from the provider's API
-		return []api.ActionDesc{
+		return []core.ActionDesc{
 			{Key: "/model/myplugin/model-a", Name: "model-a"},
 			{Key: "/model/myplugin/model-b", Name: "model-b"},
 		}, nil
 	}
 
-	func (p *DynamicModelPlugin) ResolveAction(atype api.ActionType, id string) api.Action {
+	func (p *DynamicModelPlugin) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 		// Create and return the action on demand
 		return createModel(id)
 	}
@@ -191,7 +174,7 @@ from an API), implement [api.DynamicPlugin]:
 For long-running operations, use background actions that return immediately
 with an operation ID that can be polled for completion:
 
-	bgAction := core.NewBackgroundAction(api.ActionTypeCustom, "longTask",
+	bgAction := core.NewBackgroundAction(core.ActionTypeCustom, "longTask",
 		&core.BackgroundActionOptions[Input, Output]{
 			// Check polls operation status; omitting Cancel means the
 			// action does not support cancellation.
@@ -204,7 +187,7 @@ with an operation ID that can be polled for completion:
 			return startLongOperation(input)
 		},
 	)
-	bgAction.Register(registry)
+	genkit.RegisterAction(g, bgAction)
 
 # Error Handling
 

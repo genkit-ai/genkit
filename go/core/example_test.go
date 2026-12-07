@@ -22,22 +22,16 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
 
 // This example demonstrates defining a simple flow.
 func ExampleNewFlow() {
-	r := registry.New()
-
-	// Create a flow that processes input and register it
 	flow := core.NewFlow("uppercase",
 		func(ctx context.Context, input string) (string, error) {
 			return strings.ToUpper(input), nil
 		},
 	)
-	flow.Register(r)
 
-	// Run the flow
 	result, err := flow.Run(context.Background(), "hello")
 	if err != nil {
 		fmt.Println("Error:", err)
@@ -49,9 +43,6 @@ func ExampleNewFlow() {
 
 // This example demonstrates defining a streaming flow.
 func ExampleNewStreamingFlow() {
-	r := registry.New()
-
-	// Create a streaming flow that counts down and register it
 	flow := core.NewStreamingFlow("countdown",
 		func(ctx context.Context, start int, cb core.StreamCallback[int]) (string, error) {
 			for i := start; i > 0; i-- {
@@ -64,9 +55,7 @@ func ExampleNewStreamingFlow() {
 			return "Done!", nil
 		},
 	)
-	flow.Register(r)
 
-	// Use Stream() iterator to receive chunks
 	iter := flow.Stream(context.Background(), 3)
 	iter(func(val *core.FlowStreamValue[string, int], err error) bool {
 		if err != nil {
@@ -89,12 +78,8 @@ func ExampleNewStreamingFlow() {
 
 // This example demonstrates using Run to create traced sub-steps.
 func ExampleRun() {
-	r := registry.New()
-
-	// Create a flow that uses Run for traced steps
 	flow := core.NewFlow("pipeline",
 		func(ctx context.Context, input string) (string, error) {
-			// Each Run creates a traced step visible in the Dev UI
 			upper, err := core.Run(ctx, "toUpper", func(ctx context.Context) (string, error) {
 				return strings.ToUpper(input), nil
 			})
@@ -108,7 +93,6 @@ func ExampleRun() {
 			return result, err
 		},
 	)
-	flow.Register(r)
 
 	result, err := flow.Run(context.Background(), "hello")
 	if err != nil {
@@ -117,51 +101,4 @@ func ExampleRun() {
 	}
 	fmt.Println(result)
 	// Output: RESULT: HELLO
-}
-
-// This example demonstrates registering a schema from a map.
-func Example_registerSchema() {
-	r := registry.New()
-
-	// Register a JSON schema defined as a map
-	r.RegisterSchema("Address", map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"street": map[string]any{"type": "string"},
-			"city":   map[string]any{"type": "string"},
-			"zip":    map[string]any{"type": "string"},
-		},
-		"required": []any{"street", "city"},
-	})
-
-	fmt.Println("Schema registered: Address")
-	// Output: Schema registered: Address
-}
-
-// This example demonstrates using ChainMiddleware to combine middleware.
-func ExampleChainMiddleware() {
-	// Define a middleware that wraps function calls
-	logMiddleware := func(next core.StreamingFunc[string, string, struct{}]) core.StreamingFunc[string, string, struct{}] {
-		return func(ctx context.Context, input string, cb core.StreamCallback[struct{}]) (string, error) {
-			fmt.Println("Before:", input)
-			result, err := next(ctx, input, cb)
-			fmt.Println("After:", result)
-			return result, err
-		}
-	}
-
-	// The original function
-	originalFn := func(ctx context.Context, input string, cb core.StreamCallback[struct{}]) (string, error) {
-		return strings.ToUpper(input), nil
-	}
-
-	// Chain and apply middleware
-	wrapped := core.ChainMiddleware(logMiddleware)(originalFn)
-
-	result, _ := wrapped(context.Background(), "hello", nil)
-	fmt.Println("Final:", result)
-	// Output:
-	// Before: hello
-	// After: HELLO
-	// Final: HELLO
 }

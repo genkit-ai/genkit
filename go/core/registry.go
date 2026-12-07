@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package api
+package core
 
 import "github.com/genkit-ai/genkit-go/v2/internal/base"
 
@@ -41,7 +41,7 @@ type Registry interface {
 	// RegisterAction records the action in the registry.
 	// It panics if an action with the same type, provider and name is already
 	// registered.
-	RegisterAction(key string, action Action)
+	RegisterAction(key string, action AnyAction)
 
 	// RegisterValue records an arbitrary value in the registry.
 	// It panics if a value with the same name is already registered.
@@ -58,7 +58,7 @@ type Registry interface {
 
 	// LookupAction returns the action for the given key.
 	// It first checks the current registry, then falls back to the parent if not found.
-	LookupAction(key string) Action
+	LookupAction(key string) AnyAction
 
 	// LookupValue returns the value for the given name.
 	// It first checks the current registry, then falls back to the parent if not found.
@@ -67,17 +67,17 @@ type Registry interface {
 
 	// LookupSchema returns a JSON schema for the given name.
 	// It first checks the current registry, then falls back to the parent if not found.
-	// Returns nil if the value is not found in the registry hierachy.
+	// Returns nil if the value is not found in the registry hierarchy.
 	LookupSchema(name string) map[string]any
 
 	// ResolveAction looks up an action by key. If the action is not found, it attempts dynamic resolution.
 	// Returns the action if found, or nil if not found.
-	ResolveAction(key string) Action
+	ResolveAction(key string) AnyAction
 
 	// ListActions returns a list of all registered actions.
 	// This includes actions from both the current registry and its parent hierarchy.
 	// Child registry actions take precedence over parent actions with the same key.
-	ListActions() []Action
+	ListActions() []AnyAction
 
 	// ListPlugins returns a list of all registered plugins.
 	ListPlugins() []Plugin
@@ -87,9 +87,9 @@ type Registry interface {
 	// Child registry values take precedence over parent values with the same key.
 	ListValues() map[string]any
 
-	// RegisterPartial adds the partial to the list of partials to the dotprompt instance
+	// RegisterPartial adds the partial to the list of partials to the dotprompt instance.
 	RegisterPartial(name string, source string)
 
-	// RegisterHelper adds a helper function to the dotprompt instance
+	// RegisterHelper adds a helper function to the dotprompt instance.
 	RegisterHelper(name string, fn any)
 }

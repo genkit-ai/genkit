@@ -38,7 +38,7 @@ func TestFakeEmbedder(t *testing.T) {
 		ConfigSchema: nil,
 	}
 	emb := ai.NewEmbedder("fake/embed", emdOpts, embed.Embed)
-	emb.Register(r)
+	registry.Register(r, emb)
 	d := ai.DocumentFromText("fakeembedder test", nil)
 
 	vals := []float32{1, 2}

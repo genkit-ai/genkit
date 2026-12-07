@@ -23,7 +23,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -31,14 +31,14 @@ import (
 // its snapshot companion actions. [github.com/genkit-ai/genkit-go/v2/ai/exp.Agent]
 // implements it for every state type.
 type Agent interface {
-	api.Action
+	core.AnyAction
 	// GetSnapshotAction returns the action that reads a snapshot, or nil.
-	GetSnapshotAction() api.Action
+	GetSnapshotAction() core.AnyAction
 	// WaitForSnapshotAction returns the action that waits for a snapshot to
 	// settle, or nil.
-	WaitForSnapshotAction() api.Action
+	WaitForSnapshotAction() core.AnyAction
 	// AbortAction returns the action that aborts a detached invocation, or nil.
-	AbortAction() api.Action
+	AbortAction() core.AnyAction
 }
 
 // RouteKind identifies which endpoint of an agent a [Route] serves.
@@ -117,7 +117,7 @@ func AgentRoutes(path string, a Agent, opts ...genkithttp.HandlerOption) []Route
 	companions := []struct {
 		kind   RouteKind
 		suffix string
-		action api.Action
+		action core.AnyAction
 	}{
 		{RouteKindGetSnapshot, "/getSnapshot", a.GetSnapshotAction()},
 		{RouteKindWaitForSnapshot, "/waitForSnapshot", a.WaitForSnapshotAction()},

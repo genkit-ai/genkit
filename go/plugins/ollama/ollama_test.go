@@ -32,11 +32,11 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
-var _ api.Plugin = (*Ollama)(nil)
-var _ api.DynamicPlugin = (*Ollama)(nil)
+var _ core.Plugin = (*Ollama)(nil)
+var _ core.DynamicPlugin = (*Ollama)(nil)
 
 func TestConcatMessages(t *testing.T) {
 	tests := []struct {
@@ -161,7 +161,7 @@ func newTestOllama(serverAddress string) *Ollama {
 	return o
 }
 
-func modelSupportsMetadata(t *testing.T, desc api.ActionDesc) map[string]any {
+func modelSupportsMetadata(t *testing.T, desc core.ActionDesc) map[string]any {
 	t.Helper()
 	modelMetadata, ok := desc.Metadata["model"].(map[string]any)
 	if !ok {
@@ -402,7 +402,7 @@ func TestDynamicPlugin(t *testing.T) {
 			if len(actions) != 1 {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
-			action := o.ResolveAction(api.ActionTypeModel, "dynamic-model")
+			action := o.ResolveAction(core.ActionTypeModel, "dynamic-model")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil")
 			}
@@ -443,7 +443,7 @@ func TestDynamicPlugin(t *testing.T) {
 				t.Fatalf("ListActions() returned %d actions, want 1", len(actions))
 			}
 
-			resolved := o.ResolveAction(api.ActionTypeModel, "moondream")
+			resolved := o.ResolveAction(core.ActionTypeModel, "moondream")
 			if resolved == nil {
 				t.Fatal("ResolveAction() returned nil")
 			}
@@ -542,7 +542,7 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			result := make(chan []api.ActionDesc, 1)
+			result := make(chan []core.ActionDesc, 1)
 			go func() {
 				actions, err := newTestOllama(server.URL).ListActions(t.Context())
 				if err != nil {
@@ -598,7 +598,7 @@ func TestDynamicPlugin(t *testing.T) {
 			}))
 			defer server.Close()
 
-			result := make(chan []api.ActionDesc, 1)
+			result := make(chan []core.ActionDesc, 1)
 			go func() {
 				actions, err := newTestOllama(server.URL).ListActions(t.Context())
 				if err != nil {
@@ -658,7 +658,7 @@ func TestDynamicPlugin(t *testing.T) {
 		o := newTestOllama("http://localhost:11434")
 
 		t.Run("model action type", func(t *testing.T) {
-			action := o.ResolveAction(api.ActionTypeModel, "llama3:latest")
+			action := o.ResolveAction(core.ActionTypeModel, "llama3:latest")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil for model type")
 			}
@@ -669,7 +669,7 @@ func TestDynamicPlugin(t *testing.T) {
 		})
 
 		t.Run("non-model action type", func(t *testing.T) {
-			action := o.ResolveAction(api.ActionTypeExecutablePrompt, "llama3:latest")
+			action := o.ResolveAction(core.ActionTypeExecutablePrompt, "llama3:latest")
 			if action != nil {
 				t.Error("ResolveAction() should return nil for non-model action type")
 			}
@@ -679,7 +679,7 @@ func TestDynamicPlugin(t *testing.T) {
 			server := httptest.NewServer(http.NotFoundHandler())
 			defer server.Close()
 
-			action := newTestOllama(server.URL).ResolveAction(api.ActionTypeModel, "brand-new-model")
+			action := newTestOllama(server.URL).ResolveAction(core.ActionTypeModel, "brand-new-model")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil for model type")
 			}
@@ -698,7 +698,7 @@ func TestDynamicPlugin(t *testing.T) {
 			defer server.Close()
 
 			o := &Ollama{ServerAddress: server.URL}
-			action := o.ResolveAction(api.ActionTypeModel, "new-model")
+			action := o.ResolveAction(core.ActionTypeModel, "new-model")
 			if action == nil {
 				t.Fatal("ResolveAction() returned nil for model type")
 			}

@@ -24,7 +24,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -45,7 +45,7 @@ type GenkitMCPServer struct {
 
 	// Discovered actions from Genkit registry
 	toolActions     []ai.AnyTool
-	resourceActions []api.Action
+	resourceActions []core.AnyAction
 	actionsResolved bool
 }
 
@@ -110,12 +110,12 @@ func (s *GenkitMCPServer) setup() error {
 }
 
 // discoverAndCategorizeActions discovers all actions from Genkit registry and categorizes them
-func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.AnyTool, []api.Action, error) {
+func (s *GenkitMCPServer) discoverAndCategorizeActions() ([]ai.AnyTool, []core.AnyAction, error) {
 	// Use the existing List functions which properly handle the registry access
 	toolActions := genkit.ListTools(s.genkit)
 	resources := genkit.ListResources(s.genkit)
 
-	resourceActions := make([]api.Action, len(resources))
+	resourceActions := make([]core.AnyAction, len(resources))
 	for i, resource := range resources {
 		resourceActions[i] = resource
 	}
@@ -229,7 +229,7 @@ func partToMCP(p *ai.Part) (mcp.Content, error) {
 }
 
 // registerResourceWithMCP registers a Genkit resource with the MCP server
-func (s *GenkitMCPServer) registerResourceWithMCP(resourceAction api.Action) error {
+func (s *GenkitMCPServer) registerResourceWithMCP(resourceAction core.AnyAction) error {
 	desc := resourceAction.Desc()
 	resourceName := strings.TrimPrefix(desc.Key, "/resource/")
 

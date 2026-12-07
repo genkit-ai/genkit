@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package genkitbridge is an internal bridge that lets first-party Genkit
-// subpackages (notably exp) reach the [api.Registry] backing a
+// subpackages (notably exp) reach the [core.Registry] backing a
 // *genkit.Genkit without the genkit package exposing a public accessor.
 //
 // The genkit package installs [RegistryOf] from its init; genkitx calls it
@@ -27,16 +27,16 @@ package genkitbridge
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
-// RegistryOf returns the [api.Registry] backing host, which must be a
+// RegistryOf returns the [core.Registry] backing host, which must be a
 // *genkit.Genkit. It is installed by the genkit package's init.
 //
 // The host parameter is typed as any rather than *genkit.Genkit to keep this
 // package free of an import cycle with genkit (genkit imports this package to
 // install the extractor). First-party callers always pass a *genkit.Genkit.
-var RegistryOf func(host any) api.Registry
+var RegistryOf func(host any) core.Registry
 
 // SeedContextForRegistry returns ctx with the *genkit.Genkit backing reg
 // attached, so it can be retrieved with genkit.FromContext. It is installed by
@@ -50,4 +50,4 @@ var RegistryOf func(host any) api.Registry
 // themselves and stay genkit-agnostic. It is nil until the genkit package is
 // linked into the build; callers treat a nil hook as "no seeding", leaving
 // actions defined on a bare registry untouched.
-var SeedContextForRegistry func(ctx context.Context, reg api.Registry) context.Context
+var SeedContextForRegistry func(ctx context.Context, reg core.Registry) context.Context

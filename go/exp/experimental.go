@@ -20,7 +20,7 @@ import (
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 )
 
@@ -31,7 +31,7 @@ import (
 // is woven into the panic message to make it actionable.
 func requireExperimental(g *genkit.Genkit, fn string) {
 	reg := genkitbridge.RegistryOf(g)
-	if enabled, _ := reg.LookupValue(api.ExperimentalKey).(bool); enabled {
+	if enabled, _ := reg.LookupValue(base.ExperimentalKey).(bool); enabled {
 		return
 	}
 	panic(fmt.Sprintf(

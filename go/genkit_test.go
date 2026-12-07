@@ -18,6 +18,7 @@ package genkit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -26,7 +27,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 )
 
 func TestStreamFlow(t *testing.T) {
@@ -354,7 +354,7 @@ type pluginWithTool struct{}
 
 func (p *pluginWithTool) Name() string { return "toolplugin" }
 
-func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
+func (p *pluginWithTool) Init(ctx context.Context) ([]core.AnyAction, error) {
 	model := ai.NewModel("toolplugin/model", nil,
 		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
@@ -363,12 +363,12 @@ func (p *pluginWithTool) Init(ctx context.Context) ([]api.Action, error) {
 		func(ctx context.Context, in string) (string, error) {
 			return in + "!", nil
 		})
-	return []api.Action{model, tool}, nil
+	return []core.AnyAction{model, tool}, nil
 }
 
 // A plugin ships tools the same way it ships models: by returning them in its
 // action slice. This is the shape the core package documentation prescribes,
-// and it only compiles because *ai.Tool satisfies api.Action.
+// and it only compiles because *ai.Tool satisfies core.AnyAction.
 func TestListTools(t *testing.T) {
 	g := MustInit(context.Background())
 	echo := func(ctx context.Context, in string) (string, error) { return in, nil }
@@ -407,10 +407,46 @@ func TestPluginCanReturnTools(t *testing.T) {
 	}
 }
 
+// authedFlow embeds a flow to override how it runs.
+type authedFlow struct {
+	*core.Flow[string, string, struct{}]
+}
+
+func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context, json.RawMessage) error) (core.RunResult, error) {
+	return core.RunResult{}, errors.New("unauthorized")
+}
+
+func TestRegisterAction(t *testing.T) {
+	t.Run("a prompt registers its action in another instance", func(t *testing.T) {
+		g1 := MustInit(context.Background())
+		p := DefinePrompt[any](g1, "greet", ai.WithPrompt("hello"))
+		g2 := MustInit(context.Background())
+		RegisterAction(g2, p)
+		if LookupPrompt(g2, "greet") == nil {
+			t.Error("LookupPrompt() = nil, want the registered prompt")
+		}
+	})
+
+	t.Run("a type that embeds a primitive panics", func(t *testing.T) {
+		g := MustInit(context.Background())
+		w := authedFlow{core.NewFlow("authed", func(_ context.Context, s string) (string, error) { return s, nil })}
+		defer func() {
+			msg, _ := recover().(string)
+			if !strings.Contains(msg, "embeds a Genkit primitive") {
+				t.Errorf("recover() = %q, want a panic naming the embedded primitive", msg)
+			}
+			if a := LookupAction(g, "/flow/authed"); a != nil {
+				t.Errorf("LookupAction() = %T, want nothing registered", a)
+			}
+		}()
+		RegisterAction(g, w)
+	})
+}
+
 type namedPlugin string
 
-func (p namedPlugin) Name() string                             { return string(p) }
-func (namedPlugin) Init(context.Context) ([]api.Action, error) { return nil, nil }
+func (p namedPlugin) Name() string                                 { return string(p) }
+func (namedPlugin) Init(context.Context) ([]core.AnyAction, error) { return nil, nil }
 
 // Repeated WithPlugins options add up, so a helper can extend a base list.
 func TestWithPluginsAccumulates(t *testing.T) {
@@ -429,7 +465,7 @@ type failingPlugin struct{}
 
 func (failingPlugin) Name() string { return "failing" }
 
-func (failingPlugin) Init(context.Context) ([]api.Action, error) {
+func (failingPlugin) Init(context.Context) ([]core.AnyAction, error) {
 	return nil, errors.New("no credentials")
 }
 
@@ -437,7 +473,7 @@ type panickingPlugin struct{}
 
 func (panickingPlugin) Name() string { return "panicky" }
 
-func (panickingPlugin) Init(context.Context) ([]api.Action, error) { panic("plugin bug") }
+func (panickingPlugin) Init(context.Context) ([]core.AnyAction, error) { panic("plugin bug") }
 
 func TestInitReturnsErrors(t *testing.T) {
 	ctx := context.Background()

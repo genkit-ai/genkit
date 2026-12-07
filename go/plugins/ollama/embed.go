@@ -26,7 +26,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 type EmbedOptions struct {
@@ -158,7 +158,7 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 
 	meta.Dimensions = dimensions
 
-	return genkit.DefineEmbedder(g, api.NewName(provider, model), meta, func(ctx context.Context, req *ai.EmbedRequest, _ any) (*ai.EmbedResponse, error) {
+	return genkit.DefineEmbedder(g, core.NewName(provider, model), meta, func(ctx context.Context, req *ai.EmbedRequest, _ any) (*ai.EmbedResponse, error) {
 		normalizedReq := *req
 
 		if req.Options == nil {
@@ -183,11 +183,11 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 
 // IsDefinedEmbedder reports whether the embedder with the given model is defined by this plugin.
 func IsDefinedEmbedder(g *genkit.Genkit, model string) bool {
-	return genkit.LookupEmbedder(g, api.NewName(provider, model)) != nil
+	return genkit.LookupEmbedder(g, core.NewName(provider, model)) != nil
 }
 
 // Embedder returns the [ai.Embedder] with the given model.
 // It returns nil if the embedder was not defined.
 func Embedder(g *genkit.Genkit, model string) *ai.Embedder {
-	return genkit.LookupEmbedder(g, api.NewName(provider, model))
+	return genkit.LookupEmbedder(g, core.NewName(provider, model))
 }

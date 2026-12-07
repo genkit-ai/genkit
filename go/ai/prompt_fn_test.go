@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 )
 
@@ -34,7 +34,7 @@ type fnTestInput struct {
 }
 
 // capturePrompt defines a prompt against a request-capturing model.
-func capturePrompt(t *testing.T, name string, opts ...PromptOption) (api.Registry, *TextPrompt[any], *func() *ModelRequest) {
+func capturePrompt(t *testing.T, name string, opts ...PromptOption) (core.Registry, *TextPrompt[any], *func() *ModelRequest) {
 	t.Helper()
 	r := newTestRegistry(t)
 	var captured *ModelRequest

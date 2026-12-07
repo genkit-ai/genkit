@@ -39,7 +39,6 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
@@ -53,9 +52,19 @@ import (
 // parsed into Out. A prompt whose In is an interface type, such as the
 // *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
 type Prompt[In, Out, Stream any] struct {
+	regBinder
 	action   *core.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
 	opts     promptOptions                                       // what the prompt was defined with
-	registry api.Registry
+	registry core.Registry
+}
+
+// newPromptHandle returns a Prompt over action, which may be nil until
+// definePrompt sets it, resolving through r. Registering the prompt registers
+// action.
+func newPromptHandle[In, Out, Stream any](action *core.Action[any, *GenerateActionOptions, struct{}], r core.Registry) *Prompt[In, Out, Stream] {
+	p := &Prompt[In, Out, Stream]{action: action, registry: r}
+	p.regBinder = base.NewRegisterBinder(p, func(reg any) { registry.Register(reg.(core.Registry), p.action) })
+	return p
 }
 
 // TextPrompt is a prompt that produces text. Execute returns the response
@@ -74,7 +83,7 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //
 // The name follows [Generate]: DefinePrompt produces text, and
 // [DefineDataPrompt] produces structured output.
-func DefinePrompt[In any](r api.Registry, name string, opts ...PromptOption) *TextPrompt[In] {
+func DefinePrompt[In any](r core.Registry, name string, opts ...PromptOption) *TextPrompt[In] {
 	return definePrompt[In, string, *ModelResponseChunk]("ai.DefinePrompt", r, name, opts)
 }
 
@@ -85,12 +94,12 @@ func DefinePrompt[In any](r api.Registry, name string, opts ...PromptOption) *Te
 //
 // The name follows [GenerateData]: DefineDataPrompt produces structured
 // output, and [DefinePrompt] produces text.
-func DefineDataPrompt[In, Out any](r api.Registry, name string, opts ...PromptOption) *DataPrompt[In, Out] {
+func DefineDataPrompt[In, Out any](r core.Registry, name string, opts ...PromptOption) *DataPrompt[In, Out] {
 	return definePrompt[In, Out, Out]("ai.DefineDataPrompt", r, name, opts)
 }
 
 // definePrompt is the shared body of [DefinePrompt] and [DefineDataPrompt].
-func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string, opts []PromptOption) *Prompt[In, Out, Stream] {
+func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string, opts []PromptOption) *Prompt[In, Out, Stream] {
 	if name == "" {
 		panic(ctor + ": name is required")
 	}
@@ -120,10 +129,8 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 		}
 	}
 
-	p := &Prompt[In, Out, Stream]{
-		registry: r,
-		opts:     *pOpts,
-	}
+	p := newPromptHandle[In, Out, Stream](nil, r)
+	p.opts = *pOpts
 
 	var modelName string
 	if pOpts.Model != nil {
@@ -145,7 +152,7 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
-	metadata["type"] = api.ActionTypeExecutablePrompt
+	metadata["type"] = core.ActionTypeExecutablePrompt
 
 	baseName, variant := splitVariant(name)
 
@@ -178,8 +185,8 @@ func definePrompt[In, Out, Stream any](ctor string, r api.Registry, name string,
 		metadata["prompt"] = promptMetadata
 	}
 
-	a := core.NewAction(api.ActionTypeExecutablePrompt, name, &core.ActionOptions{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
-	a.Register(r)
+	a := core.NewAction(core.ActionTypeExecutablePrompt, name, &core.ActionOptions{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
+	registry.Register(r, a)
 	p.action = a
 
 	return p
@@ -228,8 +235,18 @@ type promptFallback struct {
 // its path, such as "support/main". LookupPrompt also finds it by its file name
 // alone, "main", when no other prompt has that name. That fallback logs a
 // warning and goes away in the next major version.
-func LookupPrompt(r api.Registry, name string) *TextPrompt[any] {
-	action := core.ResolveActionFor[any, *GenerateActionOptions, struct{}](r, api.ActionTypeExecutablePrompt, name)
+func LookupPrompt(r core.Registry, name string) *TextPrompt[any] {
+	action := lookupPromptAction(r, name)
+	if action == nil {
+		return nil
+	}
+	return newPromptHandle[any, string, *ModelResponseChunk](action, r)
+}
+
+// lookupPromptAction resolves the action of the prompt named name, with the
+// file-name fallback [LookupPrompt] describes, or returns nil.
+func lookupPromptAction(r core.Registry, name string) *core.Action[any, *GenerateActionOptions, struct{}] {
+	action := registry.ResolveActionFor[any, *GenerateActionOptions, struct{}](r, core.ActionTypeExecutablePrompt, name)
 	if action == nil {
 		f, ok := r.LookupValue(promptFallbackPrefix + name).(*promptFallback)
 		if !ok {
@@ -238,14 +255,11 @@ func LookupPrompt(r api.Registry, name string) *TextPrompt[any] {
 		f.warn.Do(func() {
 			slog.Warn("prompt looked up by its file name; use its full name, the file-name fallback is removed in the next major version", "name", name, "prompt", f.name)
 		})
-		if action = core.ResolveActionFor[any, *GenerateActionOptions, struct{}](r, api.ActionTypeExecutablePrompt, f.name); action == nil {
+		if action = registry.ResolveActionFor[any, *GenerateActionOptions, struct{}](r, core.ActionTypeExecutablePrompt, f.name); action == nil {
 			return nil
 		}
 	}
-	return &TextPrompt[any]{
-		action:   action,
-		registry: r,
-	}
+	return action
 }
 
 // LookupDataPrompt looks up a prompt by name, as [LookupPrompt] does, and gives
@@ -253,8 +267,12 @@ func LookupPrompt(r api.Registry, name string) *TextPrompt[any] {
 // file is used with Go types. The types are not checked against the schemas
 // the prompt declares; the input is validated when the prompt runs.
 // It returns nil if the prompt was not defined.
-func LookupDataPrompt[In, Out any](r api.Registry, name string) *DataPrompt[In, Out] {
-	return (*DataPrompt[In, Out])(LookupPrompt(r, name))
+func LookupDataPrompt[In, Out any](r core.Registry, name string) *DataPrompt[In, Out] {
+	action := lookupPromptAction(r, name)
+	if action == nil {
+		return nil
+	}
+	return newPromptHandle[In, Out, Out](action, r)
 }
 
 // Execute renders the prompt with input and sends the result to the model the
@@ -431,7 +449,7 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 			r = r.NewChild()
 		}
 		for _, t := range newTools {
-			t.register(r)
+			t.registerTool(r)
 		}
 	}
 
@@ -555,12 +573,12 @@ func (p *Prompt[In, Out, Stream]) Name() string {
 // RunJSON renders the prompt from JSON-encoded input and returns the
 // JSON-encoded [GenerateActionOptions]. The framework calls it to serve the
 // prompt; application code calls [Prompt.Execute] or [Prompt.Render].
-func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
 	return p.action.RunJSON(ctx, input, cb)
 }
 
 // Desc returns a descriptor of the prompt with resolved schema references.
-func (p *Prompt[In, Out, Stream]) Desc() api.ActionDesc {
+func (p *Prompt[In, Out, Stream]) Desc() core.ActionDesc {
 	desc := p.action.Desc()
 	descMeta := maps.Clone(desc.Metadata)
 	if promptMeta, ok := descMeta["prompt"].(map[string]any); ok {
@@ -1035,7 +1053,7 @@ func convertToPartPointers(parts []dotprompt.Part) ([]*Part, error) {
 //
 // It returns an error for the first prompt or partial file that cannot be read
 // or parsed; the files loaded before it stay registered.
-func LoadPromptDirFromFS(r api.Registry, fsys fs.FS, dir, namespace string) error {
+func LoadPromptDirFromFS(r core.Registry, fsys fs.FS, dir, namespace string) error {
 	if fsys == nil {
 		return errors.New("ai.LoadPromptDirFromFS: no prompt filesystem provided")
 	}
@@ -1050,7 +1068,7 @@ func LoadPromptDirFromFS(r api.Registry, fsys fs.FS, dir, namespace string) erro
 // loadPromptDirFromFS loads the prompts and partials in root/subdir, then recurses
 // into its subdirectories. partials holds every partial name registered so far and
 // is updated as the walk registers more.
-func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace string, partials map[string]string) error {
+func loadPromptDirFromFS(r core.Registry, fsys fs.FS, root, subdir, namespace string, partials map[string]string) error {
 	dir := path.Join(root, subdir)
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
@@ -1111,7 +1129,7 @@ func loadPromptDirFromFS(r api.Registry, fsys fs.FS, root, subdir, namespace str
 // LoadPromptFromFS loads a single prompt from a filesystem into the registry.
 // The fsys parameter should be an fs.FS implementation (e.g., embed.FS or os.DirFS).
 // The dir parameter specifies the directory within the filesystem where the prompt is located.
-func LoadPromptFromFS(r api.Registry, fsys fs.FS, dir, filename, namespace string) (*TextPrompt[any], error) {
+func LoadPromptFromFS(r core.Registry, fsys fs.FS, dir, filename, namespace string) (*TextPrompt[any], error) {
 	name := strings.TrimSuffix(filename, ".prompt")
 
 	sourceFile := path.Join(dir, filename)
@@ -1132,7 +1150,7 @@ func LoadPromptFromFS(r api.Registry, fsys fs.FS, dir, filename, namespace strin
 // registerPromptFallback lets [LookupPrompt] find the prompt named name by
 // shortName, unless another fallback already has that name. A prompt actually
 // named shortName always wins at lookup.
-func registerPromptFallback(r api.Registry, name, shortName string) {
+func registerPromptFallback(r core.Registry, name, shortName string) {
 	if r.LookupValue(promptFallbackPrefix+shortName) != nil {
 		slog.Debug("dotprompt file name is taken, prompt is reachable by its full name only", "prompt", name, "taken", shortName)
 		return
@@ -1143,7 +1161,7 @@ func registerPromptFallback(r api.Registry, name, shortName string) {
 // LoadPromptFromSource loads a prompt from raw .prompt file content.
 // The source parameter should contain the complete .prompt file text (frontmatter + template).
 // The name parameter is the prompt name (may include variant suffix like "myPrompt.variant").
-func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*TextPrompt[any], error) {
+func LoadPromptFromSource(r core.Registry, source, name, namespace string) (*TextPrompt[any], error) {
 	name, variant := splitVariant(name)
 
 	dp := registry.Dotprompt(r)
@@ -1179,7 +1197,7 @@ func LoadPromptFromSource(r api.Registry, source, name, namespace string) (*Text
 		promptMetadata["variant"] = variant
 	}
 	promptOptMetadata["prompt"] = promptMetadata
-	promptOptMetadata["type"] = api.ActionTypeExecutablePrompt
+	promptOptMetadata["type"] = core.ActionTypeExecutablePrompt
 
 	opts := &promptOptions{
 		commonGenOptions: commonGenOptions{
@@ -1298,12 +1316,12 @@ func parseDotpromptUse(raw any) ([]Middleware, error) {
 }
 
 // LoadPromptDir loads prompts and partials from a directory on the local filesystem.
-func LoadPromptDir(r api.Registry, dir string, namespace string) error {
+func LoadPromptDir(r core.Registry, dir string, namespace string) error {
 	return LoadPromptDirFromFS(r, os.DirFS(dir), ".", namespace)
 }
 
 // LoadPrompt loads a single prompt from a directory on the local filesystem into the registry.
-func LoadPrompt(r api.Registry, dir, filename, namespace string) (*TextPrompt[any], error) {
+func LoadPrompt(r core.Registry, dir, filename, namespace string) (*TextPrompt[any], error) {
 	return LoadPromptFromFS(r, os.DirFS(dir), ".", filename, namespace)
 }
 

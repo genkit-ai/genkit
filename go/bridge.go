@@ -19,7 +19,7 @@ package genkit
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
 	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 )
@@ -29,10 +29,10 @@ import (
 // inside the Genkit module can read it. See [genkitbridge.RegistryOf],
 // and [genkitbridge.SeedContextForRegistry].
 func init() {
-	genkitbridge.RegistryOf = func(host any) api.Registry {
+	genkitbridge.RegistryOf = func(host any) core.Registry {
 		return host.(*Genkit).reg
 	}
-	genkitbridge.SeedContextForRegistry = func(ctx context.Context, reg api.Registry) context.Context {
+	genkitbridge.SeedContextForRegistry = func(ctx context.Context, reg core.Registry) context.Context {
 		r, ok := reg.(*registry.Registry)
 		if !ok {
 			return ctx

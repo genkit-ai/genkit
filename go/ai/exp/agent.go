@@ -39,14 +39,18 @@ import (
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkitbridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/registry"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 )
+
+// regBinder is an unexported alias of [base.RegisterBinder] embedded in
+// [Agent] so that registration stays an internal framework concern.
+type regBinder = base.RegisterBinder
 
 // --- Heartbeat ---
 
@@ -794,7 +798,7 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 
 // Agent is a bidirectional streaming agent with automatic snapshot management.
 //
-// Agent implements [api.BidiAction], so generic transports accept it directly
+// Agent implements [core.AnyBidiAction], so generic transports accept it directly
 // (e.g. mount it with genkithttpx.AgentRoutes or genkithttp.NewHandler to serve
 // it over HTTP, one turn per request).
 // [Agent.Run], [Agent.RunText], and [Agent.Connect] are typed conveniences
@@ -806,13 +810,14 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 // [Agent.AbortAction] for serving alongside the agent, and expose the store
 // itself via [Agent.Store].
 type Agent[State any] struct {
+	regBinder
 	action *core.BidiAction[*AgentInput, *AgentOutput[State], *AgentStreamChunk, *AgentInit[State]]
 	// Companion actions, retained so transports can serve them without a
 	// registry lookup. Nil when the corresponding capability is absent;
 	// see newSnapshotActions.
-	getSnapshot api.Action
-	wait        api.Action
-	abort       api.Action
+	getSnapshot core.AnyAction
+	wait        core.AnyAction
+	abort       core.AnyAction
 	// store is the configured session store, or nil for a client-managed
 	// agent. Retained so callers can reach it via Store without threading
 	// a separate reference.
@@ -822,6 +827,11 @@ type Agent[State any] struct {
 	// [Agent.GetLatestSnapshot]) applies it, matching the getSnapshot companion
 	// action. Nil when none was configured.
 	transform StateTransform[State]
+	// contextFunc decorates each invocation's context before the turn loop
+	// runs. register sets it from the first registry the agent joins, to seed
+	// that registry's Genkit instance (see genkitContextSeed). Nil until then,
+	// or when the genkit package is not linked into the build.
+	contextFunc func(context.Context) context.Context
 }
 
 // Name returns the agent's registered name. This is also the name under
@@ -841,7 +851,7 @@ func (a *Agent[State]) Name() string {
 // genkithttpx.AgentRoutes or genkithttp.NewHandler next to the agent itself);
 // local Go code should use [Agent.GetSnapshot], which applies the configured
 // state transform.
-func (a *Agent[State]) GetSnapshotAction() api.Action {
+func (a *Agent[State]) GetSnapshotAction() core.AnyAction {
 	return a.getSnapshot
 }
 
@@ -858,7 +868,7 @@ func (a *Agent[State]) GetSnapshotAction() api.Action {
 // so a remote caller waits in one request instead of a read per tick; local Go
 // code should use [Agent.WaitForSnapshot], which applies the configured state
 // transform.
-func (a *Agent[State]) WaitForSnapshotAction() api.Action {
+func (a *Agent[State]) WaitForSnapshotAction() core.AnyAction {
 	return a.wait
 }
 
@@ -871,7 +881,7 @@ func (a *Agent[State]) WaitForSnapshotAction() api.Action {
 // Use it to expose aborting over a transport (e.g. via genkithttpx.AgentRoutes
 // or genkithttp.NewHandler next to the agent itself); local Go code aborts with
 // [Agent.Abort]; a store-only caller uses this companion action.
-func (a *Agent[State]) AbortAction() api.Action {
+func (a *Agent[State]) AbortAction() core.AnyAction {
 	return a.abort
 }
 
@@ -1021,42 +1031,50 @@ func (a *Agent[State]) DeleteSession(ctx context.Context, sessionID string) (boo
 	return deleter.DeleteSession(ctx, sessionID)
 }
 
-// --- api.BidiAction implementation ---
+// --- core.AnyBidiAction implementation ---
 
-// Agent is itself an [api.BidiAction]: transports that accept an
-// [api.Action] (or [api.BidiAction]) take an Agent directly. The bidi
+// Agent is itself an [core.AnyBidiAction]: transports that accept an
+// [core.AnyAction] (or [core.AnyBidiAction]) take an Agent directly. The bidi
 // methods matter beyond mere interface completeness: generic transports
-// type-assert to [api.BidiAction] to route session init (the wire
+// type-assert to [core.AnyBidiAction] to route session init (the wire
 // counterpart of [WithSessionID], [WithSnapshotID], and [WithState]), so
-// satisfying only [api.Action] would silently break session resume.
-var _ api.BidiAction = (*Agent[any])(nil)
+// satisfying only [core.AnyAction] would silently break session resume.
+var _ core.AnyBidiAction = (*Agent[any])(nil)
 
-// Register registers the agent's run action and any companion actions
-// (getSnapshot, waitForSnapshot, abort) with the registry. Agents defined via
-// [DefineAgent] or [DefineCustomAgent] are already registered; this
-// exists so an agent can travel to another registry as a unit. An
-// inline-defined prompt does not travel: the agent holds it directly, so
-// execution is unaffected, but the prompt action stays in the registry it
-// was defined in.
-func (a *Agent[State]) Register(r api.Registry) {
+// register registers the agent's run action and any companion actions
+// (getSnapshot, waitForSnapshot, abort) with r. Agents defined via
+// [DefineAgent] or [DefineCustomAgent] are already registered; an agent built
+// with [NewCustomAgent] registers through genkit.RegisterAction, so it can
+// travel to another registry as a unit. An inline-defined prompt does not
+// travel: the agent holds it directly, so execution is unaffected, but the
+// prompt action stays in the registry it was defined in.
+//
+// The first registration also seeds r's Genkit instance into each invocation,
+// so the agent's fn, prompt, tools, and middleware reach it through
+// genkit.FromContext. Like every registration, it writes to the agent without
+// synchronization: register an agent before it serves invocations.
+func (a *Agent[State]) register(r core.Registry) {
+	if a.contextFunc == nil {
+		a.contextFunc = genkitContextSeed(r)
+	}
 	// Register the wrapped bidi action under the agent key, the same way
 	// every other action registers itself; the registry holds a uniform
-	// api.BidiAction that the reflection servers, ListAgents, and the route
+	// core.AnyBidiAction that the reflection servers, ListAgents, and the route
 	// builders consume without knowing about the Agent type.
 	//
 	// The companion actions register independently under their own keys, so
 	// registry consumers recover them by key (genkit.LookupAction) rather
 	// than by reaching through the agent action; see newSnapshotActions.
-	a.action.Register(r)
-	for _, companion := range []api.Action{a.getSnapshot, a.wait, a.abort} {
+	registry.Register(r, a.action)
+	for _, companion := range []core.AnyAction{a.getSnapshot, a.wait, a.abort} {
 		if companion != nil {
-			companion.Register(r)
+			registry.Register(r, companion)
 		}
 	}
 }
 
 // Desc returns the descriptor of the agent's run action.
-func (a *Agent[State]) Desc() api.ActionDesc {
+func (a *Agent[State]) Desc() core.ActionDesc {
 	return a.action.Desc()
 }
 
@@ -1064,7 +1082,7 @@ func (a *Agent[State]) Desc() api.ActionDesc {
 // input is the turn's [AgentInput] and the result is the final
 // [AgentOutput], with the run's trace and span IDs. To supply a session
 // source, use [Agent.RunBidiJSON].
-func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (api.RunResult, error) {
+func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
 	return a.action.RunJSON(ctx, input, cb)
 }
 
@@ -1072,14 +1090,14 @@ func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb fu
 // counterpart of the [InvocationOption] values) rides in opts: input is
 // delivered as the only chunk on the input stream and outgoing chunks are
 // forwarded to cb.
-func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *api.BidiJSONOptions) (api.RunResult, error) {
+func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *core.BidiJSONOptions) (core.RunResult, error) {
 	return a.action.RunBidiJSON(ctx, input, cb, opts)
 }
 
 // ConnectJSON starts a bidirectional streaming session using
 // JSON-encoded messages. Local Go callers should prefer the typed
 // [Agent.Connect].
-func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *api.BidiJSONOptions) (api.BidiJSONConnection, error) {
+func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *core.BidiJSONOptions) (core.BidiJSONConnection, error) {
 	return a.action.ConnectJSON(ctx, opts)
 }
 
@@ -1107,7 +1125,7 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *api.BidiJSONOption
 // .prompt file), use [DefinePromptAgent]. For full control over the per-turn
 // loop, use [DefineCustomAgent].
 func DefineAgent[State any](
-	r api.Registry,
+	r core.Registry,
 	name string,
 	prompt InlinePrompt,
 	opts ...AgentOption[State],
@@ -1120,12 +1138,12 @@ func DefineAgent[State any](
 // instance into each agent invocation, so the agent's prompt, tools, and
 // middleware can retrieve it via genkit.FromContext and resolve or run other
 // actions. The instance is reconstructed from r by the genkit package through
-// the internal bridge, so the registry-level constructors below wire seeding up
-// themselves and there is no public option for it.
+// the internal bridge, so the agent's registration wires seeding up itself and
+// there is no public option for it.
 //
 // It returns nil when the genkit package is not linked into the build, leaving
 // an agent defined directly on a bare registry untouched.
-func genkitContextSeed(r api.Registry) func(context.Context) context.Context {
+func genkitContextSeed(r core.Registry) func(context.Context) context.Context {
 	if genkitbridge.SeedContextForRegistry == nil {
 		return nil
 	}
@@ -1157,13 +1175,10 @@ func genkitContextSeed(r api.Registry) func(context.Context) context.Context {
 // when no typed option provides it (e.g. only [WithNamedPrompt] and
 // [WithDescription], whose State cannot be deduced from their arguments).
 func DefinePromptAgent[State any](
-	r api.Registry,
+	r core.Registry,
 	name string,
 	opts ...PromptAgentOption[State],
 ) *Agent[State] {
-	if seed := genkitContextSeed(r); seed != nil {
-		opts = append(opts, &agentOptions[State]{contextFunc: seed})
-	}
 	cfg := &promptAgentOptions[State]{}
 	for _, opt := range opts {
 		if err := opt.applyPromptAgent(cfg); err != nil {
@@ -1184,14 +1199,14 @@ func DefinePromptAgent[State any](
 	}
 
 	a := newCustomAgent(name, agentLoop[State](r, prompt, cfg.promptInput), &cfg.agentOptions)
-	a.Register(r)
+	a.register(r)
 	return a
 }
 
 // NewCustomAgent creates an agent with full control over the conversation
-// loop without registering it. Register it later with the registry (e.g.
-// genkit.RegisterAction), which also registers its companion actions; see
-// [Agent.Register]. fn receives a [Responder] for streaming output and a
+// loop without registering it. Register it later with genkit.RegisterAction,
+// which also registers its companion actions. fn receives a [Responder] for
+// streaming output and a
 // [SessionRunner] for turn and state management; call [SessionRunner.Run]
 // to enter the per-turn loop.
 //
@@ -1242,8 +1257,9 @@ func newCustomAgent[State any](
 	if cfg.description != "" {
 		metadata["description"] = cfg.description
 	}
-	key := api.KeyFromName(api.ActionTypeAgent, name)
-	action := core.NewBidiAction(api.ActionTypeAgent, name,
+	key := core.KeyFromName(core.ActionTypeAgent, name)
+	a := &Agent[State]{store: cfg.store, transform: cfg.transform}
+	a.action = core.NewBidiAction(core.ActionTypeAgent, name,
 		&core.BidiActionOptions{Metadata: metadata},
 		func(
 			ctx context.Context,
@@ -1255,8 +1271,8 @@ func newCustomAgent[State any](
 			// Apply any context decorators (e.g. the genkit package seeding its
 			// instance) before the runtime derives the per-turn work context, so
 			// the decorated values reach each turn's prompt, tools, and middleware.
-			if cfg.contextFunc != nil {
-				ctx = cfg.contextFunc(ctx)
+			if a.contextFunc != nil {
+				ctx = a.contextFunc(ctx)
 			}
 			// A transport serving this agent to a client marks ctx (see
 			// genkithttp.NewHandler); the output it returns then keeps internal
@@ -1281,14 +1297,9 @@ func newCustomAgent[State any](
 
 	getSnapshot, wait, abort := newSnapshotActions(name, cfg.store, cfg.transform, cfg.maxSnapshotWait)
 
-	return &Agent[State]{
-		action:      action,
-		getSnapshot: getSnapshot,
-		wait:        wait,
-		abort:       abort,
-		store:       cfg.store,
-		transform:   cfg.transform,
-	}
+	a.getSnapshot, a.wait, a.abort = getSnapshot, wait, abort
+	a.regBinder = base.NewRegisterBinder(a, func(r any) { a.register(r.(core.Registry)) })
+	return a
 }
 
 // DefineCustomAgent defines an agent with full control over the
@@ -1297,20 +1308,17 @@ func newCustomAgent[State any](
 // [SessionRunner] for turn and state management; call [SessionRunner.Run]
 // to enter the per-turn loop.
 //
-// It is [NewCustomAgent] followed by [Agent.Register]. To build an agent
+// It is [NewCustomAgent] followed by registration. To build an agent
 // without registering it, use [NewCustomAgent] directly. For agents backed
 // by a prompt, use [DefineAgent] instead.
 func DefineCustomAgent[State any](
-	r api.Registry,
+	r core.Registry,
 	name string,
 	fn AgentFunc[State],
 	opts ...AgentOption[State],
 ) *Agent[State] {
-	if seed := genkitContextSeed(r); seed != nil {
-		opts = append(opts, &agentOptions[State]{contextFunc: seed})
-	}
 	a := NewCustomAgent(name, fn, opts...)
-	a.Register(r)
+	a.register(r)
 	return a
 }
 
@@ -3305,7 +3313,7 @@ func toolRefSuffix(ref string) string {
 // defaultInput is the prompt input passed to Render on every turn. It is
 // nil for inline-defined prompts ([InlinePrompt]), which take no per-turn
 // input.
-func agentLoop[State any](r api.Registry, prompt *ai.TextPrompt[any], defaultInput any) AgentFunc[State] {
+func agentLoop[State any](r core.Registry, prompt *ai.TextPrompt[any], defaultInput any) AgentFunc[State] {
 	return func(ctx context.Context, resp Responder, sess *SessionRunner[State]) (*AgentResult, error) {
 		if err := sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
 			if err := validateUserMessage(input.Message); err != nil {

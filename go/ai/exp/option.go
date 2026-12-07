@@ -119,11 +119,6 @@ type agentOptions[State any] struct {
 	// maxSnapshotWaitSet records that WithMaxSnapshotWait was used, so a
 	// non-positive value is rejected rather than read as the default.
 	maxSnapshotWaitSet bool
-	// contextFunc decorates each invocation's context once before the turn
-	// loop runs. It has no public option: the registry-level constructors set
-	// it internally to seed the genkit instance (see genkitContextSeed in
-	// agent.go), so callers reach the instance via genkit.FromContext.
-	contextFunc func(context.Context) context.Context
 }
 
 func (o *agentOptions[State]) applyAgent(opts *agentOptions[State]) error {
@@ -147,12 +142,6 @@ func (o *agentOptions[State]) applyAgent(opts *agentOptions[State]) error {
 			return fmt.Errorf("snapshot wait limit must be positive, got %v (WithMaxSnapshotWait)", o.maxSnapshotWait)
 		}
 		opts.maxSnapshotWait = o.maxSnapshotWait
-	}
-	if o.contextFunc != nil {
-		// Seeded internally by the registry-level constructors
-		// (genkitContextSeed), at most once per agent, so this is a plain set
-		// rather than a compose of multiple decorators.
-		opts.contextFunc = o.contextFunc
 	}
 	return nil
 }

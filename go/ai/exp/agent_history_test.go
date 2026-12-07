@@ -24,7 +24,7 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // A prompt-backed agent hands its conversation to the prompt's render rather
@@ -35,7 +35,7 @@ import (
 // recordingModel defines a model that records every request it receives and
 // replies with scripted text, falling back to "reply" once the script is
 // exhausted.
-func recordingModel(t *testing.T, r api.Registry, name string, replies ...string) *[]*ai.ModelRequest {
+func recordingModel(t *testing.T, r core.Registry, name string, replies ...string) *[]*ai.ModelRequest {
 	t.Helper()
 	ai.ConfigureFormats(r)
 	ai.DefineGenerateAction(r)

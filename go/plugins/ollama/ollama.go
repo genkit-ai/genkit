@@ -37,7 +37,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/api"
+	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 )
 
@@ -238,18 +238,18 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 		client:        o.client,
 		headers:       o.headers,
 	}
-	return genkit.DefineModel(g, api.NewName(provider, model.Name), meta, gen.generateAny)
+	return genkit.DefineModel(g, core.NewName(provider, model.Name), meta, gen.generateAny)
 }
 
 // IsDefinedModel reports whether a model is defined.
 func IsDefinedModel(g *genkit.Genkit, name string) bool {
-	return genkit.LookupModel(g, api.NewName(provider, name)) != nil
+	return genkit.LookupModel(g, core.NewName(provider, name)) != nil
 }
 
 // Model returns the [ai.Model] with the given name.
 // It returns nil if the model was not configured.
 func Model(g *genkit.Genkit, name string) *ai.Model {
-	return genkit.LookupModel(g, api.NewName(provider, name))
+	return genkit.LookupModel(g, core.NewName(provider, name))
 }
 
 // ModelDefinition represents a model with its name and api.
@@ -487,7 +487,7 @@ func (o *Ollama) Name() string {
 // Init initializes the plugin.
 // Since Ollama models are locally hosted, the plugin doesn't initialize any default models.
 // After downloading a model, call [DefineModel] to use it.
-func (o *Ollama) Init(ctx context.Context) ([]api.Action, error) {
+func (o *Ollama) Init(ctx context.Context) ([]core.AnyAction, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.initted {
@@ -575,11 +575,11 @@ func (o *Ollama) newModel(name string, opts ai.ModelOptions) *ai.Model {
 		client:        o.client,
 		headers:       o.headers,
 	}
-	return ai.NewModel(api.NewName(provider, name), meta, gen.generateAny)
+	return ai.NewModel(core.NewName(provider, name), meta, gen.generateAny)
 }
 
 // ListActions calls /api/tags to discover locally installed Ollama models.
-func (o *Ollama) ListActions(ctx context.Context) ([]api.ActionDesc, error) {
+func (o *Ollama) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 	models, err := o.listLocalModels(ctx)
 	if err != nil {
 		return nil, err
@@ -635,7 +635,7 @@ scheduleQueries:
 		return nil, err
 	}
 
-	actions := make([]api.ActionDesc, 0, len(filtered))
+	actions := make([]core.ActionDesc, 0, len(filtered))
 	for i, m := range filtered {
 		actions = append(actions, o.newModel(m.Name, ai.ModelOptions{Supports: supports[i]}).Desc())
 	}
@@ -643,8 +643,8 @@ scheduleQueries:
 }
 
 // ResolveAction dynamically creates a model action on demand.
-func (o *Ollama) ResolveAction(atype api.ActionType, id string) api.Action {
-	if atype != api.ActionTypeModel {
+func (o *Ollama) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+	if atype != core.ActionTypeModel {
 		return nil
 	}
 	supports := &defaultOllamaSupports

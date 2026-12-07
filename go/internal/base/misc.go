@@ -18,6 +18,7 @@ package base
 
 import (
 	"net/url"
+	"os"
 	"reflect"
 )
 
@@ -27,6 +28,22 @@ type Environment string
 const (
 	EnvironmentDev  Environment = "dev"  // development: testing, debugging, etc.
 	EnvironmentProd Environment = "prod" // production: user data, SLOs, etc.
+)
+
+// CurrentEnvironment returns the currently active environment.
+func CurrentEnvironment() Environment {
+	if v := os.Getenv("GENKIT_ENV"); v != "" {
+		return Environment(v)
+	}
+	return EnvironmentProd
+}
+
+// Internal registry value keys shared across Genkit packages.
+const (
+	DefaultModelKey          = "genkit/defaultModel"
+	PromptDirKey             = "genkit/promptDir"
+	ExperimentalKey          = "genkit/experimental"
+	MiddlewareRegistryPrefix = "/middleware/"
 )
 
 // Zero returns the Zero value for T.
