@@ -1301,8 +1301,9 @@ text parts, and OpenAI-compatible models and Ollama dropped the content.
   resources, and other files become text notes instead of failing the request.
 - **OpenAI-compatible models and Ollama**: text is added to the tool message,
   and media goes in a user message right after the tool messages, or becomes a
-  note for a model without media support. Ollama sends each tool response as
-  its own tool message, with the tool's name.
+  note for a model without media support. A string output is sent as it is,
+  not as JSON. Ollama sends each tool response as its own tool message, with
+  the tool's name.
 
 For a model plugin from elsewhere that does not deliver content, add
 `ai.WithUse(&middleware.FoldToolResponseContent{})`. It adds text to the
