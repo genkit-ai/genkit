@@ -15,6 +15,7 @@
 package compat_oai
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -50,6 +51,9 @@ type ModelGenerator struct {
 	constrained ai.ConstrainedSupport
 	// mediaTypes is [OpenAICompatible.MediaTypes].
 	mediaTypes []string
+	// media reports whether the model reads media, which decides whether
+	// media a tool returns is sent to it or described in a note.
+	media bool
 	// omitStreamOptions is [OpenAICompatible.OmitStreamOptions].
 	omitStreamOptions bool
 	// reasoningSource is the provider name when the provider reads reasoning
@@ -77,6 +81,7 @@ func NewModelGenerator(client *openai.Client, modelName string) *ModelGenerator 
 		request: &openai.ChatCompletionNewParams{
 			Model: (modelName),
 		},
+		media: true,
 	}
 }
 
@@ -91,6 +96,14 @@ func (g *ModelGenerator) withSeparateReasoning(separate bool) *ModelGenerator {
 // [OpenAICompatible.MediaTypes]. It must come before [ModelGenerator.WithMessages].
 func (g *ModelGenerator) withMediaTypes(types []string) *ModelGenerator {
 	g.mediaTypes = types
+	return g
+}
+
+// withMedia sets whether the model reads media; see [ai.ModelSupports.Media].
+// A model that does not gets a note in place of each media part a tool
+// returns. It must come before [ModelGenerator.WithMessages].
+func (g *ModelGenerator) withMedia(media bool) *ModelGenerator {
+	g.media = media
 	return g
 }
 
@@ -144,9 +157,29 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 	}
 
 	oaiMessages := make([]openai.ChatCompletionMessageParamUnion, 0, len(messages))
+	// toolMedia is the media of the tool responses since the last message
+	// that was not a tool message. It goes into one user message after the
+	// run of tool messages: tool messages carry only text, and the messages
+	// answering parallel calls must follow the assistant message that made
+	// them with nothing in between.
+	var toolMedia []openai.ChatCompletionContentPartUnionParam
+	flushToolMedia := func() {
+		if len(toolMedia) == 0 {
+			return
+		}
+		oaiMessages = append(oaiMessages, openai.ChatCompletionMessageParamUnion{
+			OfUser: &openai.ChatCompletionUserMessageParam{
+				Content: openai.ChatCompletionUserMessageParamContentUnion{OfArrayOfContentParts: toolMedia},
+			},
+		})
+		toolMedia = nil
+	}
 	for _, msg := range messages {
 		if msg == nil {
 			continue
+		}
+		if msg.Role != ai.RoleTool {
+			flushToolMedia()
 		}
 		content := concatenateTextContent(msg.Content)
 		switch msg.Role {
@@ -203,13 +236,16 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 					toolCallID = p.ToolResponse.Name
 				}
 
-				toolOutput, err := anyToJSONString(p.ToolResponse.Output)
+				text, media, err := g.toolResponseContent(p.ToolResponse)
 				if err != nil {
 					g.err = err
 					return g
 				}
-				tm := openai.ToolMessage(toolOutput, toolCallID)
-				oaiMessages = append(oaiMessages, tm)
+				if len(media) > 0 {
+					toolMedia = append(toolMedia, openai.TextContentPart(fmt.Sprintf("Media returned by tool %q:", p.ToolResponse.Name)))
+					toolMedia = append(toolMedia, media...)
+				}
+				oaiMessages = append(oaiMessages, openai.ToolMessage(text, toolCallID))
 			}
 		case ai.RoleUser:
 			parts := []openai.ChatCompletionContentPartUnionParam{}
@@ -243,8 +279,93 @@ func (g *ModelGenerator) WithMessages(messages []*ai.Message) *ModelGenerator {
 		}
 
 	}
+	flushToolMedia()
 	g.messages = oaiMessages
 	return g
+}
+
+// toolResponseContent converts a tool response to the text of its tool
+// message and the media to send after it in a user message. A tool message
+// carries only text, so the output is followed by the text of each content
+// part, and media that cannot be sent is described in a note. A response
+// whose output is nil but whose content says something sends no output,
+// rather than a "null" ahead of what the tool returned.
+func (g *ModelGenerator) toolResponseContent(resp *ai.ToolResponse) (string, []openai.ChatCompletionContentPartUnionParam, error) {
+	var text []string
+	var media []openai.ChatCompletionContentPartUnionParam
+	for _, p := range resp.Content {
+		if p == nil {
+			continue
+		}
+		s, part, err := g.toolContentPart(p)
+		if err != nil {
+			return "", nil, err
+		}
+		if part != nil {
+			media = append(media, *part)
+		} else {
+			text = append(text, s)
+		}
+	}
+	if len(media) > 0 {
+		text = append(text, fmt.Sprintf("[%d media part(s) follow in the next message]", len(media)))
+	}
+	if resp.Output != nil || len(text) == 0 {
+		output, err := anyToJSONString(resp.Output)
+		if err != nil {
+			return "", nil, err
+		}
+		text = slices.Insert(text, 0, output)
+	}
+	return strings.Join(text, "\n\n"), media, nil
+}
+
+// toolContentPart converts one content part of a tool response to either
+// text for the tool message or a content part for the user message after it.
+// Images, inline PDFs, and inline WAV and MP3 audio are sent as media when the
+// model reads media of their type; inline text media is sent as its text. Any
+// other media is described in a note, since a tool, not the caller, chose to
+// return it, and failing the request over it would leave the model with no
+// result at all.
+func (g *ModelGenerator) toolContentPart(p *ai.Part) (string, *openai.ChatCompletionContentPartUnionParam, error) {
+	switch {
+	case p.IsText():
+		return p.Text, nil, nil
+	case p.IsResource() && p.Resource != nil:
+		return "Resource: " + p.Resource.Uri, nil, nil
+	case p.IsData():
+		return p.DataString(), nil, nil
+	case !p.IsMedia():
+		b, err := json.Marshal(p)
+		if err != nil {
+			return "", nil, status.Errorf(status.ErrInvalidArgument, "tool response content: %w", err)
+		}
+		return string(b), nil, nil
+	}
+	contentType := mediaContentType(p)
+	inline := strings.HasPrefix(p.Text, "data:")
+	note := fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(contentType, "media"))
+	if strings.HasPrefix(contentType, "text/") && inline {
+		if _, data, err := p.InlineData(); err == nil {
+			return string(data), nil, nil
+		}
+		return note, nil, nil
+	}
+	if !g.media || (contentType != "" && !mediaTypeAccepted(g.mediaTypes, contentType)) {
+		return note, nil, nil
+	}
+	switch {
+	case contentType == "" || strings.HasPrefix(contentType, "image/"):
+	case inline && contentType == "application/pdf":
+	case inline && strings.HasPrefix(contentType, "audio/") && slices.Contains([]string{"wav", "mp3"}, audioFormat(contentType)):
+	default:
+		return note, nil, nil
+	}
+	part, err := g.mediaContentPart(p)
+	if err != nil {
+		return note, nil, nil
+	}
+	return "", &part, nil
 }
 
 // mediaContentPart converts a user message's media part to the content part

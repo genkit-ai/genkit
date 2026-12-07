@@ -319,13 +319,15 @@ func (o *OpenAICompatible) reasoningSource() string {
 }
 
 // newGenerator returns a generator for model id served by client, carrying
-// every plugin-level setting that shapes the request or reads the response.
-// Each model constructor starts from it, so none can leave a setting out or
-// apply one after the messages are built.
-func (o *OpenAICompatible) newGenerator(client *openai.Client, id string) *ModelGenerator {
+// every plugin-level setting that shapes the request or reads the response,
+// and the model's media support from supports, which the framework reads as
+// none when nil. Each model constructor starts from it, so none can leave a
+// setting out or apply one after the messages are built.
+func (o *OpenAICompatible) newGenerator(client *openai.Client, id string, supports *ai.ModelSupports) *ModelGenerator {
 	return NewModelGenerator(client, id).
 		withSeparateReasoning(o.SeparateReasoningTokens).
 		withMediaTypes(o.MediaTypes).
+		withMedia(supports != nil && supports.Media).
 		withOmitStreamOptions(o.OmitStreamOptions).
 		withReasoningAsThinkingChunks(o.reasoningSource())
 }
@@ -397,7 +399,7 @@ func newSDKModel(o *OpenAICompatible, id string, opts ai.ModelOptions) *ai.Model
 		if err := rejectManagedConfig(&config); err != nil {
 			return nil, err
 		}
-		return o.newGenerator(o.client, id).
+		return o.newGenerator(o.client, id, opts.Supports).
 			WithParams(config).
 			WithMessages(input.Messages).
 			WithTools(input.Tools).
@@ -477,7 +479,7 @@ func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts ai.Mod
 		if opts.Supports != nil {
 			supports = *opts.Supports
 		}
-		g := o.newGenerator(o.clientForKey(config.RequestAPIKey()), id).
+		g := o.newGenerator(o.clientForKey(config.RequestAPIKey()), id, opts.Supports).
 			WithParams(params).
 			WithMessages(input.Messages).
 			WithTools(input.Tools).

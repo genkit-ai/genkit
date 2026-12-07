@@ -16,6 +16,8 @@ package compat_oai
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -219,5 +221,67 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 				t.Errorf("OutputTokens = %d, want 7, the reasoning counted apart", got)
 			}
 		})
+	}
+}
+
+// TestModelsSendToolMediaByMediaSupport pins that each model constructor
+// hands the model's media support to the request builder: media a tool
+// returns reaches a model that reads media, and becomes a note for one that
+// does not, which would otherwise reject the request or drop the media.
+func TestModelsSendToolMediaByMediaSupport(t *testing.T) {
+	var mu sync.Mutex
+	var body struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		body.Messages = nil
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{
+			"id":"c1","object":"chat.completion","created":1,"model":"m",
+			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]
+		}`)
+	}))
+	t.Cleanup(server.Close)
+	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL}
+	o.Init(context.Background())
+
+	messages := []*ai.Message{
+		ai.NewUserTextMessage("look"),
+		ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Ref: "call_1", Name: "shot", Input: map[string]any{}})),
+		ai.NewMessage(ai.RoleTool, nil, ai.NewToolResponsePart(&ai.ToolResponse{
+			Ref: "call_1", Name: "shot",
+			Content: []*ai.Part{ai.NewMediaPart("image/png", "data:image/png;base64,AAA")},
+		})),
+	}
+	for _, media := range []bool{true, false} {
+		opts := ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Tools: true, Media: media}}
+		for name, m := range map[string]*ai.Model{
+			"NewModel":     o.NewModel("m", opts),
+			"NewChatModel": NewChatModel[testChatConfig](o, "m", opts),
+		} {
+			t.Run(fmt.Sprintf("%s/media=%v", name, media), func(t *testing.T) {
+				if _, err := m.Generate(context.Background(), &ai.ModelRequest{Messages: messages}, nil); err != nil {
+					t.Fatalf("Generate() error = %v", err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				last := body.Messages[len(body.Messages)-1]
+				if media {
+					if last["role"] != "user" {
+						t.Errorf("last message = %v, want the image in a user message", last)
+					}
+					return
+				}
+				const note = "[image/png content omitted: not supported by the model]"
+				if last["role"] != "tool" || last["content"] != note {
+					t.Errorf("last message = %v, want the tool message with content %q", last, note)
+				}
+			})
+		}
 	}
 }
