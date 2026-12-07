@@ -170,6 +170,11 @@ resp, err := genkit.Generate(ctx, g,
 The Ollama plugin supports receiving text content alongside tool calls. If a model returns both a text response and a tool request, both will be preserved in the message content.
 :::
 
+Each tool response is sent as its own tool message. A tool message carries
+only text, so a response's text content follows its output there, and the
+inline images that tools return go in one user message after the tool
+messages. Other media becomes a text note in the tool message.
+
 ### Thinking and Reasoning
 
 The plugin supports models with reasoning capabilities (like `deepseek-r1`).

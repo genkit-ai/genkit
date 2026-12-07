@@ -1376,3 +1376,81 @@ func TestAPIKeyFromEnvironment(t *testing.T) {
 		})
 	}
 }
+
+// TestGenerateSendsToolResponseContent pins how tool responses reach the
+// model: one tool message per response, named for its tool, with text
+// content after the output, and the inline images of every response in one
+// user message after the tool messages. Content was once dropped, so a tool
+// that answers in content alone, as MCP tools do, reached the model as
+// "null", and parallel responses were run together in one message.
+func TestGenerateSendsToolResponseContent(t *testing.T) {
+	var body struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding request body: %v", err)
+		}
+		fmt.Fprint(w, `{"model":"llava","message":{"role":"assistant","content":"ok"},"done":true}`)
+	}))
+	defer server.Close()
+
+	g := &generator{model: ModelDefinition{Name: "llava", Type: "chat"}, serverAddress: server.URL, timeout: 30}
+	_, err := g.generate(t.Context(), &ai.ModelRequest{Messages: []*ai.Message{
+		ai.NewUserTextMessage("weather and map?"),
+		ai.NewModelMessage(
+			ai.NewToolRequestPart(&ai.ToolRequest{Name: "weather", Input: map[string]any{}}),
+			ai.NewToolRequestPart(&ai.ToolRequest{Name: "map", Input: map[string]any{}}),
+		),
+		ai.NewMessage(ai.RoleTool, nil,
+			ai.NewToolResponsePart(&ai.ToolResponse{
+				Name:   "weather",
+				Output: map[string]any{"sky": "sunny"},
+				Content: []*ai.Part{
+					ai.NewTextPart("map attached"),
+					ai.NewMediaPart("image/png", "data:image/png;base64,AAAA"),
+					ai.NewMediaPart("", "data:application/pdf;base64,JVBERi0="),
+					ai.NewMediaPart("image/png", "https://example.com/remote.png"),
+				},
+			}),
+			ai.NewToolResponsePart(&ai.ToolResponse{
+				Name:    "map",
+				Content: []*ai.Part{ai.NewMediaPart("", "data:image/jpeg;base64,BBBB")},
+			}),
+		),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+
+	want := []map[string]any{
+		{
+			"role":      "tool",
+			"tool_name": "weather",
+			"content":   "{\"sky\":\"sunny\"}\n\nmap attached\n\n[application/pdf content omitted: not supported by the model]\n\n[image/png content omitted: not supported by the model]",
+		},
+		{"role": "tool", "tool_name": "map", "content": "null"},
+		{"role": "user", "content": "Images returned by the tool calls above:", "images": []any{"AAAA", "BBBB"}},
+	}
+	if len(body.Messages) != 5 {
+		t.Fatalf("messages = %v, want user, assistant, and the three above", body.Messages)
+	}
+	if got := body.Messages[2:]; !reflect.DeepEqual(got, want) {
+		t.Errorf("messages[2:] = %v\nwant %v", got, want)
+	}
+
+	// A response with no output and text content sends the text alone.
+	_, err = g.generate(t.Context(), &ai.ModelRequest{Messages: []*ai.Message{
+		ai.NewUserTextMessage("search"),
+		ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Name: "search", Input: map[string]any{}})),
+		ai.NewMessage(ai.RoleTool, nil, ai.NewToolResponsePart(&ai.ToolResponse{
+			Name: "search", Content: []*ai.Part{ai.NewTextPart("first"), ai.NewTextPart("second")},
+		})),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+	if got := body.Messages[len(body.Messages)-1]["content"]; got != "first\n\nsecond" {
+		t.Errorf("tool message content = %q, want %q", got, "first\n\nsecond")
+	}
+}
