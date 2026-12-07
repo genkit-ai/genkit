@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import type { JSONSchema } from '@genkit-ai/core';
+import JSON5 from 'json5';
 import { extractJson } from '../extract.js';
 import type { Formatter } from './types.js';
 
@@ -36,16 +38,57 @@ ${JSON.stringify(schema)}
 \`\`\`
 `;
     }
+    const scalar = hasScalarRoot(schema);
     return {
+      // A scalar root is left to the final message: any prefix of a number
+      // is a number too, so a partial scalar can't be told from a whole one.
       parseChunk: (chunk) => {
         return extractJson(chunk.accumulatedText);
       },
 
       parseMessage: (message) => {
-        return extractJson(message.text);
+        const extracted = extractJson(message.text);
+        return extracted === null && scalar
+          ? parseWholeText(message.text)
+          : extracted;
       },
 
       instructions,
     };
   },
 };
+
+/**
+ * Whether the schema's root is a number, boolean or string (enums included)
+ * rather than an object or array. A union counts when every branch does, so
+ * nullable and optional scalars are included. A root without a `type`, such
+ * as a `$ref`, doesn't count.
+ */
+function hasScalarRoot(schema?: JSONSchema): boolean {
+  if (!schema || typeof schema !== 'object') return false;
+  const type = schema.type;
+  if (typeof type === 'string') return type !== 'object' && type !== 'array';
+  if (Array.isArray(type)) {
+    return (
+      type.length > 0 && !type.some((t) => t === 'object' || t === 'array')
+    );
+  }
+  const branches = schema.anyOf ?? schema.oneOf;
+  if (!Array.isArray(branches)) return false;
+  // zod writes an optional value as anyOf [{not: {}}, value].
+  const values = branches.filter(
+    (b: JSONSchema) => !(b?.not && Object.keys(b.not).length === 0)
+  );
+  return values.length > 0 && values.every(hasScalarRoot);
+}
+
+/** `text`, without whitespace or a code fence around it, as one JSON value. */
+function parseWholeText(text: string): unknown {
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
+  try {
+    return JSON5.parse(fenced ? fenced[1] : trimmed);
+  } catch {
+    return null;
+  }
+}

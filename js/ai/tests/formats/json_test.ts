@@ -21,7 +21,11 @@ import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
 import { configureFormats } from '../../src/formats/index.js';
 import { jsonFormatter } from '../../src/formats/json.js';
-import { GenerateResponseChunk, generateStream } from '../../src/generate.js';
+import {
+  GenerateResponseChunk,
+  generate,
+  generateStream,
+} from '../../src/generate.js';
 import { Message } from '../../src/message.js';
 import type {
   GenerateResponseChunkData,
@@ -134,6 +138,115 @@ describe('jsonFormat', () => {
   }
 });
 
+describe('jsonFormat with a scalar root', () => {
+  const scalarTests: { desc: string; schema: any; text: string; want: any }[] =
+    [
+      { desc: 'integer', schema: { type: 'integer' }, text: '42', want: 42 },
+      { desc: 'zero', schema: { type: 'integer' }, text: '0', want: 0 },
+      {
+        desc: 'false',
+        schema: { type: 'boolean' },
+        text: 'false',
+        want: false,
+      },
+      {
+        desc: 'number in a code fence',
+        schema: { type: 'number' },
+        text: '```json\n3.5\n```',
+        want: 3.5,
+      },
+      {
+        desc: 'boolean with whitespace',
+        schema: { type: 'boolean' },
+        text: ' true\n',
+        want: true,
+      },
+      {
+        desc: 'string enum',
+        schema: { type: 'string', enum: ['ready', 'done'] },
+        text: '"ready"',
+        want: 'ready',
+      },
+      {
+        desc: 'string holding braces',
+        schema: { type: 'string' },
+        text: '"a {b} [c]"',
+        want: 'a {b} [c]',
+      },
+      {
+        desc: 'nullable number',
+        schema: { type: ['number', 'null'] },
+        text: '7',
+        want: 7,
+      },
+      {
+        desc: 'nullable enum',
+        schema: {
+          anyOf: [{ type: 'string', enum: ['a', 'b'] }, { type: 'null' }],
+        },
+        text: '"b"',
+        want: 'b',
+      },
+      {
+        desc: 'optional number',
+        schema: { anyOf: [{ not: {} }, { type: 'number' }] },
+        text: '5',
+        want: 5,
+      },
+      {
+        desc: 'union with an object',
+        schema: { anyOf: [{ type: 'object' }, { type: 'number' }] },
+        text: '5',
+        want: null,
+      },
+      {
+        desc: 'prose',
+        schema: { type: 'number' },
+        text: 'The answer is 42.',
+        want: null,
+      },
+      {
+        desc: 'unquoted string',
+        schema: { type: 'string' },
+        text: 'ready',
+        want: null,
+      },
+      {
+        desc: 'scalar text for an object root',
+        schema: { type: 'object' },
+        text: '42',
+        want: null,
+      },
+      {
+        desc: 'scalar text without a schema',
+        schema: undefined,
+        text: '42',
+        want: null,
+      },
+    ];
+
+  for (const st of scalarTests) {
+    it(`parses a message: ${st.desc}`, () => {
+      const parser = jsonFormatter.handler(st.schema);
+      assert.deepStrictEqual(
+        parser.parseMessage(
+          new Message({ role: 'model', content: [{ text: st.text }] })
+        ),
+        st.want
+      );
+    });
+  }
+
+  it('leaves chunks to the final message', () => {
+    const parser = jsonFormatter.handler({ type: 'number' });
+    const chunk = new GenerateResponseChunk(
+      { index: 0, role: 'model', content: [{ text: '4' }] },
+      { index: 0, role: 'model', previousChunks: [] }
+    );
+    assert.strictEqual(parser.parseChunk!(chunk), null);
+  });
+});
+
 describe('jsonFormat e2e', () => {
   let registry: Registry;
 
@@ -179,4 +292,41 @@ describe('jsonFormat e2e', () => {
       { foo: 'bar' },
     ]);
   });
+
+  for (const [desc, schema, text, want] of [
+    ['a number', z.number(), '42', 42],
+    ['an enum', z.enum(['ready', 'done']), '"done"', 'done'],
+    ['zero', z.number(), '0', 0],
+    ['false', z.boolean(), 'false', false],
+    ['an empty string', z.string(), '""', ''],
+    [
+      'a nullable enum',
+      z.enum(['ready', 'done']).nullable(),
+      '"ready"',
+      'ready',
+    ],
+  ] as const) {
+    it(`returns ${desc} answered in text`, async () => {
+      const pm = defineProgrammableModel(registry);
+      pm.handleResponse = async (req, sc) => {
+        await runAsync(() => sc?.({ content: [{ text: text.slice(0, 1) }] }));
+        await runAsync(() => sc?.({ content: [{ text: text.slice(1) }] }));
+        return { message: { role: 'model', content: [{ text }] } };
+      };
+      const request = {
+        model: 'programmableModel',
+        prompt: '?',
+        output: { schema },
+      };
+
+      const response = await generate(registry, request);
+      assert.deepStrictEqual(response.output, want);
+
+      const streamed = await generateStream(registry, request);
+      for await (const _ of streamed.stream) {
+        // Drain the stream.
+      }
+      assert.deepStrictEqual((await streamed.response).output, want);
+    });
+  }
 });
