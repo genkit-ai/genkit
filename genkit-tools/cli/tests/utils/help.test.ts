@@ -217,31 +217,36 @@ describe('GenkitHelp', () => {
 });
 
 describe('formatHelpSection', () => {
-  it('formats a heading and 2-space indented lines, stripping ANSI codes when color is disabled', () => {
+  it('renders plain uppercase headings when color is disabled', () => {
     const root = createConfiguredProgram({ hasColors: false });
-    applyHelpConfig(root);
-    root.addHelpText(
-      'after',
-      formatHelpSection('Learn More:', [
-        'Use `genkit <command> --help` for more information.',
-        'Read the docs at https://genkit.dev/docs/devtools/',
-      ])
-    );
+    const render = formatHelpSection('Learn More:', [
+      'Use `genkit <command> --help` for more information.',
+      'Read the docs at https://genkit.dev/docs/devtools/',
+    ]);
 
-    let captured = '';
-    root.configureOutput({
-      writeOut: (str) => {
-        captured += str;
-      },
-      getOutHasColors: () => false,
-    });
-    root.outputHelp();
+    const output = render({ command: root, error: false });
 
-    expect(captured).toContain(
+    expect(output).toBe(
       '\nLEARN MORE\n' +
         '  Use `genkit <command> --help` for more information.\n' +
-        '  Read the docs at https://genkit.dev/docs/devtools/\n'
+        '  Read the docs at https://genkit.dev/docs/devtools/'
     );
-    expect(stripVTControlCharacters(captured)).toBe(captured);
+    expect(stripVTControlCharacters(output)).toBe(output);
+  });
+
+  it('renders bold uppercase headings when color is enabled for stdout or stderr', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.configureOutput({
+      getOutHasColors: () => true,
+      getErrHasColors: () => false,
+    });
+    const render = formatHelpSection('Learn More:', ['Read the docs.']);
+
+    expect(render({ command: root, error: false })).toBe(
+      '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.'
+    );
+    expect(render({ command: root, error: true })).toBe(
+      '\nLEARN MORE\n  Read the docs.'
+    );
   });
 });

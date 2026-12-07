@@ -15,7 +15,7 @@
  */
 
 import { createColors } from 'colorette';
-import { Help, type Command } from 'commander';
+import { Help, type AddHelpTextContext, type Command } from 'commander';
 
 const { bold } = createColors({ useColor: true });
 
@@ -140,15 +140,26 @@ export class GenkitHelp extends Help {
 }
 
 /**
- * Formats an additional help section (for use with `Command.addHelpText`)
+ * Returns an `addHelpText` callback that formats an additional help section
  * matching the bold uppercase heading and 2-space body indentation of
- * {@link GenkitHelp}. Commander automatically strips ANSI codes when color
- * output is disabled.
+ * {@link GenkitHelp}, gating ANSI styling on the command's color support.
  */
-export function formatHelpSection(heading: string, lines: string[]): string {
-  const title = bold(heading.replace(/:$/, '').toUpperCase());
+export function formatHelpSection(
+  heading: string,
+  lines: string[]
+): (context: AddHelpTextContext) => string {
+  const normalizedHeading = heading.replace(/:$/, '').toUpperCase();
   const body = lines.map((line) => `  ${line}`).join('\n');
-  return `\n${title}\n${body}`;
+  return ({ command, error }) => {
+    const outputConfig = command.configureOutput();
+    const hasColors = Boolean(
+      error
+        ? outputConfig.getErrHasColors?.()
+        : outputConfig.getOutHasColors?.()
+    );
+    const title = hasColors ? bold(normalizedHeading) : normalizedHeading;
+    return `\n${title}\n${body}`;
+  };
 }
 
 /**
