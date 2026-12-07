@@ -174,6 +174,16 @@ describe('errors.ts', () => {
       expect(getErrorDetails(custom)).toBe('CustomError: details');
     });
 
+    it('should fall back when custom toString() throws', () => {
+      const broken = {
+        code: 'ERR_BAD_TO_STRING',
+        toString() {
+          throw new Error('toString failed');
+        },
+      };
+      expect(getErrorDetails(broken)).toBe('{"code":"ERR_BAD_TO_STRING"}');
+    });
+
     it('should extract code from cause for formatting', () => {
       const err = new Error('Outer error');
       (err as any).cause = { code: 'INNER_CODE' };

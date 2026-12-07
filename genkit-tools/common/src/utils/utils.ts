@@ -285,7 +285,7 @@ export async function writeToolsInfoFile(url: string, projectRoot: string) {
   const serversDir = await findServersDir(projectRoot);
   const toolsJsonPath = path.join(serversDir, `tools-${process.pid}.json`);
   try {
-    const serverInfo = {
+    const serverInfo: DevToolsInfo = {
       url,
       timestamp: new Date().toISOString(),
     };
