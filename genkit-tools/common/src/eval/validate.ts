@@ -100,7 +100,7 @@ function validate(
         errors: [
           {
             path: '(root)',
-            message: `Unable to convert to model input. Details: ${e}`,
+            message: `Unable to convert to model input. Details: ${String(e)}`,
           },
         ],
       };

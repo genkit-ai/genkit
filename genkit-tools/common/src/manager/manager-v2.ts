@@ -17,7 +17,7 @@
 import EventEmitter from 'events';
 import getPort, { portNumbers } from 'get-port';
 import path from 'path';
-import type { WebSocket } from 'ws';
+import type { RawData, WebSocket } from 'ws';
 import { WebSocketServer } from 'ws';
 import type { Action, RunActionResponse } from '../types/action.js';
 import { RunActionResponseSchema } from '../types/action.js';
@@ -85,6 +85,12 @@ function registerRejectedMessage(
     `If you started the runtime yourself, pass it ${REFLECTION_SECRET_ENV} (see --write-env-file).\n` +
     SKIP_CHECK_HINT
   );
+}
+
+function rawDataToString(data: RawData): string {
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
 }
 
 interface JsonRpcRequest {
@@ -263,7 +269,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
       ws.on('message', (data) => {
         try {
-          const message = JSON.parse(data.toString()) as JsonRpcMessage;
+          const message = JSON.parse(rawDataToString(data)) as JsonRpcMessage;
           this.handleMessage(ws, message);
         } catch (error) {
           logger.error('Failed to parse WebSocket message:', error);
@@ -286,16 +292,16 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     if (this.unregistered.has(ws)) {
       // One message before authentication, and it must be `register`.
       if ('method' in message && message.method === 'register') {
-        this.handleRegister(ws, message as JsonRpcRequest);
+        this.handleRegister(ws, message);
       } else {
         this.closeUnregistered(ws, 'register required');
       }
       return;
     }
     if ('method' in message) {
-      this.handleRequest(ws, message as JsonRpcRequest);
+      this.handleRequest(ws, message);
     } else {
-      this.handleResponse(message as JsonRpcResponse);
+      this.handleResponse(message);
     }
   }
 
@@ -689,7 +695,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       this.streamCallbacks.set(id, streamingCallback);
     }
     if (onTraceId) {
-      this.traceIdCallbacks.set(id, onTraceId!);
+      this.traceIdCallbacks.set(id, onTraceId);
     }
 
     const message: JsonRpcRequest = {
@@ -705,7 +711,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
     const promise = new Promise((resolve, reject) => {
       this.pendingRequests.set(id, { method: 'runAction', resolve, reject });
-      runtime!.ws.send(JSON.stringify(message));
+      runtime.ws.send(JSON.stringify(message));
     })
       .then((result) => {
         return RunActionResponseSchema.parse(result);
@@ -722,22 +728,22 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     if (inputStream) {
       void (async () => {
         try {
-          for await (const chunk of inputStream!) {
-            this.sendNotification(runtimeId!, 'sendInputStreamChunk', {
+          for await (const chunk of inputStream) {
+            this.sendNotification(runtimeId, 'sendInputStreamChunk', {
               requestId: id,
               chunk,
             });
           }
-          this.sendNotification(runtimeId!, 'endInputStream', {
+          this.sendNotification(runtimeId, 'endInputStream', {
             requestId: id,
           });
         } catch (e) {
-          logger.error(`Error streaming input: ${e}`);
+          logger.error(`Error streaming input: ${String(e)}`);
         }
       })();
     }
 
-    return promise as Promise<RunActionResponse>;
+    return promise;
   }
 
   async cancelAction(input: {

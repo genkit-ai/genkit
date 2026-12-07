@@ -125,7 +125,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_A]: spanA },
-      } as TraceData),
+      }),
     });
     expect(res1.status).toBe(200);
     const res2 = await fetch(`${url}/api/traces`, {
@@ -134,7 +134,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_B]: spanB },
-      } as TraceData),
+      }),
     });
     expect(res2.status).toBe(200);
 
@@ -159,7 +159,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_A]: spanA },
-      } as TraceData),
+      }),
     });
 
     // Save incomplete span second (stale start event)
@@ -169,7 +169,7 @@ describe('local-file-store', () => {
       body: JSON.stringify({
         traceId: TRACE_ID,
         spans: { [SPAN_A]: spanA_incomplete },
-      } as TraceData),
+      }),
     });
 
     // Verify trace is still complete
@@ -199,7 +199,7 @@ describe('local-file-store', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
 
     const res2 = await fetch(`${url}/api/traces`, {
       method: 'POST',
@@ -460,13 +460,13 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
 
     expect(index.search({ limit: 5 }).data).toEqual([
       {
@@ -504,19 +504,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     expect(
       index.search({
@@ -597,15 +597,15 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanA },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: { [SPAN_B]: spanB },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: { [SPAN_C]: spanC },
-    } as TraceData);
+    });
 
     expect(
       index.search({
@@ -664,19 +664,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     expect(
       index.search({
@@ -715,19 +715,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     // Test array filters (IN)
     expect(
@@ -792,15 +792,15 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanA },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: { [SPAN_B]: spanB },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: { [SPAN_C]: spanC },
-    } as TraceData);
+    });
 
     // Test basic contains (case-insensitive)
     expect(
@@ -860,19 +860,19 @@ describe('index', () => {
       spans: {
         [SPAN_A]: spanA,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: {
         [SPAN_B]: spanB,
       },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_3,
       spans: {
         [SPAN_C]: spanC,
       },
-    } as TraceData);
+    });
 
     expect(
       index
@@ -907,10 +907,10 @@ describe('index', () => {
     span4.startTime = 400;
     span4.endTime = 500;
 
-    index.add({ traceId: 't1', spans: { s1: span1 } } as TraceData);
-    index.add({ traceId: 't2', spans: { s2: span2 } } as TraceData);
-    index.add({ traceId: 't3', spans: { s3: span3 } } as TraceData);
-    index.add({ traceId: 't4', spans: { s4: span4 } } as TraceData);
+    index.add({ traceId: 't1', spans: { s1: span1 } });
+    index.add({ traceId: 't2', spans: { s2: span2 } });
+    index.add({ traceId: 't3', spans: { s3: span3 } });
+    index.add({ traceId: 't4', spans: { s4: span4 } });
 
     // gt: start > 200 -> t3 (300), t4 (400)
     expect(
@@ -977,7 +977,7 @@ describe('index', () => {
         spans: {
           [spanId]: s,
         },
-      } as TraceData);
+      });
     }
 
     const result1 = index.search({ limit: 3 });
@@ -1030,12 +1030,12 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanStart },
-    } as TraceData);
+    });
 
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanEnd },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1071,7 +1071,7 @@ describe('index', () => {
       s.startTime = t.start;
       if (t.end) s.endTime = t.end;
       else delete (s as any).endTime;
-      index.add({ traceId: t.traceId, spans: { span: s } } as TraceData);
+      index.add({ traceId: t.traceId, spans: { span: s } });
     }
 
     // After dedup: TRACE_ID_1 (5000), trace_4 (4000), TRACE_ID_3 (3000), TRACE_ID_2 (2000), trace_5 (1000)
@@ -1101,7 +1101,7 @@ describe('index', () => {
     for (const t of traces) {
       const s = span(t.traceId, 'span', 100, 100);
       s.startTime = t.start;
-      index.add({ traceId: t.traceId, spans: { span: s } } as TraceData);
+      index.add({ traceId: t.traceId, spans: { span: s } });
     }
 
     const result = index.search({ limit: 10 });
@@ -1122,7 +1122,7 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: inProgressSpan },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1142,7 +1142,7 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanStart },
-    } as TraceData);
+    });
 
     // Second: span_end event (with endTime) - same trace, updated
     const spanEnd = span(TRACE_ID_1, SPAN_A, 100, 100);
@@ -1152,7 +1152,7 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: spanEnd },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 
@@ -1178,11 +1178,11 @@ describe('index', () => {
     index.add({
       traceId: TRACE_ID_1,
       spans: { [SPAN_A]: completedSpan },
-    } as TraceData);
+    });
     index.add({
       traceId: TRACE_ID_2,
       spans: { [SPAN_B]: inProgressSpan },
-    } as TraceData);
+    });
 
     const result = index.search({ limit: 10 });
 

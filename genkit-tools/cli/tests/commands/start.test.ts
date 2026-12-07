@@ -70,7 +70,7 @@ describe('start command', () => {
     startManagerSpy = vi
       .spyOn(managerUtils, 'startManager')
       .mockResolvedValue({} as any);
-    startServerSpy = startServer as unknown as Mock;
+    startServerSpy = startServer;
 
     // Reset args and options; commander keeps them across parseAsync calls.
     start.args = [];

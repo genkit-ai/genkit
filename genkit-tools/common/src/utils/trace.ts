@@ -64,7 +64,7 @@ export function stackTraceSpans(
 
   const treeSpans: Map<string, NestedSpanData> = new Map();
   Object.values(trace.spans).forEach((span) => {
-    treeSpans.set(span.spanId, { spans: [], ...span } as NestedSpanData);
+    treeSpans.set(span.spanId, { spans: [], ...span });
     if (!span.parentSpanId) {
       rootSpan = treeSpans.get(span.spanId);
     }

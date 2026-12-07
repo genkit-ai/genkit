@@ -442,7 +442,7 @@ export async function waitForActionKeys(
       }
     } catch (e) {
       // The actions endpoint may not be ready yet; keep polling.
-      logger.debug(`Polling for actions failed, will retry: ${e}`);
+      logger.debug(`Polling for actions failed, will retry: ${String(e)}`);
     }
 
     if (Date.now() >= deadline) {
@@ -493,8 +493,8 @@ export async function runWithManager(
 
       const result = await startDevProcessManager(
         projectRoot,
-        options!.runtimeCommand![0],
-        options!.runtimeCommand!.slice(1),
+        options.runtimeCommand![0],
+        options.runtimeCommand!.slice(1),
         {
           experimentalReflectionV2: true,
           healthCheck: true,
@@ -546,9 +546,13 @@ export async function runWithManager(
         logger.error(`\tTrace ID: ${details.traceId}\n`);
       }
     } else {
-      logger.error(
-        `\tMessage: ${error?.data ?? error?.message ?? String(err)}\n`
-      );
+      const errorMessage =
+        typeof error?.data === 'string' ||
+        typeof error?.data === 'number' ||
+        typeof error?.data === 'boolean'
+          ? String(error.data)
+          : (error?.message ?? String(err));
+      logger.error(`\tMessage: ${errorMessage}\n`);
     }
     logger.debug('Stack trace:');
     logger.debug(`${error?.stack ?? ''}`);

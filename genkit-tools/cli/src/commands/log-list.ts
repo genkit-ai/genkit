@@ -149,7 +149,7 @@ export const logList = new Command('log:list')
           );
         }
       } catch (e) {
-        logger.error(`Error listing logs: ${e}`);
+        logger.error(`Error listing logs: ${String(e)}`);
         process.exitCode = 1;
       }
     };
@@ -160,14 +160,19 @@ export const logList = new Command('log:list')
 function formatBody(value: unknown): string {
   if (value === undefined || value === null) return '';
   let strValue: string;
-  if (typeof value === 'object') {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint'
+  ) {
+    strValue = String(value);
+  } else {
     try {
-      strValue = JSON.stringify(value);
+      strValue = JSON.stringify(value) ?? '[Object]';
     } catch {
       strValue = '[Object]';
     }
-  } else {
-    strValue = String(value);
   }
 
   // If it's a long string and doesn't match patterns, limit it

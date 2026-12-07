@@ -48,7 +48,7 @@ export const serverHarness = new Command('__server-harness')
       logger.error(`Uncaught error in tools process: ${err} ${somethingelse}`);
     });
     process.on('unhandledRejection', (reason, _p) => {
-      logger.error(`Unhandled rejection in tools process: ${reason}`);
+      logger.error(`Unhandled rejection in tools process: ${String(reason)}`);
     });
 
     const portNum = Number.parseInt(port) || 4100;

@@ -88,7 +88,7 @@ export function collectToolResponses(
         if (seenKeys.has(key)) continue;
         seenKeys.add(key);
         responses.push({
-          part: part as ToolResponsePart,
+          part: part,
           resumed: Boolean(
             part.metadata?.['interruptResponse'] ||
             (msg.metadata?.['resumed'] &&
