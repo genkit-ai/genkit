@@ -16,14 +16,11 @@
 
 import type { LogQueryFilter } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import {
-  findProjectRoot,
-  forceStderr,
-  logger,
-} from '@genkit-ai/tools-common/utils';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command, Option } from 'commander';
 import { runWithManager } from '../utils/manager-utils.js';
 import { parsePositiveInt } from '../utils/option-parsers.js';
+import { writeStderr, writeStdout } from '../utils/output.js';
 
 export interface LogListOptions {
   limit: number;
@@ -61,7 +58,6 @@ export const logList = new Command('log:list')
   )
   .option('--continuation-token <token>', 'continuation token for pagination')
   .action(async (options: LogListOptions) => {
-    if (options.format === 'jsonl') forceStderr();
     const projectRoot = await findProjectRoot();
 
     const runAction = async (manager: BaseRuntimeManager) => {
@@ -100,7 +96,7 @@ export const logList = new Command('log:list')
         const response = await manager.listLogs(listRequest);
 
         if (!response || !response.logs || response.logs.length === 0) {
-          logger.info('No logs found.');
+          writeStderr('No logs found.');
           return;
         }
 
@@ -108,10 +104,10 @@ export const logList = new Command('log:list')
 
         if (options.format === 'jsonl') {
           logs.forEach((log) => {
-            console.log(JSON.stringify(log));
+            writeStdout(JSON.stringify(log));
           });
         } else {
-          console.log(
+          writeStderr(
             `Found ${logs.length} log${logs.length === 1 ? '' : 's'}:\n`
           );
           logs.forEach((log) => {
@@ -132,30 +128,25 @@ export const logList = new Command('log:list')
             const message = formatBody(log.body);
             const attributes = formatAttributes(log.attributes);
 
-            console.log(`ID:       ${id}`);
+            writeStdout(`ID:       ${id}`);
             if (!options.traceId && log.traceId)
-              console.log(`Trace ID: ${log.traceId}`);
+              writeStdout(`Trace ID: ${log.traceId}`);
             if (!options.spanId && log.spanId)
-              console.log(`Span ID:  ${log.spanId}`);
-            console.log(`Severity: ${severity}`);
-            console.log(`Time:     ${time}`);
-            if (message) console.log(`Message:  ${message}`);
-            if (attributes) console.log(`Attrs:    ${attributes}`);
+              writeStdout(`Span ID:  ${log.spanId}`);
+            writeStdout(`Severity: ${severity}`);
+            writeStdout(`Time:     ${time}`);
+            if (message) writeStdout(`Message:  ${message}`);
+            if (attributes) writeStdout(`Attrs:    ${attributes}`);
 
-            console.log('---');
+            writeStdout('---');
           });
         }
 
         if (response.continuationToken) {
-          if (options.format === 'jsonl') {
-            logger.info(
-              `To get the next page, use: --continuation-token ${response.continuationToken}`
-            );
-          } else {
-            console.log(
-              `\nTo get the next page, use: --continuation-token ${response.continuationToken}`
-            );
-          }
+          const prefix = options.format === 'jsonl' ? '' : '\n';
+          writeStderr(
+            `${prefix}To get the next page, use: --continuation-token ${response.continuationToken}`
+          );
         }
       } catch (e) {
         logger.error(`Error listing logs: ${e}`);
