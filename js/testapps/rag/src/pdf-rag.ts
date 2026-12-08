@@ -42,8 +42,12 @@ export const pdfQA = ai.defineFlow(
     );
 
     const { text } = await ai.generate({
-      prompt: query,
-      docs,
+      prompt: `Use only the context below to answer the question.
+
+Context:
+${docs.map((d) => d.text).join('\n\n')}
+
+Question: ${query}`,
       onChunk: (c) => sendChunk(c.text),
     });
     return text;

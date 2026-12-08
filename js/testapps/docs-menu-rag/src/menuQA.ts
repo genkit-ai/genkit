@@ -37,9 +37,11 @@ export const menuQAFlow = ai.defineFlow(
     If you don't know, do not make up an answer.
     Do not add or change items on the menu.
 
+    Context:
+    ${docs.map((d) => d.text).join('\n\n')}
+
     Question: ${input}
     `,
-      docs,
     });
 
     const output = llmResponse.text;

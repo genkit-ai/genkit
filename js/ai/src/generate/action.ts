@@ -1120,7 +1120,6 @@ async function actionToGenerateRequest(
   const out: ModelRequest = {
     messages: options.messages,
     config: options.config,
-    docs: options.docs,
     tools: resolvedTools?.map(toToolDefinition) || [],
     output: stripUndefinedProps({
       constrained: options.output?.constrained,

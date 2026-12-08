@@ -31,7 +31,6 @@ import {
 import { Channel } from '@genkit-ai/core/async';
 import { Registry } from '@genkit-ai/core/registry';
 import { toJsonSchema } from '@genkit-ai/core/schema';
-import type { DocumentData } from './document.js';
 import {
   injectInstructions,
   resolveFormat,
@@ -134,8 +133,6 @@ export interface GenerateOptions<
   system?: string | Part | Part[];
   /** The prompt for which to generate a response. Can be a string for a simple text prompt or one or more parts for multi-modal prompts. */
   prompt?: string | Part | Part[];
-  /** Retrieved documents to be used as context for this generation. */
-  docs?: DocumentData[];
   /** Conversation messages (history) for multi-turn prompting when supported by the underlying model. */
   messages?: (MessageData & { content: Part[] | string | (string | Part)[] })[];
   /** List of registered tool names or actions to treat as a tool for this generation if supported by the underlying model. */
@@ -273,7 +270,6 @@ export async function toGenerateRequest(
       ? injectInstructions(messages, instructions)
       : messages,
     config: options.config,
-    docs: options.docs,
     tools: tools?.map(toToolDefinition) || [],
     resources: resources?.map((a) => a.__action) || [],
     output: {
@@ -571,6 +567,26 @@ function invalidMiddlewareError(fn: { name: string }): GenkitError {
 }
 
 /**
+ * Rejects the removed `docs` option. Typed callers get a compile error, but
+ * plain JS callers and options built in a variable or spread from another
+ * object would otherwise have their retrieved context dropped silently.
+ *
+ * @param options Generate options or prompt config to check.
+ * @param where Name of the API for the error message, e.g. `generate`.
+ */
+export function assertNoDocsOption(options: object, where: string): void {
+  if ('docs' in options && options.docs !== undefined) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        `'docs' is no longer supported in ${where} options. Inject the ` +
+        `document content into the prompt or messages yourself, e.g. ` +
+        `append docs.map((d) => d.text).join('\\n') to the prompt.`,
+    });
+  }
+}
+
+/**
  * Generate calls a generative model based on the provided prompt and configuration. If
  * `history` is provided, the generation will include a conversation history in its
  * request. If `tools` are provided, the generate method will automatically resolve
@@ -631,6 +647,7 @@ export async function generate<
   const resolvedOptions: GenerateOptions<O, CustomOptions> = {
     ...rawOptions,
   };
+  assertNoDocsOption(resolvedOptions, 'generate');
   const resolvedFormat = await resolveFormat(registry, resolvedOptions.output);
 
   registry = Registry.withParent(registry);
@@ -794,7 +811,6 @@ export async function toGenerateActionOptions<
 
   const params: GenerateActionOptions = {
     model: resolvedModel?.modelAction.__action.name,
-    docs: options.docs,
     messages: messages,
     tools,
     resources,

@@ -153,8 +153,7 @@ Today's menu
     const { text } = await ai.generate({
       model: googleAI.model('gemini-flash-latest'),
       system: "Help the user answer questions about today's menu.",
-      prompt: input,
-      docs: [{ content: [{ text: menu }] }],
+      prompt: `${menu}\n\nQuestion: ${input}`,
     });
     return text;
   }

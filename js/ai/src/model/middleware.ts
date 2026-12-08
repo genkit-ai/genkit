@@ -15,7 +15,6 @@
  */
 
 import { z } from '@genkit-ai/core';
-import { Document } from '../document.js';
 import { injectInstructions } from '../formats/index.js';
 import {
   generateMiddleware,
@@ -133,17 +132,6 @@ export function validateSupport(options: {
     //   invalid(`requested output format '${req.output?.format}'`);
     return next();
   };
-}
-
-// N.B. Figure out why array.findLast isn't available despite setting target
-// to ES2022 (Node 16.14.0)
-function lastUserMessage(messages: MessageData[]) {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') {
-      return messages[i];
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -281,79 +269,6 @@ function foldText(output: unknown, text: string): unknown {
   if (output === undefined || output === null || output === '') return text;
   if (typeof output === 'string') return `${output}\n\n${text}`;
   return { output, text };
-}
-
-/** Options for the {@link augmentWithContext} middleware. */
-export interface AugmentWithContextOptions {
-  /** Preceding text to place before the rendered context documents. */
-  preface?: string | null;
-  /** A function to render a document into a text part to be included in the message. */
-  itemTemplate?: (d: Document, options?: AugmentWithContextOptions) => string;
-  /** The metadata key to use for citation reference. Pass `null` to provide no citations. */
-  citationKey?: string | null;
-}
-
-/** Default preface text inserted before context documents in the prompt. */
-export const CONTEXT_PREFACE =
-  '\n\nUse the following information to complete your task:\n\n';
-const CONTEXT_ITEM_TEMPLATE = (
-  d: Document,
-  index: number,
-  options?: AugmentWithContextOptions
-) => {
-  let out = '- ';
-  if (options?.citationKey) {
-    out += `[${d.metadata![options.citationKey]}]: `;
-  } else if (options?.citationKey === undefined) {
-    out += `[${d.metadata?.['ref'] || d.metadata?.['id'] || index}]: `;
-  }
-  out += d.text + '\n';
-  return out;
-};
-
-/**
- * Model middleware that appends retrieved context documents to the last user message
- * so models without native document/context support can still use RAG-style augmentation.
- */
-export function augmentWithContext(
-  options?: AugmentWithContextOptions
-): ModelMiddleware {
-  const preface =
-    typeof options?.preface === 'undefined' ? CONTEXT_PREFACE : options.preface;
-  const itemTemplate = options?.itemTemplate || CONTEXT_ITEM_TEMPLATE;
-  return (req, next) => {
-    // if there is no context in the request, no-op
-    if (!req.docs?.length) return next(req);
-    const userMessage = lastUserMessage(req.messages);
-    // if there are no messages, no-op
-    if (!userMessage) return next(req);
-    // if there is already a context part, no-op
-    const contextPartIndex = userMessage?.content.findIndex(
-      (p) => p.metadata?.purpose === 'context'
-    );
-    const contextPart =
-      contextPartIndex >= 0 && userMessage.content[contextPartIndex];
-
-    if (contextPart && !contextPart.metadata?.pending) {
-      return next(req);
-    }
-    let out = `${preface || ''}`;
-    req.docs?.forEach((d, i) => {
-      out += itemTemplate(new Document(d), i, options);
-    });
-    out += '\n';
-    if (contextPartIndex >= 0) {
-      userMessage.content[contextPartIndex] = {
-        ...contextPart,
-        text: out,
-        metadata: { purpose: 'context' },
-      } as Part;
-    } else {
-      userMessage.content.push({ text: out, metadata: { purpose: 'context' } });
-    }
-
-    return next(req);
-  };
 }
 
 /** Options for the {@link simulateConstrainedGeneration} middleware. */
