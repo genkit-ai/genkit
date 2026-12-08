@@ -132,7 +132,7 @@ func typedSteps(steps []gi.Step) []step {
 	return out
 }
 
-// interactionFailedCodes are the error codes of a failed interaction that
+// interactionBlockedCodes are the error codes of a failed interaction that
 // mean the content was blocked. They come back as a blocked response, as a
 // blocked generateContent candidate does, rather than as an error.
 var interactionBlockedCodes = map[string]bool{
@@ -169,10 +169,16 @@ var interactionErrorStatus = map[string]status.Name{
 	"unimplemented":           status.Unimplemented,
 }
 
+// normalizeInteractionCode spells an Interactions error code the way the
+// code tables key it.
+func normalizeInteractionCode(code string) string {
+	return strings.ToLower(strings.TrimSpace(code))
+}
+
 // statusForInteractionCode returns the Genkit status for an Interactions
 // error code, or "" when the code is not known.
 func statusForInteractionCode(code string) status.Name {
-	code = strings.ToLower(strings.TrimSpace(code))
+	code = normalizeInteractionCode(code)
 	if interactionBlockedCodes[code] {
 		return status.FailedPrecondition
 	}
@@ -241,7 +247,7 @@ func fromFailedInteraction(r *ai.ModelResponse, errs []gi.Error) (*ai.ModelRespo
 	if len(errs) > 0 {
 		code = deref(errs[0].Code)
 	}
-	if interactionBlockedCodes[strings.ToLower(code)] {
+	if interactionBlockedCodes[normalizeInteractionCode(code)] {
 		r.FinishReason = ai.FinishReasonBlocked
 		r.FinishMessage = msg
 		if len(errs) > 0 && deref(errs[0].Message) != "" {

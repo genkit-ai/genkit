@@ -64,6 +64,11 @@ func readInteractionStream(ctx context.Context, es *stream.EventStream[gi.Intera
 				return nil, err
 			}
 		}
+		// Blocked content ends the interaction. What the server sends
+		// after it, or how it closes the stream, changes nothing.
+		if len(acc.blocked) > 0 {
+			break
+		}
 	}
 	if err := es.Err(); err != nil {
 		return nil, err
@@ -98,6 +103,7 @@ type streamAccumulator struct {
 	steps    []*streamStep
 	open     map[int]*streamStep // the current hop's steps by index
 	final    map[string]any      // the last interaction.completed interaction
+	blocked  []gi.Error          // the error event that reported blocked content
 	usage    gi.Usage            // summed across hops
 	sawUsage bool
 	id       string
@@ -173,6 +179,12 @@ func (a *streamAccumulator) apply(event map[string]any) ([]*ai.Part, error) {
 		e, _ := event["error"].(map[string]any)
 		code, _ := e["code"].(string)
 		msg, _ := e["message"].(string)
+		// Blocked content is a blocked response, as it is without
+		// streaming, not an error.
+		if interactionBlockedCodes[normalizeInteractionCode(code)] {
+			a.blocked = append(a.blocked, gi.Error{Code: &code, Message: &msg})
+			return nil, nil
+		}
 		name := statusForInteractionCode(code)
 		if name == "" {
 			name = status.Unknown
@@ -219,6 +231,17 @@ func (a *streamAccumulator) addUsage(v any) error {
 // function steps, which stream only now.
 func (a *streamAccumulator) finish() (*ai.ModelResponse, []*ai.Part, error) {
 	if a.final == nil {
+		if len(a.blocked) > 0 {
+			in := gi.Interaction{Status: gi.InteractionStatusFailed, Errors: a.blocked}
+			if a.id != "" {
+				in.ID = &a.id
+			}
+			if a.sawUsage {
+				in.Usage = &a.usage
+			}
+			r, err := fromInteraction(&in, nil)
+			return r, nil, err
+		}
 		return nil, nil, status.Errorf(status.ErrUnavailable, "the Interactions stream ended before the interaction completed")
 	}
 	var in gi.Interaction

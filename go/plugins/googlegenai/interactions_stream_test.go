@@ -132,6 +132,20 @@ func TestStreamAccumulatorErrors(t *testing.T) {
 		t.Errorf("error event: error = %v, want UNAVAILABLE", err)
 	}
 
+	// Blocked content ends the stream as a blocked response, as it does
+	// without streaming.
+	acc = newStreamAccumulator()
+	applyEvents(t, acc,
+		`{"event_type": "interaction.created", "interaction": {"id": "int_1"}}`,
+		`{"event_type": "error", "error": {"code": "safety", "message": "blocked for safety"}}`)
+	r, _, err := acc.finish()
+	if err != nil {
+		t.Fatalf("blocked stream: error = %v, want a blocked response", err)
+	}
+	if r.FinishReason != ai.FinishReasonBlocked || r.FinishMessage != "blocked for safety" {
+		t.Errorf("blocked stream: finish = %q %q, want blocked with the server's message", r.FinishReason, r.FinishMessage)
+	}
+
 	// A stream that stops before the interaction completes is retryable.
 	acc = newStreamAccumulator()
 	applyEvents(t, acc, `{"event_type": "step.start", "index": 0, "step": {"type": "model_output"}}`)
