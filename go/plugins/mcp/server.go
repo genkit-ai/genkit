@@ -536,7 +536,7 @@ func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 		Name:        mcpToolName(def.Name),
 		Description: def.Description,
 		InputSchema: in,
-		Annotations: annotationsFromHints(def.Hints()),
+		Annotations: annotationsFromHints(hintsFromDefinition(def)),
 	}
 	if md, ok := def.Metadata[metadataKey].(map[string]any); ok {
 		if title, ok := md["title"].(string); ok {

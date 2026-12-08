@@ -69,7 +69,7 @@ func newGenkitApp(t *testing.T) *genkitApp {
 	})
 	a.shout = genkit.DefineTool(g, "shout", "Shouts.", func(ctx context.Context, in string) (string, error) {
 		return strings.ToUpper(in), nil
-	}, ai.WithHints(ai.ToolHints{ReadOnly: true}))
+	}, ai.WithMetadata(map[string]any{ai.ToolHintsMetadataKey: ai.ToolHints{ReadOnly: true}}))
 	a.draw = genkit.DefineTool(g, "draw", "Draws.", func(ctx context.Context, _ struct{}) (string, error) {
 		tool.AttachParts(ctx, ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))
 		return "a drawing", nil
@@ -151,10 +151,10 @@ func TestServerTools(t *testing.T) {
 	}
 
 	// A tool's hints reach clients as MCP annotations.
-	if h := byName["shout"].Definition().Hints(); !h.ReadOnly {
+	if h := hintsFromDefinition(byName["shout"].Definition()); !h.ReadOnly {
 		t.Errorf("shout hints = %+v, want read-only", h)
 	}
-	if h := byName["notes_add"].Definition().Hints(); h != (ai.ToolHints{}) {
+	if h := hintsFromDefinition(byName["notes_add"].Definition()); h != (ai.ToolHints{}) {
 		t.Errorf("notes_add hints = %+v, want none", h)
 	}
 

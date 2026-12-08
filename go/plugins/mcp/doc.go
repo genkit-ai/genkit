@@ -53,7 +53,8 @@
 // not, use the FoldToolResponseContent middleware. An error result is
 // returned to the model, which can correct the call, as with tool.Fail. A
 // tool's MCP annotations, title, and _meta are in its metadata, under "mcp",
-// and annotations become its [ai.ToolHints] with [WithTrustedHints]. Use
+// and annotations are copied into [ai.ToolHints] under
+// [ai.ToolHintsMetadataKey] with [WithTrustedHints]. Use
 // [WithToolCache] and [Client.InvalidateTools] to control tool list caching,
 // [WithToolTimeout] to bound individual calls, and [WithSDKClientOptions] to
 // configure any underlying SDK option (such as protocol extensions).

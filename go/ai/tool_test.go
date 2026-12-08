@@ -331,18 +331,22 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 	})
 }
 
-// TestToolHints pins that a tool's hints reach its definition, also after a
-// JSON round trip (a definition from another process or the Dev UI), and
-// that a tool without hints has the cautious zero value.
-func TestToolHints(t *testing.T) {
+// TestToolHintsMetadata pins that [ToolHints] set via [WithMetadata] under
+// [ToolHintsMetadataKey] reach [ToolDefinition.Metadata] both in-process and
+// after a JSON round trip.
+func TestToolHintsMetadata(t *testing.T) {
 	no := false
 	want := ToolHints{Idempotent: true, Destructive: &no}
 	tl := NewTool("put", "d",
 		func(ctx context.Context, _ struct{}) (string, error) { return "", nil },
-		WithHints(ToolHints{ReadOnly: true}), WithHints(want))
+		WithMetadata(map[string]any{ToolHintsMetadataKey: want}))
 
-	if diff := cmp.Diff(want, tl.Definition().Hints()); diff != "" {
-		t.Errorf("Hints() mismatch (-want +got):\n%s", diff)
+	got, ok := tl.Definition().Metadata[ToolHintsMetadataKey].(ToolHints)
+	if !ok {
+		t.Fatalf("Metadata[%q] = %T, want ToolHints", ToolHintsMetadataKey, tl.Definition().Metadata[ToolHintsMetadataKey])
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ToolHints mismatch (-want +got):\n%s", diff)
 	}
 	b, err := json.Marshal(tl.Definition())
 	if err != nil {
@@ -352,13 +356,9 @@ func TestToolHints(t *testing.T) {
 	if err := json.Unmarshal(b, &def); err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(want, def.Hints()); diff != "" {
-		t.Errorf("Hints() after JSON mismatch (-want +got):\n%s", diff)
-	}
-
-	plain := NewTool("plain", "d", func(ctx context.Context, _ struct{}) (string, error) { return "", nil })
-	if diff := cmp.Diff(ToolHints{}, plain.Definition().Hints()); diff != "" {
-		t.Errorf("Hints() of a tool without hints (-want +got):\n%s", diff)
+	wantMap := map[string]any{"idempotentHint": true, "destructiveHint": false}
+	if diff := cmp.Diff(wantMap, def.Metadata[ToolHintsMetadataKey]); diff != "" {
+		t.Errorf("Metadata[%q] after JSON mismatch (-want +got):\n%s", ToolHintsMetadataKey, diff)
 	}
 }
 

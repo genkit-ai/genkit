@@ -306,15 +306,16 @@ func outputSchema(t *sdk.Tool) map[string]any {
 
 // toolOptions builds the Genkit tool options for an MCP tool t.
 func (c *Client) toolOptions(t *sdk.Tool) []ai.ToolOption {
+	md := map[string]any{metadataKey: toolMetadata(c.name, t)}
+	if c.opts.trustHints && t.Annotations != nil {
+		md[ai.ToolHintsMetadataKey] = hintsFromAnnotations(t.Annotations)
+	}
 	opts := []ai.ToolOption{
 		ai.WithInputSchema(inputSchema(t)),
-		ai.WithMetadata(map[string]any{metadataKey: toolMetadata(c.name, t)}),
+		ai.WithMetadata(md),
 	}
 	if out := outputSchema(t); out != nil {
 		opts = append(opts, ai.WithOutputSchema(out))
-	}
-	if c.opts.trustHints && t.Annotations != nil {
-		opts = append(opts, ai.WithHints(hintsFromAnnotations(t.Annotations)))
 	}
 	return opts
 }
@@ -341,6 +342,36 @@ func hintsFromAnnotations(a *sdk.ToolAnnotations) ai.ToolHints {
 		Destructive: a.DestructiveHint,
 		OpenWorld:   a.OpenWorldHint,
 	}
+}
+
+// hintsFromDefinition reads [ai.ToolHints] from def.Metadata[ai.ToolHintsMetadataKey],
+// handling both in-process Go values and JSON-decoded maps.
+func hintsFromDefinition(def *ai.ToolDefinition) ai.ToolHints {
+	if def == nil {
+		return ai.ToolHints{}
+	}
+	raw, ok := def.Metadata[ai.ToolHintsMetadataKey]
+	if !ok || raw == nil {
+		return ai.ToolHints{}
+	}
+	switch h := raw.(type) {
+	case ai.ToolHints:
+		return h
+	case *ai.ToolHints:
+		if h != nil {
+			return *h
+		}
+		return ai.ToolHints{}
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return ai.ToolHints{}
+	}
+	var h ai.ToolHints
+	if err := json.Unmarshal(b, &h); err != nil {
+		return ai.ToolHints{}
+	}
+	return h
 }
 
 // annotationsFromHints returns the MCP tool annotations of Genkit hints, nil

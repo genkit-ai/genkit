@@ -1042,7 +1042,6 @@ type toolOptions struct {
 	OutputSchema map[string]any // JSON schema of the tool's output.
 	StrictSchema *bool
 	Metadata     map[string]any // The tool's own metadata.
-	Hints        *ToolHints     // How the tool acts on the world.
 }
 
 // ToolOption is an option for defining a tool, accepted by every tool
@@ -1057,8 +1056,7 @@ type toolOptions struct {
 //   - [WithOutputSchema]: Provide a JSON schema for the output
 //   - [WithOutputSchemaName]: Reference a pre-registered output schema by name
 //   - [WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
-//   - [WithMetadata]: Attach metadata, for example for middleware to read
-//   - [WithHints]: Declare how the tool acts on the world, for example that it is read-only
+//   - [WithMetadata]: Attach metadata, for example [ToolHints] under [ToolHintsMetadataKey]
 type ToolOption interface {
 	applyTool(*toolOptions)
 }
@@ -1073,9 +1071,6 @@ func (o *toolOptions) applyTool(opts *toolOptions) {
 	if o.Metadata != nil {
 		opts.Metadata = o.Metadata
 	}
-	if o.Hints != nil {
-		opts.Hints = o.Hints
-	}
 	o.inputOptions.applyTool(opts)
 }
 
@@ -1088,14 +1083,6 @@ func (o *toolOptions) applyTool(opts *toolOptions) {
 // support ignore this option.
 func WithStrictSchema(strict bool) ToolOption {
 	return &toolOptions{StrictSchema: &strict}
-}
-
-// WithHints declares how the tool acts on the world, for example that it is
-// read-only, for middleware to read with [ToolDefinition.Hints]. The MCP
-// plugin's server also sends them to MCP clients. Repeating this option
-// takes the last hints set.
-func WithHints(hints ToolHints) ToolOption {
-	return &toolOptions{Hints: &hints}
 }
 
 // promptExecutionOptions are options for generating a model response by executing a prompt.

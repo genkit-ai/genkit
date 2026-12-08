@@ -66,8 +66,8 @@ metadata, under `mcp`. The model plugins of this repository deliver content
 parts; for another plugin, add `ai.WithUse(&middleware.FoldToolResponseContent{})`.
 
 A server's annotations, such as `readOnlyHint`, are in each tool's metadata
-under `mcp`. They are what the server says about its tools, so they become
-the tool's `ai.ToolHints` only for a server you trust:
+under `mcp`. They are what the server says about its tools, so they are copied
+into `ai.ToolHints` under `ai.ToolHintsMetadataKey` only for a server you trust:
 
 ```go
 fs, err := mcp.Connect(ctx, "fs", transport, mcp.WithTrustedHints())
@@ -149,8 +149,8 @@ srv.ServeStdio(ctx)                   // a process a client starts
 http.Handle("/mcp", srv.Handler(nil)) // or over Streamable HTTP (stateless by default)
 ```
 
-A tool's hints, declared with `ai.WithHints`, reach clients as its MCP
-annotations.
+A tool's hints, attached with `ai.WithMetadata(map[string]any{ai.ToolHintsMetadataKey: ai.ToolHints{...}})`,
+reach clients as its MCP annotations.
 
 ## Samples
 

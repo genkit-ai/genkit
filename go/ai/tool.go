@@ -204,16 +204,16 @@ const toolStrictKey = "strict"
 // arrive as its Res against it.
 const toolResumeSchemaKey = "resumeSchema"
 
-// toolHintsKey is the metadata key under metadata["tool"] that carries the
-// tool's [ToolHints], with their MCP names, and the key under which
-// [Tool.Definition] surfaces them on [ToolDefinition.Metadata].
-const toolHintsKey = "hints"
+// ToolHintsMetadataKey is the key in a tool's metadata (set with [WithMetadata]
+// and read from [ToolDefinition.Metadata]) that holds the tool's [ToolHints].
+const ToolHintsMetadataKey = "hints"
 
 // ToolHints describe how a tool acts on the world, as MCP tool annotations
-// do, with the same JSON names. They are hints, not guarantees: the code that
-// reads them decides what to trust them for. A tool's own hints are what its
-// author declared; the MCP plugin sets the hints of a server's tools only
-// when told to trust them.
+// do, with the same JSON names. Attach them to a tool with [WithMetadata]
+// under [ToolHintsMetadataKey], and read them from [ToolDefinition.Metadata].
+// They are hints, not guarantees: the code that reads them decides what to
+// trust them for. A tool's own hints are what its author declared; the MCP
+// plugin sets the hints of a server's tools only when told to trust them.
 //
 // A false or nil field is the cautious answer: a tool with no hints may
 // change things, may not be safe to call twice, and may destroy data.
@@ -230,34 +230,6 @@ type ToolHints struct {
 	// OpenWorld reports whether the tool reaches systems outside the app,
 	// such as the web; nil is unknown, which MCP treats as true.
 	OpenWorld *bool `json:"openWorldHint,omitempty"`
-}
-
-// Hints returns the [ToolHints] of the tool, the zero value when it has
-// none (see [WithHints]).
-func (d *ToolDefinition) Hints() ToolHints {
-	if d == nil {
-		return ToolHints{}
-	}
-	h, _ := base.ConvertTo[ToolHints](d.Metadata[toolHintsKey])
-	return h
-}
-
-// applyHintsMetadata sets metadata["tool"][toolHintsKey] to hints, as JSON
-// values, when hints is non-nil.
-func applyHintsMetadata(metadata map[string]any, hints *ToolHints) {
-	if hints == nil {
-		return
-	}
-	m, err := base.ConvertToExact[map[string]any](*hints)
-	if err != nil || len(m) == 0 {
-		return
-	}
-	toolMeta, _ := metadata["tool"].(map[string]any)
-	if toolMeta == nil {
-		toolMeta = map[string]any{}
-		metadata["tool"] = toolMeta
-	}
-	toolMeta[toolHintsKey] = m
 }
 
 // applyStrictMetadata sets metadata["tool"][toolStrictKey] = *strict when
@@ -414,7 +386,6 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 	}
 	metadata := toolMetadata(name, description, toolOpts.Metadata, resumeSchemaFor[Res]())
 	applyStrictMetadata(metadata, toolOpts.StrictSchema)
-	applyHintsMetadata(metadata, toolOpts.Hints)
 	wrapped := func(ctx context.Context, input In) (*MultipartToolResponse, error) {
 		return runToolFunc(ctx, name, func(ctx context.Context) (*MultipartToolResponse, error) {
 			output, err := run(ctx, input)
@@ -557,10 +528,10 @@ func (t *ResumableTool[In, Out, Res]) Name() string {
 
 // Definition returns the [ToolDefinition] for this tool: the schemas a model
 // sees, plus, under Metadata, the tool's own metadata (see [WithMetadata]),
-// the multipart flag, the strict flag when set, the hints when set (read
-// them with [ToolDefinition.Hints]), and "resumeSchema", the JSON schema of the payload a restart delivers to the
-// tool, inferred from Res. The tool validates a payload that did not arrive
-// as its Res against it before it re-executes.
+// the multipart flag, the strict flag when set, and "resumeSchema", the JSON
+// schema of the payload a restart delivers to the tool, inferred from Res.
+// The tool validates a payload that did not arrive as its Res against it
+// before it re-executes.
 func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	desc := t.action.Desc()
 
@@ -597,9 +568,6 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	}
 	if s, ok := toolMeta[toolResumeSchemaKey].(map[string]any); ok {
 		metadata[toolResumeSchemaKey] = s
-	}
-	if h, ok := toolMeta[toolHintsKey].(map[string]any); ok {
-		metadata[toolHintsKey] = h
 	}
 
 	return &ToolDefinition{

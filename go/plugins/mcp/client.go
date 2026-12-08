@@ -466,12 +466,13 @@ func WithToolPrefix(prefix string) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.prefix = &prefix })
 }
 
-// WithTrustedHints sets the [ai.ToolHints] of the server's tools from their
-// MCP annotations, such as readOnlyHint, so that middleware that reads hints,
-// like ToolApproval with AllowReadOnly, acts on them. Use it only for a
-// server you trust: annotations are what the server says about its tools,
-// and a server could mark a tool that deletes data as read-only. Without
-// it, the annotations are only in the tool's metadata, under "mcp".
+// WithTrustedHints records [ai.ToolHints] under [ai.ToolHintsMetadataKey] on
+// each server tool's metadata from its MCP annotations, such as readOnlyHint,
+// so that middleware that reads hints, like ToolApproval with AllowReadOnly,
+// acts on them. Use it only for a server you trust: annotations are what the
+// server says about its tools, and a server could mark a tool that deletes
+// data as read-only. Without it, the annotations are only in the tool's
+// metadata, under "mcp".
 func WithTrustedHints() ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.trustHints = true })
 }

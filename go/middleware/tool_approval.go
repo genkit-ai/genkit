@@ -115,10 +115,10 @@ type ToolApproval struct {
 	// interruption. Tools not in this list trigger an interrupt, or go to
 	// the Judge when one is set. An empty list covers no tools.
 	AllowedTools []string `json:"allowedTools,omitempty" jsonschema_description:"Tool names pre-approved to run without interruption. Any other tool triggers an interrupt, or goes to the judge when one is set. An empty list covers no tools."`
-	// AllowReadOnly pre-approves the tools whose hints say they are
-	// read-only (see [ai.ToolHints]). Hints are what the tool's author
-	// declares; the MCP plugin sets them for a server's tools only when
-	// told to trust that server.
+	// AllowReadOnly pre-approves the tools whose metadata under
+	// [ai.ToolHintsMetadataKey] carries [ai.ToolHints] with ReadOnly true.
+	// Hints are what the tool's author declares; the MCP plugin sets them for
+	// a server's tools only when told to trust that server.
 	AllowReadOnly bool `json:"allowReadOnly,omitempty" jsonschema_description:"Pre-approve tools whose hints say they are read-only."`
 	// Judge is the model that decides the calls AllowedTools does not
 	// approve. The zero value interrupts those calls.
@@ -163,7 +163,7 @@ func (t ToolApproval) New(ctx context.Context) (*ai.Hooks, error) {
 
 func (t *ToolApproval) wrapTool(ctx context.Context, params *ai.ToolParams, next ai.ToolNext) (*ai.MultipartToolResponse, error) {
 	name := params.Tool.Name()
-	if slices.Contains(t.AllowedTools, name) || t.AllowReadOnly && params.Tool.Definition().Hints().ReadOnly {
+	if slices.Contains(t.AllowedTools, name) || t.AllowReadOnly && toolHints(params.Tool.Definition()).ReadOnly {
 		return next(ctx, params)
 	}
 
@@ -206,6 +206,36 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *ai.ToolParams, next
 	// short-circuits the tool to the tool itself in traces.
 	logger.Debug(ctx, "tool held for approval", "tool", name)
 	return nil, tool.Interrupt(ctx, interrupt)
+}
+
+// toolHints reads [ai.ToolHints] from def.Metadata[ai.ToolHintsMetadataKey],
+// handling both in-process Go values and JSON-decoded maps.
+func toolHints(def *ai.ToolDefinition) ai.ToolHints {
+	if def == nil {
+		return ai.ToolHints{}
+	}
+	raw, ok := def.Metadata[ai.ToolHintsMetadataKey]
+	if !ok || raw == nil {
+		return ai.ToolHints{}
+	}
+	switch h := raw.(type) {
+	case ai.ToolHints:
+		return h
+	case *ai.ToolHints:
+		if h != nil {
+			return *h
+		}
+		return ai.ToolHints{}
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return ai.ToolHints{}
+	}
+	var h ai.ToolHints
+	if err := json.Unmarshal(b, &h); err != nil {
+		return ai.ToolHints{}
+	}
+	return h
 }
 
 // The verdicts a [ToolApproval.Judge] answers with.

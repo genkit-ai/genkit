@@ -161,8 +161,8 @@ func TestToolApprovalAllowReadOnly(t *testing.T) {
 	}) (string, error) {
 		return "result:" + input.V, nil
 	}
-	lookup := registerTestTool(r, "lookup", "test tool", run, ai.WithHints(ai.ToolHints{ReadOnly: true}))
-	write := registerTestTool(r, "write", "test tool", run, ai.WithHints(ai.ToolHints{Idempotent: true}))
+	lookup := registerTestTool(r, "lookup", "test tool", run, ai.WithMetadata(map[string]any{ai.ToolHintsMetadataKey: ai.ToolHints{ReadOnly: true}}))
+	write := registerTestTool(r, "write", "test tool", run, ai.WithMetadata(map[string]any{ai.ToolHintsMetadataKey: ai.ToolHints{Idempotent: true}}))
 
 	ta := &ToolApproval{AllowReadOnly: true}
 	registerTestMiddleware(r, "toolApproval", ta)

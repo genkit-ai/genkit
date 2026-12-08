@@ -133,10 +133,10 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 }
 
 func TestToolHintsNeedTrust(t *testing.T) {
-	if h := clientTool(t, connect(t), "weather").Definition().Hints(); h != (ai.ToolHints{}) {
+	if h := hintsFromDefinition(clientTool(t, connect(t), "weather").Definition()); h != (ai.ToolHints{}) {
 		t.Errorf("hints without WithTrustedHints = %+v, want none", h)
 	}
-	if h := clientTool(t, connect(t, WithTrustedHints()), "weather").Definition().Hints(); !h.ReadOnly {
+	if h := hintsFromDefinition(clientTool(t, connect(t, WithTrustedHints()), "weather").Definition()); !h.ReadOnly {
 		t.Errorf("hints with WithTrustedHints = %+v, want read-only", h)
 	}
 }
