@@ -322,6 +322,70 @@ func TestClientReconnects(t *testing.T) {
 	}
 }
 
+// TestCloseDoesNotWaitForConnect pins that a connection attempt that hangs
+// holds up neither Close nor a call whose context ends, and that the
+// connection it makes after Close is closed.
+func TestCloseDoesNotWaitForConnect(t *testing.T) {
+	ctx := context.Background()
+	tr, sessions := serving(t, newFixtureServer())
+	entered, release := make(chan struct{}), make(chan struct{})
+	slow := transportFunc(func(ctx context.Context) (sdk.Connection, error) {
+		close(entered)
+		<-release
+		return tr.Connect(ctx)
+	})
+	c, err := newClient("fx", slow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := make(chan error, 1)
+	go func() {
+		_, err := c.Tools(ctx)
+		first <- err
+	}()
+	<-entered
+
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := c.Tools(short)
+		waiting <- err
+	}()
+	select {
+	case err := <-waiting:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Tools while connecting, with a short deadline: error = %v, want DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a call waited for the connection attempt past its deadline")
+	}
+
+	closed := make(chan error, 1)
+	go func() { closed <- c.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waited for the connection attempt")
+	}
+
+	close(release)
+	if err := <-first; !errors.Is(err, ErrClosed) {
+		t.Errorf("Tools that started the attempt: error = %v, want ErrClosed", err)
+	}
+	waitFor(t, func() bool {
+		ss := sessions()
+		if len(ss) != 1 {
+			return false
+		}
+		return ss[0].Ping(ctx, nil) != nil
+	})
+}
+
 func TestClientInstructions(t *testing.T) {
 	c := connect(t)
 	got, err := c.Instructions(context.Background())

@@ -74,7 +74,11 @@ type Client struct {
 
 	mu      sync.Mutex
 	session *sdk.ClientSession
-	closed  bool
+	// connecting is the connection attempt in progress, if any. It runs
+	// without mu, so that a slow server holds up only the calls that need
+	// the connection, and never Close.
+	connecting *connectAttempt
+	closed     bool
 	// tools caches the server's tools while the server notifies changes to
 	// them; nil when nothing is cached.
 	tools []*sdk.Tool
@@ -181,7 +185,8 @@ func (c *Client) Instructions(ctx context.Context) (string, error) {
 }
 
 // Close closes the connection to the server; for a server process, it stops
-// the process. Close is idempotent.
+// the process. It does not wait for a connection being made, which is closed
+// once it is made. Close is idempotent.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	s := c.session
@@ -198,23 +203,72 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// connectAttempt is a connection attempt that calls wait for.
+type connectAttempt struct {
+	done chan struct{}
+	// err is the attempt's error, set before done is closed.
+	err error
+	// abandoned reports that the attempt failed because the context of the
+	// call that made it ended, so a call that still waits tries again.
+	abandoned bool
+}
+
 // connectedSession returns the session with the server, connecting when there
-// is none.
+// is none. Calls that need a connection while one is being made wait for it.
 func (c *Client) connectedSession(ctx context.Context) (*sdk.ClientSession, error) {
+	for {
+		c.mu.Lock()
+		switch {
+		case c.closed:
+			c.mu.Unlock()
+			return nil, ErrClosed
+		case c.session != nil:
+			s := c.session
+			c.mu.Unlock()
+			return s, nil
+		case c.connecting != nil:
+			a := c.connecting
+			c.mu.Unlock()
+			select {
+			case <-a.done:
+			case <-ctx.Done():
+				return nil, fmt.Errorf("mcp: connect to server %q: %w", c.name, ctx.Err())
+			}
+			if a.err != nil && !a.abandoned {
+				return nil, a.err
+			}
+			continue
+		}
+		a := &connectAttempt{done: make(chan struct{})}
+		c.connecting = a
+		c.mu.Unlock()
+		return c.connect(ctx, a)
+	}
+}
+
+// connect makes the connection attempt a, which connectedSession started.
+func (c *Client) connect(ctx context.Context, a *connectAttempt) (*sdk.ClientSession, error) {
+	defer close(a.done)
+	s, err := c.sdkClient.Connect(ctx, c.transport, nil)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
+	c.connecting = nil
+	closed := c.closed
+	if err == nil && !closed {
+		c.session = s
+		c.tools = nil
+	}
+	c.mu.Unlock()
+	switch {
+	case err != nil:
+		a.err = fmt.Errorf("mcp: connect to server %q: %w", c.name, err)
+		a.abandoned = ctx.Err() != nil
+		return nil, a.err
+	case closed:
+		// The client was closed while it connected.
+		_ = s.Close()
+		a.err = ErrClosed
 		return nil, ErrClosed
 	}
-	if c.session != nil {
-		return c.session, nil
-	}
-	s, err := c.sdkClient.Connect(ctx, c.transport, nil)
-	if err != nil {
-		return nil, fmt.Errorf("mcp: connect to server %q: %w", c.name, err)
-	}
-	c.session = s
-	c.tools = nil
 	ctx = context.WithoutCancel(ctx)
 	go func() {
 		// Forget the session when its connection ends, so that the next
