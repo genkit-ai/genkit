@@ -132,19 +132,17 @@ describe('flow run command', () => {
     }
   });
 
-  it('logs an error and sets exitCode 1 when flow execution throws', async () => {
+  it('propagates flow execution errors so runWithManager formats GenkitToolsError', async () => {
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
       await action({
         runAction: vi.fn().mockRejectedValue(new Error('Flow failed')),
       } as any);
     });
 
-    await flowRun.parseAsync(['node', 'run', 'myFlow']);
-
-    expect(logger.error).toHaveBeenCalledWith(
-      'Error running flow: Flow failed'
+    await expect(flowRun.parseAsync(['node', 'run', 'myFlow'])).rejects.toThrow(
+      'Flow failed'
     );
-    expect(process.exitCode).toBe(1);
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('writes streamed chunks and result payload via writeStdout and chrome via writeStderr', async () => {
