@@ -38,12 +38,24 @@ bump_version() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --floor)
-                if [[ $# -lt 2 ]]; then
+                if [[ $# -lt 2 || -z "$2" ]]; then
                     echo "--floor requires a version argument for $PACKAGE_NAME" >&2
                     exit 1
                 fi
                 FLOOR="$2"
                 shift 2
+                ;;
+            --floor=*)
+                FLOOR="${1#--floor=}"
+                if [[ -z "$FLOOR" ]]; then
+                    echo "--floor requires a version argument for $PACKAGE_NAME" >&2
+                    exit 1
+                fi
+                shift
+                ;;
+            -*)
+                echo "Unknown option '$1' for $PACKAGE_NAME" >&2
+                exit 1
                 ;;
             *)
                 TAG_PREFIXES+=("$1")
