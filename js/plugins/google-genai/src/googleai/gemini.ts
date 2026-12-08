@@ -263,6 +263,9 @@ export const GeminiConfigSchema = z.looseObject({
               webSearch: z.object({}).optional(),
               imageSearch: z.object({}).optional(),
             })
+            // Other search types (e.g. `enterpriseWebSearch`) are sent as
+            // given.
+            .passthrough()
             .describe(
               'The search types to use. Web search is used if not set; ' +
                 'image search is for image generation models.'

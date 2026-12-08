@@ -389,6 +389,24 @@ describe('Google AI Gemini', () => {
         ]);
       });
 
+      it('keeps search types the schema does not list', async () => {
+        const model = defineModel('gemini-3.5-flash', defaultPluginOptions);
+        mockFetchResponse(defaultApiResponse);
+        // Through the schema, as config from the Dev UI or user code would
+        // be parsed: unlisted search types must not be stripped.
+        const config = GeminiConfigSchema.parse({
+          googleSearch: { searchTypes: { enterpriseWebSearch: {} } },
+        });
+        await model.run({ ...minimalRequest, config });
+
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [
+          { googleSearch: { searchTypes: { enterpriseWebSearch: {} } } },
+        ]);
+      });
+
       it('sends googleSearch: true as a google_search tool (Interactions API)', async () => {
         const model = defineModel(
           'gemini-flash-latest', // uses Interactions API

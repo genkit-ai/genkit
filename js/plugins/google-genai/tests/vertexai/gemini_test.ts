@@ -748,6 +748,23 @@ describe('Vertex AI Gemini', () => {
         ]);
       });
 
+      it('keeps search types the schema does not list', async () => {
+        mockFetchResponse(defaultApiResponse);
+        const model = defineModel('gemini-2.5-flash', clientOptions);
+        // Through the schema, as config from the Dev UI or user code would
+        // be parsed: unlisted search types must not be stripped.
+        const config = GeminiConfigSchema.parse({
+          googleSearch: { searchTypes: { enterpriseWebSearch: {} } },
+        });
+        await model.run({ ...minimalRequest, config });
+        const apiRequest: GenerateContentRequest = JSON.parse(
+          fetchStub.lastCall.args[1].body
+        );
+        assert.deepStrictEqual(apiRequest.tools, [
+          { googleSearch: { searchTypes: { enterpriseWebSearch: {} } } },
+        ]);
+      });
+
       it('handles googleMaps tool', async () => {
         mockFetchResponse(defaultApiResponse);
         const request: GenerateRequest<typeof GeminiConfigSchema> = {

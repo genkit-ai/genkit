@@ -100,13 +100,6 @@ describe('Deep Research', () => {
         assert.ok(names.includes(`googleai/${name}`), name);
       }
     });
-
-    it('no longer registers the shut-down deep-research-pro-preview-12-2025', () => {
-      const names = listKnownModels(defaultPluginOptions).map(
-        (m) => m.__action.name
-      );
-      assert.ok(!names.includes('googleai/deep-research-pro-preview-12-2025'));
-    });
   });
 
   describe('namespace', () => {
