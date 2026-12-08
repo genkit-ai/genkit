@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
@@ -464,10 +465,24 @@ func wrapInteractionsError(err error, baseURL string) error {
 	if name == "" {
 		name = status.FromHTTPCode(httpCode)
 	}
-	if baseURL != "" && (httpCode == http.StatusNotFound || httpCode == http.StatusMethodNotAllowed) {
+	if isCustomBaseURL(baseURL) && (httpCode == http.StatusNotFound || httpCode == http.StatusMethodNotAllowed) {
 		return status.Errorf(status.Base(name), "%w (if %s does not serve the Interactions API, set UseGenerateContent on the plugin)", err, baseURL)
 	}
 	return status.Errorf(status.Base(name), "%w", err)
+}
+
+// isCustomBaseURL reports whether baseURL points somewhere other than a
+// Google API endpoint. The client config always holds a base URL, the
+// backend's default when the plugin sets none.
+func isCustomBaseURL(baseURL string) bool {
+	if baseURL == "" {
+		return false
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return true
+	}
+	return !strings.HasSuffix(u.Hostname(), ".googleapis.com")
 }
 
 // statusForGoogleErrorBody classifies an error body in the Google API error

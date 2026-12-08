@@ -184,7 +184,7 @@ func TestWrapInteractionsError(t *testing.T) {
 	if !errors.Is(err, status.ErrNotFound) || !strings.Contains(err.Error(), "UseGenerateContent") {
 		t.Errorf("custom base URL 404: error = %v, want NOT_FOUND naming UseGenerateContent", err)
 	}
-	if err := wrapInteractionsError(notFound, ""); strings.Contains(err.Error(), "UseGenerateContent") {
+	if err := wrapInteractionsError(notFound, "https://generativelanguage.googleapis.com/"); strings.Contains(err.Error(), "UseGenerateContent") {
 		t.Errorf("default endpoint 404: error = %v, want no UseGenerateContent hint", err)
 	}
 
