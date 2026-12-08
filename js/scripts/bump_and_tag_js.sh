@@ -31,6 +31,7 @@ then
 fi
 
 # import bump_version script
+KEEP_PRE_V1=true
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 . $SCRIPT_DIR/bump_version.sh
 

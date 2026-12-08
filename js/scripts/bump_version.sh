@@ -44,7 +44,18 @@ bump_version() {
     cd $PACKAGE_PATH
     OLD_VERSION=`node -p "require('./package.json').version"`
 
-    npm version $RELEASE_TYPE --preid $PREID
+    # Keep 0.x packages on 0.x during bulk major/premajor bumps; single-package
+    # bumps leave KEEP_PRE_V1 unset so they can still graduate to 1.0.0.
+    PKG_RELEASE_TYPE=$RELEASE_TYPE
+    if [[ "${KEEP_PRE_V1:-false}" == "true" && "$OLD_VERSION" == 0.* ]]; then
+        if [[ "$RELEASE_TYPE" == "premajor" ]]; then
+            PKG_RELEASE_TYPE="preminor"
+        elif [[ "$RELEASE_TYPE" == "major" ]]; then
+            PKG_RELEASE_TYPE="minor"
+        fi
+    fi
+
+    npm version $PKG_RELEASE_TYPE --preid $PREID
 
 
     NEW_VERSION=`node -p "require('./package.json').version"`
