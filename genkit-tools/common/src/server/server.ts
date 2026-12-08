@@ -23,6 +23,7 @@ import os from 'os';
 import path from 'path';
 import type { GenkitToolsError } from '../manager/index.js';
 import type { BaseRuntimeManager } from '../manager/manager.js';
+import { isLoopbackHost } from '../manager/reflection-auth.js';
 import {
   createToolsRequestEvent,
   extractActionType,
@@ -367,8 +368,11 @@ export function startServer(
   app.use(
     API_BASE_PATH,
     trpcExpress.createExpressMiddleware({
-      router: TOOLS_SERVER_ROUTER(manager),
+      router: TOOLS_SERVER_ROUTER(manager, {
+        boundToLoopback: isLoopbackHost(host),
+      }),
       maxBodySize: MAX_PAYLOAD_SIZE,
+      createContext: ({ req }) => ({ req }),
     })
   );
 

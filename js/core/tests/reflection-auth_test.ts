@@ -36,22 +36,32 @@ const MANAGED_ENV = [
   'GENKIT_REFLECTION_ENABLED',
 ] as const;
 
-function get(
+function request(
+  method: 'GET' | 'POST',
   port: number,
   path: string,
   headers: Record<string, string> = {}
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     http
-      .get({ host: '127.0.0.1', port, path, headers }, (res) => {
+      .request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
         let data = '';
         res.on('data', (chunk) => (data += chunk));
         res.on('end', () =>
           resolve({ status: res.statusCode ?? 0, body: data })
         );
       })
-      .on('error', reject);
+      .on('error', reject)
+      .end();
   });
+}
+
+function get(
+  port: number,
+  path: string,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; body: string }> {
+  return request('GET', port, path, headers);
 }
 
 describe('ReflectionServer auth', () => {
@@ -242,14 +252,22 @@ describe('ReflectionServer auth', () => {
 
   it('does not serve quitquitquit outside dev', async () => {
     const port = await startWithSecret();
+    const res = await request('POST', port, '/api/__quitquitquit');
+    assert.strictEqual(res.status, 404);
+  });
+
+  it('does not answer GET on quitquitquit in dev', async () => {
+    process.env.GENKIT_ENV = 'dev';
+    const port = await startWithSecret();
     const res = await get(port, '/api/__quitquitquit');
     assert.strictEqual(res.status, 404);
   });
 
-  // The dev case is deliberately not exercised here: the handler awaits
+  // The dev POST is deliberately not exercised here: the handler awaits
   // stop(), which waits on the very connection making the request, so any
-  // in-process call to it deadlocks. The 404 above is the assertion that
-  // matters, since it is what keeps the endpoint out of non-dev processes.
+  // in-process call to it deadlocks. The two 404s above are the assertions
+  // that matter: the endpoint stays out of non-dev processes, and in dev a
+  // bare GET cannot reach it.
 
   it('starts nothing when disabled', async () => {
     process.env.GENKIT_REFLECTION_ENABLED = 'false';

@@ -17,6 +17,7 @@ import { initTRPC } from '@trpc/server';
 import { z } from 'zod';
 import type { BaseRuntimeManager } from '../manager/manager.js';
 import type { AppProcessStatus } from '../manager/process-manager.js';
+import { isLoopbackHost } from '../manager/reflection-auth.js';
 import { GenkitToolsError, type RuntimeInfo } from '../manager/types.js';
 import type { Action } from '../types/action.js';
 import * as apis from '../types/apis.js';
@@ -33,7 +34,13 @@ import {
 import { toolsPackage } from '../utils/package.js';
 import { toPromptFile } from '../utils/prompt.js';
 
-const t = initTRPC.create({
+/** Per-request context handed to procedures by the express adapter. */
+export interface ToolsServerContext {
+  /** Incoming request headers, when the router is mounted on express. */
+  req?: { headers: Record<string, string | string[] | undefined> };
+}
+
+const t = initTRPC.context<ToolsServerContext>().create({
   errorFormatter(opts) {
     const { shape, error } = opts;
     if (error.cause instanceof GenkitToolsError && error.cause.data) {
@@ -96,8 +103,58 @@ const loggedProcedure = t.procedure.use(async (opts) => {
   return result;
 });
 
-export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
-  t.router({
+/** First value of a header that may be repeated. */
+function firstHeaderValue(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? '';
+}
+
+/**
+ * Blocks cross-origin CSRF (`Sec-Fetch-Site`) and DNS rebinding (`Host`) on
+ * state-changing GET procedures. Non-browser clients omit `Sec-Fetch-Site` and
+ * pass; the `Host` check only applies when `boundToLoopback` is true so
+ * `--host` deployments remain reachable under non-loopback hostnames.
+ */
+const localBrowserOnly = (boundToLoopback: boolean) =>
+  t.middleware(({ ctx, next }) => {
+    const headers = ctx.req?.headers;
+    if (headers) {
+      const site = firstHeaderValue(headers['sec-fetch-site']);
+      if (site === 'cross-site' || site === 'same-site') {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Cross-site requests to this procedure are refused.',
+        });
+      }
+      const host = firstHeaderValue(headers.host)
+        .replace(/:\d+$/, '')
+        .toLowerCase();
+      if (boundToLoopback && !isLoopbackHost(host)) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Unexpected Host header for a loopback server.',
+        });
+      }
+    }
+    return next();
+  });
+
+/** Options for {@link TOOLS_SERVER_ROUTER}. */
+export interface ToolsServerRouterOptions {
+  /**
+   * Whether the server is bound to a loopback address. Enables the `Host`
+   * check on state-changing procedures. Defaults to true.
+   */
+  boundToLoopback?: boolean;
+}
+
+export const TOOLS_SERVER_ROUTER = (
+  manager: BaseRuntimeManager,
+  options: ToolsServerRouterOptions = {}
+) => {
+  const stateChanging = t.procedure.use(
+    localBrowserOnly(options.boundToLoopback ?? true)
+  );
+  return t.router({
     /** Retrieves all runnable actions. */
     listActions: loggedProcedure
       .input(apis.ListActionsRequestSchema)
@@ -202,12 +259,14 @@ export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
       return manager.processManager.status();
     }),
 
-    restartAppProcess: t.procedure.query(async () => {
+    // Kept as queries so the published Dev UI keeps working; the guard above
+    // is what refuses cross-site and rebinding requests.
+    restartAppProcess: stateChanging.query(async () => {
       await manager.processManager?.restart();
       return true;
     }),
 
-    killAppProcess: t.procedure.query(async () => {
+    killAppProcess: stateChanging.query(async () => {
       await manager.processManager?.kill();
       return true;
     }),
@@ -219,5 +278,6 @@ export const TOOLS_SERVER_ROUTER = (manager: BaseRuntimeManager) =>
         return manager.cancelAction(input);
       }),
   });
+};
 
 export type ToolsServerRouter = ReturnType<typeof TOOLS_SERVER_ROUTER>;

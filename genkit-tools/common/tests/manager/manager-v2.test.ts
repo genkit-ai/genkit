@@ -536,13 +536,25 @@ describe('RuntimeManagerV2 reflection auth', () => {
   let manager: RuntimeManagerV2;
   let wsClient: WebSocket | undefined;
 
-  /** Registers with the given params and resolves with the server's reply. */
-  function register(port: number, params: Record<string, unknown>) {
+  /**
+   * Registers with the given params and resolves with the server's reply.
+   * `headers` go on the opening handshake, e.g. a browser `Origin`.
+   */
+  function register(
+    port: number,
+    params: Record<string, unknown>,
+    headers?: Record<string, string>
+  ) {
     return new Promise<{ message: any; closeCode: number | undefined }>(
       (resolve) => {
-        const client = new WebSocket(`ws://127.0.0.1:${port}`);
+        const client = new WebSocket(`ws://127.0.0.1:${port}`, { headers });
         wsClient = client;
         let message: any;
+        // A successful register keeps the socket open, so stop waiting for it.
+        const giveUp = setTimeout(
+          () => resolve({ message, closeCode: undefined }),
+          300
+        );
         client.on('open', () => {
           client.send(
             JSON.stringify({
@@ -556,9 +568,10 @@ describe('RuntimeManagerV2 reflection auth', () => {
         client.on('message', (data) => {
           message = JSON.parse(rawDataToString(data));
         });
-        client.on('close', (code) => resolve({ message, closeCode: code }));
-        // A successful register keeps the socket open, so stop waiting for it.
-        setTimeout(() => resolve({ message, closeCode: undefined }), 300);
+        client.on('close', (code) => {
+          clearTimeout(giveUp);
+          resolve({ message, closeCode: code });
+        });
       }
     );
   }
@@ -700,6 +713,34 @@ describe('RuntimeManagerV2 reflection auth', () => {
     });
     expect(closeCode).toBe(1008);
     expect(manager.listRuntimes()).toEqual([]);
+  });
+
+  // 'null' is what a sandboxed iframe or a file:// page sends as its Origin.
+  it.each(['http://evil.test', 'null'])(
+    'refuses a socket opened with browser Origin %s',
+    async (origin) => {
+      manager = await RuntimeManagerV2.create({ projectRoot: './' });
+      const result = await register(
+        manager.port!,
+        { id: 'rt-foreign-origin', pid: 5 },
+        { Origin: origin }
+      );
+      expect(result).toEqual({ message: undefined, closeCode: 1008 });
+      expect(manager.listRuntimes()).toEqual([]);
+    }
+  );
+
+  it('keeps a socket opened with a loopback Origin', async () => {
+    manager = await RuntimeManagerV2.create({ projectRoot: './' });
+    const result = await register(
+      manager.port!,
+      { id: 'rt-loopback-origin', pid: 6 },
+      { Origin: 'http://localhost:4000' }
+    );
+    expect(result).toMatchObject({
+      message: { id: '1', result: expect.any(Object) },
+      closeCode: undefined,
+    });
   });
 });
 
