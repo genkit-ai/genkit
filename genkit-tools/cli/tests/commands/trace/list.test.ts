@@ -28,14 +28,14 @@ import {
   vi,
   type Mock,
 } from 'vitest';
-import { traceList } from '../../src/commands/trace-list.js';
-import { runWithManager } from '../../src/utils/manager-utils.js';
-import * as output from '../../src/utils/output.js';
+import { traceList } from '../../../src/commands/trace/list.js';
+import { runWithManager } from '../../../src/utils/manager-utils.js';
+import * as output from '../../../src/utils/output.js';
 
 vi.mock('@genkit-ai/tools-common/utils');
-vi.mock('../../src/utils/manager-utils.js');
+vi.mock('../../../src/utils/manager-utils.js');
 
-describe('trace:list command', () => {
+describe('trace list command', () => {
   let mockManager: any;
 
   beforeEach(() => {
@@ -91,7 +91,7 @@ describe('trace:list command', () => {
       },
     });
 
-    await traceList.parseAsync(['node', 'trace:list']);
+    await traceList.parseAsync(['node', 'list']);
 
     expect(findProjectRoot).toHaveBeenCalled();
     expect(runWithManager).toHaveBeenCalled();
@@ -104,6 +104,9 @@ describe('trace:list command', () => {
       },
     });
     expect(output.writeStderr).toHaveBeenCalledWith('Found 1 trace:\n');
+    expect(output.writeStderr).toHaveBeenCalledWith(
+      '\nTip: Use "genkit trace view <traceId>" to view full trace details.'
+    );
     expect(output.writeStdout).toHaveBeenCalledWith('ID:       trace-1');
     expect(output.writeStdout).toHaveBeenCalledWith('Status:   success');
     expect(output.writeStdout).toHaveBeenCalledWith(
@@ -127,7 +130,7 @@ describe('trace:list command', () => {
 
     await traceList.parseAsync([
       'node',
-      'trace:list',
+      'list',
       '--limit',
       '5',
       '--status',
@@ -167,7 +170,7 @@ describe('trace:list command', () => {
 
     await traceList.parseAsync([
       'node',
-      'trace:list',
+      'list',
       '--continuation-token',
       'some-token',
     ]);
@@ -190,7 +193,7 @@ describe('trace:list command', () => {
       traces: [],
     });
 
-    await traceList.parseAsync(['node', 'trace:list']);
+    await traceList.parseAsync(['node', 'list']);
 
     expect(output.writeStderr).toHaveBeenCalledWith('No traces found.');
   });
@@ -198,7 +201,7 @@ describe('trace:list command', () => {
   it('should handle and log errors', async () => {
     mockManager.listTraces.mockRejectedValue(new Error('API failure'));
 
-    await traceList.parseAsync(['node', 'trace:list']);
+    await traceList.parseAsync(['node', 'list']);
 
     expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('Error listing traces: Error: API failure')
@@ -213,7 +216,7 @@ describe('trace:list command', () => {
         .exitOverride()
         .configureOutput({ writeOut: () => {}, writeErr: () => {} });
       await expect(
-        cmd.parseAsync(['node', 'trace:list', '--limit', limit])
+        cmd.parseAsync(['node', 'list', '--limit', limit])
       ).rejects.toThrow(
         /option '-l, --limit <number>' argument '.*' is invalid/
       );
@@ -228,7 +231,7 @@ describe('trace:list command', () => {
         .exitOverride()
         .configureOutput({ writeOut: () => {}, writeErr: () => {} });
       await expect(
-        cmd.parseAsync(['node', 'trace:list', '--status', status])
+        cmd.parseAsync(['node', 'list', '--status', status])
       ).rejects.toThrow(/option '--status <status>' argument '.*' is invalid/);
       expect(runWithManager).not.toHaveBeenCalled();
     }

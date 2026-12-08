@@ -74,7 +74,9 @@ describe('start command', () => {
 
     // Reset args and options; commander keeps them across parseAsync calls.
     start.args = [];
+    start.setOptionValue('flutter', false);
     start.setOptionValue('experimentalAuth', undefined);
+    start.setOptionValue('experimentalReflectionV2', undefined);
     start.setOptionValue('writeEnvFile', undefined);
     start.setOptionValue('noui', false);
     start.setOptionValue('experimentalUseOtel', undefined);
@@ -299,6 +301,68 @@ describe('start command', () => {
       expect(logger.warn).not.toHaveBeenCalledWith(
         expect.stringContaining('GENKIT_ENV')
       );
+    });
+  });
+
+  describe('--flutter', () => {
+    it('spawns flutter run with --dart-define env vars and forces reflection v2', async () => {
+      vi.spyOn(managerUtils, 'getDevEnvVars').mockResolvedValue({
+        envVars: {
+          GENKIT_ENV: 'dev',
+          GENKIT_REFLECTION_V2_SERVER: 'ws://localhost:3200',
+        },
+        telemetryServerUrl: 'http://localhost:4033',
+        reflectionV2Port: 3200,
+      });
+
+      await start.parseAsync([
+        'node',
+        'genkit',
+        '--flutter',
+        '--',
+        '-d',
+        'chrome',
+      ]);
+
+      expect(managerUtils.getDevEnvVars).toHaveBeenCalledWith(
+        '/mock/root',
+        expect.objectContaining({
+          experimentalReflectionV2: true,
+        })
+      );
+      expect(startDevProcessManagerSpy).toHaveBeenCalledWith(
+        '/mock/root',
+        'flutter',
+        [
+          'run',
+          '--dart-define=GENKIT_ENV=dev',
+          '--dart-define=GENKIT_REFLECTION_V2_SERVER=ws://localhost:3200',
+          '-d',
+          'chrome',
+        ],
+        expect.objectContaining({
+          experimentalReflectionV2: true,
+        })
+      );
+      expect(startServerSpy).toHaveBeenCalled();
+    });
+
+    it('enables auth when --flutter is combined with --experimental-auth', async () => {
+      await start.parseAsync([
+        'node',
+        'genkit',
+        '--flutter',
+        '--experimental-auth',
+      ]);
+
+      expect(managerUtils.getDevEnvVars).toHaveBeenCalledWith(
+        '/mock/root',
+        expect.objectContaining({
+          experimentalReflectionV2: true,
+          auth: true,
+        })
+      );
+      expect(logger.warn).not.toHaveBeenCalled();
     });
   });
 });

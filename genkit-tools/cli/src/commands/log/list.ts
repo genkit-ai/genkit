@@ -17,10 +17,11 @@
 import type { LogQueryFilter } from '@genkit-ai/tools-common';
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import { Command, Option } from 'commander';
-import { runWithManager } from '../utils/manager-utils.js';
-import { parsePositiveInt } from '../utils/option-parsers.js';
-import { writeStderr, writeStdout } from '../utils/output.js';
+import { Command } from 'commander';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import { parsePositiveInt } from '../../utils/option-parsers.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
 
 export interface LogListOptions {
   limit: number;
@@ -28,35 +29,39 @@ export interface LogListOptions {
   spanId?: string;
   severity?: string;
   continuationToken?: string;
-  format: 'text' | 'jsonl';
+  json?: boolean;
 }
 
 /**
  * Command to list logs. By default, logs are returned in reverse
  * chronological order.
  */
-export const logList = new Command('log:list')
+export const logList = new Command('list')
   .description(
-    'list logs, in reverse chronological order. Filtering by trace-id is highly recommended.'
+    'List logs in reverse chronological order. Filtering by --trace-id is highly recommended.'
   )
   .option(
     '-l, --limit <number>',
-    'limit the number of returned logs',
+    'Limit the number of returned logs',
     parsePositiveInt,
     15
   )
-  .option('--trace-id <id>', 'filter by trace ID')
-  .option('--span-id <id>', 'filter by span ID')
+  .option('--trace-id <id>', 'Filter by trace ID')
+  .option('--span-id <id>', 'Filter by span ID')
   .option(
     '--severity <level>',
-    'filter to logs at this severity level and higher (e.g., info, warn, error)'
+    'Filter to logs at this severity level and higher (e.g., info, warn, error)'
   )
-  .addOption(
-    new Option('-f, --format <format>', 'output format')
-      .choices(['text', 'jsonl'])
-      .default('text')
+  .option('--json', 'Output logs as a JSON array')
+  .option('--continuation-token <token>', 'Continuation token for pagination')
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit log list --limit 20',
+      '$ genkit log list --trace-id <traceId> --severity warn',
+      '$ genkit log list --trace-id <traceId> --json',
+    ])
   )
-  .option('--continuation-token <token>', 'continuation token for pagination')
   .action(async (options: LogListOptions) => {
     const projectRoot = await findProjectRoot();
 
@@ -96,16 +101,18 @@ export const logList = new Command('log:list')
         const response = await manager.listLogs(listRequest);
 
         if (!response || !response.logs || response.logs.length === 0) {
-          writeStderr('No logs found.');
+          if (options.json) {
+            writeStdout('[]');
+          } else {
+            writeStderr('No logs found.');
+          }
           return;
         }
 
         const logs = response.logs;
 
-        if (options.format === 'jsonl') {
-          logs.forEach((log) => {
-            writeStdout(JSON.stringify(log));
-          });
+        if (options.json) {
+          writeStdout(JSON.stringify(logs, undefined, 2));
         } else {
           writeStderr(
             `Found ${logs.length} log${logs.length === 1 ? '' : 's'}:\n`
@@ -145,7 +152,7 @@ export const logList = new Command('log:list')
         }
 
         if (response.continuationToken) {
-          const prefix = options.format === 'jsonl' ? '' : '\n';
+          const prefix = options.json ? '' : '\n';
           writeStderr(
             `${prefix}To get the next page, use: --continuation-token ${response.continuationToken}`
           );

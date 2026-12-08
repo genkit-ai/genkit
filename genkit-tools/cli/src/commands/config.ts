@@ -24,6 +24,7 @@ import {
 } from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
 import { Command } from 'commander';
+import { formatHelpSection } from '../utils/help.js';
 import { writeStderr, writeStdout } from '../utils/output.js';
 
 export const UPDATE_NOTIFICATIONS_OPT_OUT_CONFIG_TAG =
@@ -48,12 +49,20 @@ const CONFIG_TAGS: Record<
   [UPDATE_NOTIFICATIONS_OPT_OUT_CONFIG_TAG]: parseBooleanConfig,
 };
 
-export const config = new Command('config');
+export const config = new Command('config')
+  .description('Get or set CLI configuration values')
+  .usage('<subcommand> [flags]')
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit config get analyticsOptOut',
+      '$ genkit config set analyticsOptOut true',
+    ])
+  );
 
 config
-  .description('set development environment configuration')
   .command('get')
-  .description('get a development environment configuration value')
+  .description('Get a development environment configuration value')
   .argument('<tag>', `The config tag to get. One of [${readableTagsHint()}]`)
   .action((tag) => {
     if (!Object.prototype.hasOwnProperty.call(CONFIG_TAGS, tag)) {
@@ -74,7 +83,7 @@ config
 
 config
   .command('set')
-  .description('set a development environment configuration value')
+  .description('Set a development environment configuration value')
   .argument('<tag>', `The config tag to set. One of [${readableTagsHint()}]`)
   .argument('<value>', 'The value to set tag to')
   .action(async (tag, value) => {

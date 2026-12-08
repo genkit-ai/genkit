@@ -24,6 +24,7 @@ import { Command } from 'commander';
 import fs from 'fs';
 import getPort, { portNumbers } from 'get-port';
 import open from 'open';
+import { formatHelpSection } from '../utils/help.js';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
   REFLECTION_V2_HOST_OPTION_HELP,
@@ -35,6 +36,8 @@ import { parsePort } from '../utils/option-parsers.js';
 import { writeStderr } from '../utils/output.js';
 
 interface RunOptions {
+  /** --flutter. */
+  flutter?: boolean;
   /** --experimental-auth. */
   experimentalAuth?: boolean;
   /** --reflection-v2-host. */
@@ -53,41 +56,48 @@ interface RunOptions {
 /** Command to run code in dev mode and/or the Dev UI. */
 export const start = new Command('start')
   .allowExcessArguments(true)
-  .usage('[options] [-- <command...>]')
-  .description('runs a command in Genkit dev mode')
-  .option('-n, --noui', 'do not start the Dev UI', false)
-  .option('-p, --port <port>', 'port for the Dev UI', parsePort)
+  .usage('[flags] [-- <command...>]')
+  .description('Start your app in Genkit dev mode with the Developer UI')
+  .option('--flutter', 'Run a Flutter app in Genkit dev mode')
+  .option('-p, --port <port>', 'Port for the Dev UI', parsePort)
   .option(
     '--host <host>',
-    'host/interface to bind the Dev UI to (defaults to 127.0.0.1). ' +
+    'Host/interface to bind the Dev UI to (defaults to 127.0.0.1). ' +
       'Use 0.0.0.0 to expose to the network, e.g. for container or remote dev.'
   )
-  .option('-o, --open', 'Open the browser on UI start up')
+  .option('-o, --open', 'Open the browser on UI startup')
+  .option('-n, --noui', 'Do not start the Dev UI')
+  .option('--cors-origin <origin>', 'Allowed origin for CORS requests')
   .option(
     '--disable-realtime-telemetry',
     'Disable real-time telemetry streaming'
   )
   .option(
-    '--cors-origin <origin>',
-    'specify the allowed origin for CORS requests'
+    '--write-env-file <file>',
+    'Write dev environment variables in .env format to the provided file'
   )
+  .optionsGroup('Experimental Flags')
   .option(
     '--experimental-reflection-v2',
-    'start the experimental reflection server (WebSocket)'
-  )
-  .option(
-    '--write-env-file <file>',
-    'write environment variables in .env format to the provided file'
+    'Start the experimental WebSocket reflection server'
   )
   .option('--reflection-v2-host <host>', REFLECTION_V2_HOST_OPTION_HELP)
   .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
   .option(
     '--experimental-use-otel',
-    "point the app's own OpenTelemetry SDK at the dev telemetry server " +
+    "Point the app's own OpenTelemetry SDK at the dev telemetry server " +
       '(via OTLP env vars) instead of enabling native direct telemetry; ' +
       'renders only OTel-instrumented spans in the Dev UI'
   )
-  .action(async (options: RunOptions) => {
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit start -- npm run dev',
+      '$ genkit start -o -- go run .',
+      '$ genkit start --flutter',
+    ])
+  )
+  .action(async (options: RunOptions, cmd: Command) => {
     const projectRoot = await findProjectRoot();
     if (projectRoot.includes('/.Trash/')) {
       logger.warn(
@@ -95,7 +105,11 @@ export const start = new Command('start')
           'Please make sure that you current working directory is correct.'
       );
     }
-    if (options.reflectionV2Host && !options.experimentalReflectionV2) {
+
+    const experimentalReflectionV2 =
+      options.flutter || options.experimentalReflectionV2;
+
+    if (options.reflectionV2Host && !experimentalReflectionV2) {
       logger.warn(
         '--reflection-v2-host has no effect without --experimental-reflection-v2.'
       );
@@ -103,7 +117,8 @@ export const start = new Command('start')
 
     // Env vars we compute (the reflection secret, OTLP endpoints) only reach a
     // runtime we spawn or one started from --write-env-file.
-    const canHandOffEnv = start.args.length > 0 || !!options.writeEnvFile;
+    const canHandOffEnv =
+      !!options.flutter || cmd.args.length > 0 || !!options.writeEnvFile;
 
     // A generated secret is only useful if it can be handed to a runtime.
     // Otherwise v2 would require a token nobody has. An operator-set
@@ -119,7 +134,7 @@ export const start = new Command('start')
     const devEnv = await getDevEnvVars(projectRoot, {
       disableRealtimeTelemetry: options.disableRealtimeTelemetry,
       corsOrigin: options.corsOrigin,
-      experimentalReflectionV2: options.experimentalReflectionV2,
+      experimentalReflectionV2,
       reflectionV2Host: options.reflectionV2Host,
       auth,
       experimentalUseOtel: options.experimentalUseOtel,
@@ -168,15 +183,38 @@ export const start = new Command('start')
     // Always start the manager.
     let manager: BaseRuntimeManager;
     let processPromise: Promise<void> | undefined;
-    if (start.args.length > 0) {
+    if (options.flutter) {
+      const dartDefines = Object.entries(envVars).map(
+        ([key, value]) => `--dart-define=${key}=${value}`
+      );
+      const flutterArgs = ['run', ...dartDefines, ...cmd.args];
       const result = await startDevProcessManager(
         projectRoot,
-        start.args[0],
-        start.args.slice(1),
+        'flutter',
+        flutterArgs,
         {
           disableRealtimeTelemetry: options.disableRealtimeTelemetry,
           corsOrigin: options.corsOrigin,
-          experimentalReflectionV2: options.experimentalReflectionV2,
+          experimentalReflectionV2: true,
+          experimentalUseOtel: options.experimentalUseOtel,
+          envVars,
+          telemetryServerUrl,
+          reflectionV2Port,
+          reflectionV2Host: options.reflectionV2Host,
+          auth,
+        }
+      );
+      manager = result.manager;
+      processPromise = result.processPromise;
+    } else if (cmd.args.length > 0) {
+      const result = await startDevProcessManager(
+        projectRoot,
+        cmd.args[0],
+        cmd.args.slice(1),
+        {
+          disableRealtimeTelemetry: options.disableRealtimeTelemetry,
+          corsOrigin: options.corsOrigin,
+          experimentalReflectionV2,
           experimentalUseOtel: options.experimentalUseOtel,
           envVars,
           telemetryServerUrl,
@@ -192,7 +230,7 @@ export const start = new Command('start')
         projectRoot,
         manageHealth: true,
         corsOrigin: options.corsOrigin,
-        experimentalReflectionV2: options.experimentalReflectionV2,
+        experimentalReflectionV2,
         reflectionV2Port,
         reflectionV2Host: options.reflectionV2Host,
         telemetryServerUrl,

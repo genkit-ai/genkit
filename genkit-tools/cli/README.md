@@ -20,50 +20,36 @@ To install the CLI:
 npm install -g genkit-cli
 ```
 
-Available commands (run `genkit help <command>` for the options of each command):
+Available commands (run `genkit <command> --help` for the options of each command):
 
-- `start [options] [-- <command...>]`
+### Core Commands
 
-  run a command in Genkit dev mode and start the Developer UI
+- `start [flags] [-- <command...>]`
 
-- `start:flutter [options]`
+  start your app in Genkit dev mode with the Developer UI (use `--flutter` for Flutter apps)
 
-  run a Flutter app in Genkit dev mode
+- `flow run [flags] <flowName> [data] [-- <command...>]`
 
-- `flow:run [options] <flowName> [data] [-- <command...>]`
+  run a flow using provided data or a batch input file (`--batch <file>`)
 
-  run a flow using provided data as input
+- `trace list [flags]`, `trace view [flags] <traceId>`
 
-- `flow:batch-run [options] <flowName> <inputFileName> [-- <command...>]`
+  list and inspect recorded traces
 
-  batch run a flow using provided set of data from a file as input
+### Additional Commands
 
-- `trace:list [options]`
+- `config get <tag>`, `config set <tag> <value>`
 
-  list traces
+  get or set CLI configuration values
 
-- `trace:get [options] <traceId>`
-
-  get a trace by id
-
-- `log:list [options]`
-
-  list logs, in reverse chronological order
-
-- `docs:list [language]`, `docs:search <query> [language]`, `docs:read <filePath>`
+- `docs list [language]`, `docs search <query> [language]`, `docs view <filePath>`
 
   list, search, and read Genkit documentation
 
-- `mcp [options]`
+- `log list [flags]`
 
-  run the Genkit MCP stdio server (experimental)
+  inspect runtime logs in reverse chronological order
 
-- `dev:test-model [options] [modelOrCmd] [args...]`
+- `mcp [flags]`
 
-  test a model against the Genkit model specification
-
-- `config`
-
-  set development environment configuration
-
-- `help [command]`
+  run the Genkit MCP stdio server

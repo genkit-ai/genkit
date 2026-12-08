@@ -32,12 +32,12 @@ import {
   type Mocked,
   type MockedFunction,
 } from 'vitest';
-import { traceGet } from '../../src/commands/trace-get.js';
-import { runWithManager } from '../../src/utils/manager-utils.js';
-import * as output from '../../src/utils/output.js';
+import { traceView } from '../../../src/commands/trace/view.js';
+import { runWithManager } from '../../../src/utils/manager-utils.js';
+import * as output from '../../../src/utils/output.js';
 
 vi.mock('@genkit-ai/tools-common/utils');
-vi.mock('../../src/utils/manager-utils.js');
+vi.mock('../../../src/utils/manager-utils.js');
 
 const mockedFindProjectRoot = findProjectRoot as MockedFunction<
   typeof findProjectRoot
@@ -55,9 +55,9 @@ const {
   '@genkit-ai/tools-common/utils'
 );
 
-describe('trace:get', () => {
+describe('trace view command', () => {
   const createCommand = () =>
-    traceGet.exitOverride().configureOutput({
+    traceView.exitOverride().configureOutput({
       writeOut: () => {},
       writeErr: () => {},
     });
@@ -78,16 +78,15 @@ describe('trace:get', () => {
     );
 
     // Reset option values on the commander object
-    traceGet.setOptionValue('format', undefined);
-    traceGet.setOptionValue('keepBase64', undefined);
+    traceView.setOptionValue('json', false);
+    traceView.setOptionValue('keepBase64', false);
 
     // Mock writeStdout and writeStderr to avoid spamming test output
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
 
     // Provide a default implementation for runWithManager
-    mockedRunWithManager.mockImplementation(async (projectRoot, fn) => {
-      // Simulate calling the action with a mocked manager
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
       const mockManager = {
         getTrace: vi
           .fn<any>()
@@ -102,22 +101,22 @@ describe('trace:get', () => {
     vi.restoreAllMocks();
   });
 
-  it('should get and print trace details in tree format by default', async () => {
-    await createCommand().parseAsync(['node', 'trace:get', 'test-trace-id']);
+  it('should view and print trace details in tree format by default', async () => {
+    await createCommand().parseAsync(['node', 'view', 'test-trace-id']);
 
     expect(mockedFindProjectRoot).toHaveBeenCalled();
     expect(mockedRunWithManager).toHaveBeenCalled();
 
     expect(output.writeStderr).toHaveBeenCalledWith(
-      expect.stringContaining('Hint: pass `--format json` flag')
+      expect.stringContaining('Hint: pass `--json` flag')
     );
     expect(output.writeStdout).toHaveBeenCalledWith(
       expect.stringContaining('Trace ID: test-id')
     );
   });
 
-  it('should print trace in json format when -f json is specified', async () => {
-    mockedRunWithManager.mockImplementation(async (projectRoot, fn) => {
+  it('should print trace in json format when --json is specified', async () => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
       const mockManager = {
         getTrace: vi.fn<any>().mockResolvedValue({
           traceId: 'test-id',
@@ -137,10 +136,9 @@ describe('trace:get', () => {
 
     await createCommand().parseAsync([
       'node',
-      'trace:get',
+      'view',
       'test-trace-id',
-      '-f',
-      'json',
+      '--json',
     ]);
 
     const loggedStr = (output.writeStdout as Mock).mock.calls[0][0] as string;
@@ -154,7 +152,7 @@ describe('trace:get', () => {
   it('should preserve base64 data when --keep-base64 is specified', async () => {
     const rawImage =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-    mockedRunWithManager.mockImplementation(async (projectRoot, fn) => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
       const mockManager = {
         getTrace: vi.fn<any>().mockResolvedValue({
           traceId: 'test-id',
@@ -173,10 +171,9 @@ describe('trace:get', () => {
 
     await createCommand().parseAsync([
       'node',
-      'trace:get',
+      'view',
       'test-trace-id',
-      '-f',
-      'json',
+      '--json',
       '--keep-base64',
     ]);
 
@@ -186,14 +183,14 @@ describe('trace:get', () => {
   });
 
   it('should handle trace not found', async () => {
-    mockedRunWithManager.mockImplementation(async (projectRoot, fn) => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
       const mockManager = {
-        getTrace: vi.fn<any>().mockResolvedValue(undefined), // Simulate trace not found
+        getTrace: vi.fn<any>().mockResolvedValue(undefined),
       };
       await fn(mockManager as any);
     });
 
-    await createCommand().parseAsync(['node', 'trace:get', 'missing-trace-id']);
+    await createCommand().parseAsync(['node', 'view', 'missing-trace-id']);
 
     expect(mockedLogger.error).toHaveBeenCalledWith(
       "Trace with ID 'missing-trace-id' not found."
@@ -203,14 +200,14 @@ describe('trace:get', () => {
 
   it('should handle errors thrown by getTrace', async () => {
     const errorMsg = 'Failed to connect to telemetry server';
-    mockedRunWithManager.mockImplementation(async (projectRoot, fn) => {
+    mockedRunWithManager.mockImplementation(async (_projectRoot, fn) => {
       const mockManager = {
         getTrace: vi.fn<any>().mockRejectedValue(new Error(errorMsg)),
       };
       await fn(mockManager as any);
     });
 
-    await createCommand().parseAsync(['node', 'trace:get', 'error-trace-id']);
+    await createCommand().parseAsync(['node', 'view', 'error-trace-id']);
 
     expect(mockedLogger.error).toHaveBeenCalledWith(
       `Error retrieving trace: Error: ${errorMsg}`

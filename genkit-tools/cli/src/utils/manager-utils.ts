@@ -38,12 +38,12 @@ import getPort, { portNumbers } from 'get-port';
 
 /** Shared help text for `--experimental-auth` on every command that spawns or hosts runtimes. */
 export const EXPERIMENTAL_AUTH_OPTION_HELP =
-  'generate a reflection API secret and require it from runtimes (experimental; ' +
+  'Generate a reflection API secret and require it from runtimes (experimental; ' +
   'runtimes on older Genkit versions are rejected over the WebSocket protocol)';
 
 /** Shared help text for `--reflection-v2-host`. */
 export const REFLECTION_V2_HOST_OPTION_HELP =
-  'host/interface to bind the reflection v2 (WebSocket) server to (defaults to ' +
+  'Host/interface to bind the reflection v2 (WebSocket) server to (defaults to ' +
   '127.0.0.1). Use 0.0.0.0 when the runtime runs elsewhere, e.g. in a container ' +
   'or on a device; pair it with --experimental-auth.';
 

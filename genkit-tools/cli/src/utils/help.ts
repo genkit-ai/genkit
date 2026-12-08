@@ -51,9 +51,14 @@ export class GenkitHelp extends Help {
     }
     return super.optionDescription(option);
   }
-
   override subcommandTerm(cmd: Command): string {
     return cmd.name();
+  }
+
+  override visibleCommands(cmd: Command): Command[] {
+    return super
+      .visibleCommands(cmd)
+      .filter((sub) => cmd.commands.includes(sub));
   }
 
   override visibleGlobalOptions(cmd: Command): Option[] {

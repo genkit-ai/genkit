@@ -68,7 +68,6 @@ describe('GenkitHelp', () => {
 
   it('sorts subcommands alphabetically within each command group while preserving group order', () => {
     const root = createConfiguredProgram();
-    root.helpCommand(false);
     root
       .command('trace')
       .description('Inspect traces')
@@ -293,6 +292,19 @@ describe('GenkitHelp', () => {
 
     expect(flagsSection).toMatch(/-h, --help\s+Show help for command/);
   });
+
+  it('hides the implicit help subcommand from command tables', () => {
+    const root = createConfiguredProgram();
+    const trace = root.command('trace').description('Inspect traces');
+    trace.command('list').description('List traces');
+    applyHelpConfig(root);
+
+    const rootHelp = root.helpInformation();
+    const traceHelp = trace.helpInformation();
+
+    expect(rootHelp).not.toMatch(/^ {2}help\b/m);
+    expect(traceHelp).not.toMatch(/^ {2}help\b/m);
+  });
 });
 
 describe('formatHelpSection', () => {
@@ -333,7 +345,6 @@ describe('formatUnknownCommand', () => {
         '  genkit trace <subcommand> [flags]\n' +
         '\n' +
         'AVAILABLE COMMANDS\n' +
-        '  help\n' +
         '  list\n' +
         '  view\n'
     );
