@@ -28,12 +28,10 @@ import {
   CandidateData,
   ModelAction,
   ModelInfo,
-  ModelMiddleware,
   ModelReference,
   getBasicUsageStats,
   modelRef,
 } from 'genkit/model';
-import { downloadRequestMedia } from 'genkit/model/middleware';
 import { model as pluginModel } from 'genkit/plugin';
 import type { InferOutput } from 'genkit/schema';
 import {
@@ -96,8 +94,6 @@ import {
   removeClientOptionOverrides,
   type PluginNamespace,
 } from './utils.js';
-
-const MAX_INLINE_MEDIA_BYTES = 1024 * 1024 * 100; // 100 MB
 
 /**
  * See https://ai.google.dev/gemini-api/docs/safety-settings#safety-filters.
@@ -984,33 +980,11 @@ export function defineModel(
     experimental_debugTraces: pluginOptions?.experimental_debugTraces,
   };
 
-  const middleware: ModelMiddleware[] = [];
-  if (ref.info?.supports?.media) {
-    middleware.push(
-      downloadRequestMedia({
-        maxBytes: MAX_INLINE_MEDIA_BYTES,
-        // don't download files that have been uploaded using the Files API
-        // or external URLs supported by the model
-        filter: (part) => {
-          try {
-            const url = new URL(part.media.url);
-            // Allow http/https URLs to pass through
-            if (url.protocol === 'https:' || url.protocol === 'http:') {
-              return false;
-            }
-          } catch {}
-          return true;
-        },
-      })
-    );
-  }
-
   return pluginModel(
     {
       name: ref.name,
       ...ref.info,
       configSchema: ref.configSchema,
-      use: middleware,
     },
     async (request, { streamingRequested, sendChunk, abortSignal }) => {
       const clientOpt = calculateRequestOptions(

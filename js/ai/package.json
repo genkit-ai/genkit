@@ -36,7 +36,6 @@
     "dotprompt": "^1.1.1",
     "handlebars": "^4.7.8",
     "json5": "^2.2.3",
-    "node-fetch": "^3.3.2",
     "partial-json": "^0.1.7",
     "uri-templates": "^0.2.0",
     "uuid": "^10.0.0"
@@ -68,9 +67,9 @@
       "types": "./lib/model.d.ts",
       "default": "./lib/model.js"
     },
-    "./model/middleware": {
-      "types": "./lib/model/middleware.d.ts",
-      "default": "./lib/model/middleware.js"
+    "./middleware": {
+      "types": "./lib/middleware.d.ts",
+      "default": "./lib/middleware.js"
     },
     "./extract": {
       "types": "./lib/extract.d.ts",
@@ -113,8 +112,8 @@
       "model": [
         "lib/model.d.ts"
       ],
-      "model/middleware": [
-        "lib/model/middleware.d.ts"
+      "middleware": [
+        "lib/middleware.d.ts"
       ],
       "extract": [
         "lib/extract.d.ts"

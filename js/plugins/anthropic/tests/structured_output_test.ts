@@ -18,6 +18,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import * as assert from 'assert';
 import { genkit, z } from 'genkit';
 import { logger } from 'genkit/logging';
+import { simulateConstrainedGeneration } from 'genkit/middleware';
 import { describe, test } from 'node:test';
 import { anthropic } from '../src/index.js';
 import { __testClient } from '../src/types.js';
@@ -808,7 +809,7 @@ describe('Structured Output Tests', () => {
     assert.strictEqual(apiRequest.output_format, undefined);
   });
 
-  test('should NOT pass output_config.format to API for a model ID that is not in the known list', async () => {
+  test('should NOT pass output_config.format to API when simulateConstrainedGeneration middleware is used', async () => {
     const mockClient = createMockAnthropicClient({
       messageResponse: createMockAnthropicMessage({
         text: '{"name":"Alice"}',
@@ -830,6 +831,7 @@ describe('Structured Output Tests', () => {
         format: 'json',
         constrained: true,
       },
+      use: [simulateConstrainedGeneration()],
     });
 
     verifyApiCalled(mockClient, 'beta');
@@ -838,7 +840,7 @@ describe('Structured Output Tests', () => {
     assert.strictEqual(
       apiRequest.output_config?.format,
       undefined,
-      'Request should NOT have output_config.format for an unlisted model'
+      'Request should NOT have output_config.format when constrained generation is simulated'
     );
     assert.strictEqual(apiRequest.output_format, undefined);
     assert.ok(
@@ -849,7 +851,7 @@ describe('Structured Output Tests', () => {
     );
   });
 
-  test('should return schema output for a model ID that is not in the known list on the stable API', async () => {
+  test('should return schema output with simulateConstrainedGeneration middleware on the stable API', async () => {
     const mockClient = createMockAnthropicClient({
       messageResponse: createMockAnthropicMessage({
         text: '{"name":"Alice"}',
@@ -869,6 +871,7 @@ describe('Structured Output Tests', () => {
       output: {
         schema: z.object({ name: z.string() }),
       },
+      use: [simulateConstrainedGeneration()],
     });
 
     verifyApiCalled(mockClient, 'stable');
@@ -883,7 +886,7 @@ describe('Structured Output Tests', () => {
     assert.strictEqual(
       apiRequest.output_config,
       undefined,
-      'Request should NOT have output_config for an unlisted model'
+      'Request should NOT have output_config when constrained generation is simulated'
     );
     assert.deepStrictEqual(response.output, { name: 'Alice' });
   });

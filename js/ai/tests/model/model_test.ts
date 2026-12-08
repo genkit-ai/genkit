@@ -26,7 +26,6 @@ import {
   GenerateResponseData,
   defineModel,
   model,
-  type ModelMiddleware,
 } from '../../src/model.js';
 
 initNodeFeatures();
@@ -132,14 +131,6 @@ describe('model', () => {
     delete response.latencyMs;
     assert.deepStrictEqual(response, GENERATE_RESPONSE);
     assert.deepStrictEqual(chunks, [{ content: [{ text: 'success' }] }]);
-  });
-
-  it("does not mutate the caller's `use` array", () => {
-    const registry = new Registry();
-    const use: ModelMiddleware[] = [(req, next) => next(req)];
-    defineModel(registry, { name: 'a', use }, async () => GENERATE_RESPONSE);
-    defineModel(registry, { name: 'b', use }, async () => GENERATE_RESPONSE);
-    assert.strictEqual(use.length, 1);
   });
 });
 

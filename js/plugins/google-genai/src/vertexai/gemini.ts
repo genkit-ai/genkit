@@ -32,12 +32,10 @@ import {
   MessageData,
   ModelAction,
   ModelInfo,
-  ModelMiddleware,
   ModelReference,
   getBasicUsageStats,
   modelRef,
 } from 'genkit/model';
-import { downloadRequestMedia } from 'genkit/model/middleware';
 import { model as pluginModel } from 'genkit/plugin';
 import type { InferOutput } from 'genkit/schema';
 import {
@@ -1403,35 +1401,11 @@ export function defineModel(
   namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction {
   const ref = model(name, {}, namespace);
-  const middlewares: ModelMiddleware[] = [];
-  if (ref.info?.supports?.media) {
-    // the gemini api doesn't support downloading media from http(s)
-    middlewares.push(
-      downloadRequestMedia({
-        maxBytes: 1024 * 1024 * 20,
-        filter: (part) => {
-          try {
-            const url = new URL(part.media.url);
-            if (
-              // Gemini can handle these URLs
-              ['www.youtube.com', 'youtube.com', 'youtu.be'].includes(
-                url.hostname
-              )
-            )
-              return false;
-          } catch {}
-          return true;
-        },
-      })
-    );
-  }
-
   return pluginModel(
     {
       name: ref.name,
       ...ref.info,
       configSchema: ref.configSchema,
-      use: middlewares,
     },
     async (request, { streamingRequested, sendChunk, abortSignal }) => {
       let clientOpt = { ...clientOptions, signal: abortSignal };

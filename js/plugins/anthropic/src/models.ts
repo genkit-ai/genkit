@@ -62,8 +62,9 @@ function parseRetryAfterMs(value: string): number | undefined {
 type ConfigSchemaType = AnthropicConfigSchemaType;
 
 /**
- * Model info for model names that are not in KNOWN_MODELS. Output is text
- * only, so Genkit puts any output schema into the prompt as instructions.
+ * Model info for model names that are not in KNOWN_MODELS. Output defaults to
+ * text; pass `use: [simulateConstrainedGeneration()]` to simulate constrained
+ * JSON output in the prompt when a model does not support it natively.
  */
 export const GENERIC_MODEL_INFO: ModelInfo = {
   supports: {

@@ -35,6 +35,11 @@ import { appRoute } from '@genkit-ai/next';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 import { Session } from 'genkit/beta';
+import {
+  foldToolResponseContent,
+  retry,
+  simulateConstrainedGeneration,
+} from 'genkit/middleware';
 import { modelRef } from 'genkit/model';
 import { embedder } from 'genkit/plugin';
 import { ollama } from 'genkitx-ollama';
@@ -61,6 +66,9 @@ deepSeek;
 newGoogleAI;
 Session;
 modelRef;
+retry;
+foldToolResponseContent;
+simulateConstrainedGeneration;
 embedder;
 
 process.env.OPENAI_API_KEY = 'fake';

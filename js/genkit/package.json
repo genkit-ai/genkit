@@ -92,7 +92,7 @@
       "types": "./lib/model.d.ts",
       "default": "./lib/model.js"
     },
-    "./model/middleware": {
+    "./middleware": {
       "types": "./lib/middleware.d.ts",
       "default": "./lib/middleware.js"
     },
@@ -147,7 +147,7 @@
       "model": [
         "lib/model.d.ts"
       ],
-      "model/middleware": [
+      "middleware": [
         "lib/middleware.d.ts"
       ],
       "extract": [

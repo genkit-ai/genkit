@@ -1,6 +1,4 @@
 /**
- * @license
- *
  * Copyright 2024 Google LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,24 +15,34 @@
  */
 
 /**
- * Built-in model middleware for use in a model's own pipeline
- * (`defineModel({ use })`): `validateSupport`,
- * `simulateSystemPrompt` and `downloadRequestMedia`.
+ * Core generate middleware for Genkit (`retry`, `foldToolResponseContent`,
+ * `simulateConstrainedGeneration`) and `generateMiddleware` authoring helpers.
  *
  * ```ts
- * import { validateSupport } from 'genkit/model/middleware';
+ * import { retry, foldToolResponseContent } from 'genkit/middleware';
  * ```
  *
- * For `retry`, `fallback` and other `generate({ use })` middleware, see the
- * `@genkit-ai/middleware` package.
+ * Additional middleware (such as `fallback`, `downloadRequestMedia`, and agent
+ * middleware) is available in `@genkit-ai/middleware`.
  *
- * @module model/middleware
+ * @module middleware
  */
 
 export {
-  downloadRequestMedia,
+  FoldToolResponseContentOptionsSchema,
+  MiddlewareDescSchema,
+  RetryOptionsSchema,
+  SimulateConstrainedGenerationOptionsSchema,
   foldToolResponseContent,
-  simulateSystemPrompt,
-  validateSupport,
+  generateMiddleware,
+  retry,
+  simulateConstrainedGeneration,
   type FoldToolResponseContentOptions,
-} from '@genkit-ai/ai/model/middleware';
+  type GenerateMiddleware,
+  type GenerateMiddlewareArgument,
+  type GenerateMiddlewareDef,
+  type MiddlewareDesc,
+  type MiddlewareFnOptions,
+  type RetryOptions,
+  type SimulateConstrainedGenerationOptions,
+} from '@genkit-ai/ai/middleware';

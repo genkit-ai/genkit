@@ -44,7 +44,7 @@ import { ToolAction } from '../tool.js';
  * `{ name, config }` ref to registered middleware.
  */
 // `bind?: never` keeps plain functions, which have a `name`, from matching
-// structurally. Model middleware functions go in `defineModel({ use })`.
+// structurally.
 export type GenerateMiddlewareArgument = MiddlewareRef & { bind?: never };
 
 /** Descriptor for a registered middleware, returned by reflection API. */
