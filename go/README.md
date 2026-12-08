@@ -113,6 +113,7 @@ Each sample runs with `go run .`. Start with the `basic-*` set: together they co
 | [basic‑agents‑remote](samples/basic-agents-remote/main.go) | An orchestrator that delegates to an agent in a second process, both started by one `go run .` |
 | [basic‑tool‑interrupts](samples/basic-tool-interrupts/main.go) | Human in the loop: a tool that pauses for approval |
 | [basic‑middleware](samples/basic-middleware) | [Retry and fallback](samples/basic-middleware/retry-fallback/main.go), [filesystem](samples/basic-middleware/filesystem), [skills](samples/basic-middleware/skills), [context compression](samples/basic-middleware/context-compression/main.go), and [budget](samples/basic-middleware/budget/main.go) middleware, plus [per-tenant metering](samples/basic-middleware/metering/main.go) with an observer |
+| [basic‑mcp](samples/basic-mcp) | MCP [client](samples/basic-mcp/client/main.go), [server](samples/basic-mcp/server/main.go), and [elicitation](samples/basic-mcp/elicitation/main.go) interrupts |
 | [basic‑errors](samples/basic-errors/main.go) | Error classification with sentinels and `errors.Is` |
 | [basic‑durable‑streaming‑exp](samples/basic-durable-streaming-exp/main.go) | Reconnectable streams with replay *(preview)* |
 
@@ -654,12 +655,12 @@ Serve your own tools, flows, prompts, and resources to MCP clients:
 
 ```go
 srv, err := mcp.NewServer(g, "notes", mcp.ExposeTools(addNote), mcp.ExposeFlows(summarize))
-http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true}))
+http.Handle("/mcp", srv.Handler(nil))
 ```
 
 `mcp.HTTP` reaches remote servers, the `mcp.MCP` plugin registers a server's tools by name for `.prompt` files, and `mcp.WithElicitationInterrupts` turns a server's questions for the user into tool interrupts.
 
-[Docs](https://genkit.dev/docs/go/model-context-protocol/) &middot; [Example](samples/mcp-client/main.go)
+[Docs](https://genkit.dev/docs/go/model-context-protocol/) &middot; [Examples](samples/basic-mcp)
 
 ### Define Prompts
 

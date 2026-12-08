@@ -154,13 +154,11 @@ reach clients as its MCP annotations.
 
 ## Samples
 
-- [`mcp-client`](../../samples/mcp-client): a client and the plugin, with
-  local servers.
-- [`mcp-server`](../../samples/mcp-server): a Genkit app served over stdio
-  or HTTP.
-- [`mcp-ception`](../../samples/mcp-ception): an agent that books a table
-  through an MCP server that asks the user to confirm.
-- [`mcp-git-pr-explainer`](../../samples/mcp-git-pr-explainer): GitHub's
-  remote MCP server, read-only.
+- [`basic-mcp/server`](../../samples/basic-mcp/server): a Genkit app served over
+  stdio or Streamable HTTP.
+- [`basic-mcp/client`](../../samples/basic-mcp/client): the `mcp.MCP` plugin
+  consuming tools, resources, and prompts from `basic-mcp/server`.
+- [`basic-mcp/elicitation`](../../samples/basic-mcp/elicitation): standalone
+  `mcp.Connect` over HTTP with durable elicitation interrupts.
 
 Reference: [pkg.go.dev](https://pkg.go.dev/github.com/genkit-ai/genkit-go/plugins/mcp).
