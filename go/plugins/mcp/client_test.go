@@ -164,27 +164,63 @@ func (f transportFunc) Connect(ctx context.Context) (sdk.Connection, error) { re
 // session for each connection, and records the sessions.
 func serving(t *testing.T, srv *sdk.Server) (Transport, func() []*sdk.ServerSession) {
 	t.Helper()
+	tr, sessions, _ := servingDroppable(t, srv)
+	return tr, sessions
+}
+
+// servingDroppable serves srv over in-memory transports and returns a drop
+// function that closes the i-th session's underlying transport connection
+// directly, simulating an abrupt server exit. Closing the raw connection first
+// also avoids a go-sdk v1.9.1 deadlock where ServerSession.Close races with an
+// incoming subscriptions/listen request.
+func servingDroppable(t *testing.T, srv *sdk.Server) (Transport, func() []*sdk.ServerSession, func(int)) {
+	t.Helper()
 	var (
 		mu       sync.Mutex
 		sessions []*sdk.ServerSession
+		conns    []sdk.Connection
 	)
 	tr := transportFunc(func(ctx context.Context) (sdk.Connection, error) {
 		ct, st := sdk.NewInMemoryTransports()
-		ss, err := srv.Connect(ctx, st, nil)
+		var sconn sdk.Connection
+		wrappedST := transportFunc(func(ctx context.Context) (sdk.Connection, error) {
+			conn, err := st.Connect(ctx)
+			sconn = conn
+			return conn, err
+		})
+		ss, err := srv.Connect(ctx, wrappedST, nil)
 		if err != nil {
 			return nil, err
 		}
 		mu.Lock()
 		sessions = append(sessions, ss)
+		conns = append(conns, sconn)
 		mu.Unlock()
-		t.Cleanup(func() { ss.Close() })
+		t.Cleanup(func() {
+			if sconn != nil {
+				_ = sconn.Close()
+			}
+			_ = ss.Close()
+		})
 		return ct.Connect(ctx)
 	})
-	return tr, func() []*sdk.ServerSession {
+	getSessions := func() []*sdk.ServerSession {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(sessions)
 	}
+	drop := func(i int) {
+		t.Helper()
+		mu.Lock()
+		conn := conns[i]
+		ss := sessions[i]
+		mu.Unlock()
+		if conn != nil {
+			_ = conn.Close()
+		}
+		_ = ss.Close()
+	}
+	return tr, getSessions, drop
 }
 
 // connect connects to a fixture server.
@@ -283,15 +319,15 @@ func TestSafeToolName(t *testing.T) {
 
 func TestClientReconnects(t *testing.T) {
 	ctx := context.Background()
-	tr, sessions := serving(t, newFixtureServer())
+	tr, sessions, drop := servingDroppable(t, newFixtureServer())
 	c, err := Connect(ctx, "fx", tr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 
-	// The server ends the session, as when a server process exits.
-	sessions()[0].Close()
+	// The server drops the connection, as when a server process exits.
+	drop(0)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		c.mu.Lock()

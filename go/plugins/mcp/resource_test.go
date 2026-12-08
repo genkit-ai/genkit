@@ -120,7 +120,7 @@ func TestResourcesIgnoresTemplatesMethodNotFound(t *testing.T) {
 func TestSubscribeResubscribesAndUnsubscribeDoesNotDial(t *testing.T) {
 	ctx := context.Background()
 	srv := newFixtureServer()
-	tr, sessions := serving(t, srv)
+	tr, sessions, drop := servingDroppable(t, srv)
 	c, err := Connect(ctx, "fx", tr)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestSubscribeResubscribesAndUnsubscribeDoesNotDial(t *testing.T) {
 	}
 
 	// Simulate connection loss; wait for client to drop session.
-	sessions()[0].Close()
+	drop(0)
 	waitFor(t, func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -160,7 +160,7 @@ func TestSubscribeResubscribesAndUnsubscribeDoesNotDial(t *testing.T) {
 	})
 
 	// Drop again, then unsubscribe: must NOT dial a 3rd session.
-	sessions()[1].Close()
+	drop(1)
 	waitFor(t, func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()

@@ -19,6 +19,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -495,7 +496,9 @@ func TestServerRun(t *testing.T) {
 		t.Errorf("Tools() = %v, %v", tools, err)
 	}
 	c.Close()
-	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+	// Closing an in-memory net.Pipe while the server writes its
+	// subscriptions/listen teardown response can surface io.ErrClosedPipe.
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.ErrClosedPipe) {
 		t.Errorf("Run() = %v after the client left", err)
 	}
 }
