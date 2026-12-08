@@ -114,6 +114,39 @@ describe('flow run command', () => {
     }
   });
 
+  it('ignores a trailing "--" with no runtime command arguments', async () => {
+    const origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'flow', 'run', 'myFlow', '--'];
+    try {
+      await flowRun.parseAsync(['node', 'run', 'myFlow', '--']);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        expect.objectContaining({
+          runtimeCommand: undefined,
+        })
+      );
+    } finally {
+      process.argv = origArgv;
+    }
+  });
+
+  it('logs an error and sets exitCode 1 when flow execution throws', async () => {
+    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
+      await action({
+        runAction: vi.fn().mockRejectedValue(new Error('Flow failed')),
+      } as any);
+    });
+
+    await flowRun.parseAsync(['node', 'run', 'myFlow']);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Error running flow: Flow failed'
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
   it('writes streamed chunks and result payload via writeStdout and chrome via writeStderr', async () => {
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
@@ -247,6 +280,30 @@ describe('flow run command', () => {
           { input: { topic: 'a' }, output: 'res-a' },
           { input: { topic: 'b' }, output: 'res-b' },
         ]);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('fails fast before starting manager when batch file is empty or missing', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'genkit-flow-batch-'));
+      const emptyFile = path.join(dir, 'empty.json');
+      fs.writeFileSync(emptyFile, '[]');
+
+      try {
+        await flowRun.parseAsync([
+          'node',
+          'run',
+          'myFlow',
+          '--batch',
+          emptyFile,
+        ]);
+
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.stringContaining('batch input data must be a non-empty array')
+        );
+        expect(process.exitCode).toBe(1);
+        expect(runWithManager).not.toHaveBeenCalled();
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
