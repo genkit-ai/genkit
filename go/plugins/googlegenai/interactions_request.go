@@ -19,6 +19,7 @@ package googlegenai
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
@@ -284,6 +285,7 @@ func interactionSystemInstruction(msgs []*ai.Message) (string, error) {
 // they hold in the message.
 func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
 	var steps []gi.Step
+	var execIDs codeExecutionIDs
 	for _, m := range msgs {
 		if m == nil || m.Role == ai.RoleSystem {
 			continue
@@ -304,7 +306,7 @@ func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
 			if p == nil {
 				continue
 			}
-			step, ok, err := toInteractionStep(p)
+			step, ok, err := toInteractionStep(p, &execIDs)
 			if err != nil {
 				return nil, err
 			}
@@ -326,9 +328,32 @@ func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
 	return steps, nil
 }
 
+// codeExecutionIDs numbers the code execution steps rebuilt from
+// generateContent parts, which carry no IDs, and pairs each result with the
+// call before it.
+type codeExecutionIDs struct {
+	n    int
+	open string
+}
+
+func (c *codeExecutionIDs) call() string {
+	c.n++
+	c.open = fmt.Sprintf("genkit_code_execution_%d", c.n)
+	return c.open
+}
+
+func (c *codeExecutionIDs) result() string {
+	if c.open == "" {
+		return c.call()
+	}
+	id := c.open
+	c.open = ""
+	return id
+}
+
 // toInteractionStep converts a part that stands as a step of its own. It
 // reports false for parts that are content within a user or model step.
-func toInteractionStep(p *ai.Part) (gi.Step, bool, error) {
+func toInteractionStep(p *ai.Part, execIDs *codeExecutionIDs) (gi.Step, bool, error) {
 	switch {
 	case p.IsReasoning():
 		ts := gi.ThoughtStep{}
@@ -365,6 +390,25 @@ func toInteractionStep(p *ai.Part) (gi.Step, bool, error) {
 	case p.IsCustom():
 		raw, ok := p.Custom[interactionStepKey]
 		if !ok {
+			// Code execution from a generateContent model, such as a
+			// session from before the model moved to the Interactions
+			// API, is rebuilt as the steps the Interactions API uses.
+			if ec := ToExecutableCode(p); ec != nil {
+				args := gi.CodeExecutionCallArguments{Code: &ec.Code}
+				if ec.Language != "" {
+					lang := gi.Language(strings.ToLower(ec.Language))
+					args.Language = &lang
+				}
+				return gi.NewStep(gi.CodeExecutionCallStep{ID: execIDs.call(), Arguments: args}), true, nil
+			}
+			if cr := ToCodeExecutionResult(p); cr != nil {
+				r := gi.CodeExecutionResultStep{CallID: execIDs.result(), Result: gi.NewCodeExecutionResultStepResult(cr.Output)}
+				if cr.Outcome != "" && cr.Outcome != string(genai.OutcomeOK) {
+					isErr := true
+					r.IsError = &isErr
+				}
+				return gi.NewStep(r), true, nil
+			}
 			return gi.Step{}, false, status.Errorf(status.ErrInvalidArgument, "the Interactions API cannot take this custom part: %v", p.Custom)
 		}
 		b, err := json.Marshal(raw)

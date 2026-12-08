@@ -233,9 +233,9 @@ func TestToInteractionRequestRejects(t *testing.T) {
 			{Role: ai.RoleSystem, Content: []*ai.Part{ai.NewMediaPart("image/png", "data:image/png;base64,AA==")}},
 			ai.NewUserTextMessage("hi"),
 		}}, "only text"},
-		{"generateContent custom part", nil, &ai.ModelRequest{Messages: []*ai.Message{
+		{"unknown custom part", nil, &ai.ModelRequest{Messages: []*ai.Message{
 			ai.NewUserTextMessage("hi"),
-			{Role: ai.RoleModel, Content: []*ai.Part{newExecutableCodePart("PYTHON", "print(1)")}},
+			{Role: ai.RoleModel, Content: []*ai.Part{ai.NewCustomPart(map[string]any{"other": true})}},
 		}}, "custom part"},
 	}
 	for _, tc := range tests {
@@ -271,6 +271,35 @@ func TestToInteractionRequestTimeoutOption(t *testing.T) {
 	}
 	if len(opts) != 1 {
 		t.Errorf("len(opts) = %d, want 1 (the operation timeout)", len(opts))
+	}
+}
+
+// Code execution from a generateContent model, which carries no IDs, goes out
+// as Interactions steps whose result answers the call before it.
+func TestToInteractionStepsRebuildsGenerateContentCodeExecution(t *testing.T) {
+	steps, err := toInteractionSteps([]*ai.Message{
+		ai.NewUserTextMessage("compute"),
+		{Role: ai.RoleModel, Content: []*ai.Part{
+			newExecutableCodePart("PYTHON", "print(1)"),
+			newCodeExecutionResultPart(string(genai.OutcomeOK), "1"),
+			newExecutableCodePart("PYTHON", "print(x)"),
+			newCodeExecutionResultPart(string(genai.OutcomeFailed), "NameError"),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("toInteractionSteps() error = %v", err)
+	}
+	b, _ := json.Marshal(steps[1:])
+	var got []any
+	_ = json.Unmarshal(b, &got)
+	want := []any{
+		map[string]any{"type": "code_execution_call", "id": "genkit_code_execution_1", "arguments": map[string]any{"code": "print(1)", "language": "python"}},
+		map[string]any{"type": "code_execution_result", "call_id": "genkit_code_execution_1", "result": "1"},
+		map[string]any{"type": "code_execution_call", "id": "genkit_code_execution_2", "arguments": map[string]any{"code": "print(x)", "language": "python"}},
+		map[string]any{"type": "code_execution_result", "call_id": "genkit_code_execution_2", "result": "NameError", "is_error": true},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("steps mismatch (-want +got):\n%s", diff)
 	}
 }
 
