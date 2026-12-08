@@ -15,7 +15,8 @@
  */
 
 import { createColors } from 'colorette';
-import { Help, Option, type AddHelpTextContext, type Command } from 'commander';
+import { Help, Option, type Command } from 'commander';
+import { stripVTControlCharacters } from 'node:util';
 
 const { bold } = createColors({ useColor: true });
 
@@ -29,20 +30,8 @@ export class GenkitHelp extends Help {
   override sortSubcommands = true;
   override showGlobalOptions = true;
 
-  private outputHasColors = false;
-
-  override prepareContext(contextOptions: {
-    error?: boolean;
-    helpWidth?: number;
-    outputHasColors?: boolean;
-  }): void {
-    super.prepareContext(contextOptions);
-    this.outputHasColors = Boolean(contextOptions.outputHasColors);
-  }
-
   override styleTitle(str: string): string {
-    const heading = str.replace(/:$/, '').toUpperCase();
-    return this.outputHasColors ? bold(heading) : heading;
+    return bold(str.replace(/:$/, '').toUpperCase());
   }
 
   override commandUsage(cmd: Command): string {
@@ -164,26 +153,14 @@ export class GenkitHelp extends Help {
 }
 
 /**
- * Returns an `addHelpText` callback that formats an additional help section
- * matching the bold uppercase heading and 2-space body indentation of
- * {@link GenkitHelp}, gating ANSI styling on the command's color support.
+ * Formats an additional help section matching the bold uppercase heading and
+ * 2-space body indentation of {@link GenkitHelp}. Commander automatically
+ * strips ANSI color codes when the target stream has color disabled.
  */
-export function formatHelpSection(
-  heading: string,
-  lines: string[]
-): (context: AddHelpTextContext) => string {
-  const normalizedHeading = heading.replace(/:$/, '').toUpperCase();
+export function formatHelpSection(heading: string, lines: string[]): string {
+  const title = bold(heading.replace(/:$/, '').toUpperCase());
   const body = lines.map((line) => `  ${line}`).join('\n');
-  return ({ command, error }) => {
-    const outputConfig = command.configureOutput();
-    const hasColors = Boolean(
-      error
-        ? outputConfig.getErrHasColors?.()
-        : outputConfig.getOutHasColors?.()
-    );
-    const title = hasColors ? bold(normalizedHeading) : normalizedHeading;
-    return `\n${title}\n${body}`;
-  };
+  return `\n${title}\n${body}`;
 }
 
 function editDistance(a: string, b: string): number {
@@ -280,7 +257,13 @@ export function formatUnknownCommand(cmd: Command, unknownArg: string): string {
       ...availableNames.map((name) => `  ${name}`)
     );
   }
-  return `${lines.join('\n')}\n`;
+  const result = `${lines.join('\n')}\n`;
+  if (outputConfig.getErrHasColors?.()) {
+    return result;
+  }
+  return outputConfig.stripColor
+    ? outputConfig.stripColor(result)
+    : stripVTControlCharacters(result);
 }
 
 const configuredUnknownCommandHandlers = new WeakSet<Command>();

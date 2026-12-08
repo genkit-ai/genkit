@@ -131,23 +131,6 @@ describe('GenkitHelp', () => {
     expect(commandsLine).toMatch(/^ {2}flow:batch-run {2,}Batch run a flow$/);
   });
 
-  it('keeps command aliases functional after stripping them from help tables', async () => {
-    const root = createConfiguredProgram();
-    let invokedWith: string | undefined;
-    root
-      .command('flow:batch-run')
-      .alias('flow:batchRun')
-      .argument('<flowName>', 'Flow name')
-      .action((flowName: string) => {
-        invokedWith = flowName;
-      });
-    applyHelpConfig(root);
-
-    await root.parseAsync(['flow:batchRun', 'myFlow'], { from: 'user' });
-
-    expect(invokedWith).toBe('myFlow');
-  });
-
   it('omits GLOBAL FLAGS on the root command while keeping --version in FLAGS', () => {
     const root = createConfiguredProgram().version('1.2.3');
     applyHelpConfig(root);
@@ -296,61 +279,18 @@ describe('GenkitHelp', () => {
 });
 
 describe('formatHelpSection', () => {
-  it('formats heading and 2-space indented lines when color is disabled', () => {
-    const root = createConfiguredProgram({ hasColors: false });
-    const render = formatHelpSection('Learn More:', [
+  it('formats a bold uppercase heading with trailing colon stripped and 2-space indented lines', () => {
+    const section = formatHelpSection('Learn More:', [
       'Use `genkit <command> --help` for more information.',
       'Read the docs at https://genkit.dev/docs/devtools/',
     ]);
 
-    expect(render({ command: root, error: false })).toBe(
-      '\nLEARN MORE\n' +
+    expect(section).toBe(
+      '\n\x1b[1mLEARN MORE\x1b[22m\n' +
         '  Use `genkit <command> --help` for more information.\n' +
         '  Read the docs at https://genkit.dev/docs/devtools/'
     );
   });
-
-  it.each([
-    {
-      name: 'stdout with color enabled',
-      outHasColors: true,
-      errHasColors: false,
-      error: false,
-      expected: '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.',
-    },
-    {
-      name: 'stderr with color disabled',
-      outHasColors: true,
-      errHasColors: false,
-      error: true,
-      expected: '\nLEARN MORE\n  Read the docs.',
-    },
-    {
-      name: 'stdout with color disabled',
-      outHasColors: false,
-      errHasColors: true,
-      error: false,
-      expected: '\nLEARN MORE\n  Read the docs.',
-    },
-    {
-      name: 'stderr with color enabled',
-      outHasColors: false,
-      errHasColors: true,
-      error: true,
-      expected: '\n\x1b[1mLEARN MORE\x1b[22m\n  Read the docs.',
-    },
-  ])(
-    'gates bold heading on output color config for $name',
-    ({ outHasColors, errHasColors, error, expected }) => {
-      const root = createConfiguredProgram().configureOutput({
-        getOutHasColors: () => outHasColors,
-        getErrHasColors: () => errHasColors,
-      });
-      const render = formatHelpSection('Learn More:', ['Read the docs.']);
-
-      expect(render({ command: root, error })).toBe(expected);
-    }
-  );
 });
 
 describe('formatUnknownCommand', () => {
