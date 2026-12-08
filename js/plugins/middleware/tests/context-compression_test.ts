@@ -4351,6 +4351,49 @@ describe('contextCompression middleware', () => {
     assert.strictEqual(mainCalledAfterAbort, false);
   });
 
+  it('falls back when the summarizer times out without the caller aborting', async () => {
+    const ai = genkit({});
+    let mainCalled = false;
+    const pm = ai.defineModel({ name: 'timeoutMain' }, async () => {
+      mainCalled = true;
+      return {
+        message: { role: 'model', content: [{ text: 'done' }] },
+        usage: { inputTokens: 10 },
+      };
+    });
+    // The loop classifies a TimeoutError as aborted, so throwIfError() throws
+    // GenerationAbortedError; it is still the summarizer's own failure.
+    const summaryModel = ai.defineModel(
+      { name: 'timeoutSummarizer' },
+      async () => {
+        const timeoutErr = new Error('The operation timed out');
+        timeoutErr.name = 'TimeoutError';
+        throw timeoutErr;
+      }
+    );
+
+    const res = await ai.generate({
+      model: pm,
+      messages: [
+        { role: 'user', content: [{ text: 'u1 ' + 'A'.repeat(170) }] },
+        { role: 'model', content: [{ text: 'm1 ' + 'B'.repeat(170) }] },
+        { role: 'user', content: [{ text: 'u2 ' + 'C'.repeat(170) }] },
+        { role: 'model', content: [{ text: 'm2 ' + 'D'.repeat(170) }] },
+        { role: 'user', content: [{ text: 'u3 ' + 'E'.repeat(170) }] },
+      ],
+      use: [
+        contextCompression({
+          maxInputTokens: 200,
+          summarize: { model: summaryModel },
+        }),
+      ],
+    });
+
+    assert.strictEqual(mainCalled, true);
+    assert.strictEqual(res.error, undefined);
+    assert.notStrictEqual(compressionStats(res)?.summarized, true);
+  });
+
   it('keeps the previous anchor user message when a re-truncation keeps it at the head of the tail', async () => {
     const ai = genkit({});
     let capturedRequest: GenerateRequest | undefined;

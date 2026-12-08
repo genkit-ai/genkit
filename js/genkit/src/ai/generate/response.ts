@@ -58,6 +58,16 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
    * the classified form of `finishMessage`, set whenever `finishReason` is
    * `failed` or `aborted`, so a response read back as data can branch on
    * `error.status` rather than matching a string.
+   *
+   * A set `error` means the generation failed, whoever set it (the loop or
+   * the model itself): `output` is `null` and {@link throwIfError} throws,
+   * even if the message parses.
+   *
+   * `message` is the cause's raw text (a provider SDK's, a tool's), meant for
+   * in-process handling and logs, not for clients. Returning the response or
+   * its `error` from a flow sends that text as-is; call {@link throwIfError}
+   * instead, whose error sends clients only safe text (a `GenkitError`
+   * cause's public message, otherwise a generic one).
    */
   error?: RuntimeError;
   /** Usage information. */
@@ -180,32 +190,9 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
    * ```
    */
   throwIfError(): this {
-    if (!this.error) return this;
-    const { status, message, details } = this.error;
-    const Ctor =
-      this.finishReason === 'blocked'
-        ? GenerationBlockedError
-        : this.finishReason === 'aborted'
-          ? GenerationAbortedError
-          : GenerationResponseError;
-    const known = StatusNameSchema.safeParse(status);
-    const detail =
-      details !== undefined
-        ? typeof details === 'object' &&
-          details !== null &&
-          !Array.isArray(details)
-          ? (details as Record<string, unknown>)
-          : { details }
-        : undefined;
-    throw new Ctor(
-      this,
-      message,
-      known.success ? known.data : 'INTERNAL',
-      detail,
-      // The underlying error stays in-process: `cause` for the caller, and
-      // only its client-safe text on the wire.
-      errorCauseOf(this)
-    );
+    const error = generationErrorOf(this);
+    if (error) throw error;
+    return this;
   }
 
   /**
@@ -319,4 +306,40 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
     if (!out.operation) delete out.operation;
     return out;
   }
+}
+
+/**
+ * The error {@link GenerateResponse.throwIfError} throws for `response`, or
+ * undefined when it carries no `error`. Also used to record the failure on a
+ * span without throwing.
+ */
+export function generationErrorOf<O>(
+  response: GenerateResponse<O>
+): GenerationResponseError | undefined {
+  if (!response.error) return undefined;
+  const { status, message, details } = response.error;
+  const Ctor =
+    response.finishReason === 'blocked'
+      ? GenerationBlockedError
+      : response.finishReason === 'aborted'
+        ? GenerationAbortedError
+        : GenerationResponseError;
+  const known = StatusNameSchema.safeParse(status);
+  const detail =
+    details !== undefined
+      ? typeof details === 'object' &&
+        details !== null &&
+        !Array.isArray(details)
+        ? (details as Record<string, unknown>)
+        : { details }
+      : undefined;
+  return new Ctor(
+    response,
+    message,
+    known.success ? known.data : 'INTERNAL',
+    detail,
+    // The underlying error stays in-process: `cause` for the caller, and
+    // only its client-safe text on the wire.
+    errorCauseOf(response)
+  );
 }

@@ -34,6 +34,11 @@ import {
 import { initNodeFeatures } from '../../../src/core/node.js';
 import { Registry } from '../../../src/core/registry.js';
 import { toJsonSchema } from '../../../src/core/schema.js';
+import {
+  configureInstrumentation,
+  resetInstrumentation,
+} from '../../../src/core/tracing.js';
+import { TestInstrumentation } from '../../core/utils.js';
 import { defineEchoModel } from '../helpers.js';
 
 initNodeFeatures();
@@ -892,6 +897,32 @@ describe('prompt', () => {
       rendered2.abortSignal instanceof AbortSignal,
       'Manual AbortSignal should be an AbortSignal instance'
     );
+  });
+
+  it('marks the prompt span failed when generation returns an error', async () => {
+    defineModel(registry, { name: 'censor' }, async () => ({
+      finishReason: 'blocked',
+      finishMessage: 'safety',
+    }));
+    const prompt = definePrompt(registry, {
+      name: 'blockedPrompt',
+      model: 'censor',
+      prompt: 'go',
+    });
+    const recorder = new TestInstrumentation();
+    configureInstrumentation(recorder);
+    try {
+      const res = await prompt();
+      assert.strictEqual(res.finishReason, 'blocked');
+      const promptSpan = recorder.exportedSpans.find(
+        (s) => s.attributes['genkit:type'] === 'dotprompt'
+      );
+      assert.ok(promptSpan, 'expected dotprompt span');
+      assert.strictEqual(promptSpan.attributes['genkit:state'], 'error');
+      assert.strictEqual(promptSpan.status, 'error');
+    } finally {
+      resetInstrumentation();
+    }
   });
 });
 

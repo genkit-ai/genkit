@@ -1875,10 +1875,12 @@ export const contextCompression: GenerateMiddleware<
           tailMessages: toKeep,
         };
       } catch (e: unknown) {
+        // Rethrow only real cancellation. The loop also classifies the
+        // summarizer's own timeout as aborted, which should still fall back.
+        const cause = e instanceof GenerationAbortedError ? e.cause : e;
         if (
           ctx?.abortSignal?.aborted ||
-          e instanceof GenerationAbortedError ||
-          (e instanceof Error && e.name === 'AbortError')
+          (cause instanceof Error && cause.name === 'AbortError')
         ) {
           throw e;
         }

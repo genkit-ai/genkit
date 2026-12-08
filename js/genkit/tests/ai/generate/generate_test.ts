@@ -2184,6 +2184,8 @@ describe('generate failures', () => {
         );
         assert.ok(actionSpan, 'expected /util/generate span');
         assert.strictEqual(actionSpan.attributes['genkit:state'], 'error');
+        // Recorded via recordSpanError: providers see a failed span too.
+        assert.strictEqual(actionSpan.status, 'error');
       } finally {
         resetInstrumentation();
       }
