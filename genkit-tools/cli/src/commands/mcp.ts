@@ -17,6 +17,7 @@
 import { debugToFile, findProjectRoot } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import { startMcpServer } from '../mcp/server.js';
+import { formatHelpSection } from '../utils/help.js';
 import { EXPERIMENTAL_AUTH_OPTION_HELP } from '../utils/manager-utils.js';
 import { parseNonNegativeInt } from '../utils/option-parsers.js';
 
@@ -31,8 +32,9 @@ interface McpOptions {
 
 /** Command to run MCP server. */
 export const mcp = new Command('mcp')
+  .description('Run the Genkit MCP stdio server')
   .option('--project-root <projectRoot>', 'Project root')
-  .option('-d, --debug [path]', 'debug to file')
+  .option('-d, --debug [path]', 'Debug to file')
   .option(
     '--timeout <timeout>',
     'Timeout for runtime to start (ms). Default 30000.',
@@ -40,11 +42,17 @@ export const mcp = new Command('mcp')
   )
   .option(
     '--explicit-project-root',
-    'Require runtime-dependent tools to specify projectRoot explicitly',
-    false
+    'Require runtime-dependent tools to specify projectRoot explicitly'
   )
-  .description('run MCP stdio server (EXPERIMENTAL, subject to change)')
+  .optionsGroup('Experimental Flags')
   .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit mcp',
+      '$ genkit mcp --project-root ./my-app',
+    ])
+  )
   .action(async (options: McpOptions) => {
     if (options.debug) {
       debugToFile(
