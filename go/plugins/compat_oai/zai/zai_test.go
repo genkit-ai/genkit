@@ -118,6 +118,8 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 	}
 
 	textModels := []string{
+		"glm-5.3",
+		"glm-5.2",
 		"glm-5.1",
 		"glm-5-turbo",
 		"glm-5",
@@ -133,6 +135,10 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		"glm-4-32b-0414-128k",
 	}
 	visionModels := []string{
+		"glm-5.4",
+		"glm-5.3-flash",
+		"glm-5.3-flashx",
+		"glm-5.3-flashx-legal",
 		"glm-5v-turbo",
 		"glm-4.6v",
 		"glm-4.6v-flash",
@@ -610,6 +616,14 @@ func TestModelRefAndConfigSchema(t *testing.T) {
 				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
 			}
 		}
+	}
+	effort, _ := props["reasoningEffort"].(map[string]any)
+	if got, want := effort["enum"], []any{
+		string(zai.ReasoningEffortNone), string(zai.ReasoningEffortMinimal),
+		string(zai.ReasoningEffortLow), string(zai.ReasoningEffortMedium),
+		string(zai.ReasoningEffortHigh), string(zai.ReasoningEffortXHigh),
+		string(zai.ReasoningEffortMax)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("reasoningEffort enum = %#v, want %#v", got, want)
 	}
 	thinking, _ := props["thinking"].(map[string]any)
 	thinkingProps, _ := thinking["properties"].(map[string]any)
