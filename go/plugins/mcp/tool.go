@@ -46,22 +46,13 @@ const maxInputRounds = 10
 // [ai.WithTools]. To refer to them by name, as in a .prompt file, use the
 // [MCP] plugin instead.
 func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
-	defs, err := c.listTools(ctx)
+	named, err := c.namedTools(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	var tools []ai.AnyTool
-	seen := map[string]string{}
-	for _, t := range defs {
-		if c.opts.filter != nil && !c.opts.filter(ctx, t) {
-			continue
-		}
-		name := c.toolName(t.Name)
-		if other, ok := seen[name]; ok {
-			return nil, fmt.Errorf("mcp: server %q: tools %q and %q both have the Genkit name %q; filter one out or set a prefix", c.name, other, t.Name, name)
-		}
-		seen[name] = t.Name
-		tools = append(tools, c.newTool(name, t))
+	tools := make([]ai.AnyTool, len(named))
+	for i, t := range named {
+		tools[i] = c.newTool(t.name, t.tool)
 	}
 	return tools, nil
 }
@@ -74,18 +65,46 @@ func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
 func (c *Client) Select(names ...string) ai.Toolset {
 	allow := AllowTools(names...)
 	return ai.NewToolset(c.name, func(ctx context.Context) ([]ai.AnyTool, error) {
-		defs, err := c.listTools(ctx)
+		named, err := c.namedTools(ctx, allow)
 		if err != nil {
 			return nil, err
 		}
-		var tools []ai.AnyTool
-		for _, t := range defs {
-			if allow(ctx, t) && (c.opts.filter == nil || c.opts.filter(ctx, t)) {
-				tools = append(tools, c.newTool(c.toolName(t.Name), t))
-			}
+		tools := make([]ai.AnyTool, len(named))
+		for i, t := range named {
+			tools[i] = c.newTool(t.name, t.tool)
 		}
 		return tools, nil
 	})
+}
+
+// namedTool is a tool of the server and its Genkit name.
+type namedTool struct {
+	name string
+	tool *sdk.Tool
+}
+
+// namedTools returns the server's tools that keep, when set, and the filters
+// of [WithToolFilter] accept, with their Genkit names. It fails if two of
+// them have the same Genkit name.
+func (c *Client) namedTools(ctx context.Context, keep ToolFilter) ([]namedTool, error) {
+	defs, err := c.listTools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []namedTool
+	seen := map[string]string{}
+	for _, t := range defs {
+		if keep != nil && !keep(ctx, t) || c.opts.filter != nil && !c.opts.filter(ctx, t) {
+			continue
+		}
+		name := c.toolName(t.Name)
+		if other, ok := seen[name]; ok {
+			return nil, fmt.Errorf("mcp: server %q: tools %q and %q both have the Genkit name %q; filter one out or set a prefix", c.name, other, t.Name, name)
+		}
+		seen[name] = t.Name
+		out = append(out, namedTool{name: name, tool: t})
+	}
+	return out, nil
 }
 
 // listTools returns the server's tools, from the cache when there is one.

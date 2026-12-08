@@ -159,6 +159,48 @@ func TestPluginToolNameCollision(t *testing.T) {
 	}
 }
 
+// TestPluginToolNameCollisionAfterInit pins that a server whose tools collide
+// with those of a connected server is not connected, and leaves the
+// connected server's tools and the name free.
+func TestPluginToolNameCollisionAfterInit(t *testing.T) {
+	ctx := context.Background()
+	g, m := initWithPlugin(t, nil)
+	a, _ := serving(t, newFixtureServer())
+	b, bSessions := serving(t, newFixtureServer())
+	if _, err := m.Connect(ctx, "a", a, WithToolPrefix("")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Connect(ctx, "b", b, WithToolPrefix("")); err == nil || !strings.Contains(err.Error(), "set a tool prefix") {
+		t.Fatalf("Connect error = %v, want a name collision", err)
+	}
+	if m.Client("b") != nil {
+		t.Error("the server whose tools collided stayed connected")
+	}
+	waitFor(t, func() bool { return bSessions()[0].Ping(ctx, nil) != nil })
+	if tl := genkit.LookupTool(g, "mcp/echo"); tl == nil {
+		t.Error("the connected server's tool no longer resolves")
+	}
+	if _, err := m.Connect(ctx, "b", b); err != nil {
+		t.Errorf("Connect again with the default prefix: %v", err)
+	}
+}
+
+// TestPluginToolsOfOneServerCollide pins that two tools of one server whose
+// names become the same Genkit name fail Init rather than shadow each other.
+func TestPluginToolsOfOneServerCollide(t *testing.T) {
+	srv := sdk.NewServer(&sdk.Implementation{Name: "dup", Version: "v1"}, nil)
+	for _, name := range []string{"get.item", "get_item"} {
+		sdk.AddTool(srv, &sdk.Tool{Name: name}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{}, nil, nil
+		})
+	}
+	tr, _ := serving(t, srv)
+	_, err := genkit.Init(context.Background(), genkit.WithPlugins(&MCP{Servers: map[string]ServerConfig{"dup": {Transport: tr}}}))
+	if err == nil || !strings.Contains(err.Error(), `both have the Genkit name "dup_get_item"`) {
+		t.Errorf("Init error = %v, want the collision of get.item and get_item", err)
+	}
+}
+
 func TestPluginToolInGenerateByName(t *testing.T) {
 	ctx := context.Background()
 	tr, _ := serving(t, newFixtureServer())

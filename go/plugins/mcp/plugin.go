@@ -36,7 +36,7 @@ const provider = "mcp"
 // MCP is a Genkit plugin that connects to MCP servers when Genkit starts and
 // makes their tools Genkit tools that can be named anywhere a registered tool
 // can: in a .prompt file, with [ai.ToolName], and in the Developer UI, which
-// lists them. A tool's name is "mcp/" and its name for the model:
+// lists them. A tool's name is "mcp/" followed by its name for the model:
 //
 //	g := genkit.MustInit(ctx, genkit.WithPlugins(&mcp.MCP{
 //		Servers: map[string]mcp.ServerConfig{
@@ -115,7 +115,7 @@ func (m *MCP) Init(ctx context.Context) ([]core.AnyAction, error) {
 	return nil, nil
 }
 
-// addClient adds c and lists its tools.
+// addClient adds c and lists its tools. If it cannot, it closes c.
 func (m *MCP) addClient(ctx context.Context, c *Client) error {
 	m.mu.Lock()
 	if _, ok := m.clients[c.name]; ok {
@@ -125,8 +125,16 @@ func (m *MCP) addClient(ctx context.Context, c *Client) error {
 	}
 	m.clients[c.name] = c
 	m.mu.Unlock()
-	_, err := m.listClientTools(ctx, c)
-	return err
+	if _, err := m.listClientTools(ctx, c); err != nil {
+		m.mu.Lock()
+		if m.clients[c.name] == c {
+			delete(m.clients, c.name)
+		}
+		m.mu.Unlock()
+		c.Close()
+		return err
+	}
+	return nil
 }
 
 // Connect connects to another server while the program runs and returns its
@@ -142,8 +150,9 @@ func (m *MCP) Connect(ctx context.Context, name string, transport Transport, opt
 	return c, nil
 }
 
-// Disconnect closes the connection to the server named name. Its tools stay
-// registered and fail when called.
+// Disconnect closes the connection to the server named name. Its tools are
+// no longer resolved by name; one that was already resolved stays registered
+// and fails with [ErrClosed] when called.
 func (m *MCP) Disconnect(name string) error {
 	m.mu.Lock()
 	c, ok := m.clients[name]
@@ -211,28 +220,29 @@ func (m *MCP) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 
 // listClientTools lists the tools of c that its filters accept, by their
 // registry names without the provider prefix, and remembers them for
-// ResolveAction.
+// ResolveAction. It fails, and remembers nothing new, if a tool's name is
+// that of another server's tool.
 func (m *MCP) listClientTools(ctx context.Context, c *Client) (map[string]*sdk.Tool, error) {
-	defs, err := c.listTools(ctx)
+	named, err := c.namedTools(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	tools := map[string]*sdk.Tool{}
-	for _, t := range defs {
-		if c.opts.filter == nil || c.opts.filter(ctx, t) {
-			tools[c.toolName(t.Name)] = t
-		}
+	tools := make(map[string]*sdk.Tool, len(named))
+	for _, t := range named {
+		tools[t.name] = t.tool
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.clients[c.name] != c {
 		return tools, nil
 	}
-	maps.DeleteFunc(m.tools, func(_ string, t pluginTool) bool { return t.client == c })
 	for name, t := range tools {
-		if other, ok := m.tools[name]; ok {
+		if other, ok := m.tools[name]; ok && other.client != c {
 			return nil, fmt.Errorf("mcp: tool %q of server %q and tool %q of server %q have the same name %q; set a tool prefix", t.Name, c.name, other.tool.Name, other.client.name, name)
 		}
+	}
+	maps.DeleteFunc(m.tools, func(_ string, t pluginTool) bool { return t.client == c })
+	for name, t := range tools {
 		m.tools[name] = pluginTool{client: c, tool: t}
 	}
 	return tools, nil
