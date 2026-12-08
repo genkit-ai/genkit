@@ -16,7 +16,7 @@
 
 import type { JSONSchema7 } from 'json-schema';
 import * as z from 'zod';
-import { Action, ActionMetadata, Middleware, action } from './action.js';
+import { Action, ActionMetadata, action } from './action.js';
 import { ActionContext } from './context.js';
 import { GenkitError } from './error.js';
 import { ActionType, Registry } from './registry.js';
@@ -240,7 +240,6 @@ export type BackgroundActionParams<
   outputSchema?: O;
   outputJsonSchema?: JSONSchema7;
   metadata?: Record<string, any>;
-  use?: Middleware<InferInput<I>, InferOutput<O>>[];
   streamSchema?: S;
 };
 
@@ -309,11 +308,6 @@ export function backgroundAction<
           jsonSchema: config.outputJsonSchema,
         }),
       },
-      // TODO: middleware is declared against the final output type (O) but
-      // wraps the start action, which actually returns an Operation<O>.
-      // Previously hidden by zod v3's `any` inference; needs a proper fix.
-      use: config.use as unknown as
-        Middleware<InferInput<I>, Operation<InferOutput<O>>>[] | undefined,
     },
     async (input, options) => {
       const operation = await config.start(input, options);
