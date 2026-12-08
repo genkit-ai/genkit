@@ -294,6 +294,16 @@ describe('OperationHandle', () => {
       });
     });
 
+    it('reports an operation error with status OK as UNKNOWN', async () => {
+      defineScriptedModel(ai, [
+        { done: true, error: { message: 'boom', status: 'OK' } },
+      ]);
+      const op = await start();
+      await assert.rejects(op.wait({ intervalMs: 1 }), {
+        status: 'UNKNOWN',
+      });
+    });
+
     it('reports an operation error on `error` with throwOnError: false', async () => {
       defineScriptedModel(ai, [{ done: true, error: { message: 'boom' } }]);
       const op = await start();

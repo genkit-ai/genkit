@@ -98,6 +98,8 @@ export interface WaitRetryOptions {
 /**
  * In-memory state shared by every snapshot of one operation. It is never
  * serialized: {@link OperationHandle.toJSON} returns only the operation data.
+ *
+ * @internal
  */
 export interface OperationHandleInit<O> {
   registry: Registry;
@@ -152,8 +154,10 @@ export class OperationHandle<O = unknown> implements Operation<
   readonly #init: OperationHandleInit<O>;
 
   /**
-   * Prefer `ai.operation(data)` to restore a handle: it checks that `data`
+   * Use `ai.operation(data)` to restore a handle: it checks that `data`
    * belongs to a background model.
+   *
+   * @internal
    */
   constructor(
     data: Operation<GenerateResponseData>,
@@ -349,7 +353,8 @@ export function isOperationHandle(value: unknown): value is OperationHandle {
 
 function operationErrorStatus(error: Operation['error']): StatusName {
   const parsed = StatusNameSchema.safeParse(error?.status);
-  return parsed.success ? parsed.data : 'UNKNOWN';
+  // An error never has status OK, whatever the plugin reported.
+  return parsed.success && parsed.data !== 'OK' ? parsed.data : 'UNKNOWN';
 }
 
 function deadlineExceeded(
