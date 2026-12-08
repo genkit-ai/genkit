@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { BackgroundActionRunOptions } from '../core/index.js';
+import { getContext, type BackgroundActionRunOptions } from '../core/index.js';
 
 /**
  * The reserved context key under which per-call `config` overrides are carried
@@ -62,11 +62,40 @@ export function toRunOptions(
   if (config === undefined) {
     return { ...rest, context };
   }
+  // Core only falls back to the ambient context when `context` is unset, so
+  // fold it in here, or setting `config` would drop e.g. `auth` or `secrets`
+  // from an enclosing flow or `runWithContext()`. The explicit `config` merges
+  // over the context's own, key by key.
+  const baseContext = context ?? getContext();
   return {
     ...rest,
     context: {
-      ...context,
-      [OPERATION_CONFIG_CONTEXT_KEY]: config,
+      ...baseContext,
+      [OPERATION_CONFIG_CONTEXT_KEY]:
+        mergeConfig(baseContext?.config, config) ?? config,
     },
   };
+}
+
+/**
+ * Shallow-merges operation config overrides, later ones winning key by key.
+ * Anything that isn't a plain object (e.g. `undefined`) is skipped, and so
+ * are `undefined` values, so an unset key (request configs often carry e.g.
+ * `version: undefined`) never clears an earlier one.
+ */
+export function mergeConfig(
+  ...configs: unknown[]
+): Record<string, any> | undefined {
+  let merged: Record<string, any> | undefined;
+  for (const config of configs) {
+    if (config && typeof config === 'object' && !Array.isArray(config)) {
+      for (const [key, value] of Object.entries(config)) {
+        if (value !== undefined) {
+          merged ??= {};
+          merged[key] = value;
+        }
+      }
+    }
+  }
+  return merged;
 }

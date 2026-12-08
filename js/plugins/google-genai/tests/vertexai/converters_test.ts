@@ -654,7 +654,7 @@ describe('Vertex AI Converters', () => {
       assert.deepStrictEqual(result, {
         id: 'operations/789',
         done: true,
-        error: { message: 'Invalid argument' },
+        error: { message: 'Invalid argument', status: 'INVALID_ARGUMENT' },
       });
     });
 
