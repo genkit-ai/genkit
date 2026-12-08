@@ -15,8 +15,8 @@
  */
 
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
 import * as path from 'node:path';
+import { Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -163,32 +163,43 @@ describe('TTY and interactivity helpers', () => {
 
 describe('flushStream', () => {
   it('resolves immediately when stream is undefined, destroyed, or ended', async () => {
-    const writeSpy = vi.fn();
-    const destroyed = Object.assign(new EventEmitter(), {
-      destroyed: true,
-      write: writeSpy,
+    const destroyed = new Writable({
+      write(_chunk, _enc, cb) {
+        cb();
+      },
     });
-    const ended = Object.assign(new EventEmitter(), {
-      writableEnded: true,
-      write: writeSpy,
+    destroyed.destroy();
+    const destroyedWriteSpy = vi.spyOn(destroyed, 'write');
+
+    const ended = new Writable({
+      write(_chunk, _enc, cb) {
+        cb();
+      },
     });
+    ended.end();
+    const endedWriteSpy = vi.spyOn(ended, 'write');
 
     await flushStream(undefined);
     await flushStream(destroyed);
     await flushStream(ended);
 
-    expect(writeSpy).not.toHaveBeenCalled();
+    expect(destroyedWriteSpy).not.toHaveBeenCalled();
+    expect(endedWriteSpy).not.toHaveBeenCalled();
   });
 
-  it('waits for queued writes to invoke the flush callback', async () => {
-    let flushCallback: (() => void) | undefined;
-    const stream = Object.assign(new EventEmitter(), {
-      write: (_chunk: string, cb?: () => void) => {
-        flushCallback = cb;
-        return false;
+  it('waits for queued writes to finish before resolving', async () => {
+    let finishWrite: (() => void) | undefined;
+    const stream = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        if (chunk.length > 0) {
+          finishWrite = cb;
+        } else {
+          cb();
+        }
       },
     });
 
+    stream.write('pending payload');
     let resolved = false;
     const promise = flushStream(stream).then(() => {
       resolved = true;
@@ -197,15 +208,18 @@ describe('flushStream', () => {
     await Promise.resolve();
     expect(resolved).toBe(false);
 
-    flushCallback?.();
+    finishWrite?.();
     await promise;
     expect(resolved).toBe(true);
   });
 
   it('resolves cleanly when the stream emits an error (e.g. EPIPE)', async () => {
-    const stream = Object.assign(new EventEmitter(), {
-      write: () => false,
+    const stream = new Writable({
+      write() {
+        // Hold the write open until error is emitted.
+      },
     });
+    stream.write('pending payload');
 
     const promise = flushStream(stream);
     stream.emit('error', Object.assign(new Error('EPIPE'), { code: 'EPIPE' }));
@@ -213,24 +227,34 @@ describe('flushStream', () => {
     await expect(promise).resolves.toBeUndefined();
   });
 
-  it('absorbs a subsequent error event after write invokes callback with EPIPE', async () => {
+  it('absorbs Node nextTick error event after a queued write fails with EPIPE', async () => {
     const epipe = Object.assign(new Error('EPIPE'), { code: 'EPIPE' });
-    const stream = Object.assign(new EventEmitter(), {
-      write: (_chunk: string, cb?: (err?: Error | null) => void) => {
-        cb?.(epipe);
-        return false;
+    let failWrite: ((err: Error) => void) | undefined;
+    const stream = new Writable({
+      write(_chunk, _enc, cb) {
+        failWrite = cb;
       },
     });
 
-    await expect(flushStream(stream)).resolves.toBeUndefined();
-    expect(() => stream.emit('error', epipe)).not.toThrow();
+    stream.write('pending payload');
+    const promise = flushStream(stream);
+    // Node invokes the queued write('', done) callback with epipe synchronously
+    // and schedules stream.emit('error', epipe) on process.nextTick.
+    failWrite?.(epipe);
+
+    await expect(promise).resolves.toBeUndefined();
+    // Yield a tick to verify the scheduled nextTick 'error' event does not crash.
+    await new Promise((r) => setImmediate(r));
   });
 
   it('resolves cleanly when write throws synchronously', async () => {
-    const stream = Object.assign(new EventEmitter(), {
-      write: () => {
-        throw new Error('stream closed');
+    const stream = new Writable({
+      write(_chunk, _enc, cb) {
+        cb();
       },
+    });
+    vi.spyOn(stream, 'write').mockImplementation(() => {
+      throw new Error('stream closed');
     });
 
     await expect(flushStream(stream)).resolves.toBeUndefined();

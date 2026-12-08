@@ -55,21 +55,15 @@ export function isInteractive(): boolean {
 }
 
 /**
- * Minimal writable stream contract needed by {@link flushStream}.
- */
-export interface FlushableStream {
-  destroyed?: boolean;
-  writableEnded?: boolean;
-  write(chunk: string, cb?: (err?: Error | null) => void): boolean;
-  once(event: string, listener: (...args: unknown[]) => void): unknown;
-  off(event: string, listener: (...args: unknown[]) => void): unknown;
-}
-
-/**
  * Waits for all queued writes on a writable stream to flush to the underlying
  * file descriptor or pipe. Safe to call on already-closed or broken pipes.
  */
-export function flushStream(stream?: FlushableStream): Promise<void> {
+export function flushStream(
+  stream?: NodeJS.WritableStream & {
+    destroyed?: boolean;
+    writableEnded?: boolean;
+  }
+): Promise<void> {
   if (!stream || stream.destroyed || stream.writableEnded) {
     return Promise.resolve();
   }
