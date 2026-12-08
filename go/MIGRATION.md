@@ -1272,8 +1272,9 @@ full name everywhere else: in the response's history, in interrupts, and in
 middleware. A tool whose bare name would collide with another tool's keeps its
 full name.
 
-If a model fake or a `WrapModel` middleware checks the tool names in a request,
-expect the bare names there.
+If a model fake, or a model's own middleware, checks the tool names in a
+request, expect the bare names there. A `WrapModel` hook of `ai.WithUse`
+middleware runs outside the translation and sees the full names.
 
 ## Tool actions advertise their declared output, and tools take metadata
 
