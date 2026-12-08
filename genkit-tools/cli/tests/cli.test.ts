@@ -335,7 +335,7 @@ describe('startCLI', () => {
     expect(mockLoadDocs).toHaveBeenCalledOnce();
   });
 
-  it('writes structured help including LEARN MORE to stderr on unknown commands', async () => {
+  it('writes scoped USAGE and AVAILABLE COMMANDS to stderr on unknown root commands', async () => {
     let stderr = '';
     vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
       stderr += String(chunk);
@@ -349,8 +349,31 @@ describe('startCLI', () => {
     await expect(startCLI()).rejects.toThrow('process.exit');
 
     expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("unknown command 'unknown-cmd' for 'genkit'");
     expect(stderr).toContain('USAGE');
-    expect(stderr).toContain('LEARN MORE');
+    expect(stderr).toContain('AVAILABLE COMMANDS');
+    expect(stderr).not.toContain('FLAGS');
+  });
+
+  it('writes scoped USAGE and AVAILABLE COMMANDS to stderr on unknown subcommands', async () => {
+    let stderr = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = ['node', 'genkit', 'config', 'bogus'];
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("unknown command 'bogus' for 'genkit config'");
+    expect(stderr).toContain('USAGE');
+    expect(stderr).toContain('AVAILABLE COMMANDS');
+    expect(stderr).toContain('  get');
+    expect(stderr).toContain('  set');
   });
 
   it('renders structured help with tagline, sections, and LEARN MORE footer on --help', async () => {

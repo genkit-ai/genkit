@@ -21,6 +21,7 @@ import {
   GenkitHelp,
   applyHelpConfig,
   formatHelpSection,
+  formatUnknownCommand,
 } from '../../src/utils/help.js';
 
 function createConfiguredProgram(options?: { hasColors?: boolean }): Command {
@@ -350,4 +351,65 @@ describe('formatHelpSection', () => {
       expect(render({ command: root, error })).toBe(expected);
     }
   );
+});
+
+describe('formatUnknownCommand', () => {
+  it('formats scoped USAGE and AVAILABLE COMMANDS for a subcommand without flags or examples', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    const trace = root
+      .command('trace')
+      .description('Inspect traces')
+      .usage('<subcommand> [flags]');
+    trace.command('view').description('View a trace');
+    trace.command('list').description('List traces');
+    trace.addCommand(new Command('secret').description('Hidden'), {
+      hidden: true,
+    });
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(trace, 'bogus');
+
+    expect(output).toContain("unknown command 'bogus' for 'genkit trace'");
+    expect(output).toContain('USAGE\n  genkit trace <subcommand> [flags]');
+    expect(output).toContain('AVAILABLE COMMANDS\n  help\n  list\n  view');
+    expect(output).not.toContain('secret');
+    expect(output).not.toContain('FLAGS');
+  });
+
+  it('bolds headings when stderr color is enabled', () => {
+    const root = createConfiguredProgram({ hasColors: true });
+    root.command('start').description('Start dev mode');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(root, 'bogus');
+
+    expect(output).toContain('\x1b[1mUSAGE\x1b[22m');
+    expect(output).toContain('\x1b[1mAVAILABLE COMMANDS\x1b[22m');
+  });
+
+  it.each([
+    { name: 'prefix typo', input: 'lis', expected: 'list' },
+    { name: 'transposition typo', input: 'veiw', expected: 'view' },
+  ])('suggests closest visible command on $name', ({ input, expected }) => {
+    const root = createConfiguredProgram({ hasColors: false });
+    const trace = root.command('trace').description('Inspect traces');
+    trace.command('list').description('List traces');
+    trace.command('view').description('View a trace');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(trace, input);
+
+    expect(output).toContain(`Did you mean this?\n  ${expected}`);
+  });
+
+  it('omits suggestions when no visible command is close', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    const trace = root.command('trace').description('Inspect traces');
+    trace.command('list').description('List traces');
+    applyHelpConfig(root);
+
+    expect(formatUnknownCommand(trace, 'zzzzz')).not.toContain(
+      'Did you mean this?'
+    );
+  });
 });

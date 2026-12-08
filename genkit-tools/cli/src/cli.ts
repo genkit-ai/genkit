@@ -183,14 +183,6 @@ export async function startCLI(): Promise<void> {
       'Read the docs at https://genkit.dev/docs/devtools/',
     ])
   );
-  // Handle unknown commands.
-  program.on('command:*', (operands) => {
-    logger.error(`unknown command '${operands[0]}'`);
-    // outputHelp() writes to stderr with stderr color/width detection and
-    // includes addHelpText sections without exiting (help() would exit 0).
-    program.outputHelp({ error: true });
-    process.exit(1);
-  });
 
   await program.parseAsync();
 }

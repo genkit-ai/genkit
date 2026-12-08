@@ -186,15 +186,128 @@ export function formatHelpSection(
   };
 }
 
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () =>
+    Array<number>(n + 1).fill(0)
+  );
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return dp[m][n];
+}
+
+function suggestCommands(word: string, candidates: string[]): string[] {
+  if (!word || candidates.length === 0) return [];
+  const lower = word.toLowerCase();
+  let bestDist = Infinity;
+  let matches: string[] = [];
+
+  for (const candidate of candidates) {
+    const candidateLower = candidate.toLowerCase();
+    const isPrefix = lower.length >= 2 && candidateLower.startsWith(lower);
+    const dist = isPrefix ? 1 : editDistance(lower, candidateLower);
+    const maxLen = Math.max(lower.length, candidateLower.length);
+    const threshold = Math.min(3, Math.max(1, Math.floor(maxLen * 0.4)));
+    if (!isPrefix && dist > threshold) continue;
+
+    if (dist < bestDist) {
+      bestDist = dist;
+      matches = [candidate];
+    } else if (dist === bestDist) {
+      matches.push(candidate);
+    }
+  }
+  return matches.sort();
+}
+
+function getFullCommandName(cmd: Command): string {
+  const names: string[] = [];
+  let current: Command | null = cmd;
+  while (current) {
+    names.unshift(current.name());
+    current = current.parent;
+  }
+  return names.join(' ');
+}
+
 /**
- * Recursively attaches {@link GenkitHelp} to a command and all of its
- * registered subcommands (including nested subcommands and plugin commands).
+ * Formats a scoped unknown-command error message listing typo suggestions (when
+ * applicable), the command's USAGE, and available subcommands (matching the
+ * styling and color config of {@link GenkitHelp}).
+ */
+export function formatUnknownCommand(cmd: Command, unknownArg: string): string {
+  const helper = cmd.createHelp();
+  const outputConfig = cmd.configureOutput();
+  helper.prepareContext({
+    error: true,
+    outputHasColors: outputConfig.getErrHasColors?.(),
+    helpWidth: outputConfig.getErrHelpWidth?.(),
+  });
+
+  const cmdPath = getFullCommandName(cmd);
+  const availableNames = helper
+    .visibleCommands(cmd)
+    .map((sub) => helper.subcommandTerm(sub));
+  const suggestions = suggestCommands(unknownArg, availableNames);
+
+  const lines = [`unknown command '${unknownArg}' for '${cmdPath}'`];
+  if (suggestions.length > 0) {
+    lines.push(
+      '',
+      'Did you mean this?',
+      ...suggestions.map((name) => `  ${name}`)
+    );
+  }
+  lines.push('', helper.styleTitle('USAGE'), `  ${helper.commandUsage(cmd)}`);
+  if (availableNames.length > 0) {
+    lines.push(
+      '',
+      helper.styleTitle('AVAILABLE COMMANDS'),
+      ...availableNames.map((name) => `  ${name}`)
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+const configuredUnknownCommandHandlers = new WeakSet<Command>();
+
+/**
+ * Recursively attaches {@link GenkitHelp} and scoped unknown-command handling
+ * to a command and all of its registered subcommands (including nested
+ * subcommands and plugin commands).
  */
 export function applyHelpConfig(cmd: Command): void {
   cmd.addHelpOption(
     new Option('-h, --help', 'Show help for command').helpGroup('FLAGS')
   );
   cmd.createHelp = () => Object.assign(new GenkitHelp(), cmd.configureHelp());
+  if (cmd.commands.length > 0 && !configuredUnknownCommandHandlers.has(cmd)) {
+    configuredUnknownCommandHandlers.add(cmd);
+    cmd.on('command:*', (operands: string[]) => {
+      const outputConfig = cmd.configureOutput();
+      const writeErr =
+        outputConfig.writeErr ??
+        ((str: string) => {
+          process.stderr.write(str);
+        });
+      writeErr(formatUnknownCommand(cmd, operands[0]));
+      process.exit(1);
+    });
+  }
   for (const sub of cmd.commands) {
     applyHelpConfig(sub);
   }
