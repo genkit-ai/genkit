@@ -216,11 +216,14 @@ func TestPromptWithToolset(t *testing.T) {
 		WithPrompt("hi"),
 		WithTools(ts),
 	)
-	out, _, err := p.Execute(testCtx, nil)
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
-	if want := "echo: hi"; out != want {
-		t.Errorf("Execute output = %q, want %q", out, want)
+	// The handle a lookup returns executes with the toolset too.
+	for name, p := range map[string]*TextPrompt[any]{"defined": p, "looked up": LookupPrompt(r, "withToolset")} {
+		out, _, err := p.Execute(testCtx, nil)
+		if err != nil {
+			t.Fatalf("%s: Execute: %v", name, err)
+		}
+		if want := "echo: hi"; out != want {
+			t.Errorf("%s: Execute output = %q, want %q", name, out, want)
+		}
 	}
 }

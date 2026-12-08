@@ -188,8 +188,28 @@ func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string
 	a := core.NewAction(core.ActionTypeExecutablePrompt, name, &core.ActionOptions{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
 	registry.Register(r, a)
 	p.action = a
+	if slices.ContainsFunc(p.opts.Tools, func(t ToolArg) bool { _, named := t.(ToolName); return !named }) {
+		r.RegisterValue(promptToolsPrefix+name, slices.Clone(p.opts.Tools))
+	}
 
 	return p
+}
+
+// promptToolsPrefix keys the registry values that hold the tools a prompt was
+// defined with, when some are tool values or toolsets rather than names, so
+// that a handle from [LookupPrompt] executes with them too: the prompt's
+// rendered request names its tools, and a toolset or an unregistered tool
+// cannot be resolved by name.
+const promptToolsPrefix = "/promptTools/"
+
+// definedTools returns the tools the prompt was defined with: those of the
+// handle [DefinePrompt] returned, or those it recorded for a lookup.
+func (p *Prompt[In, Out, Stream]) definedTools() []ToolArg {
+	if len(p.opts.Tools) > 0 {
+		return p.opts.Tools
+	}
+	tools, _ := p.registry.LookupValue(promptToolsPrefix + p.Name()).([]ToolArg)
+	return tools
 }
 
 // isInterfaceType reports whether T is an interface type, such as any, which
@@ -434,9 +454,11 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		// Render reports the prompt's tools by name. Where the prompt was
 		// defined in this process, use the tool values it was defined with, so
 		// that an unregistered tool or a toolset still resolves; a prompt
-		// handle from a lookup has none and resolves through the registry.
-		defined := make(map[string]ToolArg, len(p.opts.Tools))
-		for _, t := range p.opts.Tools {
+		// loaded from a file has only names and resolves through the
+		// registry.
+		tools := p.definedTools()
+		defined := make(map[string]ToolArg, len(tools))
+		for _, t := range tools {
 			defined[t.Name()] = t
 		}
 		toolRefs = make([]ToolArg, 0, len(actionOpts.Tools))

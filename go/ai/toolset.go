@@ -35,6 +35,11 @@ type ToolsetFunc = func(ctx context.Context) ([]AnyTool, error)
 // Its tools are registered for the generation only, under their own names, so
 // two toolsets or a toolset and a tool must not give the model the same name.
 //
+// A prompt defined with a toolset executes with it, also from the handle
+// [LookupPrompt] returns. A request that names its tools, such as the one the
+// Developer UI sends when it runs a prompt, cannot reach a toolset, which has
+// no registered name: for that, register the tools, as the MCP plugin does.
+//
 // Create one with [NewToolset]. A type that embeds a Toolset is one too, so a
 // client of a tool source can be passed to [WithTools] itself.
 type Toolset interface {
