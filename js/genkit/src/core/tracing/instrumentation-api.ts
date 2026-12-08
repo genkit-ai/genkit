@@ -61,6 +61,15 @@ export interface GenkitSpanContext {
   readonly traceId: string;
   readonly spanId: string;
   setMetadata(values: Record<string, unknown>): void;
+  /**
+   * Marks the span failed (error status plus an exception event) for a
+   * failure the body handled and did not rethrow, e.g. one it returns as data.
+   * May be called before the body returns; the span is finalized as usual.
+   *
+   * Optional for providers: one without it records nothing for such failures.
+   * `runInNewSpan` callbacks always get it (see `recordSpanError`).
+   */
+  recordError?(error: unknown): void;
 }
 
 /**

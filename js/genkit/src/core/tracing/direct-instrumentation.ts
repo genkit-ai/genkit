@@ -75,6 +75,18 @@ export class DirectTelemetryInstrumentation
     // subsequent export of this span.
     const customAttributes: SpanAttributes = {};
 
+    const exceptions: Array<Record<string, string>> = [];
+    let status: { code: number; message?: string } = {
+      code: STATUS_UNSET,
+    };
+    const recordError = (e: unknown) => {
+      status = { code: STATUS_ERROR, message: getErrorMessage(e) };
+      if (e instanceof Error) {
+        const exception = toExceptionAttributes(e);
+        if (exception) exceptions.push(exception);
+      }
+    };
+
     // Ids surfaced to the composite and to log correlation.
     const spanCtx: GenkitSpanContext = {
       traceId,
@@ -82,11 +94,8 @@ export class DirectTelemetryInstrumentation
       setMetadata(values) {
         Object.assign(customAttributes, toSpanAttributes(values));
       },
-    };
-
-    const exceptions: Array<Record<string, string>> = [];
-    let status: { code: number; message?: string } = {
-      code: STATUS_UNSET,
+      // Picked up by the final export when the body returns.
+      recordError,
     };
 
     const exportSpan = (final: boolean) => {
@@ -150,11 +159,7 @@ export class DirectTelemetryInstrumentation
       exportSpan(true);
       return output;
     } catch (e) {
-      status = { code: STATUS_ERROR, message: getErrorMessage(e) };
-      if (e instanceof Error) {
-        const exception = toExceptionAttributes(e);
-        if (exception) exceptions.push(exception);
-      }
+      recordError(e);
       exportSpan(true);
       throw e;
     }

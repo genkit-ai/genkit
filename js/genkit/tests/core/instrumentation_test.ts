@@ -23,6 +23,7 @@ import { initNodeFeatures } from '../../src/core/node.js';
 import {
   configureInstrumentation,
   flushTracing,
+  recordSpanError,
   resetInstrumentation,
   runInNewSpan,
   setTelemetryServerUrl,
@@ -203,6 +204,118 @@ describe('instrumentation abstraction', () => {
     });
 
     assert.deepStrictEqual(written, [{ a: 1 }, { b: 'two' }]);
+  });
+
+  describe('recorded errors', () => {
+    /** Records which errors each span (by name) was asked to record. */
+    function errorRecorder() {
+      const recorded: Array<{ span: string; error: unknown }> = [];
+      const spans: InstrumentationSpanInfo[] = [];
+      const provider: Instrumentation = {
+        runInNewSpan(info, next) {
+          spans.push(info);
+          return next({
+            traceId: '5'.repeat(32),
+            spanId: '6'.repeat(16),
+            setMetadata() {},
+            recordError: (error) =>
+              recorded.push({ span: info.metadata.name, error }),
+          });
+        },
+      };
+      const metadataOf = (name: string) =>
+        spans.find((s) => s.metadata.name === name)!.metadata;
+      return { provider, recorded, metadataOf };
+    }
+
+    it('marks the span failed while the body returns normally', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+      const err = new Error('handled');
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'handler' } },
+        async (_m, span) => {
+          span.recordError(err);
+          return 'fallback';
+        }
+      );
+
+      assert.equal(out, 'fallback');
+      assert.deepStrictEqual(recorded, [{ span: 'handler', error: err }]);
+      assert.equal(metadataOf('handler').state, 'error');
+      assert.equal(metadataOf('handler').isFailureSource, true);
+    });
+
+    it('recordSpanError targets the current span via async context', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'outer' } },
+        async () => {
+          try {
+            await runInNewSpan({ metadata: { name: 'inner' } }, async () => {
+              throw new Error('inner failed');
+            });
+          } catch (e) {
+            recordSpanError(e);
+          }
+          return 'recovered';
+        }
+      );
+
+      assert.equal(out, 'recovered');
+      assert.deepStrictEqual(
+        recorded.map((r) => r.span),
+        ['outer']
+      );
+      assert.equal(metadataOf('outer').state, 'error');
+      assert.equal(metadataOf('inner').state, 'error');
+      // The span that threw stays the failure's only source.
+      assert.equal(metadataOf('inner').isFailureSource, true);
+      assert.equal(metadataOf('outer').isFailureSource, undefined);
+    });
+
+    it('still sets genkit state for providers without recordError', async () => {
+      const fake = new FakeInstrumentation('7'.repeat(32), '8'.repeat(16));
+      configureInstrumentation(fake);
+
+      await runInNewSpan({ metadata: { name: 'legacy' } }, async () => {
+        recordSpanError(new Error('handled'));
+      });
+
+      assert.equal(fake.spans[0].metadata.state, 'error');
+    });
+
+    it('swallows a provider failure while recording', async () => {
+      configureInstrumentation({
+        runInNewSpan(_info, next) {
+          return next({
+            traceId: '',
+            spanId: '',
+            setMetadata() {},
+            recordError() {
+              throw new Error('exporter down');
+            },
+          });
+        },
+      });
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'safe' } },
+        async () => {
+          recordSpanError(new Error('handled'));
+          return 'ok';
+        }
+      );
+
+      assert.equal(out, 'ok');
+    });
+
+    it('recordSpanError is a no-op outside a span', () => {
+      assert.doesNotThrow(() => recordSpanError(new Error('nowhere')));
+    });
   });
 });
 
@@ -476,6 +589,32 @@ describe('DirectTelemetryInstrumentation realtime export', () => {
 
   it('records name and message for a plain error', async () => {
     const [attrs] = await exportedExceptionFor(new TypeError('bad input'));
+    assert.equal(attrs['exception.type'], 'TypeError');
+    assert.equal(attrs['exception.message'], 'bad input');
+  });
+
+  it('exports error status and exception for a recorded error', async () => {
+    delete process.env.GENKIT_ENABLE_REALTIME_TELEMETRY;
+    let spanId = '';
+    const out = await runInNewSpan(
+      { metadata: { name: 'handled' }, labels: { 'genkit:type': 'flow' } },
+      async (_m, span) => {
+        spanId = span.spanId;
+        span.recordError(new TypeError('bad input'));
+        return 'fallback';
+      }
+    );
+    await flushTracing();
+
+    assert.equal(out, 'fallback');
+    const exported = posted
+      .flatMap((t) => Object.values(t.spans ?? {}))
+      .find((s: any) => s.spanId === spanId) as any;
+    assert.deepStrictEqual(exported.status, { code: 2, message: 'bad input' });
+    assert.equal(exported.attributes['genkit:state'], 'error');
+    const [attrs] = exported.timeEvents.timeEvent.map(
+      (e: any) => e.annotation.attributes
+    );
     assert.equal(attrs['exception.type'], 'TypeError');
     assert.equal(attrs['exception.message'], 'bad input');
   });

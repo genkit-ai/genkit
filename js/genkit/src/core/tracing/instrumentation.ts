@@ -16,6 +16,7 @@
 
 import { performance } from 'node:perf_hooks';
 import { getAsyncContext } from '../async-context.js';
+import type { SpanFailureMarks } from '../error.js';
 import { DirectTelemetryInstrumentation } from './direct-instrumentation.js';
 import {
   ATTR_PREFIX,
@@ -46,6 +47,8 @@ type SpanContext = {
   metadata: SpanMetadata;
   labels?: Record<string, string>;
   spanId?: string;
+  /** The span handed to the `runInNewSpan` callback; see `recordSpanError`. */
+  span?: ActiveSpan;
 } & TraceMetadata;
 
 interface RunInNewSpanOpts {
@@ -53,9 +56,18 @@ interface RunInNewSpanOpts {
   labels?: Record<string, string>;
 }
 
+/**
+ * The span a `runInNewSpan` callback gets. Unlike a provider's context,
+ * `recordError` is always present: the dispatcher implements it and forwards
+ * to the providers that support it.
+ *
+ * @hidden
+ */
+export type ActiveSpan = Required<GenkitSpanContext>;
+
 type RunInNewSpanFn<T> = (
   metadata: SpanMetadata,
-  span: GenkitSpanContext
+  span: ActiveSpan
 ) => Promise<T>;
 
 // ---------------------------------------------------------------------------
@@ -176,12 +188,7 @@ export async function runInNewSpan<T>(
     }
 
     return await getAsyncContext().run(spanMetadataAlsKey, spanContext, () =>
-      runWithGenkitState(
-        opts.metadata,
-        spanContext,
-        withInvalidIdFallback(compositeCtx),
-        fn
-      )
+      runWithGenkitState(opts.metadata, spanContext, compositeCtx, fn)
     );
   };
 
@@ -221,35 +228,50 @@ async function dispatch<T>(
 async function runWithGenkitState<T>(
   metadata: SpanMetadata,
   spanContext: SpanContext,
-  span: GenkitSpanContext,
+  ctx: GenkitSpanContext,
   fn: RunInNewSpanFn<T>
 ): Promise<T> {
+  // A failure the body recorded but did not throw (`span.recordError`).
+  let recorded: { error: unknown } | undefined;
+  const span = toActiveSpan(ctx, (error) => {
+    recorded = { error };
+    markFailed(metadata, error);
+    ctx.recordError?.(error);
+  });
+  spanContext.span = span;
   try {
     const output = await fn(metadata, span);
     if (metadata.state !== 'error') {
       metadata.state = 'success';
     }
-    recordPath(metadata, spanContext);
+    recordPath(metadata, spanContext, recorded);
     return output;
   } catch (e) {
-    recordPath(metadata, spanContext, e);
-    metadata.state = 'error';
-    // Mark the first failing span as the source of failure. Prevent parent
-    // spans that catch re-thrown exceptions from also claiming to be the
-    // source.
-    if (typeof e === 'object' && e !== null) {
-      if (!(e as any).ignoreFailedSpan) {
-        metadata.isFailureSource = true;
-      }
-      (e as any).ignoreFailedSpan = true;
-    }
+    recordPath(metadata, spanContext, { error: e });
+    markFailed(metadata, e);
     throw e;
   }
 }
 
 /**
+ * Marks the span errored. The first failing span is the source of failure:
+ * the error is stamped so parent spans that catch it (rethrown, or recorded
+ * via `recordError`) don't also claim to be the source.
+ */
+function markFailed(metadata: SpanMetadata, error: unknown): void {
+  metadata.state = 'error';
+  if (typeof error === 'object' && error !== null) {
+    const marks = error as SpanFailureMarks;
+    if (!marks.ignoreFailedSpan) {
+      metadata.isFailureSource = true;
+    }
+    marks.ignoreFailedSpan = true;
+  }
+}
+
+/**
  * Composite-resolved ids ('' when no provider reported one), with attribute
- * writes fanned out to every provider in the chain.
+ * writes and recorded errors fanned out to every provider in the chain.
  */
 function makeCompositeContext(
   contexts: GenkitSpanContext[]
@@ -265,6 +287,18 @@ function makeCompositeContext(
     setMetadata(values: Record<string, unknown>) {
       for (const c of contexts) c?.setMetadata(values);
     },
+    recordError(error: unknown) {
+      // Called from the body, which goes on to return normally: a provider
+      // failure must not turn a handled failure into a thrown one. Not logged:
+      // the logger routes through the instrumentation chain (and imports it).
+      for (const c of contexts) {
+        try {
+          c?.recordError?.(error);
+        } catch {
+          // ignored
+        }
+      }
+    },
   };
 }
 
@@ -272,12 +306,15 @@ const INVALID_TRACE_ID = '0'.repeat(32);
 const INVALID_SPAN_ID = '0'.repeat(16);
 
 /**
- * The context handed to `fn`. Untraced spans report the all-zero W3C
- * "invalid" ids rather than '': that is what callers always saw (OTel's no-op
- * span), and they forward them as-is, e.g. as `x-genkit-trace-id` headers and
- * in `ActionResult.telemetry`.
+ * The span handed to `fn`. Untraced spans report the all-zero W3C "invalid"
+ * ids rather than '': that is what callers always saw (OTel's no-op span), and
+ * they forward them as-is, e.g. as `x-genkit-trace-id` headers and in
+ * `ActionResult.telemetry`.
  */
-function withInvalidIdFallback(ctx: GenkitSpanContext): GenkitSpanContext {
+function toActiveSpan(
+  ctx: GenkitSpanContext,
+  recordError: (error: unknown) => void
+): ActiveSpan {
   return {
     get traceId() {
       return ctx.traceId || INVALID_TRACE_ID;
@@ -286,7 +323,34 @@ function withInvalidIdFallback(ctx: GenkitSpanContext): GenkitSpanContext {
       return ctx.spanId || INVALID_SPAN_ID;
     },
     setMetadata: (values) => ctx.setMetadata(values),
+    recordError,
   };
+}
+
+/**
+ * Marks the current span failed (error state, plus error status and an
+ * exception event in providers that support it) without throwing. For code
+ * that handles a failure and returns it as data, so the trace still shows
+ * where things went wrong. A no-op outside a span.
+ *
+ * Same as calling `recordError` on the span a `runInNewSpan` callback gets;
+ * this finds the current span via async context instead.
+ *
+ * ```ts
+ * try {
+ *   return { result: await lookup(id) };
+ * } catch (e) {
+ *   recordSpanError(e);
+ *   return { error: e instanceof Error ? e.message : String(e) };
+ * }
+ * ```
+ *
+ * @hidden
+ */
+export function recordSpanError(error: unknown): void {
+  getAsyncContext()
+    .getStore<SpanContext>(spanMetadataAlsKey)
+    ?.span?.recordError(error);
 }
 
 /**
@@ -356,25 +420,31 @@ function buildPath(
 function recordPath(
   spanMeta: SpanMetadata,
   spanContext: SpanContext,
-  err?: any
+  failure?: { error: unknown }
 ) {
   const path = spanMeta.path || '';
   const decoratedPath = decoratePathWithSubtype(spanMeta);
   // Only add the path if a child has not already been added. In the event that
   // an error is rethrown, we don't want to add each step in the unwind.
   const paths = Array.from(spanContext?.paths || new Set<PathMetadata>());
-  const status = err ? 'failure' : 'success';
+  const status = failure ? 'failure' : 'success';
   if (!paths.some((p) => p.path.startsWith(path) && p.status === status)) {
     const now = performance.now();
     const start = spanContext?.timestamp || now;
     spanContext?.paths?.add({
       path: decoratedPath,
-      error: err?.name,
+      error: errorNameOf(failure?.error),
       latency: now - start,
       status,
     });
   }
   spanMeta.path = decoratedPath;
+}
+
+function errorNameOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const name = (error as { name?: unknown }).name;
+  return typeof name === 'string' ? name : undefined;
 }
 
 function decoratePathWithSubtype(metadata: SpanMetadata): string {

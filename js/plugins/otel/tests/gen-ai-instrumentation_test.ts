@@ -14,7 +14,12 @@
  * limitations under the License.
  */
 
-import { SpanKind } from '@opentelemetry/api';
+import {
+  SpanKind,
+  type Attributes,
+  type Histogram,
+  type Meter,
+} from '@opentelemetry/api';
 import {
   AlwaysOffSampler,
   BasicTracerProvider,
@@ -439,6 +444,48 @@ describe('GenAiInstrumentation', () => {
     const span = exporter.getFinishedSpans().at(-1)!;
     assert.strictEqual(span.attributes['error.type'], 'TypeError');
     assert.strictEqual(span.status.code, 2 /* ERROR */);
+  });
+
+  it('records a handled error via the context without failing the call', async () => {
+    const inst = new GenAiInstrumentation({ tracer });
+    const out = await inst.runInNewSpan(
+      info({
+        metadata: { name: 'myFlow' },
+        labels: { 'genkit:metadata:subtype': 'flow' },
+      }),
+      async (ctx) => {
+        ctx.recordError?.(new TypeError('handled'));
+        return 'fallback';
+      }
+    );
+    assert.strictEqual(out, 'fallback');
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.status, { code: 2, message: 'handled' });
+    assert.strictEqual(span.attributes['error.type'], 'TypeError');
+    const [event] = span.events;
+    assert.strictEqual(event.name, 'exception');
+    assert.strictEqual(event.attributes?.['exception.type'], 'TypeError');
+    assert.strictEqual(event.attributes?.['exception.message'], 'handled');
+  });
+
+  it('tags the model duration metric with a handled error type', async () => {
+    const durations: Array<Attributes | undefined> = [];
+    const meter = {
+      createHistogram: (name: string): Histogram => ({
+        record(_value: number, attributes?: Attributes) {
+          if (name === 'gen_ai.client.operation.duration') {
+            durations.push(attributes);
+          }
+        },
+      }),
+    } as unknown as Meter;
+    const inst = new GenAiInstrumentation({ tracer, meter });
+    await inst.runInNewSpan(modelInfo, async (ctx) => {
+      ctx.recordError?.(new RangeError('handled'));
+      return modelResponse;
+    });
+    assert.strictEqual(durations.length, 1);
+    assert.strictEqual(durations[0]?.['error.type'], 'RangeError');
   });
 
   it('warns once when no SDK is recording', async () => {

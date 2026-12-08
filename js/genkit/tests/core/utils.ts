@@ -67,6 +67,9 @@ export class TestInstrumentation implements Instrumentation {
       traceId: span.traceId,
       spanId: span.spanId,
       setMetadata: (values) => Object.assign(custom, toSpanAttributes(values)),
+      recordError: () => {
+        span.status = 'error';
+      },
     };
     try {
       return await getAsyncContext().run(parentAlsKey, span, () => next(ctx));
