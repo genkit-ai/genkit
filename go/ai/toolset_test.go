@@ -227,3 +227,86 @@ func TestPromptWithToolset(t *testing.T) {
 		}
 	}
 }
+
+func TestToolsetRegisteredTools(t *testing.T) {
+	r := newTestRegistry(t)
+	var seen [][]string
+	callOnceModel(t, r, "test/regToolsetModel", "regEcho", &seen)
+
+	reg := defineTool(r, "regEcho", "registered echo", func(ctx context.Context, in echoIn) (string, error) {
+		return "reg: " + in.Text, nil
+	})
+	ts := NewToolset("user-tools", func(ctx context.Context) ([]AnyTool, error) {
+		return []AnyTool{reg}, nil
+	})
+
+	resp, err := Generate(testCtx, r,
+		WithModelName("test/regToolsetModel"),
+		WithPrompt("hi"),
+		WithTools(ts),
+	)
+	if err != nil {
+		t.Fatalf("Generate with registered tool in toolset: %v", err)
+	}
+	if want := "reg: hi"; resp.Text() != want {
+		t.Errorf("Generate() = %q, want %q", resp.Text(), want)
+	}
+}
+
+type embeddedNilToolset struct {
+	Toolset
+}
+
+func (embeddedNilToolset) Name() string { return "custom" }
+
+func (embeddedNilToolset) Tools(ctx context.Context) ([]AnyTool, error) {
+	var nilTool *Tool[struct{}, string]
+	return []AnyTool{nilTool}, nil
+}
+
+func TestEmbeddedToolsetNilTool(t *testing.T) {
+	r := newTestRegistry(t)
+	defineFakeModel(t, r, fakeModelConfig{name: "test/nilToolModel"})
+
+	_, err := Generate(testCtx, r,
+		WithModelName("test/nilToolModel"),
+		WithPrompt("hi"),
+		WithTools(embeddedNilToolset{}),
+	)
+	if err == nil || !strings.Contains(err.Error(), "nil tool") {
+		t.Errorf("Generate error = %v, want nil tool error", err)
+	}
+}
+
+func TestPromptWithDuplicateToolsetNames(t *testing.T) {
+	r := newTestRegistry(t)
+	var offered []string
+	defineFakeModel(t, r, fakeModelConfig{
+		name: "test/dupToolsetPromptModel",
+		handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			for _, d := range req.Tools {
+				offered = append(offered, d.Name)
+			}
+			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
+		},
+	})
+
+	ts1 := NewToolset("github", func(ctx context.Context) ([]AnyTool, error) {
+		return []AnyTool{newEchoTool("github_a")}, nil
+	})
+	ts2 := NewToolset("github", func(ctx context.Context) ([]AnyTool, error) {
+		return []AnyTool{newEchoTool("github_b")}, nil
+	})
+	p := DefinePrompt[any](r, "dupToolsets",
+		WithModelName("test/dupToolsetPromptModel"),
+		WithPrompt("hi"),
+		WithTools(ts1, ts2),
+	)
+	if _, _, err := p.Execute(testCtx, nil); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	slices.Sort(offered)
+	if diff := cmp.Diff([]string{"github_a", "github_b"}, offered); diff != "" {
+		t.Errorf("offered tools (-want +got):\n%s", diff)
+	}
+}

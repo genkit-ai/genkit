@@ -717,16 +717,18 @@ func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Ou
 	return core.Run(ctx, name, fn)
 }
 
-// ListFlows returns a slice of all [core.AnyAction] instances that represent
+// ListFlows returns a slice of all [core.AnyFlow] instances that represent
 // flows registered with the Genkit instance `g`.
 // This is useful for introspection or for dynamically exposing flow endpoints,
-// for example, in an HTTP server.
-func ListFlows(g *Genkit) []core.AnyAction {
+// for example, in an HTTP or MCP server.
+func ListFlows(g *Genkit) []core.AnyFlow {
 	acts := listActions(g)
-	flows := []core.AnyAction{}
+	flows := []core.AnyFlow{}
 	for _, act := range acts {
 		if act.Type == core.ActionTypeFlow {
-			flows = append(flows, g.reg.LookupAction(act.Key))
+			if f, ok := core.AsFlow(g.reg.LookupAction(act.Key)); ok {
+				flows = append(flows, f)
+			}
 		}
 	}
 	return flows

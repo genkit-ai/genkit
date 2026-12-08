@@ -26,6 +26,13 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
+// AnyFlow is the type-erased view of a [Flow]. Every [Flow] satisfies it,
+// regardless of its input, output, and stream types.
+type AnyFlow interface {
+	AnyAction
+	flow()
+}
+
 // A Flow is a user-defined Action. A Flow[In, Out, Stream] represents a function from In to Out.
 // The Stream parameter is for flows that support streaming: providing their results incrementally.
 type Flow[In, Out, Stream any] struct {
@@ -34,6 +41,31 @@ type Flow[In, Out, Stream any] struct {
 	// replace it, nothing is promoted, and the methods declared on Flow, all
 	// of which godoc shows, are its whole surface.
 	action *Action[In, Out, Stream]
+}
+
+func (*Flow[In, Out, Stream]) flow() {}
+
+var _ AnyFlow = (*Flow[any, any, any])(nil)
+
+// flowHandle wraps a registered flow action as an [AnyFlow].
+type flowHandle struct {
+	AnyAction
+}
+
+func (flowHandle) flow() {}
+
+// AsFlow returns a as an [AnyFlow] if it is a flow action.
+func AsFlow(a AnyAction) (AnyFlow, bool) {
+	if base.IsNil(a) {
+		return nil, false
+	}
+	if f, ok := a.(AnyFlow); ok {
+		return f, true
+	}
+	if a.Desc().Type == ActionTypeFlow {
+		return flowHandle{a}, true
+	}
+	return nil, false
 }
 
 // FlowStreamValue is either a streamed chunk or the final output of a flow,

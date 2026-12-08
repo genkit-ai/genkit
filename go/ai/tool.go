@@ -142,6 +142,9 @@ type AnyTool interface {
 	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
 	// call; a tool from [LookupTool] is registered already.
 	registerTool(r core.Registry)
+	// toolAction returns the underlying action, so generation can tell when a
+	// toolset returns a tool that is already registered.
+	toolAction() core.AnyAction
 }
 
 // IsToolInterruptError reports whether err is an interrupt raised by a tool
@@ -536,6 +539,13 @@ func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *Multip
 }
 
 func (*ResumableTool[In, Out, Res]) toolArg() {}
+
+func (t *ResumableTool[In, Out, Res]) toolAction() core.AnyAction {
+	if t == nil {
+		return nil
+	}
+	return t.action
+}
 
 // Name returns the name of the tool, or "" for a nil tool.
 func (t *ResumableTool[In, Out, Res]) Name() string {
@@ -1015,8 +1025,9 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 }
 
 // resolveUniqueTools resolves the list of tool refs to a list of all tool names and new tools that must be registered.
-// A [Toolset] is expanded into its tools, which are always new: they must not
-// share a name with a registered tool.
+// A [Toolset] is expanded into its tools. Unregistered tools from a toolset
+// must not shadow a different registered tool of the same name; a toolset may
+// return registered tools directly.
 // Returns an error if there are tool refs with duplicate names.
 func resolveUniqueTools(ctx context.Context, r core.Registry, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
 	toolMap := make(map[string]bool)
@@ -1036,11 +1047,17 @@ func resolveUniqueTools(ctx context.Context, r core.Registry, toolRefs []ToolArg
 				return nil, nil, fmt.Errorf("toolset %q: %w", ts.Name(), err)
 			}
 			for _, tool := range tools {
+				if base.IsNil(tool) {
+					return nil, nil, fmt.Errorf("toolset %q: returned a nil tool", ts.Name())
+				}
 				name := tool.Name()
 				if err := add(name); err != nil {
 					return nil, nil, err
 				}
-				if LookupTool(r, name) != nil {
+				if existing := LookupTool(r, name); existing != nil {
+					if existing.toolAction() == tool.toolAction() {
+						continue
+					}
 					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool %q of toolset %q has the name of a registered tool", name, ts.Name())
 				}
 				newTools = append(newTools, tool)

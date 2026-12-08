@@ -43,6 +43,13 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
+// AnyPrompt is the type-erased view of a [Prompt]. Every [TextPrompt] and
+// [DataPrompt] satisfies it, regardless of its input and output types.
+type AnyPrompt interface {
+	core.AnyAction
+	prompt()
+}
+
 // Prompt is an executable prompt with typed input and output.
 //
 // In is the input type, Out is the type Execute returns, and Stream is the
@@ -57,6 +64,10 @@ type Prompt[In, Out, Stream any] struct {
 	opts     promptOptions                                       // what the prompt was defined with
 	registry core.Registry
 }
+
+func (*Prompt[In, Out, Stream]) prompt() {}
+
+var _ AnyPrompt = (*Prompt[any, any, any])(nil)
 
 // newPromptHandle returns a Prompt over action, which may be nil until
 // definePrompt sets it, resolving through r. Registering the prompt registers
@@ -457,14 +468,15 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		// loaded from a file has only names and resolves through the
 		// registry.
 		tools := p.definedTools()
-		defined := make(map[string]ToolArg, len(tools))
+		defined := make(map[string][]ToolArg, len(tools))
 		for _, t := range tools {
-			defined[t.Name()] = t
+			defined[t.Name()] = append(defined[t.Name()], t)
 		}
 		toolRefs = make([]ToolArg, 0, len(actionOpts.Tools))
 		for _, toolName := range actionOpts.Tools {
-			if t, ok := defined[toolName]; ok {
-				toolRefs = append(toolRefs, t)
+			if q := defined[toolName]; len(q) > 0 {
+				toolRefs = append(toolRefs, q[0])
+				defined[toolName] = q[1:]
 				continue
 			}
 			toolRefs = append(toolRefs, ToolName(toolName))

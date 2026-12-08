@@ -31,9 +31,10 @@ type ToolsetFunc = func(ctx context.Context) ([]AnyTool, error)
 //	genkit.Generate(ctx, g, ai.WithPrompt("..."), ai.WithTools(files, search))
 //
 // A toolset suits tools that come from somewhere else and can change: the
-// tools of an MCP server, or tools chosen for the user who makes the request.
-// Its tools are registered for the generation only, under their own names, so
-// two toolsets or a toolset and a tool must not give the model the same name.
+// tools of an MCP server, or registered tools chosen for the user who makes
+// the request. Unregistered tools from a toolset are registered for the
+// generation only, under their own names, and must not shadow a different
+// registered tool.
 //
 // A prompt defined with a toolset executes with it, also from the handle
 // [LookupPrompt] returns. A request that names its tools, such as the one the
