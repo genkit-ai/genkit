@@ -144,6 +144,10 @@
     "./http/node": {
       "types": "./lib/http-node.d.ts",
       "default": "./lib/http-node.js"
+    },
+    "./beta/http": {
+      "types": "./lib/beta-http.d.ts",
+      "default": "./lib/beta-http.js"
     }
   },
   "typesVersions": {
@@ -198,6 +202,9 @@
       ],
       "http/node": [
         "lib/http-node.d.ts"
+      ],
+      "beta/http": [
+        "lib/beta-http.d.ts"
       ]
     }
   }
