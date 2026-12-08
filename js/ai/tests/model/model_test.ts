@@ -189,7 +189,6 @@ describe('model wire schemas', () => {
       ],
       tools: [{ name: 't', description: 'd', extraToolKey: 1 }],
       output: { format: 'json', extraOutputKey: 1 },
-      docs: [{ content: [{ text: 'doc' }], extraDocKey: 1 }],
       extraRequestKey: 1,
     };
     const response = {

@@ -14,13 +14,17 @@
  * limitations under the License.
  */
 
-import { runWithContext, z, type ActionContext } from '@genkit-ai/core';
+import {
+  GenkitError,
+  runWithContext,
+  z,
+  type ActionContext,
+} from '@genkit-ai/core';
 import { initNodeFeatures } from '@genkit-ai/core/node';
 import { Registry } from '@genkit-ai/core/registry';
 import { toJsonSchema } from '@genkit-ai/core/schema';
 import assert from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
-import { Document } from '../../src/document.js';
 import type { GenerateOptions } from '../../src/index.js';
 import { defineModel } from '../../src/model.js';
 import {
@@ -685,73 +689,6 @@ describe('prompt', () => {
       },
     },
     {
-      name: 'includes docs',
-      prompt: {
-        model: 'echoModel',
-        name: 'prompt1',
-        config: { banana: 'ripe' },
-        input: { schema: z.object({ name: z.string() }) },
-        prompt: 'hello {{name}} ({{@state.name}})',
-        docs: [Document.fromText('doc a'), Document.fromText('doc b')],
-      },
-      input: { name: 'foo' },
-      state: { name: 'bar' },
-      inputOptions: { config: { temperature: 11 } },
-      wantTextOutput:
-        'Echo: hello foo (bar),\n' +
-        '\n' +
-        'Use the following information to complete your task:\n' +
-        '\n' +
-        '- [0]: doc a\n' +
-        '- [1]: doc b\n' +
-        '\n' +
-        '; config: {"banana":"ripe","temperature":11}',
-      wantRendered: {
-        config: {
-          banana: 'ripe',
-          temperature: 11,
-        },
-        messages: [{ content: [{ text: 'hello foo (bar)' }], role: 'user' }],
-        model: 'echoModel',
-        docs: [Document.fromText('doc a'), Document.fromText('doc b')],
-      },
-    },
-    {
-      name: 'includes docs from function',
-      prompt: {
-        model: 'echoModel',
-        name: 'prompt1',
-        config: { banana: 'ripe' },
-        input: { schema: z.object({ name: z.string() }) },
-        prompt: 'hello {{name}} ({{@state.name}})',
-        docs: async (input, { state }) => [
-          Document.fromText(`doc ${input.name}`),
-          Document.fromText(`doc ${state.name}`),
-        ],
-      },
-      input: { name: 'foo' },
-      state: { name: 'bar' },
-      inputOptions: { config: { temperature: 11 } },
-      wantTextOutput:
-        'Echo: hello foo (bar),\n' +
-        '\n' +
-        'Use the following information to complete your task:\n' +
-        '\n' +
-        '- [0]: doc foo\n' +
-        '- [1]: doc bar\n' +
-        '\n' +
-        '; config: {"banana":"ripe","temperature":11}',
-      wantRendered: {
-        config: {
-          banana: 'ripe',
-          temperature: 11,
-        },
-        messages: [{ content: [{ text: 'hello foo (bar)' }], role: 'user' }],
-        model: 'echoModel',
-        docs: [Document.fromText('doc foo'), Document.fromText('doc bar')],
-      },
-    },
-    {
       name: 'includes tools',
       prompt: {
         model: 'echoModel',
@@ -836,6 +773,36 @@ describe('prompt', () => {
       greet.render({ name: 1 } as never),
       /Schema validation failed/
     );
+  });
+
+  it('rejects the removed docs option', async () => {
+    const docs = [{ content: [{ text: 'Paris is the capital of France.' }] }];
+    // Config built in a variable skips the excess property check.
+    const config = { name: 'withDocs', model: 'echoModel', prompt: 'hi', docs };
+    assert.throws(
+      () => definePrompt(registry, config),
+      (e: GenkitError) => {
+        assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+        assert.match(
+          e.message,
+          /'docs' is no longer supported in definePrompt/
+        );
+        return true;
+      }
+    );
+
+    // Call-time options reach generate, which rejects them too.
+    const prompt = definePrompt(registry, {
+      name: 'callTimeDocs',
+      model: 'echoModel',
+      prompt: 'hi',
+    });
+    const callOptions = { config: { temperature: 0.5 }, docs };
+    await assert.rejects(prompt({}, callOptions), (e: GenkitError) => {
+      assert.strictEqual(e.status, 'INVALID_ARGUMENT');
+      assert.match(e.message, /'docs' is no longer supported in generate/);
+      return true;
+    });
   });
 
   it('metadata is correctly populated', async () => {

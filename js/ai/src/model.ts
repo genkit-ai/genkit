@@ -51,10 +51,7 @@ import {
   ModelInfo,
   Part,
 } from './model-types.js';
-import {
-  augmentWithContext,
-  simulateConstrainedGeneration,
-} from './model/middleware.js';
+import { simulateConstrainedGeneration } from './model/middleware.js';
 import {
   CustomPartSchema,
   DataPartSchema,
@@ -352,7 +349,6 @@ function getModelMiddleware(options: {
 }) {
   // Copy so we don't mutate the caller's array (it may be shared across models).
   const middleware: ModelMiddlewareArgument[] = [...(options.use ?? [])];
-  if (!options?.supports?.context) middleware.push(augmentWithContext());
   const constratedSimulator = simulateConstrainedGeneration();
   const constrained: ModelMiddleware = (req, next) => {
     if (

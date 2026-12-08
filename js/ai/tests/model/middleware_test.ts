@@ -19,7 +19,6 @@ import { initNodeFeatures } from '@genkit-ai/core/node';
 import { Registry } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import type { DocumentData } from '../../src/document.js';
 import { configureFormats } from '../../src/formats/index.js';
 import { generate } from '../../src/generate.js';
 import {
@@ -29,13 +28,10 @@ import {
   type MessageData,
 } from '../../src/model.js';
 import {
-  CONTEXT_PREFACE,
-  augmentWithContext,
   foldToolResponseContent,
   simulateConstrainedGeneration,
   simulateSystemPrompt,
   validateSupport,
-  type AugmentWithContextOptions,
 } from '../../src/model/middleware.js';
 import { defineProgrammableModel } from '../helpers.js';
 
@@ -183,206 +179,6 @@ describe('simulateSystemPrompt', () => {
           content: [{ text: 'hello' }],
         },
       ],
-    });
-  });
-});
-
-describe('augmentWithContext', () => {
-  async function testRequest(
-    messages: MessageData[],
-    context?: DocumentData[],
-    options?: AugmentWithContextOptions
-  ) {
-    const changedRequest = await new Promise<GenerateRequest>(
-      (resolve, reject) => {
-        augmentWithContext(options)(
-          {
-            messages,
-            docs: context,
-          },
-          resolve as any
-        );
-      }
-    );
-    return changedRequest.messages;
-  }
-
-  it('should not change a message with empty context', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    assert.deepEqual(await testRequest(messages, undefined), messages);
-    assert.deepEqual(await testRequest(messages, []), messages);
-  });
-
-  it('should not change a message that already has a context part with content', async () => {
-    const messages: MessageData[] = [
-      {
-        role: 'user',
-        content: [{ text: 'first part', metadata: { purpose: 'context' } }],
-      },
-    ];
-    assert.deepEqual(
-      await testRequest(messages, [{ content: [{ text: 'i am context' }] }]),
-      messages
-    );
-  });
-
-  it('should augment a message that has a pending context part', async () => {
-    const messages: MessageData[] = [
-      {
-        role: 'user',
-        content: [{ metadata: { purpose: 'context', pending: true } }],
-      },
-    ];
-    assert.deepEqual(
-      await testRequest(messages, [{ content: [{ text: 'i am context' }] }]),
-      [
-        {
-          content: [
-            {
-              metadata: {
-                purpose: 'context',
-              },
-              text: `${CONTEXT_PREFACE}- [0]: i am context\n\n`,
-            },
-          ],
-          role: 'user',
-        },
-      ]
-    );
-  });
-
-  it('should append a new text part', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    const result = await testRequest(messages, [
-      { content: [{ text: 'i am context' }] },
-      { content: [{ text: 'i am more context' }] },
-    ]);
-    assert.deepEqual(result[0].content.at(-1), {
-      text: `${CONTEXT_PREFACE}- [0]: i am context\n- [1]: i am more context\n\n`,
-      metadata: { purpose: 'context' },
-    });
-  });
-
-  it('should append to the last user message', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-      {
-        role: 'tool',
-        content: [{ toolResponse: { name: 'testTool', output: { abc: 123 } } }],
-      },
-    ];
-    const result = await testRequest(messages, [
-      { content: [{ text: 'i am context' }] },
-      { content: [{ text: 'i am more context' }] },
-    ]);
-    assert.deepEqual(result[0].content.at(-1), {
-      text: `${CONTEXT_PREFACE}- [0]: i am context\n- [1]: i am more context\n\n`,
-      metadata: { purpose: 'context' },
-    });
-  });
-
-  it('should use a custom preface', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    const result = await testRequest(
-      messages,
-      [
-        { content: [{ text: 'i am context' }] },
-        { content: [{ text: 'i am more context' }] },
-      ],
-      { preface: '\n\nCheck this out:\n\n' }
-    );
-    assert.deepEqual(result[0].content.at(-1), {
-      text: '\n\nCheck this out:\n\n- [0]: i am context\n- [1]: i am more context\n\n',
-      metadata: { purpose: 'context' },
-    });
-  });
-
-  it('should elide a null preface', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    const result = await testRequest(
-      messages,
-      [
-        { content: [{ text: 'i am context' }] },
-        { content: [{ text: 'i am more context' }] },
-      ],
-      { preface: null }
-    );
-    assert.deepEqual(result[0].content.at(-1), {
-      text: '- [0]: i am context\n- [1]: i am more context\n\n',
-      metadata: { purpose: 'context' },
-    });
-  });
-
-  it('should use a citationKey', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    const result = await testRequest(
-      messages,
-      [
-        { content: [{ text: 'i am context' }], metadata: { uid: 'first' } },
-        {
-          content: [{ text: 'i am more context' }],
-          metadata: { uid: 'second' },
-        },
-      ],
-      { citationKey: 'uid' }
-    );
-    assert.deepEqual(result[0].content.at(-1), {
-      text: `${CONTEXT_PREFACE}- [first]: i am context\n- [second]: i am more context\n\n`,
-      metadata: { purpose: 'context' },
-    });
-  });
-
-  it('should use "ref", "id", and index, in that order, if citationKey is unspecified', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    const result = await testRequest(messages, [
-      {
-        content: [{ text: 'i am context' }],
-        metadata: { ref: 'first', id: 'wrong' },
-      },
-      {
-        content: [{ text: 'i am more context' }],
-        metadata: { id: 'second' },
-      },
-      {
-        content: [{ text: 'i am even more context' }],
-      },
-    ]);
-    assert.deepEqual(result[0].content.at(-1), {
-      text: `${CONTEXT_PREFACE}- [first]: i am context\n- [second]: i am more context\n- [2]: i am even more context\n\n`,
-      metadata: { purpose: 'context' },
-    });
-  });
-
-  it('should use a custom itemTemplate', async () => {
-    const messages: MessageData[] = [
-      { role: 'user', content: [{ text: 'first part' }] },
-    ];
-    const result = await testRequest(
-      messages,
-      [
-        { content: [{ text: 'i am context' }], metadata: { uid: 'first' } },
-        {
-          content: [{ text: 'i am more context' }],
-          metadata: { uid: 'second' },
-        },
-      ],
-      { itemTemplate: (d) => `* (${d.metadata!.uid}) -- ${d.text}\n` }
-    );
-    assert.deepEqual(result[0].content.at(-1), {
-      text: `${CONTEXT_PREFACE}* (first) -- i am context\n* (second) -- i am more context\n\n`,
-      metadata: { purpose: 'context' },
     });
   });
 });
