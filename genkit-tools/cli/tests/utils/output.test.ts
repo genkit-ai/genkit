@@ -177,27 +177,25 @@ describe('flushStream', () => {
     await expect(flushStream(undefined)).resolves.toBeUndefined();
   });
 
-  it.each([
-    {
-      name: 'destroyed',
-      close: (stream: Writable) => stream.destroy(),
-    },
-    {
-      name: 'ended',
-      close: (stream: Writable) => stream.end(),
-    },
-  ])(
-    'resolves immediately without writing when stream is $name',
-    async ({ close }) => {
-      const stream = createNoopWritable();
-      close(stream);
-      const writeSpy = vi.spyOn(stream, 'write');
+  it('resolves immediately without writing when stream is destroyed', async () => {
+    const stream = createNoopWritable();
+    stream.destroy();
+    const writeSpy = vi.spyOn(stream, 'write');
 
-      await flushStream(stream);
+    await flushStream(stream);
 
-      expect(writeSpy).not.toHaveBeenCalled();
-    }
-  );
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it('resolves immediately without writing when stream is ended', async () => {
+    const stream = createNoopWritable();
+    stream.end();
+    const writeSpy = vi.spyOn(stream, 'write');
+
+    await flushStream(stream);
+
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
 
   it('waits for queued writes to finish before resolving', async () => {
     let finishWrite: (() => void) | undefined;
