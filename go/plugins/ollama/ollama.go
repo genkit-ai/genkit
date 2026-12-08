@@ -406,8 +406,8 @@ type ollamaChatResponse struct {
 		Thinking  string           `json:"thinking"`
 		ToolCalls []ollamaToolCall `json:"tool_calls,omitempty"`
 	} `json:"message"`
-	// Error is set on a stream line that reports a failure after the reply
-	// has started, which keeps its 200 status.
+	// Error is set when a reply with a 200 status reports a failure, as a
+	// stream line does once the stream has started.
 	Error string `json:"error"`
 	ollamaUsage
 }
@@ -915,6 +915,9 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*ai.Model
 	if err := json.Unmarshal(responseData, &response); err != nil {
 		return nil, fmt.Errorf("failed to parse response JSON: %v", err)
 	}
+	if response.Error != "" {
+		return nil, fmt.Errorf("server reported an error: %s", response.Error)
+	}
 
 	modelResponse := &ai.ModelResponse{
 		FinishReason: ai.FinishReason("stop"),
@@ -967,6 +970,9 @@ func translateModelResponse(responseData []byte) (*ai.ModelResponse, error) {
 
 	if err := json.Unmarshal(responseData, &response); err != nil {
 		return nil, fmt.Errorf("failed to parse response JSON: %v", err)
+	}
+	if response.Error != "" {
+		return nil, fmt.Errorf("server reported an error: %s", response.Error)
 	}
 
 	modelResponse := &ai.ModelResponse{

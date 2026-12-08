@@ -1422,6 +1422,23 @@ func TestGenerateErrors(t *testing.T) {
 		})
 	}
 
+	// A proxy or server edge case can send an error object on a 200
+	// non-streaming reply.
+	for _, modelType := range []string{"chat", "generate"} {
+		t.Run("returns an error object from a 200 reply ("+modelType+")", func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, `{"error":"llama runner process has terminated"}`)
+			}))
+			defer server.Close()
+
+			g := &generator{model: ModelDefinition{Name: "test-model", Type: modelType}, serverAddress: server.URL}
+			_, err := g.generate(t.Context(), input, nil)
+			if err == nil || !strings.Contains(err.Error(), "llama runner process has terminated") {
+				t.Errorf("generate() error = %v, want the reply's error", err)
+			}
+		})
+	}
+
 	t.Run("keeps a deadline that ends the stream matchable", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintln(w, `{"message":{"role":"assistant","content":"a"},"done":false}`)
