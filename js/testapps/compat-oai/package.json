@@ -17,7 +17,6 @@
   "license": "ISC",
   "dependencies": {
     "@genkit-ai/compat-oai": "workspace:*",
-    "@genkit-ai/express": "workspace:*",
     "dotenv": "^18.0.8",
     "genkit": "workspace:*",
     "wav": "^1.0.2"

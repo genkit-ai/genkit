@@ -14,15 +14,11 @@
  * limitations under the License.
  */
 
-import {
-  fetchHandler,
-  fetchHandlers,
-  withActionOptions,
-} from '@genkit-ai/fetch';
 import { googleAI } from '@genkit-ai/google-genai';
 import { serve } from '@hono/node-server';
 import { UserFacingError, genkit, z } from 'genkit';
 import type { ContextProvider } from 'genkit/context';
+import { actionHandler, genkitRouter } from 'genkit/http';
 import { Hono } from 'hono';
 
 const ai = genkit({
@@ -41,10 +37,10 @@ const authContextProvider: ContextProvider<{ userId: string }> = (req) => {
   return { userId: 'authenticated-user' };
 };
 
-// Actions (flows) served over HTTP via @genkit-ai/fetch
+// Actions (flows) served over HTTP via genkit/http
 const helloFlow = ai.defineFlow('hello', async (input: string) => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-4-hydrogen'),
+    model: googleAI.model('gemini-flash-latest'),
     prompt: `Say hello to: ${input}`,
   });
   return text;
@@ -57,7 +53,7 @@ const greetingFlow = ai.defineFlow(
   },
   async (input) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleAI.model('gemini-flash-latest'),
       prompt: `Write a short greeting for someone named ${input.name}.`,
     });
     return text;
@@ -71,7 +67,7 @@ const streamingFlow = ai.defineFlow(
   },
   async (input, { sendChunk }) => {
     const { stream } = ai.generateStream({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleAI.model('gemini-flash-latest'),
       prompt: input.prompt,
     });
     let full = '';
@@ -83,7 +79,7 @@ const streamingFlow = ai.defineFlow(
   }
 );
 
-// Example: action that uses context (auth), secured with withActionOptions
+// Example: action that uses context (auth), secured with a context provider
 const secureGreetingFlow = ai.defineFlow(
   {
     name: 'secureGreeting',
@@ -91,40 +87,43 @@ const secureGreetingFlow = ai.defineFlow(
   },
   async (input, { context }) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-4-hydrogen'),
+      model: googleAI.model('gemini-flash-latest'),
       prompt: `Say a short greeting to ${input.name} (user ${context?.userId}).`,
     });
     return text?.trim() ?? '';
   }
 );
 
-const actions = [
-  helloFlow,
-  greetingFlow,
-  streamingFlow,
-  withActionOptions(secureGreetingFlow, {
-    contextProvider: authContextProvider,
-  }),
-];
+// Fetch-native: the router takes a Web `Request` and returns a `Response`, so
+// Hono passes `c.req.raw` straight through. The demo flows are public; every
+// route must either be public or name a context provider.
+const api = genkitRouter({ basePath: '/api' })
+  .add(helloFlow, { public: true })
+  .add(greetingFlow, { public: true })
+  .add(streamingFlow, { public: true })
+  .add(secureGreetingFlow, { contextProvider: authContextProvider });
+
+// A model served as a single action. Model routes let any caller spend your
+// quota, so this one requires auth too.
+const flash = await googleAI().model('gemini-flash-latest');
+const flashHandler = actionHandler(flash, {
+  contextProvider: authContextProvider,
+});
 
 const app = new Hono();
 
 app.get('/', (c) =>
   c.json({
-    message: 'Genkit + Hono + @genkit-ai/fetch',
-    actions: ['hello', 'greeting', 'streaming', 'secureGreeting'],
+    message: 'Genkit + Hono + genkit/http',
+    actions: api.routes.map((r) => r.path),
     usage:
-      'POST /api/<actionName> with body { "data": <input> }. secureGreeting requires header: Authorization: Bearer open-sesame',
+      'POST /api/<actionName> with body { "data": <input> }. secureGreeting and /models/gemini-flash require header: Authorization: Bearer open-sesame',
   })
 );
 
-app.post('/models/gemini-flash', async (c) => {
-  const model = await googleAI().model('gemini-4-hydrogen');
-  return fetchHandler(model)(c.req.raw);
-});
+app.post('/models/gemini-flash', (c) => flashHandler(c.req.raw));
 
-// Mount Genkit actions under /api - fetchHandlers routes by path
-app.all('/api/*', (c) => fetchHandlers(actions, '/api')(c.req.raw));
+app.all('/api/*', (c) => api.fetch(c.req.raw));
 
 const port = Number(process.env.PORT) || 3780;
 serve({ fetch: app.fetch, port }, (info) => {
