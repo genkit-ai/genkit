@@ -221,6 +221,8 @@ func TestUsesInteractions(t *testing.T) {
 		{google, "gemini-flash-latest", true},
 		{google, gemini35Flash, false},
 		{google, gemini25Flash, false},
+		{google, "gemini-2.5-flash-preview-09-2025", false},
+		{vertex, "gemini-2.0-flash-001", false},
 		{google, "gemini-3.8-flash-tts", false},
 		{google, "gemma-4-31b-it", false},
 		{google, "gemini-3.8-flash-image", true},

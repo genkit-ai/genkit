@@ -31,19 +31,17 @@ func (v *VertexAI) catalog() catalog {
 	return catalog{provider: vertexAIProvider, models: v.Models, embedders: v.Embedders, useGenerateContent: v.UseGenerateContent}
 }
 
-// generateContentModels are the Gemini models the Interactions API does not
-// serve, by bare ID. Every other Gemini model is served through it.
+// generateContentModels are the Gemini 3 models the Interactions API does not
+// serve, by bare ID. The Interactions API serves no Gemini 2 model, so those
+// are matched by prefix in [catalog.usesInteractions], dated and versioned
+// variants included. Every other Gemini model is served through it.
 var generateContentModels = map[string]bool{
-	gemini25Pro:                          true,
-	gemini25Flash:                        true,
-	gemini25FlashLite:                    true,
 	gemini3FlashPreview:                  true,
 	gemini31ProPreview:                   true,
 	"gemini-3.1-pro-preview-customtools": true,
 	gemini31FlashLite:                    true,
 	gemini35Flash:                        true,
 	"gemini-3.8-flash-cyber":             true,
-	gemini25FlashImage:                   true,
 	gemini31FlashImage:                   true,
 	gemini3ProImage:                      true,
 }
@@ -58,6 +56,7 @@ func (c catalog) usesInteractions(id string) bool {
 	bare := modelID(id)
 	switch {
 	case generateContentModels[bare],
+		strings.HasPrefix(bare, "gemini-2."),
 		isTTSModelName(bare),
 		strings.HasPrefix(bare, "gemma"),
 		c.provider == vertexAIProvider && isImageModelName(bare):
