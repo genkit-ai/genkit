@@ -162,30 +162,42 @@ describe('TTY and interactivity helpers', () => {
 });
 
 describe('flushStream', () => {
-  it('resolves immediately when stream is undefined, destroyed, or ended', async () => {
-    const destroyed = new Writable({
+  const createNoopWritable = () =>
+    new Writable({
       write(_chunk, _enc, cb) {
         cb();
       },
     });
-    destroyed.destroy();
-    const destroyedWriteSpy = vi.spyOn(destroyed, 'write');
 
-    const ended = new Writable({
-      write(_chunk, _enc, cb) {
-        cb();
-      },
-    });
-    ended.end();
-    const endedWriteSpy = vi.spyOn(ended, 'write');
-
-    await flushStream(undefined);
-    await flushStream(destroyed);
-    await flushStream(ended);
-
-    expect(destroyedWriteSpy).not.toHaveBeenCalled();
-    expect(endedWriteSpy).not.toHaveBeenCalled();
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
+
+  it('resolves immediately when stream is undefined', async () => {
+    await expect(flushStream(undefined)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: 'destroyed',
+      close: (stream: Writable) => stream.destroy(),
+    },
+    {
+      name: 'ended',
+      close: (stream: Writable) => stream.end(),
+    },
+  ])(
+    'resolves immediately without writing when stream is $name',
+    async ({ close }) => {
+      const stream = createNoopWritable();
+      close(stream);
+      const writeSpy = vi.spyOn(stream, 'write');
+
+      await flushStream(stream);
+
+      expect(writeSpy).not.toHaveBeenCalled();
+    }
+  );
 
   it('waits for queued writes to finish before resolving', async () => {
     let finishWrite: (() => void) | undefined;
@@ -248,11 +260,7 @@ describe('flushStream', () => {
   });
 
   it('resolves cleanly when write throws synchronously', async () => {
-    const stream = new Writable({
-      write(_chunk, _enc, cb) {
-        cb();
-      },
-    });
+    const stream = createNoopWritable();
     vi.spyOn(stream, 'write').mockImplementation(() => {
       throw new Error('stream closed');
     });
