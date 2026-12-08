@@ -51,12 +51,23 @@ bump_version() {
     cd "$PACKAGE_PATH"
     OLD_VERSION=`node -p "require('./package.json').version"`
 
+    # Keep 0.x packages on 0.x during bulk major/premajor bumps; single-package
+    # bumps leave KEEP_PRE_V1 unset so they can still graduate to 1.0.0.
+    PKG_RELEASE_TYPE=$RELEASE_TYPE
+    if [[ "${KEEP_PRE_V1:-false}" == "true" && "$OLD_VERSION" == 0.* ]]; then
+        if [[ "$RELEASE_TYPE" == "premajor" ]]; then
+            PKG_RELEASE_TYPE="preminor"
+        elif [[ "$RELEASE_TYPE" == "major" ]]; then
+            PKG_RELEASE_TYPE="minor"
+        fi
+    fi
+
     if is_dry_run; then
         # Run npm version in a temp dir so package.json stays untouched while
         # computing the exact next semver version.
         TMP_DIR=$(mktemp -d)
         cp package.json "$TMP_DIR/package.json"
-        if (cd "$TMP_DIR" && npm version "$RELEASE_TYPE" --preid "$PREID" --no-git-tag-version --ignore-scripts) && \
+        if (cd "$TMP_DIR" && npm version "$PKG_RELEASE_TYPE" --preid "$PREID" --no-git-tag-version --ignore-scripts) && \
            NEW_VERSION=$(node -p "require(process.argv[1]).version" "$TMP_DIR/package.json"); then
             rm -rf "$TMP_DIR"
         else
@@ -65,7 +76,7 @@ bump_version() {
             return 1
         fi
     else
-        npm version "$RELEASE_TYPE" --preid "$PREID"
+        npm version "$PKG_RELEASE_TYPE" --preid "$PREID"
         NEW_VERSION=$(node -p "require('./package.json').version")
     fi
 
