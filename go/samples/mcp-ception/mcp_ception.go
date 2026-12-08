@@ -25,8 +25,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 // MCP self-hosting example: Genkit serves itself through MCP
@@ -76,9 +75,9 @@ These ideas can be mixed, matched, and customized for "%s".`, input.Topic, input
 		})
 
 	// Define a resource that contains Genkit knowledge (this will be auto-exposed via MCP)
-	genkit.DefineResource(g, "genkit-knowledge", &ai.ResourceOptions{
+	genkit.DefineResource(g, "genkit-knowledge", &genkit.ResourceOptions{
 		URI: "knowledge://genkit-docs",
-	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
+	}, func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 		knowledge := `# Genkit Knowledge Base
 
 ## What is Genkit?
@@ -106,8 +105,8 @@ Genkit is Firebase's open-source framework for building AI-powered applications.
 ## Architecture:
 Genkit follows a plugin-based architecture where models, embedders, and other components are provided by plugins.`
 
-		return &ai.ResourceOutput{
-			Content: []*ai.Part{ai.NewTextPart(knowledge)},
+		return &genkit.ResourceOutput{
+			Content: []*genkit.Part{genkit.NewTextPart(knowledge)},
 		}, nil
 	})
 
@@ -206,7 +205,7 @@ func mcpSelfConnection() {
 	logger.FromContext(ctx).Info("")
 
 	// Convert tools to refs
-	var toolRefs []ai.ToolArg
+	var toolRefs []genkit.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
@@ -224,7 +223,7 @@ func mcpSelfConnection() {
 }
 
 // runResourceDemo demonstrates referencing a resource from the MCP server in a model request.
-func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []*ai.Resource) {
+func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []*genkit.Resource) {
 	// Explain
 	logger.FromContext(ctx).Info("")
 	logger.FromContext(ctx).Info("Resource demo: Use a resource from our own MCP server")
@@ -245,12 +244,12 @@ func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []*ai.Reso
 
 	// Call generate using resource
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Based on this Genkit knowledge:"),
-			ai.NewResourcePart(selectedURI),
-			ai.NewTextPart("What is Genkit and what are its key features?"),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Based on this Genkit knowledge:"),
+			genkit.NewResourcePart(selectedURI),
+			genkit.NewTextPart("What is Genkit and what are its key features?"),
 		)),
-		ai.WithResources(resources...),
+		genkit.WithResources(resources...),
 	)
 	if err != nil {
 		logger.FromContext(ctx).Error("resource_demo: generation failed", "error", err)
@@ -269,7 +268,7 @@ func runResourceDemo(ctx context.Context, g *genkit.Genkit, resources []*ai.Reso
 }
 
 // runToolDemo demonstrates enabling and calling a tool from the MCP server.
-func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolArg) {
+func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []genkit.ToolArg) {
 	// Explain
 	logger.FromContext(ctx).Info("")
 	logger.FromContext(ctx).Info("Tool demo: Use a tool from our own MCP server")
@@ -280,18 +279,18 @@ func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolArg) {
 	for _, t := range toolRefs {
 		toolNames = append(toolNames, t.Name())
 	}
-	logger.FromContext(ctx).Info("tool_demo: starting", "tool_choice", string(ai.ToolChoiceAuto), "tool_count", len(toolRefs), "tools", toolNames)
+	logger.FromContext(ctx).Info("tool_demo: starting", "tool_choice", string(genkit.ToolChoiceAuto), "tool_count", len(toolRefs), "tools", toolNames)
 	for _, n := range toolNames {
 		logger.FromContext(ctx).Info("tool_demo: tool_enabled", "name", n)
 	}
 
 	// Call generate with tools enabled
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Use the brainstorm tool to generate creative ideas for \"AI-powered cooking assistant\""),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Use the brainstorm tool to generate creative ideas for \"AI-powered cooking assistant\""),
 		)),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
+		genkit.WithTools(toolRefs...),
+		genkit.WithToolChoice(genkit.ToolChoiceAuto),
 	)
 	if err != nil {
 		logger.FromContext(ctx).Error("tool_demo: generation failed", "error", err)
@@ -301,7 +300,7 @@ func runToolDemo(ctx context.Context, g *genkit.Genkit, toolRefs []ai.ToolArg) {
 	// Which tools executed?
 	calledTools := []string{}
 	for _, msg := range resp.History() {
-		if msg.Role != ai.RoleTool {
+		if msg.Role != genkit.RoleTool {
 			continue
 		}
 		for _, p := range msg.Content {

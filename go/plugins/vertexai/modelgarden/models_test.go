@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestResolveVertexMaasEnv_ExplicitArgsWin(t *testing.T) {
@@ -107,8 +107,8 @@ func TestAnthropicModels_DeprecatedAliases(t *testing.T) {
 			t.Errorf("alias %q missing from AnthropicModels", id)
 			continue
 		}
-		if opts.Stage != ai.ModelStageDeprecated {
-			t.Errorf("alias %q stage = %q, want %q", id, opts.Stage, ai.ModelStageDeprecated)
+		if opts.Stage != genkit.ModelStageDeprecated {
+			t.Errorf("alias %q stage = %q, want %q", id, opts.Stage, genkit.ModelStageDeprecated)
 		}
 	}
 }

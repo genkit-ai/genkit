@@ -22,7 +22,6 @@ import (
 	"os"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -30,23 +29,23 @@ type imageURLInput struct {
 	ImageURL string `json:"imageUrl"`
 }
 
-func setup05(g *genkit.Genkit, model *ai.Model) error {
+func setup05(g *genkit.Genkit, model *genkit.Model) error {
 	text := `Extract _all_ of the text, in order, from the following image of a restaurant menu.
 
 {{media url=imageUrl}}`
 	readMenuPrompt := genkit.DefinePrompt[imageURLInput](
 		g, "s05_readMenu",
-		ai.WithPrompt(text),
-		ai.WithModel(model),
-		ai.WithOutputFormat(ai.OutputFormatText),
-		ai.WithConfig(&genai.GenerateContentConfig{
+		genkit.WithPrompt(text),
+		genkit.WithModel(model),
+		genkit.WithOutputFormat(genkit.OutputFormatText),
+		genkit.WithConfig(&genai.GenerateContentConfig{
 			Temperature: genai.Ptr[float32](0.1),
 		}),
 	)
 
 	textMenuPrompt := genkit.DefinePrompt[*textMenuQuestionInput](
 		g, "s05_textMenu",
-		ai.WithPrompt(`
+		genkit.WithPrompt(`
 You are acting as Walt, a helpful AI assistant here at the restaurant.
 You can answer questions about the food on the menu or any other questions
 customers have about food in general.
@@ -57,9 +56,9 @@ Here is the text of today's menu to help you answer the customer's question:
 Answer this customer's question:
 {{question}}?
 `),
-		ai.WithModel(model),
-		ai.WithOutputFormat(ai.OutputFormatText),
-		ai.WithConfig(&genai.GenerateContentConfig{
+		genkit.WithModel(model),
+		genkit.WithOutputFormat(genkit.OutputFormatText),
+		genkit.WithConfig(&genai.GenerateContentConfig{
 			Temperature: genai.Ptr[float32](0.3),
 		}),
 	)

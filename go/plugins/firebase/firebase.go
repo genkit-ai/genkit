@@ -27,7 +27,6 @@ import (
 	firebasev4 "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 const provider = "firebase"
@@ -75,7 +74,7 @@ func (f *Firebase) Name() string {
 }
 
 // Init initializes the Firebase plugin. Called automatically by genkit.Init().
-func (f *Firebase) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (f *Firebase) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

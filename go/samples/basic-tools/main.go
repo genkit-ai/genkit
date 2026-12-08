@@ -18,7 +18,7 @@
 // context, without changing its signature:
 //
 //   - tool.AttachParts attaches the chart, so the tool returns a plain *Rollout
-//     instead of an *[ai.MultipartToolResponse]. The signature stops having to
+//     instead of an *[genkit.MultipartToolResponse]. The signature stops having to
 //     announce that the tool sometimes has more to say.
 //   - tool.SendChunk streams progress while the rollout runs, so a slow tool
 //     does not look like a hang.
@@ -66,11 +66,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"google.golang.org/genai"
 )
 
@@ -168,7 +166,7 @@ func main() {
 
 			// The model receives this as a picture, so it can describe the
 			// shape of the rollout rather than only its last number.
-			tool.AttachParts(ctx, ai.NewMediaPart("image/png", barChartPNG(latencies)))
+			tool.AttachParts(ctx, genkit.NewMediaPart("image/png", barChartPNG(latencies)))
 
 			return &Rollout{
 				Service:  input.Service,
@@ -179,12 +177,12 @@ func main() {
 		})
 
 	genkit.DefineStreamingFlow(g, "deployFlow",
-		func(ctx context.Context, input DeployRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input DeployRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			for val, err := range genkit.GenerateStream(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a release assistant. Deploy what the user asks for, then report the outcome and what the latency chart shows, in two sentences."),
-				ai.WithPrompt(input.Request),
-				ai.WithTools(deployService),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a release assistant. Deploy what the user asks for, then report the outcome and what the latency chart shows, in two sentences."),
+				genkit.WithPrompt(input.Request),
+				genkit.WithTools(deployService),
 			) {
 				if err != nil {
 					return "", fmt.Errorf("could not deploy: %w", err)
@@ -198,7 +196,7 @@ func main() {
 				// model's own text.
 				for _, part := range val.Chunk.Content {
 					switch {
-					case part.IsText() && val.Chunk.Role == ai.RoleTool:
+					case part.IsText() && val.Chunk.Role == genkit.RoleTool:
 						sendChunk(ctx, "deploy: "+part.Text) // From sendProgress.
 					case part.IsText():
 						sendChunk(ctx, part.Text) // The model writing its report.
@@ -222,9 +220,9 @@ func main() {
 // marks the chunk as the tool's, which is how deployFlow tells it from the
 // model's own text.
 func sendProgress(ctx context.Context, line string) {
-	tool.SendChunk(ctx, &ai.ModelResponseChunk{
-		Role:    ai.RoleTool,
-		Content: []*ai.Part{ai.NewTextPart(line)},
+	tool.SendChunk(ctx, &genkit.ModelResponseChunk{
+		Role:    genkit.RoleTool,
+		Content: []*genkit.Part{genkit.NewTextPart(line)},
 	})
 }
 

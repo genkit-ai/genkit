@@ -27,8 +27,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -200,7 +200,7 @@ func TestConvertChatCompletionToModelResponseContentChunks(t *testing.T) {
 // the provider's own goes back; the cases tag every reasoning part as the
 // provider's unless they set untagged.
 func TestWithMessagesSendsThinkingChunks(t *testing.T) {
-	mine := func(p *ai.Part) *ai.Part {
+	mine := func(p *genkit.Part) *genkit.Part {
 		if p.Metadata == nil {
 			p.Metadata = map[string]any{}
 		}
@@ -208,25 +208,25 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		return p
 	}
 	for name, tc := range map[string]struct {
-		parts    []*ai.Part
+		parts    []*genkit.Part
 		untagged bool
 		want     any
 	}{
 		"reasoning and text": {
-			parts: []*ai.Part{ai.NewReasoningPart("Think carefully.", nil), ai.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", nil), genkit.NewTextPart("Final answer")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}},
 				map[string]any{"type": "text", "text": "Final answer"},
 			},
 		},
 		"reasoning alone": {
-			parts: []*ai.Part{ai.NewReasoningPart("Think carefully.", nil)},
+			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", nil)},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}},
 			},
 		},
 		"reasoning with a signature": {
-			parts: []*ai.Part{ai.NewReasoningPart("Think carefully.", []byte("sig-1")), ai.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", []byte("sig-1")), genkit.NewTextPart("Final answer")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}, "signature": "sig-1"},
 				map[string]any{"type": "text", "text": "Final answer"},
@@ -234,8 +234,8 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		},
 		// History persisted as JSON carries the signature as base64.
 		"signature after a JSON round trip": {
-			parts: []*ai.Part{{
-				Kind:     ai.PartReasoning,
+			parts: []*genkit.Part{{
+				Kind:     genkit.PartReasoning,
 				Text:     "Think carefully.",
 				Metadata: map[string]any{"signature": base64.StdEncoding.EncodeToString([]byte("sig-1"))},
 			}},
@@ -246,7 +246,7 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		// Each reasoning part goes back as its own thinking chunk, so each
 		// signature stays with the reasoning it signs.
 		"two reasoning parts": {
-			parts: []*ai.Part{ai.NewReasoningPart("First.", []byte("sig-1")), ai.NewReasoningPart("Second.", []byte("sig-2")), ai.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("First.", []byte("sig-1")), genkit.NewReasoningPart("Second.", []byte("sig-2")), genkit.NewTextPart("Final answer")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "First."}}, "signature": "sig-1"},
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Second."}}, "signature": "sig-2"},
@@ -254,17 +254,17 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 			},
 		},
 		"empty reasoning": {
-			parts: []*ai.Part{ai.NewReasoningPart("", nil), ai.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("", nil), genkit.NewTextPart("Final answer")},
 			want:  "Final answer",
 		},
 		// Another model's reasoning in a mixed history, signed or not, stays
 		// out; the provider's own goes back.
 		"mixed history": {
-			parts: []*ai.Part{
-				{Kind: ai.PartReasoning, Text: "Gemini thought.", Metadata: map[string]any{"signature": []byte("gemini-sig"), reasoningSourceKey: "googleai"}},
-				ai.NewReasoningPart("Claude thought.", []byte("claude-sig")),
-				mine(ai.NewReasoningPart("Mistral thought.", []byte("sig-1"))),
-				ai.NewTextPart("Final answer"),
+			parts: []*genkit.Part{
+				{Kind: genkit.PartReasoning, Text: "Gemini thought.", Metadata: map[string]any{"signature": []byte("gemini-sig"), reasoningSourceKey: "googleai"}},
+				genkit.NewReasoningPart("Claude thought.", []byte("claude-sig")),
+				mine(genkit.NewReasoningPart("Mistral thought.", []byte("sig-1"))),
+				genkit.NewTextPart("Final answer"),
 			},
 			untagged: true,
 			want: []any{
@@ -275,7 +275,7 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		// Reasoning with no tag, such as history saved before parts were
 		// tagged, goes back as plain text.
 		"untagged reasoning": {
-			parts:    []*ai.Part{ai.NewReasoningPart("Think carefully.", []byte("sig-1")), ai.NewTextPart("Final answer")},
+			parts:    []*genkit.Part{genkit.NewReasoningPart("Think carefully.", []byte("sig-1")), genkit.NewTextPart("Final answer")},
 			untagged: true,
 			want:     "Final answer",
 		},
@@ -288,7 +288,7 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 					}
 				}
 			}
-			g := newGen().withReasoningAsThinkingChunks("mistral").WithMessages([]*ai.Message{{Role: ai.RoleModel, Content: tc.parts}})
+			g := newGen().withReasoningAsThinkingChunks("mistral").WithMessages([]*genkit.Message{{Role: genkit.RoleModel, Content: tc.parts}})
 			if g.err != nil {
 				t.Fatalf("WithMessages() error = %v", g.err)
 			}
@@ -330,8 +330,8 @@ func TestGenerateStreamContentChunks(t *testing.T) {
 
 	var reasoning, text strings.Builder
 	resp, err := newStubGen(t, "text/event-stream", body.String()).
-		WithMessages([]*ai.Message{ai.NewUserTextMessage("hi")}).
-		Generate(context.Background(), &ai.ModelRequest{}, func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+		WithMessages([]*genkit.Message{genkit.NewUserTextMessage("hi")}).
+		Generate(context.Background(), &genkit.ModelRequest{}, func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 			reasoning.WriteString(chunk.Reasoning())
 			text.WriteString(chunk.Text())
 			return nil
@@ -373,8 +373,8 @@ func TestGenerateStreamOmitStreamOptions(t *testing.T) {
 		client := openai.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("stub"))
 		_, err := NewModelGenerator(&client, "m").
 			withOmitStreamOptions(omit).
-			WithMessages([]*ai.Message{ai.NewUserTextMessage("hi")}).
-			Generate(context.Background(), &ai.ModelRequest{}, func(context.Context, *ai.ModelResponseChunk) error { return nil })
+			WithMessages([]*genkit.Message{genkit.NewUserTextMessage("hi")}).
+			Generate(context.Background(), &genkit.ModelRequest{}, func(context.Context, *genkit.ModelResponseChunk) error { return nil })
 		srv.Close()
 		if err != nil {
 			t.Fatalf("omit=%v: Generate() error = %v", omit, err)
@@ -407,12 +407,12 @@ func newStubGen(t *testing.T, contentType, body string) *ModelGenerator {
 }
 
 // Regression test for #4683: the streaming path used to leave Request as an
-// empty &ai.ModelRequest{}, so History() dropped every input message.
+// empty &genkit.ModelRequest{}, so History() dropped every input message.
 func TestGeneratePreservesRequest(t *testing.T) {
-	messages := []*ai.Message{
-		ai.NewUserTextMessage("first user turn"),
-		ai.NewModelTextMessage("first model turn"),
-		ai.NewUserTextMessage("second user turn"),
+	messages := []*genkit.Message{
+		genkit.NewUserTextMessage("first user turn"),
+		genkit.NewModelTextMessage("first model turn"),
+		genkit.NewUserTextMessage("second user turn"),
 	}
 
 	const streamBody = `data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","content":"answer"},"finish_reason":null}]}
@@ -428,13 +428,13 @@ data: [DONE]
 		name        string
 		contentType string
 		body        string
-		handleChunk func(context.Context, *ai.ModelResponseChunk) error
+		handleChunk func(context.Context, *genkit.ModelResponseChunk) error
 	}{
-		{"streaming", "text/event-stream", streamBody, func(context.Context, *ai.ModelResponseChunk) error { return nil }},
+		{"streaming", "text/event-stream", streamBody, func(context.Context, *genkit.ModelResponseChunk) error { return nil }},
 		{"complete", "application/json", completeBody, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := &ai.ModelRequest{Messages: messages}
+			req := &genkit.ModelRequest{Messages: messages}
 			resp, err := newStubGen(t, tc.contentType, tc.body).
 				WithMessages(messages).
 				Generate(context.Background(), req, tc.handleChunk)
@@ -452,18 +452,18 @@ data: [DONE]
 }
 
 func TestConvertChatCompletionToModelResponseProviderFinishReasons(t *testing.T) {
-	for finishReason, want := range map[string]ai.FinishReason{
-		"sensitive":                     ai.FinishReasonBlocked,
-		"model_context_window_exceeded": ai.FinishReasonLength,
-		"network_error":                 ai.FinishReasonOther,
-		"insufficient_system_resource":  ai.FinishReasonOther,
+	for finishReason, want := range map[string]genkit.FinishReason{
+		"sensitive":                     genkit.FinishReasonBlocked,
+		"model_context_window_exceeded": genkit.FinishReasonLength,
+		"network_error":                 genkit.FinishReasonOther,
+		"insufficient_system_resource":  genkit.FinishReasonOther,
 		// A gateway reports an upstream provider failure this way, on a 200.
-		"error": ai.FinishReasonOther,
+		"error": genkit.FinishReasonOther,
 		// xAI documents three finish reasons and this is one of them, so an
 		// unmapped end_turn would report ordinary answers as unknown.
-		"end_turn": ai.FinishReasonStop,
+		"end_turn": genkit.FinishReasonStop,
 		// Mistral's name for a generation cut off by the context length.
-		"model_length": ai.FinishReasonLength,
+		"model_length": genkit.FinishReasonLength,
 	} {
 		t.Run(finishReason, func(t *testing.T) {
 			completion := &openai.ChatCompletion{
@@ -486,7 +486,7 @@ func TestConvertChatCompletionToModelResponseProviderFinishReasons(t *testing.T)
 }
 
 // TestConvertUsage pins how each provider's usage maps onto the
-// [ai.GenerationUsage] convention. The OpenAI, xAI, and DeepSeek reasoning
+// [genkit.GenerationUsage] convention. The OpenAI, xAI, and DeepSeek reasoning
 // rows are usage those providers returned live. OpenAI and DeepSeek count reasoning inside completion_tokens, so passing
 // that through beside ThoughtsTokens counted reasoning twice; xAI counts it
 // beside completion_tokens, so subtracting it there would count it never.
@@ -495,17 +495,17 @@ func TestConvertUsage(t *testing.T) {
 		name     string
 		usage    string
 		separate bool
-		want     ai.GenerationUsage
+		want     genkit.GenerationUsage
 	}{
 		{
 			name:  "openai reasoning inside completion",
 			usage: `{"prompt_tokens":4806,"completion_tokens":76,"total_tokens":4882,"prompt_tokens_details":{"cached_tokens":0,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":64,"audio_tokens":0,"accepted_prediction_tokens":0,"rejected_prediction_tokens":0}}`,
-			want:  ai.GenerationUsage{InputTokens: 4806, OutputTokens: 12, ThoughtsTokens: 64, TotalTokens: 4882},
+			want:  genkit.GenerationUsage{InputTokens: 4806, OutputTokens: 12, ThoughtsTokens: 64, TotalTokens: 4882},
 		},
 		{
 			name:  "xai reasoning beside completion",
 			usage: `{"prompt_tokens":5294,"completion_tokens":3,"total_tokens":5508,"prompt_tokens_details":{"text_tokens":5294,"audio_tokens":0,"image_tokens":0,"cached_tokens":5248},"completion_tokens_details":{"reasoning_tokens":211,"audio_tokens":0,"accepted_prediction_tokens":0,"rejected_prediction_tokens":0},"num_sources_used":0}`,
-			want:  ai.GenerationUsage{InputTokens: 5294, OutputTokens: 3, ThoughtsTokens: 211, CachedContentTokens: 5248, TotalTokens: 5508},
+			want:  genkit.GenerationUsage{InputTokens: 5294, OutputTokens: 3, ThoughtsTokens: 211, CachedContentTokens: 5248, TotalTokens: 5508},
 		},
 		{
 			// A stream's final chunk may leave total_tokens out, which takes
@@ -513,27 +513,27 @@ func TestConvertUsage(t *testing.T) {
 			name:     "xai declared, no total",
 			usage:    `{"prompt_tokens":5294,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":5248},"completion_tokens_details":{"reasoning_tokens":211}}`,
 			separate: true,
-			want:     ai.GenerationUsage{InputTokens: 5294, OutputTokens: 3, ThoughtsTokens: 211, CachedContentTokens: 5248, TotalTokens: 5508},
+			want:     genkit.GenerationUsage{InputTokens: 5294, OutputTokens: 3, ThoughtsTokens: 211, CachedContentTokens: 5248, TotalTokens: 5508},
 		},
 		{
 			name:  "deepseek cache hit",
 			usage: `{"prompt_tokens":4826,"completion_tokens":71,"total_tokens":4897,"prompt_tokens_details":{"cached_tokens":4608},"completion_tokens_details":{"reasoning_tokens":67},"prompt_cache_hit_tokens":4608,"prompt_cache_miss_tokens":218}`,
-			want:  ai.GenerationUsage{InputTokens: 4826, OutputTokens: 4, ThoughtsTokens: 67, CachedContentTokens: 4608, TotalTokens: 4897},
+			want:  genkit.GenerationUsage{InputTokens: 4826, OutputTokens: 4, ThoughtsTokens: 67, CachedContentTokens: 4608, TotalTokens: 4897},
 		},
 		{
 			name:  "deepseek cache hit without details",
 			usage: `{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"prompt_cache_hit_tokens":6,"prompt_cache_miss_tokens":4}`,
-			want:  ai.GenerationUsage{InputTokens: 10, OutputTokens: 2, CachedContentTokens: 6, TotalTokens: 12},
+			want:  genkit.GenerationUsage{InputTokens: 10, OutputTokens: 2, CachedContentTokens: 6, TotalTokens: 12},
 		},
 		{
 			name:  "openrouter cache write",
 			usage: `{"prompt_tokens":194,"completion_tokens":2,"total_tokens":196,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":100,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":0}}`,
-			want:  ai.GenerationUsage{InputTokens: 194, OutputTokens: 2, CacheWriteTokens: 100, TotalTokens: 196},
+			want:  genkit.GenerationUsage{InputTokens: 194, OutputTokens: 2, CacheWriteTokens: 100, TotalTokens: 196},
 		},
 		{
 			name:  "no total reported",
 			usage: `{"prompt_tokens":10,"completion_tokens":7,"completion_tokens_details":{"reasoning_tokens":5}}`,
-			want:  ai.GenerationUsage{InputTokens: 10, OutputTokens: 2, ThoughtsTokens: 5, TotalTokens: 17},
+			want:  genkit.GenerationUsage{InputTokens: 10, OutputTokens: 2, ThoughtsTokens: 5, TotalTokens: 17},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -698,8 +698,8 @@ func TestConvertChatCompletionToModelResponseProviderFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convertChatCompletionToModelResponse() error = %v", err)
 	}
-	if resp.FinishReason != ai.FinishReasonOther {
-		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonOther)
+	if resp.FinishReason != genkit.FinishReasonOther {
+		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonOther)
 	}
 	if want := "Provider returned error"; resp.FinishMessage != want {
 		t.Errorf("FinishMessage = %q, want %q so the caller can tell a failure from an answer",
@@ -744,8 +744,8 @@ func TestConvertChatCompletionToModelResponseErrorBesideStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convertChatCompletionToModelResponse() error = %v", err)
 	}
-	if resp.FinishReason != ai.FinishReasonStop {
-		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonStop)
+	if resp.FinishReason != genkit.FinishReasonStop {
+		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonStop)
 	}
 	if resp.FinishMessage != "" {
 		t.Errorf("FinishMessage = %q, want empty on a choice that finished cleanly", resp.FinishMessage)
@@ -809,11 +809,11 @@ func TestGenerateStreamReportsUsage(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	client := openai.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("stub"))
-	messages := []*ai.Message{ai.NewUserTextMessage("hi")}
+	messages := []*genkit.Message{genkit.NewUserTextMessage("hi")}
 	resp, err := NewModelGenerator(&client, "test-model").
 		WithMessages(messages).
-		Generate(context.Background(), &ai.ModelRequest{Messages: messages},
-			func(context.Context, *ai.ModelResponseChunk) error { return nil })
+		Generate(context.Background(), &genkit.ModelRequest{Messages: messages},
+			func(context.Context, *genkit.ModelResponseChunk) error { return nil })
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -861,11 +861,11 @@ func TestGenerateStreamReportsCitations(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	client := openai.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("stub"))
-	messages := []*ai.Message{ai.NewUserTextMessage("what is new?")}
+	messages := []*genkit.Message{genkit.NewUserTextMessage("what is new?")}
 	resp, err := NewModelGenerator(&client, "grok-4.6").
 		WithMessages(messages).
-		Generate(context.Background(), &ai.ModelRequest{Messages: messages},
-			func(context.Context, *ai.ModelResponseChunk) error { return nil })
+		Generate(context.Background(), &genkit.ModelRequest{Messages: messages},
+			func(context.Context, *genkit.ModelResponseChunk) error { return nil })
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -875,8 +875,8 @@ func TestGenerateStreamReportsCitations(t *testing.T) {
 	if want := []any{"https://x.ai"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("custom[citations] = %#v, want %#v", got, want)
 	}
-	if resp.FinishReason != ai.FinishReasonStop {
-		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonStop)
+	if resp.FinishReason != genkit.FinishReasonStop {
+		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonStop)
 	}
 }
 
@@ -902,17 +902,17 @@ func TestGenerateStreamReportsProviderFailure(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	client := openai.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("stub"))
-	messages := []*ai.Message{ai.NewUserTextMessage("hi")}
+	messages := []*genkit.Message{genkit.NewUserTextMessage("hi")}
 	resp, err := NewModelGenerator(&client, "openai/gpt-5").
 		WithMessages(messages).
-		Generate(context.Background(), &ai.ModelRequest{Messages: messages},
-			func(context.Context, *ai.ModelResponseChunk) error { return nil })
+		Generate(context.Background(), &genkit.ModelRequest{Messages: messages},
+			func(context.Context, *genkit.ModelResponseChunk) error { return nil })
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
-	if resp.FinishReason != ai.FinishReasonOther {
-		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonOther)
+	if resp.FinishReason != genkit.FinishReasonOther {
+		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonOther)
 	}
 	if want := "Provider returned error"; resp.FinishMessage != want {
 		t.Errorf("FinishMessage = %q, want %q carried out of the stream", resp.FinishMessage, want)
@@ -970,12 +970,12 @@ func TestGenerateStreamTopLevelFailureEndsStream(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			client := openai.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("stub"))
-			messages := []*ai.Message{ai.NewUserTextMessage("hi")}
+			messages := []*genkit.Message{genkit.NewUserTextMessage("hi")}
 			var streamed strings.Builder
 			resp, err := NewModelGenerator(&client, "openai/gpt-5").
 				WithMessages(messages).
-				Generate(context.Background(), &ai.ModelRequest{Messages: messages},
-					func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+				Generate(context.Background(), &genkit.ModelRequest{Messages: messages},
+					func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 						streamed.WriteString(chunk.Text())
 						return nil
 					})
@@ -1010,11 +1010,11 @@ func TestGenerateStreamTopLevelFailureEndsStream(t *testing.T) {
 }
 
 func TestWithMessagesPreservesReasoningContent(t *testing.T) {
-	g := newGen().WithMessages([]*ai.Message{{
-		Role: ai.RoleModel,
-		Content: []*ai.Part{
-			ai.NewReasoningPart("Think carefully.", nil),
-			ai.NewTextPart("Final answer"),
+	g := newGen().WithMessages([]*genkit.Message{{
+		Role: genkit.RoleModel,
+		Content: []*genkit.Part{
+			genkit.NewReasoningPart("Think carefully.", nil),
+			genkit.NewTextPart("Final answer"),
 		},
 	}})
 	if g.err != nil {
@@ -1075,23 +1075,23 @@ data: [DONE]
 		{"complete null", "application/json", completeBody(`null`), false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var handleChunk func(context.Context, *ai.ModelResponseChunk) error
+			var handleChunk func(context.Context, *genkit.ModelResponseChunk) error
 			if tc.stream {
-				handleChunk = func(context.Context, *ai.ModelResponseChunk) error { return nil }
+				handleChunk = func(context.Context, *genkit.ModelResponseChunk) error { return nil }
 			}
-			user := ai.NewUserTextMessage("Read notes.txt")
-			req := &ai.ModelRequest{Messages: []*ai.Message{user}}
+			user := genkit.NewUserTextMessage("Read notes.txt")
+			req := &genkit.ModelRequest{Messages: []*genkit.Message{user}}
 			resp, err := newStubGen(t, tc.contentType, tc.body).
 				WithMessages(req.Messages).
 				Generate(context.Background(), req, handleChunk)
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
-			if got := slices.ContainsFunc(resp.Message.Content, (*ai.Part).IsReasoning); got != tc.wantReasoning {
+			if got := slices.ContainsFunc(resp.Message.Content, (*genkit.Part).IsReasoning); got != tc.wantReasoning {
 				t.Fatalf("response has a reasoning part = %v, want %v (content %#v)", got, tc.wantReasoning, resp.Message.Content)
 			}
 
-			g := newGen().WithMessages([]*ai.Message{user, resp.Message})
+			g := newGen().WithMessages([]*genkit.Message{user, resp.Message})
 			if g.err != nil {
 				t.Fatalf("WithMessages() error = %v", g.err)
 			}
@@ -1112,27 +1112,27 @@ data: [DONE]
 }
 
 func TestWithMessagesSkipsNilMessagesAndParts(t *testing.T) {
-	g := newGen().WithMessages([]*ai.Message{
+	g := newGen().WithMessages([]*genkit.Message{
 		nil,
 		{
-			Role:    ai.RoleSystem,
-			Content: []*ai.Part{nil, ai.NewTextPart("System prompt")},
+			Role:    genkit.RoleSystem,
+			Content: []*genkit.Part{nil, genkit.NewTextPart("System prompt")},
 		},
 		{
-			Role: ai.RoleModel,
-			Content: []*ai.Part{
+			Role: genkit.RoleModel,
+			Content: []*genkit.Part{
 				nil,
-				ai.NewReasoningPart("Reasoning", nil),
-				ai.NewTextPart("Answer"),
+				genkit.NewReasoningPart("Reasoning", nil),
+				genkit.NewTextPart("Answer"),
 			},
 		},
 		{
-			Role:    ai.RoleTool,
-			Content: []*ai.Part{nil},
+			Role:    genkit.RoleTool,
+			Content: []*genkit.Part{nil},
 		},
 		{
-			Role:    ai.RoleUser,
-			Content: []*ai.Part{nil, ai.NewTextPart("Question")},
+			Role:    genkit.RoleUser,
+			Content: []*genkit.Part{nil, genkit.NewTextPart("Question")},
 		},
 	})
 	if g.err != nil {
@@ -1151,56 +1151,56 @@ func TestWithMessagesMediaParts(t *testing.T) {
 	tests := []struct {
 		name       string
 		mediaTypes []string
-		part       *ai.Part
+		part       *genkit.Part
 		want       string
 	}{
 		{
 			name: "image data URI",
-			part: ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+			part: genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
 			want: `{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}`,
 		},
 		{
 			name: "remote media of no type stays an image",
-			part: ai.NewMediaPart("", "https://example.com/cat"),
+			part: genkit.NewMediaPart("", "https://example.com/cat"),
 			want: `{"type":"image_url","image_url":{"url":"https://example.com/cat"}}`,
 		},
 		{
 			name: "wav",
-			part: ai.NewMediaPart("audio/x-wav", "data:audio/x-wav;base64,UklGRg=="),
+			part: genkit.NewMediaPart("audio/x-wav", "data:audio/x-wav;base64,UklGRg=="),
 			want: `{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"wav"}}`,
 		},
 		{
 			name: "mpeg",
-			part: ai.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQz"),
+			part: genkit.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQz"),
 			want: `{"type":"input_audio","input_audio":{"data":"SUQz","format":"mp3"}}`,
 		},
 		{
 			name: "pdf typed by its data URI",
-			part: ai.NewMediaPart("", pdf),
+			part: genkit.NewMediaPart("", pdf),
 			want: `{"type":"file","file":{"file_data":"` + pdf + `","filename":"file.pdf"}}`,
 		},
 		{
 			name: "plain data URI is sent as base64",
-			part: ai.NewMediaPart("text/plain", "data:text/plain,hi"),
+			part: genkit.NewMediaPart("text/plain", "data:text/plain,hi"),
 			want: `{"type":"file","file":{"file_data":"data:text/plain;base64,aGk=","filename":"file.txt"}}`,
 		},
 		{
 			name:       "empty media types accept every type",
 			mediaTypes: []string{},
-			part:       ai.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQz"),
+			part:       genkit.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQz"),
 			want:       `{"type":"input_audio","input_audio":{"data":"SUQz","format":"mp3"}}`,
 		},
 		{
 			name:       "accepted by a wildcard",
 			mediaTypes: []string{"image/*", "application/pdf"},
-			part:       ai.NewMediaPart("application/pdf", pdf),
+			part:       genkit.NewMediaPart("application/pdf", pdf),
 			want:       `{"type":"file","file":{"file_data":"` + pdf + `","filename":"file.pdf"}}`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g := newGen().withMediaTypes(tt.mediaTypes).WithMessages([]*ai.Message{
-				ai.NewUserMessage(tt.part),
+			g := newGen().withMediaTypes(tt.mediaTypes).WithMessages([]*genkit.Message{
+				genkit.NewUserMessage(tt.part),
 			})
 			if g.err != nil {
 				t.Fatalf("WithMessages() error = %v", g.err)
@@ -1230,26 +1230,26 @@ func TestWithMessagesRejectsUnsendableMedia(t *testing.T) {
 	tests := []struct {
 		name       string
 		mediaTypes []string
-		part       *ai.Part
+		part       *genkit.Part
 	}{
 		{
 			name: "remote pdf",
-			part: ai.NewMediaPart("application/pdf", "https://example.com/doc.pdf"),
+			part: genkit.NewMediaPart("application/pdf", "https://example.com/doc.pdf"),
 		},
 		{
 			name: "video",
-			part: ai.NewMediaPart("video/mp4", "data:video/mp4;base64,AAAA"),
+			part: genkit.NewMediaPart("video/mp4", "data:video/mp4;base64,AAAA"),
 		},
 		{
 			name:       "type the provider does not read",
 			mediaTypes: []string{"image/*"},
-			part:       ai.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="),
+			part:       genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g := newGen().withMediaTypes(tt.mediaTypes).WithMessages([]*ai.Message{
-				ai.NewUserMessage(tt.part),
+			g := newGen().withMediaTypes(tt.mediaTypes).WithMessages([]*genkit.Message{
+				genkit.NewUserMessage(tt.part),
 			})
 			if got := status.Of(g.err); got != status.InvalidArgument {
 				t.Errorf("WithMessages() error = %v, want INVALID_ARGUMENT", g.err)
@@ -1307,17 +1307,17 @@ func TestWithParams(t *testing.T) {
 }
 
 // Only text parts become message content. A data part carries a blob, so
-// concatenating it would put base64 on the wire; this matches [ai.Message.Text].
+// concatenating it would put base64 on the wire; this matches [genkit.Message.Text].
 func TestConcatenateContentSkipsNonTextParts(t *testing.T) {
-	parts := []*ai.Part{
+	parts := []*genkit.Part{
 		nil,
-		ai.NewTextPart("visible"),
-		ai.NewReasoningPart("thought", nil),
+		genkit.NewTextPart("visible"),
+		genkit.NewReasoningPart("thought", nil),
 		nil,
 		// Data and media parts carry their payload on Data (not Text) and must
 		// not contribute to concatenated text.
-		ai.NewDataPart(map[string]any{"some": "data"}),
-		ai.NewMediaPart("image/png", "data:image/png;base64,AAAA"),
+		genkit.NewDataPart(map[string]any{"some": "data"}),
+		genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA"),
 	}
 	if got := concatenateTextContent(parts); got != "visible" {
 		t.Errorf("concatenateTextContent() = %q, want %q", got, "visible")
@@ -1328,10 +1328,10 @@ func TestConcatenateContentSkipsNonTextParts(t *testing.T) {
 }
 
 func TestWithToolChoice(t *testing.T) {
-	for _, toolChoice := range []ai.ToolChoice{
-		ai.ToolChoiceAuto,
-		ai.ToolChoiceNone,
-		ai.ToolChoiceRequired,
+	for _, toolChoice := range []genkit.ToolChoice{
+		genkit.ToolChoiceAuto,
+		genkit.ToolChoiceNone,
+		genkit.ToolChoiceRequired,
 	} {
 		t.Run(string(toolChoice), func(t *testing.T) {
 			g := newGen().WithToolChoice(toolChoice)
@@ -1349,7 +1349,7 @@ func TestWithToolChoice(t *testing.T) {
 }
 
 func TestWithToolChoiceRejectsUnsupportedValue(t *testing.T) {
-	g := newGen().WithToolChoice(ai.ToolChoice("sometimes"))
+	g := newGen().WithToolChoice(genkit.ToolChoice("sometimes"))
 	if g.err == nil {
 		t.Fatal("WithToolChoice() error = nil, want unsupported tool choice error")
 	}
@@ -1358,7 +1358,7 @@ func TestWithToolChoiceRejectsUnsupportedValue(t *testing.T) {
 // TestWithTools_StrictDefaultsOff verifies the default behavior of sending
 // strict: false to OpenAI when the tool has no strict metadata.
 func TestWithTools_StrictDefaultsOff(t *testing.T) {
-	g := newGen().WithTools([]*ai.ToolDefinition{
+	g := newGen().WithTools([]*genkit.ToolDefinition{
 		{
 			Name:        "ping",
 			Description: "ping",
@@ -1383,7 +1383,7 @@ func TestWithTools_StrictDefaultsOff(t *testing.T) {
 // TestWithTools_StrictOptIn verifies a tool with Metadata["strict"]=true is
 // sent with Strict=true and additionalProperties: false applied recursively.
 func TestWithTools_StrictOptIn(t *testing.T) {
-	g := newGen().WithTools([]*ai.ToolDefinition{
+	g := newGen().WithTools([]*genkit.ToolDefinition{
 		{
 			Name:        "weather",
 			Description: "get weather",
@@ -1421,7 +1421,7 @@ func TestWithTools_StrictOptIn(t *testing.T) {
 // TestWithTools_StrictExplicitFalse verifies an explicit opt-out matches the
 // default: Strict=false and the schema is not enforced.
 func TestWithTools_StrictExplicitFalse(t *testing.T) {
-	g := newGen().WithTools([]*ai.ToolDefinition{
+	g := newGen().WithTools([]*genkit.ToolDefinition{
 		{
 			Name:        "ping",
 			Description: "ping",
@@ -1448,13 +1448,13 @@ func TestWithTools_StrictDoesNotMutateCallerSchema(t *testing.T) {
 		"type":       "object",
 		"properties": map[string]any{"msg": map[string]any{"type": "string"}},
 	}
-	def := &ai.ToolDefinition{
+	def := &genkit.ToolDefinition{
 		Name:        "ping",
 		Description: "ping",
 		InputSchema: original,
 		Metadata:    map[string]any{"strict": true},
 	}
-	newGen().WithTools([]*ai.ToolDefinition{def})
+	newGen().WithTools([]*genkit.ToolDefinition{def})
 	if _, present := original["additionalProperties"]; present {
 		t.Errorf("caller schema was mutated: additionalProperties leaked into original input schema")
 	}
@@ -1550,10 +1550,10 @@ func TestGenerateOmitsManagedFieldsOnTheWire(t *testing.T) {
 	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
 	_, err := NewModelGenerator(&client, "test-model").
 		WithParams(managedFieldParams()).
-		WithMessages([]*ai.Message{ai.NewUserTextMessage("hello")}).
+		WithMessages([]*genkit.Message{genkit.NewUserTextMessage("hello")}).
 		WithTools(nil).
 		WithToolChoice("").
-		Generate(context.Background(), &ai.ModelRequest{}, nil)
+		Generate(context.Background(), &genkit.ModelRequest{}, nil)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -1580,8 +1580,8 @@ func TestGenerateOmitsManagedFieldsOnTheWire(t *testing.T) {
 // restate the default and some compatible endpoints reject the parameter.
 func TestApplyResponseFormatHonorsDeclaredOutputs(t *testing.T) {
 	client := openai.NewClient()
-	jsonOutput := &ai.ModelOutputConfig{Format: "json"}
-	schemaOutput := &ai.ModelOutputConfig{
+	jsonOutput := &genkit.ModelOutputConfig{Format: "json"}
+	schemaOutput := &genkit.ModelOutputConfig{
 		Format: "json",
 		Schema: map[string]any{"type": "object"},
 	}
@@ -1612,7 +1612,7 @@ func TestApplyResponseFormatHonorsDeclaredOutputs(t *testing.T) {
 
 	// OpenAI accepts only an object at the schema root, so an array or enum
 	// schema goes out only to a model that declares the format.
-	enumOutput := &ai.ModelOutputConfig{
+	enumOutput := &genkit.ModelOutputConfig{
 		Format:      "enum",
 		Constrained: true,
 		Schema:      map[string]any{"type": "string", "enum": []any{"red", "green"}},
@@ -1630,22 +1630,22 @@ func TestApplyResponseFormatHonorsDeclaredOutputs(t *testing.T) {
 
 	// A model that constrains output only without tools answers in JSON at
 	// once under JSON mode and never calls the tools.
-	tools := []*ai.ToolDefinition{{Name: "t", InputSchema: map[string]any{"type": "object"}}}
+	tools := []*genkit.ToolDefinition{{Name: "t", InputSchema: map[string]any{"type": "object"}}}
 	g = NewModelGenerator(&client, "m").WithOutputFormats([]string{"text", "json"}).WithTools(tools)
-	g.constrained = ai.ConstrainedSupportNoTools
+	g.constrained = genkit.ConstrainedSupportNoTools
 	g.applyResponseFormat(jsonOutput)
 	if g.request.ResponseFormat.OfJSONObject != nil {
 		t.Error("no-tools model with tools: json_object should be dropped")
 	}
 	g = NewModelGenerator(&client, "m").WithOutputFormats([]string{"text", "json"}).WithTools(tools)
-	g.constrained = ai.ConstrainedSupportAll
+	g.constrained = genkit.ConstrainedSupportAll
 	g.applyResponseFormat(jsonOutput)
 	if g.request.ResponseFormat.OfJSONObject == nil {
 		t.Error("model constrained alongside tools: json_object should be sent")
 	}
 
 	g = NewModelGenerator(&client, "m")
-	g.applyResponseFormat(&ai.ModelOutputConfig{Format: "text"})
+	g.applyResponseFormat(&genkit.ModelOutputConfig{Format: "text"})
 	if g.request.ResponseFormat.OfText != nil {
 		t.Error("the text format should send nothing")
 	}

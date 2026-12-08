@@ -29,8 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 func main() {
@@ -89,7 +88,7 @@ func main() {
 		logger.FromContext(ctx).Error("failed to list GitHub tools", "error", err)
 		os.Exit(1)
 	}
-	var toolRefs []ai.ToolArg
+	var toolRefs []genkit.ToolArg
 	for _, t := range tools {
 		toolRefs = append(toolRefs, t)
 	}
@@ -112,10 +111,10 @@ Always pass owner='%s' repo='%s' pull_number='%d'.`,
 
 	m := genkit.LookupModel(g, "googleai/gemini-flash-latest")
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithPrompt(prompt),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
+		genkit.WithModel(m),
+		genkit.WithPrompt(prompt),
+		genkit.WithTools(toolRefs...),
+		genkit.WithToolChoice(genkit.ToolChoiceAuto),
 	)
 	if err != nil {
 		logger.FromContext(ctx).Error("generation failed", "error", err)

@@ -16,23 +16,10 @@
 
 package base
 
-// RegistrySealed is embedded in core.Registry so that only this module can
-// implement it: its method is unexported here, and code outside the module
-// cannot import this package to embed [RegistrySeal]. Genkit can then add a
-// method to the registry in a minor release.
-type RegistrySealed interface {
-	sealedRegistry()
-}
-
-// RegistrySeal implements [RegistrySealed]. The registry implementation
-// embeds it.
-type RegistrySeal struct{}
-
-func (RegistrySeal) sealedRegistry() {}
-
-// Registerable is implemented by Genkit primitives that bind to a registry and
-// register one or more keys (for example, a background action's start, check,
-// and cancel keys, or a tool's tool.v2 and tool keys).
+// Registerable is implemented by Genkit primitives that bind to a Genkit
+// instance and register one or more keys (for example, a background action's
+// start, check, and cancel keys, a tool's tool.v2 and tool keys, or an agent's
+// companion actions).
 //
 // Its method is unexported here so registration never appears in public godoc
 // or public interfaces. First-party primitive structs satisfy it by embedding

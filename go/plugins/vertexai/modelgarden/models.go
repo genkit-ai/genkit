@@ -20,7 +20,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // resolveVertexMaasEnv resolves project and location from explicit arguments
@@ -72,7 +72,7 @@ const vertexLabel = "Vertex AI"
 // Keep this list updated since models cannot be dynamically listed if we are
 // authenticating with Google Credentials. Keys must be Vertex AI publisher
 // model IDs, not Anthropic API date-versioned IDs.
-var AnthropicModels = map[string]ai.ModelOptions{
+var AnthropicModels = map[string]genkit.ModelOptions{
 	"claude-opus-4-7": {
 		Label:    "Claude Opus 4.7",
 		Supports: &multimodal,
@@ -132,7 +132,7 @@ var AnthropicModels = map[string]ai.ModelOptions{
 	"claude-3-haiku": {
 		Label:    "Claude 3 Haiku",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-opus": {
 		Label:    "Claude 3 Opus",
@@ -145,49 +145,49 @@ var AnthropicModels = map[string]ai.ModelOptions{
 	"claude-opus-4@20250514": {
 		Label:    "Claude Opus 4",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-sonnet-4@20250514": {
 		Label:    "Claude Sonnet 4",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-7-sonnet@20250219": {
 		Label:    "Claude 3.7 Sonnet",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-5-sonnet-v2@20241022": {
 		Label:    "Claude 3.5 Sonnet",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-5-sonnet@20240620": {
 		Label:    "Claude 3.5 Sonnet",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-sonnet@20240229": {
 		Label:    "Claude 3 Sonnet",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-haiku@20240307": {
 		Label:    "Claude 3 Haiku",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"claude-3-opus@20240229": {
 		Label:    "Claude 3 Opus",
 		Supports: &multimodal,
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 }
 
 // LlamaModels lists the Meta Llama models available through Vertex AI Model Garden
 // as Model-as-a-Service (MaaS) endpoints. These models are served via an
 // OpenAI-compatible API.
-var LlamaModels = map[string]ai.ModelOptions{
+var LlamaModels = map[string]genkit.ModelOptions{
 	"meta/llama-4-maverick-17b-128e-instruct-maas": {
 		Label:    "Llama 4 Maverick 17B 128E Instruct",
 		Supports: &multimodal,
@@ -211,7 +211,7 @@ var LlamaModels = map[string]ai.ModelOptions{
 // field; the Mistral plugin's HTTP transport assembles those URLs. The
 // "mistralai/" prefix is still accepted by MistralModel as a convenience for
 // callers used to the publisher-qualified form.
-var MistralModels = map[string]ai.ModelOptions{
+var MistralModels = map[string]genkit.ModelOptions{
 	"mistral-medium-3": {
 		Label:    "Mistral Medium 3",
 		Supports: &basicText,

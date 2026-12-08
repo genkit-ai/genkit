@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package firebasex provides experimental Firebase integrations for Genkit's agent
-// runtime (see [github.com/genkit-ai/genkit-go/v2/ai/exp]).
+// runtime (see [github.com/genkit-ai/genkit-go/v2/exp]).
 //
 // The [FirestoreSessionStore] persists agent session snapshots in Cloud
 // Firestore. It resolves its Firestore client from the Firebase plugin
@@ -36,11 +36,11 @@
 //	// handle err
 //
 //	agent := genkitx.DefineAgent(g, "assistant",
-//		aix.InlinePrompt{
-//			ai.WithModelName("googleai/gemini-flash-latest"),
-//			ai.WithSystem("You are a helpful assistant."),
+//		genkitx.InlinePrompt{
+//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithSystem("You are a helpful assistant."),
 //		},
-//		aix.WithSessionStore(store),
+//		genkitx.WithSessionStore(store),
 //	)
 //
 // APIs in this package are under active development and may change in any minor
@@ -63,8 +63,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // Document "kind" values for a snapshot document.
@@ -77,12 +77,12 @@ const (
 // conformance suite skips the checks for a capability a store lacks, so losing
 // one would otherwise go unnoticed.
 var (
-	_ aix.SessionStore[any]           = (*FirestoreSessionStore[any])(nil)
-	_ aix.SnapshotMetadataReader[any] = (*FirestoreSessionStore[any])(nil)
-	_ aix.SnapshotSubscriber          = (*FirestoreSessionStore[any])(nil)
+	_ genkitx.SessionStore[any]           = (*FirestoreSessionStore[any])(nil)
+	_ genkitx.SnapshotMetadataReader[any] = (*FirestoreSessionStore[any])(nil)
+	_ genkitx.SnapshotSubscriber          = (*FirestoreSessionStore[any])(nil)
 )
 
-// FirestoreSessionStore is a Firestore-backed [aix.SessionStore] that persists
+// FirestoreSessionStore is a Firestore-backed [genkitx.SessionStore] that persists
 // session snapshots as incremental JSON Patch diffs anchored to periodic,
 // sharded full-state checkpoints.
 //
@@ -112,8 +112,8 @@ var (
 // shard count grows with the state's size; tune [WithCheckpointInterval] to
 // trade per-save diff reads against checkpoint write amplification.
 //
-// It implements [aix.SessionStore], [aix.SessionDeleter] and
-// [aix.SnapshotSubscriber]; the last uses Firestore's native real-time listener, so an abort committed by one
+// It implements [genkitx.SessionStore], [genkitx.SessionDeleter] and
+// [genkitx.SnapshotSubscriber]; the last uses Firestore's native real-time listener, so an abort committed by one
 // process is observed by the process running the detached turn even across
 // instances.
 type FirestoreSessionStore[State any] struct {
@@ -130,7 +130,7 @@ type FirestoreSessionStore[State any] struct {
 // [github.com/genkit-ai/genkit-go/plugins/firebase/exp.NewFirestoreStreamManager].
 //
 // The State type parameter is the user-defined custom-state type carried in
-// [aix.SessionState.Custom]; it must be JSON-serializable.
+// [genkitx.SessionState.Custom]; it must be JSON-serializable.
 func NewFirestoreSessionStore[State any](ctx context.Context, g *genkit.Genkit, opts ...SessionStoreOption) (*FirestoreSessionStore[State], error) {
 	client, err := resolveFirestoreClient(ctx, g)
 	if err != nil {
@@ -227,7 +227,7 @@ type snapshotDoc struct {
 	// document (inclusive); empty for a checkpoint. Applying these patches in
 	// order onto the checkpoint's state materializes this document's state.
 	SegmentPath []string `firestore:"segmentPath,omitempty"`
-	// StatePatch is a JSON-encoded [aix.JSONPatch], set only for kind "diff".
+	// StatePatch is a JSON-encoded [genkitx.JSONPatch], set only for kind "diff".
 	StatePatch []byte `firestore:"statePatch,omitempty"`
 }
 
@@ -242,7 +242,7 @@ type shardDoc struct {
 // reconstruct it, so a by-session lookup is one pointer read plus one batched
 // GetAll. It deliberately caches no state, so it can never approach the 1 MiB
 // limit no matter how long the session grows. "Latest" is the greatest
-// CreatedAt (ties broken by snapshot ID), matching the [aix.SnapshotReader]
+// CreatedAt (ties broken by snapshot ID), matching the [genkitx.SnapshotReader]
 // contract.
 type pointerDoc struct {
 	CurrentSnapshotID    string    `firestore:"currentSnapshotId"`
@@ -353,11 +353,11 @@ func directGet(ctx context.Context) docGetter {
 // reconstruction runs inside a read-only transaction so the snapshot's
 // checkpoint shards and diff segment are read at one consistent point, never a
 // mix of pre- and post-checkpoint-rewrite chunks.
-func (s *FirestoreSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[State], error) {
 	if snapshotID == "" {
 		return nil, nil
 	}
-	return s.readInTx(ctx, "GetSnapshot", func(tx *firestore.Transaction, prefix string) (*aix.SessionSnapshot[State], error) {
+	return s.readInTx(ctx, "GetSnapshot", func(tx *firestore.Transaction, prefix string) (*genkitx.SessionSnapshot[State], error) {
 		doc, state, ok, err := s.reconstruct(tx, prefix, snapshotID)
 		if err != nil || !ok {
 			return nil, err
@@ -367,15 +367,15 @@ func (s *FirestoreSessionStore[State]) GetSnapshot(ctx context.Context, snapshot
 }
 
 // GetLatestSnapshot returns the session's most recently created snapshot
-// regardless of status, per the [aix.SnapshotReader.GetLatestSnapshot]
+// regardless of status, per the [genkitx.SnapshotReader.GetLatestSnapshot]
 // contract. It reads the session's pointer document (which tracks the
 // greatest-CreatedAt snapshot, ties broken by snapshot ID) and reconstructs from
 // the pointer's cached checkpoint metadata.
-func (s *FirestoreSessionStore[State]) GetLatestSnapshot(ctx context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) GetLatestSnapshot(ctx context.Context, sessionID string) (*genkitx.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("firebase: FirestoreSessionStore.GetLatestSnapshot: session ID is empty")
 	}
-	return s.readInTx(ctx, "GetLatestSnapshot", func(tx *firestore.Transaction, prefix string) (*aix.SessionSnapshot[State], error) {
+	return s.readInTx(ctx, "GetLatestSnapshot", func(tx *firestore.Transaction, prefix string) (*genkitx.SessionSnapshot[State], error) {
 		pointer, err := s.readPointer(tx.Get, prefix, sessionID)
 		if err != nil || pointer == nil {
 			return nil, err
@@ -391,12 +391,12 @@ func (s *FirestoreSessionStore[State]) GetLatestSnapshot(ctx context.Context, se
 // readInTx runs lookup inside a read-only transaction, so every document it
 // reads is seen at one consistent point, and wraps failures with op, the
 // exported method's name. A nil row from lookup is a miss.
-func (s *FirestoreSessionStore[State]) readInTx(ctx context.Context, op string, lookup func(tx *firestore.Transaction, prefix string) (*aix.SessionSnapshot[State], error)) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) readInTx(ctx context.Context, op string, lookup func(tx *firestore.Transaction, prefix string) (*genkitx.SessionSnapshot[State], error)) (*genkitx.SessionSnapshot[State], error) {
 	prefix, err := s.prefixFor(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("firebase: FirestoreSessionStore.%s: %w", op, err)
 	}
-	var result *aix.SessionSnapshot[State]
+	var result *genkitx.SessionSnapshot[State]
 	err = s.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		result = nil
 		snap, err := lookup(tx, prefix)
@@ -444,12 +444,12 @@ func (s *FirestoreSessionStore[State]) readDoc(get docGetter, prefix, id string)
 }
 
 // GetSnapshotMetadata retrieves a snapshot's document without reconstructing
-// its state, per [aix.SnapshotMetadataReader]: one document read in place of
+// its state, per [genkitx.SnapshotMetadataReader]: one document read in place of
 // the checkpoint shards and diff chain a full read materializes, and no
 // transaction around it, since a single document read is atomic on its own
 // and a transaction would only add its begin and commit round trips. Returns
 // nil if not found.
-func (s *FirestoreSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) GetSnapshotMetadata(ctx context.Context, snapshotID string) (*genkitx.SessionSnapshot[State], error) {
 	if snapshotID == "" {
 		return nil, nil
 	}
@@ -466,12 +466,12 @@ func (s *FirestoreSessionStore[State]) GetSnapshotMetadata(ctx context.Context, 
 
 // GetLatestSnapshotMetadata resolves the session's latest row through its
 // pointer and reads that row's document without reconstructing its state, per
-// [aix.SnapshotMetadataReader]. Two single-document reads, outside any
+// [genkitx.SnapshotMetadataReader]. Two single-document reads, outside any
 // transaction: a read that lands just before the pointer advances answers
 // with the row that was the latest at that moment, which is all any read can
 // promise, and a row the pointer names but that is gone reads as a miss, as
 // it would inside a transaction.
-func (s *FirestoreSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Context, sessionID string) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Context, sessionID string) (*genkitx.SessionSnapshot[State], error) {
 	if sessionID == "" {
 		return nil, errors.New("firebase: FirestoreSessionStore.GetLatestSnapshotMetadata: session ID is empty")
 	}
@@ -495,7 +495,7 @@ func (s *FirestoreSessionStore[State]) GetLatestSnapshotMetadata(ctx context.Con
 
 // metadataAt reads one snapshot document outside any transaction and converts
 // it without its state. Returns nil if the document does not exist.
-func (s *FirestoreSessionStore[State]) metadataAt(ctx context.Context, prefix, id string) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) metadataAt(ctx context.Context, prefix, id string) (*genkitx.SessionSnapshot[State], error) {
 	doc, ok, err := s.readDoc(directGet(ctx), prefix, id)
 	if err != nil || !ok {
 		return nil, err
@@ -566,13 +566,13 @@ func (s *FirestoreSessionStore[State]) reconstructFrom(tx *firestore.Transaction
 		if err := segSnap.DataTo(&d); err != nil {
 			return snapshotDoc{}, nil, false, fmt.Errorf("decode diff %q: %w", segSnap.Ref.ID, err)
 		}
-		var patch aix.JSONPatch
+		var patch genkitx.JSONPatch
 		if len(d.StatePatch) > 0 {
 			if err := decodeExact(d.StatePatch, &patch); err != nil {
 				return snapshotDoc{}, nil, false, fmt.Errorf("unmarshal patch %q: %w", d.SnapshotID, err)
 			}
 		}
-		state, err = aix.ApplyPatch(state, patch)
+		state, err = genkitx.ApplyPatch(state, patch)
 		if err != nil {
 			return snapshotDoc{}, nil, false, fmt.Errorf("apply patch %q: %w", d.SnapshotID, err)
 		}
@@ -650,15 +650,15 @@ func (s *FirestoreSessionStore[State]) readTombstone(get docGetter, prefix, sess
 // --- Writes ---
 
 // SaveSnapshot atomically reads the snapshot at id (if any), applies fn, and
-// persists the result. See [aix.SnapshotWriter] for the full contract. The
+// persists the result. See [genkitx.SnapshotWriter] for the full contract. The
 // read-modify-write runs inside a Firestore transaction, which may re-run fn on
 // contention; fn must therefore be free of side effects, as the contract
 // requires.
 func (s *FirestoreSessionStore[State]) SaveSnapshot(
 	ctx context.Context,
 	id string,
-	fn func(existing *aix.SessionSnapshot[State]) (*aix.SessionSnapshot[State], error),
-) (*aix.SessionSnapshot[State], error) {
+	fn func(existing *genkitx.SessionSnapshot[State]) (*genkitx.SessionSnapshot[State], error),
+) (*genkitx.SessionSnapshot[State], error) {
 	if id == "" {
 		id = uuid.New().String()
 	}
@@ -667,7 +667,7 @@ func (s *FirestoreSessionStore[State]) SaveSnapshot(
 		return nil, fmt.Errorf("firebase: FirestoreSessionStore.SaveSnapshot: %w", err)
 	}
 
-	var persisted *aix.SessionSnapshot[State]
+	var persisted *genkitx.SessionSnapshot[State]
 	err = s.client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		// Reset on every (re-)run: a prior attempt may have set this before the
 		// transaction was retried under contention.
@@ -679,7 +679,7 @@ func (s *FirestoreSessionStore[State]) SaveSnapshot(
 		if err != nil {
 			return err
 		}
-		var current *aix.SessionSnapshot[State]
+		var current *genkitx.SessionSnapshot[State]
 		if existingOK {
 			current, err = s.toSnapshot(existingDoc, existingState)
 			if err != nil {
@@ -708,11 +708,11 @@ func (s *FirestoreSessionStore[State]) SaveSnapshot(
 			// per-session pointer by session ID and cannot persist a session-less
 			// row. The runtime stamps a session ID on every row it writes, so an
 			// empty one indicates misuse. Matches the other session stores.
-			return status.Errorf(aix.ErrSessionIDRequired, "FirestoreSessionStore requires sessionId to be set on the snapshot")
+			return status.Errorf(genkitx.ErrSessionIDRequired, "FirestoreSessionStore requires sessionId to be set on the snapshot")
 		}
 		next.SessionID = sessionID
 		if next.Status == "" {
-			next.Status = aix.SnapshotStatusCompleted
+			next.Status = genkitx.SnapshotStatusCompleted
 		}
 
 		// Reads phase 2: the per-session pointer.
@@ -746,7 +746,7 @@ func (s *FirestoreSessionStore[State]) SaveSnapshot(
 					}
 				}
 				if gone {
-					return status.Errorf(aix.ErrSessionDeleted, "session %q was deleted", sessionID)
+					return status.Errorf(genkitx.ErrSessionDeleted, "session %q was deleted", sessionID)
 				}
 			}
 		}
@@ -794,7 +794,7 @@ func (s *FirestoreSessionStore[State]) extendsPointer(pointer *pointerDoc, id, p
 // performs only reads (it may reconstruct the parent's state to compute a diff);
 // the actual document writes happen in commitPlan, preserving Firestore's
 // reads-before-writes ordering within a transaction.
-func (s *FirestoreSessionStore[State]) planWrite(tx *firestore.Transaction, prefix, id string, existingDoc *snapshotDoc, next *aix.SessionSnapshot[State], pointer *pointerDoc) (writePlan, error) {
+func (s *FirestoreSessionStore[State]) planWrite(tx *firestore.Transaction, prefix, id string, existingDoc *snapshotDoc, next *genkitx.SessionSnapshot[State], pointer *pointerDoc) (writePlan, error) {
 	newState := next.State
 
 	if existingDoc != nil {
@@ -853,8 +853,8 @@ func (s *FirestoreSessionStore[State]) planWrite(tx *firestore.Transaction, pref
 // once. If the patch exceeds the shard size it is promoted to a sharded
 // checkpoint so even an in-place leaf rewrite can never push the document past
 // the 1 MiB limit.
-func (s *FirestoreSessionStore[State]) planDiff(id, checkpointID string, shardCount int, segmentPath []string, parentState any, newState *aix.SessionState[State]) (writePlan, error) {
-	patch, err := json.Marshal(aix.Diff(parentState, newState))
+func (s *FirestoreSessionStore[State]) planDiff(id, checkpointID string, shardCount int, segmentPath []string, parentState any, newState *genkitx.SessionState[State]) (writePlan, error) {
+	patch, err := json.Marshal(genkitx.Diff(parentState, newState))
 	if err != nil {
 		return writePlan{}, fmt.Errorf("marshal patch: %w", err)
 	}
@@ -873,7 +873,7 @@ func (s *FirestoreSessionStore[State]) planDiff(id, checkpointID string, shardCo
 // planCheckpoint builds a checkpoint plan: a checkpoint anchors itself
 // (checkpointID == id), has an empty segment path, and carries no patch. The
 // state is serialized now (a read-only step) and sharded later in commitPlan.
-func (s *FirestoreSessionStore[State]) planCheckpoint(id string, st *aix.SessionState[State], oldShardCount int) (writePlan, error) {
+func (s *FirestoreSessionStore[State]) planCheckpoint(id string, st *genkitx.SessionState[State], oldShardCount int) (writePlan, error) {
 	b, err := json.Marshal(st)
 	if err != nil {
 		return writePlan{}, fmt.Errorf("marshal state: %w", err)
@@ -893,7 +893,7 @@ func (s *FirestoreSessionStore[State]) planCheckpoint(id string, st *aix.Session
 
 // commitPlan writes the snapshot document, its shards (for a checkpoint), and
 // advances or refreshes the session pointer. All writes; no reads.
-func (s *FirestoreSessionStore[State]) commitPlan(tx *firestore.Transaction, prefix, id string, next *aix.SessionSnapshot[State], plan writePlan, pointer *pointerDoc, isNew bool) error {
+func (s *FirestoreSessionStore[State]) commitPlan(tx *firestore.Transaction, prefix, id string, next *genkitx.SessionSnapshot[State], plan writePlan, pointer *pointerDoc, isNew bool) error {
 	if plan.kind == kindCheckpoint {
 		if err := s.writeShards(tx, prefix, id, plan.stateBytes, plan.shardCount, plan.oldShardCount); err != nil {
 			return err
@@ -940,7 +940,7 @@ func (s *FirestoreSessionStore[State]) writeShards(tx *firestore.Transaction, pr
 // greatest-CreatedAt snapshot, or refreshes the pointer's cached reconstruction
 // metadata when id is the current pointer target (e.g. a leaf rewrite). An
 // upsert of an older, non-latest snapshot leaves the pointer untouched.
-func (s *FirestoreSessionStore[State]) updatePointer(tx *firestore.Transaction, prefix, id string, next *aix.SessionSnapshot[State], plan writePlan, pointer *pointerDoc, isNew bool) error {
+func (s *FirestoreSessionStore[State]) updatePointer(tx *firestore.Transaction, prefix, id string, next *genkitx.SessionSnapshot[State], plan writePlan, pointer *pointerDoc, isNew bool) error {
 	advance := false
 	if isNew {
 		// A new row becomes the latest only if it sorts ahead of the current
@@ -1014,8 +1014,8 @@ func (s *FirestoreSessionStore[State]) loadParentChainMeta(tx *firestore.Transac
 // Values are level-triggered: the latest status is always delivered, but a slow
 // reader may skip intermediate values. Treat a received value as "the status is
 // now X", not "X happened once".
-func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan aix.SnapshotStatus {
-	ch := make(chan aix.SnapshotStatus, 1)
+func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Context, snapshotID string) <-chan genkitx.SnapshotStatus {
+	ch := make(chan genkitx.SnapshotStatus, 1)
 	if snapshotID == "" {
 		close(ch)
 		return ch
@@ -1033,7 +1033,7 @@ func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Contex
 		defer it.Stop()
 
 		firstEvent := true
-		var last aix.SnapshotStatus
+		var last genkitx.SnapshotStatus
 		delivered := false
 		for {
 			snap, err := it.Next()
@@ -1050,7 +1050,7 @@ func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Contex
 			if !exists {
 				// Deleted after we began watching (its session was deleted):
 				// report it as aborted so the run watching it stops, then end.
-				coalesceSend(ch, aix.SnapshotStatusAborted)
+				coalesceSend(ch, genkitx.SnapshotStatusAborted)
 				return
 			}
 			var sd struct {
@@ -1059,9 +1059,9 @@ func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Contex
 			if err := snap.DataTo(&sd); err != nil {
 				continue
 			}
-			st := aix.SnapshotStatus(sd.Status)
+			st := genkitx.SnapshotStatus(sd.Status)
 			if st == "" {
-				st = aix.SnapshotStatusCompleted
+				st = genkitx.SnapshotStatusCompleted
 			}
 			if delivered && st == last {
 				continue // status unchanged (e.g. a heartbeat-only write).
@@ -1076,7 +1076,7 @@ func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Contex
 // --- Delete ---
 
 // DeleteSession permanently removes every snapshot and checkpoint shard of a
-// session, per [aix.SessionDeleter]. A session can be larger than one
+// session, per [genkitx.SessionDeleter]. A session can be larger than one
 // transaction can write, so the delete is a sequence of steps that is safe to
 // retry and never strands data:
 //
@@ -1084,7 +1084,7 @@ func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Contex
 //     the chain the pointer named (latest row, checkpoint, diff segment, shard
 //     counts). Every save reads the pointer in its own transaction, so this
 //     serializes the delete against concurrent saves, and the tombstone makes
-//     writers that continue the old chain fail with [aix.ErrSessionDeleted]
+//     writers that continue the old chain fail with [genkitx.ErrSessionDeleted]
 //     even after a fresh root snapshot starts the session again.
 //  2. Find the session's snapshots: the tombstone's chain, which covers rows
 //     written before snapshot rows carried a sessionId and an interrupted
@@ -1099,10 +1099,10 @@ func (s *FirestoreSessionStore[State]) OnSnapshotStatusChange(ctx context.Contex
 // The tombstone stays afterwards: it holds no session content, one small
 // document per deleted session ID. Rows outside the chain the pointer named
 // that predate the sessionId field are not found. Subscribers of a deleted
-// snapshot see [aix.SnapshotStatusAborted].
+// snapshot see [genkitx.SnapshotStatusAborted].
 func (s *FirestoreSessionStore[State]) DeleteSession(ctx context.Context, sessionID string) (bool, error) {
 	if sessionID == "" {
-		return false, status.Errorf(aix.ErrSessionIDRequired, "FirestoreSessionStore requires a session ID to delete")
+		return false, status.Errorf(genkitx.ErrSessionIDRequired, "FirestoreSessionStore requires a session ID to delete")
 	}
 	prefix, err := s.prefixFor(ctx)
 	if err != nil {
@@ -1261,21 +1261,21 @@ func (s *FirestoreSessionStore[State]) deleteAll(ctx context.Context, refs []*fi
 
 // --- Conversions ---
 
-// toSnapshot assembles a [aix.SessionSnapshot] from a persisted document and
+// toSnapshot assembles a [genkitx.SessionSnapshot] from a persisted document and
 // its reconstructed (JSON-shaped) state.
-func (s *FirestoreSessionStore[State]) toSnapshot(doc snapshotDoc, stateAny any) (*aix.SessionSnapshot[State], error) {
+func (s *FirestoreSessionStore[State]) toSnapshot(doc snapshotDoc, stateAny any) (*genkitx.SessionSnapshot[State], error) {
 	state, err := s.stateFromAny(stateAny)
 	if err != nil {
 		return nil, err
 	}
-	snap := &aix.SessionSnapshot[State]{
+	snap := &genkitx.SessionSnapshot[State]{
 		SnapshotID:   doc.SnapshotID,
 		SessionID:    doc.SessionID,
 		ParentID:     doc.ParentID,
 		CreatedAt:    doc.CreatedAt,
 		UpdatedAt:    doc.UpdatedAt,
-		Status:       aix.SnapshotStatus(doc.Status),
-		FinishReason: aix.AgentFinishReason(doc.FinishReason),
+		Status:       genkitx.SnapshotStatus(doc.Status),
+		FinishReason: genkitx.AgentFinishReason(doc.FinishReason),
 		HeartbeatAt:  doc.HeartbeatAt,
 		State:        state,
 	}
@@ -1291,7 +1291,7 @@ func (s *FirestoreSessionStore[State]) toSnapshot(doc snapshotDoc, stateAny any)
 
 // stateFromAny converts a reconstructed JSON value into a typed session state.
 // Returns nil for a nil value (a pending snapshot's state is nil).
-func (s *FirestoreSessionStore[State]) stateFromAny(v any) (*aix.SessionState[State], error) {
+func (s *FirestoreSessionStore[State]) stateFromAny(v any) (*genkitx.SessionState[State], error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -1299,7 +1299,7 @@ func (s *FirestoreSessionStore[State]) stateFromAny(v any) (*aix.SessionState[St
 	if err != nil {
 		return nil, fmt.Errorf("marshal reconstructed state: %w", err)
 	}
-	var st aix.SessionState[State]
+	var st genkitx.SessionState[State]
 	if err := json.Unmarshal(b, &st); err != nil {
 		return nil, fmt.Errorf("unmarshal reconstructed state: %w", err)
 	}
@@ -1308,7 +1308,7 @@ func (s *FirestoreSessionStore[State]) stateFromAny(v any) (*aix.SessionState[St
 
 // toDoc builds the persisted snapshot document from the snapshot and its write
 // plan. Caller-managed timestamps and status are persisted verbatim.
-func (s *FirestoreSessionStore[State]) toDoc(id string, next *aix.SessionSnapshot[State], plan writePlan) (snapshotDoc, error) {
+func (s *FirestoreSessionStore[State]) toDoc(id string, next *genkitx.SessionSnapshot[State], plan writePlan) (snapshotDoc, error) {
 	doc := snapshotDoc{
 		SnapshotID:           id,
 		SessionID:            next.SessionID,
@@ -1342,7 +1342,7 @@ func (s *FirestoreSessionStore[State]) toDoc(id string, next *aix.SessionSnapsho
 // latest value stays observable even if an earlier value is still unread: it
 // drops any stale unread value first, then sends. The subscriber goroutine is
 // the only sender, so after the drain the send always has room.
-func coalesceSend(ch chan aix.SnapshotStatus, status aix.SnapshotStatus) {
+func coalesceSend(ch chan genkitx.SnapshotStatus, status genkitx.SnapshotStatus) {
 	select {
 	case <-ch:
 	default:
@@ -1355,7 +1355,7 @@ func coalesceSend(ch chan aix.SnapshotStatus, status aix.SnapshotStatus) {
 
 // decodeExact decodes JSON into v keeping numbers as json.Number, so an
 // integer above 2^53 in a state or patch keeps its exact value through
-// aix.ApplyPatch instead of rounding through float64.
+// genkitx.ApplyPatch instead of rounding through float64.
 func decodeExact(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

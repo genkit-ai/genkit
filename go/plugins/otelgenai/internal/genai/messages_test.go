@@ -21,30 +21,30 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestMapRole(t *testing.T) {
-	if got := MapRole(ai.RoleModel); got != "assistant" {
+	if got := MapRole(genkit.RoleModel); got != "assistant" {
 		t.Errorf("MapRole(model) = %q, want assistant", got)
 	}
-	if got := MapRole(ai.RoleUser); got != "user" {
+	if got := MapRole(genkit.RoleUser); got != "user" {
 		t.Errorf("MapRole(user) = %q, want user", got)
 	}
 }
 
 func TestMapPart(t *testing.T) {
-	text := MapPart(ai.NewTextPart("hi"))
+	text := MapPart(genkit.NewTextPart("hi"))
 	if text["type"] != "text" || text["content"] != "hi" {
 		t.Errorf("text part = %+v", text)
 	}
 
-	tr := MapPart(ai.NewToolRequestPart(&ai.ToolRequest{Name: "getWeather", Ref: "call1", Input: map[string]any{"city": "SF"}}))
+	tr := MapPart(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather", Ref: "call1", Input: map[string]any{"city": "SF"}}))
 	if tr["type"] != "tool_call" || tr["name"] != "getWeather" || tr["id"] != "call1" {
 		t.Errorf("tool request part = %+v", tr)
 	}
 
-	resp := MapPart(ai.NewToolResponsePart(&ai.ToolResponse{Ref: "call1", Output: map[string]any{"temp": 20}}))
+	resp := MapPart(genkit.NewToolResponsePart(&genkit.ToolResponse{Ref: "call1", Output: map[string]any{"temp": 20}}))
 	if resp["type"] != "tool_call_response" || resp["id"] != "call1" {
 		t.Errorf("tool response part = %+v", resp)
 	}
@@ -54,37 +54,37 @@ func TestMapPart(t *testing.T) {
 func TestMapMediaPart(t *testing.T) {
 	tests := []struct {
 		name string
-		part *ai.Part
+		part *genkit.Part
 		want map[string]any
 	}{
 		{
 			name: "inline data uri becomes blob without payload",
-			part: ai.NewMediaPart("image/png", "data:image/png;base64,AAAAAAAA"),
+			part: genkit.NewMediaPart("image/png", "data:image/png;base64,AAAAAAAA"),
 			want: map[string]any{"type": "blob", "modality": "image", "mime_type": "image/png", "size_bytes": 6},
 		},
 		{
 			name: "base64 padding is excluded from size",
-			part: ai.NewMediaPart("audio/wav", "data:audio/wav;base64,AAAAAA=="),
+			part: genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,AAAAAA=="),
 			want: map[string]any{"type": "blob", "modality": "audio", "mime_type": "audio/wav", "size_bytes": 4},
 		},
 		{
 			name: "mime type falls back to the data uri header",
-			part: ai.NewMediaPart("", "data:video/mp4;base64,AAAA"),
+			part: genkit.NewMediaPart("", "data:video/mp4;base64,AAAA"),
 			want: map[string]any{"type": "blob", "modality": "video", "mime_type": "video/mp4", "size_bytes": 3},
 		},
 		{
 			name: "non-base64 data uri reports raw length",
-			part: ai.NewMediaPart("", "data:text/plain,hello"),
+			part: genkit.NewMediaPart("", "data:text/plain,hello"),
 			want: map[string]any{"type": "blob", "modality": "document", "mime_type": "text/plain", "size_bytes": 5},
 		},
 		{
 			name: "remote url becomes uri",
-			part: ai.NewMediaPart("application/pdf", "gs://bucket/doc.pdf"),
+			part: genkit.NewMediaPart("application/pdf", "gs://bucket/doc.pdf"),
 			want: map[string]any{"type": "uri", "modality": "document", "mime_type": "application/pdf", "uri": "gs://bucket/doc.pdf"},
 		},
 		{
 			name: "unknown mime type omits mime_type",
-			part: ai.NewMediaPart("", "https://example.com/x"),
+			part: genkit.NewMediaPart("", "https://example.com/x"),
 			want: map[string]any{"type": "uri", "modality": "document", "uri": "https://example.com/x"},
 		},
 	}
@@ -100,21 +100,21 @@ func TestMapMediaPart(t *testing.T) {
 func TestMapPartNilPointers(t *testing.T) {
 	// A part whose kind says tool request/response but whose pointer is nil
 	// (malformed payload) must not panic.
-	tr := MapPart(&ai.Part{Kind: ai.PartToolRequest})
+	tr := MapPart(&genkit.Part{Kind: genkit.PartToolRequest})
 	if tr["type"] != "tool_call" || tr["name"] != "" || tr["arguments"] != nil {
 		t.Errorf("nil tool request part = %+v", tr)
 	}
-	resp := MapPart(&ai.Part{Kind: ai.PartToolResponse})
+	resp := MapPart(&genkit.Part{Kind: genkit.PartToolResponse})
 	if resp["type"] != "tool_call_response" || resp["response"] != nil {
 		t.Errorf("nil tool response part = %+v", resp)
 	}
 }
 
 func TestNormalizeMessages(t *testing.T) {
-	msgs := []*ai.Message{
-		ai.NewSystemTextMessage("be nice"),
-		ai.NewUserTextMessage("hello"),
-		ai.NewModelTextMessage("hi there"),
+	msgs := []*genkit.Message{
+		genkit.NewSystemTextMessage("be nice"),
+		genkit.NewUserTextMessage("hello"),
+		genkit.NewModelTextMessage("hi there"),
 	}
 	got := NormalizeMessages(msgs)
 	if len(got.SystemInstructions) != 1 {
@@ -135,18 +135,18 @@ func TestNormalizeMessages(t *testing.T) {
 }
 
 func TestMapOutputMessage(t *testing.T) {
-	got := MapOutputMessage(ai.NewModelTextMessage("done"), "stop")
+	got := MapOutputMessage(genkit.NewModelTextMessage("done"), "stop")
 	if got["role"] != "assistant" || got["finish_reason"] != "stop" {
 		t.Errorf("output message = %+v", got)
 	}
 }
 
 func TestHasToolRequestPart(t *testing.T) {
-	with := []*ai.Part{ai.NewTextPart("x"), ai.NewToolRequestPart(&ai.ToolRequest{Name: "t"})}
+	with := []*genkit.Part{genkit.NewTextPart("x"), genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t"})}
 	if !HasToolRequestPart(with) {
 		t.Error("expected true with a tool request part")
 	}
-	without := []*ai.Part{ai.NewTextPart("x")}
+	without := []*genkit.Part{genkit.NewTextPart("x")}
 	if HasToolRequestPart(without) {
 		t.Error("expected false without a tool request part")
 	}

@@ -20,9 +20,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // reservedFields are the top-level fields a request builds itself, which
@@ -55,17 +55,17 @@ type Config struct {
 // schema untouched, and claims the system role and context so the loop
 // does not rewrite either into instruction text that would land in the
 // state.
-func NewModel(c *Client, name, id string, spec Spec) *ai.Model {
+func NewModel(c *Client, name, id string, spec Spec) *genkit.Model {
 	m := &model{client: c, id: id, reads: spec.Reads}
-	return ai.NewModel(name, &ai.ModelOptions{
+	return genkit.NewModel(name, &genkit.ModelOptions{
 		Label: spec.Label,
-		Supports: &ai.ModelSupports{
+		Supports: &genkit.ModelSupports{
 			Media:       spec.Reads.Images || spec.Reads.Audio || spec.Reads.Video,
 			Multiturn:   true,
 			SystemRole:  true,
 			Context:     true,
-			Constrained: ai.ConstrainedSupportAll,
-			Output:      []string{ai.OutputFormatJSON, ai.OutputFormatEnum},
+			Constrained: genkit.ConstrainedSupportAll,
+			Output:      []string{genkit.OutputFormatJSON, genkit.OutputFormatEnum},
 			ContentType: []string{"application/json", "text/enum"},
 		},
 	}, m.generate)
@@ -88,9 +88,9 @@ type model struct {
 }
 
 // generate answers the questions the request's output schema encodes.
-func (m *model) generate(ctx context.Context, req *ai.ModelRequest, cfg *Config, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-	if req.Output == nil || (req.Output.Schema == nil && req.Output.Format != ai.OutputFormatEnum) {
-		return nil, status.Errorf(status.ErrInvalidArgument, "systemone: the model answers questions encoded in an output type; call GenerateData with a decision type, or pass ai.WithOutputSchema(systemonex.Schema(questions)) for questions built at run time")
+func (m *model) generate(ctx context.Context, req *genkit.ModelRequest, cfg *Config, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+	if req.Output == nil || (req.Output.Schema == nil && req.Output.Format != genkit.OutputFormatEnum) {
+		return nil, status.Errorf(status.ErrInvalidArgument, "systemone: the model answers questions encoded in an output type; call GenerateData with a decision type, or pass genkit.WithOutputSchema(systemonex.Schema(questions)) for questions built at run time")
 	}
 	var opts Config
 	if cfg != nil {
@@ -101,7 +101,7 @@ func (m *model) generate(ctx context.Context, req *ai.ModelRequest, cfg *Config,
 			return nil, status.Errorf(status.ErrInvalidArgument, "systemone: extra field %q is one the request builds itself", field)
 		}
 	}
-	enum := req.Output.Format == ai.OutputFormatEnum
+	enum := req.Output.Format == genkit.OutputFormatEnum
 	preamble, err := SystemPreamble(req.Messages)
 	if err != nil {
 		return nil, err
@@ -130,12 +130,12 @@ func (m *model) generate(ctx context.Context, req *ai.ModelRequest, cfg *Config,
 	if err != nil {
 		return nil, err
 	}
-	part := ai.NewJSONPart(text)
+	part := genkit.NewJSONPart(text)
 	if enum {
-		part = ai.NewTextPart(text)
+		part = genkit.NewTextPart(text)
 	}
 
-	usage := &ai.GenerationUsage{
+	usage := &genkit.GenerationUsage{
 		InputTokens:  resp.Usage.InputTokens,
 		OutputTokens: resp.Usage.OutputTokens,
 		TotalTokens:  resp.Usage.InputTokens + resp.Usage.OutputTokens,
@@ -143,9 +143,9 @@ func (m *model) generate(ctx context.Context, req *ai.ModelRequest, cfg *Config,
 	if resp.Usage.Cost != nil {
 		usage.Custom = map[string]float64{"cost": *resp.Usage.Cost}
 	}
-	return &ai.ModelResponse{
-		Message:      ai.NewModelMessage(part),
-		FinishReason: ai.FinishReasonStop,
+	return &genkit.ModelResponse{
+		Message:      genkit.NewModelMessage(part),
+		FinishReason: genkit.FinishReasonStop,
 		Usage:        usage,
 		Raw:          &resp.Info,
 	}, nil

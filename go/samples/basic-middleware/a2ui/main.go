@@ -16,7 +16,7 @@
 
 // This sample serves an A2UI-enabled agent over HTTP, compatible with the
 // browser frontend in js/testapps/a2ui/web. The whole A2UI integration is the
-// a2ui middleware in the agent's inline prompt (`ai.WithUse(&a2uix.Surfaces{})`):
+// a2ui middleware in the agent's inline prompt (`genkit.WithUse(&a2uix.Surfaces{})`):
 // it injects the catalog's capabilities into the system prompt and rewrites the
 // model's a2ui fenced blocks into a2ui data parts that the client renderer
 // consumes.
@@ -56,10 +56,8 @@ import (
 	a2uix "github.com/genkit-ai/genkit-go/plugins/a2ui/exp"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
@@ -83,7 +81,7 @@ func main() {
 
 	// Experimental mode is required for agents. Registering the A2UI plugin is
 	// optional (it surfaces the middleware in the Dev UI); the middleware works
-	// via ai.WithUse regardless.
+	// via genkit.WithUse regardless.
 	g, err := genkit.Init(ctx,
 		genkit.WithPlugins(&googlegenai.GoogleAI{}, &a2uix.A2UI{}),
 		genkit.WithExperimental(),
@@ -122,21 +120,21 @@ func main() {
 	// An in-memory session store makes state server-managed, so the browser
 	// only needs to pass a session id (remoteAgent handles that for it).
 	uiAgent := genkitx.DefineAgent(g, "uiAgent",
-		aix.InlinePrompt{
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithSystem(`You are a helpful assistant that can render rich UI.
+		genkitx.InlinePrompt{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithSystem(`You are a helpful assistant that can render rich UI.
 Prefer rendering an A2UI surface whenever a result is clearer shown than told —
 for example weather, comparisons, lists, forms, or anything interactive. Keep any
 prose brief; put the substance in the UI. When asked about weather, call the
 getWeather tool, then render a nice Card/Column summarizing it (temperature,
 condition, humidity). Feel free to add a Button (e.g. "Refresh") when useful.`),
-			ai.WithTools(getWeather),
+			genkit.WithTools(getWeather),
 			// Retry transient model failures (UNAVAILABLE, RESOURCE_EXHAUSTED,
 			// etc.) with exponential backoff before giving up.
-			ai.WithUse(&middleware.Retry{MaxRetries: 5}),
-			ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
+			genkit.WithUse(&middleware.Retry{MaxRetries: 5}),
+			genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
 		},
-		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Serve the agent at /api/uiAgent, the endpoint the web UI's

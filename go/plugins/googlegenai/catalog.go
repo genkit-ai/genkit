@@ -6,7 +6,7 @@ package googlegenai
 import (
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // catalog is what one plugin instance knows about the models and embedders it
@@ -18,8 +18,8 @@ import (
 // which path reaches a given ID first.
 type catalog struct {
 	provider  string
-	models    map[string]ai.ModelOptions
-	embedders map[string]ai.EmbedderOptions
+	models    map[string]genkit.ModelOptions
+	embedders map[string]genkit.EmbedderOptions
 }
 
 func (ga *GoogleAI) catalog() catalog {
@@ -34,7 +34,7 @@ func (v *VertexAI) catalog() catalog {
 // [GetModelOptions] resolves for it, overlaid with the caller's entry when
 // there is one. Gemini, Imagen and Veo IDs all resolve through here, so an
 // entry works the same for each.
-func (c catalog) modelOptions(id string) ai.ModelOptions {
+func (c catalog) modelOptions(id string) genkit.ModelOptions {
 	base := GetModelOptions(id, c.provider)
 	if override, ok := lookupOverride(c.models, c.provider, id); ok {
 		return base.Overlay(override)
@@ -52,7 +52,7 @@ func (c catalog) modelOverridden(id string) bool {
 // embedderOptions returns the capabilities to describe an embedder ID with:
 // what [GetEmbedderOptions] resolves for it, overlaid with the caller's entry
 // when there is one.
-func (c catalog) embedderOptions(id string) ai.EmbedderOptions {
+func (c catalog) embedderOptions(id string) genkit.EmbedderOptions {
 	base := GetEmbedderOptions(id, c.provider)
 	if override, ok := lookupOverride(c.embedders, c.provider, id); ok {
 		return base.Overlay(override)

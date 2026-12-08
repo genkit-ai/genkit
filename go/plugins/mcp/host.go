@@ -19,8 +19,7 @@ import (
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 // MCPServerConfig holds configuration for a single MCP server
@@ -131,8 +130,8 @@ func (h *MCPHost) Reconnect(ctx context.Context, serverName string) error {
 }
 
 // GetActiveTools retrieves all tools from all connected and enabled MCP clients
-func (h *MCPHost) GetActiveTools(ctx context.Context, gk *genkit.Genkit) ([]ai.AnyTool, error) {
-	var allTools []ai.AnyTool
+func (h *MCPHost) GetActiveTools(ctx context.Context, gk *genkit.Genkit) ([]genkit.AnyTool, error) {
+	var allTools []genkit.AnyTool
 
 	for name, client := range h.clients {
 		if !client.IsEnabled() {
@@ -152,8 +151,8 @@ func (h *MCPHost) GetActiveTools(ctx context.Context, gk *genkit.Genkit) ([]ai.A
 }
 
 // GetActiveResources retrieves detached resources from all connected and enabled MCP clients
-func (h *MCPHost) GetActiveResources(ctx context.Context) ([]*ai.Resource, error) {
-	var allResources []*ai.Resource
+func (h *MCPHost) GetActiveResources(ctx context.Context) ([]*genkit.Resource, error) {
+	var allResources []*genkit.Resource
 
 	for name, client := range h.clients {
 		if !client.IsEnabled() {
@@ -172,7 +171,7 @@ func (h *MCPHost) GetActiveResources(ctx context.Context) ([]*ai.Resource, error
 }
 
 // GetPrompt retrieves a specific prompt from a specific server
-func (h *MCPHost) GetPrompt(ctx context.Context, gk *genkit.Genkit, serverName, promptName string, args map[string]string) (*ai.TextPrompt[any], error) {
+func (h *MCPHost) GetPrompt(ctx context.Context, gk *genkit.Genkit, serverName, promptName string, args map[string]string) (*genkit.TextPrompt[any], error) {
 	client, exists := h.clients[serverName]
 	if !exists {
 		return nil, fmt.Errorf("no client found with name '%s'", serverName)

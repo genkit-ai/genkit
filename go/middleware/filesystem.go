@@ -31,9 +31,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // readMaxBytes caps a single full read or returned slice. Models can step
@@ -148,9 +148,9 @@ func (p *pathLocks) lock(path string) func() {
 // Usage:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithModel(m),
-//	    ai.WithPrompt("summarise docs/ and save the summary to out.md"),
-//	    ai.WithUse(&middleware.Filesystem{
+//	    genkit.WithModel(m),
+//	    genkit.WithPrompt("summarise docs/ and save the summary to out.md"),
+//	    genkit.WithUse(&middleware.Filesystem{
 //	        RootDir:          "./workspace",
 //	        AllowWriteAccess: true,
 //	    }),
@@ -166,13 +166,13 @@ type Filesystem struct {
 	ToolNamePrefix string `json:"toolNamePrefix,omitempty" jsonschema_description:"Prepended to each tool name. Use distinct prefixes when attaching multiple filesystem middlewares to one call, so their tool names do not collide."`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (f Filesystem) Name() string { return provider + "/filesystem" }
 
 // New initializes a per-call instance: opens the [os.Root], builds the tool
 // set, and allocates the message queue used to bridge tool output back to the
 // model on the next turn.
-func (f Filesystem) New(ctx context.Context) (*ai.Hooks, error) {
+func (f Filesystem) New(ctx context.Context) (*genkit.Hooks, error) {
 	if strings.TrimSpace(f.RootDir) == "" {
 		return nil, status.Errorf(status.ErrInvalidArgument, "filesystem middleware: RootDir is required")
 	}
@@ -187,16 +187,16 @@ func (f Filesystem) New(ctx context.Context) (*ai.Hooks, error) {
 
 	var (
 		mu    sync.Mutex
-		queue []*ai.Message
+		queue []*genkit.Message
 	)
-	enqueueParts := func(parts ...*ai.Part) {
+	enqueueParts := func(parts ...*genkit.Part) {
 		mu.Lock()
 		defer mu.Unlock()
-		if n := len(queue); n > 0 && queue[n-1].Role == ai.RoleUser {
+		if n := len(queue); n > 0 && queue[n-1].Role == genkit.RoleUser {
 			queue[n-1].Content = append(queue[n-1].Content, parts...)
 			return
 		}
-		msg := ai.NewUserMessage(parts...)
+		msg := genkit.NewUserMessage(parts...)
 		msg.Metadata = map[string]any{filesystemToolKey: f.toolName("read_file")}
 		queue = append(queue, msg)
 	}
@@ -215,7 +215,7 @@ func (f Filesystem) New(ctx context.Context) (*ai.Hooks, error) {
 		return ours
 	})
 
-	wrapGenerate := func(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+	wrapGenerate := func(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 		mu.Lock()
 		queued := queue
 		queue = nil
@@ -225,7 +225,7 @@ func (f Filesystem) New(ctx context.Context) (*ai.Hooks, error) {
 			logger.Debug(ctx, "filesystem middleware injecting queued messages", "messages", len(queued))
 			if params.Callback != nil {
 				for _, msg := range queued {
-					if err := params.Callback(ctx, &ai.ModelResponseChunk{
+					if err := params.Callback(ctx, &genkit.ModelResponseChunk{
 						Role:    msg.Role,
 						Index:   params.MessageIndex,
 						Content: msg.Content,
@@ -241,7 +241,7 @@ func (f Filesystem) New(ctx context.Context) (*ai.Hooks, error) {
 		return returnErrors(ctx, params, next)
 	}
 
-	return &ai.Hooks{
+	return &genkit.Hooks{
 		Tools:        tools,
 		WrapGenerate: wrapGenerate,
 	}, nil
@@ -260,9 +260,9 @@ func (f *Filesystem) buildTools(
 	rootAbs string,
 	cache *fileStateCache,
 	locks *pathLocks,
-	enqueueParts func(parts ...*ai.Part),
-) []ai.AnyTool {
-	tools := []ai.AnyTool{
+	enqueueParts func(parts ...*genkit.Part),
+) []genkit.AnyTool {
+	tools := []genkit.AnyTool{
 		f.newListFilesTool(root),
 		f.newReadFileTool(root, rootAbs, cache, locks, enqueueParts),
 	}
@@ -313,8 +313,8 @@ type fileEntry struct {
 	SizeBytes   int64  `json:"sizeBytes,omitempty"`
 }
 
-func (f *Filesystem) newListFilesTool(root *os.Root) ai.AnyTool {
-	return ai.NewTool(
+func (f *Filesystem) newListFilesTool(root *os.Root) genkit.AnyTool {
+	return genkit.NewTool(
 		f.toolName("list_files"),
 		"Lists files and directories in a given path. Returns a list of entries with path and type.",
 		func(_ context.Context, in listFilesInput) ([]fileEntry, error) {
@@ -382,9 +382,9 @@ func (f *Filesystem) newReadFileTool(
 	rootAbs string,
 	cache *fileStateCache,
 	locks *pathLocks,
-	enqueueParts func(parts ...*ai.Part),
-) ai.AnyTool {
-	return ai.NewTool(
+	enqueueParts func(parts ...*genkit.Part),
+) genkit.AnyTool {
+	return genkit.NewTool(
 		f.toolName("read_file"),
 		"Reads the contents of a file. The actual contents are delivered as a user message on the next turn. Use offset and limit (1-indexed lines) for large files.",
 		func(_ context.Context, in readFileInput) (string, error) {
@@ -457,8 +457,8 @@ func (f *Filesystem) newReadFileTool(
 			if isImage {
 				encoded := "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(content)
 				enqueueParts(
-					ai.NewTextPart(fmt.Sprintf("\n\nread_file result %s %s", mimeType, in.FilePath)),
-					ai.NewMediaPart(mimeType, encoded),
+					genkit.NewTextPart(fmt.Sprintf("\n\nread_file result %s %s", mimeType, in.FilePath)),
+					genkit.NewMediaPart(mimeType, encoded),
 				)
 				return fmt.Sprintf("File %s read successfully, see contents below.", in.FilePath), nil
 			}
@@ -490,7 +490,7 @@ func (f *Filesystem) newReadFileTool(
 			// newline, the file's own terminator separates it from </read_file>;
 			// when content doesn't, we shouldn't fabricate one — the model could
 			// pick it up and pass it into edit_file.oldString and miss the match.
-			enqueueParts(ai.NewTextPart(header + "\n" + string(content) + "</read_file>"))
+			enqueueParts(genkit.NewTextPart(header + "\n" + string(content) + "</read_file>"))
 			cache.set(key, newFileState(info, in.Offset, in.Limit))
 			return summary, nil
 		},
@@ -555,8 +555,8 @@ func (f *Filesystem) newWriteFileTool(
 	rootAbs string,
 	cache *fileStateCache,
 	locks *pathLocks,
-) ai.AnyTool {
-	return ai.NewTool(
+) genkit.AnyTool {
+	return genkit.NewTool(
 		f.toolName("write_file"),
 		"Writes content to a file, creating it (and any missing parent directories) or overwriting it if it exists. Overwriting an existing file requires a prior read_file in this session.",
 		func(_ context.Context, in writeFileInput) (string, error) {
@@ -617,8 +617,8 @@ func (f *Filesystem) newEditFileTool(
 	rootAbs string,
 	cache *fileStateCache,
 	locks *pathLocks,
-) ai.AnyTool {
-	return ai.NewTool(
+) genkit.AnyTool {
+	return genkit.NewTool(
 		f.toolName("edit_file"),
 		"Applies one or more structured edits to a file. Requires a prior read_file in this session. Edits are applied sequentially; later edits see the changes from earlier ones. Each edit's oldString must match the file byte-for-byte (including whitespace), and by default must be unique — set replaceAll on the edit to rename across all occurrences.",
 		func(_ context.Context, in editFileInput) (string, error) {

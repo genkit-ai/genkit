@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 var topLevelOpts = map[string]struct{}{
@@ -66,9 +66,9 @@ func (o *ollamaChatRequest) ApplyOptions(cfg any) error {
 		return o.applyGenerateContentConfig(config)
 	case map[string]any:
 		return o.applyMapAny(config)
-	case *ai.GenerationCommonConfig:
+	case *genkit.GenerationCommonConfig:
 		return o.applyGenerationCommonConfig(config)
-	case ai.GenerationCommonConfig:
+	case genkit.GenerationCommonConfig:
 		return o.applyGenerationCommonConfig(&config)
 	default:
 		return fmt.Errorf("unexpected config type: %T", cfg)
@@ -124,7 +124,7 @@ func (o *ollamaChatRequest) applyGenerateContentConfig(cfg *GenerateContentConfi
 	return nil
 }
 
-func (o *ollamaChatRequest) applyGenerationCommonConfig(cfg *ai.GenerationCommonConfig) error {
+func (o *ollamaChatRequest) applyGenerationCommonConfig(cfg *genkit.GenerationCommonConfig) error {
 	if cfg == nil {
 		return nil
 	}

@@ -16,7 +16,7 @@
 
 // Package middlewarex provides experimental middleware: [Agents] for sub-agent
 // delegation and [Artifacts] for session artifact access, which build on the
-// agent APIs in [github.com/genkit-ai/genkit-go/v2/ai/exp], and
+// agent APIs in [github.com/genkit-ai/genkit-go/v2/exp], and
 // [ContextCompression], which keeps long conversations inside a context
 // budget. These middlewares are experimental and may change in any minor
 // release.
@@ -25,8 +25,7 @@ package middlewarex
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // provider names the experimental middleware plugin and prefixes the
@@ -36,19 +35,19 @@ const provider = "genkit-middleware-exp"
 // Middleware provides the experimental middleware ([Agents], [Artifacts],
 // [Budget], [ContextCompression]) as a Genkit plugin. Register it with
 // [genkit.WithPlugins] during [genkit.Init] to make them resolvable by name
-// (e.g. for the Dev UI). Using them directly via [ai.WithUse] does not require
+// (e.g. for the Dev UI). Using them directly via [genkit.WithUse] does not require
 // the plugin.
 type Middleware struct{}
 
 func (p *Middleware) Name() string { return provider }
 
-func (p *Middleware) Init(ctx context.Context) ([]core.AnyAction, error) { return nil, nil }
+func (p *Middleware) Init(ctx context.Context) ([]genkit.AnyAction, error) { return nil, nil }
 
-func (p *Middleware) Middlewares(ctx context.Context) ([]*ai.MiddlewareDesc, error) {
-	return []*ai.MiddlewareDesc{
-		ai.NewMiddleware("Delegate tasks to registered sub-agents via per-agent tools", Agents{}),
-		ai.NewMiddleware("Provide read/write tools for session artifacts", Artifacts{}),
-		ai.NewMiddleware("Cap the usage a generate run or agent session may spend", Budget{}),
-		ai.NewMiddleware("Compress the conversation when it grows too large, by deduplicating and truncating tool responses, summarizing, and dropping older messages", ContextCompression{}),
+func (p *Middleware) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc, error) {
+	return []*genkit.MiddlewareDesc{
+		genkit.NewMiddleware("Delegate tasks to registered sub-agents via per-agent tools", Agents{}),
+		genkit.NewMiddleware("Provide read/write tools for session artifacts", Artifacts{}),
+		genkit.NewMiddleware("Cap the usage a generate run or agent session may spend", Budget{}),
+		genkit.NewMiddleware("Compress the conversation when it grows too large, by deduplicating and truncating tool responses, summarizing, and dropping older messages", ContextCompression{}),
 	}, nil
 }

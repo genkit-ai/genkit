@@ -26,20 +26,18 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
-
 	"github.com/invopop/jsonschema"
 	"google.golang.org/genai"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 var (
 	// Attribution header
 	xGoogApiClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
 	genkitClientHeader   = http.Header{
-		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", core.Version())},
+		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", genkit.Version())},
 	}
 )
 
@@ -74,7 +72,7 @@ func configToMap(config any) map[string]any {
 // request's config into that type before the model function runs, which
 // yields the request's own copy; the plugin passes that copy by pointer from
 // here down rather than copying the struct again at every hop.
-func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
+func newModel(client *genai.Client, id string, opts genkit.ModelOptions) *genkit.Model {
 	provider := googleAIProvider
 	if client.ClientConfig().Backend == genai.BackendVertexAI {
 		provider = vertexAIProvider
@@ -88,8 +86,8 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	// Image generation reads only the request's text prompt, so imagen models
 	// skip the media download the generateContent path does.
 	if mt == ModelTypeImagen {
-		return ai.NewModel(core.NewName(provider, id), &opts,
-			func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateImagesConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		return genkit.NewModel(genkit.NewName(provider, id), &opts,
+			func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateImagesConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 				return generateImage(ctx, client, id, input, &config, cb)
 			})
 	}
@@ -97,8 +95,8 @@ func newModel(client *genai.Client, id string, opts ai.ModelOptions) *ai.Model {
 	// The Gemini API cannot download media from most HTTP(S) URLs.
 	download := opts.Supports != nil && opts.Supports.Media
 
-	return ai.NewModel(core.NewName(provider, id), &opts,
-		func(ctx context.Context, input *ai.ModelRequest, config genai.GenerateContentConfig, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	return genkit.NewModel(genkit.NewName(provider, id), &opts,
+		func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateContentConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if download {
 				if err := downloadMedia(ctx, input, maxDownloadBytes, needsDownload); err != nil {
 					return nil, err
@@ -134,10 +132,10 @@ func generate(
 	ctx context.Context,
 	client *genai.Client,
 	model string,
-	input *ai.ModelRequest,
+	input *genkit.ModelRequest,
 	config *genai.GenerateContentConfig,
-	cb func(context.Context, *ai.ModelResponseChunk) error,
-) (*ai.ModelResponse, error) {
+	cb func(context.Context, *genkit.ModelResponseChunk) error,
+) (*genkit.ModelResponse, error) {
 	if model == "" {
 		return nil, status.Errorf(status.ErrInvalidArgument, "model not provided")
 	}
@@ -180,7 +178,7 @@ func generate(
 		feedback   *genai.GenerateContentResponsePromptFeedback
 		merged     *genai.Candidate // candidate metadata merged across chunks
 		genaiParts []*genai.Part
-		chunks     []*ai.Part
+		chunks     []*genkit.Part
 	)
 	for chunk, err := range iter {
 		// abort stream if error found in the iterator items
@@ -207,9 +205,9 @@ func generate(
 				return nil, err
 			}
 			if len(tc.Message.Content) > 0 {
-				err = cb(ctx, &ai.ModelResponseChunk{
+				err = cb(ctx, &genkit.ModelResponseChunk{
 					Content: tc.Message.Content,
-					Role:    ai.RoleModel,
+					Role:    genkit.RoleModel,
 				})
 				if err != nil {
 					return nil, err
@@ -251,7 +249,7 @@ func generate(
 	}
 	if merged != nil {
 		merged.Content = &genai.Content{
-			Role:  string(ai.RoleModel),
+			Role:  string(genkit.RoleModel),
 			Parts: genaiParts,
 		}
 		resp.Candidates = []*genai.Candidate{merged}
@@ -261,7 +259,7 @@ func generate(
 	if err != nil {
 		return nil, err
 	}
-	r.Message.Content = ai.MergeAdjacentText(chunks)
+	r.Message.Content = genkit.MergeAdjacentText(chunks)
 	r.Request = input
 
 	return r, nil
@@ -307,11 +305,11 @@ func mergeCandidateMetadata(dst, src *genai.Candidate) {
 // toGeminiContents converts non-system messages to a slice of
 // [*genai.Content]. System messages are handled separately via the request's
 // system instruction.
-func toGeminiContents(msgs []*ai.Message) ([]*genai.Content, error) {
+func toGeminiContents(msgs []*genkit.Message) ([]*genai.Content, error) {
 	contents := make([]*genai.Content, 0, len(msgs))
 	for _, m := range msgs {
 		// system parts are handled separately
-		if m.Role == ai.RoleSystem {
+		if m.Role == genkit.RoleSystem {
 			continue
 		}
 
@@ -334,28 +332,28 @@ func toGeminiContents(msgs []*ai.Message) ([]*genai.Content, error) {
 	return contents, nil
 }
 
-// toGeminiRole maps a Genkit [ai.Role] to a Gemini content role. The Gemini
+// toGeminiRole maps a Genkit [genkit.Role] to a Gemini content role. The Gemini
 // Content API only accepts "user" or "model"; tool responses are sent under
 // the "user" role.
-func toGeminiRole(role ai.Role) string {
+func toGeminiRole(role genkit.Role) string {
 	switch role {
-	case ai.RoleModel:
-		return string(ai.RoleModel)
-	case ai.RoleTool:
-		return string(ai.RoleUser)
+	case genkit.RoleModel:
+		return string(genkit.RoleModel)
+	case genkit.RoleTool:
+		return string(genkit.RoleUser)
 	default:
-		return string(ai.RoleUser)
+		return string(genkit.RoleUser)
 	}
 }
 
-// toGeminiRequest folds an [*ai.ModelRequest] into the config the framework
+// toGeminiRequest folds an [*genkit.ModelRequest] into the config the framework
 // deserialized for the request, and returns the result to send to the API.
 // The Genkit primitives (system prompt, tools, output schema) own the
 // equivalent config fields, so setting those directly is rejected. config is
 // the request's own copy and is amended in place; that copy is shallow, so
 // nested pointers and slices are still shared with the caller and must be
 // cloned before being amended.
-func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig, modelName ...string) (*genai.GenerateContentConfig, error) {
+func toGeminiRequest(input *genkit.ModelRequest, config *genai.GenerateContentConfig, modelName ...string) (*genai.GenerateContentConfig, error) {
 	gcc := config
 
 	var name string
@@ -374,14 +372,14 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 	}
 	// Image-output models answer a bare prompt (e.g. from the dev UI) with
 	// text only unless asked for an image. Callers can still override the
-	// modalities via ai.WithConfig.
+	// modalities via genkit.WithConfig.
 	if isImageModelName(name) && len(gcc.ResponseModalities) == 0 {
 		gcc.ResponseModalities = []string{string(genai.ModalityText), string(genai.ModalityImage)}
 	}
 	// TTS generateContent requires a speechConfig with a voice; the API rejects
 	// audio requests without one. Supply a default voice so the dedicated TTS
 	// models are runnable from a bare prompt (e.g. the dev UI), while still
-	// letting callers override it via ai.WithConfig.
+	// letting callers override it via genkit.WithConfig.
 	if isTTS && !hasSpeechVoiceConfig(gcc.SpeechConfig) {
 		// Clone before amending: the caller's own SpeechConfig rides the
 		// shallow config copy, and the default voice must not be written
@@ -410,23 +408,23 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 		return nil, status.Errorf(status.ErrInvalidArgument, "multiple candidates is not supported")
 	}
 	if gcc.SystemInstruction != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "system instruction must be set using Genkit feature: ai.WithSystem()")
+		return nil, status.Errorf(status.ErrInvalidArgument, "system instruction must be set using Genkit feature: genkit.WithSystem()")
 	}
 	if gcc.CachedContent != "" {
 		return nil, status.Errorf(status.ErrInvalidArgument, "cached content is not supported; Gemini caches repeated prompt prefixes implicitly")
 	}
 	if gcc.ResponseSchema != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "response schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
+		return nil, status.Errorf(status.ErrInvalidArgument, "response schema must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputSchema()")
 	}
 	if gcc.ResponseMIMEType != "" {
-		return nil, status.Errorf(status.ErrInvalidArgument, "response MIME type must be set using Genkit feature: ai.WithOutputFormat(), ai.WithOutputType(), ai.WithOutputSchema(), or ai.WithOutputSchemaName()")
+		return nil, status.Errorf(status.ErrInvalidArgument, "response MIME type must be set using Genkit feature: genkit.WithOutputFormat(), genkit.WithOutputType(), genkit.WithOutputSchema(), or genkit.WithOutputSchemaName()")
 	}
 	if gcc.ResponseJsonSchema != nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "response JSON schema must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema()")
+		return nil, status.Errorf(status.ErrInvalidArgument, "response JSON schema must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputSchema()")
 	}
 	for _, t := range gcc.Tools {
 		if t != nil && len(t.FunctionDeclarations) > 0 {
-			return nil, status.Errorf(status.ErrInvalidArgument, "custom function tools must be set using Genkit feature: ai.WithTools(); the config-level tools field is reserved for built-in API tools (GoogleSearch, Retrieval, CodeExecution, etc.)")
+			return nil, status.Errorf(status.ErrInvalidArgument, "custom function tools must be set using Genkit feature: genkit.WithTools(); the config-level tools field is reserved for built-in API tools (GoogleSearch, Retrieval, CodeExecution, etc.)")
 		}
 	}
 
@@ -472,7 +470,7 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 
 	var systemParts []*genai.Part
 	for _, m := range input.Messages {
-		if m.Role == ai.RoleSystem {
+		if m.Role == genkit.RoleSystem {
 			parts, err := toGeminiParts(m.Content)
 			if err != nil {
 				return nil, err
@@ -484,7 +482,7 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 	if len(systemParts) > 0 {
 		gcc.SystemInstruction = &genai.Content{
 			Parts: systemParts,
-			Role:  string(ai.RoleSystem),
+			Role:  string(genkit.RoleSystem),
 		}
 	}
 
@@ -528,14 +526,14 @@ func isImageModelName(name string) bool {
 	return strings.HasPrefix(id, "gemini-") && strings.Contains(id, "-image")
 }
 
-// translateCandidate translates from a genai.GenerateContentResponse to an ai.ModelResponse.
-func translateCandidate(cand *genai.Candidate) (*ai.ModelResponse, error) {
-	m := &ai.ModelResponse{}
+// translateCandidate translates from a genai.GenerateContentResponse to an genkit.ModelResponse.
+func translateCandidate(cand *genai.Candidate) (*genkit.ModelResponse, error) {
+	m := &genkit.ModelResponse{}
 	switch cand.FinishReason {
 	case genai.FinishReasonStop:
-		m.FinishReason = ai.FinishReasonStop
+		m.FinishReason = genkit.FinishReasonStop
 	case genai.FinishReasonMaxTokens:
-		m.FinishReason = ai.FinishReasonLength
+		m.FinishReason = genkit.FinishReasonLength
 	case genai.FinishReasonSafety,
 		genai.FinishReasonRecitation,
 		genai.FinishReasonLanguage,
@@ -545,25 +543,25 @@ func translateCandidate(cand *genai.Candidate) (*ai.ModelResponse, error) {
 		genai.FinishReasonImageSafety,
 		genai.FinishReasonImageProhibitedContent,
 		genai.FinishReasonImageRecitation:
-		m.FinishReason = ai.FinishReasonBlocked
+		m.FinishReason = genkit.FinishReasonBlocked
 	case genai.FinishReasonMalformedFunctionCall,
 		genai.FinishReasonUnexpectedToolCall,
 		genai.FinishReasonNoImage,
 		genai.FinishReasonImageOther,
 		genai.FinishReasonOther:
-		m.FinishReason = ai.FinishReasonOther
+		m.FinishReason = genkit.FinishReasonOther
 	case "MISSING_THOUGHT_SIGNATURE":
 		// Gemini 3 returns this when thought signatures are missing from the request.
 		// The SDK may not have this constant yet, so we match on the string value.
-		m.FinishReason = ai.FinishReasonOther
+		m.FinishReason = genkit.FinishReasonOther
 	default:
 		if cand.FinishReason != "" && cand.FinishReason != genai.FinishReasonUnspecified {
-			m.FinishReason = ai.FinishReasonUnknown
+			m.FinishReason = genkit.FinishReasonUnknown
 		}
 	}
 
 	m.FinishMessage = cand.FinishMessage
-	msg := &ai.Message{}
+	msg := &genkit.Message{}
 	if cand.Content == nil {
 		// Candidates terminated before producing content (safety blocks and
 		// other early terminations) arrive without Content. Return them as a
@@ -573,30 +571,30 @@ func translateCandidate(cand *genai.Candidate) (*ai.ModelResponse, error) {
 		if m.FinishReason == "" {
 			return nil, status.Errorf(status.ErrInternal, "no valid candidates were found in the generate response")
 		}
-		msg.Role = ai.RoleModel
+		msg.Role = genkit.RoleModel
 		m.Message = msg
 		return m, nil
 	}
-	msg.Role = ai.Role(cand.Content.Role)
+	msg.Role = genkit.Role(cand.Content.Role)
 	// A single genai.Part may have several fields populated at once (e.g.
 	// image-generation models can return text alongside InlineData). Emit a
-	// separate ai.Part for each populated field rather than failing.
+	// separate genkit.Part for each populated field rather than failing.
 	for _, part := range cand.Content.Parts {
-		var emitted []*ai.Part
+		var emitted []*genkit.Part
 
 		if part.Thought {
-			emitted = append(emitted, ai.NewReasoningPart(part.Text, part.ThoughtSignature))
+			emitted = append(emitted, genkit.NewReasoningPart(part.Text, part.ThoughtSignature))
 		} else if part.Text != "" {
-			emitted = append(emitted, ai.NewTextPart(part.Text))
+			emitted = append(emitted, genkit.NewTextPart(part.Text))
 		}
 		if part.InlineData != nil {
-			emitted = append(emitted, ai.NewMediaPart(part.InlineData.MIMEType, "data:"+part.InlineData.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(part.InlineData.Data)))
+			emitted = append(emitted, genkit.NewMediaPart(part.InlineData.MIMEType, "data:"+part.InlineData.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(part.InlineData.Data)))
 		}
 		if part.FileData != nil {
-			emitted = append(emitted, ai.NewMediaPart(part.FileData.MIMEType, part.FileData.FileURI))
+			emitted = append(emitted, genkit.NewMediaPart(part.FileData.MIMEType, part.FileData.FileURI))
 		}
 		if part.FunctionCall != nil {
-			emitted = append(emitted, ai.NewToolRequestPart(&ai.ToolRequest{
+			emitted = append(emitted, genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Name:  part.FunctionCall.Name,
 				Input: part.FunctionCall.Args,
 			}))
@@ -621,7 +619,7 @@ func translateCandidate(cand *genai.Candidate) (*ai.ModelResponse, error) {
 			if len(part.ThoughtSignature) == 0 {
 				continue
 			}
-			emitted = append(emitted, ai.NewTextPart(""))
+			emitted = append(emitted, genkit.NewTextPart(""))
 		}
 
 		// Attach the thought signature to the first emitted part so that a
@@ -651,9 +649,9 @@ func promptBlocked(resp *genai.GenerateContentResponse) bool {
 	return fb != nil && fb.BlockReason != "" && fb.BlockReason != genai.BlockedReasonUnspecified
 }
 
-// translateResponse translates from a genai.GenerateContentResponse to a ai.ModelResponse.
-func translateResponse(resp *genai.GenerateContentResponse) (*ai.ModelResponse, error) {
-	var r *ai.ModelResponse
+// translateResponse translates from a genai.GenerateContentResponse to a genkit.ModelResponse.
+func translateResponse(resp *genai.GenerateContentResponse) (*genkit.ModelResponse, error) {
+	var r *genkit.ModelResponse
 	var err error
 
 	switch {
@@ -667,17 +665,17 @@ func translateResponse(resp *genai.GenerateContentResponse) (*ai.ModelResponse, 
 		if msg == "" {
 			msg = fmt.Sprintf("prompt blocked: %s", resp.PromptFeedback.BlockReason)
 		}
-		r = &ai.ModelResponse{
-			FinishReason:  ai.FinishReasonBlocked,
+		r = &genkit.ModelResponse{
+			FinishReason:  genkit.FinishReasonBlocked,
 			FinishMessage: msg,
-			Message:       &ai.Message{Role: ai.RoleModel},
+			Message:       &genkit.Message{Role: genkit.RoleModel},
 		}
 	default:
 		return nil, status.Errorf(status.ErrInternal, "model returned no candidates")
 	}
 
 	if r.Usage == nil {
-		r.Usage = &ai.GenerationUsage{}
+		r.Usage = &genkit.GenerationUsage{}
 	}
 
 	// populate "custom" with plugin custom information
@@ -706,8 +704,8 @@ func translateResponse(resp *genai.GenerateContentResponse) (*ai.ModelResponse, 
 	return r, nil
 }
 
-// toGeminiParts converts a slice of [ai.Part] to a slice of [genai.Part].
-func toGeminiParts(parts []*ai.Part) ([]*genai.Part, error) {
+// toGeminiParts converts a slice of [genkit.Part] to a slice of [genai.Part].
+func toGeminiParts(parts []*genkit.Part) ([]*genai.Part, error) {
 	res := make([]*genai.Part, 0, len(parts))
 	for _, p := range parts {
 		part, err := toGeminiPart(p)
@@ -719,8 +717,8 @@ func toGeminiParts(parts []*ai.Part) ([]*genai.Part, error) {
 	return res, nil
 }
 
-// toGeminiPart converts a [ai.Part] to a [genai.Part].
-func toGeminiPart(p *ai.Part) (*genai.Part, error) {
+// toGeminiPart converts a [genkit.Part] to a [genai.Part].
+func toGeminiPart(p *genkit.Part) (*genai.Part, error) {
 	var gp *genai.Part
 	switch {
 	case p.IsReasoning():
@@ -836,7 +834,7 @@ var geminiFetchedHosts = []string{
 }
 
 // needsDownload reports whether Gemini needs part's media downloaded for it.
-func needsDownload(part *ai.Part) bool {
+func needsDownload(part *genkit.Part) bool {
 	u, err := url.Parse(part.Text)
 	if err != nil {
 		return true

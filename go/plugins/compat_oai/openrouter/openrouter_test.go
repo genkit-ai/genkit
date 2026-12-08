@@ -27,9 +27,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -108,7 +106,7 @@ func TestPluginConfigPrecedenceAndAttribution(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"))
 
-	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
@@ -155,7 +153,7 @@ func TestVendorPrefixedModelIDs(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(openrouter.ModelRef(id, nil)), ai.WithPrompt("hi"))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(openrouter.ModelRef(id, nil)), genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -173,7 +171,7 @@ func TestConfigSchema(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key"}
 	genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
 
-	resolved := plugin.ResolveAction(core.ActionTypeModel, "anthropic/claude-sonnet-4.5")
+	resolved := plugin.ResolveAction(genkit.ActionTypeModel, "anthropic/claude-sonnet-4.5")
 	if resolved == nil {
 		t.Fatal("ResolveAction returned nil")
 	}
@@ -284,9 +282,9 @@ func TestConfigConstraintsRejected(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := genkit.Generate(ctx, g,
-				ai.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
-				ai.WithConfig(tc.config),
-				ai.WithPrompt("hi"),
+				genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
+				genkit.WithConfig(tc.config),
+				genkit.WithPrompt("hi"),
 			)
 			if err == nil {
 				t.Fatal("Generate() error = nil, want the config rejected by schema validation")
@@ -319,7 +317,7 @@ func TestGatewayControlsReachTheWire(t *testing.T) {
 	topK := 40
 	minP := 0.05
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModel(openrouter.ModelRef("anthropic/claude-sonnet-4.5", &openrouter.ChatConfig{
+		genkit.WithModel(openrouter.ModelRef("anthropic/claude-sonnet-4.5", &openrouter.ChatConfig{
 			TopK:       &topK,
 			MinP:       &minP,
 			Models:     []string{"openai/gpt-5", "google/gemini-3-pro"},
@@ -339,7 +337,7 @@ func TestGatewayControlsReachTheWire(t *testing.T) {
 				MaxTokens: 2048,
 			},
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -394,15 +392,15 @@ func TestExtraWinsOverDeclaredRouting(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
+		genkit.WithConfig(map[string]any{
 			"provider": map[string]any{"sort": "price"},
 			"extra": map[string]any{
 				"provider": map[string]any{"sort": map[string]any{"by": "price", "partition": "model"}},
 				"debug":    true,
 			},
 		}),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -467,7 +465,7 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 		Reasoning: &openrouter.ReasoningConfig{Effort: openrouter.ReasoningEffortHigh},
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("hi"))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -479,8 +477,8 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 	}
 
 	var streamed strings.Builder
-	resp, err = genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("hi"),
-		ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+	resp, err = genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("hi"),
+		genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 			for _, part := range chunk.Content {
 				if part.IsReasoning() {
 					streamed.WriteString(part.Text)
@@ -516,11 +514,11 @@ func TestListActionsIsEmpty(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("ListActions() returned %d descriptors, want none", len(got))
 	}
-	if plugin.ResolveAction(core.ActionTypeModel, "openai/gpt-5") == nil {
+	if plugin.ResolveAction(genkit.ActionTypeModel, "openai/gpt-5") == nil {
 		t.Error("ResolveAction returned nil, so an unlisted model is unreachable")
 	}
 	// Only models resolve; asking for another action type must not invent one.
-	if got := plugin.ResolveAction(core.ActionTypeEmbedder, "openai/text-embedding-3-small"); got != nil {
+	if got := plugin.ResolveAction(genkit.ActionTypeEmbedder, "openai/text-embedding-3-small"); got != nil {
 		t.Errorf("ResolveAction(embedder) = %v, want nil", got)
 	}
 }
@@ -535,8 +533,8 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 	ctx := context.Background()
 	plugin := &openrouter.OpenRouter{
 		APIKey: "test-key",
-		Models: map[string]ai.ModelOptions{
-			"mistralai/mistral-7b-instruct": {Supports: &ai.ModelSupports{
+		Models: map[string]genkit.ModelOptions{
+			"mistralai/mistral-7b-instruct": {Supports: &genkit.ModelSupports{
 				Multiturn: true, Tools: true, SystemRole: true,
 			}},
 		},
@@ -545,7 +543,7 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 
 	supports := func(id string) map[string]any {
 		t.Helper()
-		resolved := plugin.ResolveAction(core.ActionTypeModel, id)
+		resolved := plugin.ResolveAction(genkit.ActionTypeModel, id)
 		if resolved == nil {
 			t.Fatalf("ResolveAction(%q) = nil", id)
 		}
@@ -558,7 +556,7 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 			t.Errorf("dynamic supports[%q] = %v, want true", key, got[key])
 		}
 	}
-	if c, _ := got["constrained"].(ai.ConstrainedSupport); c != "" {
+	if c, _ := got["constrained"].(genkit.ConstrainedSupport); c != "" {
 		t.Errorf("dynamic constrained = %q, want it unset so structured output falls back to prompt instructions", c)
 	}
 
@@ -569,8 +567,8 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 	// The narrowed entry is enforced, not just advertised: Genkit refuses the
 	// media locally rather than paying for the upstream rejection.
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("openrouter/mistralai/mistral-7b-instruct"),
-		ai.WithMessages(ai.NewUserMessage(ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))),
+		genkit.WithModelName("openrouter/mistralai/mistral-7b-instruct"),
+		genkit.WithMessages(genkit.NewUserMessage(genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the media refused by the overridden capabilities")
@@ -597,7 +595,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))
 		_, err := genkit.Generate(context.Background(), g,
-			ai.WithModelName("openrouter/no-such-model"), ai.WithPrompt("hi"))
+			genkit.WithModelName("openrouter/no-such-model"), genkit.WithPrompt("hi"))
 		server.Close()
 		if got := status.Of(err); got != want {
 			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)

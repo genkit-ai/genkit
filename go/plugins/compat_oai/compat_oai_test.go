@@ -23,8 +23,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -70,8 +68,8 @@ func generateOnce(t *testing.T, o *OpenAICompatible) {
 	t.Helper()
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{}))
-	if _, err := genkit.Generate(ctx, g, ai.WithModelName(o.Provider+"/m"), ai.WithPrompt("hi")); err != nil {
+	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{}))
+	if _, err := genkit.Generate(ctx, g, genkit.WithModelName(o.Provider+"/m"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 }
@@ -205,13 +203,13 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL, SeparateReasoningTokens: true}
 	o.Init(context.Background())
 
-	for name, m := range map[string]core.AnyAction{
-		"NewModel":           o.NewModel("m", ai.ModelOptions{}),
-		"ResolveAction":      o.ResolveAction(core.ActionTypeModel, "m"),
-		"ResolveModelAction": ResolveModelAction(o, core.ActionTypeModel, "m", func(string) ai.ModelOptions { return ai.ModelOptions{} }),
+	for name, m := range map[string]genkit.AnyAction{
+		"NewModel":           o.NewModel("m", genkit.ModelOptions{}),
+		"ResolveAction":      o.ResolveAction(genkit.ActionTypeModel, "m"),
+		"ResolveModelAction": ResolveModelAction(o, genkit.ActionTypeModel, "m", func(string) genkit.ModelOptions { return genkit.ModelOptions{} }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp, err := m.(*ai.Model).Generate(context.Background(), &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}, nil)
+			resp, err := m.(*genkit.Model).Generate(context.Background(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}, nil)
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}

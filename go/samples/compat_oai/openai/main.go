@@ -42,7 +42,6 @@ import (
 
 	oai "github.com/genkit-ai/genkit-go/plugins/compat_oai/openai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/openai/openai-go"
 )
@@ -75,11 +74,11 @@ func main() {
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
 	genkit.DefineStreamingFlow(g, "jokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk ai.ModelStreamCallback) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a joke about %s.", input.Topic),
-				ai.WithStreaming(sendChunk),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a joke about %s.", input.Topic),
+				genkit.WithStreaming(sendChunk),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not generate joke: %w", err)

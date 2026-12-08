@@ -28,49 +28,47 @@ import (
 	"testing/fstest"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // toolModel defines a model with full tool/multiturn support backed by fn.
 
 // untypedModelFunc is a test model function that reads its config from the
 // request rather than taking it as a parameter.
-type untypedModelFunc = func(context.Context, *ai.ModelRequest, ai.ModelStreamCallback) (*ai.ModelResponse, error)
+type untypedModelFunc = func(context.Context, *genkit.ModelRequest, genkit.ModelStreamCallback) (*genkit.ModelResponse, error)
 
-// withAnyConfig adapts fn to an [ai.ModelFunc] that accepts any config.
-func withAnyConfig(fn untypedModelFunc) ai.ModelFunc[any] {
-	return func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+// withAnyConfig adapts fn to an [genkit.ModelFunc] that accepts any config.
+func withAnyConfig(fn untypedModelFunc) genkit.ModelFunc[any] {
+	return func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return fn(ctx, req, cb)
 	}
 }
 
-func toolModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *ai.Model {
+func toolModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *genkit.Model {
 	t.Helper()
-	return genkit.DefineModel(g, name, &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
+	return genkit.DefineModel(g, name, &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
 	}, withAnyConfig(fn))
 }
 
 // textResp is a model response carrying a single model text message.
-func textResp(req *ai.ModelRequest, text string) *ai.ModelResponse {
-	return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage(text)}
+func textResp(req *genkit.ModelRequest, text string) *genkit.ModelResponse {
+	return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage(text)}
 }
 
 // toolReqResp is a model response that issues the given tool calls.
-func toolReqResp(req *ai.ModelRequest, calls ...*ai.ToolRequest) *ai.ModelResponse {
-	parts := make([]*ai.Part, 0, len(calls))
+func toolReqResp(req *genkit.ModelRequest, calls ...*genkit.ToolRequest) *genkit.ModelResponse {
+	parts := make([]*genkit.Part, 0, len(calls))
 	for _, c := range calls {
-		parts = append(parts, ai.NewToolRequestPart(c))
+		parts = append(parts, genkit.NewToolRequestPart(c))
 	}
-	return &ai.ModelResponse{Request: req, Message: &ai.Message{Role: ai.RoleModel, Content: parts}}
+	return &genkit.ModelResponse{Request: req, Message: &genkit.Message{Role: genkit.RoleModel, Content: parts}}
 }
 
 // systemText concatenates the text parts of a system message.
-func systemText(m *ai.Message) string {
+func systemText(m *genkit.Message) string {
 	var b strings.Builder
 	for _, p := range m.Content {
 		if p != nil && p.IsText() {
@@ -82,7 +80,7 @@ func systemText(m *ai.Message) string {
 }
 
 // hasToolResponse reports whether any message carries a tool response.
-func hasToolResponse(msgs []*ai.Message) bool {
+func hasToolResponse(msgs []*genkit.Message) bool {
 	for _, m := range msgs {
 		for _, p := range m.Content {
 			if p.IsToolResponse() {
@@ -98,32 +96,32 @@ func hasToolResponse(msgs []*ai.Message) bool {
 // background-task and continue tools accept only handles the conversation
 // launched, so a test that makes its task outside the middleware seeds the
 // generate call with these messages.
-func launchMessages(taskIDs ...string) []*ai.Message {
-	req := &ai.Message{Role: ai.RoleModel}
-	resp := &ai.Message{Role: ai.RoleTool}
+func launchMessages(taskIDs ...string) []*genkit.Message {
+	req := &genkit.Message{Role: genkit.RoleModel}
+	resp := &genkit.Message{Role: genkit.RoleTool}
 	for i, id := range taskIDs {
 		agent, _, _ := strings.Cut(id, ":")
 		tool := makeToolName(defaultToolPrefix, agent)
 		ref := fmt.Sprintf("launch-%d", i)
-		req.Content = append(req.Content, ai.NewToolRequestPart(&ai.ToolRequest{Name: tool, Ref: ref, Input: map[string]any{"task": "earlier work"}}))
-		resp.Content = append(resp.Content, ai.NewToolResponsePart(&ai.ToolResponse{Name: tool, Ref: ref, Output: map[string]any{"taskId": id}}))
+		req.Content = append(req.Content, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: tool, Ref: ref, Input: map[string]any{"task": "earlier work"}}))
+		resp.Content = append(resp.Content, genkit.NewToolResponsePart(&genkit.ToolResponse{Name: tool, Ref: ref, Output: map[string]any{"taskId": id}}))
 	}
-	return []*ai.Message{ai.NewUserTextMessage("earlier"), req, resp}
+	return []*genkit.Message{genkit.NewUserTextMessage("earlier"), req, resp}
 }
 
 // delegateOnceModel calls toolName once with the given task, then returns
 // "done" after it sees any tool response.
-func delegateOnceModel(t *testing.T, g *genkit.Genkit, name, toolName, task string) *ai.Model {
-	return toolModel(t, g, name, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+func delegateOnceModel(t *testing.T, g *genkit.Genkit, name, toolName, task string) *genkit.Model {
+	return toolModel(t, g, name, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if hasToolResponse(req.Messages) {
 			return textResp(req, "done"), nil
 		}
-		return toolReqResp(req, &ai.ToolRequest{Name: toolName, Input: map[string]any{"task": task}}), nil
+		return toolReqResp(req, &genkit.ToolRequest{Name: toolName, Input: map[string]any{"task": task}}), nil
 	})
 }
 
 // toolOutputs collects the raw outputs of every tool response for toolName.
-func toolOutputs(msgs []*ai.Message, toolName string) []any {
+func toolOutputs(msgs []*genkit.Message, toolName string) []any {
 	var out []any
 	for _, m := range msgs {
 		for _, p := range m.Content {
@@ -151,7 +149,7 @@ func decodeToolOutput[T any](t *testing.T, v any) T {
 }
 
 // delegationResponses collects every delegation tool response for toolName.
-func delegationResponses(t *testing.T, msgs []*ai.Message, toolName string) []delegationResult {
+func delegationResponses(t *testing.T, msgs []*genkit.Message, toolName string) []delegationResult {
 	t.Helper()
 	var out []delegationResult
 	for _, v := range toolOutputs(msgs, toolName) {
@@ -164,24 +162,24 @@ func TestAgentsValidation(t *testing.T) {
 	if _, err := (&Agents{}).New(ctx); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("expected an INVALID_ARGUMENT error when no agents are configured, got %v", err)
 	}
-	if _, err := (&Agents{Agents: []aix.AgentRef{{Name: ""}}}).New(ctx); !errors.Is(err, status.ErrInvalidArgument) {
+	if _, err := (&Agents{Agents: []genkitx.AgentRef{{Name: ""}}}).New(ctx); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("expected an INVALID_ARGUMENT error when an agent reference has no name, got %v", err)
 	}
-	if _, err := (&Agents{Agents: []aix.AgentRef{{Name: "ok"}}}).New(ctx); err != nil {
+	if _, err := (&Agents{Agents: []genkitx.AgentRef{{Name: "ok"}}}).New(ctx); err != nil {
 		t.Errorf("unexpected error for a valid config: %v", err)
 	}
 
 	// Generated tool names are validated as a set at New time, so collisions
 	// surface as a config error instead of a generate-time duplicate-tool
 	// rejection of the whole request.
-	if _, err := (&Agents{Agents: []aix.AgentRef{{Name: "dup"}, {Name: "dup"}}}).New(ctx); !errors.Is(err, status.ErrInvalidArgument) {
+	if _, err := (&Agents{Agents: []genkitx.AgentRef{{Name: "dup"}, {Name: "dup"}}}).New(ctx); !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("expected an INVALID_ARGUMENT error for duplicate agent names, got %v", err)
 	}
 	// With a bare prefix, a delegation tool can land exactly on a shared
 	// background-task tool's name.
 	bare := ""
 	collide := &Agents{
-		Agents:     []aix.AgentRef{{Name: "check_background_tasks"}},
+		Agents:     []genkitx.AgentRef{{Name: "check_background_tasks"}},
 		ToolPrefix: &bare,
 		Async:      true,
 	}
@@ -224,23 +222,23 @@ func TestAgentsInjectsSystemPrompt(t *testing.T) {
 
 	// researcher's description is auto-discovered from its action descriptor.
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "researched"), nil
 		}))},
-		aix.WithDescription[any]("Searches the web and summarizes findings."),
+		genkitx.WithDescription[any]("Searches the web and summarizes findings."),
 	)
 
-	var captured []*ai.Message
-	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	var captured []*genkit.Message
+	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		captured = req.Messages
 		return textResp(req, "ok"), nil
 	})
 
-	mw := &Agents{Agents: []aix.AgentRef{
+	mw := &Agents{Agents: []genkitx.AgentRef{
 		{Name: "researcher"},                            // discovered description
 		{Name: "coder", Description: "Writes Go code."}, // explicit override (agent need not exist for the listing)
 	}}
-	if _, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("hi"), ai.WithUse(mw)); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(mw)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,19 +262,19 @@ func TestAgentsDelegationRunsSubAgent(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			// A reply split across text parts (as Gemini sends them) reads
 			// back as its Message.Text, not with separators between parts.
-			return &ai.ModelResponse{Request: req, Message: ai.NewModelMessage(
-				ai.NewTextPart("research"), ai.NewTextPart(" complete"),
+			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelMessage(
+				genkit.NewTextPart("research"), genkit.NewTextPart(" complete"),
 			)}, nil
 		}))},
 	)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "look into X")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research X"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,9 +292,9 @@ func TestAgentsUnknownAgentReportsError(t *testing.T) {
 	g := newTestGenkit(t)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_ghost", "do it")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "ghost"}}} // never defined
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "ghost"}}} // never defined
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,14 +325,14 @@ func TestAgentsToolPrefix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newTestGenkit(t)
 			genkitx.DefineAgent[any](g, "researcher",
-				aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/sub-"+tc.name, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+				genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/sub-"+tc.name, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 					return textResp(req, "ok"), nil
 				}))},
 			)
 			orch := delegateOnceModel(t, g, "test/orch-"+tc.name, tc.want, "task")
-			mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, ToolPrefix: tc.prefix}
+			mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, ToolPrefix: tc.prefix}
 
-			resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
+			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -349,25 +347,25 @@ func TestAgentsMaxDelegations(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "did work"), nil
 		}))},
 	)
 
 	// Issue two delegations in a single turn; with MaxDelegations=1 exactly one
 	// must be refused.
-	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if hasToolResponse(req.Messages) {
 			return textResp(req, "done"), nil
 		}
 		return toolReqResp(req,
-			&ai.ToolRequest{Name: "delegate_to_researcher", Input: map[string]any{"task": "a"}},
-			&ai.ToolRequest{Name: "delegate_to_researcher", Input: map[string]any{"task": "b"}},
+			&genkit.ToolRequest{Name: "delegate_to_researcher", Input: map[string]any{"task": "a"}},
+			&genkit.ToolRequest{Name: "delegate_to_researcher", Input: map[string]any{"task": "b"}},
 		), nil
 	})
 
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, MaxDelegations: 1}
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, MaxDelegations: 1}
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,25 +394,25 @@ func TestAgentsForwardsHistory(t *testing.T) {
 	g := newTestGenkit(t)
 
 	// The sub-agent records the messages its model receives.
-	var subMessages []*ai.Message
+	var subMessages []*genkit.Message
 	genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			subMessages = req.Messages
 			return textResp(req, "noted"), nil
 		}))},
 	)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "summarize the discussion")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}, HistoryLength: 4}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, HistoryLength: 4}
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(orch),
-		ai.WithMessages(
-			ai.NewUserTextMessage("the secret code is platypus"),
-			ai.NewModelTextMessage("understood"),
+		genkit.WithModel(orch),
+		genkit.WithMessages(
+			genkit.NewUserTextMessage("the secret code is platypus"),
+			genkit.NewModelTextMessage("understood"),
 		),
-		ai.WithPrompt("now delegate"),
-		ai.WithUse(mw),
+		genkit.WithPrompt("now delegate"),
+		genkit.WithUse(mw),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -435,21 +433,21 @@ func TestAgentsSubAgentFailureReported(t *testing.T) {
 
 	// A custom sub-agent whose turn fails.
 	genkitx.DefineCustomAgent[any](g, "researcher",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				return nil, errors.New("kaboom")
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{}, nil
+			return &genkitx.AgentResult{}, nil
 		},
 	)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "go")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "researcher"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,16 +466,16 @@ func TestAgentsSyncDelegationCarriesTaskHandle(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "keeper",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/keeper", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/keeper", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "kept"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_keeper", "keep X")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "keeper"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,8 +489,8 @@ func TestAgentsSyncDelegationCarriesTaskHandle(t *testing.T) {
 	if !strings.HasPrefix(got[0].TaskID, "keeper:") || len(got[0].TaskID) <= len("keeper:") {
 		t.Errorf("TaskID = %q, want \"keeper:<snapshotId>\"", got[0].TaskID)
 	}
-	if got[0].Status != string(aix.SnapshotStatusCompleted) {
-		t.Errorf("Status = %q, want %q", got[0].Status, aix.SnapshotStatusCompleted)
+	if got[0].Status != string(genkitx.SnapshotStatusCompleted) {
+		t.Errorf("Status = %q, want %q", got[0].Status, genkitx.SnapshotStatusCompleted)
 	}
 }
 
@@ -504,16 +502,16 @@ func TestAgentsSyncFailureCarriesTaskHandle(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "flaky",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/flaky", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/flaky", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return nil, errors.New("model melted")
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_flaky", "try X")
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "flaky"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,8 +525,8 @@ func TestAgentsSyncFailureCarriesTaskHandle(t *testing.T) {
 	if !strings.HasPrefix(got[0].TaskID, "flaky:") || len(got[0].TaskID) <= len("flaky:") {
 		t.Errorf("TaskID = %q, want \"flaky:<snapshotId>\"", got[0].TaskID)
 	}
-	if got[0].Status != string(aix.SnapshotStatusFailed) {
-		t.Errorf("Status = %q, want %q", got[0].Status, aix.SnapshotStatusFailed)
+	if got[0].Status != string(genkitx.SnapshotStatusFailed) {
+		t.Errorf("Status = %q, want %q", got[0].Status, genkitx.SnapshotStatusFailed)
 	}
 }
 
@@ -540,15 +538,15 @@ func TestAgentsSyncFailureCarriesTaskHandle(t *testing.T) {
 func TestLaunchedHere(t *testing.T) {
 	const id = "researcher:snap-1"
 	launchTools := map[string]bool{"delegate_to_researcher": true, "continue_task": true}
-	toolMsg := func(name string, output any) []*ai.Message {
-		return []*ai.Message{{Role: ai.RoleTool, Content: []*ai.Part{
-			ai.NewToolResponsePart(&ai.ToolResponse{Name: name, Output: output}),
+	toolMsg := func(name string, output any) []*genkit.Message {
+		return []*genkit.Message{{Role: genkit.RoleTool, Content: []*genkit.Part{
+			genkit.NewToolResponsePart(&genkit.ToolResponse{Name: name, Output: output}),
 		}}}
 	}
 	tests := []struct {
 		name         string
 		launched     map[string]struct{}
-		conversation []*ai.Message
+		conversation []*genkit.Message
 		want         bool
 	}{
 		{"minted in this call", map[string]struct{}{id: {}}, nil, true},
@@ -581,7 +579,7 @@ func TestAgentsClientManagedDelegationNotContinuable(t *testing.T) {
 	g := newTestGenkit(t)
 
 	genkitx.DefineAgent[any](g, "ephemeral",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/ephemeral", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/ephemeral", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "done here"), nil
 		}))},
 	)
@@ -591,14 +589,14 @@ func TestAgentsClientManagedDelegationNotContinuable(t *testing.T) {
 	// handles the conversation launched), so the continue reaches the
 	// client-managed refusal. That seeded launch is the first delegation
 	// response the model sees; its own delegation is the second.
-	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		delegations := toolOutputs(req.Messages, "delegate_to_ephemeral")
 		resumes := toolOutputs(req.Messages, "continue_task")
 		switch {
 		case len(delegations) < 2:
-			return toolReqResp(req, &ai.ToolRequest{Name: "delegate_to_ephemeral", Input: map[string]any{"task": "do X"}}), nil
+			return toolReqResp(req, &genkit.ToolRequest{Name: "delegate_to_ephemeral", Input: map[string]any{"task": "do X"}}), nil
 		case len(resumes) == 0:
-			return toolReqResp(req, &ai.ToolRequest{Name: "continue_task",
+			return toolReqResp(req, &genkit.ToolRequest{Name: "continue_task",
 				Input: map[string]any{"taskId": "ephemeral:whatever"}}), nil
 		default:
 			return textResp(req, "done"), nil
@@ -607,15 +605,15 @@ func TestAgentsClientManagedDelegationNotContinuable(t *testing.T) {
 	// A server-managed sibling keeps the continue tool registered, so the
 	// refusal (and not a missing tool) is what answers the model.
 	genkitx.DefineAgent[any](g, "keeper",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/keeper", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/keeper", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "kept"), nil
 		}))},
-		aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()),
 	)
-	mw := &Agents{Agents: []aix.AgentRef{{Name: "ephemeral"}, {Name: "keeper"}}}
+	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "ephemeral"}, {Name: "keeper"}}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch),
-		ai.WithMessages(launchMessages("ephemeral:whatever")...), ai.WithPrompt("go"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch),
+		genkit.WithMessages(launchMessages("ephemeral:whatever")...), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,27 +638,27 @@ func TestAgentsTwoClientManagedInstancesCoexist(t *testing.T) {
 	g := newTestGenkit(t)
 	for _, name := range []string{"alpha", "beta"} {
 		genkitx.DefineAgent[any](g, name,
-			aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/"+name, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+			genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/"+name, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 				return textResp(req, "ok"), nil
 			}))},
 		)
 	}
 
 	var capturedSystem string
-	orch := toolModel(t, g, "test/orch-two", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	orch := toolModel(t, g, "test/orch-two", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		if sys := findSystem(req.Messages); sys != nil {
 			capturedSystem = sys.Text()
 		}
 		if len(toolOutputs(req.Messages, "delegate_to_alpha")) == 0 {
-			return toolReqResp(req, &ai.ToolRequest{Name: "delegate_to_alpha", Input: map[string]any{"task": "go"}}), nil
+			return toolReqResp(req, &genkit.ToolRequest{Name: "delegate_to_alpha", Input: map[string]any{"task": "go"}}), nil
 		}
 		return textResp(req, "done"), nil
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("go"),
-		ai.WithUse(
-			&Agents{Agents: []aix.AgentRef{{Name: "alpha"}}},
-			&Agents{Agents: []aix.AgentRef{{Name: "beta"}}},
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+		genkit.WithUse(
+			&Agents{Agents: []genkitx.AgentRef{{Name: "alpha"}}},
+			&Agents{Agents: []genkitx.AgentRef{{Name: "beta"}}},
 		))
 	if err != nil {
 		t.Fatalf("two client-managed instances on one call: %v", err)
@@ -684,20 +682,20 @@ func TestAgentsArtifactStrategies(t *testing.T) {
 
 			// A custom sub-agent that produces an artifact.
 			genkitx.DefineCustomAgent[any](g, "writer",
-				func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-					err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
-						resp.SendArtifact(&aix.Artifact{
+				func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+					err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+						resp.SendArtifact(&genkitx.Artifact{
 							Name:  "report.md",
-							Parts: []*ai.Part{ai.NewTextPart("the report body")},
+							Parts: []*genkit.Part{genkit.NewTextPart("the report body")},
 						})
-						sess.AddMessages(ai.NewModelTextMessage("wrote the report"))
-						return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+						sess.AddMessages(genkit.NewModelTextMessage("wrote the report"))
+						return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 					})
 					if err != nil {
 						return nil, err
 					}
-					return &aix.AgentResult{
-						Message:   ai.NewModelTextMessage("wrote the report"),
+					return &genkitx.AgentResult{
+						Message:   genkit.NewModelTextMessage("wrote the report"),
 						Artifacts: sess.Artifacts(),
 					}, nil
 				},
@@ -708,16 +706,16 @@ func TestAgentsArtifactStrategies(t *testing.T) {
 			// The orchestrator is itself an agent, so the delegation runs within
 			// a session that artifacts can merge into. Capture the inner generate
 			// history to inspect the delegation tool response.
-			var innerHistory []*ai.Message
+			var innerHistory []*genkit.Message
 			orchestrator := genkitx.DefineCustomAgent[any](g, "orchestrator",
-				func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-					var last *ai.Message
-					err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+				func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+					var last *genkit.Message
+					err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 						r, err := genkit.Generate(ctx, g,
-							ai.WithModel(delegating),
-							ai.WithMessages(input.Message),
-							ai.WithUse(&Agents{
-								Agents:           []aix.AgentRef{{Name: "writer"}},
+							genkit.WithModel(delegating),
+							genkit.WithMessages(input.Message),
+							genkit.WithUse(&Agents{
+								Agents:           []genkitx.AgentRef{{Name: "writer"}},
 								ArtifactStrategy: strategy,
 							}),
 						)
@@ -726,12 +724,12 @@ func TestAgentsArtifactStrategies(t *testing.T) {
 						}
 						innerHistory = r.History()
 						last = r.Message
-						return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+						return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 					})
 					if err != nil {
 						return nil, err
 					}
-					return &aix.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
+					return &genkitx.AgentResult{Message: last, Artifacts: sess.Artifacts()}, nil
 				},
 			)
 
@@ -764,10 +762,10 @@ func TestAgentsArtifactStrategies(t *testing.T) {
 func TestAgentRefCapturesNameAndDescription(t *testing.T) {
 	g := newTestGenkit(t)
 	a := genkitx.DefineAgent[any](g, "writer",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/writer", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/writer", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "x"), nil
 		}))},
-		aix.WithDescription[any]("Writes things."),
+		genkitx.WithDescription[any]("Writes things."),
 	)
 
 	ref := a.Ref()
@@ -782,15 +780,15 @@ func TestAgentRefCapturesNameAndDescription(t *testing.T) {
 func TestAgentsDelegatesViaRef(t *testing.T) {
 	g := newTestGenkit(t)
 	researcher := genkitx.DefineAgent[any](g, "researcher",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/researcher", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "ref result"), nil
 		}))},
 	)
 
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "go")
-	mw := &Agents{Agents: []aix.AgentRef{researcher.Ref()}}
+	mw := &Agents{Agents: []genkitx.AgentRef{researcher.Ref()}}
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("research"), ai.WithUse(mw))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,22 +801,22 @@ func TestAgentsDelegatesViaRef(t *testing.T) {
 func TestAgentsRefDescriptionTakesPrecedence(t *testing.T) {
 	g := newTestGenkit(t)
 	a := genkitx.DefineAgent[any](g, "writer",
-		aix.InlinePrompt{ai.WithModel(toolModel(t, g, "test/writer", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		genkitx.InlinePrompt{genkit.WithModel(toolModel(t, g, "test/writer", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return textResp(req, "x"), nil
 		}))},
-		aix.WithDescription[any]("Original description."),
+		genkitx.WithDescription[any]("Original description."),
 	)
 
 	ref := a.Ref()
 	ref.Description = "Overridden in config." // user override on top of the instance
 
-	var captured []*ai.Message
-	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	var captured []*genkit.Message
+	orch := toolModel(t, g, "test/orch", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		captured = req.Messages
 		return textResp(req, "ok"), nil
 	})
 
-	if _, err := genkit.Generate(ctx, g, ai.WithModel(orch), ai.WithPrompt("hi"), ai.WithUse(&Agents{Agents: []aix.AgentRef{ref}})); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{ref}})); err != nil {
 		t.Fatal(err)
 	}
 	text := systemText(findSystem(captured))
@@ -833,11 +831,11 @@ func TestAgentsRefDescriptionTakesPrecedence(t *testing.T) {
 // TestAgentsConfigSerialization guards the JSON-dispatch path used by the Dev
 // UI: schema inference must not panic, and the config must round-trip.
 func TestAgentsConfigSerialization(t *testing.T) {
-	_ = ai.NewMiddleware("agents", &Agents{}) // must not panic on schema inference
+	_ = genkit.NewMiddleware("agents", &Agents{}) // must not panic on schema inference
 
 	prefix := "ask"
 	cfg := &Agents{
-		Agents:           []aix.AgentRef{{Name: "researcher"}, {Name: "coder", Description: "Writes Go."}},
+		Agents:           []genkitx.AgentRef{{Name: "researcher"}, {Name: "coder", Description: "Writes Go."}},
 		ToolPrefix:       &prefix,
 		MaxDelegations:   3,
 		HistoryLength:    2,
@@ -868,14 +866,14 @@ func TestAgentsConfigSerialization(t *testing.T) {
 
 // statemessages returns the conversation messages from a client-managed agent
 // output's state.
-func statemessages(out *aix.AgentOutput[any]) []*ai.Message {
+func statemessages(out *genkitx.AgentOutput[any]) []*genkit.Message {
 	if out == nil || out.State == nil {
 		return nil
 	}
 	return out.State.Messages
 }
 
-func hasArtifactNamed(arts []*aix.Artifact, name string) bool {
+func hasArtifactNamed(arts []*genkitx.Artifact, name string) bool {
 	for _, a := range arts {
 		if a != nil && a.Name == name {
 			return true
@@ -884,7 +882,7 @@ func hasArtifactNamed(arts []*aix.Artifact, name string) bool {
 	return false
 }
 
-func artifactNames(arts []*aix.Artifact) []string {
+func artifactNames(arts []*genkitx.Artifact) []string {
 	names := make([]string, 0, len(arts))
 	for _, a := range arts {
 		if a != nil {

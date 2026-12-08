@@ -28,8 +28,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -86,7 +84,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 	}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
-	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 	mu.Lock()
@@ -210,7 +208,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	// above asserts it reaches the wire as enable_thinking.
 	config := map[string]any{"enableThinking": true}
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Say hi."), ai.WithConfig(config))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Say hi."), genkit.WithConfig(config))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -225,9 +223,9 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("Say hi, streamed."),
-			ai.WithConfig(config),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Say hi, streamed."),
+			genkit.WithConfig(config),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
 				text.WriteString(chunk.Text())
 				return nil
@@ -334,7 +332,7 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Use the lookup tool."), ai.WithTools(lookup))
+	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use the lookup tool."), genkit.WithTools(lookup))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -383,16 +381,16 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 	tests := []struct {
 		name      string
 		model     string
-		options   []ai.GenerateOption
+		options   []genkit.GenerateOption
 		checkBody func(*testing.T, map[string]any)
 		response  string
 	}{
 		{
 			name:  "json output",
 			model: "qwen-plus",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("Return a JSON object."),
-				ai.WithOutputFormat(ai.OutputFormatJSON),
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("Return a JSON object."),
+				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
 				responseFormat, ok := body["response_format"].(map[string]any)
@@ -411,9 +409,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 			// would fail on, carried by the framework's format instructions.
 			name:  "json output without structured output support",
 			model: "qwen3.7-max",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("Return a JSON object."),
-				ai.WithOutputFormat(ai.OutputFormatJSON),
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("Return a JSON object."),
+				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
 				if got, ok := body["response_format"]; ok {
@@ -425,10 +423,10 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "vision input",
 			model: "qwen3-vl-plus",
-			options: []ai.GenerateOption{
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("image/png", imageDataURI),
-					ai.NewTextPart("Describe this image."),
+			options: []genkit.GenerateOption{
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("image/png", imageDataURI),
+					genkit.NewTextPart("Describe this image."),
 				)),
 			},
 			checkBody: checkImageBody,
@@ -440,10 +438,10 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 			// reach the wire.
 			name:  "vision input on the multimodal max snapshot",
 			model: "qwen3.7-max-2026-06-08",
-			options: []ai.GenerateOption{
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("image/png", imageDataURI),
-					ai.NewTextPart("Describe this image."),
+			options: []genkit.GenerateOption{
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("image/png", imageDataURI),
+					genkit.NewTextPart("Describe this image."),
 				)),
 			},
 			checkBody: checkImageBody,
@@ -452,9 +450,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "extra passthrough",
 			model: "qwen-plus",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("hi"),
-				ai.WithConfig(map[string]any{
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("hi"),
+				genkit.WithConfig(map[string]any{
 					"enableSearch": false,
 					"extra": map[string]any{
 						"enable_search":  true,
@@ -507,7 +505,7 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 			ctx := context.Background()
 			plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 			g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-			options := append([]ai.GenerateOption{ai.WithModelName("dashscope/" + test.model)}, test.options...)
+			options := append([]genkit.GenerateOption{genkit.WithModelName("dashscope/" + test.model)}, test.options...)
 
 			resp, err := genkit.Generate(ctx, g, options...)
 			if err != nil {
@@ -536,7 +534,7 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
 
-	_, err := genkit.Generate(ctx, g, ai.WithPrompt("Use a tool."), ai.WithToolChoice(ai.ToolChoiceRequired))
+	_, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use a tool."), genkit.WithToolChoice(genkit.ToolChoiceRequired))
 	if err == nil {
 		t.Fatal("Generate() error = nil, want unsupported tool choice error")
 	}
@@ -582,8 +580,8 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 
 	t.Run("supported version is accepted", func(t *testing.T) {
 		_, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("hi"),
-			ai.WithConfig(map[string]any{"version": "qwen-plus-2025-09-11"}),
+			genkit.WithPrompt("hi"),
+			genkit.WithConfig(map[string]any{"version": "qwen-plus-2025-09-11"}),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -595,8 +593,8 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 		before := requests
 		mu.Unlock()
 		_, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("hi"),
-			ai.WithConfig(map[string]any{"version": "qwen-plus-9999-01-01"}),
+			genkit.WithPrompt("hi"),
+			genkit.WithConfig(map[string]any{"version": "qwen-plus-9999-01-01"}),
 		)
 		if err == nil {
 			t.Fatal("Generate() error = nil, want unsupported version error")
@@ -687,7 +685,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	var listed *core.ActionDesc
+	var listed *genkit.ActionDesc
 	gotDescs, err := plugin.ListActions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -712,8 +710,8 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("dashscope/qwen-brand-new"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("dashscope/qwen-brand-new"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() with an uncurated model error = %v", err)

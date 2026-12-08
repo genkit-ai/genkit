@@ -37,22 +37,22 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
-	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // durableWriteBufferSize bounds how many chunks can queue for async
 // persistence before applying backpressure to the running action.
 const durableWriteBufferSize = 64
 
-// Handler serves a Genkit [core.AnyAction] over the Genkit HTTP wire protocol.
+// Handler serves a Genkit [genkit.AnyAction] over the Genkit HTTP wire protocol.
 // Construct one with [NewHandler]. It implements [http.Handler].
 type Handler struct {
-	action core.AnyAction
+	action genkit.AnyAction
 	key    string
 	cfg    handlerConfig
 
@@ -70,7 +70,7 @@ type Handler struct {
 // Mount it on any router at the path of your choice:
 //
 //	mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
-func NewHandler(a core.AnyAction, opts ...HandlerOption) *Handler {
+func NewHandler(a genkit.AnyAction, opts ...HandlerOption) *Handler {
 	if isNil(a) {
 		panic("genkithttp.NewHandler: action is nil")
 	}
@@ -91,7 +91,7 @@ func NewHandler(a core.AnyAction, opts ...HandlerOption) *Handler {
 }
 
 // Action returns the Genkit action served by h.
-func (h *Handler) Action() core.AnyAction {
+func (h *Handler) Action() genkit.AnyAction {
 	return h.action
 }
 
@@ -149,7 +149,7 @@ func (h *Handler) scopedStreamID(streamID string) string {
 
 // isNil reports whether a is nil, including a typed nil pointer in the
 // interface.
-func isNil(a core.AnyAction) bool {
+func isNil(a genkit.AnyAction) bool {
 	if a == nil {
 		return true
 	}
@@ -332,7 +332,7 @@ func (h *Handler) serveDurableStream(ctx context.Context, w http.ResponseWriter,
 	sse.startHeartbeat(h.cfg.heartbeat)
 
 	type runOutcome struct {
-		res core.RunResult
+		res genkit.RunResult
 		err error
 	}
 	done := make(chan runOutcome, 1)
@@ -425,7 +425,7 @@ func (h *Handler) serveDurableStream(ctx context.Context, w http.ResponseWriter,
 // runRecovered runs the action and turns a panic into an error. A durable run
 // executes on its own goroutine, outside net/http's per-request recovery, so
 // an unrecovered panic would end the process.
-func (h *Handler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res core.RunResult, err error) {
+func (h *Handler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res genkit.RunResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = status.Errorf(status.ErrPanic, "panic in action %q: %v", h.action.Name(), p)
@@ -480,7 +480,7 @@ func (h *Handler) subscribeToStream(ctx context.Context, w http.ResponseWriter, 
 				return
 			}
 			switch event.Type {
-			case corex.StreamEventChunk:
+			case genkitx.StreamEventChunk:
 				chunkSeq++
 				seq := event.Index
 				if seq <= 0 {
@@ -493,7 +493,7 @@ func (h *Handler) subscribeToStream(ctx context.Context, w http.ResponseWriter, 
 					logger.Debug(ctx, "failed to write SSE chunk", "error", err)
 					return
 				}
-			case corex.StreamEventDone:
+			case genkitx.StreamEventDone:
 				sse.stopHeartbeat()
 				if err := sse.writeResult(event.Output); err != nil {
 					logger.Debug(ctx, "failed to write SSE result", "error", err)
@@ -501,7 +501,7 @@ func (h *Handler) subscribeToStream(ctx context.Context, w http.ResponseWriter, 
 				}
 				logger.Debug(ctx, "request finished", "duration", time.Since(start).Round(time.Millisecond))
 				return
-			case corex.StreamEventError:
+			case genkitx.StreamEventError:
 				// The run that failed reported this error when it ended;
 				// replaying it to a reconnecting client is not a new failure.
 				sse.stopHeartbeat()
@@ -568,7 +568,7 @@ type durableWriter struct {
 	done   chan struct{}
 }
 
-func newDurableWriter(ctx context.Context, stream corex.StreamInput, streamID string) *durableWriter {
+func newDurableWriter(ctx context.Context, stream genkitx.StreamInput, streamID string) *durableWriter {
 	dw := &durableWriter{
 		chunks: make(chan json.RawMessage, durableWriteBufferSize),
 		done:   make(chan struct{}),

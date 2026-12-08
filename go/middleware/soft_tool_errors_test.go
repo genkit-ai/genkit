@@ -22,12 +22,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // failingTool registers a tool that always fails with err.
-func failingTool(r core.Registry, name string, err error) ai.AnyTool {
+func failingTool(r *genkit.Genkit, name string, err error) genkit.AnyTool {
 	return registerTestTool(r, name, "always fails",
 		func(ctx context.Context, input struct{}) (string, error) {
 			return "", err
@@ -36,25 +35,25 @@ func failingTool(r core.Registry, name string, err error) ai.AnyTool {
 
 // toolLoopModel requests the named tools, one per turn, and then answers
 // "done". It records every tool response it receives in *got.
-func toolLoopModel(got *[]*ai.Part, names ...string) untypedModelFunc {
+func toolLoopModel(got *[]*genkit.Part, names ...string) untypedModelFunc {
 	turn := 0
-	return func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		if last := req.Messages[len(req.Messages)-1]; last.Role == ai.RoleTool {
+	return func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		if last := req.Messages[len(req.Messages)-1]; last.Role == genkit.RoleTool {
 			*got = append(*got, last.Content...)
 		}
 		if turn == len(names) {
-			return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("done")}, nil
+			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("done")}, nil
 		}
 		turn++
-		return &ai.ModelResponse{Request: req, Message: &ai.Message{
-			Role:    ai.RoleModel,
-			Content: []*ai.Part{ai.NewToolRequestPart(&ai.ToolRequest{Name: names[turn-1], Input: map[string]any{}})},
+		return &genkit.ModelResponse{Request: req, Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: names[turn-1], Input: map[string]any{}})},
 		}}, nil
 	}
 }
 
 // errorMessage returns the error a tool error response carries, or fails t.
-func errorMessage(t *testing.T, p *ai.Part) string {
+func errorMessage(t *testing.T, p *genkit.Part) string {
 	t.Helper()
 	if !p.IsToolError() {
 		t.Fatalf("part %+v is not a tool error response", p)
@@ -69,15 +68,15 @@ func errorMessage(t *testing.T, p *ai.Part) string {
 
 func TestSoftToolErrorsReturnsErrorsOnEveryTurn(t *testing.T) {
 	r := newTestRegistry(t)
-	var got []*ai.Part
+	var got []*genkit.Part
 	m := defineToolModel(t, r, "test/loop", toolLoopModel(&got, "flaky", "missing", "flaky"))
 	flaky := failingTool(r, "flaky", errors.New("upstream timeout"))
 
-	resp, err := ai.Generate(ctx, r,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(flaky),
-		ai.WithUse(&SoftToolErrors{}),
+	resp, err := genkit.Generate(ctx, r,
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(flaky),
+		genkit.WithUse(&SoftToolErrors{}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -97,18 +96,18 @@ func TestSoftToolErrorsReturnsErrorsOnEveryTurn(t *testing.T) {
 
 func TestSoftToolErrorsLimitedToListedTools(t *testing.T) {
 	r := newTestRegistry(t)
-	var got []*ai.Part
+	var got []*genkit.Part
 	m := defineToolModel(t, r, "test/loop", toolLoopModel(&got, "covered", "uncovered"))
 	covered := failingTool(r, "covered", errors.New("boom"))
 	uncovered := failingTool(r, "uncovered", errors.New("boom"))
 
-	_, err := ai.Generate(ctx, r,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(covered, uncovered),
-		ai.WithUse(&SoftToolErrors{Tools: []string{"covered"}}),
+	_, err := genkit.Generate(ctx, r,
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(covered, uncovered),
+		genkit.WithUse(&SoftToolErrors{Tools: []string{"covered"}}),
 	)
-	if !errors.Is(err, ai.ErrToolFailed) {
+	if !errors.Is(err, genkit.ErrToolFailed) {
 		t.Fatalf("err = %v, want ErrToolFailed from the uncovered tool", err)
 	}
 	if len(got) != 1 || errorMessage(t, got[0]) == "" {
@@ -118,16 +117,16 @@ func TestSoftToolErrorsLimitedToListedTools(t *testing.T) {
 
 func TestSoftToolErrorsCombineAcrossInstances(t *testing.T) {
 	r := newTestRegistry(t)
-	var got []*ai.Part
+	var got []*genkit.Part
 	m := defineToolModel(t, r, "test/loop", toolLoopModel(&got, "a", "b"))
 	a := failingTool(r, "a", errors.New("boom"))
 	b := failingTool(r, "b", errors.New("boom"))
 
-	_, err := ai.Generate(ctx, r,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(a, b),
-		ai.WithUse(&SoftToolErrors{Tools: []string{"a"}}, &SoftToolErrors{Tools: []string{"b"}}),
+	_, err := genkit.Generate(ctx, r,
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(a, b),
+		genkit.WithUse(&SoftToolErrors{Tools: []string{"a"}}, &SoftToolErrors{Tools: []string{"b"}}),
 	)
 	if err != nil {
 		t.Fatalf("err = %v, want each tool covered by one of the two instances", err)
@@ -139,15 +138,15 @@ func TestSoftToolErrorsCombineAcrossInstances(t *testing.T) {
 
 func TestSoftToolErrorsKeepsApprovalInterrupts(t *testing.T) {
 	r := newTestRegistry(t)
-	var got []*ai.Part
+	var got []*genkit.Part
 	m := defineToolModel(t, r, "test/loop", toolLoopModel(&got, "dangerous"))
 	dangerous := defineTool(t, r, "dangerous")
 
-	resp, err := ai.Generate(ctx, r,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(dangerous),
-		ai.WithUse(&SoftToolErrors{}, &ToolApproval{}),
+	resp, err := genkit.Generate(ctx, r,
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(dangerous),
+		genkit.WithUse(&SoftToolErrors{}, &ToolApproval{}),
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -17,12 +17,12 @@
 package modelgarden
 
 import (
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 var (
 	// basicText describes the capabilities of a text-only model.
-	basicText = ai.ModelSupports{
+	basicText = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		ToolChoice: true,
@@ -30,13 +30,13 @@ var (
 	}
 
 	// multimodal describes the capabilities of a multimodal model.
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		ToolChoice:  true,
 		SystemRole:  true,
 		Media:       true,
-		Constrained: ai.ConstrainedSupportNoTools,
+		Constrained: genkit.ConstrainedSupportNoTools,
 	}
 )
 

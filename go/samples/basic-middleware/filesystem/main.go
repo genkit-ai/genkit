@@ -50,8 +50,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
 	"google.golang.org/genai"
@@ -109,13 +107,13 @@ func main() {
 // search_and_replace are never registered and the model cannot modify anything.
 func DefineExploreFlow(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "exploreFlow",
-		func(ctx context.Context, input ExploreRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input ExploreRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a helpful project analyst. Use the filesystem tools to explore the workspace before answering."),
-				ai.WithPrompt(input.Question),
-				ai.WithUse(&middleware.Filesystem{RootDir: workspaceDir}),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a helpful project analyst. Use the filesystem tools to explore the workspace before answering."),
+				genkit.WithPrompt(input.Question),
+				genkit.WithUse(&middleware.Filesystem{RootDir: workspaceDir}),
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					// Every tool turn streams as well, and those chunks carry no
 					// text, so the answer looks like it starts late rather than
 					// arriving blank.
@@ -139,19 +137,19 @@ func DefineExploreFlow(g *genkit.Genkit) {
 // workspace may report "search content not found".
 func DefineEditFlow(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "editFlow",
-		func(ctx context.Context, input EditRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input EditRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem(
+				genkit.WithModel(model),
+				genkit.WithSystem(
 					"You are a careful project editor. Use the tools available to you to interact with the workspace. "+
 						"Keep unrelated content unchanged.",
 				),
-				ai.WithPrompt("Apply the following change to the workspace and report what you did:\n\n%s", input.Instruction),
-				ai.WithUse(&middleware.Filesystem{
+				genkit.WithPrompt("Apply the following change to the workspace and report what you did:\n\n%s", input.Instruction),
+				genkit.WithUse(&middleware.Filesystem{
 					RootDir:          workspaceDir,
 					AllowWriteAccess: true,
 				}),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					if text := chunk.Text(); text != "" {
 						return sendChunk(ctx, text)
 					}

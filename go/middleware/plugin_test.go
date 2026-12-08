@@ -22,9 +22,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/schematest"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // The Dev UI and cross-runtime callers dispatch middleware by name with a
@@ -35,7 +35,7 @@ import (
 func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/alwaysfail", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/alwaysfail", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		return nil, status.Errorf(status.ErrUnavailable, "always failing")
 	})
@@ -45,10 +45,10 @@ func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 	dispatch := func(config map[string]any) {
 		t.Helper()
 		calls = 0
-		_, err := ai.GenerateWithRequest(ctx, r, &ai.GenerateActionOptions{
+		_, err := genkit.GenerateWithRequest(ctx, r, &genkit.GenerateActionOptions{
 			Model:    m.Name(),
-			Messages: []*ai.Message{ai.NewUserTextMessage("hello")},
-			Use:      []*ai.MiddlewareRef{{Name: provider + "/retry", Config: config}},
+			Messages: []*genkit.Message{genkit.NewUserTextMessage("hello")},
+			Use:      []*genkit.MiddlewareRef{{Name: provider + "/retry", Config: config}},
 		}, nil)
 		if err == nil {
 			t.Fatal("expected the always-failing model to return an error")

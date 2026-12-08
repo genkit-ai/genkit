@@ -25,8 +25,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/openai/openai-go/option"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -65,7 +63,7 @@ func (m *Mistral) Name() string { return mistralPluginName }
 
 // Init initializes the Vertex AI Model Garden Mistral plugin and registers
 // all known Mistral/Codestral MaaS models.
-func (m *Mistral) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (m *Mistral) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.initted {
@@ -120,26 +118,26 @@ func (m *Mistral) Init(ctx context.Context) ([]core.AnyAction, error) {
 	return actions, nil
 }
 
-// MistralModel returns the Mistral/Codestral [ai.Model] with the given id,
+// MistralModel returns the Mistral/Codestral [genkit.Model] with the given id,
 // or nil if it was not defined. Both bare ids ("mistral-small-2503") and
 // publisher-qualified ids ("mistralai/mistral-small-2503") resolve to the
 // same registered model.
-func MistralModel(g *genkit.Genkit, id string) *ai.Model {
+func MistralModel(g *genkit.Genkit, id string) *genkit.Model {
 	id = strings.TrimPrefix(id, mistralPublisher+"/")
-	return genkit.LookupModel(g, core.NewName(provider, id))
+	return genkit.LookupModel(g, genkit.NewName(provider, id))
 }
 
 // DefineModel adds a Mistral model to the registry. The optional
 // "mistralai/" publisher prefix on name is stripped so registration stays in
 // the bare-id namespace.
-func (m *Mistral) DefineModel(name string, opts *ai.ModelOptions) (*ai.Model, error) {
+func (m *Mistral) DefineModel(name string, opts *genkit.ModelOptions) (*genkit.Model, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.initted {
 		return nil, fmt.Errorf("modelgarden mistral: plugin not initialized")
 	}
 	if opts == nil {
-		return nil, fmt.Errorf("DefineModel called with nil ai.ModelOptions")
+		return nil, fmt.Errorf("DefineModel called with nil genkit.ModelOptions")
 	}
 	name = strings.TrimPrefix(name, mistralPublisher+"/")
 	return m.oai.NewModel(name, *opts), nil

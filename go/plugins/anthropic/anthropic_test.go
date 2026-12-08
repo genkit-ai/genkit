@@ -31,8 +31,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // TestModelOptionsKnownModels verifies the curated Claude models resolve through
@@ -69,8 +67,8 @@ func TestModelOptionsKnownModels(t *testing.T) {
 		if !opts.Supports.Tools || !opts.Supports.SystemRole {
 			t.Errorf("modelOptions(%q): expected Tools and SystemRole supported, got %+v", name, opts.Supports)
 		}
-		if opts.Stage != ai.ModelStageStable {
-			t.Errorf("modelOptions(%q): Stage = %q, want %q", name, opts.Stage, ai.ModelStageStable)
+		if opts.Stage != genkit.ModelStageStable {
+			t.Errorf("modelOptions(%q): Stage = %q, want %q", name, opts.Stage, genkit.ModelStageStable)
 		}
 		if opts.Label == "" {
 			t.Errorf("modelOptions(%q): Label is empty", name)
@@ -153,8 +151,8 @@ func TestNewModelDescriptor(t *testing.T) {
 // only the fields it sets, so pinning one capability keeps the curated label
 // and config schema the model needs to work at all.
 func TestModelsOverlaysCuratedCapabilities(t *testing.T) {
-	a := &Anthropic{Models: map[string]ai.ModelOptions{
-		"claude-opus-4-5": {Supports: &ai.ModelSupports{Multiturn: true}},
+	a := &Anthropic{Models: map[string]genkit.ModelOptions{
+		"claude-opus-4-5": {Supports: &genkit.ModelSupports{Multiturn: true}},
 	}}
 
 	opts := a.modelOptions("claude-opus-4-5")
@@ -164,13 +162,13 @@ func TestModelsOverlaysCuratedCapabilities(t *testing.T) {
 	if want := anthropicLabelPrefix + " - Claude Opus 4.5"; opts.Label != want {
 		t.Errorf("Label = %q, want the curated %q kept by an entry that does not set one", opts.Label, want)
 	}
-	if opts.Stage != ai.ModelStageStable {
+	if opts.Stage != genkit.ModelStageStable {
 		t.Errorf("Stage = %q, want the curated stage kept", opts.Stage)
 	}
 
 	// An unknown ID starts from the Claude defaults rather than nothing, so an
 	// entry describing a model this version never heard of is still complete.
-	b := &Anthropic{Models: map[string]ai.ModelOptions{
+	b := &Anthropic{Models: map[string]genkit.ModelOptions{
 		"claude-opus-9": {Label: "Claude Opus 9"},
 	}}
 	unknown := b.modelOptions("claude-opus-9")
@@ -189,9 +187,9 @@ func TestModelConfigIsValidated(t *testing.T) {
 	const name = "claude-opus-4-5"
 	inputSchema := newModel(anthropic.Client{}, name, (&Anthropic{}).modelOptions(name)).Desc().InputSchema
 
-	req := func(config any) *ai.ModelRequest {
-		return &ai.ModelRequest{
-			Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))},
+	req := func(config any) *genkit.ModelRequest {
+		return &genkit.ModelRequest{
+			Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hello"))},
 			Config:   config,
 		}
 	}
@@ -221,7 +219,7 @@ func TestResolveActionSendsTheIDItWasGiven(t *testing.T) {
 		"claude-not-yet-released",  // an ID no catalog knows
 	} {
 		t.Run(id, func(t *testing.T) {
-			action := a.ResolveAction(core.ActionTypeModel, id)
+			action := a.ResolveAction(genkit.ActionTypeModel, id)
 			if action == nil {
 				t.Fatal("ResolveAction() = nil, want a model")
 			}
@@ -231,7 +229,7 @@ func TestResolveActionSendsTheIDItWasGiven(t *testing.T) {
 		})
 	}
 
-	if got := a.ResolveAction(core.ActionTypeEmbedder, "anything"); got != nil {
+	if got := a.ResolveAction(genkit.ActionTypeEmbedder, "anything"); got != nil {
 		t.Errorf("ResolveAction(embedder) = %v, want nil (models are all this plugin serves)", got)
 	}
 }
@@ -447,13 +445,13 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	a := &Anthropic{
 		APIKey:  "test-key",
 		BaseURL: modelsListServer(t),
-		Models: map[string]ai.ModelOptions{
-			name: {Label: "Custom Claude", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+		Models: map[string]genkit.ModelOptions{
+			name: {Label: "Custom Claude", Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 		},
 	}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	if genkit.LookupAction(g, core.KeyFromName(core.ActionTypeModel, "anthropic/"+name)) != nil {
+	if genkit.LookupAction(g, genkit.KeyFromName(genkit.ActionTypeModel, "anthropic/"+name)) != nil {
 		t.Fatalf("model %q registered before anything resolved it", name)
 	}
 
@@ -477,7 +475,7 @@ func TestModelsOverrideReachesListActions(t *testing.T) {
 	a := &Anthropic{
 		APIKey:  "test-key",
 		BaseURL: modelsListServer(t),
-		Models: map[string]ai.ModelOptions{
+		Models: map[string]genkit.ModelOptions{
 			"claude-opus-4-5-20251101": {Label: "Custom Claude"},
 		},
 	}
@@ -528,7 +526,7 @@ func TestModelRef(t *testing.T) {
 // spellings of a model ID must reach the same entry in Models.
 func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
 	for _, key := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
-		a := &Anthropic{Models: map[string]ai.ModelOptions{key: {Label: "custom"}}}
+		a := &Anthropic{Models: map[string]genkit.ModelOptions{key: {Label: "custom"}}}
 		for _, id := range []string{"claude-opus-4-5", "anthropic/claude-opus-4-5"} {
 			if got := a.modelOptions(id).Label; got != "custom" {
 				t.Errorf("Models[%q] did not apply to %q: label = %q", key, id, got)

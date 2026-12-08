@@ -29,9 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -85,7 +83,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 	plugin := &deepseek.DeepSeek{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
 
-	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 	mu.Lock()
@@ -199,7 +197,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	// reasoning_effort DeepSeek reads.
 	config := map[string]any{"reasoningEffort": "max", "thinking": map[string]any{"type": "enabled"}}
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Say hi."), ai.WithConfig(config))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Say hi."), genkit.WithConfig(config))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -214,9 +212,9 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("Say hi, streamed."),
-			ai.WithConfig(config),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Say hi, streamed."),
+			genkit.WithConfig(config),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
 				text.WriteString(chunk.Text())
 				return nil
@@ -321,7 +319,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Use the lookup tool."), ai.WithTools(lookup))
+	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use the lookup tool."), genkit.WithTools(lookup))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -470,7 +468,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
+		genkit.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
 			RequestConfig: compat_oai.RequestConfig{
 				Version: "deepseek-v4-pro-0731",
 				// logprobs is a field the config does not declare, riding
@@ -482,7 +480,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 			UserID:          "tenant-42",
 			Thinking:        &deepseek.ThinkingConfig{Type: "disabled"},
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -514,7 +512,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	var listed *core.ActionDesc
+	var listed *genkit.ActionDesc
 	gotDescs, err := plugin.ListActions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -539,8 +537,8 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("deepseek/deepseek-brand-new"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("deepseek/deepseek-brand-new"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() with an uncurated model error = %v", err)
@@ -567,7 +565,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))
 		_, err := genkit.Generate(context.Background(), g,
-			ai.WithModelName("deepseek/no-such-model"), ai.WithPrompt("hi"))
+			genkit.WithModelName("deepseek/no-such-model"), genkit.WithPrompt("hi"))
 		server.Close()
 		if got := status.Of(err); got != want {
 			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)

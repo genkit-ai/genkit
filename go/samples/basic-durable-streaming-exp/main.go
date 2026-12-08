@@ -64,7 +64,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 )
@@ -125,7 +125,7 @@ func main() {
 	// flow without it leaves the flow itself unchanged and the stream ordinary.
 	mux := http.NewServeMux()
 	mux.Handle("POST /countdown", genkithttp.NewHandler(countdown,
-		genkithttpx.WithStreamManager(corex.NewInMemoryStreamManager(corex.WithStreamTTL(10*time.Minute))),
+		genkithttpx.WithStreamManager(genkitx.NewInMemoryStreamManager(genkitx.WithStreamTTL(10*time.Minute))),
 	))
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Fatal(err)

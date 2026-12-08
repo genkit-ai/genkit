@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -88,7 +88,7 @@ func (p *PathTelemetry) Tick(span sdktrace.ReadOnlySpan, logInputOutput bool, pr
 		"error":         errorType,
 		"path":          path,
 		"source":        "go",
-		"sourceVersion": core.Version(),
+		"sourceVersion": genkit.Version(),
 	}
 
 	p.pathCounter.Add(1, pathDimensions)
@@ -103,7 +103,7 @@ func (p *PathTelemetry) Tick(span sdktrace.ReadOnlySpan, logInputOutput bool, pr
 		"name":          errorType,
 		"stack":         errorStack,
 		"source":        "go",
-		"sourceVersion": core.Version(),
+		"sourceVersion": genkit.Version(),
 	}
 
 	if sessionID != "" {

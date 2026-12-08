@@ -26,8 +26,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 func TestEmbedValidRequest(t *testing.T) {
@@ -39,9 +37,9 @@ func TestEmbedValidRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	req := &ai.EmbedRequest{
-		Input: []*ai.Document{
-			ai.DocumentFromText("test", nil),
+	req := &genkit.EmbedRequest{
+		Input: []*genkit.Document{
+			genkit.DocumentFromText("test", nil),
 		},
 		Options: &EmbedOptions{Model: "all-minilm"},
 	}
@@ -57,9 +55,9 @@ func TestEmbedValidRequest(t *testing.T) {
 }
 
 func TestEmbedInvalidServerAddress(t *testing.T) {
-	req := &ai.EmbedRequest{
-		Input: []*ai.Document{
-			ai.DocumentFromText("test", nil),
+	req := &genkit.EmbedRequest{
+		Input: []*genkit.Document{
+			genkit.DocumentFromText("test", nil),
 		},
 		Options: &EmbedOptions{Model: "all-minilm"},
 	}
@@ -126,16 +124,16 @@ func TestDefineEmbedderRegistersDistinctModelsOnSameServer(t *testing.T) {
 	firstLookupAction := firstLookup
 	secondLookupAction := secondLookup
 
-	if got, want := firstDefinedAction.Desc().Name, core.NewName(provider, firstModel); got != want {
+	if got, want := firstDefinedAction.Desc().Name, genkit.NewName(provider, firstModel); got != want {
 		t.Fatalf("first Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := secondDefinedAction.Desc().Name, core.NewName(provider, secondModel); got != want {
+	if got, want := secondDefinedAction.Desc().Name, genkit.NewName(provider, secondModel); got != want {
 		t.Fatalf("second Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := firstLookupAction.Desc().Name, core.NewName(provider, firstModel); got != want {
+	if got, want := firstLookupAction.Desc().Name, genkit.NewName(provider, firstModel); got != want {
 		t.Fatalf("lookup first Desc().Name = %q, want %q", got, want)
 	}
-	if got, want := secondLookupAction.Desc().Name, core.NewName(provider, secondModel); got != want {
+	if got, want := secondLookupAction.Desc().Name, genkit.NewName(provider, secondModel); got != want {
 		t.Fatalf("lookup second Desc().Name = %q, want %q", got, want)
 	}
 	if firstDefinedAction.Desc().Name == secondDefinedAction.Desc().Name {
@@ -159,7 +157,7 @@ func TestDefineEmbedderSetsDefaultMetadata(t *testing.T) {
 	action := embedder
 
 	desc := action.Desc()
-	if got, want := desc.Name, core.NewName(provider, model); got != want {
+	if got, want := desc.Name, genkit.NewName(provider, model); got != want {
 		t.Fatalf("Desc().Name = %q, want %q", got, want)
 	}
 
@@ -197,9 +195,9 @@ func TestDefineEmbedderPreservesProvidedMetadata(t *testing.T) {
 	defer server.Close()
 
 	g, o := newTestGenkit(t, server.URL)
-	embedder := o.DefineEmbedder(g, "nomic-embed-text", 768, &ai.EmbedderOptions{
+	embedder := o.DefineEmbedder(g, "nomic-embed-text", 768, &genkit.EmbedderOptions{
 		Label: "Custom Label",
-		Supports: &ai.EmbedderSupports{
+		Supports: &genkit.EmbedderSupports{
 			Input:        []string{"text", "image"},
 			Multilingual: true,
 		},
@@ -315,9 +313,9 @@ func TestDefineEmbedderRequestOptionsHandling(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			beforeCalls := len(seenModels)
-			resp, err := embedder.Embed(context.Background(), &ai.EmbedRequest{
-				Input: []*ai.Document{
-					ai.DocumentFromText("test", nil),
+			resp, err := embedder.Embed(context.Background(), &genkit.EmbedRequest{
+				Input: []*genkit.Document{
+					genkit.DocumentFromText("test", nil),
 				},
 				Options: tt.options,
 			})

@@ -19,8 +19,6 @@ import (
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
@@ -35,15 +33,15 @@ import (
 // state, snapshot writes, and the detach lifecycle. What a custom loop does
 // own is whether a turn that failed is worth keeping; see the error arm
 // below.
-func defineCustomAgent(g *genkit.Genkit) *aix.Agent[any] {
+func defineCustomAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	const name = "coder"
 	return genkitx.DefineCustomAgent(g, name,
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			if err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			if err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 				for chunk, err := range genkit.GenerateStream(ctx, g,
-					ai.WithModel(model),
-					ai.WithSystem("You are a senior software engineer. Answer in as few words as possible. Use fenced code blocks for any code."),
-					ai.WithMessages(sess.Messages()...),
+					genkit.WithModel(model),
+					genkit.WithSystem("You are a senior software engineer. Answer in as few words as possible. Use fenced code blocks for any code."),
+					genkit.WithMessages(sess.Messages()...),
 				) {
 					if err != nil {
 						// Commit the turn rather than discard it: sess.Run
@@ -54,15 +52,15 @@ func defineCustomAgent(g *genkit.Genkit) *aix.Agent[any] {
 						// snapshot a resume point that re-runs the turn on
 						// the same message. A bare error would roll the turn
 						// back and the user would have to type it again.
-						return &aix.TurnResult{}, fmt.Errorf("could not answer the question: %w", err)
+						return &genkitx.TurnResult{}, fmt.Errorf("could not answer the question: %w", err)
 					}
 					if chunk.Done {
 						sess.AddMessages(chunk.Response.Message)
 						// Report how the turn ended so the framework can
 						// forward it on the TurnEnd chunk and persist it
 						// on the snapshot.
-						return &aix.TurnResult{
-							FinishReason: aix.AgentFinishReason(chunk.Response.FinishReason),
+						return &genkitx.TurnResult{
+							FinishReason: genkitx.AgentFinishReason(chunk.Response.FinishReason),
 						}, nil
 					}
 					resp.SendModelChunk(chunk.Chunk)
@@ -73,7 +71,7 @@ func defineCustomAgent(g *genkit.Genkit) *aix.Agent[any] {
 			}
 			return sess.Result(), nil
 		},
-		aix.WithSessionStore(mustStore[any](name)),
-		aix.WithDescription[any]("Concise code helper (custom per-turn loop)"),
+		genkitx.WithSessionStore(mustStore[any](name)),
+		genkitx.WithDescription[any]("Concise code helper (custom per-turn loop)"),
 	)
 }

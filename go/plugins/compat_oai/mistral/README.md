@@ -30,7 +30,6 @@ import (
     "context"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
     "github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
 )
 
@@ -43,7 +42,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 ## Models
@@ -94,11 +93,11 @@ Models take a typed `mistral.ChatConfig`, carried with the model ID by
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(mistral.ModelRef("mistral-large-4", &mistral.ChatConfig{
+    genkit.WithModel(mistral.ModelRef("mistral-large-4", &mistral.ChatConfig{
         ReasoningEffort: mistral.ReasoningEffortHigh,
         MaxOutputTokens: 1024,
     })),
-    ai.WithPrompt("How many r's are in strawberry?"),
+    genkit.WithPrompt("How many r's are in strawberry?"),
 )
 ```
 
@@ -150,10 +149,10 @@ as Mistral's `output_dimension`, for models that let you choose it:
 
 ```go
 res, err := genkit.Embed(ctx, g,
-    ai.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
+    genkit.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
         Dimensions: 256,
     })),
-    ai.WithTextDocs("func main() {}"),
+    genkit.WithTextDocs("func main() {}"),
 )
 ```
 

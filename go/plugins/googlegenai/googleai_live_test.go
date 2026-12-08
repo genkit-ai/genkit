@@ -22,7 +22,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -44,14 +43,14 @@ func TestGoogleAILive(t *testing.T) {
 			ToolResponseMedia: true,
 			BadKeyPlugin:      &googlegenai.GoogleAI{APIKey: "invalid"},
 		},
-		ref: func(id string, c *genai.GenerateContentConfig) ai.ModelRef {
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
 			return googlegenai.ModelRef("googleai/"+id, c)
 		},
 		flash:       flash,
 		imageModel:  "gemini-3.1-flash-image",
 		speechModel: "gemini-2.5-flash-preview-tts",
 		videoModel:  "veo-3.1-lite-generate-preview",
-		videoRef:    func(id string) ai.ModelRef { return googlegenai.VideoModelRef("googleai/"+id, nil) },
+		videoRef:    func(id string) genkit.ModelRef { return googlegenai.VideoModelRef("googleai/"+id, nil) },
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{

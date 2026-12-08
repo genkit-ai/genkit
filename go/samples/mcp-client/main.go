@@ -23,8 +23,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 // MCP Client Example - connects to time server
@@ -55,16 +54,16 @@ func clientExample() {
 	tools, _ := client.GetActiveTools(ctx, g)
 	logger.FromContext(ctx).Info("Found MCP time tools", "count", len(tools), "client", "mcp-time")
 
-	var toolRefs []ai.ToolArg
+	var toolRefs []genkit.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
 
 	response, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Convert the current time from New York to London timezone."),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Convert the current time from New York to London timezone."),
+		genkit.WithTools(toolRefs...),
+		genkit.WithToolChoice(genkit.ToolChoiceAuto),
 	)
 	if err != nil {
 		logger.FromContext(ctx).Error("Generation failed", "error", err)
@@ -110,16 +109,16 @@ func managerExample() {
 	tools, _ := host.GetActiveTools(ctx, g)
 	logger.FromContext(ctx).Info("Found MCP tools", "count", len(tools))
 
-	var toolRefs []ai.ToolArg
+	var toolRefs []genkit.ToolArg
 	for _, tool := range tools {
 		toolRefs = append(toolRefs, tool)
 	}
 
 	response, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("What time is it in New York and Tokyo?"),
-		ai.WithTools(toolRefs...),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("What time is it in New York and Tokyo?"),
+		genkit.WithTools(toolRefs...),
+		genkit.WithToolChoice(genkit.ToolChoiceAuto),
 	)
 	if err != nil {
 		logger.FromContext(ctx).Error("Generation failed", "error", err)

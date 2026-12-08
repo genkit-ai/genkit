@@ -25,8 +25,7 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -47,31 +46,31 @@ type TextEmbeddingConfig = compat_oai.EmbeddingConfig
 
 // Capability sets shared by the entries below.
 var (
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       true,
 		ToolChoice:  true,
 		Output:      []string{"text", "json"},
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
 	// multimodalNoTools is for models that cannot call tools through Chat
 	// Completions.
-	multimodalNoTools = ai.ModelSupports{
+	multimodalNoTools = genkit.ModelSupports{
 		Multiturn:   true,
 		SystemRole:  true,
 		Media:       true,
 		Output:      []string{"text", "json"},
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
 	// searchSupports is for gpt-5-search-api, which takes no tools and ignores
 	// image input.
-	searchSupports = ai.ModelSupports{
+	searchSupports = genkit.ModelSupports{
 		Multiturn:   true,
 		SystemRole:  true,
 		Output:      []string{"text", "json"},
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
 )
 
@@ -102,38 +101,38 @@ var mediaTypes = []string{"image/*", "audio/*", "application/pdf"}
 // tools in Chat Completions only with reasoning_effort "none": gpt-5.4,
 // gpt-5.4-mini, gpt-5.4-nano, gpt-5.5, the gpt-5.6 models, gpt-6-sol,
 // gpt-6-luna and gpt-6.1-terra.
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	// GPT-6, the current frontier family. No dated snapshots yet. Astra and
 	// gpt-6.1-sol call tools only through the Responses API.
 	"gpt-6-astra": {
 		Label:    "OpenAI GPT-6 Astra",
 		Supports: &multimodalNoTools,
 		Versions: []string{"gpt-6-astra"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-6.1-sol": {
 		Label:    "OpenAI GPT-6.1 Sol",
 		Supports: &multimodalNoTools,
 		Versions: []string{"gpt-6.1-sol"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-6.1-terra": {
 		Label:    "OpenAI GPT-6.1 Terra",
 		Supports: &multimodal,
 		Versions: []string{"gpt-6.1-terra"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-6-sol": {
 		Label:    "OpenAI GPT-6 Sol",
 		Supports: &multimodal,
 		Versions: []string{"gpt-6-sol"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-6-luna": {
 		Label:    "OpenAI GPT-6 Luna",
 		Supports: &multimodal,
 		Versions: []string{"gpt-6-luna"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 
 	// GPT-5.6. No dated snapshots yet; the bare gpt-5.6 alias routes to sol
@@ -142,65 +141,65 @@ var supportedModels = map[string]ai.ModelOptions{
 		Label:    "OpenAI GPT-5.6 Sol",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.6-sol"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-5.6-terra": {
 		Label:    "OpenAI GPT-5.6 Terra",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.6-terra"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-5.6-luna": {
 		Label:    "OpenAI GPT-5.6 Luna",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.6-luna"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 
 	"gpt-5-search-api": {
 		Label:    "OpenAI GPT-5 Search API",
 		Supports: &searchSupports,
 		Versions: []string{"gpt-5-search-api", "gpt-5-search-api-2025-10-14"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 
 	"gpt-5.5": {
 		Label:    "OpenAI GPT-5.5",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.5", "gpt-5.5-2026-04-23"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-5.4": {
 		Label:    "OpenAI GPT-5.4",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.4", "gpt-5.4-2026-03-05"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	"gpt-5.4-mini": {
 		Label:    "OpenAI GPT-5.4-mini",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.4-mini", "gpt-5.4-mini-2026-03-17"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	// Shuts down 2027-04-01.
 	"gpt-5.4-nano": {
 		Label:    "OpenAI GPT-5.4-nano",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.4-nano", "gpt-5.4-nano-2026-03-17"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"gpt-5.2": {
 		Label:    "OpenAI GPT-5.2",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.2", "gpt-5.2-2025-12-11"},
-		Stage:    ai.ModelStageStable,
+		Stage:    genkit.ModelStageStable,
 	},
 	// Shuts down 2027-04-01.
 	"gpt-5.1": {
 		Label:    "OpenAI GPT-5.1",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5.1", "gpt-5.1-2025-11-13"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 
 	// GPT-5 and o3 shut down 2026-12-11.
@@ -208,25 +207,25 @@ var supportedModels = map[string]ai.ModelOptions{
 		Label:    "OpenAI GPT-5",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5", "gpt-5-2025-08-07"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"gpt-5-mini": {
 		Label:    "OpenAI GPT-5-mini",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5-mini", "gpt-5-mini-2025-08-07"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"gpt-5-nano": {
 		Label:    "OpenAI GPT-5-nano",
 		Supports: &multimodal,
 		Versions: []string{"gpt-5-nano", "gpt-5-nano-2025-08-07"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"o3": {
 		Label:    "OpenAI o3",
 		Supports: &multimodal,
 		Versions: []string{"o3", "o3-2025-04-16"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 
 	// The GPT-4.1 and GPT-4o snapshots shut down 2027-01-14, and each alias
@@ -235,57 +234,57 @@ var supportedModels = map[string]ai.ModelOptions{
 		Label:    "OpenAI GPT-4.1",
 		Supports: &multimodal,
 		Versions: []string{"gpt-4.1", "gpt-4.1-2025-04-14"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"gpt-4.1-mini": {
 		Label:    "OpenAI GPT-4.1-mini",
 		Supports: &multimodal,
 		Versions: []string{"gpt-4.1-mini", "gpt-4.1-mini-2025-04-14"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"gpt-4o": {
 		Label:    "OpenAI GPT-4o",
 		Supports: &multimodal,
 		Versions: []string{"gpt-4o", "gpt-4o-2024-11-20", "gpt-4o-2024-08-06"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 	"gpt-4o-mini": {
 		Label:    "OpenAI GPT-4o-mini",
 		Supports: &multimodal,
 		Versions: []string{"gpt-4o-mini", "gpt-4o-mini-2024-07-18"},
-		Stage:    ai.ModelStageDeprecated,
+		Stage:    genkit.ModelStageDeprecated,
 	},
 }
 
 // dynamicModelOptions is advertised for OpenAI models that resolve dynamically
 // and are neither in supportedModels nor a snapshot of a model there.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &multimodal,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // supportedEmbeddingModels curates capabilities for well-known OpenAI
 // embedders.
-var supportedEmbeddingModels = map[string]ai.EmbedderOptions{
+var supportedEmbeddingModels = map[string]genkit.EmbedderOptions{
 	"text-embedding-3-large": {
 		Dimensions: 3072,
 		Label:      "Open AI - Text Embedding 3 Large",
-		Supports: &ai.EmbedderSupports{
+		Supports: &genkit.EmbedderSupports{
 			Input: []string{"text"},
 		},
 	},
 	"text-embedding-3-small": {
 		Dimensions: 1536,
 		Label:      "Open AI - Text Embedding 3 Small",
-		Supports: &ai.EmbedderSupports{
+		Supports: &genkit.EmbedderSupports{
 			Input: []string{"text"},
 		},
 	},
 	"text-embedding-ada-002": {
 		Dimensions: 1536,
 		Label:      "Open AI - Text Embedding ADA 002",
-		Supports: &ai.EmbedderSupports{
+		Supports: &genkit.EmbedderSupports{
 			Input: []string{"text"},
 		},
 	},
@@ -312,8 +311,8 @@ type OpenAI struct {
 	// this version of the plugin or served by a proxy that supports less than
 	// OpenAI does.
 	//
-	//	&openai.OpenAI{Models: map[string]ai.ModelOptions{
-	//		"gpt-5.4": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&openai.OpenAI{Models: map[string]genkit.ModelOptions{
+	//		"gpt-5.4": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -322,10 +321,10 @@ type OpenAI struct {
 	// [OpenAI.ListActions] advertises and [OpenAI.ResolveAction] builds, which
 	// is the way to describe a curated model differently: Init has already
 	// registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	// Embedders is [OpenAI.Models] for embedders, keyed by embedder ID.
-	Embedders map[string]ai.EmbedderOptions
+	Embedders map[string]genkit.EmbedderOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -336,7 +335,7 @@ func (o *OpenAI) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (o *OpenAI) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (o *OpenAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	apiKey := o.APIKey
 
 	// if api key is not set, get it from environment variable
@@ -384,12 +383,12 @@ func (o *OpenAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 }
 
 // newModel creates an OpenAI model without registering it.
-func (o *OpenAI) newModel(id string, opts ai.ModelOptions) *ai.Model {
+func (o *OpenAI) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return o.openAICompatible.NewModel(id, opts)
 }
 
 // newEmbedder creates an OpenAI embedder without registering it.
-func (o *OpenAI) newEmbedder(id string, opts ai.EmbedderOptions) *ai.Embedder {
+func (o *OpenAI) newEmbedder(id string, opts genkit.EmbedderOptions) *genkit.Embedder {
 	return o.openAICompatible.NewEmbedder(id, &opts)
 }
 
@@ -400,7 +399,7 @@ func (o *OpenAI) newEmbedder(id string, opts ai.EmbedderOptions) *ai.Embedder {
 // Every path that describes a model goes through this one, which is what makes
 // a caller's entry authoritative whether Init, ListActions or ResolveAction
 // gets there first.
-func (o *OpenAI) modelOptions(id string) ai.ModelOptions {
+func (o *OpenAI) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, curatedModels, dynamicModelOptions, o.Models)
 }
 
@@ -408,7 +407,7 @@ func (o *OpenAI) modelOptions(id string) ai.ModelOptions {
 // its Versions, so a snapshot that is listed or resolved by name takes its
 // model's capabilities and stage (a deprecation included) rather than the
 // dynamic defaults. Init registers only the supportedModels entries.
-var curatedModels = func() map[string]ai.ModelOptions {
+var curatedModels = func() map[string]genkit.ModelOptions {
 	models := maps.Clone(supportedModels)
 	for name, opts := range supportedModels {
 		for _, v := range opts.Versions {
@@ -426,7 +425,7 @@ var curatedModels = func() map[string]ai.ModelOptions {
 
 // embedderOptions is [OpenAI.modelOptions] for embedders. An unknown ID has no
 // curated entry and takes the caller's alone.
-func (o *OpenAI) embedderOptions(id string) ai.EmbedderOptions {
+func (o *OpenAI) embedderOptions(id string) genkit.EmbedderOptions {
 	opts := supportedEmbeddingModels[id]
 	if override, ok := lookupOverride(o.Embedders, provider, id); ok {
 		return opts.Overlay(override)
@@ -439,28 +438,28 @@ func (o *OpenAI) embedderOptions(id string) ai.EmbedderOptions {
 // runtime. The config is the OpenAI SDK's request params, the raw request the
 // plugin sends; a nil config leaves the request's config unset.
 //
-//	ai.WithModel(openai.ModelRef("gpt-5.4", &openaiGo.ChatCompletionNewParams{
+//	genkit.WithModel(openai.ModelRef("gpt-5.4", &openaiGo.ChatCompletionNewParams{
 //		Temperature: openaiGo.Float(0.7),
 //	}))
 //
 // name is the model ID, with or without the provider prefix: "gpt-5.4" and
 // "openai/gpt-5.4" name the same model, as they do everywhere else in this
 // package.
-func ModelRef(id string, config *openaiGo.ChatCompletionNewParams) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *openaiGo.ChatCompletionNewParams) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // NewEmbedderRef names an OpenAI embedder and carries the config to embed
 // with, so the config is typed at the call site. A nil config leaves the
 // request's options unset.
 //
-//	ai.WithEmbedder(openai.NewEmbedderRef("text-embedding-3-small", &openai.TextEmbeddingConfig{
+//	genkit.WithEmbedder(openai.NewEmbedderRef("text-embedding-3-small", &openai.TextEmbeddingConfig{
 //		Dimensions: 256,
 //	}))
 //
 // id is the embedder ID, with or without the provider prefix.
-func NewEmbedderRef(id string, config *TextEmbeddingConfig) ai.EmbedderRef {
-	return ai.NewEmbedderRef(compat_oai.ActionName(provider, id), config)
+func NewEmbedderRef(id string, config *TextEmbeddingConfig) genkit.EmbedderRef {
+	return genkit.NewEmbedderRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the chat models the configured endpoint exposes,
@@ -474,19 +473,19 @@ func NewEmbedderRef(id string, config *TextEmbeddingConfig) ai.EmbedderRef {
 // completion models, such as davinci-coder-7b or curie:7b, which are left out
 // on any host. If the endpoint cannot be listed, the error is logged and
 // nothing is listed.
-func (o *OpenAI) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+func (o *OpenAI) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	actions, err := compat_oai.ListModelActions(ctx, &o.openAICompatible, o.modelOptions)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(actions, func(a core.ActionDesc) bool {
+	return slices.DeleteFunc(actions, func(a genkit.ActionDesc) bool {
 		return !isChatModel(strings.TrimPrefix(a.Name, provider+"/"))
 	}), nil
 }
 
 // ResolveAction dynamically builds a model the OpenAI endpoint exposes,
 // described the same way [OpenAI.ListActions] describes it.
-func (o *OpenAI) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+func (o *OpenAI) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
 	return compat_oai.ResolveModelAction(&o.openAICompatible, atype, id, o.modelOptions)
 }
 

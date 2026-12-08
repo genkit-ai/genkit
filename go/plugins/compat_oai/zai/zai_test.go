@@ -28,8 +28,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -177,8 +176,8 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		resp, err := genkit.Generate(
 			ctx,
 			g,
-			ai.WithPrompt("Reply with a short confirmation."),
-			ai.WithConfig(config),
+			genkit.WithPrompt("Reply with a short confirmation."),
+			genkit.WithConfig(config),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -196,9 +195,9 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		resp, err := genkit.Generate(
 			ctx,
 			g,
-			ai.WithPrompt("Reply with a short streaming confirmation."),
-			ai.WithConfig(config),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Reply with a short streaming confirmation."),
+			genkit.WithConfig(config),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
 				text.WriteString(chunk.Text())
 				return nil
@@ -325,9 +324,9 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 	resp, err := genkit.Generate(
 		ctx,
 		g,
-		ai.WithPrompt("Use the lookup tool."),
-		ai.WithTools(lookup),
-		ai.WithConfig(map[string]any{
+		genkit.WithPrompt("Use the lookup tool."),
+		genkit.WithTools(lookup),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{
 				"type":          "enabled",
 				"clearThinking": false,
@@ -356,16 +355,16 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 	tests := []struct {
 		name      string
 		model     string
-		options   []ai.GenerateOption
+		options   []genkit.GenerateOption
 		checkBody func(*testing.T, map[string]any)
 		response  string
 	}{
 		{
 			name:  "json output",
 			model: "glm-5.1",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("Return a JSON object."),
-				ai.WithOutputFormat(ai.OutputFormatJSON),
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("Return a JSON object."),
+				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
 				responseFormat, ok := body["response_format"].(map[string]any)
@@ -381,10 +380,10 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "vision input",
 			model: "glm-5v-turbo",
-			options: []ai.GenerateOption{
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("image/png", imageDataURI),
-					ai.NewTextPart("Describe this image."),
+			options: []genkit.GenerateOption{
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("image/png", imageDataURI),
+					genkit.NewTextPart("Describe this image."),
 				)),
 			},
 			checkBody: func(t *testing.T, body map[string]any) {
@@ -420,9 +419,9 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 		{
 			name:  "extra passthrough",
 			model: "glm-5.1",
-			options: []ai.GenerateOption{
-				ai.WithPrompt("hi"),
-				ai.WithConfig(map[string]any{
+			options: []genkit.GenerateOption{
+				genkit.WithPrompt("hi"),
+				genkit.WithConfig(map[string]any{
 					"thinking": map[string]any{"type": "disabled"},
 					"extra": map[string]any{
 						"thinking": map[string]any{"type": "enabled"},
@@ -484,8 +483,8 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 			ctx := context.Background()
 			plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/api/paas/v4")}}
 			g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-			options := append([]ai.GenerateOption{
-				ai.WithModelName("zai/" + test.model),
+			options := append([]genkit.GenerateOption{
+				genkit.WithModelName("zai/" + test.model),
 			}, test.options...)
 
 			resp, err := genkit.Generate(ctx, g, options...)
@@ -527,8 +526,8 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 	_, err := genkit.Generate(
 		ctx,
 		g,
-		ai.WithPrompt("Use a tool."),
-		ai.WithToolChoice(ai.ToolChoiceRequired),
+		genkit.WithPrompt("Use a tool."),
+		genkit.WithToolChoice(genkit.ToolChoiceRequired),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want unsupported tool choice error")
@@ -662,14 +661,14 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+		genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
 			RequestConfig:   compat_oai.RequestConfig{Version: "glm-5-20260101"},
 			Temperature:     openai.Ptr(0.3),
 			MaxOutputTokens: 512,
 			Thinking:        &zai.ThinkingConfig{Type: "enabled"},
 			DoSample:        openai.Ptr(true),
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -713,17 +712,17 @@ func TestPerRequestAPIKey(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+		genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
 			RequestConfig: compat_oai.RequestConfig{APIKey: "override-key"},
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() with override error = %v", err)
 	}
 
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModel(zai.ModelRef("glm-5", nil)),
-		ai.WithPrompt("hi"),
+		genkit.WithModel(zai.ModelRef("glm-5", nil)),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() without override error = %v", err)
 	}
@@ -753,7 +752,7 @@ func TestUnknownModelIsNotFound(t *testing.T) {
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))
 		_, err := genkit.Generate(context.Background(), g,
-			ai.WithModelName("zai/no-such-model"), ai.WithPrompt("hi"))
+			genkit.WithModelName("zai/no-such-model"), genkit.WithPrompt("hi"))
 		server.Close()
 		if got := status.Of(err); got != want {
 			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)

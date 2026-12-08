@@ -20,7 +20,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
@@ -41,9 +41,9 @@ import (
 // Usage:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithPrompt("what is the weather in Paris?"),
-//	    ai.WithTools(weatherTool),
-//	    ai.WithUse(&middleware.SoftToolErrors{}),
+//	    genkit.WithPrompt("what is the weather in Paris?"),
+//	    genkit.WithTools(weatherTool),
+//	    genkit.WithUse(&middleware.SoftToolErrors{}),
 //	)
 type SoftToolErrors struct {
 	// Tools limits the middleware to these tool names. Empty covers every
@@ -51,12 +51,12 @@ type SoftToolErrors struct {
 	Tools []string `json:"tools,omitempty" jsonschema_description:"Tool names whose errors are returned to the model. Empty covers every tool, and calls to tools that do not exist."`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (t SoftToolErrors) Name() string { return provider + "/softToolErrors" }
 
-// New implements [ai.Middleware], hooking each tool-loop iteration.
-func (t SoftToolErrors) New(ctx context.Context) (*ai.Hooks, error) {
-	return &ai.Hooks{WrapGenerate: returnToolErrors(t.covers)}, nil
+// New implements [genkit.Middleware], hooking each tool-loop iteration.
+func (t SoftToolErrors) New(ctx context.Context) (*genkit.Hooks, error) {
+	return &genkit.Hooks{WrapGenerate: returnToolErrors(t.covers)}, nil
 }
 
 func (t SoftToolErrors) covers(name string) bool {
@@ -66,8 +66,8 @@ func (t SoftToolErrors) covers(name string) bool {
 // returnToolErrors returns a WrapGenerate hook that has the tool loop return
 // the errors of the tools covers accepts to the model, with the rules
 // [SoftToolErrors] describes.
-func returnToolErrors(covers func(toolName string) bool) func(context.Context, *ai.GenerateParams, ai.GenerateNext) (*ai.ModelResponse, error) {
-	return func(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+func returnToolErrors(covers func(toolName string) bool) func(context.Context, *genkit.GenerateParams, genkit.GenerateNext) (*genkit.ModelResponse, error) {
+	return func(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 		// Every turn after the first runs inside the first one's context,
 		// so later turns find the policy there.
 		if params.Iteration > 0 {

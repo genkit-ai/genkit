@@ -98,7 +98,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	systemonex "github.com/genkit-ai/genkit-go/plugins/systemone/exp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"google.golang.org/genai"
 )
@@ -359,9 +358,9 @@ func main() {
 func DefineTriage(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "triageFlow", func(ctx context.Context, input TicketRequest) (TriageResult, error) {
 		decision, resp, err := genkit.GenerateData[Triage](ctx, g,
-			ai.WithModelName(model),
-			ai.WithSystem("The state is a support ticket from a customer of an online store; accountTier is the customer's plan."),
-			ai.WithPromptParts(ai.NewDataPart(input)),
+			genkit.WithModelName(model),
+			genkit.WithSystem("The state is a support ticket from a customer of an online store; accountTier is the customer's plan."),
+			genkit.WithPromptParts(genkit.NewDataPart(input)),
 		)
 		if err != nil {
 			return TriageResult{}, fmt.Errorf("could not triage: %w", err)
@@ -371,7 +370,7 @@ func DefineTriage(g *genkit.Genkit) {
 }
 
 // triageResult pairs the answers with what the policy made of them.
-func triageResult(decision Triage, resp *ai.ModelResponse) TriageResult {
+func triageResult(decision Triage, resp *genkit.ModelResponse) TriageResult {
 	return TriageResult{
 		Decision: decision,
 		Route:    route(&decision),
@@ -426,8 +425,8 @@ const (
 func DefineScreen(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "screenFlow", func(ctx context.Context, input ScreenRequest) (ScreenResult, error) {
 		decision, _, err := genkit.GenerateData[Screen](ctx, g,
-			ai.WithModelName(model),
-			ai.WithPrompt(input.Message),
+			genkit.WithModelName(model),
+			genkit.WithPrompt(input.Message),
 		)
 		if err != nil {
 			return ScreenResult{}, fmt.Errorf("could not screen: %w", err)
@@ -463,8 +462,8 @@ func DefineRank(g *genkit.Genkit) {
 				inFlight <- struct{}{}
 				defer func() { <-inFlight }()
 				relevance, _, err := genkit.GenerateData[Relevance](ctx, g,
-					ai.WithModelName(model),
-					ai.WithPromptParts(ai.NewDataPart(map[string]any{"query": input.Query, "passage": passage})),
+					genkit.WithModelName(model),
+					genkit.WithPromptParts(genkit.NewDataPart(map[string]any{"query": input.Query, "passage": passage})),
 				)
 				if err != nil {
 					errs[i] = fmt.Errorf("passage %d: %w", i, err)
@@ -508,8 +507,8 @@ const heavyLine = 1.5
 func DefineAsk(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "askFlow", func(ctx context.Context, input AskRequest) (AskResult, error) {
 		routing, _, err := genkit.GenerateData[Routing](ctx, g,
-			ai.WithModelName(model),
-			ai.WithPrompt(input.Query),
+			genkit.WithModelName(model),
+			genkit.WithPrompt(input.Query),
 		)
 		if err != nil {
 			return AskResult{}, fmt.Errorf("could not rate the query: %w", err)
@@ -519,8 +518,8 @@ func DefineAsk(g *genkit.Genkit) {
 			answerer = proModel
 		}
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(answerer),
-			ai.WithPrompt(input.Query),
+			genkit.WithModel(answerer),
+			genkit.WithPrompt(input.Query),
 		)
 		if err != nil {
 			return AskResult{}, fmt.Errorf("could not answer with %s: %w", answerer.Name(), err)
@@ -536,10 +535,10 @@ func DefineAsk(g *genkit.Genkit) {
 func DefineTeam(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "teamFlow", func(ctx context.Context, input TicketRequest) (Dept, error) {
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName(model),
-			ai.WithSystem("Which team should handle this ticket?"),
-			ai.WithOutputEnums(Billing, Technical, Sales),
-			ai.WithPrompt(input.Ticket),
+			genkit.WithModelName(model),
+			genkit.WithSystem("Which team should handle this ticket?"),
+			genkit.WithOutputEnums(Billing, Technical, Sales),
+			genkit.WithPrompt(input.Ticket),
 		)
 		if err != nil {
 			return "", fmt.Errorf("could not pick a team: %w", err)
@@ -565,12 +564,12 @@ func DefineToolPick(g *genkit.Genkit) {
 		options = append(options, systemonex.ChoiceOption{Name: "none", Criteria: "No tool fits; the assistant answers from what it knows"})
 
 		answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
-			ai.WithModelName(model),
-			ai.WithSystem("The state is a request a user made to an assistant."),
-			ai.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
+			genkit.WithModelName(model),
+			genkit.WithSystem("The state is a request a user made to an assistant."),
+			genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 				"tool": systemonex.ChoiceQuestion{Instructions: "Which tool does the assistant need to fulfil the request?", Options: options},
 			})),
-			ai.WithPrompt(input.Request),
+			genkit.WithPrompt(input.Request),
 		)
 		if err != nil {
 			return ToolPick{}, fmt.Errorf("could not pick a tool: %w", err)

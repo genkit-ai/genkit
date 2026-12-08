@@ -308,8 +308,24 @@ func (g *generator) generate() ([]byte, error) {
 
 	if pc := g.cfg.configFor(g.pkgName); pc != nil {
 		if len(pc.imports) > 0 {
-			g.pr("import (\n")
+			// Standard library first, then everything else, as goimports groups them.
+			var std, other []string
 			for _, imp := range pc.imports {
+				first, _, _ := strings.Cut(imp, "/")
+				if strings.Contains(first, ".") {
+					other = append(other, imp)
+				} else {
+					std = append(std, imp)
+				}
+			}
+			g.pr("import (\n")
+			for _, imp := range std {
+				g.pr("  %q\n", imp)
+			}
+			if len(std) > 0 && len(other) > 0 {
+				g.pr("\n")
+			}
+			for _, imp := range other {
 				g.pr("  %q\n", imp)
 			}
 			g.pr(")\n\n")

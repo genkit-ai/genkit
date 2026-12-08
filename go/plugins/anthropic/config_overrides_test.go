@@ -9,12 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 
 	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // advertisedSchema is the config schema the dev UI reads, before the framework
@@ -25,8 +24,8 @@ func advertisedSchema() map[string]any {
 
 // modelDesc is the descriptor a Claude model advertises, whose input schema is
 // what requests are validated against.
-func modelDesc() core.ActionDesc {
-	return NewModel(anthropic.Client{}, "anthropic", "claude-opus-4-8", ai.ModelOptions{}).Desc()
+func modelDesc() genkit.ActionDesc {
+	return NewModel(anthropic.Client{}, "anthropic", "claude-opus-4-8", genkit.ModelOptions{}).Desc()
 }
 
 // TestConfigOverridePathsResolve is the guard that keeps the override map
@@ -88,38 +87,38 @@ func TestManagedConfigRejected(t *testing.T) {
 		{
 			"system",
 			anthropic.MessageNewParams{System: []anthropic.TextBlockParam{{Text: "be terse"}}},
-			"ai.WithSystem()",
+			"genkit.WithSystem()",
 		},
 		{
 			"messages",
 			anthropic.MessageNewParams{Messages: []anthropic.MessageParam{
 				anthropic.NewUserMessage(anthropic.NewTextBlock("hi")),
 			}},
-			"ai.WithMessages()",
+			"genkit.WithMessages()",
 		},
 		{
 			"model",
 			anthropic.MessageNewParams{Model: "claude-opus-4-8"},
-			"ai.WithModel()",
+			"genkit.WithModel()",
 		},
 		{
 			"output format",
 			anthropic.MessageNewParams{OutputConfig: anthropic.OutputConfigParam{
 				Format: anthropic.JSONOutputFormatParam{Schema: map[string]any{"type": "object"}},
 			}},
-			"ai.WithOutputType()",
+			"genkit.WithOutputType()",
 		},
 		{
 			"custom function tool",
 			anthropic.MessageNewParams{Tools: []anthropic.ToolUnionParam{
 				{OfTool: &anthropic.ToolParam{Name: "myTool"}},
 			}},
-			"ai.WithTools()",
+			"genkit.WithTools()",
 		},
 	}
 
 	desc := modelDesc()
-	req := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))}}
+	req := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hello"))}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

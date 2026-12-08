@@ -28,12 +28,10 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	gocmp "github.com/google/go-cmp/cmp"
 )
 
@@ -52,12 +50,12 @@ const (
 // ContextCompression, it sees the compressed view the model is sent.
 type viewRecorder struct {
 	mu    sync.Mutex
-	views [][]*ai.Message
+	views [][]*genkit.Message
 }
 
-func (v *viewRecorder) middleware() ai.Middleware {
-	return ai.MiddlewareFunc(func(ctx context.Context) (*ai.Hooks, error) {
-		return &ai.Hooks{WrapModel: func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+func (v *viewRecorder) middleware() genkit.Middleware {
+	return genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
+		return &genkit.Hooks{WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 			v.mu.Lock()
 			v.views = append(v.views, params.Request.Messages)
 			v.mu.Unlock()
@@ -75,7 +73,7 @@ const researchSystem = "You are a research assistant. Search for reports first, 
 
 // checkFullReports reports a fetchReport response in history without its
 // full output, and returns how many it found.
-func checkFullReports(t *testing.T, history []*ai.Message) int {
+func checkFullReports(t *testing.T, history []*genkit.Message) int {
 	t.Helper()
 	fetched := 0
 	for _, m := range toolMessages(history) {
@@ -96,7 +94,7 @@ func checkFullReports(t *testing.T, history []*ai.Message) int {
 // checkLastViewResolves reports a difference between the view of the last
 // model call and what the history before its response resolves to, and
 // returns that view.
-func checkLastViewResolves(t *testing.T, rec *viewRecorder, history []*ai.Message) []*ai.Message {
+func checkLastViewResolves(t *testing.T, rec *viewRecorder, history []*genkit.Message) []*genkit.Message {
 	t.Helper()
 	last := rec.views[len(rec.views)-1]
 	t.Logf("last view: %q", texts(last))
@@ -139,17 +137,17 @@ func TestContextCompressionLive(t *testing.T) {
 	t.Run("research loop compresses mid-run and keeps the history", func(t *testing.T) {
 		rec := &viewRecorder{}
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName(liveModel),
-			ai.WithSystem(researchSystem),
-			ai.WithPrompt("Investigate Project Alpha."),
-			ai.WithTools(searchReports, fetchReport),
-			ai.WithMaxTurns(10),
-			ai.WithUse(
+			genkit.WithModelName(liveModel),
+			genkit.WithSystem(researchSystem),
+			genkit.WithPrompt("Investigate Project Alpha."),
+			genkit.WithTools(searchReports, fetchReport),
+			genkit.WithMaxTurns(10),
+			genkit.WithUse(
 				&middlewarex.ContextCompression{
 					MaxInputTokens:             900,
 					DedupeToolResponses:        &middlewarex.CompressionDedupe{},
 					TruncateToolResponses:      &middlewarex.CompressionToolTruncation{MaxChars: 200, PreserveRecent: 1},
-					Summarize:                  &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
+					Summarize:                  &middlewarex.CompressionSummarizer{Model: genkit.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 					SkipSummarizationThreshold: 0.3,
 				},
 				rec.middleware(),
@@ -172,7 +170,7 @@ func TestContextCompressionLive(t *testing.T) {
 			t.Fatal("the model fetched no report")
 		}
 		for i, m := range history[:len(history)-1] {
-			if m.Role == ai.RoleModel && compressionMeta(m.Metadata)[ccInputTokens] == nil {
+			if m.Role == genkit.RoleModel && compressionMeta(m.Metadata)[ccInputTokens] == nil {
 				t.Errorf("model message %d has no inputTokens stamp", i)
 			}
 		}
@@ -187,16 +185,16 @@ func TestContextCompressionLive(t *testing.T) {
 		rec := &viewRecorder{}
 		chunks := 0
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName(liveModel),
-			ai.WithSystem(researchSystem),
-			ai.WithPrompt("Investigate Project Alpha."),
-			ai.WithTools(searchReports, fetchReport),
-			ai.WithMaxTurns(10),
-			ai.WithStreaming(func(ctx context.Context, c *ai.ModelResponseChunk) error {
+			genkit.WithModelName(liveModel),
+			genkit.WithSystem(researchSystem),
+			genkit.WithPrompt("Investigate Project Alpha."),
+			genkit.WithTools(searchReports, fetchReport),
+			genkit.WithMaxTurns(10),
+			genkit.WithStreaming(func(ctx context.Context, c *genkit.ModelResponseChunk) error {
 				chunks++
 				return nil
 			}),
-			ai.WithUse(
+			genkit.WithUse(
 				&middlewarex.ContextCompression{
 					MaxInputTokens:        900,
 					TruncateToolResponses: &middlewarex.CompressionToolTruncation{MaxChars: 200, PreserveRecent: 1},
@@ -236,10 +234,10 @@ func TestContextCompressionLive(t *testing.T) {
 			TruncateToolResponses: &middlewarex.CompressionToolTruncation{MaxChars: 150, PreserveRecent: 1},
 		}
 		rec := &viewRecorder{}
-		opts := []ai.GenerateOption{ai.WithModelName(liveModel), ai.WithTools(fetchReport, publish), ai.WithMaxTurns(10), ai.WithUse(mw, rec.middleware())}
+		opts := []genkit.GenerateOption{genkit.WithModelName(liveModel), genkit.WithTools(fetchReport, publish), genkit.WithMaxTurns(10), genkit.WithUse(mw, rec.middleware())}
 		resp, err := genkit.Generate(ctx, g, append(opts,
-			ai.WithSystem("Fetch report-101, report-102 and report-103 with fetchReport, one call per turn. Then call publish once with a one-line summary, and reply with one word when it is published."),
-			ai.WithPrompt("Go."))...)
+			genkit.WithSystem("Fetch report-101, report-102 and report-103 with fetchReport, one call per turn. Then call publish once with a one-line summary, and reply with one word when it is published."),
+			genkit.WithPrompt("Go."))...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,7 +250,7 @@ func TestContextCompressionLive(t *testing.T) {
 			t.Fatalf("interrupt %v is not a publish call", interrupts[0].ToolRequest.Name)
 		}
 		paused := len(rec.views)
-		resp, err = genkit.Generate(ctx, g, append(opts, ai.WithMessages(resp.History()...), ai.WithResume(call.Restart(approval{Approved: true})))...)
+		resp, err = genkit.Generate(ctx, g, append(opts, genkit.WithMessages(resp.History()...), genkit.WithResume(call.Restart(approval{Approved: true})))...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +260,7 @@ func TestContextCompressionLive(t *testing.T) {
 		}
 		for i, view := range rec.views {
 			for j, m := range view {
-				if m.Role == ai.RoleTool && (j == 0 || view[j-1].Role != ai.RoleModel && view[j-1].Role != ai.RoleTool) {
+				if m.Role == genkit.RoleTool && (j == 0 || view[j-1].Role != genkit.RoleModel && view[j-1].Role != genkit.RoleTool) {
 					t.Errorf("call %d view = %v, want every tool message after its request", i, texts(view))
 				}
 			}
@@ -283,15 +281,15 @@ func TestContextCompressionLive(t *testing.T) {
 		// must encode as JSON, so the session's messages show the compression.
 		ag := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}), genkit.WithExperimental())
 		agent := genkitx.DefineAgent(ag, "notes",
-			aix.InlinePrompt{
-				ai.WithModelName(liveModel),
-				ai.WithSystem("You are a concise assistant. Acknowledge notes in one short sentence."),
-				ai.WithUse(&middlewarex.ContextCompression{
+			genkitx.InlinePrompt{
+				genkit.WithModelName(liveModel),
+				genkit.WithSystem("You are a concise assistant. Acknowledge notes in one short sentence."),
+				genkit.WithUse(&middlewarex.ContextCompression{
 					MaxInputTokens: 500,
-					Summarize:      &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
+					Summarize:      &middlewarex.CompressionSummarizer{Model: genkit.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 				}),
 			},
-			aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+			genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 		)
 		turns := []string{"Remember this for later: my project codename is BLUE-HERON-7."}
 		for i := range 3 {
@@ -299,11 +297,11 @@ func TestContextCompressionLive(t *testing.T) {
 		}
 		turns = append(turns, "What is my project codename? Answer with the codename only.")
 		var sessionID string
-		var out *aix.AgentOutput[any]
+		var out *genkitx.AgentOutput[any]
 		for i, text := range turns {
-			var opts []aix.InvocationOption[any]
+			var opts []genkitx.InvocationOption[any]
 			if sessionID != "" {
-				opts = append(opts, aix.WithSessionID[any](sessionID))
+				opts = append(opts, genkitx.WithSessionID[any](sessionID))
 			}
 			var err error
 			out, err = agent.RunText(ctx, text, opts...)
@@ -330,7 +328,7 @@ func TestContextCompressionLive(t *testing.T) {
 				boundaries++
 			}
 			if isPinned(m) {
-				t.Errorf("session holds prompt scaffolding %v", texts([]*ai.Message{m}))
+				t.Errorf("session holds prompt scaffolding %v", texts([]*genkit.Message{m}))
 			}
 		}
 		if boundaries == 0 {
@@ -345,9 +343,9 @@ func TestContextCompressionLive(t *testing.T) {
 	t.Run("summary carries facts into later calls", func(t *testing.T) {
 		mw := &middlewarex.ContextCompression{
 			MaxInputTokens: 400,
-			Summarize:      &middlewarex.CompressionSummarizer{Model: ai.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
+			Summarize:      &middlewarex.CompressionSummarizer{Model: genkit.NewModelRef(liveSummarizer, nil), PreserveRecent: 2},
 		}
-		history := []*ai.Message{
+		history := []*genkit.Message{
 			userMsg("Remember this for later: my project codename is BLUE-HERON-7."),
 			modelMsg("Noted. Your project codename is BLUE-HERON-7."),
 		}
@@ -360,7 +358,7 @@ func TestContextCompressionLive(t *testing.T) {
 		history = append(history, userMsg("What is my project codename? Answer with the codename only."))
 
 		rec := &viewRecorder{}
-		resp, err := genkit.Generate(ctx, g, ai.WithModelName(liveModel), ai.WithMessages(history...), ai.WithUse(mw, rec.middleware()))
+		resp, err := genkit.Generate(ctx, g, genkit.WithModelName(liveModel), genkit.WithMessages(history...), genkit.WithUse(mw, rec.middleware()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,7 +377,7 @@ func TestContextCompressionLive(t *testing.T) {
 		// The next call continues from the stamped history.
 		next := append(resp.History(), userMsg("Spell the codename backwards."))
 		rec.views = nil
-		if _, err := genkit.Generate(ctx, g, ai.WithModelName(liveModel), ai.WithMessages(next...), ai.WithUse(mw, rec.middleware())); err != nil {
+		if _, err := genkit.Generate(ctx, g, genkit.WithModelName(liveModel), genkit.WithMessages(next...), genkit.WithUse(mw, rec.middleware())); err != nil {
 			t.Fatal(err)
 		}
 		if !hasMessageFlag(rec.views[0][0], ccSummaryMessage) {
@@ -405,12 +403,12 @@ func TestContextCompressionLive(t *testing.T) {
 	t.Run("message cap keeps a valid tool conversation", func(t *testing.T) {
 		rec := &viewRecorder{}
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName(liveModel),
-			ai.WithSystem("Read the audit with readPage, one call per turn, until it reports no more pages. Then reply with one sentence about the audit."),
-			ai.WithPrompt("Read the Project Alpha audit."),
-			ai.WithTools(readPage),
-			ai.WithMaxTurns(10),
-			ai.WithUse(&middlewarex.ContextCompression{MaxMessages: 5}, rec.middleware()),
+			genkit.WithModelName(liveModel),
+			genkit.WithSystem("Read the audit with readPage, one call per turn, until it reports no more pages. Then reply with one sentence about the audit."),
+			genkit.WithPrompt("Read the Project Alpha audit."),
+			genkit.WithTools(readPage),
+			genkit.WithMaxTurns(10),
+			genkit.WithUse(&middlewarex.ContextCompression{MaxMessages: 5}, rec.middleware()),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -423,7 +421,7 @@ func TestContextCompressionLive(t *testing.T) {
 			if len(view) > 5 {
 				t.Errorf("call %d received %d messages, want at most 5", i, len(view))
 			}
-			if len(view) > 1 && view[1].Role != ai.RoleUser {
+			if len(view) > 1 && view[1].Role != genkit.RoleUser {
 				t.Errorf("call %d view = %v, want a user message after the system message", i, texts(view))
 			}
 		}
@@ -446,7 +444,7 @@ func compressionMeta(md map[string]any) map[string]any {
 }
 
 // hasMessageFlag reports whether m's "contextCompression" object sets flag.
-func hasMessageFlag(m *ai.Message, flag string) bool {
+func hasMessageFlag(m *genkit.Message, flag string) bool {
 	if m == nil {
 		return false
 	}
@@ -456,25 +454,25 @@ func hasMessageFlag(m *ai.Message, flag string) bool {
 
 // isPinned reports whether compaction must keep m: prompt scaffolding, or the
 // message that carries output-format instructions.
-func isPinned(m *ai.Message) bool {
+func isPinned(m *genkit.Message) bool {
 	if m == nil {
 		return false
 	}
-	return aix.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
+	return genkitx.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*genkit.Part).IsOutputInstructions)
 }
 
 // stats returns the compression stats on resp, or nil.
-func stats(resp *ai.ModelResponse) map[string]any {
+func stats(resp *genkit.ModelResponse) map[string]any {
 	custom, _ := resp.Custom.(map[string]any)
 	s, _ := custom[compressionKey].(map[string]any)
 	return s
 }
 
 // toolMessages returns the tool messages of msgs.
-func toolMessages(msgs []*ai.Message) []*ai.Message {
-	var out []*ai.Message
+func toolMessages(msgs []*genkit.Message) []*genkit.Message {
+	var out []*genkit.Message
 	for _, m := range msgs {
-		if m.Role == ai.RoleTool {
+		if m.Role == genkit.RoleTool {
 			out = append(out, m)
 		}
 	}
@@ -482,7 +480,7 @@ func toolMessages(msgs []*ai.Message) []*ai.Message {
 }
 
 // texts returns the first text of each message, for comparing message lists.
-func texts(msgs []*ai.Message) []string {
+func texts(msgs []*genkit.Message) []string {
 	out := make([]string, len(msgs))
 	for i, m := range msgs {
 		switch {
@@ -498,5 +496,5 @@ func texts(msgs []*ai.Message) []string {
 	return out
 }
 
-func userMsg(text string) *ai.Message  { return ai.NewUserTextMessage(text) }
-func modelMsg(text string) *ai.Message { return ai.NewModelTextMessage(text) }
+func userMsg(text string) *genkit.Message  { return genkit.NewUserTextMessage(text) }
+func modelMsg(text string) *genkit.Message { return genkit.NewModelTextMessage(text) }

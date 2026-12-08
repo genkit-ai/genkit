@@ -20,12 +20,11 @@ import (
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // GetPrompt retrieves a prompt from the MCP server
-func (c *GenkitMCPClient) GetPrompt(ctx context.Context, g *genkit.Genkit, promptName string, args map[string]string) (*ai.TextPrompt[any], error) {
+func (c *GenkitMCPClient) GetPrompt(ctx context.Context, g *genkit.Genkit, promptName string, args map[string]string) (*genkit.TextPrompt[any], error) {
 	if !c.IsEnabled() || c.server == nil {
 		return nil, fmt.Errorf("MCP client is disabled or not connected")
 	}
@@ -64,15 +63,15 @@ func (c *GenkitMCPClient) fetchMCPPrompt(ctx context.Context, promptName string,
 }
 
 // createGenkitPrompt converts MCP prompt to Genkit prompt and registers it
-func (c *GenkitMCPClient) createGenkitPrompt(g *genkit.Genkit, promptName string, mcpPrompt *mcp.GetPromptResult) (*ai.TextPrompt[any], error) {
+func (c *GenkitMCPClient) createGenkitPrompt(g *genkit.Genkit, promptName string, mcpPrompt *mcp.GetPromptResult) (*genkit.TextPrompt[any], error) {
 	messages := c.convertMCPMessages(mcpPrompt.Messages)
 
-	promptOpts := []ai.PromptOption{
-		ai.WithDescription(mcpPrompt.Description),
+	promptOpts := []genkit.PromptOption{
+		genkit.WithDescription(mcpPrompt.Description),
 	}
 
 	if len(messages) > 0 {
-		promptOpts = append(promptOpts, ai.WithMessages(messages...))
+		promptOpts = append(promptOpts, genkit.WithMessages(messages...))
 	}
 
 	prompt := genkit.DefinePrompt[any](g, promptName, promptOpts...)
@@ -81,8 +80,8 @@ func (c *GenkitMCPClient) createGenkitPrompt(g *genkit.Genkit, promptName string
 }
 
 // convertMCPMessages converts MCP messages to Genkit messages
-func (c *GenkitMCPClient) convertMCPMessages(mcpMessages []mcp.PromptMessage) []*ai.Message {
-	var messages []*ai.Message
+func (c *GenkitMCPClient) convertMCPMessages(mcpMessages []mcp.PromptMessage) []*genkit.Message {
+	var messages []*genkit.Message
 
 	for _, msg := range mcpMessages {
 		text := ExtractTextFromContent(msg.Content)
@@ -92,9 +91,9 @@ func (c *GenkitMCPClient) convertMCPMessages(mcpMessages []mcp.PromptMessage) []
 
 		switch msg.Role {
 		case mcp.RoleUser:
-			messages = append(messages, ai.NewUserTextMessage(text))
+			messages = append(messages, genkit.NewUserTextMessage(text))
 		case mcp.RoleAssistant:
-			messages = append(messages, ai.NewModelTextMessage(text))
+			messages = append(messages, genkit.NewModelTextMessage(text))
 		}
 	}
 
