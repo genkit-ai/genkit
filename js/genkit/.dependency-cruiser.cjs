@@ -67,6 +67,19 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
+      name: 'http-stable-no-agents',
+      comment:
+        'genkit/http and genkit/http/node are stable; agents and ' +
+        'genkit/beta/http are beta. Only src/http/beta/ may reference agent ' +
+        'code or other beta HTTP modules, even type-only.',
+      severity: 'error',
+      from: {
+        path: '^src/http([.]ts$|-node[.]ts$|/)',
+        pathNot: '^src/http/beta/',
+      },
+      to: { path: '^src/(ai/agent|http/beta/)' },
+    },
+    {
       name: 'internals-not-to-http',
       comment:
         'src/http serves actions over HTTP; the runtime must not depend on it.',
