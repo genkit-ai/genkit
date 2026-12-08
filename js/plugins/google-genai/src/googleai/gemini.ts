@@ -440,7 +440,7 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
         .optional(),
       mode: z
         .union([
-          z.enum(['smart', 'verbatim']),
+          openEnum(['smart', 'verbatim']),
           z
             .object({
               type: z.literal('smart'),
@@ -457,22 +457,13 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
             .object({
               type: z.literal('verbatim'),
               timestampGranularities: z
-                .array(
-                  z.union([
-                    z.enum(['word']),
-                    z.custom<string & {}>((val) => typeof val === 'string'),
-                  ])
-                )
+                .array(openEnum(['word']))
                 .describe(
                   'Timestamps to return: ["word"] adds word start and end ' +
                     'offsets (word_info annotations).'
                 )
                 .optional(),
-              diarizationMode: z
-                .union([
-                  z.enum(['speaker']),
-                  z.custom<string & {}>((val) => typeof val === 'string'),
-                ])
+              diarizationMode: openEnum(['speaker'])
                 .describe(
                   '"speaker" labels each word with its speaker (word_info ' +
                     'annotations).'
@@ -480,7 +471,6 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
                 .optional(),
             })
             .passthrough(),
-          z.custom<string & {}>((val) => typeof val === 'string'),
         ])
         .describe(
           'Transcription mode. Verbatim (the default) or "smart" (removes ' +

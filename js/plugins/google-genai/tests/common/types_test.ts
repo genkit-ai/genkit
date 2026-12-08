@@ -15,6 +15,7 @@
  */
 
 import * as assert from 'assert';
+import { toJsonSchema } from 'genkit/schema';
 import { describe, it } from 'node:test';
 import { isObject, openEnum } from '../../src/common/types.js';
 
@@ -58,5 +59,14 @@ describe('openEnum', () => {
     assert.strictEqual(schema.safeParse(1).success, false);
     assert.strictEqual(schema.safeParse(null).success, false);
     assert.strictEqual(schema.safeParse({}).success, false);
+  });
+
+  it('describes itself as a string in JSON schema', () => {
+    // Used for config validation and Dev UI forms: the open branch must be
+    // { type: 'string' }, not {} (which accepts any type).
+    assert.deepStrictEqual(toJsonSchema({ schema }), {
+      $schema: 'http://json-schema.org/draft-07/schema#',
+      anyOf: [{ type: 'string', enum: ['LOW', 'HIGH'] }, { type: 'string' }],
+    });
   });
 });

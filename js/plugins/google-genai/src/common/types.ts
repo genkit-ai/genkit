@@ -503,17 +503,18 @@ export declare interface UsageMetadata {
 /**
  * A string field whose known values are listed, but that also accepts any
  * other string, so values added to the API later work without a plugin
- * release (the server rejects values it doesn't support). `string & {}`
- * (rather than z.string()) keeps the listed values in TypeScript
- * autocomplete: a plain `string` in the union would absorb them.
+ * release (the server rejects values it doesn't support).
+ *
+ * The declared return type, with `string & {}` rather than `string`, keeps
+ * the listed values in TypeScript autocomplete (a plain `string` would
+ * absorb them). The schema itself uses z.string(), so its JSON schema is
+ * `{ "type": "string" }` (z.custom would become `{}`, which accepts any
+ * type).
  */
 export function openEnum<const T extends readonly [string, ...string[]]>(
   values: T
-) {
-  return z.union([
-    z.enum(values),
-    z.custom<string & {}>((val) => typeof val === 'string'),
-  ]);
+): z.ZodType<T[number] | (string & {}), T[number] | (string & {})> {
+  return z.union([z.enum(values), z.string()]);
 }
 
 export const TaskTypeSchema = openEnum([

@@ -732,6 +732,36 @@ describe('Vertex AI Converters', () => {
     it('returns undefined when the name has no location', () => {
       assert.strictEqual(toVeoLocation({ id: 'operations/abcdef' }), undefined);
     });
+
+    it('ignores locations that could change the request host', () => {
+      // The location goes into the host name, and the request carries the
+      // credentials: e.g. "attacker.example?" would send it to
+      // attacker.example.
+      for (const location of [
+        'attacker.example?',
+        'attacker.example#',
+        'x@attacker.example',
+        'attacker.example',
+        'US-CENTRAL1',
+      ]) {
+        assert.strictEqual(
+          toVeoLocation({
+            id: `projects/p/locations/${location}/publishers/google/models/veo-3.1-generate-001/operations/123`,
+          }),
+          undefined,
+          location
+        );
+      }
+    });
+
+    it('only reads names that start with projects/', () => {
+      assert.strictEqual(
+        toVeoLocation({
+          id: 'evil/projects/p/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/123',
+        }),
+        undefined
+      );
+    });
   });
 
   describe('toVeoOperationRequest', () => {

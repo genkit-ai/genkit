@@ -506,11 +506,17 @@ export function toVeoModel(op: Operation<GenerateResponseData>): string {
  * The location in a Veo operation name
  * (`projects/<p>/locations/<location>/publishers/...`), or undefined if the
  * name has none.
+ *
+ * The location becomes part of the request host, and the request carries the
+ * credentials, so only a name in that exact shape, with a plain location
+ * (lower-case letters, digits, dashes), is used. Anything else (an operation
+ * passed back by an untrusted client, say) falls back to the plugin's
+ * location.
  */
 export function toVeoLocation(
   op: Operation<GenerateResponseData>
 ): string | undefined {
-  return op.id.match(/\/locations\/([^/]+)\//)?.[1];
+  return op.id.match(/^projects\/[^/]+\/locations\/([a-z0-9-]+)\//)?.[1];
 }
 
 export function toVeoOperationRequest(
