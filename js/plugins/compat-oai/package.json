@@ -24,7 +24,7 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "openai": "^4.95.0"
+    "openai": "^4.104.0"
   },
   "peerDependencies": {
     "genkit": "workspace:^"
