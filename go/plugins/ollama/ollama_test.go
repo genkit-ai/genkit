@@ -1395,7 +1395,7 @@ func TestGenerateSendsToolResponseContent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	g := &generator{model: ModelDefinition{Name: "llava", Type: "chat"}, serverAddress: server.URL, timeout: 30}
+	g := &generator{model: ModelDefinition{Name: "llava", Type: "chat"}, serverAddress: server.URL, timeout: 30, media: true}
 	_, err := g.generate(t.Context(), &ai.ModelRequest{Messages: []*ai.Message{
 		ai.NewUserTextMessage("weather and map?"),
 		ai.NewModelMessage(
@@ -1465,5 +1465,22 @@ func TestGenerateSendsToolResponseContent(t *testing.T) {
 	}
 	if got := body.Messages[len(body.Messages)-1]["content"]; got != "sunny" {
 		t.Errorf("tool message content = %q, want %q", got, "sunny")
+	}
+
+	// A model that does not read images gets a note in place of each one.
+	textOnly := &generator{model: ModelDefinition{Name: "llama3", Type: "chat"}, serverAddress: server.URL, timeout: 30}
+	_, err = textOnly.generate(t.Context(), &ai.ModelRequest{Messages: []*ai.Message{
+		ai.NewUserTextMessage("map?"),
+		ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Name: "map", Input: map[string]any{}})),
+		ai.NewMessage(ai.RoleTool, nil, ai.NewToolResponsePart(&ai.ToolResponse{
+			Name: "map", Content: []*ai.Part{ai.NewMediaPart("image/png", "data:image/png;base64,AAAA")},
+		})),
+	}}, nil)
+	if err != nil {
+		t.Fatalf("generate() error = %v", err)
+	}
+	last := body.Messages[len(body.Messages)-1]
+	if want := "[image/png content omitted: not supported by the model]"; last["role"] != "tool" || last["content"] != want {
+		t.Errorf("last message = %v, want the tool message with content %q", last, want)
 	}
 }

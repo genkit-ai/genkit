@@ -237,6 +237,7 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *ai.M
 		timeout:       o.Timeout,
 		client:        o.client,
 		headers:       o.headers,
+		media:         meta.Supports != nil && meta.Supports.Media,
 	}
 	return genkit.DefineModel(g, core.NewName(provider, model.Name), meta, gen.generateAny)
 }
@@ -264,6 +265,9 @@ type generator struct {
 	timeout       int
 	client        *http.Client
 	headers       http.Header
+	// media reports whether the model reads images, which decides whether
+	// the images a tool returns are sent to it or described in a note.
+	media bool
 }
 
 type ollamaMessage struct {
@@ -576,6 +580,7 @@ func (o *Ollama) newModel(name string, opts ai.ModelOptions) *ai.Model {
 		timeout:       o.Timeout,
 		client:        o.client,
 		headers:       o.headers,
+		media:         meta.Supports != nil && meta.Supports.Media,
 	}
 	return ai.NewModel(core.NewName(provider, name), meta, gen.generateAny)
 }
@@ -694,7 +699,7 @@ func (g *generator) generate(ctx context.Context, input *ai.ModelRequest, cb fun
 		// Translate all messages to ollama message format.
 		for _, m := range input.Messages {
 			if m.Role == ai.RoleTool && slices.ContainsFunc(m.Content, (*ai.Part).IsToolResponse) {
-				tm, err := toolMessages(m.Content)
+				tm, err := toolMessages(m.Content, g.media)
 				if err != nil {
 					return nil, fmt.Errorf("failed to convert tool responses: %v", err)
 				}
@@ -900,11 +905,12 @@ func convertParts(role ai.Role, parts []*ai.Part) (*ollamaMessage, error) {
 // toolMessages converts the tool responses among parts to one tool message
 // each, named for its tool. A tool message carries only text, so a
 // response's text content follows its output, and the inline images it
-// returns go in one user message after the tool messages. Any other content
-// is described in a note. A response whose output is nil but whose content
+// returns go in one user message after the tool messages when media, the
+// model's support for images, is set. Any other content is described in a
+// note. A response whose output is nil but whose content
 // says something sends no output, rather than a "null" ahead of what the
 // tool returned.
-func toolMessages(parts []*ai.Part) ([]*ollamaMessage, error) {
+func toolMessages(parts []*ai.Part, media bool) ([]*ollamaMessage, error) {
 	var messages []*ollamaMessage
 	var images []string
 	for _, p := range parts {
@@ -919,7 +925,7 @@ func toolMessages(parts []*ai.Part) ([]*ollamaMessage, error) {
 			case c.IsText():
 				text = append(text, c.Text)
 			case c.IsMedia():
-				if image, ok := ollamaImage(c); ok {
+				if image, ok := ollamaImage(c); ok && media {
 					images = append(images, image)
 				} else {
 					text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(mediaType(c), "media")))

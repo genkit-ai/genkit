@@ -173,7 +173,8 @@ The Ollama plugin supports receiving text content alongside tool calls. If a mod
 Each tool response is sent as its own tool message. A tool message carries
 only text, so a response's text content follows its output there, and the
 inline images that tools return go in one user message after the tool
-messages. Other media becomes a text note in the tool message.
+messages when the model reads images. Other media, and images for a model
+that does not, become a text note in the tool message.
 
 ### Thinking and Reasoning
 
