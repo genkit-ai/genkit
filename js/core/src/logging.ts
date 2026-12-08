@@ -22,6 +22,18 @@ const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
 
 const loggerKey = '__genkit_logger';
 
+function initialLogLevel(): string {
+  const value =
+    typeof process !== 'undefined' ? process.env?.GENKIT_LOG_LEVEL : undefined;
+  if (!value) return 'info';
+
+  const level = value.toLowerCase();
+  if (LOG_LEVELS.includes(level)) return level;
+
+  console.warn('ignoring invalid GENKIT_LOG_LEVEL:', value);
+  return 'info';
+}
+
 const _defaultLogger = {
   shouldLog(targetLevel: string) {
     return LOG_LEVELS.indexOf(this.level) <= LOG_LEVELS.indexOf(targetLevel);
@@ -38,7 +50,7 @@ const _defaultLogger = {
   error(...args: any) {
     this.shouldLog('error') && console.error(...args);
   },
-  level: 'info',
+  level: initialLogLevel(),
 };
 
 function getLogger() {
@@ -233,6 +245,11 @@ class Logger {
 
 /**
  * Genkit logger.
+ *
+ * The default logger reads `GENKIT_LOG_LEVEL` at module initialization. It
+ * accepts `debug`, `info`, `warn`, and `error` (case-insensitive), defaulting to
+ * `info` when unset or invalid. Invalid values produce a warning. Explicit
+ * `setLogLevel` calls and custom loggers installed with `init` take precedence.
  *
  * ```ts
  * import { logger } from 'genkit/logging';
