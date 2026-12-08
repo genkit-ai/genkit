@@ -473,9 +473,8 @@ export class GenerationBlockedError extends GenerationResponseError {}
  * yet. A middleware registered up front (e.g. via `myMiddleware.plugin()`)
  * takes precedence, so its plugin options apply.
  *
- * Throws INVALID_ARGUMENT for anything else, including plain model middleware
- * functions: those belong in `defineModel({ use })`, or wrapped with
- * `generateMiddleware`.
+ * Throws INVALID_ARGUMENT for anything else, including plain middleware
+ * functions: wrap those with `generateMiddleware`.
  *
  * @param registry The registry to look up and register middleware in.
  * @param middlewareList The `use` entries.
@@ -559,10 +558,8 @@ function invalidMiddlewareError(fn: { name: string }): GenkitError {
     status: 'INVALID_ARGUMENT',
     message:
       `'use' in generate and prompt options only accepts generate middleware ` +
-      `(created with generateMiddleware()), got a function. Wrap a model ` +
-      `middleware function with generateMiddleware({ name }, () => ({ model: ` +
-      `(req, ctx, next) => ... })), or pass it to the model's own ` +
-      `defineModel({ use }).`,
+      `(created with generateMiddleware()), got a function. Wrap it with ` +
+      `generateMiddleware({ name }, () => ({ model: (req, ctx, next) => ... })).`,
   });
 }
 

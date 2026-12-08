@@ -48,7 +48,6 @@ import {
   defineModel,
   type GenerateResponseData,
   type ModelAction,
-  type ModelMiddleware,
 } from '../../src/model.js';
 import { defineResource } from '../../src/resource.js';
 import { ToolInterruptError, defineTool, tool } from '../../src/tool.js';
@@ -2292,7 +2291,8 @@ describe('generate failures', () => {
 describe('normalizeMiddleware', () => {
   it('rejects plain model middleware functions', async () => {
     const registry = new Registry();
-    const legacyMw: ModelMiddleware = async (req, next) => next(req);
+    const legacyMw = async (req: unknown, next: (r: unknown) => unknown) =>
+      next(req);
 
     await assert.rejects(
       // Plain JS callers can still pass a function; the type rejects it.
@@ -2302,7 +2302,6 @@ describe('normalizeMiddleware', () => {
       (e: GenkitError) => {
         assert.strictEqual(e.status, 'INVALID_ARGUMENT');
         assert.match(e.message, /generateMiddleware/);
-        assert.match(e.message, /defineModel\(\{ use \}\)/);
         return true;
       }
     );

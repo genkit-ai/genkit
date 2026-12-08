@@ -30,7 +30,7 @@ import {
   type GenerateMiddlewareArgument,
 } from '../../src/generate/middleware.js';
 import { resolveRestartedTools } from '../../src/generate/resolve-tool-requests.js';
-import { defineModel, type ModelMiddleware } from '../../src/model.js';
+import { defineModel } from '../../src/model.js';
 import { ToolInterruptError, defineTool, tool } from '../../src/tool.js';
 
 initNodeFeatures();
@@ -517,7 +517,8 @@ describe('generateMiddleware', () => {
         finishReason: 'stop',
       })
     );
-    const oldStyle: ModelMiddleware = async (req, next) => next(req);
+    const oldStyle = async (req: unknown, next: (r: unknown) => unknown) =>
+      next(req);
 
     await assert.rejects(
       generate(registry, {

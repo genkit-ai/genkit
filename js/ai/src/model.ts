@@ -19,7 +19,6 @@ import {
   BackgroundAction,
   BackgroundActionFnArg,
   GenkitError,
-  MiddlewareWithOptions,
   Operation,
   OperationSchema,
   action,
@@ -32,7 +31,6 @@ import {
   type ActionParams,
   type GenkitSchema,
   type InferOutput,
-  type SimpleMiddleware,
 } from '@genkit-ai/core';
 import { logger } from '@genkit-ai/core/logging';
 import type { Registry } from '@genkit-ai/core/registry';
@@ -51,7 +49,6 @@ import {
   ModelInfo,
   Part,
 } from './model-types.js';
-import { simulateConstrainedGeneration } from './model/middleware.js';
 import {
   CustomPartSchema,
   DataPartSchema,
@@ -85,7 +82,6 @@ export {
   TextPartSchema,
   ToolRequestPartSchema,
   ToolResponsePartSchema,
-  simulateConstrainedGeneration,
   type CustomPart,
   type DataPart,
   type Media,
@@ -119,23 +115,6 @@ export type BackgroundModelAction<
   __configSchema: CustomOptionsSchema;
 };
 
-/** A simple middleware function that can intercept and transform model requests and responses. */
-export type ModelMiddleware = SimpleMiddleware<
-  z.infer<typeof GenerateRequestSchema>,
-  z.infer<typeof GenerateResponseSchema>
->;
-
-/** A middleware function that receives additional {@link ActionRunOptions} (e.g. streaming callback) alongside the request. */
-export type ModelMiddlewareWithOptions = MiddlewareWithOptions<
-  z.infer<typeof GenerateRequestSchema>,
-  z.infer<typeof GenerateResponseSchema>,
-  z.infer<typeof GenerateResponseChunkSchema>
->;
-
-/** Union of middleware types accepted by model definitions: either a {@link ModelMiddleware} or {@link ModelMiddlewareWithOptions}. */
-export type ModelMiddlewareArgument =
-  ModelMiddleware | ModelMiddlewareWithOptions;
-
 /**
  * The function that implements a model. Receives the request and the action
  * runtime options (`sendChunk`, `streamingRequested`, `abortSignal`, `context`, etc.).
@@ -158,8 +137,6 @@ export type DefineModelOptions<
   configSchema?: CustomOptionsSchema;
   /** Descriptive name for this model e.g. 'Google AI - Gemini Pro'. */
   label?: string;
-  /** Middleware to be used with this model. */
-  use?: ModelMiddlewareArgument[];
 };
 
 /**
@@ -208,7 +185,6 @@ function modelActionOptions<
   typeof GenerateResponseChunkSchema
 > {
   const label = options.label || options.name;
-  const middleware = getModelMiddleware(options);
   return {
     actionType: 'model',
     name: options.name,
@@ -228,7 +204,6 @@ function modelActionOptions<
         supports: options.supports,
       },
     },
-    use: middleware,
   };
 }
 
@@ -292,7 +267,6 @@ export function backgroundModel<
   options: DefineBackgroundModelOptions<CustomOptionsSchema>
 ): BackgroundModelAction<CustomOptionsSchema> {
   const label = options.label || options.name;
-  const middleware = getModelMiddleware(options);
   const act = backgroundAction({
     actionType: 'background-model',
     name: options.name,
@@ -312,7 +286,6 @@ export function backgroundModel<
         supports: options.supports,
       },
     },
-    use: middleware,
     async start(request, opts) {
       const startTimeMs = performance.now();
       const response = await options.start(request, opts);
@@ -340,30 +313,6 @@ export function backgroundModel<
     __configSchema: options.configSchema || z.unknown(),
   });
   return act;
-}
-
-function getModelMiddleware(options: {
-  use?: ModelMiddlewareArgument[];
-  name: string;
-  supports?: ModelInfo['supports'];
-}) {
-  // Copy so we don't mutate the caller's array (it may be shared across models).
-  const middleware: ModelMiddlewareArgument[] = [...(options.use ?? [])];
-  const constratedSimulator = simulateConstrainedGeneration();
-  const constrained: ModelMiddleware = (req, next) => {
-    if (
-      !options?.supports?.constrained ||
-      options?.supports?.constrained === 'none' ||
-      (options?.supports?.constrained === 'no-tools' &&
-        (req.tools?.length ?? 0) > 0)
-    ) {
-      return constratedSimulator(req, next);
-    }
-    return next(req);
-  };
-  middleware.push(constrained);
-
-  return middleware;
 }
 
 /** Zod schema for a {@link ModelReference}. */
