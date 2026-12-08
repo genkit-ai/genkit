@@ -17,14 +17,54 @@ package googlegenai
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/core"
 	"github.com/firebase/genkit/go/core/api"
+	"github.com/firebase/genkit/go/core/status"
 	"github.com/firebase/genkit/go/internal/registry"
 	"google.golang.org/genai"
 )
+
+// TestVeoRetiredOnGeminiAPI pins that a googleai Veo model fails with
+// UNIMPLEMENTED before any request, so callers get a classified error that
+// names Vertex AI instead of whatever the SDK or the server says.
+func TestVeoRetiredOnGeminiAPI(t *testing.T) {
+	t.Parallel()
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "unexpected request", http.StatusTeapot)
+	}))
+	t.Cleanup(srv.Close)
+
+	client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
+		Backend:     genai.BackendGeminiAPI,
+		APIKey:      "test-key",
+		HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+	})
+	if err != nil {
+		t.Fatalf("genai.NewClient: %v", err)
+	}
+	m := newVeoModel(client, "veo-3.1-generate-preview", defaultVeoOpts)
+	ctx := context.Background()
+
+	_, startErr := m.Start(ctx, &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("a cat")}})
+	_, checkErr := m.Check(ctx, &ai.ModelOperation{ID: "models/veo-3.1-generate-preview/operations/x"})
+	for name, err := range map[string]error{"Start": startErr, "Check": checkErr} {
+		if got := status.Of(err); got != status.Unimplemented {
+			t.Errorf("%s error = %v (status %v), want UNIMPLEMENTED", name, err, got)
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("server got %d requests, want none", n)
+	}
+}
 
 func TestExtractTextFromRequest(t *testing.T) {
 	t.Parallel()
