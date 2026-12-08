@@ -1626,6 +1626,58 @@ describe('generate', () => {
         assert.strictEqual(operation?.id, '123');
       });
 
+      it('accepts a model reference', async () => {
+        let startConfig: Record<string, unknown> | undefined;
+        ai.defineBackgroundModel({
+          name: 'bkg-model',
+          async start(request) {
+            startConfig = request.config;
+            return { ...startedOp };
+          },
+          async check(operation) {
+            return operation;
+          },
+        });
+
+        const { operation } = await ai.generate({
+          model: modelRef({ name: 'bkg-model', config: { temperature: 1 } }),
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+        assert.strictEqual(startConfig?.temperature, 1);
+
+        await assert.rejects(
+          ai.generate({
+            model: modelRef({ name: 'no-such-model' }),
+            prompt: 'hi',
+            background: true,
+          }),
+          { status: 'NOT_FOUND', message: /Background model 'no-such-model'/ }
+        );
+      });
+
+      it('accepts a background model looked up by key', async () => {
+        defineBkgModel();
+        // A background model's registry entry is its start action.
+        const startAction: ModelAction = await ai.registry.lookupAction(
+          '/background-model/bkg-model'
+        );
+
+        const { operation } = await ai.generate({
+          model: startAction,
+          prompt: 'hi',
+          background: true,
+        });
+        assert.strictEqual(operation?.id, '123');
+        await assert.rejects(
+          ai.generate({ model: startAction, prompt: 'hi' }),
+          {
+            status: 'INVALID_ARGUMENT',
+          }
+        );
+      });
+
       it('rejects a model action used in the wrong mode', async () => {
         const bkg = defineBkgModel();
         const regular = ai.defineModel({ name: 'regular' }, async () => ({

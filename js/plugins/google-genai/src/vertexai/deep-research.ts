@@ -97,21 +97,16 @@ export type DeepResearchConfig = InferOutput<DeepResearchConfigSchemaType>;
 
 type ConfigSchemaType = DeepResearchConfigSchemaType;
 
-// `longRunning` is in the shared ModelInfo schema but not in the JS `supports`
-// type. It's informational (for tooling): `generate({ background: true })` is
-// what picks the background model. Declaring `supports` separately keeps it
-// without a cast (excess-property checks only apply to object literals
-// written in place).
-const DEEP_RESEARCH_SUPPORTS = {
-  multiturn: true,
-  media: true,
-  tools: true,
-  toolChoice: false,
-  systemRole: false,
-  output: ['text', 'media'],
-  longRunning: true,
+const DEEP_RESEARCH_INFO: ModelInfo = {
+  supports: {
+    multiturn: true,
+    media: true,
+    tools: true,
+    toolChoice: false,
+    systemRole: false,
+    output: ['text', 'media'],
+  },
 };
-const DEEP_RESEARCH_INFO: ModelInfo = { supports: DEEP_RESEARCH_SUPPORTS };
 
 function commonRef(
   name: string,

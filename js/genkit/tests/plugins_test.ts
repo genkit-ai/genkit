@@ -177,6 +177,8 @@ describe('plugins', () => {
     // The action key is namespaced, so the check action can be found.
     const checked = await ai.checkOperation(operation!);
     assert.strictEqual(checked.action, '/background-model/myPlugin/either');
+    const cancelled = await ai.cancelOperation(operation!);
+    assert.strictEqual(cancelled.action, '/background-model/myPlugin/either');
 
     const resolved = Object.keys(await ai.registry.listActions()).filter((a) =>
       a.endsWith('/myPlugin/either')
