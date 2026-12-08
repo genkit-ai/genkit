@@ -48,12 +48,12 @@ import { version } from './utils/version.js';
 /**
  * Core user-facing commands displayed under CORE COMMANDS in root help.
  */
-const coreCommands: Command[] = [start, flow, trace];
+const coreCommands: Command[] = [start, flow, trace, log];
 
 /**
  * Additional user-facing commands displayed under ADDITIONAL COMMANDS in root help.
  */
-const additionalCommands: Command[] = [config, docs, log, mcp];
+const additionalCommands: Command[] = [config, docs, mcp];
 
 /**
  * Internal/hidden built-in commands that remain invocable but omitted from root help.

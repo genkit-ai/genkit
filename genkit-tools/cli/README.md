@@ -36,6 +36,10 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   list and inspect recorded traces
 
+- `log list [flags]`
+
+  inspect runtime logs in reverse chronological order
+
 ### Additional Commands
 
 - `config get <tag>`, `config set <tag> <value>`
@@ -45,10 +49,6 @@ Available commands (run `genkit <command> --help` for the options of each comman
 - `docs list [language]`, `docs search <query> [language]`, `docs view <filePath>`
 
   list, search, and read Genkit documentation
-
-- `log list [flags]`
-
-  inspect runtime logs in reverse chronological order
 
 - `mcp [flags]`
 
