@@ -161,7 +161,7 @@ describe('gptModel', () => {
       supports: {
         multiturn: true,
         tools: true,
-        toolChoice: false,
+        toolChoice: true,
         media: true,
         systemRole: true,
         output: ['text', 'json'],
@@ -328,15 +328,15 @@ describe('GPT model catalog', () => {
     }
   });
 
-  it('does not advertise toolChoice, which the request path never sends', () => {
+  it('advertises toolChoice exactly where it advertises tools', () => {
     for (const [id, ref] of Object.entries(SUPPORTED_GPT_MODELS)) {
       expect({ id, toolChoice: ref.info?.supports?.toolChoice }).toEqual({
         id,
-        toolChoice: false,
+        toolChoice: ref.info?.supports?.tools,
       });
     }
     expect(gptModelRef('gpt-4o-2024-08-06').info?.supports?.toolChoice).toBe(
-      false
+      true
     );
   });
 

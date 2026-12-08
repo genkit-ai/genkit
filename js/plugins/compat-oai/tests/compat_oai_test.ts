@@ -23,6 +23,7 @@ import type {
   Part,
   Role,
 } from 'genkit';
+import { logger } from 'genkit/logging';
 import OpenAI, { APIError } from 'openai';
 import type {
   ChatCompletion,
@@ -33,6 +34,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineCompatOpenAIEmbedder } from '../src/embedder.js';
 import {
+  ChatCompletionCommonConfigSchema,
   ModelRequestBuilder,
   fromOpenAIChoice,
   fromOpenAIChunkChoice,
@@ -3183,5 +3185,325 @@ describe('defineCompatOpenAIEmbedder', () => {
       output_dimension: 8,
     });
     expect(result.embeddings).toEqual([{ embedding: [0.1, 0.2] }]);
+  });
+});
+
+describe('toOpenAIRequestBody token cap', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const messages: MessageData[] = [{ role: 'user', content: [{ text: 'hi' }] }];
+  const body = (
+    config: Record<string, unknown>,
+    tokenCapField?: 'max_tokens' | 'max_completion_tokens',
+    requestBuilder?: ModelRequestBuilder
+  ) =>
+    toOpenAIRequestBody(
+      'gpt-4o',
+      { messages, config } as GenerateRequest,
+      requestBuilder,
+      tokenCapField ? { tokenCapField } : undefined
+    ) as unknown as Record<string, unknown>;
+
+  it('sends no token cap and keeps raw keys without tokenCapField', () => {
+    const actual = body({ maxOutputTokens: 64, max_tokens: 32 });
+    expect(actual.max_tokens).toBe(32);
+    expect(actual).not.toHaveProperty('max_completion_tokens');
+    expect(actual).not.toHaveProperty('maxOutputTokens');
+  });
+
+  it('sends no token cap with a requestBuilder and no tokenCapField', () => {
+    const actual = body({ maxOutputTokens: 64 }, undefined, () => {});
+    expect(actual).not.toHaveProperty('max_tokens');
+    expect(actual).not.toHaveProperty('max_completion_tokens');
+  });
+
+  it('sends maxOutputTokens as the configured tokenCapField', () => {
+    const actual = body({ maxOutputTokens: 64 }, 'max_completion_tokens');
+    expect(actual.max_completion_tokens).toBe(64);
+    expect(actual).not.toHaveProperty('max_tokens');
+  });
+
+  it.each(['max_tokens', 'max_completion_tokens'])(
+    'keeps a raw %s when maxOutputTokens is unset',
+    (key) => {
+      expect(body({ [key]: 32 }, 'max_completion_tokens')[key]).toBe(32);
+    }
+  );
+
+  it('lets maxOutputTokens win over raw token cap keys', () => {
+    const actual = body(
+      { maxOutputTokens: 64, max_tokens: 32, max_completion_tokens: 16 },
+      'max_completion_tokens'
+    );
+    expect(actual.max_completion_tokens).toBe(64);
+    expect(actual).not.toHaveProperty('max_tokens');
+  });
+
+  it('sends only the token cap key a requestBuilder sets', () => {
+    const actual = body(
+      { maxOutputTokens: 64 },
+      'max_tokens',
+      (req, params) => {
+        params.max_completion_tokens = req.config.maxOutputTokens;
+      }
+    );
+    expect(actual.max_completion_tokens).toBe(64);
+    expect(actual).not.toHaveProperty('max_tokens');
+  });
+
+  it('sends no token cap when the requestBuilder clears max_tokens', () => {
+    const actual = body(
+      { maxOutputTokens: 64 },
+      'max_tokens',
+      (_req, params) => {
+        params.max_tokens = undefined;
+      }
+    );
+    expect(actual.max_tokens).toBeUndefined();
+    expect(actual).not.toHaveProperty('max_completion_tokens');
+  });
+
+  it('sends maxOutputTokens when the requestBuilder sets no token cap', () => {
+    const actual = body({ maxOutputTokens: 64 }, 'max_tokens', () => {});
+    expect(actual.max_tokens).toBe(64);
+    expect(actual).not.toHaveProperty('max_completion_tokens');
+  });
+
+  it('warns when maxOutputTokens is dropped without tokenCapField', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    body({ maxOutputTokens: 64 });
+    body({ maxOutputTokens: 64 }, undefined, () => {});
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0][0]).toContain('tokenCapField');
+  });
+
+  it.each([
+    ['tokenCapField is set', { maxOutputTokens: 64 }, 'max_tokens'],
+    ['a raw max_tokens is sent', { maxOutputTokens: 64, max_tokens: 32 }],
+    ['maxOutputTokens is unset', {}],
+  ] as const)('does not warn when %s', (_label, config, tokenCapField?) => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    body(config, tokenCapField);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('does not warn when a requestBuilder sets the token cap', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    body({ maxOutputTokens: 64 }, undefined, (req, params) => {
+      params.max_tokens = req.config.maxOutputTokens;
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('declares maxOutputTokens as a number in the chat config schema', () => {
+    expect(
+      ChatCompletionCommonConfigSchema.safeParse({ maxOutputTokens: 64 })
+        .success
+    ).toBe(true);
+    expect(
+      ChatCompletionCommonConfigSchema.safeParse({ maxOutputTokens: '64' })
+        .success
+    ).toBe(false);
+  });
+});
+
+describe('toOpenAIRequestBody tool_choice', () => {
+  const tool = {
+    name: 'getWeather',
+    description: 'Gets the weather',
+    inputSchema: { type: 'object', properties: {} },
+  };
+  const request = (extra: Partial<GenerateRequest>): GenerateRequest => ({
+    messages: [{ role: 'user', content: [{ text: 'weather?' }] }],
+    ...extra,
+  });
+
+  it.each(['auto', 'required', 'none'] as const)(
+    'sends toolChoice %s as tool_choice with tools',
+    (toolChoice) => {
+      const actual = toOpenAIRequestBody(
+        'gpt-4o',
+        request({ tools: [tool], toolChoice })
+      );
+      expect(actual.tool_choice).toBe(toolChoice);
+    }
+  );
+
+  it('sends no tool_choice without tools', () => {
+    const actual = toOpenAIRequestBody(
+      'gpt-4o',
+      request({ toolChoice: 'required' })
+    );
+    expect(actual).not.toHaveProperty('tool_choice');
+  });
+
+  it('counts tools from config as tools', () => {
+    const actual = toOpenAIRequestBody(
+      'gpt-4o',
+      request({
+        toolChoice: 'auto',
+        config: { tools: [{ type: 'function', function: { name: 'x' } }] },
+      })
+    );
+    expect(actual.tool_choice).toBe('auto');
+  });
+
+  it('lets toolChoice win over a raw tool_choice after a tool response', () => {
+    const actual = toOpenAIRequestBody(
+      'gpt-4o',
+      request({
+        tools: [tool],
+        toolChoice: 'required',
+        config: { tool_choice: 'none' },
+        messages: [
+          { role: 'user', content: [{ text: 'weather?' }] },
+          {
+            role: 'model',
+            content: [
+              { toolRequest: { name: 'getWeather', ref: 'c1', input: {} } },
+            ],
+          },
+          {
+            role: 'tool',
+            content: [
+              {
+                toolResponse: { name: 'getWeather', ref: 'c1', output: 'sun' },
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(actual.tool_choice).toBe('auto');
+  });
+
+  it('keeps a raw tool_choice when toolChoice is unset', () => {
+    const actual = toOpenAIRequestBody(
+      'gpt-4o',
+      request({ tools: [tool], config: { tool_choice: 'none' } })
+    );
+    expect(actual.tool_choice).toBe('none');
+  });
+
+  it('sets tool_choice before the requestBuilder runs', () => {
+    const seen: unknown[] = [];
+    toOpenAIRequestBody(
+      'gpt-4o',
+      request({ tools: [tool], toolChoice: 'auto' }),
+      (_req, params) => {
+        seen.push(params.tool_choice);
+      }
+    );
+    expect(seen).toEqual(['auto']);
+  });
+
+  it('sends no tool_choice when toolChoice is unset', () => {
+    const actual = toOpenAIRequestBody('gpt-4o', request({ tools: [tool] }));
+    expect(actual).not.toHaveProperty('tool_choice');
+  });
+});
+
+describe('refusals', () => {
+  it('fromOpenAIChoice maps a refusal to blocked with no text part', () => {
+    const choice = {
+      index: 0,
+      finish_reason: 'stop',
+      logprobs: null,
+      message: { role: 'assistant', content: null, refusal: 'I cannot.' },
+    } as ChatCompletion.Choice;
+    expect(fromOpenAIChoice(choice, true)).toEqual({
+      finishReason: 'blocked',
+      finishMessage: 'I cannot.',
+      message: { role: 'model', content: [] },
+    });
+  });
+
+  it('fromOpenAIChoice ignores a null refusal', () => {
+    const choice = {
+      index: 0,
+      finish_reason: 'stop',
+      logprobs: null,
+      message: { role: 'assistant', content: 'hello', refusal: null },
+    } as ChatCompletion.Choice;
+    expect(fromOpenAIChoice(choice)).toEqual({
+      finishReason: 'stop',
+      message: { role: 'model', content: [{ text: 'hello' }] },
+    });
+  });
+
+  describe('with fake server', () => {
+    let server: FakeOpenAIServer;
+    let client: OpenAI;
+
+    beforeEach(async () => {
+      server = new FakeOpenAIServer();
+      await server.start();
+      client = new OpenAI({ apiKey: 'key', baseURL: server.baseUrl });
+    });
+
+    afterEach(() => {
+      server.stop();
+    });
+
+    const request: GenerateRequest = {
+      messages: [{ role: 'user', content: [{ text: 'hi' }] }],
+    };
+
+    it('maps a non-streaming refusal to blocked', async () => {
+      server.setNextResponse({
+        body: {
+          id: 'chatcmpl-1',
+          object: 'chat.completion',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: null, refusal: 'No.' },
+              finish_reason: 'stop',
+            },
+          ],
+        },
+      });
+      const result = await openAIModelRunner('gpt-4o', client)(request);
+      expect(result.finishReason).toBe('blocked');
+      expect(result.finishMessage).toBe('No.');
+      expect(result.message?.content).toEqual([]);
+    });
+
+    it('maps a streamed refusal to blocked and streams no refusal text', async () => {
+      server.setNextResponse({
+        stream: true,
+        chunks: [
+          {
+            id: '1',
+            object: 'chat.completion.chunk',
+            choices: [
+              {
+                index: 0,
+                delta: { role: 'assistant', content: null, refusal: 'No' },
+                finish_reason: null,
+              },
+            ],
+          },
+          {
+            id: '1',
+            object: 'chat.completion.chunk',
+            choices: [
+              { index: 0, delta: { refusal: '.' }, finish_reason: 'stop' },
+            ],
+          },
+        ],
+      });
+      const chunks: GenerateResponseChunkData[] = [];
+      const result = await openAIModelRunner('gpt-4o', client)(request, {
+        streamingRequested: true,
+        sendChunk: (c) => chunks.push(c),
+      });
+      expect(chunks.flatMap((c) => c.content)).toEqual([]);
+      expect(result.finishReason).toBe('blocked');
+      expect(result.finishMessage).toBe('No.');
+      expect(result.message?.content).toEqual([]);
+    });
   });
 });

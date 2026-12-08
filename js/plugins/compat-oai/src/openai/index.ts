@@ -68,7 +68,10 @@ import {
   WhisperConfigSchema,
 } from './whisper.js';
 
-export type OpenAIPluginOptions = Omit<PluginOptions, 'name' | 'baseURL'>;
+export type OpenAIPluginOptions = Omit<
+  PluginOptions,
+  'name' | 'tokenCapField' | 'baseURL'
+>;
 
 // gpt-6-cyber supports Chat Completions, so only gpt-5.6-cyber is matched.
 const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
@@ -229,6 +232,7 @@ export function openAIPlugin(
     name: 'openai',
     ...options,
     objectSchemaRoot: true,
+    tokenCapField: 'max_completion_tokens' as const,
   };
   return openAICompatible({
     ...pluginOptions,
