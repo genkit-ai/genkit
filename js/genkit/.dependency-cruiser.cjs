@@ -28,7 +28,7 @@
 // Files that `genkit/beta/client` may load at runtime. Everything here must
 // stay browser-safe (no Node builtins, no npm deps, no registry/tracing).
 const BROWSER_SAFE =
-  '^src/client/|^src/core/async[.]ts$|^src/ai/(agent-core|json-patch)[.]ts$';
+  '^src/client/|^src/core/(async|error|statusNames)[.]ts$|^src/ai/(agent-core|json-patch)[.]ts$';
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {

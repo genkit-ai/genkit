@@ -72,6 +72,10 @@ export class Channel<T> implements AsyncIterable<T> {
     // Note: we must call this.ready.reject here in case we get an error even before the stream is initiated,
     // however we cannot rely on this.ready.reject because it will be ignored if ready.resolved has already
     // been called, so this.err will be checked in the iterator as well.
+    // The iterator rethrows this.err without awaiting `ready` when the error
+    // lands between reads (or nobody iterates at all), so mark the rejection
+    // handled here instead of letting it surface as an unhandled rejection.
+    this.ready.promise.catch(() => {});
     this.ready.reject(err);
   }
 

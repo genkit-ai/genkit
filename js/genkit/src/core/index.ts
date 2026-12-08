@@ -65,7 +65,6 @@ export {
 } from './dynamic-action-provider.js';
 export {
   GenkitError,
-  StatusNameSchema,
   UnstableApiError,
   UserFacingError,
   assertUnstable,
@@ -87,6 +86,7 @@ export {
   type FlowFn,
 } from './flow.js';
 export * from './plugin.js';
+export { StatusNameSchema } from './statusTypes.js';
 // Only what `genkit()` needs; the rest of reflection-config is internal.
 export {
   resolveReflectionConfig,

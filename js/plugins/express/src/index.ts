@@ -74,7 +74,7 @@ export function expressHandler<
       logger.error(errMsg);
       response
         .status(400)
-        .json({ message: errMsg, status: 'INVALID ARGUMENT' })
+        .json({ message: errMsg, status: 'INVALID_ARGUMENT' })
         .end();
       return;
     }
