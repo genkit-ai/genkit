@@ -31,9 +31,9 @@ export type ChunkParser<T = unknown> = (chunk: GenerateResponseChunk<T>) => T;
  * accessors for extracting text, media, tool requests, and accumulated output
  * from the chunk and all preceding chunks in the stream.
  */
-export class GenerateResponseChunk<T = unknown>
-  implements GenerateResponseChunkData
-{
+export class GenerateResponseChunk<
+  T = unknown,
+> implements GenerateResponseChunkData {
   /** The index of the message this chunk corresponds to, starting with `0` for the first model response of the generation. */
   index: number;
   /** The role of the message this chunk corresponds to. Will always be `model` or `tool`. */
@@ -119,7 +119,8 @@ export class GenerateResponseChunk<T = unknown>
    * @returns The first `data` part detected in the chunk (if any).
    */
   get data(): T | null {
-    return this.content.find((part) => part.data)?.data as T | null;
+    return (this.content.find((part) => part.data != null)?.data ??
+      null) as T | null;
   }
 
   /**
@@ -137,8 +138,10 @@ export class GenerateResponseChunk<T = unknown>
    * with the generate request, or falls back to naive JSON parsing otherwise.
    */
   get output(): T | null {
-    if (this.parser) return this.parser(this);
-    return this.data || extractJson(this.accumulatedText);
+    // A format's parser has the last word on text, so with one there is no
+    // fallback to text JSON, only to a data part.
+    if (this.parser) return this.parser(this) ?? this.data;
+    return this.data ?? extractJson(this.accumulatedText);
   }
 
   toJSON(): GenerateResponseChunkData {

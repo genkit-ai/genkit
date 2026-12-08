@@ -14,17 +14,11 @@
  * limitations under the License.
  */
 
-/**
- * This file defines schema and types that are used by Genkit evaluators.
- *
- * NOTE: Keep this file in sync with genkit/ai/src/evaluator.ts!
- * Eventually tools will be source of truth for these types (by generating a
- * JSON schema) but until then this file must be manually kept in sync
- */
 import { z } from 'zod';
 
 //
-// IMPORTANT: Keep this file in sync with genkit/ai/src/evaluator.ts!
+// Evaluators were removed from Genkit JS and CLI but are still used by other
+// SDKs (e.g. Go), so these schemas stay part of the shared genkit-schema.json.
 //
 
 /**

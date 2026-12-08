@@ -1202,8 +1202,53 @@ describe('Vertex AI Gemini', () => {
           max_output_tokens: 100,
           thinking_level: 'low',
           thinking_summaries: 'auto',
-          tool_choice: { allowed_tools: { mode: 'any' } },
+          tool_choice: 'any',
         });
+      });
+
+      // The platform rejects {allowed_tools: {mode: 'none' | 'auto'}} with a
+      // 400, as the Gemini API does: plain modes are sent as strings.
+      it('sends toolChoice none as a plain string', async () => {
+        mockFetchResponse(interactionResponse);
+        const model = defineModel(interactionsModel, clientOptions);
+        await model.run({ ...minimalRequest, toolChoice: 'none' });
+        assert.strictEqual(
+          lastRequestBody().generation_config.tool_choice,
+          'none'
+        );
+      });
+
+      it('drops allowedFunctionNames without ANY with a warning', async () => {
+        const warnStub = sinon.stub(logger, 'warn');
+        mockFetchResponse(interactionResponse);
+        // Its own model name: the warning is logged once per model and field.
+        const model = defineModel(
+          `gemini-allowed-names-${clientOptions.kind}`,
+          clientOptions
+        );
+        await model.run({
+          ...minimalRequest,
+          config: {
+            functionCallingConfig: {
+              mode: 'AUTO',
+              allowedFunctionNames: ['getWeather'],
+            },
+          },
+        });
+        assert.strictEqual(
+          lastRequestBody().generation_config.tool_choice,
+          'auto'
+        );
+        assert.ok(
+          warnStub
+            .getCalls()
+            .some((c) =>
+              String(c.args[0]).includes(
+                'functionCallingConfig.allowedFunctionNames is not supported'
+              )
+            ),
+          'expected a warning about allowedFunctionNames'
+        );
       });
 
       it('sends an empty schema for JSON output without a schema', async () => {
@@ -1474,6 +1519,55 @@ describe('Vertex AI Gemini', () => {
         assert.strictEqual(body.store, false);
         assert.strictEqual(body.previous_interaction_id, undefined);
         assert.strictEqual(body.input.length, 3);
+      });
+
+      it('gives tool requests and responses without a ref an ID', async () => {
+        // A history without refs (e.g. saved from a generateContent model) is
+        // rejected with a 400 when the IDs are empty (seen live).
+        mockFetchResponse(interactionResponse);
+        const model = defineModel(interactionsModel, clientOptions);
+        await model.run({
+          messages: [
+            { role: 'user', content: [{ text: 'Weather in Paris?' }] },
+            {
+              role: 'model',
+              content: [
+                { toolRequest: { name: 'getWeather', input: { city: 'P' } } },
+                {
+                  toolRequest: {
+                    name: 'getTime',
+                    ref: 'call_1',
+                    input: { city: 'P' },
+                  },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                { toolResponse: { name: 'getWeather', output: 'Sunny' } },
+                {
+                  toolResponse: { name: 'getTime', ref: 'call_1', output: '9' },
+                },
+              ],
+            },
+          ],
+        });
+
+        const ids = lastRequestBody().input.flatMap(
+          (step: { type: string; id?: string; call_id?: string }) =>
+            step.type === 'function_call'
+              ? [step.id]
+              : step.type === 'function_result'
+                ? [step.call_id]
+                : []
+        );
+        assert.deepStrictEqual(ids, [
+          'genkit-auto-id-0',
+          'call_1',
+          'genkit-auto-id-0',
+          'call_1',
+        ]);
       });
 
       it('lets a request store: true override the plugin-level store: false', async () => {

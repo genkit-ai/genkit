@@ -428,8 +428,8 @@ ai.defineFlow('agentic-video-understanding', async () => {
   return { text, toolUseTokens: usage.custom?.toolUseTokens };
 });
 
-// Safety settings are supported on the platform (unlike the Gemini API's
-// Interactions API). The plugin sends them in the Interactions format.
+// Safety settings on an Interactions model. The plugin sends them in the
+// Interactions format.
 ai.defineFlow('safety-settings', async () => {
   const { text, finishReason } = await ai.generate({
     model: vertexAI.model('gemini-3.8-flash'),
@@ -753,6 +753,52 @@ ai.defineFlow(
     return (await response).text;
   }
 );
+
+// Tool choice: `required` makes the model call a tool, `none` makes it
+// answer without one, `auto` (the default without toolChoice) lets it
+// decide. returnToolRequests returns the tool calls instead of running
+// them, so the output shows what the model asked for.
+ai.defineFlow(
+  {
+    name: 'tool-choice',
+    inputSchema: z.enum(['required', 'auto', 'none']).default('required'),
+  },
+  async (toolChoice) => {
+    const response = await ai.generate({
+      model: vertexAI.model('gemini-3.8-flash'),
+      prompt: "What's the weather in Paris, France?",
+      tools: [getWeather],
+      toolChoice,
+      returnToolRequests: true,
+    });
+    return {
+      toolRequests: response.toolRequests.map((p) => p.toolRequest),
+      text: response.text,
+    };
+  }
+);
+
+// Only some tools allowed: functionCallingConfig with mode ANY and
+// allowedFunctionNames. The model would start with getWeather; only
+// celsiusToFahrenheit is allowed, so it calls that one.
+// allowedFunctionNames only applies with mode ANY or VALIDATED: with
+// another mode it's ignored with a warning.
+ai.defineFlow('tool-choice-allowed-function-names', async () => {
+  const response = await ai.generate({
+    model: vertexAI.model('gemini-3.8-flash'),
+    prompt:
+      "What's the weather in Paris, France? Convert the temperature to Fahrenheit.",
+    tools: [getWeather, celsiusToFahrenheit],
+    config: {
+      functionCallingConfig: {
+        mode: 'ANY',
+        allowedFunctionNames: ['celsiusToFahrenheit'],
+      },
+    },
+    returnToolRequests: true,
+  });
+  return response.toolRequests.map((p) => p.toolRequest);
+});
 
 // Tool calling with structured output
 ai.defineFlow(

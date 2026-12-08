@@ -51,6 +51,7 @@ import {
 import {
   applyLatLngToGoogleMapsTools,
   createInteractionChunkConverter,
+  ensureToolIds,
   fromInteractionSync,
   mergeStreamedAudio,
   selectInteractionInput,
@@ -817,8 +818,7 @@ export const KNOWN_IMAGE_MODELS = {
 } as const;
 export type KnownImageModels = keyof typeof KNOWN_IMAGE_MODELS;
 export type ImageModelName =
-  | `gemini-${string}-image${string}`
-  | `gemini-nano-banana-${string}`;
+  `gemini-${string}-image${string}` | `gemini-nano-banana-${string}`;
 export function isImageModelName(value?: string): value is ImageModelName {
   return !!(
     value?.startsWith('gemini-') &&
@@ -1270,7 +1270,8 @@ async function generateWithInteractions(params: {
   );
   const toolChoice = toInteractionToolChoice(
     functionCallingConfig,
-    request.toolChoice
+    request.toolChoice,
+    warnDropped
   );
   if (toolChoice) {
     generationConfig.tool_choice = toolChoice;
@@ -1291,7 +1292,11 @@ async function generateWithInteractions(params: {
     tools: tools.length ? tools : undefined,
     generation_config: generationConfig,
     stream: params.streamingRequested,
-    input: withoutUnsupportedResentSteps(toInteractionSteps(messages)),
+    // Tool requests/responses without a ref (e.g. a history saved from
+    // generateContent) get IDs: the API rejects empty ones (400).
+    input: withoutUnsupportedResentSteps(
+      toInteractionSteps(ensureToolIds(messages))
+    ),
     store,
     safety_settings: toInteractionSafetySettings(safetySettings),
     labels: toGeminiLabels(labels),
