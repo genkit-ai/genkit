@@ -38,10 +38,11 @@ import {
   type ResourceOptions,
   type ToolAction,
   type TurnResult,
-} from '@genkit-ai/ai';
+} from './ai/index.js';
 
-import { defineFormat } from '@genkit-ai/ai/formats';
+import { defineFormat } from './ai/formats/index.js';
 
+import { FileSessionStore, InMemorySessionStore } from './ai/session-stores.js';
 import {
   type SessionSnapshot,
   type SessionSnapshotInput,
@@ -49,22 +50,18 @@ import {
   type SessionStore,
   type SessionStoreOptions,
   type SnapshotMutator,
-} from '@genkit-ai/ai/session';
-import {
-  FileSessionStore,
-  InMemorySessionStore,
-} from '@genkit-ai/ai/session-stores';
+} from './ai/session.js';
 
-import { applyPatch, diff } from '@genkit-ai/ai/json-patch';
+import { applyPatch, diff } from './ai/json-patch.js';
 import {
   type GenkitSchema,
   type InferInput,
   type Operation,
-} from '@genkit-ai/core';
+} from './core/index.js';
 import type { Formatter } from './formats.js';
 import { Genkit, type GenkitOptions } from './genkit.js';
 
-export type { JsonPatch, JsonPatchOperation } from '@genkit-ai/ai/json-patch';
+export type { JsonPatch, JsonPatchOperation } from './ai/json-patch.js';
 export {
   CommittedTurnError,
   FileSessionStore,

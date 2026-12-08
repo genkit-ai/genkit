@@ -79,4 +79,4 @@ export {
   type ToolDefinition,
   type ToolRequestPart,
   type ToolResponsePart,
-} from '@genkit-ai/ai/model';
+} from './ai/model.js';

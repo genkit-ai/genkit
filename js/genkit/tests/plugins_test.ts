@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import { GenkitError } from '@genkit-ai/core';
-import { logger } from '@genkit-ai/core/logging';
-import type { ActionType } from '@genkit-ai/core/registry';
 import * as assert from 'assert';
 import { beforeEach, describe, it, mock } from 'node:test';
 import { genkit, type GenkitBeta } from '../src/beta.js';
+import { GenkitError } from '../src/core/index.js';
+import { logger } from '../src/core/logging.js';
+import type { ActionType } from '../src/core/registry.js';
 import { tool } from '../src/index.js';
 import {
   backgroundModel,

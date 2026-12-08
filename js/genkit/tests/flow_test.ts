@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import { z } from '@genkit-ai/core';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
+import { z } from '../src/core/index.js';
 import { genkit, type Genkit } from '../src/index.js';
 
 describe('flow', () => {

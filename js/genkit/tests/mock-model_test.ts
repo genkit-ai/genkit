@@ -14,12 +14,16 @@
  * limitations under the License.
  */
 
-import { echoModel, mockModel, type MockResponse } from '@genkit-ai/ai/testing';
-import { z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
+import {
+  echoModel,
+  mockModel,
+  type MockResponse,
+} from '../src/ai/testing/index.js';
 import { genkit as genkitBeta, type GenkitBeta } from '../src/beta.js';
+import { z } from '../src/core/index.js';
+import { initNodeFeatures } from '../src/core/node.js';
 import { genkit, type Genkit } from '../src/genkit.js';
 import { simulateConstrainedGeneration } from '../src/middleware.js';
 

@@ -90,8 +90,8 @@ export {
   type ToolRequestPart,
   type ToolResponse,
   type ToolResponsePart,
-} from '@genkit-ai/ai';
-export { tool } from '@genkit-ai/ai/tool';
+} from './ai/index.js';
+export { tool } from './ai/tool.js';
 export {
   GENKIT_CLIENT_HEADER,
   GENKIT_VERSION,
@@ -132,7 +132,7 @@ export {
   type StatusName,
   type StreamingCallback,
   type StreamingResponse,
-} from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
+} from './core/index.js';
+import { initNodeFeatures } from './core/node.js';
 
 initNodeFeatures();
