@@ -66,6 +66,22 @@ const knownCommandNames = new Set(
   )
 );
 
+/**
+ * Migration hints for 1.x colon-delimited commands retired in 2.0.
+ */
+const RENAMED_COMMANDS: Record<string, string> = {
+  'start:flutter': 'genkit start --flutter',
+  'flow:run': 'genkit flow run',
+  'flow:batch-run': 'genkit flow run <flowName> --batch <file>',
+  'flow:batchRun': 'genkit flow run <flowName> --batch <file>',
+  'trace:list': 'genkit trace list',
+  'trace:get': 'genkit trace view',
+  'log:list': 'genkit log list',
+  'docs:list': 'genkit docs list',
+  'docs:read': 'genkit docs view',
+  'docs:search': 'genkit docs search',
+};
+
 function getCommandPath(cmd: Command): string[] {
   const path: string[] = [];
   let current: Command | null = cmd;
@@ -191,7 +207,7 @@ export async function startCLI(): Promise<void> {
     }
   }
 
-  applyHelpConfig(program);
+  applyHelpConfig(program, { renamedCommands: RENAMED_COMMANDS });
   program.addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [

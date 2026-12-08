@@ -416,6 +416,21 @@ describe('formatUnknownCommand', () => {
       'Did you mean this?'
     );
   });
+
+  it('prints a migration hint when an unknown command is in renamedCommands', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.command('flow').description('Run flows');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(root, 'flow:run', {
+      'flow:run': 'genkit flow run',
+    });
+
+    expect(output).toContain(
+      "'flow:run' has been renamed. Use 'genkit flow run' instead."
+    );
+    expect(output).not.toContain('Did you mean this?');
+  });
 });
 
 describe('applyHelpConfig', () => {
