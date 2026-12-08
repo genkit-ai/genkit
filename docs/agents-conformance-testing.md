@@ -259,8 +259,8 @@ them but the harness controls responses).
 The JS harness is the current reference implementation.
 
 ```bash
-cd js/ai
-npx tsx --test tests/agents_spec_test.ts
+cd js/genkit
+npx tsx --test tests/ai/agents_spec_test.ts
 ```
 
 ### Python ✅

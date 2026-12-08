@@ -62,4 +62,4 @@ export {
   type SpanMetadata,
   type TraceData,
   type TraceMetadata,
-} from '@genkit-ai/core/tracing';
+} from './core/tracing.js';

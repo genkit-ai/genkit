@@ -17,7 +17,7 @@
 /**
  * This file defines schema and types that are used by Genkit evaluators.
  *
- * NOTE: Keep this file in sync with genkit/ai/src/evaluator.ts!
+ * NOTE: Keep this file in sync with js/genkit/src/ai/evaluator.ts!
  * Eventually tools will be source of truth for these types (by generating a
  * JSON schema) but until then this file must be manually kept in sync
  */

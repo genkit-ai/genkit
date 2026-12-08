@@ -59,7 +59,7 @@ py/samples/agents/.snapshots/
 py/samples/agents/testapp/workspace/
 
 # auto-generated
-/js/core/src/__codegen
+/js/genkit/src/core/__codegen
 /js/api-refs-js
 next-env.d.ts
 

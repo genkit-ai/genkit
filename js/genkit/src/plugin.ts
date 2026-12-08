@@ -37,16 +37,12 @@ import type {
   GenerateMiddleware,
   GenkitPlugin,
   GenkitPluginInstance,
-} from '@genkit-ai/ai';
-import type { ModelAction } from '@genkit-ai/ai/model';
-import { GenkitError, type ResolvableAction } from '@genkit-ai/core';
+} from './ai/index.js';
+import type { ModelAction } from './ai/model.js';
+import { GenkitError, type ResolvableAction } from './core/index.js';
 
-export { embedder, embedderActionMetadata } from '@genkit-ai/ai/embedder';
-export {
-  backgroundModel,
-  model,
-  modelActionMetadata,
-} from '@genkit-ai/ai/model';
+export { embedder, embedderActionMetadata } from './ai/embedder.js';
+export { backgroundModel, model, modelActionMetadata } from './ai/model.js';
 export type {
   GenerateMiddleware,
   GenkitPlugin,

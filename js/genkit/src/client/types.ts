@@ -17,7 +17,7 @@
 /**
  * Type-only re-exports of the agent/generate contract types used by the agent
  * client. Kept type-only so the browser-safe client pulls in no runtime code
- * from `@genkit-ai/ai`.
+ * from `src/ai` (enforced by tests/layering_test.ts).
  *
  * @module beta/client/types
  */
@@ -32,10 +32,10 @@ export type {
   Part,
   ToolRequestPart,
   ToolResponsePart,
-} from '@genkit-ai/ai';
+} from '../ai/index.js';
 export type {
   AgentFinishReason,
   Artifact,
   SessionSnapshot,
   SessionState,
-} from '@genkit-ai/ai/session';
+} from '../ai/session.js';

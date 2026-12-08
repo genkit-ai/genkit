@@ -51,12 +51,9 @@ function packageDirs(): string[] {
   const plugins = readdirSync(join(jsDir, 'plugins')).map((d) =>
     join(jsDir, 'plugins', d)
   );
-  return [
-    join(jsDir, 'core'),
-    join(jsDir, 'ai'),
-    join(jsDir, 'genkit'),
-    ...plugins,
-  ].filter((d) => existsSync(join(d, 'package.json')));
+  return [join(jsDir, 'genkit'), ...plugins].filter((d) =>
+    existsSync(join(d, 'package.json'))
+  );
 }
 
 /** `{ "./beta": { types: "./lib/beta.d.ts" } }` -> `{ "beta": ["lib/beta.d.ts"] }` */
