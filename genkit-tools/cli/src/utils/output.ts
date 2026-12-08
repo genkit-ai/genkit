@@ -87,6 +87,9 @@ export function flushStream(
     stream.once('close', onClose);
     stream.once('error', onError);
     try {
+      // Node has no stdout.flush() and stdout.end() throws; a zero-byte write
+      // acts as a FIFO sentinel whose callback fires only after all earlier
+      // queued chunks have drained into the pipe.
       stream.write('', done);
     } catch {
       done();
