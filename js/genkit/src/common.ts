@@ -125,7 +125,6 @@ export {
   type GenkitSchema,
   type JSONSchema,
   type JSONSchema7,
-  type Middleware,
   type Operation,
   type ReflectionServerOptions,
   type RunActionResponse,
