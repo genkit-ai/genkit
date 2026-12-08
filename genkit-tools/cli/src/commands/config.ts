@@ -51,7 +51,6 @@ const CONFIG_TAGS: Record<
 
 export const config = new Command('config')
   .description('Get or set CLI configuration values')
-  .usage('<subcommand> [flags]')
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [

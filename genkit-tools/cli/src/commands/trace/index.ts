@@ -22,7 +22,6 @@ import { traceView } from './view.js';
 /** Command group for listing and inspecting recorded traces. */
 export const trace = new Command('trace')
   .description('List and inspect recorded traces')
-  .usage('<subcommand> [flags]')
   .addCommand(traceList)
   .addCommand(traceView)
   .addHelpText(
