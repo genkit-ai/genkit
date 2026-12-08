@@ -141,17 +141,22 @@ export function listActions(
   models: Model[],
   namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ActionMetadata[] {
-  return models
-    .filter((m) => isLyriaModelName(modelName(m.name)))
-    .filter((m) => !m.description || !m.description.includes('deprecated'))
-    .map((m) => {
-      const ref = model(m.name, {}, namespace);
-      return modelActionMetadata({
-        name: ref.name,
-        info: ref.info,
-        configSchema: ref.configSchema,
-      });
-    });
+  return (
+    models
+      .filter((m) => isLyriaModelName(modelName(m.name)))
+      // lyria-realtime-exp only lists bidiGenerateMusic (a streaming API this
+      // plugin doesn't call); every callable Lyria model lists generateContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .filter((m) => !m.description || !m.description.includes('deprecated'))
+      .map((m) => {
+        const ref = model(m.name, {}, namespace);
+        return modelActionMetadata({
+          name: ref.name,
+          info: ref.info,
+          configSchema: ref.configSchema,
+        });
+      })
+  );
 }
 
 export function listKnownModels(

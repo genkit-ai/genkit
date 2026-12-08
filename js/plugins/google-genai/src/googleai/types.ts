@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { z } from 'genkit';
 import {
   CreateInteractionRequest,
   GeminiInteraction,
@@ -148,32 +149,28 @@ export interface EmbedContentRequest {
 }
 
 /**
+ * A model from ListModels, validated when it arrives. Only the fields the
+ * plugin reads are declared; `name` is the only one it can't do without.
+ *
+ * `.passthrough()` keeps every other field untouched. Sent today but never
+ * read (Dec 2026): version, displayName, inputTokenLimit, outputTokenLimit,
+ * temperature, maxTemperature, topP, topK, thinking, modelStage. The API
+ * reference also lists baseModelId (required), which is never sent.
+ */
+export const ModelSchema = z
+  .object({
+    name: z.string(),
+    /** Absent on models without a generation method (e.g. genie-4). */
+    supportedGenerationMethods: z.array(z.string()).optional(),
+    description: z.string().optional(),
+  })
+  .passthrough();
+
+/**
  * Gemini model object
  * @public
  */
-export interface Model {
-  name: string;
-  baseModelId: string;
-  version: string;
-  displayName: string;
-  description: string;
-  inputTokenLimit: number;
-  outputTokenLimit: number;
-  supportedGenerationMethods: string[];
-  temperature: number;
-  maxTemperature: number;
-  topP: number;
-  topK: number;
-}
-
-/**
- * Response from calling listModels
- * @public
- */
-export interface ListModelsResponse {
-  models: Model[];
-  nextPageToken?: string;
-}
+export type Model = z.infer<typeof ModelSchema>;
 
 /**
  * Response from calling embedContent

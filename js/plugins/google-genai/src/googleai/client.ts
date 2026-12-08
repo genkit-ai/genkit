@@ -43,8 +43,8 @@ import {
   GenerateContentRequest,
   GenerateContentResponse,
   GenerateContentStreamResult,
-  ListModelsResponse,
   Model,
+  ModelSchema,
 } from './types.js';
 
 export const tracingHooks = { runInNewSpan };
@@ -209,8 +209,21 @@ export async function listModels(
     clientOptions,
   });
   const response = await makeRequest(url, fetchOptions);
-  const modelResponse = JSON.parse(await response.text()) as ListModelsResponse;
-  return modelResponse.models;
+  const body: unknown = JSON.parse(await response.text());
+  const models =
+    isObject(body) && Array.isArray(body.models) ? body.models : [];
+  // Each model is checked on its own, so one unexpected entry can't drop
+  // the whole list.
+  return models.flatMap((m: unknown) => {
+    const parsed = ModelSchema.safeParse(m);
+    if (!parsed.success) {
+      logger.debug(
+        `Skipping an invalid ListModels entry: ${parsed.error.message}`
+      );
+      return [];
+    }
+    return [parsed.data];
+  });
 }
 
 /**

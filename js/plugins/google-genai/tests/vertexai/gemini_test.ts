@@ -1097,16 +1097,36 @@ describe('Vertex AI Gemini', () => {
         });
       }
 
+      it('accepts thinkingLevel XHIGH and sends it as xhigh', async () => {
+        mockFetchResponse(interactionResponse);
+        const model = defineModel('gemini-4-hydrogen', clientOptions);
+        await model.run({
+          ...minimalRequest,
+          config: GeminiConfigSchema.parse({
+            thinkingConfig: { thinkingLevel: 'XHIGH' },
+          }),
+        });
+        assert.strictEqual(
+          fetchStub.lastCall.args[0],
+          getExpectedInteractionsUrl()
+        );
+        assert.strictEqual(
+          lastRequestBody().generation_config?.thinking_level,
+          'xhigh'
+        );
+      });
+
       it('sends Omni video format and config to the Interactions API', async () => {
         mockFetchResponse(interactionResponse);
-        const model = defineModel(
-          'gemini-omni-1.1-flash-preview',
-          clientOptions
-        );
+        const model = defineModel('gemini-omni-1.2-flash', clientOptions);
         await model.run({
           ...minimalRequest,
           config: {
-            videoFormat: { aspectRatio: '9:16', resolution: '1080p' },
+            videoFormat: {
+              aspectRatio: '9:16',
+              resolution: '1080p',
+              duration: '8s',
+            },
             videoConfig: { task: 'text_to_video' },
           },
         });
@@ -1119,6 +1139,7 @@ describe('Vertex AI Gemini', () => {
           type: 'video',
           aspect_ratio: '9:16',
           resolution: '1080p',
+          duration: '8s',
         });
         assert.deepStrictEqual(body.generation_config, {
           video_config: { task: 'text_to_video' },

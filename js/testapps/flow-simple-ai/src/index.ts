@@ -1170,7 +1170,7 @@ ai.defineFlow('meme-of-the-day', async () => {
   console.log(script);
 
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt: script,
     config: { videoFormat: { aspectRatio: '16:9' } },
   });
@@ -1186,7 +1186,7 @@ ai.defineFlow('photo-move', async () => {
   const startingImage = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.1-flash'),
+    model: googleAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         text: 'Use this image as the starting frame and make it move.',

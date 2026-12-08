@@ -937,7 +937,8 @@ export function isStringArray(values: unknown[]): values is string[] {
 /** Hints for config fields the Interactions API doesn't support. */
 const DROPPED_CONFIG_FIELD_HINTS: Record<string, string> = {
   'thinkingConfig.thinkingBudget':
-    " Use thinkingConfig.thinkingLevel ('LOW' | 'MEDIUM' | 'HIGH') instead.",
+    " Use thinkingConfig.thinkingLevel ('LOW' | 'MEDIUM' | 'HIGH', or " +
+    "'XHIGH' where the model supports it) instead.",
   'functionCallingConfig.allowedFunctionNames':
     " It only applies with mode 'ANY' or 'VALIDATED'.",
 };

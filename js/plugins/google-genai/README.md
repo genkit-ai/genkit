@@ -229,7 +229,7 @@ const ai = genkit({
 });
 
 const response = await ai.generate({
-  model: vertexAI.model('gemini-3.1-flash-image-preview'),
+  model: vertexAI.model('gemini-3.1-flash-image'),
   prompt: 'A beautiful watercolor painting of a castle in the mountains.',
 });
 
@@ -249,7 +249,7 @@ const ai = genkit({
 });
 
 const response = await ai.generate({
-  model: googleAI.model('gemini-omni-1.1-flash'),
+  model: googleAI.model('gemini-omni-1.2-flash'),
   prompt:
     'An origami butterfly flaps its wings and flies out of the french doors into the garden.',
   config: {
@@ -272,7 +272,8 @@ const video = response.media;
   recommended for large videos (a 10 s 4k video is about 50 MB); it requires
   `store: true`. Download the file with your API key (`x-goog-api-key`
   header). It can take a few seconds after the response to become `ACTIVE`,
-  and it expires after 48 hours.
+  and it expires after 48 hours. `duration` sets the length in whole seconds
+  (e.g. `'8s'`; 3s to 15s on `gemini-omni-1.2-flash`, 10s by default).
 - `config.videoConfig.task` (`text_to_video`, `image_to_video`,
   `reference_to_video`, `edit`, `extend`) tells the model which kind of
   generation to do; without it, the model infers it from the prompt.
@@ -407,6 +408,35 @@ for await (const chunk of stream) {
 // One complete WAV file.
 const audio = (await response).media;
 ```
+
+### Speech-to-Text
+
+**With `googleAI` (`gemini-3.5-transcribe`):**
+```typescript
+const { text, message } = await ai.generate({
+  model: googleAI.model('gemini-3.5-transcribe'),
+  prompt: [{ media: { url: audioUrl, contentType: 'audio/wav' } }],
+  config: {
+    transcriptionConfig: {
+      languageCodes: ['en-US'], // optional; detected automatically otherwise
+      mode: {
+        type: 'verbatim',
+        timestampGranularities: ['word'],
+        diarizationMode: 'speaker',
+      },
+    },
+  },
+});
+
+// The transcript is `text`. With word timestamps or diarization, each word
+// (text, start_offset, end_offset, speaker) is a `word_info` annotation in
+// the text part's `metadata.annotations`.
+```
+
+`mode` can also be `'smart'` (removes disfluencies and applies formatting) or
+`{ type: 'smart', sourceText }` to edit existing text with spoken
+instructions. `customVocabulary` biases recognition toward your terms; it
+can't be combined with word timestamps or diarization.
 
 ### Autonomous Agents (Deep Research & Antigravity)
 
