@@ -323,7 +323,13 @@ export class OperationHandle<O = unknown> implements Operation<
       response.assertValid();
       // Background models don't run the tool loop; tool requests come back
       // to the caller as with `returnToolRequests`, so skip the schema check.
-      if (response.toolRequests.length === 0) response.assertValidSchema();
+      // A cancelled operation (`aborted`) has no output to check either.
+      if (
+        response.finishReason !== 'aborted' &&
+        response.toolRequests.length === 0
+      ) {
+        response.assertValidSchema();
+      }
     } catch (e) {
       invalid = e;
     }

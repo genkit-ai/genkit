@@ -62,14 +62,17 @@ export function toRunOptions(
   if (config === undefined) {
     return { ...rest, context };
   }
+  // Core only falls back to the ambient context when `context` is unset, so
+  // fold it in here, or setting `config` would drop e.g. `auth` or `secrets`
+  // from an enclosing flow or `runWithContext()`. The explicit `config` merges
+  // over the context's own, key by key.
+  const baseContext = context ?? getContext();
   return {
     ...rest,
-    // Core only falls back to the ambient context when `context` is unset, so
-    // fold it in here, or setting `config` would drop e.g. `auth` or `secrets`
-    // from an enclosing flow or `runWithContext()`.
     context: {
-      ...(context ?? getContext()),
-      [OPERATION_CONFIG_CONTEXT_KEY]: config,
+      ...baseContext,
+      [OPERATION_CONFIG_CONTEXT_KEY]:
+        mergeConfig(baseContext?.config, config) ?? config,
     },
   };
 }

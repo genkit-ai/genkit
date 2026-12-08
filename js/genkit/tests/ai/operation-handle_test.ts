@@ -200,6 +200,31 @@ describe('OperationHandle', () => {
       });
     });
 
+    it('skips the schema check for a cancelled operation', async () => {
+      defineScriptedModel(ai, [
+        {
+          done: true,
+          output: {
+            finishReason: 'aborted',
+            finishMessage: 'Operation cancelled',
+            message: {
+              role: 'model',
+              content: [{ text: 'Operation cancelled.' }],
+            },
+          },
+        },
+      ]);
+      const { operation } = await ai.generate({
+        model: 'bkg',
+        prompt: 'hi',
+        background: true,
+        output: { schema: z.object({ name: z.string() }) },
+      });
+      const response = await operation!.wait({ intervalMs: 1 });
+      assert.strictEqual(response.finishReason, 'aborted');
+      assert.strictEqual(response.error, undefined);
+    });
+
     it('rejects a blocked response', async () => {
       defineScriptedModel(ai, [
         {
@@ -780,10 +805,15 @@ describe('OperationHandle', () => {
       const calls = defineScriptedModel(ai, [{ done: false }]);
       const saved = JSON.parse(JSON.stringify(await start()));
       const restored = ai.operation(saved, { config: { location: 'eu' } });
-      await runWithContext({ auth: { uid: 'u1' } }, () => restored.check());
+      await runWithContext(
+        { auth: { uid: 'u1' }, config: { location: 'us', apiVersion: 'v1' } },
+        () => restored.check()
+      );
       assert.deepStrictEqual(calls.checkContexts[0]?.auth, { uid: 'u1' });
+      // The given config merges over the ambient one.
       assert.deepStrictEqual(calls.checkContexts[0]?.config, {
         location: 'eu',
+        apiVersion: 'v1',
       });
     });
 
@@ -853,12 +883,27 @@ describe('OperationHandle', () => {
     it('keep the ambient context when a config is given', async () => {
       const calls = defineScriptedModel(ai, [{ done: false }]);
       const plain: ModelOp = { id: 'op-1', action: '/background-model/bkg' };
-      await runWithContext({ auth: { uid: 'u1' } }, () =>
-        ai.checkOperation(plain, { config: { location: 'eu' } })
+      await runWithContext(
+        { auth: { uid: 'u1' }, config: { location: 'us', apiVersion: 'v1' } },
+        () => ai.checkOperation(plain, { config: { location: 'eu' } })
       );
       assert.deepStrictEqual(calls.checkContexts[0]?.auth, { uid: 'u1' });
       assert.deepStrictEqual(calls.checkContexts[0]?.config, {
         location: 'eu',
+        apiVersion: 'v1',
+      });
+    });
+
+    it('merge config over the given context.config', async () => {
+      const calls = defineScriptedModel(ai, [{ done: false }]);
+      const plain: ModelOp = { id: 'op-1', action: '/background-model/bkg' };
+      await ai.checkOperation(plain, {
+        context: { config: { location: 'us', apiVersion: 'v1' } },
+        config: { location: 'eu' },
+      });
+      assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+        location: 'eu',
+        apiVersion: 'v1',
       });
     });
 
