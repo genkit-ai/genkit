@@ -583,3 +583,43 @@ func TestMustInitPanics(t *testing.T) {
 	}()
 	MustInit(context.Background(), WithPlugins(failingPlugin{}))
 }
+
+func TestGenkitResources(t *testing.T) {
+	g := MustInit(context.Background())
+	defer g.Close()
+
+	DefineResource(g, "z-doc", "docs://z",
+		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("z")}}, nil
+		},
+		ai.WithDescription("Z doc"),
+	)
+	DefineResourceTemplate(g, "a-page", "docs://pages/{id}",
+		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("page " + in.Variables["id"])}}, nil
+		},
+		ai.WithDescription("A page"),
+	)
+
+	if r := LookupResource(g, "z-doc"); r == nil || r.URI() != "docs://z" || r.Description() != "Z doc" {
+		t.Fatalf("LookupResource(z-doc) = %v, want docs://z with description", r)
+	}
+	if r := LookupResource(g, "missing"); r != nil {
+		t.Errorf("LookupResource(missing) = %v, want nil", r)
+	}
+	if r := FindMatchingResource(g, "docs://pages/42"); r == nil || r.Name() != "a-page" {
+		t.Fatalf("FindMatchingResource(pages/42) = %v, want a-page", r)
+	}
+	if r := FindMatchingResource(g, "docs://none"); r != nil {
+		t.Errorf("FindMatchingResource(none) = %v, want nil", r)
+	}
+
+	list := ListResources(g)
+	var names []string
+	for _, r := range list {
+		names = append(names, r.Name())
+	}
+	if diff := cmp.Diff([]string{"a-page", "z-doc"}, names); diff != "" {
+		t.Errorf("ListResources() names mismatch (-want +got):\n%s", diff)
+	}
+}

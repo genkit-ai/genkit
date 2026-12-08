@@ -748,6 +748,43 @@ These other changes make the `core` API smaller:
   removed. They only called `core.NewFlow`, `core.NewStreamingFlow`, and
   `ai.NewResource`, which you call instead.
 
+## Resources use split static/template constructors and functional options
+
+`ai.ResourceOptions` is removed. Static URI resources and URI template
+resources have distinct constructors taking variadic `ai.ResourceOption`
+arguments (`ai.WithDescription`, `ai.WithMetadata`), matching tools and prompts:
+
+```go
+// v1
+genkit.DefineResource(g, "about", &ai.ResourceOptions{
+	URI:         "app://about",
+	Description: "About this app.",
+}, fn)
+genkit.DefineResource(g, "page", &ai.ResourceOptions{
+	Template: "app://pages/{id}",
+}, fn)
+
+// v2
+genkit.DefineResource(g, "about", "app://about", fn, ai.WithDescription("About this app."))
+genkit.DefineResourceTemplate(g, "page", "app://pages/{id}", fn)
+```
+
+Other resource changes:
+
+- `genkit.FindMatchingResource` and `ai.FindMatchingResource` return `*ai.Resource`
+  (`nil` when none matches) instead of `(*ai.Resource, *ai.ResourceInput, error)`,
+  because `(*ai.Resource).Execute` now validates the URI and extracts template
+  variables automatically.
+- `(*ai.Resource).ExtractVariables` returns `(map[string]string, bool)` instead
+  of `(map[string]string, error)`.
+- `genkit.LookupResource` is added, `genkit.ListResources` returns resources
+  sorted by name, and `*ai.Resource` exposes `URI()`, `Template()`, and
+  `Description()`.
+- `ai.WithResources` accepts `...ai.ResourceArg` (`*ai.Resource`,
+  `ai.ResourceName`, or `ai.ResourceSet`), and works across `Generate`,
+  `GenerateWithRequest`, `DefinePrompt`, and `Prompt.Execute`.
+- Missing resources report `ai.ErrResourceNotFound` (`status.ErrNotFound`).
+
 ## Flow steps take a context, and `FlowStreamValue` replaces `StreamingFlowValue`
 
 `genkit.Run` and `core.Run` pass the step's context to the function, and
@@ -1331,7 +1368,7 @@ instead of `github.com/mark3labs/mcp-go`, and its API is new.
 | `SSE: &mcp.SSEConfig{BaseURL: url}` | `mcp.SSE(url)` |
 | `client.GetActiveTools(ctx, g)`, then `ai.WithTools(tools...)` | `ai.WithTools(client)`: a client is an `ai.Toolset` |
 | `client.GetPrompt(ctx, g, name, args)` | `client.GetPrompt(ctx, name, args)` returns the messages; `client.PromptMessages(name)` renders it on each execution |
-| `client.GetActiveResources(ctx)` | `client.Resources(ctx)` |
+| `client.GetActiveResources(ctx)` | `ai.WithResources(client)` (a client is an `ai.ResourceSet`), or `client.Resources(ctx)` |
 | `client.Disconnect()` | `client.Close()` |
 | `mcp.NewMCPHost(g, mcp.MCPHostOptions{MCPServers: ...})` | the `mcp.MCP` plugin, with `Servers` |
 | `host.Connect`, `host.Disconnect` | `(*mcp.MCP).Connect`, `(*mcp.MCP).Disconnect` |

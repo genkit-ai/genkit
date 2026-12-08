@@ -168,15 +168,15 @@ func WithConfig(config any) ConfigOption {
 // commonGenOptions are common options for model generation, prompt definition, and prompt execution.
 type commonGenOptions struct {
 	configOptions
-	Model              ModelArg     // Model to use.
-	MessagesFn         MessagesFn   // Function to generate messages. Used verbatim.
-	MessagesText       *string      // Template text for the conversation, rendered as a dotprompt template.
-	Tools              []ToolArg    // References to tools to use.
-	Resources          []*Resource  // Resources to be temporarily available during generation.
-	ToolChoice         ToolChoice   // Whether tool calls are required, disabled, or optional.
-	MaxTurns           int          // Maximum number of tool call iterations.
-	ReturnToolRequests *bool        // Whether to return tool requests instead of making the tool calls and continuing the generation.
-	Use                []Middleware // Middleware to apply to generation (Generate, Model, and Tool hooks).
+	Model              ModelArg      // Model to use.
+	MessagesFn         MessagesFn    // Function to generate messages. Used verbatim.
+	MessagesText       *string       // Template text for the conversation, rendered as a dotprompt template.
+	Tools              []ToolArg     // References to tools to use.
+	Resources          []ResourceArg // Resources available during generation.
+	ToolChoice         ToolChoice    // Whether tool calls are required, disabled, or optional.
+	MaxTurns           int           // Maximum number of tool call iterations.
+	ReturnToolRequests *bool         // Whether to return tool requests instead of making the tool calls and continuing the generation.
+	Use                []Middleware  // Middleware to apply to generation (Generate, Model, and Tool hooks).
 }
 
 // CommonGenOption is an option common to model generation, prompt definition,
@@ -356,11 +356,11 @@ func WithToolChoice(toolChoice ToolChoice) CommonGenOption {
 	return &commonGenOptions{ToolChoice: toolChoice}
 }
 
-// WithResources specifies resources to be temporarily available during
-// generation. Repeating this option appends. Resources are unregistered
-// resources that get attached to a temporary registry during the generation
-// request and cleaned up afterward.
-func WithResources(resources ...*Resource) CommonGenOption {
+// WithResources makes resources available during generation, ahead of
+// registered resources. Repeating this option appends. Each argument may be a
+// [*Resource], a [ResourceName] referring to a registered resource, or a
+// [ResourceSet] resolved when a resource part is expanded.
+func WithResources(resources ...ResourceArg) CommonGenOption {
 	return &commonGenOptions{Resources: resources}
 }
 
@@ -467,16 +467,37 @@ func (o *promptOptions) applyPrompt(opts *promptOptions) {
 	}
 }
 
-// WithDescription sets the description of the prompt. Repeating this option
-// takes the last description set.
-func WithDescription(description string) PromptOption {
-	return &promptOptions{Description: description}
+// DescriptionOption sets the description of a prompt or a resource.
+type DescriptionOption interface {
+	PromptOption
+	ResourceOption
 }
 
-// MetadataOption sets the metadata of a prompt or a tool.
+type descriptionOption string
+
+func (d descriptionOption) applyPrompt(opts *promptOptions) {
+	if d != "" {
+		opts.Description = string(d)
+	}
+}
+
+func (d descriptionOption) applyResource(opts *resourceOptions) {
+	if d != "" {
+		opts.Description = string(d)
+	}
+}
+
+// WithDescription sets the description of a prompt or a resource. Repeating
+// this option takes the last description set.
+func WithDescription(description string) DescriptionOption {
+	return descriptionOption(description)
+}
+
+// MetadataOption sets the metadata of a prompt, a tool, or a resource.
 type MetadataOption interface {
 	PromptOption
 	ToolOption
+	ResourceOption
 }
 
 type metadataOption map[string]any
@@ -493,14 +514,35 @@ func (m metadataOption) applyTool(opts *toolOptions) {
 	}
 }
 
-// WithMetadata sets arbitrary metadata for a prompt or a tool. Repeating
-// this option replaces the metadata rather than merging it.
+func (m metadataOption) applyResource(opts *resourceOptions) {
+	if m != nil {
+		opts.Metadata = m
+	}
+}
+
+// WithMetadata sets arbitrary metadata for a prompt, a tool, or a resource.
+// Repeating this option replaces the metadata rather than merging it.
 //
 // A tool's metadata is on its action and on [ToolDefinition.Metadata], where
 // middleware can read it, for example to decide which calls need approval.
 // The keys the framework sets win over the same keys given here.
 func WithMetadata(metadata map[string]any) MetadataOption {
 	return metadataOption(metadata)
+}
+
+// resourceOptions holds configuration options for defining resources.
+type resourceOptions struct {
+	Description string         // Human-readable description of the resource.
+	Metadata    map[string]any // Arbitrary metadata attached to the action descriptor.
+}
+
+// ResourceOption is an option for defining a resource, accepted by
+// [NewResource], [NewResourceTemplate], and their genkit counterparts.
+//
+//   - [WithDescription]: Set a human-readable description
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
+type ResourceOption interface {
+	applyResource(*resourceOptions)
 }
 
 // promptingOptions are options for the system and user prompts of a prompt or generate request.

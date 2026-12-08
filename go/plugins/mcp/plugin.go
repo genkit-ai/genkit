@@ -50,10 +50,11 @@ const provider = "mcp"
 //
 //	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("..."), ai.WithTools(ai.ToolName("mcp/fs_read_text_file")))
 //
-// MCP is also an [ai.Toolset]: pass the plugin itself to [ai.WithTools] to
-// offer models all tools of all connected servers, or pass one server's
-// client from [LookupClient]. The model sees each tool without the "mcp/"
-// prefix ("fs_read_text_file").
+// MCP is also an [ai.Toolset] and an [ai.ResourceSet]: pass the plugin itself
+// to [ai.WithTools] or [ai.WithResources] to offer models all tools or
+// resources of all connected servers, or pass one server's client from
+// [LookupClient]. The model sees each tool without the "mcp/" prefix
+// ("fs_read_text_file").
 //
 // The plugin registers tools only; use [LookupClient] to access a server's
 // prompts ([Client.GetPrompt], [Client.PromptMessages]) and resources
@@ -64,8 +65,10 @@ const provider = "mcp"
 // to defer connecting until first use. Genkit's Shutdown and Close stop all
 // servers.
 type MCP struct {
-	// toolset makes MCP an [ai.ToolArg]. Its methods are shadowed by MCP's own.
+	// toolset and resourceSet make MCP an [ai.ToolArg] and [ai.ResourceArg].
+	// Their exported methods are shadowed by MCP's own.
 	toolset
+	resourceSet
 
 	// Servers are the servers to connect to, by name. The name prefixes the
 	// names of the server's tools (see [WithToolPrefix]).
@@ -83,7 +86,10 @@ type MCP struct {
 	resolved map[string]ai.AnyTool
 }
 
-var _ ai.Toolset = (*MCP)(nil)
+var (
+	_ ai.Toolset     = (*MCP)(nil)
+	_ ai.ResourceSet = (*MCP)(nil)
+)
 
 // ServerConfig configures the connection of the [MCP] plugin to a server.
 type ServerConfig struct {
@@ -271,6 +277,20 @@ func (m *MCP) Tools(ctx context.Context) ([]ai.AnyTool, error) {
 			return nil, err
 		}
 		out = append(out, tools...)
+	}
+	return out, nil
+}
+
+// Resources implements [ai.ResourceSet], returning the resources of all
+// servers in the plugin, ordered by server name.
+func (m *MCP) Resources(ctx context.Context) ([]*ai.Resource, error) {
+	var out []*ai.Resource
+	for _, c := range m.Clients() {
+		resources, err := c.Resources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, resources...)
 	}
 	return out, nil
 }

@@ -149,27 +149,27 @@ func main() {
 		ai.WithPrompt("Explain what this {{#if language}}{{language}} {{/if}}code does, step by step:\n\n{{code}}"),
 	)
 
-	about := genkit.DefineResource(g, "about", &ai.ResourceOptions{
-		URI:         "text-utils://about",
-		Description: "What this server is for.",
-	}, func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-		return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Text utilities served by Genkit: encoding, hashing, and word counts.")}}, nil
-	})
+	about := genkit.DefineResource(g, "about", "text-utils://about",
+		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Text utilities served by Genkit: encoding, hashing, and word counts.")}}, nil
+		},
+		ai.WithDescription("What this server is for."),
+	)
 
-	algorithm := genkit.DefineResource(g, "algorithm", &ai.ResourceOptions{
-		Template:    "text-utils://algorithms/{name}",
-		Description: "A description of a hash algorithm.",
-	}, func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-		descriptions := map[string]string{
-			"md5":    "MD5: a 128-bit hash. Fast, but broken for security uses.",
-			"sha256": "SHA-256: a 256-bit hash from the SHA-2 family.",
-		}
-		d, ok := descriptions[in.Variables["name"]]
-		if !ok {
-			return nil, fmt.Errorf("no algorithm named %q", in.Variables["name"])
-		}
-		return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart(d)}}, nil
-	})
+	algorithm := genkit.DefineResourceTemplate(g, "algorithm", "text-utils://algorithms/{name}",
+		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+			descriptions := map[string]string{
+				"md5":    "MD5: a 128-bit hash. Fast, but broken for security uses.",
+				"sha256": "SHA-256: a 256-bit hash from the SHA-2 family.",
+			}
+			d, ok := descriptions[in.Variables["name"]]
+			if !ok {
+				return nil, fmt.Errorf("no algorithm named %q", in.Variables["name"])
+			}
+			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart(d)}}, nil
+		},
+		ai.WithDescription("A description of a hash algorithm."),
+	)
 
 	srv, err := mcp.NewServer(g, "text-utils",
 		mcp.ExposeTools(encodeText, hashText),

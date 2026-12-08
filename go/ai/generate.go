@@ -186,7 +186,7 @@ func DefineGenerateAction(r core.Registry) *core.Action[*GenerateActionOptions, 
 			// The action's own span records the request and response, and
 			// stands in for the first turn's: opening one would nest a
 			// duplicate "generate" span directly inside it.
-			return generateWithRequest(ctx, r, actionOpts, nil, cb, false /* spanTurnZero */)
+			return generateWithRequest(ctx, r, actionOpts, nil, nil, cb, false /* spanTurnZero */)
 		})
 	registry.Register(r, a)
 	return a
@@ -443,7 +443,7 @@ func failurePartial(ctx context.Context, base *ModelResponse, req *ModelRequest,
 // Middleware comes from opts.Use (see [Middleware] and [WithUse]). Failures
 // follow the partial-response contract documented on [Generate].
 func GenerateWithRequest(ctx context.Context, r core.Registry, opts *GenerateActionOptions, cb ModelStreamCallback) (*ModelResponse, error) {
-	return generateWithRequest(ctx, r, opts, nil, cb, true /* spanTurnZero */)
+	return generateWithRequest(ctx, r, opts, nil, nil, cb, true /* spanTurnZero */)
 }
 
 // withoutToolCall returns ctx without the state of a tool call it may run
@@ -463,10 +463,12 @@ func withoutToolCall(ctx context.Context) context.Context {
 }
 
 // generateWithRequest runs the tool loop. model is the caller's model
-// argument, if any, named by opts.Model (see [resolveModel]). spanTurnZero
-// reports whether the first turn opens its own "generate" span; the generate
-// action passes false because its own span already serves as that one.
-func generateWithRequest(ctx context.Context, r core.Registry, opts *GenerateActionOptions, model ModelArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
+// argument, if any, named by opts.Model (see [resolveModel]). extraResources
+// carries the caller's [ResourceArg] values when present; otherwise
+// opts.Resources names registered resources. spanTurnZero reports whether the
+// first turn opens its own "generate" span; the generate action passes false
+// because its own span already serves as that one.
+func generateWithRequest(ctx context.Context, r core.Registry, opts *GenerateActionOptions, model ModelArg, extraResources []ResourceArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
 	// Every path into the loop (genkit.Generate, Prompt.Execute, the generate
 	// action the Dev UI runs) puts the *genkit.Genkit backing r on the
 	// context, so middleware that resolves other actions through
@@ -548,6 +550,18 @@ func generateWithRequest(ctx context.Context, r core.Registry, opts *GenerateAct
 		}
 	}
 
+	resourceArgs := extraResources
+	if len(resourceArgs) == 0 && len(opts.Resources) > 0 {
+		resourceArgs = make([]ResourceArg, len(opts.Resources))
+		for i, name := range opts.Resources {
+			resourceArgs[i] = ResourceName(name)
+		}
+	}
+	messages, err := processResources(ctx, r, opts.Messages, resourceArgs)
+	if err != nil {
+		return nil, err
+	}
+
 	maxTurns := opts.MaxTurns
 	if maxTurns < 0 {
 		return nil, status.Errorf(status.ErrInvalidArgument, "ai.GenerateWithRequest: max turns must be greater than 0, got %d", maxTurns)
@@ -592,7 +606,7 @@ func generateWithRequest(ctx context.Context, r core.Registry, opts *GenerateAct
 				instructions = formatHandler.Instructions()
 			}
 			if instructions != "" {
-				opts.Messages = injectInstructions(opts.Messages, instructions)
+				messages = injectInstructions(messages, instructions)
 			}
 		}
 		if !outputCfg.Constrained {
@@ -602,7 +616,7 @@ func generateWithRequest(ctx context.Context, r core.Registry, opts *GenerateAct
 	}
 
 	req := &ModelRequest{
-		Messages:   opts.Messages,
+		Messages:   messages,
 		Config:     opts.Config,
 		Docs:       opts.Docs,
 		ToolChoice: opts.ToolChoice,
@@ -1339,12 +1353,10 @@ func Generate(ctx context.Context, r core.Registry, opts ...GenerateOption) (*Mo
 		}
 	}
 
-	if len(genOpts.Resources) > 0 {
-		if !r.IsChild() {
-			r = r.NewChild()
-		}
-		for _, res := range genOpts.Resources {
-			registry.Register(r, res)
+	var resourceNames []string
+	for _, res := range genOpts.Resources {
+		if !base.IsNil(res) {
+			resourceNames = append(resourceNames, res.Name())
 		}
 	}
 
@@ -1393,6 +1405,7 @@ func Generate(ctx context.Context, r core.Registry, opts ...GenerateOption) (*Mo
 		Model:              modelName,
 		Messages:           messages,
 		Tools:              toolNames,
+		Resources:          resourceNames,
 		MaxTurns:           genOpts.MaxTurns,
 		Config:             genOpts.Config,
 		ToolChoice:         genOpts.ToolChoice,
@@ -1430,13 +1443,7 @@ func Generate(ctx context.Context, r core.Registry, opts ...GenerateOption) (*Mo
 		actionOpts.Use = refs
 	}
 
-	processedMessages, err := processResources(ctx, r, messages)
-	if err != nil {
-		return nil, status.Errorf(status.ErrInternal, "ai.Generate: error processing resources: %w", err)
-	}
-	actionOpts.Messages = processedMessages
-
-	return generateWithRequest(ctx, r, actionOpts, genOpts.Model, genOpts.Stream, true /* spanTurnZero */)
+	return generateWithRequest(ctx, r, actionOpts, genOpts.Model, genOpts.Resources, genOpts.Stream, true /* spanTurnZero */)
 }
 
 // GenerateText run generate request for this model. Returns generated text only.
@@ -2953,7 +2960,11 @@ func handleResumeOption(ctx context.Context, r core.Registry, genOpts *GenerateA
 		}
 	}
 
-	lastMessage.Content = newContent
+	revisedLast := &Message{
+		Role:     lastMessage.Role,
+		Content:  newContent,
+		Metadata: maps.Clone(lastMessage.Metadata),
+	}
 
 	if interrupted || failure != nil {
 		// Siblings resolved in this resume (restarted runs, supplied
@@ -2978,14 +2989,14 @@ func handleResumeOption(ctx context.Context, r core.Registry, genOpts *GenerateA
 				newContent[idx] = step.request
 			}
 		}
-		return &resumeOptionOutput{failedMessage: lastMessage},
+		return &resumeOptionOutput{failedMessage: revisedLast},
 			fmt.Errorf("handleResumeOption: failed to resolve resumed tool request: %w", failure)
 	}
 
 	if interrupted {
 		return &resumeOptionOutput{
 			interruptedResponse: &ModelResponse{
-				Message:       lastMessage,
+				Message:       revisedLast,
 				FinishReason:  "interrupted",
 				FinishMessage: "One or more tools triggered interrupts while resuming generation. The model was not called.",
 			},
@@ -3019,7 +3030,9 @@ func handleResumeOption(ctx context.Context, r core.Registry, genOpts *GenerateA
 	if genOpts.Resume.Metadata != nil {
 		toolMessage.Metadata[metaResumed] = genOpts.Resume.Metadata
 	}
-	revisedMessages := append(slices.Clone(messages), toolMessage)
+	revisedMessages := slices.Clone(messages)
+	revisedMessages[len(revisedMessages)-1] = revisedLast
+	revisedMessages = append(revisedMessages, toolMessage)
 
 	// Copied rather than rebuilt field by field, so that a field added to
 	// GenerateActionOptions carries through a resume without being listed here.
@@ -3031,50 +3044,4 @@ func handleResumeOption(ctx context.Context, r core.Registry, genOpts *GenerateA
 		revisedRequest: &revised,
 		toolMessage:    toolMessage,
 	}, nil
-}
-
-// processResources processes messages to replace resource parts with actual content.
-func processResources(ctx context.Context, r core.Registry, messages []*Message) ([]*Message, error) {
-	processedMessages := make([]*Message, len(messages))
-	for i, msg := range messages {
-		processedContent := []*Part{}
-
-		for _, part := range msg.Content {
-			if part.IsResource() {
-				// Find and execute the matching resource
-				resourceParts, err := executeResourcePart(ctx, r, part.Resource.Uri)
-				if err != nil {
-					return nil, fmt.Errorf("failed to process resource %q: %w", part.Resource, err)
-				}
-				// Replace resource part with content parts
-				processedContent = append(processedContent, resourceParts...)
-			} else {
-				// Keep non-resource parts as-is
-				processedContent = append(processedContent, part)
-			}
-		}
-
-		processedMessages[i] = &Message{
-			Role:     msg.Role,
-			Content:  processedContent,
-			Metadata: msg.Metadata,
-		}
-	}
-
-	return processedMessages, nil
-}
-
-// executeResourcePart finds and executes a resource, returning the content parts.
-func executeResourcePart(ctx context.Context, r core.Registry, resourceURI string) ([]*Part, error) {
-	resource, input, err := FindMatchingResource(r, resourceURI)
-	if err != nil {
-		return nil, err
-	}
-
-	output, err := resource.Execute(ctx, input)
-	if err != nil {
-		return nil, fmt.Errorf("failed to execute resource %q: %w", resourceURI, err)
-	}
-
-	return output.Content, nil
 }

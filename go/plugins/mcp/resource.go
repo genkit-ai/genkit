@@ -29,6 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yosida95/uritemplate/v3"
 )
 
 type (
@@ -119,16 +120,14 @@ func isMethodNotFound(err error) bool {
 	return errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound
 }
 
-// Resources returns the server's resources and resource templates as Genkit
-// resources, named "<server>/<resource name>", which read through the client.
-// Pass them to [ai.WithResources] so that resource parts in a prompt are
-// filled in with their contents:
+// Resources implements [ai.ResourceSet], returning the server's resources and
+// resource templates as Genkit resources, named "<server>/<resource name>",
+// which read through the client. Pass the client itself to [ai.WithResources]
+// so that resource parts in a prompt are filled in with their contents:
 //
-//	resources, err := docs.Resources(ctx)
-//	...
 //	genkit.Generate(ctx, g,
-//		ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Summarize:"), ai.NewResourcePart("docs://readme"))),
-//		ai.WithResources(resources...),
+//		ai.WithPromptParts(ai.NewTextPart("Summarize:"), ai.NewResourcePart("docs://readme")),
+//		ai.WithResources(docs),
 //	)
 func (c *Client) Resources(ctx context.Context) ([]*ai.Resource, error) {
 	static, err := c.ListResources(ctx)
@@ -161,20 +160,50 @@ func (c *Client) Resources(ctx context.Context) ([]*ai.Resource, error) {
 	}
 	var out []*ai.Resource
 	for _, r := range static {
-		out = append(out, ai.NewResource(uniqueName(r.Name, r.URI), &ai.ResourceOptions{
-			URI:         r.URI,
-			Description: r.Description,
-			Metadata:    map[string]any{metadataKey: map[string]any{"server": c.name, "name": r.Name, "mimeType": r.MIMEType}},
-		}, read))
+		if r == nil || r.URI == "" {
+			logger.Warn(ctx, "skipping MCP resource with empty URI", "server", c.name)
+			continue
+		}
+		out = append(out, ai.NewResource(uniqueName(r.Name, r.URI), r.URI, read,
+			ai.WithDescription(r.Description),
+			ai.WithMetadata(map[string]any{metadataKey: resourceMetadata(c.name, r.Name, r.Title, r.MIMEType, r.Size, r.Annotations, r.Meta)}),
+		))
 	}
 	for _, t := range templates {
-		out = append(out, ai.NewResource(uniqueName(t.Name, t.URITemplate), &ai.ResourceOptions{
-			Template:    t.URITemplate,
-			Description: t.Description,
-			Metadata:    map[string]any{metadataKey: map[string]any{"server": c.name, "name": t.Name, "mimeType": t.MIMEType}},
-		}, read))
+		if t == nil || t.URITemplate == "" {
+			logger.Warn(ctx, "skipping MCP resource template with empty URI template", "server", c.name)
+			continue
+		}
+		if _, err := uritemplate.New(t.URITemplate); err != nil {
+			logger.Warn(ctx, "skipping MCP resource template with invalid URI template", "server", c.name, "template", t.URITemplate, "error", err)
+			continue
+		}
+		out = append(out, ai.NewResourceTemplate(uniqueName(t.Name, t.URITemplate), t.URITemplate, read,
+			ai.WithDescription(t.Description),
+			ai.WithMetadata(map[string]any{metadataKey: resourceMetadata(c.name, t.Name, t.Title, t.MIMEType, 0, t.Annotations, t.Meta)}),
+		))
 	}
 	return out, nil
+}
+
+func resourceMetadata(server, name, title, mimeType string, size int64, ann *sdk.Annotations, meta sdk.Meta) map[string]any {
+	m := map[string]any{"server": server, "name": name}
+	if title != "" {
+		m["title"] = title
+	}
+	if mimeType != "" {
+		m["mimeType"] = mimeType
+	}
+	if size > 0 {
+		m["size"] = size
+	}
+	if ann != nil {
+		m["annotations"] = ann
+	}
+	if len(meta) > 0 {
+		m["_meta"] = meta
+	}
+	return m
 }
 
 // Subscribe asks the server to notify changes to the resource at uri and

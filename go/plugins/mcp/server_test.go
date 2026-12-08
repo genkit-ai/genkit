@@ -91,14 +91,18 @@ func newGenkitApp(t *testing.T) *genkitApp {
 		ai.WithSystem("You review things."),
 		ai.WithPrompt("Review {{topic}} at depth {{depth}}."),
 	)
-	a.readme = genkit.DefineResource(g, "readme", &ai.ResourceOptions{URI: "app://readme", Description: "The readme."},
+	a.readme = genkit.DefineResource(g, "readme", "app://readme",
 		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
 			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Read me.")}}, nil
-		})
-	a.page = genkit.DefineResource(g, "page", &ai.ResourceOptions{Template: "app://pages/{id}"},
+		},
+		ai.WithDescription("The readme."),
+	)
+	a.page = genkit.DefineResourceTemplate(g, "page", "app://pages/{id}",
 		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
 			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Page " + in.Variables["id"])}}, nil
-		})
+		},
+		ai.WithDescription("A numbered page."),
+	)
 	return a
 }
 
@@ -265,6 +269,14 @@ func TestServerPromptsAndResources(t *testing.T) {
 		t.Errorf("prompt messages (-want +got):\n%s", diff)
 	}
 
+	listed, err := c.ListResources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].Description != "The readme." {
+		t.Errorf("ListResources = %+v, want readme with description", listed)
+	}
+
 	parts, err := c.ReadResource(ctx, "app://readme")
 	if err != nil || len(parts) != 1 || parts[0].Text != "Read me." {
 		t.Errorf("readme = %v, %v", parts, err)
@@ -274,11 +286,7 @@ func TestServerPromptsAndResources(t *testing.T) {
 		t.Errorf("page 42 = %v, %v", parts, err)
 	}
 
-	// The client's resources fill in resource parts of a generation.
-	resources, err := c.Resources(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The client itself is an ai.ResourceSet and fills in resource parts of a generation.
 	g := genkit.MustInit(ctx)
 	var sent string
 	genkit.DefineModel(g, "test/echo", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
@@ -287,8 +295,8 @@ func TestServerPromptsAndResources(t *testing.T) {
 			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
 		})
 	_, err = genkit.Generate(ctx, g, ai.WithModelName("test/echo"),
-		ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Summarize: "), ai.NewResourcePart("app://pages/9"))),
-		ai.WithResources(resources...))
+		ai.WithPromptParts(ai.NewTextPart("Summarize: "), ai.NewResourcePart("app://pages/9")),
+		ai.WithResources(c))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -780,23 +780,34 @@ func (s *Server) addResource(r *ai.Resource) error {
 	if r == nil {
 		return errors.New("mcp: ExposeResources: nil resource")
 	}
+	uri := r.URI()
+	template := r.Template()
 	desc := r.Desc()
-	meta, _ := desc.Metadata["resource"].(map[string]any)
-	uri, _ := meta["uri"].(string)
-	template, _ := meta["template"].(string)
+	mcpMeta, _ := desc.Metadata[metadataKey].(map[string]any)
+	mimeType, _ := mcpMeta["mimeType"].(string)
+	title, _ := mcpMeta["title"].(string)
+	var meta sdk.Meta
+	if raw, ok := mcpMeta["_meta"].(sdk.Meta); ok {
+		meta = raw
+	} else if raw, ok := mcpMeta["_meta"].(map[string]any); ok {
+		meta = sdk.Meta(raw)
+	}
+
 	handler := func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
-		uri := req.Params.URI
-		vars, err := r.ExtractVariables(uri)
-		if err != nil {
-			return nil, sdk.ResourceNotFoundError(uri)
+		reqURI := req.Params.URI
+		if !r.Matches(reqURI) {
+			return nil, sdk.ResourceNotFoundError(reqURI)
 		}
-		out, err := r.Execute(withRequest(ctx, req.Session, nil), &ai.ResourceInput{URI: uri, Variables: vars})
+		out, err := r.Execute(withRequest(ctx, req.Session, nil), &ai.ResourceInput{URI: reqURI})
 		if err != nil {
 			return nil, err
 		}
 		res := &sdk.ReadResourceResult{}
+		if out == nil {
+			return res, nil
+		}
 		for _, p := range out.Content {
-			rc, err := resourceContents(uri, p)
+			rc, err := resourceContents(reqURI, p)
 			if err != nil {
 				logger.Warn(ctx, "dropping resource part that MCP cannot carry", "resource", r.Name(), "error", err)
 				continue
@@ -807,9 +818,23 @@ func (s *Server) addResource(r *ai.Resource) error {
 	}
 	switch {
 	case uri != "":
-		s.srv.AddResource(&sdk.Resource{URI: uri, Name: r.Name(), Description: desc.Description}, handler)
+		s.srv.AddResource(&sdk.Resource{
+			URI:         uri,
+			Name:        r.Name(),
+			Title:       title,
+			Description: r.Description(),
+			MIMEType:    mimeType,
+			Meta:        meta,
+		}, handler)
 	case template != "":
-		s.srv.AddResourceTemplate(&sdk.ResourceTemplate{URITemplate: template, Name: r.Name(), Description: desc.Description}, handler)
+		s.srv.AddResourceTemplate(&sdk.ResourceTemplate{
+			URITemplate: template,
+			Name:        r.Name(),
+			Title:       title,
+			Description: r.Description(),
+			MIMEType:    mimeType,
+			Meta:        meta,
+		}, handler)
 	default:
 		return fmt.Errorf("mcp: resource %q has no URI or template", r.Name())
 	}

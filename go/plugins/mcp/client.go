@@ -51,8 +51,9 @@ type (
 var ErrClosed = errors.New("mcp: client is closed")
 
 // Client is a connection to one MCP server. It turns the server's tools,
-// prompts, and resources into Genkit ones. It is an [ai.Toolset], so it can be
-// passed to [ai.WithTools] as is:
+// prompts, and resources into Genkit ones. It is both an [ai.Toolset] and an
+// [ai.ResourceSet], so it can be passed directly to [ai.WithTools] and
+// [ai.WithResources]:
 //
 //	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
 //	if err != nil {
@@ -66,9 +67,10 @@ var ErrClosed = errors.New("mcp: client is closed")
 // example because a server process exited, the next call connects again; the
 // call that found the connection lost fails.
 type Client struct {
-	// toolset makes Client an [ai.ToolArg]. Its methods are shadowed by
-	// Client's own.
+	// toolset and resourceSet make Client an [ai.ToolArg] and [ai.ResourceArg].
+	// Their exported methods are shadowed by Client's own.
 	toolset
+	resourceSet
 
 	name      string
 	transport Transport
@@ -97,7 +99,15 @@ type Client struct {
 	subs     subscriptions
 }
 
-type toolset = ai.Toolset
+type (
+	toolset     = ai.Toolset
+	resourceSet = ai.ResourceSet
+)
+
+var (
+	_ ai.Toolset     = (*Client)(nil)
+	_ ai.ResourceSet = (*Client)(nil)
+)
 
 // NewClient constructs a [Client] for the MCP server that transport reaches
 // without connecting yet. The client connects lazily on first use (such as

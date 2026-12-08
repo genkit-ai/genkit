@@ -76,8 +76,14 @@ func newMultipartTool[In any](name, description string, fn func(context.Context,
 	}, opts...)
 }
 
-func defineResource(r core.Registry, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
-	res := NewResource(name, opts, fn)
+func defineResource(r core.Registry, name, uri string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+	res := NewResource(name, uri, fn, opts...)
+	registry.Register(r, res)
+	return res
+}
+
+func defineResourceTemplate(r core.Registry, name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+	res := NewResourceTemplate(name, template, fn, opts...)
 	registry.Register(r, res)
 	return res
 }

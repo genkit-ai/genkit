@@ -21,6 +21,8 @@ import (
 	"sync"
 	"testing"
 
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -169,5 +171,72 @@ func TestSubscribeResubscribesAndUnsubscribeDoesNotDial(t *testing.T) {
 	}
 	if n := len(sessions()); n != 2 {
 		t.Errorf("unsubscribe dialed a new session: got %d sessions, want 2", n)
+	}
+}
+
+func TestResourcesSkipsMalformedRemoteEntries(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "quirky", Version: "v1"}, nil)
+	srv.AddResource(&sdk.Resource{URI: "docs://ok", Name: "ok", Title: "OK Doc", MIMEType: "text/plain"}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: req.Params.URI, Text: "ok"}}}, nil
+	})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "resources/templates/list" {
+				return &sdk.ListResourceTemplatesResult{
+					ResourceTemplates: []*sdk.ResourceTemplate{
+						{URITemplate: "docs://{unclosed", Name: "bad"},
+						{URITemplate: "", Name: "empty"},
+						{URITemplate: "docs://good/{id}", Name: "good"},
+					},
+				}, nil
+			}
+			return next(ctx, method, req)
+		}
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "quirky", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	res, err := c.Resources(ctx)
+	if err != nil {
+		t.Fatalf("Resources() err = %v", err)
+	}
+	if len(res) != 2 || res[0].Name() != "quirky/ok" || res[1].Name() != "quirky/good" {
+		t.Fatalf("Resources() = %v, want quirky/ok and quirky/good", res)
+	}
+	meta, _ := res[0].Desc().Metadata["mcp"].(map[string]any)
+	if meta["title"] != "OK Doc" || meta["mimeType"] != "text/plain" {
+		t.Errorf("mcp metadata = %+v, want title and mimeType preserved", meta)
+	}
+}
+
+func TestPluginAsResourceSet(t *testing.T) {
+	ctx := context.Background()
+	tr, _ := serving(t, newFixtureServer())
+	plugin := &MCP{Servers: map[string]ServerConfig{
+		"fx": {Transport: tr},
+	}}
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
+	defer g.Close()
+
+	var sent string
+	genkit.DefineModel(g, "test/echo", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		sent = req.Messages[0].Text()
+		return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+	})
+	_, err := genkit.Generate(ctx, g,
+		ai.WithModelName("test/echo"),
+		ai.WithPromptParts(ai.NewTextPart("Doc: "), ai.NewResourcePart("docs://readme")),
+		ai.WithResources(plugin),
+	)
+	if err != nil {
+		t.Fatalf("Generate with MCP plugin as ResourceSet failed: %v", err)
+	}
+	if sent != "Doc: Read me." {
+		t.Errorf("model got %q, want %q", sent, "Doc: Read me.")
 	}
 }

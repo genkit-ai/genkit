@@ -1935,45 +1935,83 @@ func formatName(name string) string {
 	return strings.TrimPrefix(name, "/format/")
 }
 
-// DefineResource defines a resource and registers it with the Genkit instance.
-// Resources provide content that can be referenced in prompts via URI.
+// DefineResource defines a static URI resource and registers it with the
+// Genkit instance. Resources provide content that can be referenced in prompts
+// via [ai.NewResourcePart].
+//
+// For resources that match a URI pattern with variables, use
+// [DefineResourceTemplate]. For unregistered resources passed per call via
+// [ai.WithResources], use [ai.NewResource].
+//
+// # Options
+//
+//   - [ai.WithDescription]: Set a human-readable description
+//   - [ai.WithMetadata]: Attach arbitrary metadata to the action descriptor
 //
 // Example:
 //
-//	DefineResource(g, "company-docs", &ai.ResourceOptions{
-//	  URI: "file:///docs/handbook.pdf",
-//	  Description: "Company handbook",
-//	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
-//	  content, err := os.ReadFile("/docs/handbook.pdf")
-//	  if err != nil {
-//	    return nil, err
-//	  }
-//	  return &ai.ResourceOutput{
-//	    Content: []*ai.Part{ai.NewTextPart(string(content))},
-//	  }, nil
-//	})
-func DefineResource(g *Genkit, name string, opts *ai.ResourceOptions, fn ai.ResourceFunc) *ai.Resource {
-	res := ai.NewResource(name, opts, fn)
+//	genkit.DefineResource(g, "company-docs", "file:///docs/handbook.txt",
+//		func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
+//			content, err := os.ReadFile("/docs/handbook.txt")
+//			if err != nil {
+//				return nil, err
+//			}
+//			return &ai.ResourceOutput{
+//				Content: []*ai.Part{ai.NewTextPart(string(content))},
+//			}, nil
+//		},
+//		ai.WithDescription("Company handbook"),
+//	)
+func DefineResource(g *Genkit, name, uri string, fn ai.ResourceFunc, opts ...ai.ResourceOption) *ai.Resource {
+	res := ai.NewResource(name, uri, fn, opts...)
 	registry.Register(g.reg, res)
 	return res
 }
 
-// FindMatchingResource finds a resource that matches the given URI.
-func FindMatchingResource(g *Genkit, uri string) (*ai.Resource, *ai.ResourceInput, error) {
+// DefineResourceTemplate defines a resource matching an RFC 6570 URI template
+// (for example "user://profile/{id}") and registers it with the Genkit
+// instance. Matched template variables are passed to fn in
+// [ai.ResourceInput.Variables].
+//
+// For unregistered template resources passed per call via [ai.WithResources],
+// use [ai.NewResourceTemplate].
+//
+// # Options
+//
+//   - [ai.WithDescription]: Set a human-readable description
+//   - [ai.WithMetadata]: Attach arbitrary metadata to the action descriptor
+func DefineResourceTemplate(g *Genkit, name, template string, fn ai.ResourceFunc, opts ...ai.ResourceOption) *ai.Resource {
+	res := ai.NewResourceTemplate(name, template, fn, opts...)
+	registry.Register(g.reg, res)
+	return res
+}
+
+// LookupResource retrieves a registered [ai.Resource] by name, or returns nil
+// if none is registered.
+func LookupResource(g *Genkit, name string) *ai.Resource {
+	return ai.LookupResource(g.reg, name)
+}
+
+// FindMatchingResource finds a registered resource matching uri, or returns
+// nil if none matches. Static URI matches take precedence over URI template
+// matches; ties are broken by resource name.
+func FindMatchingResource(g *Genkit, uri string) *ai.Resource {
 	return ai.FindMatchingResource(g.reg, uri)
 }
 
-// ListResources returns a slice of all resource actions.
+// ListResources returns all registered resources, sorted by name.
 func ListResources(g *Genkit) []*ai.Resource {
-	acts := g.reg.ListActions()
-	resources := []*ai.Resource{}
-	for _, action := range acts {
-		actionDesc := action.Desc()
-		if actionDesc.Type == core.ActionTypeResource {
-			resource := ai.LookupResource(g.reg, actionDesc.Name)
-			if resource != nil {
-				resources = append(resources, resource)
-			}
+	var names []string
+	for _, action := range g.reg.ListActions() {
+		if desc := action.Desc(); desc.Type == core.ActionTypeResource {
+			names = append(names, desc.Name)
+		}
+	}
+	slices.Sort(names)
+	resources := make([]*ai.Resource, 0, len(names))
+	for _, name := range names {
+		if resource := ai.LookupResource(g.reg, name); resource != nil {
+			resources = append(resources, resource)
 		}
 	}
 	return resources

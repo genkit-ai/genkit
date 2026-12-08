@@ -34,6 +34,10 @@ var (
 	// request or in the registry the model's tool call resolved against.
 	ErrToolNotFound = status.ErrNotFound.Subtype("tool not found")
 
+	// ErrResourceNotFound means a named resource is not registered, or no
+	// available resource matches a resource part's URI.
+	ErrResourceNotFound = status.ErrNotFound.Subtype("resource not found")
+
 	// ErrMaxTurnsExceeded means the tool-calling loop hit its turn limit before
 	// the model produced a final response. Raise the limit with WithMaxTurns, or
 	// look for a tool the model keeps retrying. The loop's partial

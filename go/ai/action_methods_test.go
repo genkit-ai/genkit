@@ -67,7 +67,7 @@ func TestPrimitiveMethodsForwardToAction(t *testing.T) {
 		},
 		{
 			name: "resource",
-			action: NewResource("test/resource", &ResourceOptions{URI: "test://doc"}, func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+			action: NewResource("test/resource", "test://doc", func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
 				return &ResourceOutput{Content: []*Part{NewTextPart("doc")}}, nil
 			}),
 			atype: core.ActionTypeResource,

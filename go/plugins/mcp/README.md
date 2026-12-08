@@ -102,9 +102,9 @@ Summarize notes.txt.
 ```
 
 `mcp.LookupClient(g, "fs")` returns a server's client, and `*mcp.MCP` itself
-is an `ai.Toolset` (pass it to `ai.WithTools` for all servers' tools at once).
-Set `Optional: true` or `Lazy: true` on `ServerConfig` for servers that should
-not block startup.
+is both an `ai.Toolset` and an `ai.ResourceSet` (pass it to `ai.WithTools` or
+`ai.WithResources` for all servers at once). Set `Optional: true` or
+`Lazy: true` on `ServerConfig` for servers that should not block startup.
 
 ## Ask the user for input
 

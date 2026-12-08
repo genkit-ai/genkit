@@ -159,6 +159,14 @@ func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string
 		tools = append(tools, value.Name())
 	}
 
+	var resources []string
+	for _, value := range pOpts.commonGenOptions.Resources {
+		if base.IsNil(value) {
+			panic(fmt.Sprintf("%s: %q has a nil resource in WithResources", ctor, name))
+		}
+		resources = append(resources, value.Name())
+	}
+
 	metadata := p.opts.Metadata
 	if metadata == nil {
 		metadata = map[string]any{}
@@ -184,6 +192,9 @@ func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string
 		"toolChoice":   pOpts.ToolChoice,
 		"maxTurns":     p.opts.MaxTurns,
 	}
+	if len(resources) > 0 {
+		promptMetadata["resources"] = resources
+	}
 	if len(use) > 0 {
 		promptMetadata["use"] = use
 	}
@@ -202,6 +213,9 @@ func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string
 	if slices.ContainsFunc(p.opts.Tools, func(t ToolArg) bool { _, named := t.(ToolName); return !named }) {
 		r.RegisterValue(promptToolsPrefix+name, slices.Clone(p.opts.Tools))
 	}
+	if slices.ContainsFunc(p.opts.Resources, func(res ResourceArg) bool { _, named := res.(ResourceName); return !named }) {
+		r.RegisterValue(promptResourcesPrefix+name, slices.Clone(p.opts.Resources))
+	}
 
 	return p
 }
@@ -213,6 +227,10 @@ func definePrompt[In, Out, Stream any](ctor string, r core.Registry, name string
 // cannot be resolved by name.
 const promptToolsPrefix = "/promptTools/"
 
+// promptResourcesPrefix is the counterpart of [promptToolsPrefix] for
+// resources and resource sets a prompt was defined with.
+const promptResourcesPrefix = "/promptResources/"
+
 // definedTools returns the tools the prompt was defined with: those of the
 // handle [DefinePrompt] returned, or those it recorded for a lookup.
 func (p *Prompt[In, Out, Stream]) definedTools() []ToolArg {
@@ -221,6 +239,16 @@ func (p *Prompt[In, Out, Stream]) definedTools() []ToolArg {
 	}
 	tools, _ := p.registry.LookupValue(promptToolsPrefix + p.Name()).([]ToolArg)
 	return tools
+}
+
+// definedResources returns the resources the prompt was defined with: those of
+// the handle [DefinePrompt] returned, or those it recorded for a lookup.
+func (p *Prompt[In, Out, Stream]) definedResources() []ResourceArg {
+	if len(p.opts.Resources) > 0 {
+		return p.opts.Resources
+	}
+	resources, _ := p.registry.LookupValue(promptResourcesPrefix + p.Name()).([]ResourceArg)
+	return resources
 }
 
 // isInterfaceType reports whether T is an interface type, such as any, which
@@ -499,6 +527,37 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 		}
 	}
 
+	// Reconstruct the prompt's own resource arguments from its rendered names
+	// and any recorded values (same FIFO matching as tools), then prepend
+	// execution-level resources so per-call overrides take precedence without
+	// dropping prompt-level resources.
+	var promptResources []ResourceArg
+	if len(actionOpts.Resources) > 0 {
+		defined := make(map[string][]ResourceArg)
+		for _, res := range p.definedResources() {
+			defined[res.Name()] = append(defined[res.Name()], res)
+		}
+		promptResources = make([]ResourceArg, 0, len(actionOpts.Resources))
+		for _, resName := range actionOpts.Resources {
+			if q := defined[resName]; len(q) > 0 {
+				promptResources = append(promptResources, q[0])
+				defined[resName] = q[1:]
+				continue
+			}
+			promptResources = append(promptResources, ResourceName(resName))
+		}
+	}
+	resourceRefs := slices.Concat(execOpts.Resources, promptResources)
+	if len(execOpts.Resources) > 0 {
+		names := make([]string, 0, len(resourceRefs))
+		for _, res := range resourceRefs {
+			if !base.IsNil(res) {
+				names = append(names, res.Name())
+			}
+		}
+		actionOpts.Resources = names
+	}
+
 	refs, err := configsToRefs(execOpts.Use)
 	if err != nil {
 		return nil, fmt.Errorf("Prompt.Execute: %w", err)
@@ -507,7 +566,7 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 	// prompt's guard, such as a tool approval, still wraps every call.
 	actionOpts.Use = append(slices.Clone(actionOpts.Use), refs...)
 
-	return generateWithRequest(ctx, r, actionOpts, execOpts.Model, execOpts.Stream, true /* spanTurnZero */)
+	return generateWithRequest(ctx, r, actionOpts, execOpts.Model, resourceRefs, execOpts.Stream, true /* spanTurnZero */)
 }
 
 // ExecuteStream executes the prompt with streaming and returns an iterator.
@@ -752,6 +811,11 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		tools = append(tools, t.Name())
 	}
 
+	var resources []string
+	for _, res := range p.opts.Resources {
+		resources = append(resources, res.Name())
+	}
+
 	config := p.opts.Config
 	if modelRef, ok := p.opts.Model.(ModelRef); ok && config == nil {
 		config = modelRef.Config()
@@ -794,6 +858,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		Messages:           messages,
 		Docs:               docs,
 		Tools:              tools,
+		Resources:          resources,
 		Use:                useRefs,
 		Output: &GenerateActionOutputConfig{
 			Format:       p.opts.OutputFormat,
@@ -1278,6 +1343,12 @@ func LoadPromptFromSource(r core.Registry, source, name, namespace string) (*Tex
 		opts.Use = uses
 	}
 
+	if resRefs, err := parseDotpromptResources(metadata.Raw["resources"]); err != nil {
+		return nil, fmt.Errorf("prompt %q: %w", name, err)
+	} else if len(resRefs) > 0 {
+		opts.Resources = resRefs
+	}
+
 	if inputSchema, ok := metadata.Input.Schema.(*jsonschema.Schema); ok {
 		if inputSchema.Ref != "" {
 			opts.InputSchema = schema.Ref(inputSchema.Ref)
@@ -1359,6 +1430,30 @@ func parseDotpromptUse(raw any) ([]Middleware, error) {
 		}
 	}
 	return uses, nil
+}
+
+// parseDotpromptResources converts the value of the dotprompt `resources:`
+// frontmatter field into a slice of [ResourceName] references.
+func parseDotpromptResources(raw any) ([]ResourceArg, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	entries, ok := raw.([]any)
+	if !ok {
+		return nil, status.Errorf(status.ErrInvalidArgument, "`resources` must be a list, got %T", raw)
+	}
+	resources := make([]ResourceArg, 0, len(entries))
+	for i, entry := range entries {
+		s, ok := entry.(string)
+		if !ok {
+			return nil, status.Errorf(status.ErrInvalidArgument, "`resources[%d]` must be a string, got %T", i, entry)
+		}
+		if s == "" {
+			return nil, status.Errorf(status.ErrInvalidArgument, "`resources[%d]` is an empty string", i)
+		}
+		resources = append(resources, ResourceName(s))
+	}
+	return resources, nil
 }
 
 // LoadPromptDir loads prompts and partials from a directory on the local filesystem.

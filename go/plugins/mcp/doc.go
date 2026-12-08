@@ -24,9 +24,9 @@
 // # Using MCP servers
 //
 // [Connect] connects to a server and returns a [Client] (use [NewClient] to
-// defer connecting until first use). A client is an [ai.Toolset]: pass it to
-// [ai.WithTools] and the model gets the server's tools, listed when the
-// generation starts:
+// defer connecting until first use). A client is both an [ai.Toolset] and an
+// [ai.ResourceSet]: pass it to [ai.WithTools] to offer the model the server's
+// tools, or to [ai.WithResources] to resolve resource parts in a prompt:
 //
 //	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
 //	if err != nil {
@@ -80,10 +80,11 @@
 //
 // The [MCP] plugin connects to servers when Genkit starts and registers their
 // tools under "mcp/", so that a .prompt file, [ai.ToolName], and the
-// Developer UI can name them. The plugin itself is also an [ai.Toolset], so
-// passing it to [ai.WithTools] offers all servers' tools at once. Set
-// [ServerConfig.Optional] or [ServerConfig.Lazy] for servers that should not
-// block startup. Genkit's Close stops the servers.
+// Developer UI can name them. The plugin itself is also an [ai.Toolset] and an
+// [ai.ResourceSet], so passing it to [ai.WithTools] or [ai.WithResources]
+// offers all servers' tools or resources at once. Set [ServerConfig.Optional]
+// or [ServerConfig.Lazy] for servers that should not block startup. Genkit's
+// Close stops the servers.
 //
 //	mcpPlugin := &mcp.MCP{
 //		Servers: map[string]mcp.ServerConfig{
