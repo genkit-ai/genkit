@@ -26,7 +26,6 @@ const {
   mockStartMcpServer,
   mockWarnIfLegacyGenkitContext,
   mockLoadDocs,
-  mockServerHarnessAction,
 } = vi.hoisted(() => ({
   mockLogger: {
     level: 'info',
@@ -43,7 +42,6 @@ const {
   mockStartMcpServer: vi.fn(() => Promise.resolve()),
   mockWarnIfLegacyGenkitContext: vi.fn(() => Promise.resolve()),
   mockLoadDocs: vi.fn(() => Promise.resolve({})),
-  mockServerHarnessAction: vi.fn(),
 }));
 
 vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
@@ -83,19 +81,6 @@ vi.mock('../src/commands/plugins.js', () => ({
   getPluginCommands: vi.fn(() => Promise.resolve([])),
   getPluginSubCommand: vi.fn(() => Promise.resolve(undefined)),
 }));
-
-vi.mock('../src/commands/server-harness.js', async () => {
-  const { Command } = await import('commander');
-  return {
-    SERVER_HARNESS_COMMAND: '__server-harness',
-    serverHarness: new Command('__server-harness')
-      .argument('<port>')
-      .argument('<logFile>')
-      .action((port: string, logFile: string) => {
-        mockServerHarnessAction(port, logFile);
-      }),
-  };
-});
 
 describe('startCLI', () => {
   const originalArgv = process.argv;
@@ -234,24 +219,6 @@ describe('startCLI', () => {
     expect(mockNotifyAnalyticsIfFirstRun).not.toHaveBeenCalled();
     expect(mockShowUpdateNotification).not.toHaveBeenCalled();
     expect(mockWarnIfLegacyGenkitContext).not.toHaveBeenCalled();
-  });
-
-  it('skips first-run analytics prompt for __server-harness daemon process', async () => {
-    process.argv = [
-      'node',
-      'genkit',
-      '__server-harness',
-      '4000',
-      '/tmp/devui.log',
-    ];
-
-    await startCLI();
-
-    expect(mockNotifyAnalyticsIfFirstRun).not.toHaveBeenCalled();
-    expect(mockServerHarnessAction).toHaveBeenCalledExactlyOnceWith(
-      '4000',
-      '/tmp/devui.log'
-    );
   });
 
   it('sets logger.level from --log-level flag', async () => {

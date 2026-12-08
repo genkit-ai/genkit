@@ -15,7 +15,7 @@
  */
 
 import { debugToFile, findProjectRoot } from '@genkit-ai/tools-common/utils';
-import { Command, Option } from 'commander';
+import { Command } from 'commander';
 import { startMcpServer } from '../mcp/server.js';
 import { EXPERIMENTAL_AUTH_OPTION_HELP } from '../utils/manager-utils.js';
 import { parseNonNegativeInt } from '../utils/option-parsers.js';
@@ -42,12 +42,6 @@ export const mcp = new Command('mcp')
     '--explicit-project-root',
     'Require runtime-dependent tools to specify projectRoot explicitly',
     false
-  )
-  .addOption(
-    new Option(
-      '--explicitProjectRoot',
-      'Require runtime-dependent tools to specify projectRoot explicitly'
-    ).hideHelp()
   )
   .description('run MCP stdio server (EXPERIMENTAL, subject to change)')
   .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
