@@ -467,6 +467,15 @@ describe('openAI listActions', () => {
     'gpt-4o-mini-transcribe-2025-12-15': 'stt',
     'gpt-image-1-mini': 'image',
     'gpt-image-1.5': 'image',
+    'gpt-image-2': 'image',
+    'gpt-image-2-2026-04-21': 'image',
+    'gpt-image-2.5-flare': 'image',
+    'gpt-image-2.5-flare-2026-09-08': 'image',
+    'gpt-image-2.5-sunburst': 'image',
+    'gpt-image-2.5-sunburst-2026-09-08': 'image',
+    'gpt-image-2.6-flare': 'image',
+    'gpt-image-2.6-sunburst': 'image',
+    'chatgpt-image-latest': 'image',
   };
 
   function otherMetadata(id: string): ActionMetadata {

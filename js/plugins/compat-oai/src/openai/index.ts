@@ -43,6 +43,8 @@ import { defineCompatOpenAIModel } from '../model.js';
 import { lookup } from '../utils.js';
 import {
   gptImage1RequestBuilder,
+  GPTImageConfigSchema,
+  isGptImageModel,
   openAIImageModelRef,
   SUPPORTED_IMAGE_MODELS,
 } from './dalle.js';
@@ -90,7 +92,7 @@ function baseId(id: string): string {
 
 /** Image ids this plugin serves through its image model. */
 function isImageModelId(id: string): boolean {
-  return id.includes('gpt-image-1') || id.includes('dall-e');
+  return isGptImageModel(id) || id.includes('dall-e');
 }
 
 function createResolver(pluginOptions: PluginOptions) {
@@ -109,6 +111,9 @@ function createResolver(pluginOptions: PluginOptions) {
         client,
         pluginOptions,
         modelRef,
+        requestBuilder: isGptImageModel(actionName)
+          ? gptImage1RequestBuilder
+          : undefined,
       });
     } else if (base.includes('tts')) {
       const modelRef = openAISpeechModelRef({ name: actionName });
@@ -153,8 +158,7 @@ function filterOpenAiModels(model: OpenAI.Model): boolean {
   if (UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))) {
     return false;
   }
-  // Other image ids (gpt-image-2*, chatgpt-image-latest) aren't served yet and
-  // would otherwise be listed as chat models.
+  // Keep unsupported image families out of the chat model list.
   return isImageModelId(base) || !base.includes('image');
 }
 
@@ -285,7 +289,7 @@ export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
             client,
             pluginOptions,
             modelRef,
-            requestBuilder: modelRef.name.includes('gpt-image-1')
+            requestBuilder: isGptImageModel(modelRef.name)
               ? gptImage1RequestBuilder
               : undefined,
           })
@@ -300,11 +304,18 @@ export function openAIPlugin(options?: OpenAIPluginOptions): GenkitPluginV2 {
 
 export type OpenAIPlugin = {
   (params?: OpenAIPluginOptions): GenkitPluginV2;
+  /** References a GPT image model with its image-generation configuration. */
   model(
     name:
-      | keyof typeof SUPPORTED_IMAGE_MODELS
-      | (`dall-e${string}` & {})
-      | (`gpt-image-${string}` & {}),
+      | Extract<keyof typeof SUPPORTED_IMAGE_MODELS, `gpt-image-${string}`>
+      | (`gpt-image-${string}` & {})
+      | (`chatgpt-image-${string}` & {}),
+    config?: z.infer<typeof GPTImageConfigSchema>
+  ): ModelReference<typeof GPTImageConfigSchema>;
+  model(
+    name:
+      | Extract<keyof typeof SUPPORTED_IMAGE_MODELS, `dall-e${string}`>
+      | (`dall-e${string}` & {}),
     config?: z.infer<typeof ImageGenerationCommonConfigSchema>
   ): ModelReference<typeof ImageGenerationCommonConfigSchema>;
   model(
