@@ -52,6 +52,7 @@ export {
   type Embedding,
   type ExecutablePrompt,
   type GenerateMiddleware,
+  type GenerateMiddlewareArgument,
   type GenerateMiddlewareDef,
   type GenerateOptions,
   type GenerateRequest,
