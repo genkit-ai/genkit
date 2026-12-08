@@ -17,6 +17,11 @@
 import * as assert from 'assert';
 import { describe, it } from 'node:test';
 import {
+  STATUS_NAMES,
+  isStatusName,
+  statusNameFromHttpStatus,
+} from '../../src/core/statusNames.js';
+import {
   StatusCodes,
   httpStatusCode,
   statusNameToCode,
@@ -47,6 +52,31 @@ describe('statusTypes', () => {
       assert.strictEqual(httpStatusCode('OK'), 200);
       assert.strictEqual(httpStatusCode('NOT_FOUND'), 404);
       assert.strictEqual(httpStatusCode('INTERNAL'), 500);
+    });
+  });
+
+  describe('statusNames (zod-free)', () => {
+    it('recognizes status names', () => {
+      assert.strictEqual(isStatusName('NOT_FOUND'), true);
+      assert.strictEqual(isStatusName('INVALID ARGUMENT'), false);
+      assert.strictEqual(isStatusName('toString'), false);
+      assert.strictEqual(isStatusName(404), false);
+    });
+
+    it('maps HTTP statuses to status names', () => {
+      assert.strictEqual(statusNameFromHttpStatus(401), 'UNAUTHENTICATED');
+      assert.strictEqual(statusNameFromHttpStatus(404), 'NOT_FOUND');
+      assert.strictEqual(statusNameFromHttpStatus(502), 'UNAVAILABLE');
+      assert.strictEqual(statusNameFromHttpStatus(507), 'INTERNAL');
+      assert.strictEqual(statusNameFromHttpStatus(418), 'UNKNOWN');
+    });
+
+    it('round-trips every status through its HTTP code', () => {
+      for (const name of STATUS_NAMES) {
+        // Lossy by design: several statuses share a code.
+        const back = statusNameFromHttpStatus(httpStatusCode(name));
+        assert.strictEqual(httpStatusCode(back), httpStatusCode(name));
+      }
     });
   });
 });

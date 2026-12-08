@@ -208,4 +208,24 @@ describe('Channel', () => {
       done: true,
     });
   });
+
+  it('rethrows an error sent between reads without an unhandled rejection', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const channel = new Channel<number>();
+      const iterator = channel[Symbol.asyncIterator]();
+      channel.send(1);
+      assert.deepStrictEqual(await iterator.next(), { value: 1, done: false });
+      const err = new Error('boom');
+      channel.error(err);
+      await assert.rejects(iterator.next(), (e) => e === err);
+      // Unhandled rejections are reported after a macrotask turn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.deepStrictEqual(unhandled, []);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
