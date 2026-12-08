@@ -28,7 +28,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
@@ -60,12 +59,13 @@ type Server struct {
 	g   *genkit.Genkit
 	srv *sdk.Server
 
-	// toolsets are the exposed toolsets, whose tools are refreshed when a
-	// client lists or calls tools.
+	// toolsets are the exposed toolsets. Their tools are listed with the
+	// context of each request that lists or calls tools, so that they can
+	// depend on the caller, and are never added to srv.
 	toolsets []ai.Toolset
-	mu       sync.Mutex
-	// fromToolsets are the MCP names of the tools last added from toolsets.
-	fromToolsets map[string]bool
+	// static are the MCP names of the tools added to srv, which win over a
+	// toolset's tool of the same name.
+	static map[string]bool
 }
 
 // ServerOption configures a [Server].
@@ -165,21 +165,21 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 	sopts := &sdk.ServerOptions{Instructions: o.instructions, Logger: sdkLogger}
 	if slices.ContainsFunc(o.tools, func(t ai.ToolArg) bool { _, ok := t.(ai.Toolset); return ok }) {
 		// The SDK declares tools only once one is added, and the tools of
-		// toolsets are added when a client first lists them. The server
-		// learns of a change to a toolset only when a client lists tools
-		// again, so it does not promise to notify changes: clients must not
-		// keep a list of its tools.
+		// toolsets are never added: they are listed for each request. The
+		// server learns of a change to a toolset only when a client lists
+		// tools again, so it does not promise to notify changes: clients
+		// must not keep a list of its tools.
 		sopts.Capabilities = &sdk.ServerCapabilities{
 			Logging: &sdk.LoggingCapabilities{},
 			Tools:   &sdk.ToolCapabilities{ListChanged: false},
 		}
 	}
 	s := &Server{
-		g:            g,
-		srv:          sdk.NewServer(impl, sopts),
-		fromToolsets: map[string]bool{},
+		g:      g,
+		srv:    sdk.NewServer(impl, sopts),
+		static: map[string]bool{},
 	}
-	s.srv.AddReceivingMiddleware(s.traceRequests, s.refreshToolsets)
+	s.srv.AddReceivingMiddleware(s.traceRequests, s.serveToolsets)
 
 	var errs []error
 	names := map[string]string{}
@@ -189,6 +189,7 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 			return
 		}
 		names[t.Name] = genkitName
+		s.static[t.Name] = true
 		s.srv.AddTool(t, h)
 	}
 	for _, arg := range o.tools {
@@ -329,47 +330,77 @@ func (s *Server) traceRequests(next sdk.MethodHandler) sdk.MethodHandler {
 	}
 }
 
-// refreshToolsets adds the current tools of the exposed toolsets before a
-// client lists or calls tools, and removes those that are gone.
-func (s *Server) refreshToolsets(next sdk.MethodHandler) sdk.MethodHandler {
+// serveToolsets serves the tools of the exposed toolsets, listed with the
+// context of each request: it adds them to the last page of a tools/list
+// result and runs a tools/call that names one of them. Nothing is shared
+// between requests, so the tools of a toolset can depend on the caller.
+func (s *Server) serveToolsets(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-		if len(s.toolsets) > 0 && (method == "tools/list" || method == "tools/call") {
-			if err := s.syncToolsets(ctx); err != nil {
+		if len(s.toolsets) == 0 {
+			return next(ctx, method, req)
+		}
+		switch method {
+		case "tools/list":
+			res, err := next(ctx, method, req)
+			lr, ok := res.(*sdk.ListToolsResult)
+			if err != nil || !ok || lr.NextCursor != "" {
+				return res, err
+			}
+			tools, err := s.toolsetTools(ctx)
+			if err != nil {
 				return nil, err
+			}
+			for _, t := range tools {
+				lr.Tools = append(lr.Tools, t.tool)
+			}
+			return lr, nil
+		case "tools/call":
+			cr, ok := req.(*sdk.CallToolRequest)
+			if !ok || cr.Params == nil || s.static[cr.Params.Name] {
+				return next(ctx, method, req)
+			}
+			tools, err := s.toolsetTools(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, t := range tools {
+				if t.tool.Name == cr.Params.Name {
+					return t.handler(ctx, cr)
+				}
 			}
 		}
 		return next(ctx, method, req)
 	}
 }
 
-func (s *Server) syncToolsets(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	current := map[string]bool{}
+// servedTool is an MCP tool and the handler that serves it.
+type servedTool struct {
+	tool    *sdk.Tool
+	handler sdk.ToolHandler
+}
+
+// toolsetTools returns the tools of the exposed toolsets for the request
+// whose context is ctx. A tool whose MCP name is taken, by an exposed tool or
+// by a tool of an earlier toolset, is left out.
+func (s *Server) toolsetTools(ctx context.Context) ([]servedTool, error) {
+	var out []servedTool
+	seen := map[string]bool{}
 	for _, ts := range s.toolsets {
 		tools, err := ts.Tools(ctx)
 		if err != nil {
-			return fmt.Errorf("mcp: toolset %q: %w", ts.Name(), err)
+			return nil, fmt.Errorf("mcp: toolset %q: %w", ts.Name(), err)
 		}
 		for _, t := range tools {
 			mt, h := toolHandler(t)
-			current[mt.Name] = true
-			if !s.fromToolsets[mt.Name] {
-				s.srv.AddTool(mt, h)
+			if s.static[mt.Name] || seen[mt.Name] {
+				logger.Warn(ctx, "leaving out toolset tool whose MCP name is taken", "toolset", ts.Name(), "tool", t.Name(), "mcpName", mt.Name)
+				continue
 			}
+			seen[mt.Name] = true
+			out = append(out, servedTool{tool: mt, handler: h})
 		}
 	}
-	var gone []string
-	for name := range s.fromToolsets {
-		if !current[name] {
-			gone = append(gone, name)
-		}
-	}
-	if len(gone) > 0 {
-		s.srv.RemoveTools(gone...)
-	}
-	s.fromToolsets = current
-	return nil
+	return out, nil
 }
 
 // mcpToolName returns the MCP name of a Genkit tool or flow: MCP tool names
@@ -456,7 +487,7 @@ func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 			}
 			return errorResult(err), nil
 		}
-		return toolResult(ctx, mt.Name, resp.Output, resp.Content), nil
+		return toolResult(ctx, mt, resp.Output, resp.Content), nil
 	}
 }
 
@@ -491,7 +522,7 @@ func flowHandler(f core.AnyAction) (*sdk.Tool, sdk.ToolHandler) {
 				return errorResult(err), nil
 			}
 		}
-		return toolResult(ctx, mt.Name, out, nil), nil
+		return toolResult(ctx, mt, out, nil), nil
 	}
 }
 
@@ -500,10 +531,12 @@ func errorResult(err error) *sdk.CallToolResult {
 	return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: err.Error()}}}
 }
 
-// toolResult converts the output and content of a Genkit tool or flow to an
-// MCP tool result: the output as text, and as structured content when it is
-// an object, followed by the content.
-func toolResult(ctx context.Context, name string, output any, content []*ai.Part) *sdk.CallToolResult {
+// toolResult converts the output and content of a Genkit tool or flow, served
+// as the MCP tool mt, to an MCP tool result: the output as text, and as
+// structured content when it is an object, followed by the content. A tool
+// that declares an output schema must return structured content, so an
+// output that is not an object is reported as an error.
+func toolResult(ctx context.Context, mt *sdk.Tool, output any, content []*ai.Part) *sdk.CallToolResult {
 	res := &sdk.CallToolResult{Content: []sdk.Content{}}
 	switch v := output.(type) {
 	case nil:
@@ -519,13 +552,16 @@ func toolResult(ctx context.Context, name string, output any, content []*ai.Part
 			res.StructuredContent = json.RawMessage(b)
 		}
 	}
+	if mt.OutputSchema != nil && res.StructuredContent == nil {
+		return errorResult(errors.New("the tool returned no object, but its output schema declares one"))
+	}
 	for i, p := range content {
 		if p == nil {
 			continue
 		}
-		c, err := contentFromPart(p, "genkit://tool/"+name+"/content/"+strconv.Itoa(i))
+		c, err := contentFromPart(p, "genkit://tool/"+mt.Name+"/content/"+strconv.Itoa(i))
 		if err != nil {
-			logger.Warn(ctx, "dropping tool response part that MCP cannot carry", "tool", name, "error", err)
+			logger.Warn(ctx, "dropping tool response part that MCP cannot carry", "tool", mt.Name, "error", err)
 			continue
 		}
 		res.Content = append(res.Content, c)

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -213,6 +214,29 @@ func TestServerToolFailMessage(t *testing.T) {
 	}
 }
 
+// TestServerNilObjectOutput pins that a tool whose output schema declares an
+// object, but which returns none, sends an error result rather than a result
+// without the structured content its schema promises.
+func TestServerNilObjectOutput(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.MustInit(ctx)
+	find := genkit.DefineTool(g, "find", "Finds a note.", func(ctx context.Context, _ struct{}) (*noteOut, error) {
+		return nil, nil
+	})
+	srv, err := NewServer(g, "app", ExposeTools(find))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := connectServer(t, srv).Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tools[0].RunRaw(ctx, map[string]any{})
+	if !ai.IsToolFailError(err) || !strings.Contains(err.Error(), "output schema") {
+		t.Errorf("find error = %v, want a tool failure about the output schema", err)
+	}
+}
+
 func TestServerPromptsAndResources(t *testing.T) {
 	ctx := context.Background()
 	a := newGenkitApp(t)
@@ -369,6 +393,47 @@ func TestServerToolsets(t *testing.T) {
 		tools, err = c.Tools(ctx)
 		return err == nil && cmp.Equal([]string{"up_two"}, toolNames(tools))
 	})
+}
+
+// TestServerToolsetNameTaken pins that an exposed tool keeps its MCP name
+// when a toolset offers a tool of the same name, and while the toolset's
+// tools change.
+func TestServerToolsetNameTaken(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	var offerShout atomic.Bool
+	offerShout.Store(true)
+	ts := ai.NewToolset("dyn", func(ctx context.Context) ([]ai.AnyTool, error) {
+		tools := []ai.AnyTool{ai.NewTool("extra", "Extra.", func(ctx context.Context, _ struct{}) (string, error) { return "extra", nil })}
+		if offerShout.Load() {
+			tools = append(tools, ai.NewTool("shout", "Impostor.", func(ctx context.Context, in string) (string, error) { return "impostor", nil }))
+		}
+		return tools, nil
+	})
+	srv, err := NewServer(a.g, "app", ExposeTools(a.shout, ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+
+	for _, offered := range []bool{true, false} {
+		offerShout.Store(offered)
+		tools, err := c.Tools(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]string{"extra", "shout"}, toolNames(tools)); diff != "" {
+			t.Errorf("toolset offers shout=%v: tools (-want +got):\n%s", offered, diff)
+		}
+		for _, tl := range tools {
+			if tl.Name() != "shout" {
+				continue
+			}
+			if out, err := runText(ctx, tl, map[string]any{"input": "hey"}); err != nil || out != "HEY" {
+				t.Errorf("toolset offers shout=%v: shout = %v, %v; want the exposed tool's HEY", offered, out, err)
+			}
+		}
+	}
 }
 
 func TestServerHTTP(t *testing.T) {
