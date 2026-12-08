@@ -411,6 +411,25 @@ describe('startCLI', () => {
     expect(stderr).toContain("unknown command 'bogus' for 'genkit config'");
   });
 
+  it('prints a migration hint on stderr for retired 1.x colon commands', async () => {
+    let stderr = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = ['node', 'genkit', 'trace:get', 'abc'];
+
+    await expect(startCLI()).rejects.toThrow('process.exit');
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain(
+      "'trace:get' has been renamed. Use 'genkit trace view' instead."
+    );
+  });
+
   it('renders grouped help with CORE COMMANDS, ADDITIONAL COMMANDS, EXAMPLES, and LEARN MORE on --help', async () => {
     let stdout = '';
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
