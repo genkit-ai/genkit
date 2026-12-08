@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -702,5 +703,116 @@ func TestStdioTransportBuilders(t *testing.T) {
 	}
 	if derived.dir != "/tmp" || derived.stderr != &buf {
 		t.Errorf("derived dir=%q stderr=%v", derived.dir, derived.stderr)
+	}
+}
+
+func TestHeaderTransportCrossOriginRedirect(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		otherAuth      string
+		otherAPIKey    string
+		otherDynamic   string
+		sameAuth       string
+		sameAPIKey     string
+		sameDynamic    string
+		dynamicCalls   int
+		tokenFuncCalls int
+	)
+
+	otherHost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		otherAuth = r.Header.Get("Authorization")
+		otherAPIKey = r.Header.Get("X-API-Key")
+		otherDynamic = r.Header.Get("X-Tenant")
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer otherHost.Close()
+
+	var originHost *httptest.Server
+	originHost = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect-other":
+			http.Redirect(w, r, otherHost.URL+"/target", http.StatusFound)
+		case "/redirect-same":
+			http.Redirect(w, r, originHost.URL+"/same-target", http.StatusFound)
+		case "/same-target":
+			mu.Lock()
+			sameAuth = r.Header.Get("Authorization")
+			sameAPIKey = r.Header.Get("X-API-Key")
+			sameDynamic = r.Header.Get("X-Tenant")
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer originHost.Close()
+
+	opts := newHTTPOptions([]HTTPOption{
+		WithHeader("X-API-Key", "secret-key"),
+		WithBearerToken("static-tok"),
+		WithHeaderFunc(func(context.Context) (http.Header, error) {
+			mu.Lock()
+			dynamicCalls++
+			mu.Unlock()
+			return http.Header{"X-Tenant": []string{"t-1"}}, nil
+		}),
+		WithBearerTokenFunc(func(context.Context) (string, error) {
+			mu.Lock()
+			tokenFuncCalls++
+			mu.Unlock()
+			return "dynamic-tok", nil
+		}),
+		// Allow cross-origin redirects explicitly to test headerTransport alone.
+		WithHTTPClient(&http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error { return nil },
+		}),
+	})
+	client := opts.httpClient(originHost.URL)
+
+	resp, err := client.Get(originHost.URL + "/redirect-other")
+	if err != nil {
+		t.Fatalf("cross-origin redirect GET: %v", err)
+	}
+	resp.Body.Close()
+
+	mu.Lock()
+	if otherAuth != "" || otherAPIKey != "" || otherDynamic != "" {
+		t.Errorf("cross-origin redirect leaked headers: auth=%q apiKey=%q tenant=%q", otherAuth, otherAPIKey, otherDynamic)
+	}
+	if dynamicCalls != 1 || tokenFuncCalls != 1 {
+		t.Errorf("cross-origin redirect called dynamic hooks %d/%d times, want 1/1 (origin request only)", dynamicCalls, tokenFuncCalls)
+	}
+	mu.Unlock()
+
+	resp, err = client.Get(originHost.URL + "/redirect-same")
+	if err != nil {
+		t.Fatalf("same-origin redirect GET: %v", err)
+	}
+	resp.Body.Close()
+
+	mu.Lock()
+	if sameAuth != "Bearer dynamic-tok" || sameAPIKey != "secret-key" || sameDynamic != "t-1" {
+		t.Errorf("same-origin redirect missing headers: auth=%q apiKey=%q tenant=%q", sameAuth, sameAPIKey, sameDynamic)
+	}
+	mu.Unlock()
+
+	// Verify scheme upgrade vs downgrade rules.
+	mustParse := func(raw string) *url.URL {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	if !sameOrUpgradedOrigin(mustParse("http://example.com/mcp"), mustParse("https://EXAMPLE.COM:443/v2")) {
+		t.Error("expected http:80 -> https:443 same-host upgrade to match")
+	}
+	if sameOrUpgradedOrigin(mustParse("https://example.com/mcp"), mustParse("http://example.com/mcp")) {
+		t.Error("expected https -> http downgrade to be rejected")
+	}
+	if sameOrUpgradedOrigin(mustParse("https://example.com:8443/mcp"), mustParse("https://example.com:9443/mcp")) {
+		t.Error("expected different port to be rejected")
 	}
 }

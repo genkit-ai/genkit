@@ -495,11 +495,18 @@ func objectSchema(schema map[string]any) (map[string]any, bool) {
 		"properties": map[string]any{inputField: schema},
 		"required":   []any{inputField},
 	}
-	if defs, ok := schema["$defs"]; ok {
-		inner := maps.Clone(schema)
-		delete(inner, "$defs")
+	var inner map[string]any
+	for _, key := range []string{"$defs", "definitions"} {
+		if defs, ok := schema[key]; ok {
+			if inner == nil {
+				inner = maps.Clone(schema)
+			}
+			delete(inner, key)
+			wrapped[key] = defs
+		}
+	}
+	if inner != nil {
 		wrapped["properties"] = map[string]any{inputField: inner}
-		wrapped["$defs"] = defs
 	}
 	return wrapped, true
 }

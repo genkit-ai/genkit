@@ -21,9 +21,11 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -264,8 +266,9 @@ func newSSEOptions(opts []SSEOption) *httpOptions {
 }
 
 // httpClient returns the client to send requests with: the configured one,
-// wrapped to add static and dynamic headers.
-func (o *httpOptions) httpClient() *http.Client {
+// wrapped to add static and dynamic headers to requests targeting endpoint's
+// origin.
+func (o *httpOptions) httpClient(endpoint string) *http.Client {
 	if len(o.headers) == 0 && !o.hasBearerToken && len(o.headerFuncs) == 0 && o.tokenFunc == nil {
 		return o.client
 	}
@@ -278,7 +281,12 @@ func (o *httpOptions) httpClient() *http.Client {
 	if next == nil {
 		next = http.DefaultTransport
 	}
+	var parsedEndpoint *url.URL
+	if u, err := url.Parse(endpoint); err == nil && u.Scheme != "" && u.Host != "" {
+		parsedEndpoint = u
+	}
 	c.Transport = &headerTransport{
+		endpoint:       parsedEndpoint,
 		headers:        o.headers,
 		bearerToken:    o.bearerToken,
 		hasBearerToken: o.hasBearerToken,
@@ -289,8 +297,11 @@ func (o *httpOptions) httpClient() *http.Client {
 	return &c
 }
 
-// headerTransport adds static and per-request headers to each request it sends.
+// headerTransport adds static and per-request headers to each request it sends
+// to the configured endpoint's origin, skipping cross-origin redirects so
+// credentials are not leaked to third-party hosts.
 type headerTransport struct {
+	endpoint       *url.URL
 	headers        http.Header
 	bearerToken    string
 	hasBearerToken bool
@@ -299,7 +310,55 @@ type headerTransport struct {
 	next           http.RoundTripper
 }
 
+func (t *headerTransport) attachHeaders(req *http.Request) bool {
+	if req.URL == nil {
+		return false
+	}
+	if t.endpoint != nil && !sameOrUpgradedOrigin(t.endpoint, req.URL) {
+		return false
+	}
+	if req.Response != nil && req.Response.Request != nil && !sameOrUpgradedOrigin(req.Response.Request.URL, req.URL) {
+		return false
+	}
+	return true
+}
+
+// sameOrUpgradedOrigin reports whether to has the same scheme, host, and port
+// as from, or upgrades http:80 to https:443 on the same host.
+func sameOrUpgradedOrigin(from, to *url.URL) bool {
+	if from == nil || to == nil {
+		return false
+	}
+	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
+		return false
+	}
+	fromScheme := strings.ToLower(from.Scheme)
+	toScheme := strings.ToLower(to.Scheme)
+	fromPort := portOrDefault(fromScheme, from.Port())
+	toPort := portOrDefault(toScheme, to.Port())
+	if fromScheme == toScheme && fromPort == toPort {
+		return true
+	}
+	return fromScheme == "http" && fromPort == "80" && toScheme == "https" && toPort == "443"
+}
+
+func portOrDefault(scheme, port string) string {
+	if port != "" {
+		return port
+	}
+	switch scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
+
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !t.attachHeaders(req) {
+		return t.next.RoundTrip(req)
+	}
 	req = req.Clone(req.Context())
 	for k, vals := range maps.All(t.headers) {
 		for _, v := range vals {
@@ -330,15 +389,15 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.next.RoundTrip(req)
 }
 
-// HTTP returns a transport that talks to the MCP server at url over the
+// HTTP returns a transport that talks to the MCP server at endpoint over the
 // Streamable HTTP transport of the MCP spec.
 //
 //	mcp.HTTP("https://api.githubcopilot.com/mcp/", mcp.WithBearerToken(token))
-func HTTP(url string, opts ...HTTPOption) Transport {
+func HTTP(endpoint string, opts ...HTTPOption) Transport {
 	o := newHTTPOptions(opts)
 	tr := &sdk.StreamableClientTransport{
-		Endpoint:             url,
-		HTTPClient:           o.httpClient(),
+		Endpoint:             endpoint,
+		HTTPClient:           o.httpClient(endpoint),
 		OAuthHandler:         o.oauth,
 		DisableStandaloneSSE: o.disableStandaloneSSE,
 	}
@@ -348,13 +407,13 @@ func HTTP(url string, opts ...HTTPOption) Transport {
 	return tr
 }
 
-// SSE returns a transport that talks to the MCP server at url over the
+// SSE returns a transport that talks to the MCP server at endpoint over the
 // HTTP+SSE transport of MCP spec 2024-11-05, for servers that do not support
 // Streamable HTTP yet. Prefer [HTTP].
-func SSE(url string, opts ...SSEOption) Transport {
+func SSE(endpoint string, opts ...SSEOption) Transport {
 	o := newSSEOptions(opts)
 	return &sdk.SSEClientTransport{
-		Endpoint:   url,
-		HTTPClient: o.httpClient(),
+		Endpoint:   endpoint,
+		HTTPClient: o.httpClient(endpoint),
 	}
 }

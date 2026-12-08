@@ -674,3 +674,71 @@ func TestServerNullablePromptArgument(t *testing.T) {
 		t.Errorf("argumentValue(nullable integer) = %#v (%T), want int64(42)", got, got)
 	}
 }
+
+func TestObjectSchemaDefinitions(t *testing.T) {
+	for _, key := range []string{"$defs", "definitions"} {
+		t.Run(key, func(t *testing.T) {
+			in := map[string]any{
+				"type":  "array",
+				"items": map[string]any{"$ref": "#/" + key + "/Item"},
+				key: map[string]any{
+					"Item": map[string]any{"type": "string"},
+				},
+			}
+			got, wrapped := objectSchema(in)
+			if !wrapped {
+				t.Fatalf("objectSchema(%s) wrapped = false, want true", key)
+			}
+			if _, ok := got[key]; !ok {
+				t.Errorf("objectSchema(%s) missing root %q: %+v", key, key, got)
+			}
+			props := got["properties"].(map[string]any)
+			inner := props[inputField].(map[string]any)
+			if _, ok := inner[key]; ok {
+				t.Errorf("objectSchema(%s) left %q inside wrapped property: %+v", key, key, inner)
+			}
+			if _, ok := in[key]; !ok {
+				t.Errorf("objectSchema(%s) mutated input schema", key)
+			}
+		})
+	}
+}
+
+func TestServerToolsetWithPromptsAndResources(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	ts := ai.NewToolset("dyn", func(ctx context.Context) ([]ai.AnyTool, error) {
+		return []ai.AnyTool{ai.NewTool("ping", "Ping.", func(ctx context.Context, _ struct{}) (string, error) {
+			return "pong", nil
+		})}, nil
+	})
+	srv, err := NewServer(a.g, "combo",
+		ExposeTools(ts),
+		ExposePrompts(a.review),
+		ExposeResources(a.readme, a.page),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatalf("Tools() = %v", err)
+	}
+	if diff := cmp.Diff([]string{"ping"}, toolNames(tools)); diff != "" {
+		t.Errorf("Tools (-want +got):\n%s", diff)
+	}
+	prompts, err := c.ListPrompts(ctx)
+	if err != nil || len(prompts) != 1 || prompts[0].Name != "review" {
+		t.Errorf("ListPrompts() = %+v, %v; want review", prompts, err)
+	}
+	resources, err := c.ListResources(ctx)
+	if err != nil || len(resources) != 1 || resources[0].URI != "app://readme" {
+		t.Errorf("ListResources() = %+v, %v; want app://readme", resources, err)
+	}
+	templates, err := c.ListResourceTemplates(ctx)
+	if err != nil || len(templates) != 1 || templates[0].URITemplate != "app://pages/{id}" {
+		t.Errorf("ListResourceTemplates() = %+v, %v; want app://pages/{id}", templates, err)
+	}
+}
