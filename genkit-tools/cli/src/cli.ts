@@ -78,7 +78,7 @@ export async function startCLI(): Promise<void> {
       'Build, test, and inspect Genkit AI applications from the command line.'
     )
     .usage('<command> [flags]')
-    .version(version)
+    .version(version, '-V, --version', 'Show CLI version')
     .option('--no-update-notification', 'Do not show update notification')
     .option(
       '--non-interactive',

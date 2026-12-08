@@ -15,12 +15,7 @@
  */
 
 import { createColors } from 'colorette';
-import {
-  Help,
-  type AddHelpTextContext,
-  type Command,
-  type Option,
-} from 'commander';
+import { Help, Option, type AddHelpTextContext, type Command } from 'commander';
 
 const { bold } = createColors({ useColor: true });
 
@@ -48,6 +43,24 @@ export class GenkitHelp extends Help {
   override styleTitle(str: string): string {
     const heading = str.replace(/:$/, '').toUpperCase();
     return this.outputHasColors ? bold(heading) : heading;
+  }
+
+  override commandUsage(cmd: Command): string {
+    return super.commandUsage(cmd).replace(/\[options\]/g, '[flags]');
+  }
+
+  override optionDescription(option: Option): string {
+    if (
+      option.isBoolean() &&
+      option.defaultValue === false &&
+      !option.defaultValueDescription
+    ) {
+      const withoutDefault = Object.create(option, {
+        defaultValue: { value: undefined },
+      }) as Option;
+      return super.optionDescription(withoutDefault);
+    }
+    return super.optionDescription(option);
   }
 
   override subcommandTerm(cmd: Command): string {
@@ -178,6 +191,9 @@ export function formatHelpSection(
  * registered subcommands (including nested subcommands and plugin commands).
  */
 export function applyHelpConfig(cmd: Command): void {
+  cmd.addHelpOption(
+    new Option('-h, --help', 'Show help for command').helpGroup('FLAGS')
+  );
   cmd.createHelp = () => Object.assign(new GenkitHelp(), cmd.configureHelp());
   for (const sub of cmd.commands) {
     applyHelpConfig(sub);

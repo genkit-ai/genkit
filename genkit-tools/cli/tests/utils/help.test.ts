@@ -233,6 +233,65 @@ describe('GenkitHelp', () => {
       'EXPERIMENTAL FLAGS'
     );
   });
+
+  it('replaces [options] with [flags] in subcommand USAGE lines', () => {
+    const root = createConfiguredProgram();
+    const trace = root.command('trace').description('Inspect traces');
+    const view = trace
+      .command('view')
+      .description('View a trace')
+      .argument('<traceId>', 'Trace ID')
+      .option('--json', 'Output JSON');
+    applyHelpConfig(root);
+
+    expect(view.helpInformation()).toContain(
+      'USAGE\n  genkit trace view [flags] <traceId>'
+    );
+  });
+
+  it('suppresses (default: false) on boolean flags while keeping other defaults and env metadata', () => {
+    const root = createConfiguredProgram();
+    const sub = root
+      .command('list')
+      .option('--json', 'Output as JSON', false)
+      .option('--enabled', 'Enabled by default', true)
+      .option('--limit <n>', 'Max items', '15')
+      .addOption(
+        new Option('--verbose', 'Verbose output').default(false).env('VERBOSE')
+      )
+      .addOption(
+        new Option('--custom', 'Custom default desc').default(false, 'off')
+      );
+    applyHelpConfig(root);
+
+    const output = sub.helpInformation();
+
+    expect(output).toMatch(/--json\s+Output as JSON\n/);
+    expect(output).toContain('Enabled by default (default: true)');
+    expect(output).toContain('Max items (default: "15")');
+    expect(output).toContain('Verbose output (env: VERBOSE)');
+    expect(output).not.toContain('(default: false)');
+    expect(output).toContain('Custom default desc (default: off)');
+  });
+
+  it('renders capitalized Show help for command in FLAGS even after optionsGroup', () => {
+    const root = createConfiguredProgram();
+    const sub = root
+      .command('start')
+      .option('--port <port>', 'Port')
+      .optionsGroup('Experimental Flags')
+      .option('--experimental-auth', 'Enable auth');
+    applyHelpConfig(root);
+
+    const output = sub.helpInformation();
+    const flagsSection = output.slice(
+      output.indexOf('FLAGS\n'),
+      output.indexOf('\nEXPERIMENTAL FLAGS\n')
+    );
+
+    expect(flagsSection).toContain('-h, --help');
+    expect(flagsSection).toContain('Show help for command');
+  });
 });
 
 describe('formatHelpSection', () => {
