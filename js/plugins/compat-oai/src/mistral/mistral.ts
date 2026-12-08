@@ -216,11 +216,6 @@ export const mistralRequestBuilder: ModelRequestBuilder = (req, params) => {
   params.max_tokens = maxOutputTokens;
   body.random_seed = seed;
   body.reasoning_effort = reasoningEffort;
-  // Genkit's `auto`, `required` and `none` are all Mistral `tool_choice`
-  // values.
-  if (req.toolChoice) {
-    params.tool_choice = req.toolChoice;
-  }
   for (const key of MISTRAL_REQUEST_FIELDS) {
     if (config[key] !== undefined) body[key] = config[key];
   }
