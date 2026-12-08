@@ -3,6 +3,7 @@
     "src/index.ts",
     "src/beta.ts",
     "src/client/index.ts",
+    "src/http.ts",
     "src/model.ts",
     "src/tool.ts",
     "src/context.ts",

@@ -142,6 +142,10 @@
     "./context": {
       "types": "./lib/context.d.ts",
       "default": "./lib/context.js"
+    },
+    "./http": {
+      "types": "./lib/http.d.ts",
+      "default": "./lib/http.js"
     }
   },
   "typesVersions": {
@@ -190,6 +194,9 @@
       ],
       "context": [
         "lib/context.d.ts"
+      ],
+      "http": [
+        "lib/http.d.ts"
       ]
     }
   }
