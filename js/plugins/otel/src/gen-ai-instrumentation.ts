@@ -159,6 +159,8 @@ export class GenAiInstrumentation implements Instrumentation {
   private readonly injectedTracer?: Tracer;
   private readonly injectedMeter?: Meter;
   private readonly injectedLogger?: Logger;
+  /** Spans whose error status is already set; see `recordError`. */
+  private readonly erroredSpans = new WeakSet<Span>();
 
   private cachedTracer?: Tracer;
   private cachedMetrics?: GenAiMetrics;
@@ -246,19 +248,21 @@ export class GenAiInstrumentation implements Instrumentation {
       async (span) => {
         this.maybeWarnNotRecording(span);
         // Set when the model action handles a failure without throwing, so the
-        // duration metric still counts the call as failed.
+        // finish reason and duration metric still count the call as failed.
+        // The first one wins, as for the span status.
         let recordedErrorType: string | undefined;
         try {
           const output = await next(
             spanContextOf(span, (e) => {
-              recordedErrorType = errorTypeOf(e);
+              recordedErrorType ??= errorTypeOf(e);
               this.recordError(span, e);
             })
           );
+          const failed = recordedErrorType !== undefined;
           const response = asGenerateResponse(output);
-          if (response) this.addResponseAttributes(span, response, false);
+          if (response) this.addResponseAttributes(span, response, failed);
           if (this.contentCapturingMode !== 'NO_CONTENT') {
-            this.recordContent(span, request, response);
+            this.recordContent(span, request, response, failed);
           }
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           if (this.emitMetrics) {
@@ -277,7 +281,7 @@ export class GenAiInstrumentation implements Instrumentation {
               startTime,
               metricAttrs,
               undefined,
-              errorTypeOf(e)
+              recordedErrorType ?? errorTypeOf(e)
             );
           }
           throw e;
@@ -476,7 +480,8 @@ export class GenAiInstrumentation implements Instrumentation {
   private recordContent(
     span: Span,
     request: GenerateRequest | undefined,
-    response: GenerateResponseData | undefined
+    response: GenerateResponseData | undefined,
+    failed: boolean
   ): void {
     const inputMessages = request
       ? normalizeMessages(request.messages)
@@ -484,7 +489,7 @@ export class GenAiInstrumentation implements Instrumentation {
     const outputMessages: Record<string, unknown>[] = [];
     const message = response ? resolveMessage(response) : undefined;
     if (message) {
-      const reason = this.resolveFinishReasons(response!, false)[0];
+      const reason = this.resolveFinishReasons(response!, failed)[0];
       outputMessages.push(mapOutputMessage(message, reason));
     }
 
@@ -554,10 +559,17 @@ export class GenAiInstrumentation implements Instrumentation {
     );
   }
 
+  /**
+   * Every error becomes an exception event; the status and `error.type` keep
+   * the first (the root cause, later ones are usually its consequences).
+   */
   private recordError(span: Span, e: unknown): void {
-    const message = e instanceof Error ? e.message : String(e);
-    span.setStatus({ code: SpanStatusCode.ERROR, message });
-    span.setAttribute(GenAiAttr.errorType, errorTypeOf(e));
+    if (!this.erroredSpans.has(span)) {
+      this.erroredSpans.add(span);
+      const message = e instanceof Error ? e.message : String(e);
+      span.setStatus({ code: SpanStatusCode.ERROR, message });
+      span.setAttribute(GenAiAttr.errorType, errorTypeOf(e));
+    }
     if (e instanceof Error) span.recordException(e);
   }
 

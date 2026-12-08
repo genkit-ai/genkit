@@ -455,17 +455,39 @@ describe('GenAiInstrumentation', () => {
       }),
       async (ctx) => {
         ctx.recordError?.(new TypeError('handled'));
+        ctx.recordError?.(new RangeError('cleanup failed'));
         return 'fallback';
       }
     );
     assert.strictEqual(out, 'fallback');
     const span = exporter.getFinishedSpans().at(-1)!;
+    // Status and error.type keep the first error; each one is an event.
     assert.deepStrictEqual(span.status, { code: 2, message: 'handled' });
     assert.strictEqual(span.attributes['error.type'], 'TypeError');
-    const [event] = span.events;
-    assert.strictEqual(event.name, 'exception');
-    assert.strictEqual(event.attributes?.['exception.type'], 'TypeError');
-    assert.strictEqual(event.attributes?.['exception.message'], 'handled');
+    const [first, second] = span.events;
+    assert.strictEqual(first.name, 'exception');
+    assert.strictEqual(first.attributes?.['exception.type'], 'TypeError');
+    assert.strictEqual(first.attributes?.['exception.message'], 'handled');
+    assert.strictEqual(second.attributes?.['exception.type'], 'RangeError');
+  });
+
+  it('reports an ambiguous finish reason as error after a handled error', async () => {
+    const inst = new GenAiInstrumentation({
+      tracer,
+      contentCapturingMode: 'SPAN_ONLY',
+    });
+    await inst.runInNewSpan(modelInfo, async (ctx) => {
+      ctx.recordError?.(new TypeError('handled'));
+      return { ...modelResponse, finishReason: 'other' };
+    });
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.attributes['gen_ai.response.finish_reasons'], [
+      'error',
+    ]);
+    const [output] = JSON.parse(
+      String(span.attributes['gen_ai.output.messages'])
+    );
+    assert.strictEqual(output.finish_reason, 'error');
   });
 
   it('tags the model duration metric with a handled error type', async () => {
@@ -482,6 +504,7 @@ describe('GenAiInstrumentation', () => {
     const inst = new GenAiInstrumentation({ tracer, meter });
     await inst.runInNewSpan(modelInfo, async (ctx) => {
       ctx.recordError?.(new RangeError('handled'));
+      ctx.recordError?.(new TypeError('later'));
       return modelResponse;
     });
     assert.strictEqual(durations.length, 1);

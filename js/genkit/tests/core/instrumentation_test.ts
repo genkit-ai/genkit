@@ -313,6 +313,24 @@ describe('instrumentation abstraction', () => {
       assert.equal(out, 'ok');
     });
 
+    it('records a frozen error without throwing', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+      const err = Object.freeze(new Error('frozen'));
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'frozen' } },
+        async () => {
+          recordSpanError(err);
+          return 'ok';
+        }
+      );
+
+      assert.equal(out, 'ok');
+      assert.deepStrictEqual(recorded, [{ span: 'frozen', error: err }]);
+      assert.equal(metadataOf('frozen').state, 'error');
+    });
+
     it('recordSpanError is a no-op outside a span', () => {
       assert.doesNotThrow(() => recordSpanError(new Error('nowhere')));
     });
@@ -593,7 +611,7 @@ describe('DirectTelemetryInstrumentation realtime export', () => {
     assert.equal(attrs['exception.message'], 'bad input');
   });
 
-  it('exports error status and exception for a recorded error', async () => {
+  it('exports error status and exception for recorded errors', async () => {
     delete process.env.GENKIT_ENABLE_REALTIME_TELEMETRY;
     let spanId = '';
     const out = await runInNewSpan(
@@ -601,6 +619,7 @@ describe('DirectTelemetryInstrumentation realtime export', () => {
       async (_m, span) => {
         spanId = span.spanId;
         span.recordError(new TypeError('bad input'));
+        span.recordError(new Error('cleanup failed'));
         return 'fallback';
       }
     );
@@ -612,10 +631,12 @@ describe('DirectTelemetryInstrumentation realtime export', () => {
       .find((s: any) => s.spanId === spanId) as any;
     assert.deepStrictEqual(exported.status, { code: 2, message: 'bad input' });
     assert.equal(exported.attributes['genkit:state'], 'error');
-    const [attrs] = exported.timeEvents.timeEvent.map(
+    // The status keeps the first error; each one is an exception event.
+    const [first, second] = exported.timeEvents.timeEvent.map(
       (e: any) => e.annotation.attributes
     );
-    assert.equal(attrs['exception.type'], 'TypeError');
-    assert.equal(attrs['exception.message'], 'bad input');
+    assert.equal(first['exception.type'], 'TypeError');
+    assert.equal(first['exception.message'], 'bad input');
+    assert.equal(second['exception.message'], 'cleanup failed');
   });
 });

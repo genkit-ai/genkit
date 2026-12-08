@@ -231,10 +231,11 @@ async function runWithGenkitState<T>(
   ctx: GenkitSpanContext,
   fn: RunInNewSpanFn<T>
 ): Promise<T> {
-  // A failure the body recorded but did not throw (`span.recordError`).
+  // The first failure the body recorded but did not throw
+  // (`span.recordError`); later ones are usually its consequences.
   let recorded: { error: unknown } | undefined;
   const span = toActiveSpan(ctx, (error) => {
-    recorded = { error };
+    recorded ??= { error };
     markFailed(metadata, error);
     ctx.recordError?.(error);
   });
@@ -265,7 +266,11 @@ function markFailed(metadata: SpanMetadata, error: unknown): void {
     if (!marks.ignoreFailedSpan) {
       metadata.isFailureSource = true;
     }
-    marks.ignoreFailedSpan = true;
+    try {
+      marks.ignoreFailedSpan = true;
+    } catch {
+      // A frozen error can't be stamped; recording it must not throw.
+    }
   }
 }
 

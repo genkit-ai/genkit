@@ -79,8 +79,12 @@ export class DirectTelemetryInstrumentation
     let status: { code: number; message?: string } = {
       code: STATUS_UNSET,
     };
+    // Every error becomes an exception event; the status keeps the first
+    // (the root cause, later ones are usually its consequences).
     const recordError = (e: unknown) => {
-      status = { code: STATUS_ERROR, message: getErrorMessage(e) };
+      if (status.code !== STATUS_ERROR) {
+        status = { code: STATUS_ERROR, message: getErrorMessage(e) };
+      }
       if (e instanceof Error) {
         const exception = toExceptionAttributes(e);
         if (exception) exceptions.push(exception);
