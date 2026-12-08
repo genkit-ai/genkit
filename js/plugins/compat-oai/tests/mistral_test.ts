@@ -971,6 +971,7 @@ describe('mistral plugin', () => {
         type: 'function',
         function: {
           name: 'add',
+          description: 'Adds two numbers',
           parameters: expect.objectContaining({ type: 'object' }),
         },
       },

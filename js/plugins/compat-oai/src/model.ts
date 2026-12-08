@@ -118,6 +118,8 @@ export function toOpenAITool(tool: ToolDefinition): ChatCompletionTool {
     type: 'function',
     function: {
       name: tool.name,
+      // Sent as written; one that is empty or only whitespace says nothing.
+      ...(tool.description?.trim() ? { description: tool.description } : {}),
       parameters: tool.inputSchema !== null ? tool.inputSchema : undefined,
     },
   };
