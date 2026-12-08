@@ -191,7 +191,7 @@ metadata, and the next request sends only the messages after that message:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
+    ai.WithModelName("googleai/gemini-3.8-flash"),
     ai.WithConfig(&genai.GenerateContentConfig{Store: genai.Ptr(true)}),
     ai.WithMessages(history...),
 )
