@@ -745,6 +745,14 @@ func translateResponse(resp *genai.GenerateContentResponse) (*ai.ModelResponse, 
 func toGeminiParts(parts []*ai.Part) ([]*genai.Part, error) {
 	res := make([]*genai.Part, 0, len(parts))
 	for _, p := range parts {
+		// A step an Interactions model's server ran itself (a search, a
+		// Maps lookup, an MCP call) has no generateContent form: that API
+		// keeps its own server-side tool use out of the history. Code
+		// execution steps also carry their generateContent fields and are
+		// sent as those.
+		if isInteractionOnlyStep(p) {
+			continue
+		}
 		part, err := toGeminiPart(p)
 		if err != nil {
 			return nil, err
@@ -752,6 +760,18 @@ func toGeminiParts(parts []*ai.Part) ([]*genai.Part, error) {
 		res = append(res, part)
 	}
 	return res, nil
+}
+
+// isInteractionOnlyStep reports whether p is a server-side Interactions step
+// with no generateContent equivalent.
+func isInteractionOnlyStep(p *ai.Part) bool {
+	if !p.IsCustom() {
+		return false
+	}
+	if _, ok := p.Custom[interactionStepKey]; !ok {
+		return false
+	}
+	return ToExecutableCode(p) == nil && ToCodeExecutionResult(p) == nil
 }
 
 // toGeminiPart converts a [ai.Part] to a [genai.Part].
