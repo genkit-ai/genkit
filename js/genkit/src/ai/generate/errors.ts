@@ -193,6 +193,51 @@ export function runtimeErrorOf(
   };
 }
 
+// The error behind a response's `error`, in-process only: `throwIfError` chains
+// it as `cause` and takes the client-safe text from it. A WeakMap rather than
+// a field so it never serializes and doesn't take part in comparisons.
+const errorCauses = new WeakMap<object, unknown>();
+
+/**
+ * Sets `response.error` to `cause` classified (see {@link runtimeErrorOf}) and
+ * remembers `cause` for {@link GenerateResponse.throwIfError}.
+ */
+export function setResponseError<O>(
+  response: GenerateResponse<O>,
+  cause: unknown,
+  abortSignal?: AbortSignal
+): RuntimeError {
+  const error = runtimeErrorOf(cause, abortSignal);
+  response.error = error;
+  errorCauses.set(response, cause);
+  return error;
+}
+
+/**
+ * The cause and client-safe text for the error `throwIfError` throws. A
+ * GenkitError's own `publicMessage` applies (unset means its message is
+ * safe). Any other cause, such as a provider SDK's or a hook's exception, is
+ * arbitrary in-process text, so the client gets a generic message, as the
+ * HTTP handlers send for any non-Genkit error. A response without a recorded
+ * cause (read back from data, or an operation that reported its own error)
+ * keeps its message.
+ */
+export function errorCauseOf<O>(response: GenerateResponse<O>): {
+  cause?: unknown;
+  publicMessage?: string;
+} {
+  if (!errorCauses.has(response)) return {};
+  const cause = errorCauses.get(response);
+  if (cause instanceof GenkitError) {
+    return { cause, publicMessage: cause.publicMessage };
+  }
+  const publicMessage =
+    response.finishReason === 'aborted'
+      ? 'generation aborted'
+      : 'generation failed';
+  return { cause, publicMessage };
+}
+
 /**
  * The structured details a cause contributes to the error that wraps it: a
  * GenkitError's own `detail`, without the request or response payloads a

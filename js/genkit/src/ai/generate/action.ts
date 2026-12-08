@@ -67,7 +67,7 @@ import {
 } from '../resource.js';
 import { resolveTools, toToolDefinition, type ToolAction } from '../tool.js';
 import { GenerateResponseChunk } from './chunk.js';
-import { GenerationAbortedError, runtimeErrorOf } from './errors.js';
+import { GenerationAbortedError, setResponseError } from './errors.js';
 import { GenerateMiddlewareDef, resolveMiddleware } from './middleware.js';
 import {
   ToolFailureError,
@@ -888,18 +888,21 @@ function failurePartial(
     parser?: MessageParser<any>;
   }
 ): GenerateResponse {
-  const error = runtimeErrorOf(cause, opts.abortSignal);
-  return new GenerateResponse(
+  const partial = new GenerateResponse(
     {
       finishReason: opts.finishReason,
-      finishMessage: error.message,
-      error,
       usage: opts.base?.usage,
       raw: opts.base?.raw,
       metadata: opts.base?.metadata,
     },
     { request, parser: opts.parser }
   );
+  partial.finishMessage = setResponseError(
+    partial,
+    cause,
+    opts.abortSignal
+  ).message;
+  return partial;
 }
 
 /**
@@ -934,7 +937,7 @@ function invalidOutput(
   response: GenerateResponse,
   cause: unknown
 ): LoopFailure {
-  response.error = runtimeErrorOf(cause);
+  setResponseError(response, cause);
   return { error: cause, partial: response };
 }
 
@@ -960,14 +963,14 @@ function settleFailure(
     record.failure = failure;
   } else if (failure) {
     const partial = failure.partial;
-    partial.error = runtimeErrorOf(e, abortSignal);
+    const error = setResponseError(partial, e, abortSignal);
     // A loop stop's finish message is its error's text; a response the model
     // completed keeps the model's own.
     if (
       partial.finishReason === 'failed' ||
       partial.finishReason === 'aborted'
     ) {
-      partial.finishMessage = partial.error.message;
+      partial.finishMessage = error.message;
     }
     record.failure = { error: e, partial };
   } else if (turnState.request) {

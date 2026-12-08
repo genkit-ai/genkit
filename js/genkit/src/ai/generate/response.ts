@@ -31,6 +31,7 @@ import {
   GenerationAbortedError,
   GenerationBlockedError,
   GenerationResponseError,
+  errorCauseOf,
 } from './errors.js';
 
 /**
@@ -200,7 +201,10 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       this,
       message,
       known.success ? known.data : 'INTERNAL',
-      detail
+      detail,
+      // The underlying error stays in-process: `cause` for the caller, and
+      // only its client-safe text on the wire.
+      errorCauseOf(this)
     );
   }
 

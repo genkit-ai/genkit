@@ -34,6 +34,7 @@ import {
   resolveMiddleware,
   type GenerateMiddlewareArgument,
 } from '../../../src/ai/generate/middleware.js';
+import { ToolFailureError } from '../../../src/ai/generate/resolve-tool-requests.js';
 import {
   defineBackgroundModel,
   defineModel,
@@ -45,6 +46,7 @@ import { ToolInterruptError, defineTool, tool } from '../../../src/ai/tool.js';
 import {
   GenkitError,
   defineDynamicActionProvider,
+  getCallableJSON,
   z,
   type PluginProvider,
 } from '../../../src/core/index.js';
@@ -57,6 +59,17 @@ import {
 import { TestInstrumentation } from '../../core/utils.js';
 
 initNodeFeatures();
+
+/** The GenerationResponseError `fn` throws; fails the test otherwise. */
+function catchError(fn: () => unknown): GenerationResponseError {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof GenerationResponseError) return e;
+    throw e;
+  }
+  assert.fail('expected a GenerationResponseError');
+}
 
 describe('toGenerateRequest', () => {
   const registry = new Registry();
@@ -1948,6 +1961,74 @@ describe('generate failures', () => {
         message: 'tool "badTool" failed: db password rejected',
       });
       assert.deepStrictEqual(roles(res), ['user']);
+    });
+
+    it("keeps a tool's or provider's own text off the wire via throwIfError()", async () => {
+      const boom = new Error('db password rejected');
+      defineTool(
+        registry,
+        { name: 'badTool', description: 'bad' },
+        async () => {
+          throw boom;
+        }
+      );
+      defineToolLoopModel('badTool', () => ({
+        message: { role: 'model', content: [{ text: 'unreachable' }] },
+        finishReason: 'stop',
+      }));
+      const toolFailed = await generate(registry, {
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['badTool'],
+      });
+      const toolErr = catchError(() => toolFailed.throwIfError());
+      // In-process, the full text and the tool's own error on the cause chain.
+      assert.strictEqual(
+        toolErr.originalMessage,
+        'tool "badTool" failed: db password rejected'
+      );
+      assert.ok(toolErr.cause instanceof ToolFailureError);
+      assert.strictEqual(toolErr.cause.cause, boom);
+      // On the wire, only the tool's name.
+      assert.deepStrictEqual(getCallableJSON(toolErr), {
+        status: 'INTERNAL',
+        message: 'tool "badTool" failed',
+        details: {
+          finishReason: 'failed',
+          finishMessage: 'tool "badTool" failed',
+        },
+      });
+
+      const sdkError = new Error('upstream token sk-123 expired');
+      defineModel(registry, { name: 'sdkFails' }, async () => {
+        throw sdkError;
+      });
+      const modelFailed = await generate(registry, {
+        model: 'sdkFails',
+        prompt: 'go',
+      });
+      const modelErr = catchError(() => modelFailed.throwIfError());
+      assert.strictEqual(modelErr.cause, sdkError);
+      assert.strictEqual(
+        JSON.stringify(getCallableJSON(modelErr)).includes('sk-123'),
+        false
+      );
+      assert.strictEqual(
+        getCallableJSON(modelErr).message,
+        'generation failed'
+      );
+
+      // A GenkitError's own message is user-facing, as when it is thrown.
+      defineModel(registry, { name: 'genkitFails' }, async () => {
+        throw new GenkitError({ status: 'UNAVAILABLE', message: 'try later' });
+      });
+      const genkitFailed = await generate(registry, {
+        model: 'genkitFails',
+        prompt: 'go',
+      });
+      const genkitErr = catchError(() => genkitFailed.throwIfError());
+      assert.strictEqual(getCallableJSON(genkitErr).message, 'try later');
+      assert.strictEqual(getCallableJSON(genkitErr).status, 'UNAVAILABLE');
     });
 
     it('throws the right error class and status via throwIfError()', async () => {

@@ -25,7 +25,7 @@ import { logger } from '../core/logging.js';
 import type { Registry } from '../core/registry.js';
 import { cancelOperation } from './cancel-operation.js';
 import { checkOperation } from './check-operation.js';
-import { TRANSIENT_STATUSES, runtimeErrorOf } from './generate/errors.js';
+import { TRANSIENT_STATUSES, setResponseError } from './generate/errors.js';
 import { GenerateResponse } from './generate/response.js';
 import type { MessageParser } from './message.js';
 import type { GenerateRequest, GenerateResponseData } from './model.js';
@@ -324,7 +324,7 @@ export class OperationHandle<O = unknown> implements Operation<
     }
     response.operation = this;
     if (invalid !== undefined) {
-      response.error = runtimeErrorOf(invalid);
+      setResponseError(response, invalid);
     }
     return response;
   }
