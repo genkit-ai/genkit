@@ -37,6 +37,7 @@ const ai = genkit({
 ai.defineFlow('deep-research-visualization', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Analyze global semiconductor market trends. Include graphics showing market share changes.',
     config: {
@@ -57,6 +58,7 @@ ai.defineFlow('deep-research-visualization', async (_, { sendChunk }) => {
 ai.defineFlow('deep-research-code-execution', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Start with 1. Add 3, then divide by 2. Take that answer, and continue ' +
       'adding 3 and dividing by 2 to each successive answer and tell me the ' +
@@ -114,6 +116,7 @@ ai.defineFlow(
 
     let { operation } = await ai.generate({
       model: googleAI.model('deep-research-preview-04-2026'),
+      background: true,
       prompt,
       config: {
         tools: [
@@ -162,6 +165,7 @@ ai.defineFlow(
 
     let { operation } = await ai.generate({
       model: googleAI.model('deep-research-preview-04-2026'),
+      background: true,
       prompt,
       config: {
         tools: [
@@ -1617,6 +1621,7 @@ ai.defineFlow('embed-multimodal', async () => {
 ai.defineFlow('deep-research', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
   });
@@ -1639,6 +1644,42 @@ ai.defineFlow('deep-research', async (_, { sendChunk }) => {
   return operation.output?.message?.content.find((p) => !!p.text)?.text;
 });
 
+// Background is a per-call execution mode, not part of the prompt: the same
+// prompt can be run as a background operation by passing `background: true`
+// when calling it.
+const compareProtocolsPrompt = ai.definePrompt({
+  name: 'compareProtocols',
+  model: googleAI.model('deep-research-preview-04-2026'),
+  input: {
+    schema: z.object({ a: z.string(), b: z.string() }),
+  },
+  prompt:
+    'Compare the differences between {{a}} and {{b}}. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
+});
+
+ai.defineFlow('deep-research-prompt', async (_, { sendChunk }) => {
+  let { operation } = await compareProtocolsPrompt(
+    { a: 'TCP', b: 'UDP' },
+    { background: true }
+  );
+
+  if (!operation) {
+    throw new Error('Expected the model to return an operation');
+  }
+
+  while (!operation.done) {
+    sendChunk('check status of operation ' + operation.id);
+    await new Promise((resolve) => setTimeout(resolve, 30000));
+    operation = await ai.checkOperation(operation);
+  }
+
+  if (operation.error) {
+    throw new Error('failed to deep research: ' + operation.error.message);
+  }
+
+  return operation.output?.message?.content.find((p) => !!p.text)?.text;
+});
+
 // An example of overriding the apiKey used by the Deep Research background
 // model at call time via options.context.secrets.apiKey, rather than
 // relying on the plugin-configured apiKey. Because Deep Research is also a
@@ -1647,6 +1688,7 @@ ai.defineFlow('deep-research', async (_, { sendChunk }) => {
 ai.defineFlow('deep-research-apikey-override', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
     context: {
@@ -1681,6 +1723,7 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
   sendChunk('--- Turn 1: Initial Research ---');
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     messages: [
       {
         role: 'system',
@@ -1725,6 +1768,7 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
 
   let { operation: op2 } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     messages: [
       {
         role: 'user',
@@ -1764,6 +1808,7 @@ ai.defineFlow('deep-research-combined-tools', async (_, { sendChunk }) => {
 
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Analyze the differences between the character in the provided document and modern quantum computing principles. Create a chart to visualize the comparison.',
     config: {
@@ -1801,6 +1846,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
   sendChunk('--- Turn 1: Requesting a Plan ---');
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt: 'I want to research the history of artificial intelligence.',
     config: {
       collaborativePlanning: true,
@@ -1833,6 +1879,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
   // (the server returns 400 "belongs to a different agent" otherwise).
   let { operation: op2 } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt: 'Looks great! Proceed with the research.',
     config: {
       collaborativePlanning: false,
@@ -1860,6 +1907,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
 ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
     model: googleAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
   });

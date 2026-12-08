@@ -370,8 +370,10 @@ export const GenerateActionOutputConfig = wireObject({
 
 /** Zod schema for the options passed to the internal generate action. */
 export const GenerateActionOptionsSchema = wireObject({
-  /** A model name (e.g. `vertexai/gemini-1.0-pro`). */
+  /** A model name (e.g. `googleai/gemini-flash-latest`). */
   model: z.string().optional(),
+  /** When true, `model` is resolved as a background model and the response carries an `operation` instead of a message. Defaults to false. */
+  background: z.boolean().optional(),
   /** Conversation history for multi-turn prompting when supported by the underlying model. */
   messages: z.array(MessageSchema),
   /** List of registered tool names for this generation if supported by the underlying model. */

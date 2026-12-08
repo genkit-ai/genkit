@@ -157,14 +157,15 @@ export class GenkitAI {
    * Checks the status of of a given operation. Returns a new operation which will contain the updated status.
    *
    * ```ts
-   * let operation = await ai.generateOperation({
+   * let { operation } = await ai.generate({
    *   model: vertexAI.model('veo-3.1-generate-001'),
    *   prompt: 'A banana riding a bicycle.',
+   *   background: true,
    * });
    *
-   * while (!operation.done) {
-   *   operation = await ai.checkOperation(operation!);
+   * while (!operation?.done) {
    *   await new Promise((resolve) => setTimeout(resolve, 5000));
+   *   operation = await ai.checkOperation(operation!);
    * }
    * ```
    *

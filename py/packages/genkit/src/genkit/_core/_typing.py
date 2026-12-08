@@ -490,6 +490,7 @@ class GenerateActionOptionsData(GenkitModel):
         alias_generator=to_camel, extra='forbid', validate_by_name=True, validate_by_alias=True
     )
     model: str | None = None
+    background: bool | None = None
     docs: list[DocumentData] | None = None
     tools: list[str] | None = None
     resources: list[str] | None = None

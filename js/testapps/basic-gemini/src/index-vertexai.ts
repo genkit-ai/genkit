@@ -1007,6 +1007,7 @@ ai.defineFlow('imagen-try-on', async (_) => {
 ai.defineFlow('veo-text-prompt', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-lite-generate-001'),
+    background: true,
     prompt: [
       {
         text: 'slowly flying over a meadow in full bloom',
@@ -1042,6 +1043,7 @@ ai.defineFlow('veo-photo-move', async (_, { sendChunk }) => {
 
   let { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-generate-001'),
+    background: true,
     prompt: [
       {
         text: 'make the subject in the photo move',
@@ -1098,6 +1100,7 @@ ai.defineFlow('veo-photo-move-location-override', async (_, { sendChunk }) => {
 
   let { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-generate-001'),
+    background: true,
     prompt: [
       {
         text: 'make the subject in the photo move',
@@ -1162,6 +1165,7 @@ ai.defineFlow('veo-reference-images', async (_, { sendChunk }) => {
 
   let { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-generate-001'),
+    background: true,
     config: { location: 'us-central1' },
     prompt: [
       {
@@ -1263,6 +1267,7 @@ async function waitForResearch(
 ai.defineFlow('deep-research', async (_, { sendChunk }) => {
   const { operation } = await ai.generate({
     model: vertexAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Compare TCP and UDP in a short markdown table (reliability, connection type, speed).',
     config: { thinkingSummaries: 'AUTO' },
@@ -1276,6 +1281,7 @@ ai.defineFlow('deep-research', async (_, { sendChunk }) => {
 ai.defineFlow('deep-research-enterprise-search', async (_, { sendChunk }) => {
   const { operation } = await ai.generate({
     model: vertexAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       "Summarize this week's most important AI announcements in 5 bullets.",
     config: {
@@ -1291,6 +1297,7 @@ ai.defineFlow('deep-research-enterprise-search', async (_, { sendChunk }) => {
 ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
   const { operation } = await ai.generate({
     model: vertexAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt: 'Write a detailed history of the TCP protocol.',
   });
   if (!operation) {

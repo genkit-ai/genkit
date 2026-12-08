@@ -79,6 +79,7 @@ export {
   type PromptAction,
   type PromptConfig,
   type PromptGenerateOptions,
+  type PromptStreamOptions,
   type ResourceAction,
   type ResumeOptions,
   type Role,
