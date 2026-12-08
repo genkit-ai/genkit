@@ -57,7 +57,7 @@ interface RunOptions {
 export const start = new Command('start')
   .allowExcessArguments(true)
   .usage('[flags] [-- <command...>]')
-  .description('Start your app in Genkit dev mode with the Developer UI')
+  .description('Start your app in dev mode with the Developer UI')
   .option('--flutter', 'Run a Flutter app in Genkit dev mode')
   .option('-p, --port <port>', 'Port for the Dev UI', parsePort)
   .option(

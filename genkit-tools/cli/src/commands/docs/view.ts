@@ -23,7 +23,7 @@ import { writeStdout } from '../../utils/output.js';
 
 /** Command to view a Genkit documentation file. */
 export const docsView = new Command('view')
-  .description('Read a Genkit documentation file')
+  .description('View a Genkit documentation file')
   .argument('<filePath>', 'Path of the document to read')
   .addHelpText(
     'after',

@@ -184,7 +184,7 @@ describe('trace list command', () => {
       },
     });
     expect(output.writeStderr).toHaveBeenCalledWith(
-      '\nTo get the next page, use: --continuation-token next-page-token'
+      '\nTo get the next page, use: --continuation-token next-page-token\nTip: Use "genkit trace view <traceId>" to view full trace details.'
     );
   });
 

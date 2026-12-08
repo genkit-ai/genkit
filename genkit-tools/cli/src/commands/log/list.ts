@@ -37,9 +37,7 @@ export interface LogListOptions {
  * chronological order.
  */
 export const logList = new Command('list')
-  .description(
-    'List logs in reverse chronological order. Filtering by --trace-id is highly recommended.'
-  )
+  .description('List logs in reverse chronological order')
   .option(
     '-l, --limit <number>',
     'Limit the number of returned logs',

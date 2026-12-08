@@ -156,15 +156,16 @@ export const traceList = new Command('list')
           writeStdout('---');
         });
 
+        const footerLines: string[] = [];
         if (response.continuationToken) {
-          writeStderr(
-            `\nTo get the next page, use: --continuation-token ${response.continuationToken}`
+          footerLines.push(
+            `To get the next page, use: --continuation-token ${response.continuationToken}`
           );
         }
-
-        writeStderr(
-          `\nTip: Use "genkit trace view <traceId>" to view full trace details.`
+        footerLines.push(
+          'Tip: Use "genkit trace view <traceId>" to view full trace details.'
         );
+        writeStderr(`\n${footerLines.join('\n')}`);
       } catch (e) {
         logger.error(`Error listing traces: ${String(e)}`);
         process.exitCode = 1;

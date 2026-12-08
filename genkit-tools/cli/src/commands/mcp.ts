@@ -37,8 +37,9 @@ export const mcp = new Command('mcp')
   .option('-d, --debug [path]', 'Debug to file')
   .option(
     '--timeout <timeout>',
-    'Timeout for runtime to start (ms). Default 30000.',
-    parseNonNegativeInt
+    'Timeout for runtime to start (ms)',
+    parseNonNegativeInt,
+    30000
   )
   .option(
     '--explicit-project-root',
