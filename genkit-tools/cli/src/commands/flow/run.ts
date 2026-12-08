@@ -85,15 +85,13 @@ export const flowRun = new Command('run')
       // and which belong to the command itself (like the optional [data] argument).
       if (dashDashIndex !== -1) {
         const numArgsAfterDashDash = process.argv.length - dashDashIndex - 1;
-        runtimeCommand = cmd.args.slice(-numArgsAfterDashDash);
-        const commandArgs = cmd.args.slice(
-          0,
-          cmd.args.length - numArgsAfterDashDash
-        );
-        if (commandArgs.length > 1) {
-          actualData = commandArgs[1];
-        } else {
-          actualData = undefined;
+        if (numArgsAfterDashDash > 0) {
+          runtimeCommand = cmd.args.slice(-numArgsAfterDashDash);
+          const commandArgs = cmd.args.slice(
+            0,
+            cmd.args.length - numArgsAfterDashDash
+          );
+          actualData = commandArgs.length > 1 ? commandArgs[1] : undefined;
         }
       }
 
@@ -116,56 +114,73 @@ export const flowRun = new Command('run')
       }
 
       if (options.batch) {
-        const batchFile = options.batch;
-        const projectRoot = await findProjectRoot();
-
-        const runBatchAction = async (manager: BaseRuntimeManager) => {
-          const parsed: unknown = JSON.parse(await readFile(batchFile, 'utf8'));
+        let inputs: unknown[];
+        try {
+          const parsed: unknown = JSON.parse(
+            await readFile(options.batch, 'utf8')
+          );
           if (!Array.isArray(parsed) || parsed.length === 0) {
             throw new Error('batch input data must be a non-empty array');
           }
-          let inputs: unknown[] = parsed;
+          inputs = parsed;
           const first = parsed[0];
           if (isRecord(first) && Object.hasOwn(first, 'input')) {
             // If object has "input" field, use that instead.
             inputs = parsed.map((d) => (isRecord(d) ? d.input : undefined));
           }
+        } catch (e: unknown) {
+          logger.error(
+            `Error reading batch file '${options.batch}': ${e instanceof Error ? e.message : String(e)}`
+          );
+          process.exitCode = 1;
+          return;
+        }
 
-          const outputValues: { input: unknown; output: unknown }[] = [];
-          for (const inputItem of inputs) {
-            logger.debug(`Running '/flow/${flowName}'...`);
-            const response = await manager.runAction({
-              key: `/flow/${flowName}`,
-              input: inputItem,
-              context: options.context,
-              telemetryLabels: options.label
-                ? { batchRun: options.label }
-                : undefined,
-            });
+        const projectRoot = await findProjectRoot();
 
-            writeStderr(clc.green('Result:'));
-            const resultOutput =
-              typeof response.result === 'string'
-                ? response.result
-                : JSON.stringify(response.result, undefined, '  ');
-            writeStdout(resultOutput);
-            if (response.telemetry?.traceId) {
-              writeStderr(
-                `${clc.cyan('Trace ID:')} ${response.telemetry.traceId}`
-              );
+        const runBatchAction = async (manager: BaseRuntimeManager) => {
+          try {
+            const outputValues: { input: unknown; output: unknown }[] = [];
+            for (const inputItem of inputs) {
+              logger.debug(`Running '/flow/${flowName}'...`);
+              const response = await manager.runAction({
+                key: `/flow/${flowName}`,
+                input: inputItem,
+                context: options.context,
+                telemetryLabels: options.label
+                  ? { batchRun: options.label }
+                  : undefined,
+              });
+
+              writeStderr(clc.green('Result:'));
+              const resultOutput =
+                typeof response.result === 'string'
+                  ? response.result
+                  : JSON.stringify(response.result, undefined, '  ');
+              writeStdout(resultOutput);
+              if (response.telemetry?.traceId) {
+                writeStderr(
+                  `${clc.cyan('Trace ID:')} ${response.telemetry.traceId}`
+                );
+              }
+
+              outputValues.push({
+                input: inputItem,
+                output: response.result,
+              });
             }
 
-            outputValues.push({
-              input: inputItem,
-              output: response.result,
-            });
-          }
-
-          if (options.output) {
-            await writeFile(
-              options.output,
-              JSON.stringify(outputValues, undefined, ' ')
+            if (options.output) {
+              await writeFile(
+                options.output,
+                JSON.stringify(outputValues, undefined, ' ')
+              );
+            }
+          } catch (e: unknown) {
+            logger.error(
+              `Error running flow: ${e instanceof Error ? e.message : String(e)}`
             );
+            process.exitCode = 1;
           }
         };
 
@@ -193,38 +208,45 @@ export const flowRun = new Command('run')
       const projectRoot = await findProjectRoot();
 
       const runAction = async (manager: BaseRuntimeManager) => {
-        let traceId: string | undefined;
-        const response = await manager.runAction(
-          {
-            key: `/flow/${flowName}`,
-            input: parsedInput,
-            context: options.context,
-          },
-          options.stream
-            ? (chunk) => writeStdout(JSON.stringify(chunk, undefined, '  '))
-            : undefined,
-          (tid) => {
-            traceId = tid;
-          }
-        );
-
-        const result = response.result;
-
-        writeStderr(clc.green('Result:'));
-        const resultOutput =
-          typeof result === 'string'
-            ? result
-            : JSON.stringify(result, undefined, '  ');
-        writeStdout(resultOutput);
-        if (traceId) {
-          writeStderr(`${clc.cyan('Trace ID:')} ${traceId}`);
-        }
-
-        if (options.output && result !== undefined) {
-          await writeFile(
-            options.output,
-            JSON.stringify(result, undefined, ' ')
+        try {
+          let traceId: string | undefined;
+          const response = await manager.runAction(
+            {
+              key: `/flow/${flowName}`,
+              input: parsedInput,
+              context: options.context,
+            },
+            options.stream
+              ? (chunk) => writeStdout(JSON.stringify(chunk, undefined, '  '))
+              : undefined,
+            (tid) => {
+              traceId = tid;
+            }
           );
+
+          const result = response.result;
+
+          writeStderr(clc.green('Result:'));
+          const resultOutput =
+            typeof result === 'string'
+              ? result
+              : JSON.stringify(result, undefined, '  ');
+          writeStdout(resultOutput);
+          if (traceId) {
+            writeStderr(`${clc.cyan('Trace ID:')} ${traceId}`);
+          }
+
+          if (options.output && result !== undefined) {
+            await writeFile(
+              options.output,
+              JSON.stringify(result, undefined, ' ')
+            );
+          }
+        } catch (e: unknown) {
+          logger.error(
+            `Error running flow: ${e instanceof Error ? e.message : String(e)}`
+          );
+          process.exitCode = 1;
         }
       };
 
