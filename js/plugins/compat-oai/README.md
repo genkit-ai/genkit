@@ -33,6 +33,24 @@ Notes on the OpenAI models:
 - `gpt-6-astra` and `gpt-6.1-sol` do not support function tools on Chat Completions.
 - `gpt-5-search-api` does not support function tools or media input.
 
+### Responses-only models
+
+OpenAI serves some models only over its Responses API: `gpt-5.2-pro`, `gpt-5.4-pro`, `gpt-5.5-pro`, `gpt-5.3-codex` (registered at startup), and `gpt-5-pro`, `o3-pro`, `gpt-5-codex`, `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `gpt-5.1-codex-max`, `gpt-5.2-codex`, `codex-mini-latest`, `o1-pro`, `gpt-5.6-cyber` (resolved by name). A dated id such as `o3-pro-2025-06-10` routes like its base. The plugin sends these models to `/v1/responses`:
+
+```ts
+const { text } = await ai.generate({
+  model: openAI.model('gpt-5.4-pro'),
+  prompt: 'Prove there are infinitely many primes.',
+  config: { timeout: 600_000 },
+});
+```
+
+- The `transport` config key selects the API: `'chat_completions'` or `'responses'`. An explicit value always wins. When it is unset, these models use `'responses'` only on OpenAI's own host. Behind a custom base URL (a gateway or proxy) they use `'chat_completions'`.
+- `store` defaults to `false`.
+- `strict: true` sends a strict output schema, as on Chat Completions.
+- `timeout` (ms) is passed to the OpenAI SDK. Long `pro` runs can need more than the default.
+- Function tools, built-in tools (`config.tools`) and streaming events are not supported yet. A streaming request gets the whole reply as one chunk.
+
 ## Installation
 
 Install the plugin in your project with your favorite package manager:

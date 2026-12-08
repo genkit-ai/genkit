@@ -47,6 +47,7 @@ import {
   openAIModelRef,
 } from '../src/openai/gpt.js';
 import { openAI } from '../src/openai/index.js';
+import { openAIResponsesModelRef } from '../src/openai/responses.js';
 import {
   SUPPORTED_STT_MODELS,
   openAITranscriptionModelRef,
@@ -394,6 +395,7 @@ describe('openAI listActions', () => {
   const RETIRED = ['computer-use-preview', 'o3-deep-research', 'sora-2'];
   const ALL_IDS = [
     ...LISTING_FIXTURE.chat,
+    ...LISTING_FIXTURE.responses,
     ...LISTING_FIXTURE.hidden,
     ...LISTING_FIXTURE.other,
     ...RETIRED,
@@ -441,6 +443,20 @@ describe('openAI listActions', () => {
     const action = findAction(await listActions(), id);
     expect(action).toEqual(chatMetadata(id));
   });
+
+  it.each(LISTING_FIXTURE.responses)(
+    'lists %s as a Responses model',
+    async (id) => {
+      const ref = openAIResponsesModelRef({ name: id });
+      expect(findAction(await listActions(), id)).toEqual(
+        modelActionMetadata({
+          name: ref.name,
+          info: ref.info,
+          configSchema: ref.configSchema,
+        })
+      );
+    }
+  );
 
   it.each([...LISTING_FIXTURE.hidden, ...RETIRED])(
     'does not list %s',

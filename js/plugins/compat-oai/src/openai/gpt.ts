@@ -23,12 +23,15 @@ import {
 } from '../model.js';
 import { lookup, toModelName } from '../utils.js';
 
+/** Config keys that OpenAI models declare on both APIs. */
+export const OPENAI_SHARED_CONFIG_SHAPE = {
+  store: z.boolean().optional(),
+  strict: z.boolean().optional(),
+};
+
 /** OpenAI Custom configuration schema. */
 export const OpenAIChatCompletionConfigSchema =
-  ChatCompletionCommonConfigSchema.extend({
-    store: z.boolean().optional(),
-    strict: z.boolean().optional(),
-  });
+  ChatCompletionCommonConfigSchema.extend(OPENAI_SHARED_CONFIG_SHAPE);
 
 /** OpenAI ModelRef helper, with OpenAI specific config. */
 export function openAIModelRef(params: {
