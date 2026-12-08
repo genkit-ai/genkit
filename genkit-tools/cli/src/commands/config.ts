@@ -61,8 +61,12 @@ export const config = new Command('config')
 
 config
   .command('get')
-  .description('Get a development environment configuration value')
+  .description('Get a CLI configuration value')
   .argument('<tag>', `The config tag to get. One of [${readableTagsHint()}]`)
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', ['$ genkit config get analyticsOptOut'])
+  )
   .action((tag) => {
     if (!Object.prototype.hasOwnProperty.call(CONFIG_TAGS, tag)) {
       logger.error(
@@ -82,9 +86,13 @@ config
 
 config
   .command('set')
-  .description('Set a development environment configuration value')
+  .description('Set a CLI configuration value')
   .argument('<tag>', `The config tag to set. One of [${readableTagsHint()}]`)
   .argument('<value>', 'The value to set tag to')
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', ['$ genkit config set analyticsOptOut true'])
+  )
   .action(async (tag, value) => {
     if (!Object.prototype.hasOwnProperty.call(CONFIG_TAGS, tag)) {
       logger.error(
