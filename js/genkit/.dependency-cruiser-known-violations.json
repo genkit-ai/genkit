@@ -69,36 +69,6 @@
   {
     "type": "cycle",
     "from": "src/ai/generate.ts",
-    "to": "src/ai/generate/response.ts",
-    "unresolvedTo": "./generate/response.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-circular"
-    },
-    "cycle": [
-      {
-        "name": "src/ai/generate/response.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      },
-      {
-        "name": "src/ai/generate.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      }
-    ]
-  },
-  {
-    "type": "cycle",
-    "from": "src/ai/generate.ts",
     "to": "src/ai/model.ts",
     "unresolvedTo": "./model.js",
     "dependencyTypes": [

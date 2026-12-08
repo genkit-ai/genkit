@@ -3213,6 +3213,16 @@ describe('Interaction Converters', () => {
       assert.strictEqual(result.error?.code, 'api_error');
     });
 
+    it('should map a failed operation error code to a Genkit status', () => {
+      const result = fromInteraction({
+        id: '123',
+        status: 'failed',
+        errors: [{ code: 'ABORTED', message: 'try again' }],
+      });
+      assert.strictEqual(result.error?.status, 'ABORTED');
+      assert.strictEqual(result.error?.code, 'ABORTED');
+    });
+
     it('should finish a failed operation without errors[] with a generic error', () => {
       const result = fromInteraction({ id: '123', status: 'failed' });
       assert.strictEqual(result.done, true);

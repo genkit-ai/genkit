@@ -2331,11 +2331,14 @@ export function fromInteraction(
     if (isInteractionContentBlockCode(interaction.errors?.[0]?.code)) {
       op.output = fromFailedInteraction(interaction);
     } else {
+      const code = interaction.errors?.[0]?.code;
+      // `status` is what callers (e.g. `operation.wait()`) read to build a
+      // GenkitError; `code` is the raw Interactions API code.
+      const status = interactionErrorCodeToGenkitStatus(code);
       op.error = {
         message: interactionFailureMessage(interaction),
-        ...(interaction.errors?.[0]?.code
-          ? { code: interaction.errors[0].code }
-          : {}),
+        ...(code ? { code } : {}),
+        ...(status ? { status } : {}),
       };
     }
   } else if (interaction.status === 'cancelled') {

@@ -39,6 +39,7 @@ import {
   type ToolAction,
   type ToolRunOptions,
 } from '../tool.js';
+import { errorDetailsOf } from './errors.js';
 import { type GenerateMiddlewareDef } from './middleware.js';
 
 export function toToolMap(tools: ToolAction[]): Record<string, ToolAction> {
@@ -126,35 +127,6 @@ function toolFailureError(
  * it.
  */
 export class ToolFailureError extends GenkitError {}
-
-/**
- * The structured details a cause contributes to the error that wraps it: a
- * GenkitError's own `detail`, without the request or response payloads a
- * generation error carries, which would otherwise repeat a conversation (or
- * nest one per agent depth) inside the wrapper's details.
- */
-export function errorDetailsOf(cause: unknown): unknown {
-  if (!(cause instanceof GenkitError)) return undefined;
-  return withoutPayloads(cause.detail);
-}
-
-/**
- * An error's structured details without the `request` and `response`
- * payloads a generation error carries, which are a conversation and have no
- * place in a wire body or a persisted row. A detail that is not an object is
- * returned as is; one left empty by the strip is dropped.
- */
-export function withoutPayloads(detail: unknown): unknown {
-  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) {
-    return detail;
-  }
-  const {
-    request: _request,
-    response: _response,
-    ...rest
-  } = detail as Record<string, unknown>;
-  return Object.keys(rest).length > 0 ? rest : undefined;
-}
 
 /**
  * Records a resolved tool call's response on its request part so a later

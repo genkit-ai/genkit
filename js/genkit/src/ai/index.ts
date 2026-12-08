@@ -86,6 +86,12 @@ export {
   type ToolRequestPart,
   type ToolResponsePart,
 } from './model.js';
+export {
+  OperationHandle,
+  isOperationHandle,
+  type WaitOptions,
+  type WaitRetryOptions,
+} from './operation-handle.js';
 export { type OperationOptions } from './operation.js';
 export { type ToolRequest, type ToolResponse } from './parts.js';
 export { type GenkitPlugin, type GenkitPluginInstance } from './plugin.js';
