@@ -35,7 +35,10 @@ export class GenkitHelp extends Help {
   }
 
   override commandUsage(cmd: Command): string {
-    return super.commandUsage(cmd).replace(/\[options\]/g, '[flags]');
+    return super
+      .commandUsage(cmd)
+      .replace(/\[options\] \[command\]$/, '<subcommand> [flags]')
+      .replace(/\[options\]/g, '[flags]');
   }
 
   override optionDescription(option: Option): string {

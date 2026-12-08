@@ -21,7 +21,6 @@ import { logList } from './list.js';
 /** Command group for inspecting runtime logs. */
 export const log = new Command('log')
   .description('Inspect runtime logs')
-  .usage('<subcommand> [flags]')
   .addCommand(logList)
   .addHelpText(
     'after',

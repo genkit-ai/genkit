@@ -230,6 +230,9 @@ describe('GenkitHelp', () => {
     expect(view.helpInformation()).toContain(
       'USAGE\n  genkit trace view [flags] <traceId>'
     );
+    expect(trace.helpInformation()).toContain(
+      'USAGE\n  genkit trace <subcommand> [flags]'
+    );
   });
 
   function formatOptionDescription(option: Option): string {

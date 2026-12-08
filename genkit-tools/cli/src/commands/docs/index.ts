@@ -23,7 +23,6 @@ import { docsView } from './view.js';
 /** Command group for browsing and searching Genkit documentation. */
 export const docs = new Command('docs')
   .description('Search and read Genkit documentation')
-  .usage('<subcommand> [flags]')
   .addCommand(docsList)
   .addCommand(docsView)
   .addCommand(docsSearch)

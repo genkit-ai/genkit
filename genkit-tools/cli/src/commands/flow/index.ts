@@ -21,7 +21,6 @@ import { flowRun } from './run.js';
 /** Command group for running Genkit flows. */
 export const flow = new Command('flow')
   .description('Run Genkit flows')
-  .usage('<subcommand> [flags]')
   .addCommand(flowRun)
   .addHelpText(
     'after',
