@@ -15,7 +15,7 @@
  */
 
 import * as assert from 'assert';
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import {
   GenerationBlockedError,
   GenerationResponseError,
@@ -25,6 +25,7 @@ import { modelRef } from '../../src/ai/model.js';
 import {
   OperationHandle,
   isOperationHandle,
+  type WaitOptions,
 } from '../../src/ai/operation-handle.js';
 import {
   GenkitError,
@@ -281,13 +282,25 @@ describe('OperationHandle', () => {
       assert.strictEqual(response.operation?.error?.message, 'boom');
     });
 
-    it('rejects a intervalMs that is not positive', async () => {
+    it('rejects timing options that would poll in a tight loop', async () => {
       const calls = defineScriptedModel(ai, [{ done: false }]);
       const op = await start();
-      for (const intervalMs of [0, -1, NaN]) {
-        await assert.rejects(op.wait({ intervalMs }), {
-          status: 'INVALID_ARGUMENT',
-        });
+      const invalid: WaitOptions[] = [
+        ...[0, -1, NaN, Infinity].map((intervalMs) => ({ intervalMs })),
+        ...[-1, NaN].map((timeoutMs) => ({ timeoutMs })),
+        { retry: { maxRetries: -1 } },
+        { retry: { initialDelayMs: NaN } },
+        { retry: { maxDelayMs: 0 } },
+        { retry: { backoffFactor: Infinity } },
+      ];
+      for (const options of invalid) {
+        await assert.rejects(
+          op.wait(options),
+          { status: 'INVALID_ARGUMENT' },
+          JSON.stringify(options, (_, v) =>
+            typeof v === 'number' && !Number.isFinite(v) ? String(v) : v
+          )
+        );
       }
       assert.strictEqual(calls.checks, 0);
     });
@@ -446,11 +459,121 @@ describe('OperationHandle', () => {
         );
       });
 
-      it('rejects a negative maxRetries', async () => {
-        defineScriptedModel(ai, [{ done: false }]);
+      for (const name of ['AbortError', 'TimeoutError']) {
+        it(`does not retry a non-GenkitError ${name}`, async () => {
+          const error = new Error('stopped');
+          error.name = name;
+          const calls = defineScriptedModel(ai, [error]);
+          const op = await start();
+          await assert.rejects(op.wait({ intervalMs: 1, retry: fast }), {
+            name,
+          });
+          assert.strictEqual(calls.checks, 1);
+        });
+      }
+
+      it('rejects with the abort reason when aborted during a failing check', async () => {
+        const controller = new AbortController();
+        let checks = 0;
+        ai.defineBackgroundModel({
+          name: 'bkg',
+          async start() {
+            return { id: 'op-1' };
+          },
+          async check() {
+            checks++;
+            // Aborted while this check is in flight; its retryable failure
+            // must not schedule a retry.
+            controller.abort(new Error('stop'));
+            throw new Error('fetch failed');
+          },
+          async cancel(op) {
+            return op;
+          },
+        });
         const op = await start();
-        await assert.rejects(op.wait({ retry: { maxRetries: -1 } }), {
-          status: 'INVALID_ARGUMENT',
+        await assert.rejects(
+          op.wait({
+            intervalMs: 1,
+            retry: fast,
+            abortSignal: controller.signal,
+          }),
+          { message: 'stop' }
+        );
+        assert.strictEqual(checks, 1);
+      });
+
+      describe('delays', () => {
+        // Records each sleep's delay and runs it at once.
+        let delays: number[];
+        beforeEach(() => {
+          delays = [];
+          const realSetTimeout = globalThis.setTimeout;
+          mock.method(
+            globalThis,
+            'setTimeout',
+            (callback: () => void, ms?: number) => {
+              delays.push(ms ?? 0);
+              return realSetTimeout(callback, 0);
+            }
+          );
+        });
+        afterEach(() => {
+          mock.restoreAll();
+        });
+
+        const failing = (n: number) =>
+          Array.from({ length: n }, () => new Error('fetch failed'));
+
+        it('backs off exponentially up to maxDelayMs', async () => {
+          defineScriptedModel(ai, [
+            ...failing(4),
+            { done: true, output: textOutput('done') },
+          ]);
+          const op = await start();
+          await op.wait({
+            intervalMs: 10,
+            retry: {
+              initialDelayMs: 100,
+              maxDelayMs: 300,
+              maxRetries: 5,
+              noJitter: true,
+            },
+          });
+          // The first poll, then 100 * 2^n capped at 300.
+          assert.deepStrictEqual(delays, [10, 100, 200, 300, 300]);
+        });
+
+        it('adds jitter but still caps at maxDelayMs', async () => {
+          mock.method(Math, 'random', () => 0.5);
+          defineScriptedModel(ai, [
+            ...failing(3),
+            { done: true, output: textOutput('done') },
+          ]);
+          const op = await start();
+          await op.wait({
+            intervalMs: 10,
+            retry: { initialDelayMs: 100, maxDelayMs: 300, maxRetries: 5 },
+          });
+          // 100 + 50% jitter, then 200 + 100 and 300 + 150, capped at 300.
+          assert.deepStrictEqual(delays, [10, 150, 300, 300]);
+        });
+
+        it('waits for retryAfterMs even past maxDelayMs', async () => {
+          defineScriptedModel(ai, [
+            new GenkitError({
+              status: 'RESOURCE_EXHAUSTED',
+              message: 'slow down',
+              responseMetadata: { retryAfterMs: 500 },
+            }),
+            { done: true, output: textOutput('done') },
+          ]);
+          const op = await start();
+          await op.wait({
+            intervalMs: 10,
+            retry: { initialDelayMs: 20, maxDelayMs: 50, noJitter: true },
+          });
+          assert.deepStrictEqual(delays, [10, 500]);
         });
       });
     });
@@ -520,6 +643,28 @@ describe('OperationHandle', () => {
       location: 'europe-west4',
       apiVersion: 'v1',
     });
+  });
+
+  it('does not send the original context.config with a per-call context', async () => {
+    const calls = defineScriptedModel(ai, [{ done: false }]);
+    const { operation } = await ai.generate({
+      model: 'bkg',
+      prompt: 'hi',
+      background: true,
+      config: { apiVersion: 'v1' },
+      context: { config: { location: 'us-central1' } },
+    });
+    await operation!.check({ context: { secrets: { apiKey: 'other' } } });
+    assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+      apiVersion: 'v1',
+    });
+  });
+
+  it('adds no config to the context when none was set', async () => {
+    const calls = defineScriptedModel(ai, [{ done: false }]);
+    const op = await start();
+    await op.check();
+    assert.strictEqual(calls.checkContexts[0]?.config, undefined);
   });
 
   it('reuses the ambient context of the generate call', async () => {
@@ -631,6 +776,17 @@ describe('OperationHandle', () => {
       });
     });
 
+    it('keeps the ambient context when a config is given', async () => {
+      const calls = defineScriptedModel(ai, [{ done: false }]);
+      const saved = JSON.parse(JSON.stringify(await start()));
+      const restored = ai.operation(saved, { config: { location: 'eu' } });
+      await runWithContext({ auth: { uid: 'u1' } }, () => restored.check());
+      assert.deepStrictEqual(calls.checkContexts[0]?.auth, { uid: 'u1' });
+      assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+        location: 'eu',
+      });
+    });
+
     it('rejects operations that are not background model operations', () => {
       assert.throws(() => ai.operation({ id: 'x' }), {
         status: 'INVALID_ARGUMENT',
@@ -639,6 +795,22 @@ describe('OperationHandle', () => {
         () => ai.operation({ id: 'x', action: '/flow/something' }),
         { status: 'INVALID_ARGUMENT' }
       );
+    });
+
+    it('rejects a missing id or a non-string id or action', () => {
+      const action = '/background-model/bkg';
+      // Saved data is untyped at runtime; simulate bad DB rows.
+      const rows: unknown[] = [
+        { action },
+        { id: '', action },
+        { id: 7, action },
+        { id: 'x', action: 42 },
+      ];
+      for (const row of rows) {
+        assert.throws(() => ai.operation(row as ModelOp), {
+          status: 'INVALID_ARGUMENT',
+        });
+      }
     });
 
     it('rejects data that is not an object', () => {
@@ -676,6 +848,18 @@ describe('OperationHandle', () => {
 
       const cancelled = await ai.cancelOperation(operation);
       assert.ok(isOperationHandle(cancelled));
+    });
+
+    it('keep the ambient context when a config is given', async () => {
+      const calls = defineScriptedModel(ai, [{ done: false }]);
+      const plain: ModelOp = { id: 'op-1', action: '/background-model/bkg' };
+      await runWithContext({ auth: { uid: 'u1' } }, () =>
+        ai.checkOperation(plain, { config: { location: 'eu' } })
+      );
+      assert.deepStrictEqual(calls.checkContexts[0]?.auth, { uid: 'u1' });
+      assert.deepStrictEqual(calls.checkContexts[0]?.config, {
+        location: 'eu',
+      });
     });
 
     it('return plain data for plain data', async () => {

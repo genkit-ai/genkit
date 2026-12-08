@@ -255,7 +255,16 @@ export class GenkitAI {
     }
     // Plain data only: a handle's `output` is a GenerateResponse, not data.
     const plain = isOperationHandle(data) ? data.toJSON() : data;
-    if (!plain.action?.startsWith('/background-model/')) {
+    if (typeof plain.id !== 'string' || !plain.id) {
+      throw new GenkitError({
+        status: 'INVALID_ARGUMENT',
+        message: `ai.operation() expects a non-empty string 'id', got ${typeof plain.id}.`,
+      });
+    }
+    if (
+      typeof plain.action !== 'string' ||
+      !plain.action.startsWith('/background-model/')
+    ) {
       throw new GenkitError({
         status: 'INVALID_ARGUMENT',
         message: `ai.operation() restores background model operations, got action '${plain.action}'.`,

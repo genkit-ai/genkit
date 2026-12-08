@@ -645,8 +645,9 @@ export async function generate<
     // same credentials and overrides (e.g. `secrets.apiKey`, `location`).
     // The ambient context is captured now: a later `wait()` may run outside
     // the flow that started the operation. The config is the request's (it
-    // includes ModelReference config and middleware changes), merged under
-    // `context.config`, which plugins apply on top of it when starting.
+    // includes ModelReference config and middleware changes); the handle
+    // merges `context.config` over it per call, so a context passed to
+    // `check()` replaces the original context's config too.
     const callContext = resolvedOptions.context ?? getContext();
     generateResponse.operation = new OperationHandle<InferOutput<O>>(
       response.operation,
@@ -655,8 +656,7 @@ export async function generate<
         defaults: {
           context: callContext,
           config: mergeConfig(
-            generateResponse.request?.config ?? resolvedOptions.config,
-            callContext?.config
+            generateResponse.request?.config ?? resolvedOptions.config
           ),
         },
         request: generateResponse.request,

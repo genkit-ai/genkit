@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { BackgroundActionRunOptions } from '../core/index.js';
+import { getContext, type BackgroundActionRunOptions } from '../core/index.js';
 
 /**
  * The reserved context key under which per-call `config` overrides are carried
@@ -64,8 +64,11 @@ export function toRunOptions(
   }
   return {
     ...rest,
+    // Core only falls back to the ambient context when `context` is unset, so
+    // fold it in here, or setting `config` would drop e.g. `auth` or `secrets`
+    // from an enclosing flow or `runWithContext()`.
     context: {
-      ...context,
+      ...(context ?? getContext()),
       [OPERATION_CONFIG_CONTEXT_KEY]: config,
     },
   };
@@ -83,9 +86,11 @@ export function mergeConfig(
   let merged: Record<string, any> | undefined;
   for (const config of configs) {
     if (config && typeof config === 'object' && !Array.isArray(config)) {
-      merged ??= {};
       for (const [key, value] of Object.entries(config)) {
-        if (value !== undefined) merged[key] = value;
+        if (value !== undefined) {
+          merged ??= {};
+          merged[key] = value;
+        }
       }
     }
   }

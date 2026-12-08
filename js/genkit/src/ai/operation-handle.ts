@@ -218,12 +218,14 @@ export class OperationHandle<O = unknown> implements Operation<
       retry,
       ...checkOptions
     } = options ?? {};
-    if (!(intervalMs > 0)) {
-      // Also catches NaN. Zero would poll the provider in a tight loop.
-      throw new GenkitError({
-        status: 'INVALID_ARGUMENT',
-        message: `wait() needs a positive 'intervalMs', got ${intervalMs}.`,
-      });
+    // NaN, zero and Infinity (which overflows Node's timer to 1ms) would all
+    // poll the provider in a tight loop.
+    if (!(intervalMs > 0 && Number.isFinite(intervalMs))) {
+      throw invalidWaitOption('a positive finite', 'intervalMs', intervalMs);
+    }
+    // NaN would never reach the deadline. Infinity is the same as no timeout.
+    if (timeoutMs !== undefined && !(timeoutMs >= 0)) {
+      throw invalidWaitOption('a non-negative', 'timeoutMs', timeoutMs);
     }
     const policy = retryPolicy(retry, intervalMs);
     const deadline =
@@ -378,10 +380,29 @@ function retryPolicy(
     noJitter = false,
   } = retry === false ? { maxRetries: 0 } : (retry ?? {});
   if (!(maxRetries >= 0)) {
-    throw new GenkitError({
-      status: 'INVALID_ARGUMENT',
-      message: `wait() needs a 'retry.maxRetries' of 0 or more, got ${maxRetries}.`,
-    });
+    throw invalidWaitOption('a non-negative', 'retry.maxRetries', maxRetries);
+  }
+  // Same tight-loop concern as `intervalMs`.
+  if (!(initialDelayMs > 0 && Number.isFinite(initialDelayMs))) {
+    throw invalidWaitOption(
+      'a positive finite',
+      'retry.initialDelayMs',
+      initialDelayMs
+    );
+  }
+  if (!(maxDelayMs > 0 && Number.isFinite(maxDelayMs))) {
+    throw invalidWaitOption(
+      'a positive finite',
+      'retry.maxDelayMs',
+      maxDelayMs
+    );
+  }
+  if (!(backoffFactor > 0 && Number.isFinite(backoffFactor))) {
+    throw invalidWaitOption(
+      'a positive finite',
+      'retry.backoffFactor',
+      backoffFactor
+    );
   }
   return {
     maxRetries,
@@ -391,6 +412,17 @@ function retryPolicy(
     backoffFactor,
     noJitter,
   };
+}
+
+function invalidWaitOption(
+  expected: string,
+  name: string,
+  value: unknown
+): GenkitError {
+  return new GenkitError({
+    status: 'INVALID_ARGUMENT',
+    message: `wait() needs ${expected} '${name}', got ${value}.`,
+  });
 }
 
 function isRetryable(error: unknown, policy: RetryPolicy): boolean {
