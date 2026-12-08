@@ -93,3 +93,15 @@ func TestPromptMessages(t *testing.T) {
 		t.Errorf("model saw %v, want each render's own arguments", got)
 	}
 }
+
+func TestPromptMessagesSkipsNilValues(t *testing.T) {
+	ctx := context.Background()
+	c := connect(t)
+	msgs, err := c.PromptMessages("greet")(ctx, map[string]any{"name": "Ada", "extra": nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) == 0 || msgs[0].Content[0].Text != "Greet Ada" {
+		t.Errorf("messages = %v, want Greet Ada", msgs)
+	}
+}

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -81,5 +82,92 @@ func TestSubscribe(t *testing.T) {
 	}
 	if err := unsubscribe(ctx); err != nil {
 		t.Errorf("second unsubscribe: %v", err)
+	}
+}
+
+func TestResourcesIgnoresTemplatesMethodNotFound(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "static-only", Version: "v1"}, nil)
+	srv.AddResource(&sdk.Resource{URI: "docs://a", Name: "a"}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: req.Params.URI, Text: "hi"}}}, nil
+	})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "resources/templates/list" {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "not supported"}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "docs", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	res, err := c.Resources(ctx)
+	if err != nil {
+		t.Fatalf("Resources() = %v, want static resources even when templates are unsupported", err)
+	}
+	if len(res) != 1 || res[0].Name() != "docs/a" {
+		t.Errorf("Resources() = %v, want docs/a", res)
+	}
+}
+
+func TestSubscribeResubscribesAndUnsubscribeDoesNotDial(t *testing.T) {
+	ctx := context.Background()
+	srv := newFixtureServer()
+	tr, sessions := serving(t, srv)
+	c, err := Connect(ctx, "fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var (
+		mu      sync.Mutex
+		updates []string
+	)
+	unsub, err := c.Subscribe(ctx, "docs://readme", func(ctx context.Context, uri string) {
+		mu.Lock()
+		updates = append(updates, uri)
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate connection loss; wait for client to drop session.
+	sessions()[0].Close()
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.session == nil
+	})
+
+	// Reconnect on next use: subscription is restored automatically.
+	if _, err := c.ReadResource(ctx, "docs://readme"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		_ = srv.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: "docs://readme"})
+		mu.Lock()
+		defer mu.Unlock()
+		return len(updates) > 0
+	})
+
+	// Drop again, then unsubscribe: must NOT dial a 3rd session.
+	sessions()[1].Close()
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.session == nil
+	})
+	if err := unsub(ctx); err != nil {
+		t.Errorf("unsubscribe after disconnect: %v", err)
+	}
+	if n := len(sessions()); n != 2 {
+		t.Errorf("unsubscribe dialed a new session: got %d sessions, want 2", n)
 	}
 }

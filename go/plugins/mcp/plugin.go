@@ -25,7 +25,9 @@ import (
 	"sync"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/core/logger"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -38,22 +40,33 @@ const provider = "mcp"
 // can: in a .prompt file, with [ai.ToolName], and in the Developer UI, which
 // lists them. A tool's name is "mcp/" followed by its name for the model:
 //
-//	g := genkit.MustInit(ctx, genkit.WithPlugins(&mcp.MCP{
+//	mcpPlugin := &mcp.MCP{
 //		Servers: map[string]mcp.ServerConfig{
 //			"fs": {Transport: mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir)},
 //		},
-//	}))
+//	}
+//	g := genkit.MustInit(ctx, genkit.WithPlugins(mcpPlugin))
 //	defer g.Close() // stops the servers
 //
 //	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("..."), ai.WithTools(ai.ToolName("mcp/fs_read_text_file")))
 //
-// The model sees the tool as "fs_read_text_file". To give a generation all
-// the tools of a server, pass its client, from [LookupClient], to
-// [ai.WithTools].
+// MCP is also an [ai.Toolset]: pass the plugin itself to [ai.WithTools] to
+// offer models all tools of all connected servers, or pass one server's
+// client from [LookupClient]. The model sees each tool without the "mcp/"
+// prefix ("fs_read_text_file").
 //
-// Init fails if a server cannot be reached. Genkit's Shutdown and Close
-// close the connections.
+// The plugin registers tools only; use [LookupClient] to access a server's
+// prompts ([Client.GetPrompt], [Client.PromptMessages]) and resources
+// ([Client.Resources], [Client.ReadResource]).
+//
+// By default, Init fails if any server cannot be reached. Set [ServerConfig.Optional]
+// to warn and keep starting when a server is unreachable, or [ServerConfig.Lazy]
+// to defer connecting until first use. Genkit's Shutdown and Close stop all
+// servers.
 type MCP struct {
+	// toolset makes MCP an [ai.ToolArg]. Its methods are shadowed by MCP's own.
+	toolset
+
 	// Servers are the servers to connect to, by name. The name prefixes the
 	// names of the server's tools (see [WithToolPrefix]).
 	Servers map[string]ServerConfig
@@ -64,7 +77,13 @@ type MCP struct {
 	// registry names without the provider prefix, so that ResolveAction,
 	// which cannot call the network, can build them.
 	tools map[string]pluginTool
+	// resolved caches the action handle returned to Genkit's registry for a
+	// given tool ID, so that Disconnect + Connect keeps the same action
+	// identity and routes calls to the active client.
+	resolved map[string]ai.AnyTool
 }
+
+var _ ai.Toolset = (*MCP)(nil)
 
 // ServerConfig configures the connection of the [MCP] plugin to a server.
 type ServerConfig struct {
@@ -72,21 +91,33 @@ type ServerConfig struct {
 	Transport Transport
 	// Options configure the client.
 	Options []ClientOption
+	// Lazy defers connecting to the server until first use (such as
+	// ListActions, MCP.Tools, or LookupClient(g, name).Tools). Tools of a
+	// lazy server cannot be resolved by ai.ToolName before the server's tools
+	// have been listed.
+	Lazy bool
+	// Optional allows Init to succeed if connecting to or listing this server
+	// fails: the error is logged as a warning and the client stays registered
+	// to connect on next use.
+	Optional bool
 }
 
 type pluginTool struct {
 	client *Client
 	tool   *sdk.Tool
+	action ai.AnyTool
 }
 
 // Name returns "mcp".
 func (m *MCP) Name() string { return provider }
 
-// Init connects to the servers and lists their tools.
+// Init connects to the configured servers and lists their tools (except those
+// marked [ServerConfig.Lazy]).
 func (m *MCP) Init(ctx context.Context) ([]core.AnyAction, error) {
 	m.mu.Lock()
 	m.clients = map[string]*Client{}
 	m.tools = map[string]pluginTool{}
+	m.resolved = map[string]ai.AnyTool{}
 	m.mu.Unlock()
 
 	var (
@@ -96,11 +127,37 @@ func (m *MCP) Init(ctx context.Context) ([]core.AnyAction, error) {
 	)
 	for name, cfg := range m.Servers {
 		wg.Go(func() {
-			c, err := Connect(ctx, name, cfg.Transport, cfg.Options...)
-			if err == nil {
-				err = m.addClient(ctx, c)
-			}
+			c, err := newClient(name, cfg.Transport, cfg.Options, m)
 			if err != nil {
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
+				return
+			}
+			if cfg.Lazy {
+				if err := m.registerClient(c); err != nil {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+				}
+				return
+			}
+			if _, err := c.connectedSession(ctx); err != nil {
+				if cfg.Optional {
+					logger.Warn(ctx, "optional MCP server unavailable at Init; will retry on next use", "server", name, "error", err)
+					if rerr := m.registerClient(c); rerr != nil {
+						mu.Lock()
+						errs = append(errs, rerr)
+						mu.Unlock()
+					}
+					return
+				}
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
+				return
+			}
+			if err := m.addClient(ctx, c, cfg.Optional); err != nil {
 				mu.Lock()
 				errs = append(errs, err)
 				mu.Unlock()
@@ -115,23 +172,38 @@ func (m *MCP) Init(ctx context.Context) ([]core.AnyAction, error) {
 	return nil, nil
 }
 
-// addClient adds c and lists its tools. If it cannot, it closes c.
-func (m *MCP) addClient(ctx context.Context, c *Client) error {
+// registerClient records c in m.clients without connecting or listing tools.
+func (m *MCP) registerClient(c *Client) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.clients == nil {
+		m.clients = map[string]*Client{}
+	}
 	if _, ok := m.clients[c.name]; ok {
-		m.mu.Unlock()
-		c.Close()
 		return fmt.Errorf("mcp: a server named %q is already connected", c.name)
 	}
 	m.clients[c.name] = c
-	m.mu.Unlock()
+	return nil
+}
+
+// addClient adds c and lists its tools. If it cannot and optional is false, it
+// removes and closes c.
+func (m *MCP) addClient(ctx context.Context, c *Client, optional bool) error {
+	if err := m.registerClient(c); err != nil {
+		_ = c.Close()
+		return err
+	}
 	if _, err := m.listClientTools(ctx, c); err != nil {
+		if optional {
+			logger.Warn(ctx, "optional MCP server tool listing failed at Init; will retry on next use", "server", c.name, "error", err)
+			return nil
+		}
 		m.mu.Lock()
 		if m.clients[c.name] == c {
 			delete(m.clients, c.name)
 		}
 		m.mu.Unlock()
-		c.Close()
+		_ = c.Close()
 		return err
 	}
 	return nil
@@ -140,19 +212,23 @@ func (m *MCP) addClient(ctx context.Context, c *Client) error {
 // Connect connects to another server while the program runs and returns its
 // client, as a server of [MCP.Servers] is at Init.
 func (m *MCP) Connect(ctx context.Context, name string, transport Transport, opts ...ClientOption) (*Client, error) {
-	c, err := Connect(ctx, name, transport, opts...)
+	c, err := newClient(name, transport, opts, m)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.addClient(ctx, c); err != nil {
+	if _, err := c.connectedSession(ctx); err != nil {
+		return nil, err
+	}
+	if err := m.addClient(ctx, c, false); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
 
 // Disconnect closes the connection to the server named name. Its tools are
-// no longer resolved by name; one that was already resolved stays registered
-// and fails with [ErrClosed] when called.
+// no longer resolved by name; one that was already resolved fails with
+// [ErrClosed] when called until a server with the same tool name connects
+// again.
 func (m *MCP) Disconnect(name string) error {
 	m.mu.Lock()
 	c, ok := m.clients[name]
@@ -173,7 +249,7 @@ func (m *MCP) Client(name string) *Client {
 	return m.clients[name]
 }
 
-// Clients returns the clients of the connected servers, ordered by name.
+// Clients returns the clients of the configured servers, ordered by name.
 func (m *MCP) Clients() []*Client {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -183,6 +259,20 @@ func (m *MCP) Clients() []*Client {
 		out[i] = m.clients[n]
 	}
 	return out
+}
+
+// Tools implements [ai.Toolset], returning the tools of all servers in the
+// plugin, ordered by server name.
+func (m *MCP) Tools(ctx context.Context) ([]ai.AnyTool, error) {
+	var out []ai.AnyTool
+	for _, c := range m.Clients() {
+		tools, err := m.clientTools(ctx, c, nil)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, tools...)
+	}
+	return out, nil
 }
 
 // Close closes the connections to all servers.
@@ -211,41 +301,122 @@ func (m *MCP) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 			errs = append(errs, err)
 			continue
 		}
-		for name, t := range tools {
-			descs = append(descs, c.newTool(core.NewName(provider, name), t).(core.AnyAction).Desc())
+		for _, pt := range tools {
+			descs = append(descs, pt.action.(core.AnyAction).Desc())
 		}
 	}
 	return descs, errors.Join(errs...)
+}
+
+// refreshClient updates m.tools in response to a server's tools/list_changed
+// notification so ResolveAction stays current without waiting for ListActions.
+func (m *MCP) refreshClient(ctx context.Context, c *Client) {
+	if _, err := m.listClientTools(ctx, c); err != nil && !errors.Is(err, ErrClosed) {
+		logger.Warn(ctx, "failed to refresh MCP tools after list_changed", "server", c.name, "error", err)
+	}
+}
+
+// clientTools returns the plugin-managed tools of c accepting keep.
+func (m *MCP) clientTools(ctx context.Context, c *Client, keep ToolFilter) ([]ai.AnyTool, error) {
+	tools, _, err := m.selectClientTools(ctx, c, keep)
+	return tools, err
+}
+
+func (m *MCP) selectClientTools(ctx context.Context, c *Client, keep ToolFilter) ([]ai.AnyTool, map[string]bool, error) {
+	listed, err := m.listClientTools(ctx, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]ai.AnyTool, 0, len(listed))
+	found := make(map[string]bool, len(listed))
+	for _, pt := range listed {
+		if keep != nil && !keep(ctx, pt.tool) {
+			continue
+		}
+		out = append(out, pt.action)
+		found[pt.tool.Name] = true
+	}
+	return out, found, nil
 }
 
 // listClientTools lists the tools of c that its filters accept, by their
 // registry names without the provider prefix, and remembers them for
 // ResolveAction. It fails, and remembers nothing new, if a tool's name is
 // that of another server's tool.
-func (m *MCP) listClientTools(ctx context.Context, c *Client) (map[string]*sdk.Tool, error) {
+func (m *MCP) listClientTools(ctx context.Context, c *Client) ([]pluginTool, error) {
 	named, err := c.namedTools(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	tools := make(map[string]*sdk.Tool, len(named))
-	for _, t := range named {
-		tools[t.name] = t.tool
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.clients[c.name] != c {
-		return tools, nil
+	if m.tools == nil {
+		m.tools = map[string]pluginTool{}
 	}
-	for name, t := range tools {
-		if other, ok := m.tools[name]; ok && other.client != c {
-			return nil, fmt.Errorf("mcp: tool %q of server %q and tool %q of server %q have the same name %q; set a tool prefix", t.Name, c.name, other.tool.Name, other.client.name, name)
+	if m.resolved == nil {
+		m.resolved = map[string]ai.AnyTool{}
+	}
+	if m.clients[c.name] != c {
+		// Client was disconnected while listing; return detached tools.
+		out := make([]pluginTool, len(named))
+		for i, nt := range named {
+			out[i] = pluginTool{client: c, tool: nt.tool, action: c.newTool(core.NewName(provider, nt.name), nt.tool)}
+		}
+		return out, nil
+	}
+	for _, nt := range named {
+		if other, ok := m.tools[nt.name]; ok && other.client != c {
+			return nil, fmt.Errorf("mcp: tool %q of server %q and tool %q of server %q have the same name %q; set a tool prefix", nt.tool.Name, c.name, other.tool.Name, other.client.name, nt.name)
+		}
+	}
+	prev := make(map[string]pluginTool, len(named))
+	for id, pt := range m.tools {
+		if pt.client == c {
+			prev[id] = pt
 		}
 	}
 	maps.DeleteFunc(m.tools, func(_ string, t pluginTool) bool { return t.client == c })
-	for name, t := range tools {
-		m.tools[name] = pluginTool{client: c, tool: t}
+	out := make([]pluginTool, len(named))
+	for i, nt := range named {
+		var action ai.AnyTool
+		if a, ok := m.resolved[nt.name]; ok {
+			action = a
+		} else if p, ok := prev[nt.name]; ok && p.action != nil && p.tool == nt.tool {
+			action = p.action
+		} else {
+			action = m.newPluginTool(nt.name, c, nt.tool)
+		}
+		pt := pluginTool{client: c, tool: nt.tool, action: action}
+		m.tools[nt.name] = pt
+		out[i] = pt
 	}
-	return tools, nil
+	return out, nil
+}
+
+// newPluginTool builds a Genkit tool registered under "mcp/<id>" whose handler
+// dispatches through m.tools[id] so Disconnect and reconnect update live
+// registered tools.
+func (m *MCP) newPluginTool(id string, c *Client, t *sdk.Tool) ai.AnyTool {
+	desc := t.Description
+	if desc == "" {
+		desc = t.Title
+	}
+	return ai.NewResumableTool(core.NewName(provider, id), desc,
+		func(ctx context.Context, in any, resume *elicitationResume) (any, error) {
+			return m.callPluginTool(ctx, id, in, resume)
+		},
+		c.toolOptions(t)...,
+	)
+}
+
+func (m *MCP) callPluginTool(ctx context.Context, id string, in any, resume *elicitationResume) (any, error) {
+	m.mu.Lock()
+	pt, ok := m.tools[id]
+	m.mu.Unlock()
+	if !ok || pt.client == nil {
+		return nil, ErrClosed
+	}
+	return pt.client.callTool(ctx, pt.tool, in, resume)
 }
 
 // ResolveAction builds the tool named id from the last listing.
@@ -254,12 +425,16 @@ func (m *MCP) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 		return nil
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	t, ok := m.tools[id]
-	m.mu.Unlock()
 	if !ok {
 		return nil
 	}
-	return t.client.newTool(core.NewName(provider, id), t.tool).(core.AnyAction)
+	if m.resolved == nil {
+		m.resolved = map[string]ai.AnyTool{}
+	}
+	m.resolved[id] = t.action
+	return t.action.(core.AnyAction)
 }
 
 // LookupClient returns the client of the server named name that the [MCP]

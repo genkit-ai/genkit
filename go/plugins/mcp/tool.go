@@ -24,10 +24,12 @@ import (
 	"hash/fnv"
 	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/ai/tool"
@@ -39,13 +41,17 @@ const maxInputRounds = 10
 
 // Tools returns the server's tools as Genkit tools, for one generation: those
 // the filters of [WithToolFilter] accept, named as [WithToolPrefix] says. The
-// tool list is cached while the server notifies changes to it, and fetched
-// again otherwise.
+// tool list is cached while the server notifies changes to it, while its
+// Cacheable TTL or [WithToolCache] has not expired, and fetched again
+// otherwise.
 //
-// The tools are not registered: pass them, or the client itself, to
-// [ai.WithTools]. To refer to them by name, as in a .prompt file, use the
-// [MCP] plugin instead.
+// For a standalone client, the tools are not registered: pass them, or the
+// client itself, to [ai.WithTools]. For a client managed by the [MCP] plugin,
+// the tools share the plugin's "mcp/" registry names.
 func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
+	if c.plugin != nil {
+		return c.plugin.clientTools(ctx, c, nil)
+	}
 	named, err := c.namedTools(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -57,24 +63,67 @@ func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
 	return tools, nil
 }
 
+// Tool returns a single tool of the server as a Genkit tool, looked up by its
+// name on the server, for direct invocation in Go code or passing to
+// [ai.WithTools]. It fails if the tool does not exist on the server or is
+// excluded by [WithToolFilter].
+func (c *Client) Tool(ctx context.Context, name string) (ai.AnyTool, error) {
+	tools, err := c.selectTools(ctx, []string{name})
+	if err != nil {
+		return nil, err
+	}
+	return tools[0], nil
+}
+
 // Select returns a toolset of the server's tools named, by their names on the
 // server, for a generation that needs only some of them. The filters of
-// [WithToolFilter] still apply.
+// [WithToolFilter] still apply. Resolving the toolset fails if any named tool
+// does not exist on the server or is filtered out.
 //
 //	ai.WithTools(github.Select("get_issue", "list_issues"))
 func (c *Client) Select(names ...string) ai.Toolset {
-	allow := AllowTools(names...)
+	wanted := slices.Clone(names)
 	return ai.NewToolset(c.name, func(ctx context.Context) ([]ai.AnyTool, error) {
-		named, err := c.namedTools(ctx, allow)
-		if err != nil {
-			return nil, err
-		}
-		tools := make([]ai.AnyTool, len(named))
-		for i, t := range named {
-			tools[i] = c.newTool(t.name, t.tool)
-		}
-		return tools, nil
+		return c.selectTools(ctx, wanted)
 	})
+}
+
+func (c *Client) selectTools(ctx context.Context, names []string) ([]ai.AnyTool, error) {
+	allow := AllowTools(names...)
+	var (
+		tools []ai.AnyTool
+		found map[string]bool
+		err   error
+	)
+	if c.plugin != nil {
+		tools, found, err = c.plugin.selectClientTools(ctx, c, allow)
+	} else {
+		var named []namedTool
+		named, err = c.namedTools(ctx, allow)
+		if err == nil {
+			tools = make([]ai.AnyTool, len(named))
+			found = make(map[string]bool, len(named))
+			for i, t := range named {
+				tools[i] = c.newTool(t.name, t.tool)
+				found[t.tool.Name] = true
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	seenMissing := map[string]bool{}
+	for _, n := range names {
+		if !found[n] && !seenMissing[n] {
+			seenMissing[n] = true
+			missing = append(missing, strconv.Quote(n))
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("mcp: server %q: tool not found: %s", c.name, strings.Join(missing, ", "))
+	}
+	return tools, nil
 }
 
 // namedTool is a tool of the server and its Genkit name.
@@ -107,14 +156,15 @@ func (c *Client) namedTools(ctx context.Context, keep ToolFilter) ([]namedTool, 
 	return out, nil
 }
 
-// listTools returns the server's tools, from the cache when there is one.
+// listTools returns the server's tools, from the cache when valid.
 func (c *Client) listTools(ctx context.Context) ([]*sdk.Tool, error) {
 	s, err := c.connectedSession(ctx)
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
-	cached, ok := c.tools, c.tools != nil && c.session == s
+	cached := c.tools
+	ok := cached != nil && c.session == s && (c.toolsExpiry.IsZero() || time.Now().Before(c.toolsExpiry))
 	changes := c.toolsChanges
 	c.mu.Unlock()
 	if ok {
@@ -126,21 +176,63 @@ func (c *Client) listTools(ctx context.Context) ([]*sdk.Tool, error) {
 		return nil, nil
 	}
 	defs := []*sdk.Tool{}
-	for t, err := range s.Tools(ctx, nil) {
+	var (
+		cursor    string
+		serverTTL time.Duration
+	)
+	for {
+		var params *sdk.ListToolsParams
+		if cursor != "" {
+			params = &sdk.ListToolsParams{Cursor: cursor}
+		}
+		res, err := s.ListTools(ctx, params)
 		if err != nil {
 			c.dropSession(s, err)
 			return nil, fmt.Errorf("mcp: list tools of server %q: %w", c.name, err)
 		}
-		defs = append(defs, t)
+		defs = append(defs, res.Tools...)
+		if ttlMs := res.GetTTLMs(); ttlMs > 0 {
+			d := time.Duration(ttlMs) * time.Millisecond
+			if serverTTL == 0 || d < serverTTL {
+				serverTTL = d
+			}
+		}
+		if res.NextCursor == "" {
+			break
+		}
+		cursor = res.NextCursor
 	}
-	if caps.Tools.ListChanged {
+
+	cache, expiry := c.toolCacheExpiry(caps.Tools.ListChanged, serverTTL)
+	if cache {
 		c.mu.Lock()
 		if c.session == s && c.toolsChanges == changes {
 			c.tools = defs
+			c.toolsExpiry = expiry
 		}
 		c.mu.Unlock()
 	}
 	return defs, nil
+}
+
+// toolCacheExpiry decides whether to cache a tool listing and when it expires.
+func (c *Client) toolCacheExpiry(listChanged bool, serverTTL time.Duration) (cache bool, expiry time.Time) {
+	if c.opts.hasToolCache && c.opts.toolCache < 0 {
+		return false, time.Time{}
+	}
+	if listChanged {
+		if c.opts.hasToolCache && c.opts.toolCache > 0 {
+			return true, time.Now().Add(c.opts.toolCache)
+		}
+		return true, time.Time{}
+	}
+	if c.opts.hasToolCache && c.opts.toolCache > 0 {
+		return true, time.Now().Add(c.opts.toolCache)
+	}
+	if serverTTL > 0 {
+		return true, time.Now().Add(serverTTL)
+	}
+	return false, time.Time{}
 }
 
 // toolName returns the Genkit name of the server's tool named name.
@@ -173,29 +265,58 @@ func safeToolName(name string) string {
 	return safe
 }
 
-// inputSchema returns the input schema of an MCP tool as Genkit takes it.
-func inputSchema(t *sdk.Tool) map[string]any {
+// schemaMap normalizes an MCP JSON Schema (input or output) into a map and
+// strips the $schema dialect, which Genkit's draft-7 validator rejects.
+func schemaMap(raw any) map[string]any {
 	var schema map[string]any
-	switch s := t.InputSchema.(type) {
+	switch s := raw.(type) {
 	case map[string]any:
 		schema = maps.Clone(s)
 	case nil:
+		return nil
 	default:
 		if b, err := json.Marshal(s); err == nil {
 			_ = json.Unmarshal(b, &schema)
 		}
 	}
 	if schema == nil {
+		return nil
+	}
+	delete(schema, "$schema")
+	return schema
+}
+
+// inputSchema returns the input schema of an MCP tool as Genkit takes it.
+func inputSchema(t *sdk.Tool) map[string]any {
+	schema := schemaMap(t.InputSchema)
+	if schema == nil {
 		schema = map[string]any{}
 	}
-	// The dialect does not matter to models, and Genkit validates input
-	// with a draft 7 validator, which rejects the newer dialects that MCP
-	// servers declare.
-	delete(schema, "$schema")
 	if _, ok := schema["type"]; !ok {
 		schema["type"] = "object"
 	}
 	return schema
+}
+
+// outputSchema returns the output schema of an MCP tool as Genkit takes it,
+// or nil when the tool declares none.
+func outputSchema(t *sdk.Tool) map[string]any {
+	return schemaMap(t.OutputSchema)
+}
+
+// toolOptions builds the Genkit tool options for an MCP tool t.
+func (c *Client) toolOptions(t *sdk.Tool) []ai.ToolOption {
+	opts := []ai.ToolOption{
+		ai.WithInputSchema(inputSchema(t)),
+		ai.WithMetadata(map[string]any{metadataKey: toolMetadata(c.name, t)}),
+	}
+	if out := outputSchema(t); out != nil {
+		opts = append(opts, ai.WithOutputSchema(out))
+	}
+	if c.opts.trustHints && t.Annotations != nil {
+		opts = append(opts, ai.WithHints(hintsFromAnnotations(t.Annotations)))
+	}
+	return opts
 }
 
 // newTool returns the Genkit tool named name that calls the server's tool t.
@@ -204,18 +325,11 @@ func (c *Client) newTool(name string, t *sdk.Tool) ai.AnyTool {
 	if desc == "" {
 		desc = t.Title
 	}
-	opts := []ai.ToolOption{
-		ai.WithInputSchema(inputSchema(t)),
-		ai.WithMetadata(map[string]any{metadataKey: toolMetadata(c.name, t)}),
-	}
-	if c.opts.trustHints && t.Annotations != nil {
-		opts = append(opts, ai.WithHints(hintsFromAnnotations(t.Annotations)))
-	}
 	return ai.NewResumableTool(name, desc,
 		func(ctx context.Context, in any, resume *elicitationResume) (any, error) {
 			return c.callTool(ctx, t, in, resume)
 		},
-		opts...,
+		c.toolOptions(t)...,
 	)
 }
 
@@ -244,12 +358,18 @@ func annotationsFromHints(h ai.ToolHints) *sdk.ToolAnnotations {
 }
 
 // toolMetadata returns what the Genkit tool's metadata records about the
-// server's tool t, under "mcp": the server, the tool's name there, and its
-// annotations, such as readOnlyHint, with their MCP names. Middleware can
-// read them from the tool's definition. Annotations are hints that the
-// server gives: trust them only as much as the server.
+// server's tool t, under "mcp": the server, the tool's name there, optional
+// title and _meta, and its annotations, such as readOnlyHint, with their MCP
+// names. Middleware can read them from the tool's definition. Annotations are
+// hints that the server gives: trust them only as much as the server.
 func toolMetadata(server string, t *sdk.Tool) map[string]any {
 	md := map[string]any{"server": server, "name": t.Name}
+	if t.Title != "" {
+		md["title"] = t.Title
+	}
+	if len(t.Meta) > 0 {
+		md["_meta"] = map[string]any(t.Meta)
+	}
 	if t.Annotations != nil {
 		var annotations map[string]any
 		if b, err := json.Marshal(t.Annotations); err == nil && json.Unmarshal(b, &annotations) == nil && len(annotations) > 0 {
@@ -263,6 +383,21 @@ func toolMetadata(server string, t *sdk.Tool) map[string]any {
 // Genkit tool. An elicitation in the reply interrupts the call; resume
 // answers one that interrupted an earlier attempt.
 func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elicitationResume) (any, error) {
+	if c.opts.toolTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.opts.toolTimeout)
+		defer cancel()
+	}
+	if resume != nil && resume.URLRequired {
+		for _, r := range resume.Responses {
+			if r == nil || r.Action != "accept" {
+				return nil, tool.Fail(ctx, errors.New("the user declined the required authorization"))
+			}
+		}
+		// Out-of-band URL elicitation completed: retry the call fresh.
+		resume = nil
+	}
+
 	s, err := c.connectedSession(ctx)
 	if err != nil {
 		return nil, err
@@ -282,8 +417,47 @@ func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elic
 	defer done()
 	params.SetProgressToken(token)
 
-	res, err := s.CallTool(ctx, params)
-	if err != nil {
+	var res *sdk.CallToolResult
+	for round := 0; ; round++ {
+		res, err = s.CallTool(ctx, params)
+		if err == nil {
+			break
+		}
+		if c.opts.urlElicitation {
+			if elicits, ok, parseErr := sdk.ParseURLElicitationRequiredError(err); ok && parseErr == nil && len(elicits) > 0 {
+				if c.opts.elicitInterrupts {
+					reqs := make(map[string]*ElicitParams, len(elicits))
+					for i, e := range elicits {
+						key := e.ElicitationID
+						if key == "" {
+							key = "url-" + strconv.Itoa(i)
+						}
+						reqs[key] = e
+					}
+					return nil, tool.Interrupt(ctx, elicitationInterrupt{MCPElicitation: &elicitationData{
+						Server:      c.name,
+						Tool:        t.Name,
+						Requests:    reqs,
+						URLRequired: true,
+					}})
+				}
+				if c.opts.elicit != nil {
+					if round == maxInputRounds {
+						return nil, fmt.Errorf("mcp: tool %q of server %q asked for URL authorization more than %d times", t.Name, c.name, maxInputRounds)
+					}
+					for _, e := range elicits {
+						ans, eerr := c.opts.elicit(ctx, e)
+						if eerr != nil {
+							return nil, fmt.Errorf("mcp: tool %q of server %q: %w", t.Name, c.name, eerr)
+						}
+						if ans == nil || ans.Action != "accept" {
+							return nil, tool.Fail(ctx, errors.New("the user declined the required authorization"))
+						}
+					}
+					continue
+				}
+			}
+		}
 		c.dropSession(s, err)
 		return nil, fmt.Errorf("mcp: call tool %q of server %q: %w", t.Name, c.name, err)
 	}

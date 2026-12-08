@@ -17,10 +17,13 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -334,7 +337,7 @@ func TestCloseDoesNotWaitForConnect(t *testing.T) {
 		<-release
 		return tr.Connect(ctx)
 	})
-	c, err := newClient("fx", slow, nil)
+	c, err := NewClient("fx", slow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,5 +505,166 @@ func waitFor(t *testing.T, cond func() bool) {
 			t.Fatal("condition not met in time")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestClientDoesNotAdvertiseRoots(t *testing.T) {
+	ctx := context.Background()
+	tr, sessions := serving(t, newFixtureServer())
+	c, err := Connect(ctx, "fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	caps := sessions()[0].InitializeParams().Capabilities
+	if caps != nil && (caps.RootsV2 != nil || caps.Roots.ListChanged) {
+		t.Errorf("client advertised deprecated roots capability: %+v", caps)
+	}
+}
+
+func TestSDKClientOptions(t *testing.T) {
+	ctx := context.Background()
+	tr, sessions := serving(t, newFixtureServer())
+	c, err := Connect(ctx, "fx", tr, WithSDKClientOptions(func(o *sdk.ClientOptions) {
+		o.Capabilities.AddExtension("io.example/ui", map[string]any{"version": "1"})
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	caps := sessions()[0].InitializeParams().Capabilities
+	if caps == nil || caps.Extensions["io.example/ui"] == nil {
+		t.Errorf("client extensions = %+v, want io.example/ui", caps)
+	}
+}
+
+func TestNewClientLazyConnect(t *testing.T) {
+	ctx := context.Background()
+	tr, sessions := serving(t, newFixtureServer())
+	c, err := NewClient("fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	if n := len(sessions()); n != 0 {
+		t.Fatalf("NewClient connected eagerly: %d sessions", n)
+	}
+	tools, err := c.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) == 0 || len(sessions()) != 1 {
+		t.Errorf("after Tools(): %d tools, %d sessions", len(tools), len(sessions()))
+	}
+}
+
+func TestCloseCancelsInFlightConnect(t *testing.T) {
+	ctx := context.Background()
+	entered, canceled := make(chan struct{}), make(chan struct{})
+	hanging := transportFunc(func(ctx context.Context) (sdk.Connection, error) {
+		close(entered)
+		<-ctx.Done()
+		close(canceled)
+		return nil, ctx.Err()
+	})
+	c, err := NewClient("hang", hanging)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Tools(ctx)
+		done <- err
+	}()
+	<-entered
+
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not cancel the in-flight Connect context")
+	}
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Errorf("Tools() error = %v, want ErrClosed", err)
+	}
+}
+
+func TestHTTPDynamicHeadersAndToken(t *testing.T) {
+	type authKey struct{}
+	var (
+		mu          sync.Mutex
+		authHeaders []string
+		tenantHdrs  []string
+	)
+	base := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return newFixtureServer() }, &sdk.StreamableHTTPOptions{Stateless: true})
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		authHeaders = append(authHeaders, r.Header.Values("Authorization")...)
+		if v := r.Header.Get("X-Tenant"); v != "" {
+			tenantHdrs = append(tenantHdrs, v)
+		}
+		mu.Unlock()
+		base.ServeHTTP(w, r)
+	}))
+	defer hs.Close()
+
+	c, err := Connect(context.Background(), "fx", HTTP(hs.URL,
+		WithBearerToken("static-tok"),
+		WithBearerTokenFunc(func(ctx context.Context) (string, error) {
+			if tok, ok := ctx.Value(authKey{}).(string); ok {
+				return tok, nil
+			}
+			return "", nil
+		}),
+		WithHeaderFunc(func(ctx context.Context) (http.Header, error) {
+			if tok, ok := ctx.Value(authKey{}).(string); ok {
+				return http.Header{"X-Tenant": []string{"t-" + tok}}, nil
+			}
+			return nil, nil
+		}),
+		WithDisableStandaloneSSE(),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tool, err := c.Tool(context.Background(), "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqCtx := context.WithValue(context.Background(), authKey{}, "user42")
+	if out, err := runText(reqCtx, tool, map[string]any{"text": "hi"}); err != nil || out != "echo: hi" {
+		t.Fatalf("echo = %q, %v", out, err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Contains(authHeaders, "Bearer user42") {
+		t.Errorf("Authorization headers = %v, want Bearer user42", authHeaders)
+	}
+	if !slices.Contains(tenantHdrs, "t-user42") {
+		t.Errorf("X-Tenant headers = %v, want t-user42", tenantHdrs)
+	}
+}
+
+func TestStdioTransportBuilders(t *testing.T) {
+	var buf bytes.Buffer
+	base := Stdio("echo", "hello")
+	derived := base.WithEnv("FOO", "bar").WithDir("/tmp").WithStderr(&buf)
+	if len(base.env) != 0 || base.dir != "" {
+		t.Errorf("base transport was mutated: env=%v dir=%q", base.env, base.dir)
+	}
+	if diff := cmp.Diff([]string{"FOO=bar"}, derived.env); diff != "" {
+		t.Errorf("derived env (-want +got):\n%s", diff)
+	}
+	if derived.dir != "/tmp" || derived.stderr != &buf {
+		t.Errorf("derived dir=%q stderr=%v", derived.dir, derived.stderr)
 	}
 }

@@ -39,11 +39,19 @@ text, err := genkit.GenerateText(ctx, g,
 )
 ```
 
-Remote servers use Streamable HTTP:
+Remote servers use Streamable HTTP, with static or per-request headers and tokens:
 
 ```go
 github, err := mcp.Connect(ctx, "github",
 	mcp.HTTP("https://api.githubcopilot.com/mcp/", mcp.WithBearerToken(token)),
+)
+```
+
+Local stdio servers can also set environment variables or a working directory:
+
+```go
+git, err := mcp.Connect(ctx, "git",
+	mcp.Stdio("uvx", "mcp-server-git").WithDir(repo).WithEnv("GIT_PAGER", "cat"),
 )
 ```
 
@@ -93,7 +101,10 @@ tools: [mcp/fs_read_text_file]
 Summarize notes.txt.
 ```
 
-`mcp.LookupClient(g, "fs")` returns a server's client.
+`mcp.LookupClient(g, "fs")` returns a server's client, and `*mcp.MCP` itself
+is an `ai.Toolset` (pass it to `ai.WithTools` for all servers' tools at once).
+Set `Optional: true` or `Lazy: true` on `ServerConfig` for servers that should
+not block startup.
 
 ## Ask the user for input
 
@@ -134,8 +145,8 @@ if err != nil {
 	return err
 }
 
-srv.ServeStdio(ctx)                                                 // a process a client starts
-http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true})) // or over HTTP
+srv.ServeStdio(ctx)                   // a process a client starts
+http.Handle("/mcp", srv.Handler(nil)) // or over Streamable HTTP (stateless by default)
 ```
 
 A tool's hints, declared with `ai.WithHints`, reach clients as its MCP

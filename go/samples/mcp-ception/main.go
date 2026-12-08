@@ -155,9 +155,9 @@ func serveRestaurant(g *genkit.Genkit) string {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Stateless, as MCP spec 2026-07-28 servers are: each request stands
-	// alone, and input requests travel in replies.
-	go http.Serve(l, srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true}))
+	// Stateless by default, as MCP spec 2026-07-28 servers are: each request
+	// stands alone, and input requests travel in replies.
+	go http.Serve(l, srv.Handler(nil))
 	return "http://" + l.Addr().String()
 }
 

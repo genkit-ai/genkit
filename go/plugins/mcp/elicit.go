@@ -53,12 +53,22 @@ func WithElicitation(handler ElicitationHandler) ClientOption {
 // hours later: the interrupt carries all the server needs to continue.
 //
 // This needs a server on MCP spec 2026-07-28 or later, which asks for input
-// in the reply to the call. An earlier server asks with a request of its own,
-// which the handler of [WithElicitation] answers if there is one; otherwise
-// the client declines it. Elicitations while fetching prompts or reading
-// resources are handled the same way, since they cannot be interrupted.
+// in the reply to the call, or a URL elicitation error when
+// [WithURLElicitation] is set. An earlier server asks with a request of its
+// own, which the handler of [WithElicitation] answers if there is one;
+// otherwise the client declines it. Elicitations while fetching prompts or
+// reading resources are handled the same way, since they cannot be interrupted.
 func WithElicitationInterrupts() ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.elicitInterrupts = true })
+}
+
+// WithURLElicitation advertises URL-mode elicitation support to the server in
+// addition to form mode, and turns a server's URL elicitation required error
+// into an elicitation interrupt (with [WithElicitationInterrupts]) or calls
+// the handler of [WithElicitation]. Use it only when your app can display the
+// full URL and get user consent before opening it, as required by the MCP spec.
+func WithURLElicitation() ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.urlElicitation = true })
 }
 
 // elicit answers an elicitation the server sent as a request of its own.
@@ -80,12 +90,14 @@ type elicitationData struct {
 	Tool         string                   `json:"tool"`
 	Requests     map[string]*ElicitParams `json:"requests"`
 	RequestState string                   `json:"requestState,omitempty"`
+	URLRequired  bool                     `json:"urlRequired,omitempty"`
 }
 
 // elicitationResume is the resume data of a restart that answers an
 // elicitation.
 type elicitationResume struct {
 	RequestState string                   `json:"requestState,omitempty"`
+	URLRequired  bool                     `json:"urlRequired,omitempty"`
 	Responses    map[string]*ElicitResult `json:"responses"`
 }
 
@@ -99,11 +111,12 @@ type Elicitation struct {
 	// Tool is the name of the tool, on the server, whose call asks.
 	Tool string
 	// Requests are the requests for input, by a key the server chose.
-	// There is usually one.
+	// There is usually one; use [Elicitation.Request] to read it directly.
 	Requests map[string]*ElicitParams
 
-	part  *ai.Part
-	state string
+	part        *ai.Part
+	state       string
+	urlRequired bool
 }
 
 // ElicitationFrom returns the elicitation that interrupted the tool call of
@@ -119,17 +132,35 @@ func ElicitationFrom(part *ai.Part) (*Elicitation, bool) {
 	}
 	d := data.MCPElicitation
 	return &Elicitation{
-		Server:   d.Server,
-		Tool:     d.Tool,
-		Requests: d.Requests,
-		part:     part,
-		state:    d.RequestState,
+		Server:      d.Server,
+		Tool:        d.Tool,
+		Requests:    d.Requests,
+		part:        part,
+		state:       d.RequestState,
+		urlRequired: d.URLRequired,
 	}, true
+}
+
+// Request returns the sole input request when the server sent only one, or
+// false when there are multiple requests to answer individually with
+// [Elicitation.Respond].
+func (e *Elicitation) Request() (key string, req *ElicitParams, ok bool) {
+	if len(e.Requests) != 1 {
+		return "", nil, false
+	}
+	for k, r := range e.Requests {
+		return k, r, true
+	}
+	return "", nil, false
 }
 
 // Respond answers each request by its key and returns the restart.
 func (e *Elicitation) Respond(results map[string]*ElicitResult) *ai.Part {
-	p, err := e.part.ToToolRestart(elicitationResume{RequestState: e.state, Responses: results})
+	p, err := e.part.ToToolRestart(elicitationResume{
+		RequestState: e.state,
+		URLRequired:  e.urlRequired,
+		Responses:    results,
+	})
 	if err != nil {
 		// ElicitationFrom checked that the part is an interrupted tool
 		// request, the only thing ToToolRestart rejects.
@@ -139,7 +170,8 @@ func (e *Elicitation) Respond(results map[string]*ElicitResult) *ai.Part {
 }
 
 // Accept answers every request with content, the user's input, and returns
-// the restart.
+// the restart. When there is more than one request in [Elicitation.Requests],
+// use [Elicitation.Respond] to supply a separate result per key.
 func (e *Elicitation) Accept(content map[string]any) *ai.Part {
 	return e.answerAll(&ElicitResult{Action: "accept", Content: content})
 }

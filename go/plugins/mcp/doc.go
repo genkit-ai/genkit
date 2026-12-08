@@ -23,9 +23,10 @@
 //
 // # Using MCP servers
 //
-// [Connect] connects to a server and returns a [Client]. A client is an
-// [ai.Toolset]: pass it to [ai.WithTools] and the model gets the server's
-// tools, listed when the generation starts:
+// [Connect] connects to a server and returns a [Client] (use [NewClient] to
+// defer connecting until first use). A client is an [ai.Toolset]: pass it to
+// [ai.WithTools] and the model gets the server's tools, listed when the
+// generation starts:
 //
 //	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
 //	if err != nil {
@@ -35,27 +36,34 @@
 //
 //	text, err := genkit.GenerateText(ctx, g, ai.WithPrompt("What is in notes.txt?"), ai.WithTools(fs))
 //
-// [Stdio] and [Command] start a server as a local process, [HTTP] reaches a
-// remote one over Streamable HTTP, with headers, a token, or OAuth, and any
-// transport of the SDK works too. Each tool's name is prefixed with the
-// server's name, "fs_read_text_file" here, so servers never collide;
-// [WithToolFilter] narrows the tools a model gets, and [Client.Select] takes
-// some of them for one generation.
+// [Stdio] (with [StdioTransport.WithEnv], [StdioTransport.WithDir], and
+// [StdioTransport.WithStderr]) and [Command] start a server as a local
+// process. [HTTP] reaches a remote one over Streamable HTTP, with static or
+// per-request headers and bearer tokens ([WithHeader], [WithHeaderFunc],
+// [WithBearerToken], [WithBearerTokenFunc]), [WithOAuth], or
+// [WithDisableStandaloneSSE], and any transport of the SDK works too. Each
+// tool's name is prefixed with the server's name, "fs_read_text_file" here,
+// so servers never collide; [WithToolFilter] narrows the tools a model gets,
+// [Client.Select] takes some of them for one generation, and [Client.Tool]
+// looks up one tool by its server name for direct calls.
 //
 // A tool's result reaches the model as [WithToolResult] says: by default,
 // each block of its content as a content part of the tool response, and no
 // output. Model plugins deliver content parts; for a model whose plugin does
 // not, use the FoldToolResponseContent middleware. An error result is
 // returned to the model, which can correct the call, as with tool.Fail. A
-// tool's MCP annotations are in its metadata, under "mcp", and become its
-// [ai.ToolHints] with [WithTrustedHints].
+// tool's MCP annotations, title, and _meta are in its metadata, under "mcp",
+// and annotations become its [ai.ToolHints] with [WithTrustedHints]. Use
+// [WithToolCache] and [Client.InvalidateTools] to control tool list caching,
+// [WithToolTimeout] to bound individual calls, and [WithSDKClientOptions] to
+// configure any underlying SDK option (such as protocol extensions).
 //
 // The client also fetches the server's prompts ([Client.GetPrompt],
 // [Client.PromptMessages]), reads its resources ([Client.ReadResource],
 // [Client.Resources]), and subscribes to changes to them
-// ([Client.Subscribe]). It streams the progress the server reports to the
-// generation's stream, logs the server's log messages, and connects again when
-// the connection is lost.
+// ([Client.Subscribe], restored automatically on reconnect). It streams the
+// progress the server reports to the generation's stream, logs the server's
+// log messages, and connects again when the connection is lost.
 //
 // # Elicitation
 //
@@ -64,32 +72,38 @@
 // [WithElicitationInterrupts] interrupts the generation instead, as a Genkit
 // tool that calls tool.Interrupt does: [ElicitationFrom] reads the request
 // from the interrupt, and the restart its methods build resumes the
-// generation, from any process, at any later time.
+// generation, from any process, at any later time. Add [WithURLElicitation]
+// when your app can also show URL-mode authorization prompts.
 //
 // # The plugin
 //
 // The [MCP] plugin connects to servers when Genkit starts and registers their
 // tools under "mcp/", so that a .prompt file, [ai.ToolName], and the
-// Developer UI can name them. Genkit's Close stops the servers.
+// Developer UI can name them. The plugin itself is also an [ai.Toolset], so
+// passing it to [ai.WithTools] offers all servers' tools at once. Set
+// [ServerConfig.Optional] or [ServerConfig.Lazy] for servers that should not
+// block startup. Genkit's Close stops the servers.
 //
-//	g := genkit.MustInit(ctx, genkit.WithPlugins(&mcp.MCP{
+//	mcpPlugin := &mcp.MCP{
 //		Servers: map[string]mcp.ServerConfig{
 //			"fs": {Transport: mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir)},
 //		},
-//	}))
+//	}
+//	g := genkit.MustInit(ctx, genkit.WithPlugins(mcpPlugin))
 //
 // # Serving MCP clients
 //
 // [NewServer] serves what its options name from a Genkit app: tools and flows
-// as MCP tools, prompts as MCP prompts, and resources as MCP resources.
+// as MCP tools, prompts as MCP prompts, and resources as MCP resources. Use
+// [WithSDKServerOptions] to configure underlying SDK options.
 // [Server.ServeStdio] serves a client that starts the app as a process, and
-// [Server.Handler] serves clients over Streamable HTTP.
+// [Server.Handler] serves clients over Streamable HTTP (stateless by default).
 //
 //	srv, err := mcp.NewServer(g, "notes", mcp.ExposeTools(addNote), mcp.ExposeFlows(summarize))
 //	if err != nil {
 //		return err
 //	}
-//	http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true}))
+//	http.Handle("/mcp", srv.Handler(nil))
 //
 // # Names
 //

@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/core/logger"
@@ -42,13 +43,15 @@ type (
 	ElicitResult = sdk.ElicitResult
 	// Implementation names an MCP client or server and its version.
 	Implementation = sdk.Implementation
+	// ClientSession is an active SDK client session with an MCP server.
+	ClientSession = sdk.ClientSession
 )
 
 // ErrClosed is returned by the methods of a [Client] after [Client.Close].
 var ErrClosed = errors.New("mcp: client is closed")
 
 // Client is a connection to one MCP server. It turns the server's tools,
-// prompts, and resources into Genkit ones. It is a [ai.Toolset], so it can be
+// prompts, and resources into Genkit ones. It is an [ai.Toolset], so it can be
 // passed to [ai.WithTools] as is:
 //
 //	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
@@ -72,6 +75,9 @@ type Client struct {
 	opts      *clientOptions
 	sdkClient *sdk.Client
 
+	// plugin is non-nil when this client is managed by an [MCP] plugin.
+	plugin *MCP
+
 	mu      sync.Mutex
 	session *sdk.ClientSession
 	// connecting is the connection attempt in progress, if any. It runs
@@ -80,8 +86,9 @@ type Client struct {
 	connecting *connectAttempt
 	closed     bool
 	// tools caches the server's tools while the server notifies changes to
-	// them; nil when nothing is cached.
-	tools []*sdk.Tool
+	// them or while toolsExpiry has not passed; nil when nothing is cached.
+	tools       []*sdk.Tool
+	toolsExpiry time.Time
 	// toolsChanges counts the server's notices that its tools changed, so
 	// that a list fetched before a notice is not kept.
 	toolsChanges uint64
@@ -92,6 +99,17 @@ type Client struct {
 
 type toolset = ai.Toolset
 
+// NewClient constructs a [Client] for the MCP server that transport reaches
+// without connecting yet. The client connects lazily on first use (such as
+// [Client.Tools], [Client.Tool], or [Client.GetPrompt]). Use [Connect] to
+// connect eagerly and fail fast when the server is unreachable.
+//
+// The client owns its connection once established: call [Client.Close] when
+// done with it.
+func NewClient(name string, transport Transport, opts ...ClientOption) (*Client, error) {
+	return newClient(name, transport, opts, nil)
+}
+
 // Connect connects to the MCP server that transport reaches and returns a
 // client for it. name identifies the server: it prefixes the names of the
 // server's tools (see [WithToolPrefix]) and appears in errors and logs.
@@ -100,7 +118,7 @@ type toolset = ai.Toolset
 //
 // The client owns the connection: call [Client.Close] when done with it.
 func Connect(ctx context.Context, name string, transport Transport, opts ...ClientOption) (*Client, error) {
-	c, err := newClient(name, transport, opts)
+	c, err := newClient(name, transport, opts, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +128,7 @@ func Connect(ctx context.Context, name string, transport Transport, opts ...Clie
 	return c, nil
 }
 
-func newClient(name string, transport Transport, opts []ClientOption) (*Client, error) {
+func newClient(name string, transport Transport, opts []ClientOption, plugin *MCP) (*Client, error) {
 	if name == "" {
 		return nil, errors.New("mcp: a server name is required")
 	}
@@ -119,10 +137,11 @@ func newClient(name string, transport Transport, opts []ClientOption) (*Client, 
 	}
 	o := &clientOptions{}
 	for _, opt := range opts {
-		opt.applyClient(o)
+		if opt != nil {
+			opt.applyClient(o)
+		}
 	}
-	c := &Client{name: name, transport: transport, opts: o}
-	c.toolset = ai.NewToolset(name, c.Tools)
+	c := &Client{name: name, transport: transport, opts: o, plugin: plugin}
 	c.sdkClient = sdk.NewClient(o.implementation(), c.sdkOptions())
 	return c, nil
 }
@@ -132,11 +151,18 @@ func newClient(name string, transport Transport, opts []ClientOption) (*Client, 
 func (c *Client) sdkOptions() *sdk.ClientOptions {
 	o := c.opts
 	so := &sdk.ClientOptions{
+		// Explicitly empty so the SDK does not advertise the deprecated
+		// "roots" capability by default.
+		Capabilities: &sdk.ClientCapabilities{},
 		ToolListChangedHandler: func(ctx context.Context, _ *sdk.ToolListChangedRequest) {
 			c.mu.Lock()
 			c.tools = nil
+			c.toolsExpiry = time.Time{}
 			c.toolsChanges++
 			c.mu.Unlock()
+			if c.plugin != nil {
+				go c.plugin.refreshClient(context.WithoutCancel(ctx), c)
+			}
 		},
 		ResourceUpdatedHandler: func(ctx context.Context, req *sdk.ResourceUpdatedNotificationRequest) {
 			c.subs.notify(ctx, req.Params.URI)
@@ -152,11 +178,20 @@ func (c *Client) sdkOptions() *sdk.ClientOptions {
 		so.ElicitationHandler = func(ctx context.Context, req *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
 			return c.elicit(ctx, req.Params)
 		}
+		if o.urlElicitation {
+			so.Capabilities.Elicitation = &sdk.ElicitationCapabilities{
+				Form: &sdk.FormElicitationCapabilities{},
+				URL:  &sdk.URLElicitationCapabilities{},
+			}
+		}
 	}
 	if o.elicitInterrupts {
 		// Input requests are handled by the client itself, so that an
 		// elicitation can interrupt the tool call (see callTool).
 		so.MultiRoundTrip = &sdk.MultiRoundTripOptions{Disabled: true}
+	}
+	for _, fn := range o.sdkOpts {
+		fn(so)
 	}
 	return so
 }
@@ -165,9 +200,9 @@ func (c *Client) sdkOptions() *sdk.ClientOptions {
 func (c *Client) Name() string { return c.name }
 
 // Session returns the SDK session of the client, connecting if the
-// connection was lost, for what this package does not cover. Do not close it:
-// close the client.
-func (c *Client) Session(ctx context.Context) (*sdk.ClientSession, error) {
+// connection was lost or not yet established, for what this package does not
+// cover. Do not close it: close the client.
+func (c *Client) Session(ctx context.Context) (*ClientSession, error) {
 	return c.connectedSession(ctx)
 }
 
@@ -184,16 +219,35 @@ func (c *Client) Instructions(ctx context.Context) (string, error) {
 	return "", nil
 }
 
+// InvalidateTools clears the client's cached tool list so the next call
+// fetches tools from the server again.
+func (c *Client) InvalidateTools() {
+	c.mu.Lock()
+	c.tools = nil
+	c.toolsExpiry = time.Time{}
+	c.toolsChanges++
+	c.mu.Unlock()
+}
+
 // Close closes the connection to the server; for a server process, it stops
-// the process. It does not wait for a connection being made, which is closed
-// once it is made. Close is idempotent.
+// the process. It cancels any connection attempt in progress without waiting
+// for it, and closes that connection if it finishes anyway. Close is
+// idempotent.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	s := c.session
+	var cancelDial context.CancelFunc
+	if c.connecting != nil {
+		cancelDial = c.connecting.cancel
+	}
 	c.session = nil
 	c.closed = true
 	c.tools = nil
+	c.toolsExpiry = time.Time{}
 	c.mu.Unlock()
+	if cancelDial != nil {
+		cancelDial()
+	}
 	if s == nil {
 		return nil
 	}
@@ -205,7 +259,8 @@ func (c *Client) Close() error {
 
 // connectAttempt is a connection attempt that calls wait for.
 type connectAttempt struct {
-	done chan struct{}
+	done   chan struct{}
+	cancel context.CancelFunc
 	// err is the attempt's error, set before done is closed.
 	err error
 	// abandoned reports that the attempt failed because the context of the
@@ -239,37 +294,42 @@ func (c *Client) connectedSession(ctx context.Context) (*sdk.ClientSession, erro
 			}
 			continue
 		}
-		a := &connectAttempt{done: make(chan struct{})}
+		dialCtx, cancel := context.WithCancel(ctx)
+		a := &connectAttempt{done: make(chan struct{}), cancel: cancel}
 		c.connecting = a
 		c.mu.Unlock()
-		return c.connect(ctx, a)
+		return c.connect(ctx, dialCtx, a)
 	}
 }
 
 // connect makes the connection attempt a, which connectedSession started.
-func (c *Client) connect(ctx context.Context, a *connectAttempt) (*sdk.ClientSession, error) {
+func (c *Client) connect(callerCtx, dialCtx context.Context, a *connectAttempt) (*sdk.ClientSession, error) {
+	defer a.cancel()
 	defer close(a.done)
-	s, err := c.sdkClient.Connect(ctx, c.transport, nil)
+	s, err := c.sdkClient.Connect(dialCtx, c.transport, nil)
 	c.mu.Lock()
 	c.connecting = nil
 	closed := c.closed
 	if err == nil && !closed {
 		c.session = s
 		c.tools = nil
+		c.toolsExpiry = time.Time{}
 	}
 	c.mu.Unlock()
 	switch {
-	case err != nil:
-		a.err = fmt.Errorf("mcp: connect to server %q: %w", c.name, err)
-		a.abandoned = ctx.Err() != nil
-		return nil, a.err
 	case closed:
-		// The client was closed while it connected.
-		_ = s.Close()
+		if s != nil {
+			_ = s.Close()
+		}
 		a.err = ErrClosed
 		return nil, ErrClosed
+	case err != nil:
+		a.err = fmt.Errorf("mcp: connect to server %q: %w", c.name, err)
+		a.abandoned = callerCtx.Err() != nil
+		return nil, a.err
 	}
-	ctx = context.WithoutCancel(ctx)
+	c.resubscribe(dialCtx, s)
+	bgCtx := context.WithoutCancel(callerCtx)
 	go func() {
 		// Forget the session when its connection ends, so that the next
 		// call connects again.
@@ -279,10 +339,11 @@ func (c *Client) connect(ctx context.Context, a *connectAttempt) (*sdk.ClientSes
 		if lost {
 			c.session = nil
 			c.tools = nil
+			c.toolsExpiry = time.Time{}
 		}
 		c.mu.Unlock()
 		if lost {
-			logger.Warn(ctx, "MCP server connection lost; reconnecting on next use", "server", c.name, "error", err)
+			logger.Warn(bgCtx, "MCP server connection lost; reconnecting on next use", "server", c.name, "error", err)
 		}
 	}()
 	return s, nil
@@ -297,6 +358,7 @@ func (c *Client) dropSession(s *sdk.ClientSession, err error) {
 	if c.session == s {
 		c.session = nil
 		c.tools = nil
+		c.toolsExpiry = time.Time{}
 	}
 	c.mu.Unlock()
 }
@@ -356,9 +418,14 @@ type clientOptions struct {
 	result           ToolResultFunc
 	elicit           ElicitationHandler
 	elicitInterrupts bool
+	urlElicitation   bool
 	meta             func(context.Context) map[string]any
 	impl             *Implementation
 	trustHints       bool
+	toolCache        time.Duration
+	hasToolCache     bool
+	toolTimeout      time.Duration
+	sdkOpts          []func(*sdk.ClientOptions)
 }
 
 func (o *clientOptions) implementation() *Implementation {
@@ -378,6 +445,9 @@ func (f clientOptionFunc) applyClient(o *clientOptions) { f(o) }
 //	mcp.WithToolFilter(mcp.AllowTools("read_text_file", "list_directory"))
 func WithToolFilter(filter ToolFilter) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
+		if filter == nil {
+			return
+		}
 		if prev := o.filter; prev != nil {
 			o.filter = func(ctx context.Context, t *Tool) bool { return prev(ctx, t) && filter(ctx, t) }
 			return
@@ -413,6 +483,25 @@ func WithToolResult(fn ToolResultFunc) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.result = fn })
 }
 
+// WithToolCache configures how long the client caches the server's tool list.
+// By default, the client caches indefinitely when the server advertises
+// list_changed notifications, and otherwise honors any Cacheable TTL returned
+// by the server. A positive ttl caches the tool list for up to ttl (even on
+// stateless servers that do not send list_changed or a TTL); a negative ttl
+// disables caching altogether.
+func WithToolCache(ttl time.Duration) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) {
+		o.toolCache = ttl
+		o.hasToolCache = true
+	})
+}
+
+// WithToolTimeout sets a per-call timeout for each MCP tool invocation. A
+// non-positive duration leaves calls bounded only by the caller's context.
+func WithToolTimeout(d time.Duration) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) { o.toolTimeout = d })
+}
+
 // WithRequestMeta adds the metadata fn returns to the _meta of each request
 // to the server: tool calls, prompt fetches, and resource reads. ctx is the
 // request's, so fn can pass on, for example, a trace or tenant ID.
@@ -424,6 +513,19 @@ func WithRequestMeta(fn func(ctx context.Context) map[string]any) ClientOption {
 // defaults to "genkit".
 func WithClientInfo(impl *Implementation) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.impl = impl })
+}
+
+// WithSDKClientOptions customizes the underlying official SDK's
+// [sdk.ClientOptions] before the client is created, for capabilities or
+// features not covered directly by this package (such as MCP extensions,
+// keepalive, or future protocol options). Repeating the option applies each
+// function in order.
+func WithSDKClientOptions(fn func(*sdk.ClientOptions)) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) {
+		if fn != nil {
+			o.sdkOpts = append(o.sdkOpts, fn)
+		}
+	})
 }
 
 // meta returns the _meta to send with a request.

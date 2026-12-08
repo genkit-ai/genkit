@@ -109,6 +109,9 @@ func (c *Client) PromptMessages(name string) func(context.Context, map[string]an
 	return func(ctx context.Context, input map[string]any) ([]*ai.Message, error) {
 		args := make(map[string]string, len(input))
 		for k, v := range input {
+			if v == nil {
+				continue
+			}
 			if s, ok := v.(string); ok {
 				args[k] = s
 				continue

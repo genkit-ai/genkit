@@ -1335,15 +1335,17 @@ instead of `github.com/mark3labs/mcp-go`, and its API is new.
 | `client.Disconnect()` | `client.Close()` |
 | `mcp.NewMCPHost(g, mcp.MCPHostOptions{MCPServers: ...})` | the `mcp.MCP` plugin, with `Servers` |
 | `host.Connect`, `host.Disconnect` | `(*mcp.MCP).Connect`, `(*mcp.MCP).Disconnect` |
-| `host.GetActiveTools(ctx, g)` | tools named `mcp/<server>_<tool>`, or `ai.WithTools(mcp.LookupClient(g, name))` |
+| `host.GetActiveTools(ctx, g)` | `ai.WithTools(mcpPlugin)`, `ai.WithTools(mcp.LookupClient(g, name))`, or `ai.ToolName("mcp/<server>_<tool>")` |
 | `mcp.NewMCPServer(g, mcp.MCPServerOptions{Name: n})` | `mcp.NewServer(g, n, mcp.ExposeTools(...))` |
 | `server.ServeStdio()` | `server.ServeStdio(ctx)` |
-| `server.GetServer()` wrapped in an mcp-go HTTP server | `server.Handler(opts)` |
+| `server.GetServer()` wrapped in an mcp-go HTTP server | `server.Handler(nil)` (stateless Streamable HTTP by default) |
 
 Behavior changes:
 
 - `Connect` fails when the server cannot be started or reached, instead of
-  returning a client that fails later.
+  returning a client that fails later. Use `NewClient` (or `ServerConfig.Lazy` /
+  `ServerConfig.Optional` on the plugin) to defer or tolerate unavailable
+  servers.
 - Tool names are `<server>_<tool>`, made safe for every model provider.
 - A tool's result reaches the model as content parts, one for each block of
   the result, with no output, as in Genkit JS. It is not the JSON of the

@@ -18,12 +18,16 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/google/go-cmp/cmp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // clientTool returns the tool of a fixture client named name on the server.
@@ -182,5 +186,172 @@ func TestToolProgressStreams(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"step 1", "step 2"}, progress); diff != "" {
 		t.Errorf("progress chunks (-want +got):\n%s", diff)
+	}
+}
+
+func TestClientToolAndSelectFailFast(t *testing.T) {
+	ctx := context.Background()
+	c := connect(t, WithToolFilter(DenyTools("fail")))
+
+	echo, err := c.Tool(ctx, "echo")
+	if err != nil {
+		t.Fatalf("Tool(echo): %v", err)
+	}
+	if out, err := runText(ctx, echo, map[string]any{"text": "direct"}); err != nil || out != "echo: direct" {
+		t.Errorf("direct echo = %q, %v", out, err)
+	}
+	if _, err := c.Tool(ctx, "does_not_exist"); err == nil || !strings.Contains(err.Error(), "does_not_exist") {
+		t.Errorf("Tool(does_not_exist) error = %v, want missing tool error", err)
+	}
+	if _, err := c.Tool(ctx, "fail"); err == nil || !strings.Contains(err.Error(), "fail") {
+		t.Errorf("Tool(filtered out) error = %v, want missing tool error", err)
+	}
+	if _, err := c.Select("echo", "typo").Tools(ctx); err == nil || !strings.Contains(err.Error(), "typo") {
+		t.Errorf("Select(echo, typo) error = %v, want error naming typo", err)
+	}
+}
+
+func TestToolCacheTTLAndInvalidate(t *testing.T) {
+	ctx := context.Background()
+
+	// Stateless server (ListChanged: false, TTLMs: 0): WithToolCache caches it,
+	// and InvalidateTools clears the cache.
+	var listCalls atomic.Int32
+	srv := sdk.NewServer(&sdk.Implementation{Name: "stateless", Version: "v1"}, &sdk.ServerOptions{
+		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{ListChanged: false}},
+	})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "tools/list" {
+				listCalls.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	sdk.AddTool(srv, &sdk.Tool{Name: "ping"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil, nil
+	})
+
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "s", tr, WithToolCache(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := listCalls.Load(); got != 1 {
+		t.Errorf("tools/list calls with WithToolCache(1m) = %d, want 1", got)
+	}
+
+	c.InvalidateTools()
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := listCalls.Load(); got != 2 {
+		t.Errorf("tools/list calls after InvalidateTools = %d, want 2", got)
+	}
+
+	// Negative WithToolCache disables caching even when ListChanged is true.
+	var liveCalls atomic.Int32
+	liveSrv := sdk.NewServer(&sdk.Implementation{Name: "live", Version: "v1"}, nil)
+	liveSrv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "tools/list" {
+				liveCalls.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	sdk.AddTool(liveSrv, &sdk.Tool{Name: "ping"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil, nil
+	})
+	liveTr, _ := serving(t, liveSrv)
+	cNoCache, err := Connect(ctx, "live", liveTr, WithToolCache(-1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cNoCache.Close()
+	if _, err := cNoCache.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cNoCache.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := liveCalls.Load(); got != 2 {
+		t.Errorf("tools/list calls with WithToolCache(-1) = %d, want 2", got)
+	}
+}
+
+func TestToolTimeout(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "slow", Version: "v1"}, nil)
+	sdk.AddTool(srv, &sdk.Tool{Name: "hang"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return &sdk.CallToolResult{}, nil, nil
+		}
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "slow", tr, WithToolTimeout(30*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tl, err := c.Tool(ctx, "hang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tl.RunRaw(ctx, map[string]any{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("hang error = %v, want DeadlineExceeded", err)
+	}
+}
+
+func TestToolOutputSchemaAndMetaPreserved(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "rich", Version: "v1"}, nil)
+	srv.AddTool(&sdk.Tool{
+		Name:         "widget",
+		Title:        "Widget Builder",
+		Description:  "Builds a widget.",
+		InputSchema:  map[string]any{"type": "object"},
+		OutputSchema: map[string]any{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}},
+		Meta:         sdk.Meta{"ui": map[string]any{"resourceUri": "ui://widget"}},
+	}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{StructuredContent: map[string]any{"id": 1}}, nil
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "rich", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tl, err := c.Tool(ctx, "widget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := tl.Definition()
+	if def.OutputSchema == nil || def.OutputSchema["type"] != "object" {
+		t.Errorf("OutputSchema = %v, want object schema", def.OutputSchema)
+	}
+	if _, hasDialect := def.OutputSchema["$schema"]; hasDialect {
+		t.Errorf("OutputSchema kept $schema: %v", def.OutputSchema)
+	}
+	md, _ := def.Metadata[metadataKey].(map[string]any)
+	if md["title"] != "Widget Builder" {
+		t.Errorf("metadata title = %v, want Widget Builder", md["title"])
+	}
+	meta, _ := md["_meta"].(map[string]any)
+	if meta["ui"] == nil {
+		t.Errorf("metadata _meta = %v, want ui", meta)
 	}
 }

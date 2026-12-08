@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,9 +79,10 @@ type serverOptions struct {
 	instructions string
 	all          bool
 	tools        []ai.ToolArg
-	flows        []core.AnyAction
-	prompts      []core.AnyAction
+	flows        []core.AnyFlow
+	prompts      []ai.AnyPrompt
 	resources    []*ai.Resource
+	sdkOpts      []func(*sdk.ServerOptions)
 }
 
 type serverOptionFunc func(*serverOptions)
@@ -96,14 +98,15 @@ func ExposeTools(tools ...ai.ToolArg) ServerOption {
 
 // ExposeFlows serves flows as MCP tools, named and described as the flows
 // are. A flow without a description is described by its name.
-func ExposeFlows(flows ...core.AnyAction) ServerOption {
+func ExposeFlows(flows ...core.AnyFlow) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.flows = append(o.flows, flows...) })
 }
 
-// ExposePrompts serves prompts, as [genkit.DefinePrompt] returns them, as MCP
+// ExposePrompts serves prompts, as [genkit.DefinePrompt],
+// [genkit.DefineDataPrompt], or [genkit.LookupPrompt] return them, as MCP
 // prompts. Their input fields become the prompt's arguments, which MCP
 // clients send as strings: they are converted to the field's type.
-func ExposePrompts(prompts ...core.AnyAction) ServerOption {
+func ExposePrompts(prompts ...ai.AnyPrompt) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.prompts = append(o.prompts, prompts...) })
 }
 
@@ -114,8 +117,9 @@ func ExposeResources(resources ...*ai.Resource) ServerOption {
 }
 
 // ExposeAll serves everything registered with g when [NewServer] is called:
-// tools, flows, prompts, and resources. Prefer naming what to serve, so that
-// what clients can run does not grow with the app unnoticed.
+// tools (excluding upstream "mcp/" client tools), flows, prompts, and
+// resources. Prefer naming what to serve, so that what clients can run does
+// not grow with the app unnoticed.
 func ExposeAll() ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.all = true })
 }
@@ -133,13 +137,41 @@ func WithInstructions(text string) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.instructions = text })
 }
 
+// WithSDKServerOptions customizes the underlying official SDK's
+// [sdk.ServerOptions] before the server is created, for capabilities or
+// features not covered directly by this package (such as MCP extensions,
+// SetCacheable, CompletionHandler, SubscribeHandler, or future protocol
+// options). Repeating the option applies each function in order.
+func WithSDKServerOptions(fn func(*sdk.ServerOptions)) ServerOption {
+	return serverOptionFunc(func(o *serverOptions) {
+		if fn != nil {
+			o.sdkOpts = append(o.sdkOpts, fn)
+		}
+	})
+}
+
+// isNil reports whether v is nil or a typed nil pointer/interface/func/map/slice.
+func isNil(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		return rv.IsNil()
+	}
+	return false
+}
+
 // NewServer returns a server named name that serves what opts expose from g.
-// It fails if an option names something that is not registered, or that is
-// not what the option takes, such as a tool passed as a flow.
+// It fails if an option is nil, names a tool that is not registered, or
+// exposes two tools with the same MCP name.
 func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, error) {
 	o := &serverOptions{}
 	for _, opt := range opts {
-		opt.applyServer(o)
+		if opt != nil {
+			opt.applyServer(o)
+		}
 	}
 	impl := o.impl
 	if impl == nil {
@@ -149,7 +181,13 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 		return nil, errors.New("mcp: a server name is required")
 	}
 	if o.all {
+		if g == nil {
+			return nil, errors.New("mcp: ExposeAll requires a non-nil Genkit instance")
+		}
 		for _, t := range genkit.ListTools(g) {
+			if strings.HasPrefix(t.Name(), provider+"/") {
+				continue
+			}
 			o.tools = append(o.tools, t)
 		}
 		o.flows = append(o.flows, genkit.ListFlows(g)...)
@@ -163,16 +201,18 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 	// are of interest to the app.
 	sdkLogger := slog.New(minLevelHandler{min: slog.LevelWarn, Handler: slog.Default().Handler()})
 	sopts := &sdk.ServerOptions{Instructions: o.instructions, Logger: sdkLogger}
-	if slices.ContainsFunc(o.tools, func(t ai.ToolArg) bool { _, ok := t.(ai.Toolset); return ok }) {
+	if slices.ContainsFunc(o.tools, func(t ai.ToolArg) bool { _, ok := t.(ai.Toolset); return ok && !isNil(t) }) {
 		// The SDK declares tools only once one is added, and the tools of
 		// toolsets are never added: they are listed for each request. The
 		// server learns of a change to a toolset only when a client lists
 		// tools again, so it does not promise to notify changes: clients
 		// must not keep a list of its tools.
 		sopts.Capabilities = &sdk.ServerCapabilities{
-			Logging: &sdk.LoggingCapabilities{},
-			Tools:   &sdk.ToolCapabilities{ListChanged: false},
+			Tools: &sdk.ToolCapabilities{ListChanged: false},
 		}
+	}
+	for _, fn := range o.sdkOpts {
+		fn(sopts)
 	}
 	s := &Server{
 		g:      g,
@@ -193,6 +233,10 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 		s.srv.AddTool(t, h)
 	}
 	for _, arg := range o.tools {
+		if isNil(arg) {
+			errs = append(errs, errors.New("mcp: ExposeTools: nil tool"))
+			continue
+		}
 		switch arg := arg.(type) {
 		case ai.Toolset:
 			s.toolsets = append(s.toolsets, arg)
@@ -200,6 +244,10 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 			mt, h := toolHandler(arg)
 			addTool("tool", arg.Name(), mt, h)
 		default:
+			if g == nil {
+				errs = append(errs, fmt.Errorf("mcp: cannot look up tool %q with a nil Genkit instance", arg.Name()))
+				continue
+			}
 			t := genkit.LookupTool(g, arg.Name())
 			if t == nil {
 				errs = append(errs, fmt.Errorf("mcp: no tool named %q is registered", arg.Name()))
@@ -210,16 +258,16 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 		}
 	}
 	for _, f := range o.flows {
-		if f == nil || f.Desc().Type != core.ActionTypeFlow {
-			errs = append(errs, fmt.Errorf("mcp: ExposeFlows: %s is not a flow", describeAction(f)))
+		if isNil(f) {
+			errs = append(errs, errors.New("mcp: ExposeFlows: nil flow"))
 			continue
 		}
 		mt, h := flowHandler(f)
 		addTool("flow", f.Name(), mt, h)
 	}
 	for _, p := range o.prompts {
-		if p == nil || p.Desc().Type != core.ActionTypeExecutablePrompt {
-			errs = append(errs, fmt.Errorf("mcp: ExposePrompts: %s is not a prompt", describeAction(p)))
+		if isNil(p) {
+			errs = append(errs, errors.New("mcp: ExposePrompts: nil prompt"))
 			continue
 		}
 		s.srv.AddPrompt(promptHandler(p))
@@ -253,13 +301,6 @@ func (h minLevelHandler) WithGroup(name string) slog.Handler {
 	return minLevelHandler{Handler: h.Handler.WithGroup(name), min: h.min}
 }
 
-func describeAction(a core.AnyAction) string {
-	if a == nil {
-		return "nil"
-	}
-	return fmt.Sprintf("%s %q", a.Desc().Type, a.Name())
-}
-
 // SDK returns the SDK server, for what this package does not cover, such as
 // adding a tool written against the SDK.
 func (s *Server) SDK() *sdk.Server { return s.srv }
@@ -282,19 +323,20 @@ func (s *Server) Run(ctx context.Context, transport Transport) error {
 type HTTPHandlerOptions = sdk.StreamableHTTPOptions
 
 // Handler returns an HTTP handler that serves clients over the Streamable
-// HTTP transport of the MCP spec. opts may be nil. Set Stateless for a
-// server behind a load balancer or on a platform that scales to zero, such
-// as Cloud Run: each request then stands alone. A tool added through
-// [Server.SDK] that asks the client for input reaches clients on MCP spec
-// 2026-07-28 in the reply to the call, which [WithElicitationInterrupts]
-// turns into an interrupt, only from a stateless handler; a stateful one asks
-// with a request of its own.
+// HTTP transport of the MCP spec. When opts is nil, it defaults to stateless
+// mode (Stateless: true), which works behind load balancers, scales to zero
+// on platforms such as Cloud Run, and lets MCP spec 2026-07-28 clients handle
+// input requests (elicitations) in tool call replies. Pass an explicit
+// [&HTTPHandlerOptions{Stateless: false}] for stateful sessions.
 //
-//	http.Handle("/mcp", srv.Handler(&mcp.HTTPHandlerOptions{Stateless: true}))
+//	http.Handle("/mcp", srv.Handler(nil))
 //
 // To require authorization, wrap the handler in the SDK's
 // auth.RequireBearerToken.
 func (s *Server) Handler(opts *HTTPHandlerOptions) http.Handler {
+	if opts == nil {
+		opts = &HTTPHandlerOptions{Stateless: true}
+	}
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s.srv }, opts)
 }
 
@@ -359,14 +401,31 @@ func (s *Server) serveToolsets(next sdk.MethodHandler) sdk.MethodHandler {
 			if !ok || cr.Params == nil || s.static[cr.Params.Name] {
 				return next(ctx, method, req)
 			}
-			tools, err := s.toolsetTools(ctx)
-			if err != nil {
-				return nil, err
-			}
-			for _, t := range tools {
-				if t.tool.Name == cr.Params.Name {
-					return t.handler(ctx, cr)
+			// Check each toolset in order and stop as soon as one provides
+			// the requested tool, so one slow or failing upstream does not
+			// block calls to another.
+			var firstErr error
+			for _, ts := range s.toolsets {
+				tools, err := ts.Tools(ctx)
+				if err != nil {
+					logger.Warn(ctx, "toolset failed while resolving tool call", "toolset", ts.Name(), "tool", cr.Params.Name, "error", err)
+					if firstErr == nil {
+						firstErr = fmt.Errorf("mcp: toolset %q: %w", ts.Name(), err)
+					}
+					continue
 				}
+				for _, t := range tools {
+					if isNil(t) {
+						continue
+					}
+					if mcpToolName(t.Name()) == cr.Params.Name {
+						_, h := toolHandler(t)
+						return h(ctx, cr)
+					}
+				}
+			}
+			if firstErr != nil {
+				return nil, firstErr
 			}
 		}
 		return next(ctx, method, req)
@@ -391,6 +450,9 @@ func (s *Server) toolsetTools(ctx context.Context) ([]servedTool, error) {
 			return nil, fmt.Errorf("mcp: toolset %q: %w", ts.Name(), err)
 		}
 		for _, t := range tools {
+			if isNil(t) {
+				continue
+			}
 			mt, h := toolHandler(t)
 			if s.static[mt.Name] || seen[mt.Name] {
 				logger.Warn(ctx, "leaving out toolset tool whose MCP name is taken", "toolset", ts.Name(), "tool", t.Name(), "mcpName", mt.Name)
@@ -404,9 +466,15 @@ func (s *Server) toolsetTools(ctx context.Context) ([]servedTool, error) {
 }
 
 // mcpToolName returns the MCP name of a Genkit tool or flow: MCP tool names
-// may not contain "/".
+// allow letters, digits, "_", "-", and "." only.
 func mcpToolName(name string) string {
-	return strings.ReplaceAll(name, "/", "_")
+	b := []byte(name)
+	for i, ch := range b {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' || ch == '-' || ch == '.') {
+			b[i] = '_'
+		}
+	}
+	return string(b)
 }
 
 // inputField is the field that holds the input of a tool or flow whose input
@@ -464,7 +532,20 @@ func decodeArguments(raw json.RawMessage, wrapped bool) (any, error) {
 func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 	def := t.Definition()
 	in, wrapped := objectSchema(def.InputSchema)
-	mt := &sdk.Tool{Name: mcpToolName(def.Name), Description: def.Description, InputSchema: in, Annotations: annotationsFromHints(def.Hints())}
+	mt := &sdk.Tool{
+		Name:        mcpToolName(def.Name),
+		Description: def.Description,
+		InputSchema: in,
+		Annotations: annotationsFromHints(def.Hints()),
+	}
+	if md, ok := def.Metadata[metadataKey].(map[string]any); ok {
+		if title, ok := md["title"].(string); ok {
+			mt.Title = title
+		}
+		if rawMeta, ok := md["_meta"].(map[string]any); ok && len(rawMeta) > 0 {
+			mt.Meta = sdk.Meta(maps.Clone(rawMeta))
+		}
+	}
 	if isObjectSchema(def.OutputSchema) {
 		mt.OutputSchema = def.OutputSchema
 	}
@@ -487,12 +568,18 @@ func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 			}
 			return errorResult(err), nil
 		}
-		return toolResult(ctx, mt, resp.Output, resp.Content), nil
+		var passthroughStruct any
+		if resp.Output == nil {
+			if md, ok := resp.Metadata[metadataKey].(map[string]any); ok {
+				passthroughStruct = md["structuredContent"]
+			}
+		}
+		return toolResult(ctx, mt, resp.Output, passthroughStruct, resp.Content), nil
 	}
 }
 
 // flowHandler returns the MCP tool and handler that serve the flow f.
-func flowHandler(f core.AnyAction) (*sdk.Tool, sdk.ToolHandler) {
+func flowHandler(f core.AnyFlow) (*sdk.Tool, sdk.ToolHandler) {
 	desc := f.Desc()
 	in, wrapped := objectSchema(desc.InputSchema)
 	description := desc.Description
@@ -522,7 +609,7 @@ func flowHandler(f core.AnyAction) (*sdk.Tool, sdk.ToolHandler) {
 				return errorResult(err), nil
 			}
 		}
-		return toolResult(ctx, mt, out, nil), nil
+		return toolResult(ctx, mt, out, nil, nil), nil
 	}
 }
 
@@ -533,13 +620,20 @@ func errorResult(err error) *sdk.CallToolResult {
 
 // toolResult converts the output and content of a Genkit tool or flow, served
 // as the MCP tool mt, to an MCP tool result: the output as text, and as
-// structured content when it is an object, followed by the content. A tool
-// that declares an output schema must return structured content, so an
+// structured content when it is an object, followed by the content. When
+// output is nil and passthroughStruct is set (as when proxying an upstream MCP
+// tool in ContentResult mode), passthroughStruct becomes StructuredContent. A
+// tool that declares an output schema must return structured content, so an
 // output that is not an object is reported as an error.
-func toolResult(ctx context.Context, mt *sdk.Tool, output any, content []*ai.Part) *sdk.CallToolResult {
+func toolResult(ctx context.Context, mt *sdk.Tool, output, passthroughStruct any, content []*ai.Part) *sdk.CallToolResult {
 	res := &sdk.CallToolResult{Content: []sdk.Content{}}
 	switch v := output.(type) {
 	case nil:
+		if passthroughStruct != nil {
+			if b, err := json.Marshal(passthroughStruct); err == nil && bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")) {
+				res.StructuredContent = json.RawMessage(b)
+			}
+		}
 	case string:
 		res.Content = append(res.Content, &sdk.TextContent{Text: v})
 	default:
@@ -571,7 +665,7 @@ func toolResult(ctx context.Context, mt *sdk.Tool, output any, content []*ai.Par
 
 // promptHandler returns the MCP prompt and handler that serve the Genkit
 // prompt p.
-func promptHandler(p core.AnyAction) (*sdk.Prompt, sdk.PromptHandler) {
+func promptHandler(p ai.AnyPrompt) (*sdk.Prompt, sdk.PromptHandler) {
 	desc := p.Desc()
 	props, _ := desc.InputSchema["properties"].(map[string]any)
 	required := map[string]bool{}
@@ -634,10 +728,32 @@ func promptHandler(p core.AnyAction) (*sdk.Prompt, sdk.PromptHandler) {
 	}
 }
 
+// schemaFieldType returns the primary JSON Schema type of field, handling both
+// string types ("integer") and nullable arrays (["integer", "null"]).
+func schemaFieldType(field map[string]any) string {
+	switch t := field["type"].(type) {
+	case string:
+		return t
+	case []any:
+		for _, item := range t {
+			if s, ok := item.(string); ok && s != "null" {
+				return s
+			}
+		}
+	case []string:
+		for _, s := range t {
+			if s != "null" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 // argumentValue converts the string value of a prompt argument to the type
 // of its input field, keeping it a string when it does not parse as one.
 func argumentValue(v string, field map[string]any) any {
-	switch t, _ := field["type"].(string); t {
+	switch schemaFieldType(field) {
 	case "integer":
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			return n

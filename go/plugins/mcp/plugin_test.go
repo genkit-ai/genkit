@@ -21,6 +21,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -212,5 +213,132 @@ func TestPluginToolInGenerateByName(t *testing.T) {
 	}
 	if want := "echo: by name"; got != want {
 		t.Errorf("GenerateText() = %q, want %q", got, want)
+	}
+}
+
+func TestPluginAsToolset(t *testing.T) {
+	ctx := context.Background()
+	tr1, _ := serving(t, newFixtureServer())
+	tr2, _ := serving(t, newFixtureServer())
+	g, m := initWithPlugin(t, map[string]ServerConfig{
+		"a": {Transport: tr1, Options: []ClientOption{WithToolFilter(AllowTools("echo"))}},
+		"b": {Transport: tr2, Options: []ClientOption{WithToolFilter(AllowTools("weather"))}},
+	})
+	// Resolve one tool via registry first, then pass *MCP as a toolset:
+	// there must be no conflict and models see bare names.
+	if genkit.LookupTool(g, "mcp/a_echo") == nil {
+		t.Fatal("LookupTool(mcp/a_echo) = nil")
+	}
+	scriptedModel(t, g, "a_echo", map[string]any{"text": "via toolset"})
+	got, err := genkit.GenerateText(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("go"), ai.WithTools(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "echo: via toolset"; got != want {
+		t.Errorf("GenerateText(WithTools(m)) = %q, want %q", got, want)
+	}
+}
+
+func TestPluginDisconnectAndReconnectUpdatesResolvedTool(t *testing.T) {
+	ctx := context.Background()
+	srv1 := sdk.NewServer(&sdk.Implementation{Name: "s1", Version: "v1"}, nil)
+	sdk.AddTool(srv1, &sdk.Tool{Name: "who"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "first"}}}, nil, nil
+	})
+	srv2 := sdk.NewServer(&sdk.Implementation{Name: "s2", Version: "v1"}, nil)
+	sdk.AddTool(srv2, &sdk.Tool{Name: "who"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "second"}}}, nil, nil
+	})
+	tr1, _ := serving(t, srv1)
+	tr2, _ := serving(t, srv2)
+
+	g, m := initWithPlugin(t, map[string]ServerConfig{"svc": {Transport: tr1}})
+	tl := genkit.LookupTool(g, "mcp/svc_who")
+	if tl == nil {
+		t.Fatal("LookupTool = nil")
+	}
+	if out, err := runText(ctx, tl, map[string]any{}); err != nil || out != "first" {
+		t.Fatalf("before disconnect = %q, %v", out, err)
+	}
+
+	if err := m.Disconnect("svc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runText(ctx, tl, map[string]any{}); !errors.Is(err, ErrClosed) {
+		t.Fatalf("while disconnected error = %v, want ErrClosed", err)
+	}
+
+	if _, err := m.Connect(ctx, "svc", tr2); err != nil {
+		t.Fatal(err)
+	}
+	// The tool already registered in Genkit's registry routes to the new server.
+	if out, err := runText(ctx, genkit.LookupTool(g, "mcp/svc_who"), map[string]any{}); err != nil || out != "second" {
+		t.Errorf("after reconnect = %q, %v; want second", out, err)
+	}
+}
+
+func TestPluginListChangedUpdatesResolveAction(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "dyn", Version: "v1"}, nil)
+	sdk.AddTool(srv, &sdk.Tool{Name: "initial"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "init"}}}, nil, nil
+	})
+	tr, _ := serving(t, srv)
+	g, _ := initWithPlugin(t, map[string]ServerConfig{"dyn": {Transport: tr}})
+
+	sdk.AddTool(srv, &sdk.Tool{Name: "added"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "new"}}}, nil, nil
+	})
+	waitFor(t, func() bool {
+		return genkit.LookupTool(g, "mcp/dyn_added") != nil
+	})
+	out, err := runText(ctx, genkit.LookupTool(g, "mcp/dyn_added"), map[string]any{})
+	if err != nil || out != "new" {
+		t.Errorf("added tool = %q, %v", out, err)
+	}
+}
+
+func TestPluginLazyAndOptionalServers(t *testing.T) {
+	ctx := context.Background()
+	lazyTr, lazySessions := serving(t, newFixtureServer())
+
+	var optionalUp atomic.Bool
+	realOptTr, _ := serving(t, newFixtureServer())
+	optTr := transportFunc(func(ctx context.Context) (sdk.Connection, error) {
+		if !optionalUp.Load() {
+			return nil, errors.New("temporarily unavailable")
+		}
+		return realOptTr.Connect(ctx)
+	})
+
+	g, m := initWithPlugin(t, map[string]ServerConfig{
+		"lazy": {Transport: lazyTr, Lazy: true},
+		"opt":  {Transport: optTr, Optional: true},
+	})
+
+	if n := len(lazySessions()); n != 0 {
+		t.Fatalf("lazy server connected during Init: %d sessions", n)
+	}
+	if LookupClient(g, "lazy") == nil || LookupClient(g, "opt") == nil {
+		t.Fatal("lazy or optional client missing after Init")
+	}
+
+	// Lazy connects on first use.
+	tl, err := LookupClient(g, "lazy").Tool(ctx, "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runText(ctx, tl, map[string]any{"text": "awake"}); err != nil || out != "echo: awake" {
+		t.Errorf("lazy echo = %q, %v", out, err)
+	}
+
+	// Optional reconnects once available.
+	optionalUp.Store(true)
+	tools, err := m.Tools(ctx)
+	if err != nil {
+		t.Fatalf("m.Tools after optional came up: %v", err)
+	}
+	if len(tools) == 0 {
+		t.Error("m.Tools returned no tools")
 	}
 }

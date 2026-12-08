@@ -332,14 +332,20 @@ func TestServerExposesOnlyWhatIsNamed(t *testing.T) {
 
 func TestNewServerErrors(t *testing.T) {
 	a := newGenkitApp(t)
+	var (
+		nilTool   *ai.Tool[string, string]
+		nilFlow   *core.Flow[string, string, struct{}]
+		nilPrompt *ai.TextPrompt[any]
+	)
 	tests := []struct {
 		name string
 		opts []ServerOption
 		want string
 	}{
 		{"unknown tool", []ServerOption{ExposeTools(ai.ToolName("nope"))}, `no tool named "nope"`},
-		{"tool as flow", []ServerOption{ExposeFlows(a.shout)}, "is not a flow"},
-		{"flow as prompt", []ServerOption{ExposePrompts(a.summarize)}, "is not a prompt"},
+		{"typed nil tool", []ServerOption{ExposeTools(nilTool)}, "nil tool"},
+		{"typed nil flow", []ServerOption{ExposeFlows(nilFlow)}, "nil flow"},
+		{"typed nil prompt", []ServerOption{ExposePrompts(nilPrompt)}, "nil prompt"},
 		{"same MCP name", []ServerOption{ExposeTools(a.shout), ExposeFlows(genkit.DefineFlow(a.g, "shout", func(ctx context.Context, in string) (string, error) { return in, nil }))}, `both served as the MCP tool "shout"`},
 	}
 	for _, tc := range tests {
@@ -483,5 +489,177 @@ func TestServerRun(t *testing.T) {
 	c.Close()
 	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("Run() = %v after the client left", err)
+	}
+}
+
+func TestServerHandlerDefaultsStateless(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.MustInit(ctx)
+	srv, err := NewServer(g, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdk.AddTool(srv.SDK(), &sdk.Tool{Name: "confirm", Description: "Confirms."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			if _, ok := req.Params.InputResponses["ok"]; !ok {
+				return &sdk.CallToolResult{InputRequests: sdk.InputRequestMap{"ok": &sdk.ElicitParams{Message: "Sure?"}}}, nil, nil
+			}
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "confirmed"}}}, nil, nil
+		})
+
+	// nil opts defaults to Stateless: true, so 2026-07-28 elicitations work.
+	hs := httptest.NewServer(srv.Handler(nil))
+	defer hs.Close()
+
+	c, err := Connect(ctx, "shop", HTTP(hs.URL), WithElicitationInterrupts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tl, err := c.Tool(ctx, "confirm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tl.RunRaw(ctx, map[string]any{}); err == nil {
+		t.Fatal("confirm succeeded without interrupting")
+	} else if ok, _ := ai.IsToolInterruptError(err); !ok {
+		t.Fatalf("confirm error = %v, want elicitation interrupt", err)
+	}
+}
+
+func TestServerSDKOptions(t *testing.T) {
+	ctx := context.Background()
+	a := newGenkitApp(t)
+	srv, err := NewServer(a.g, "app",
+		ExposeTools(a.shout),
+		WithSDKServerOptions(func(o *sdk.ServerOptions) {
+			if o.Capabilities == nil {
+				o.Capabilities = &sdk.ServerCapabilities{}
+			}
+			o.Capabilities.AddExtension("io.example/ext", map[string]any{"v": 1})
+		}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+	s, err := c.Session(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := s.InitializeResult().Capabilities
+	if caps == nil || caps.Extensions["io.example/ext"] == nil {
+		t.Errorf("server extensions = %+v, want io.example/ext", caps)
+	}
+}
+
+func TestServerExposeAllSkipsMCPClientTools(t *testing.T) {
+	ctx := context.Background()
+	upstreamTr, _ := serving(t, newFixtureServer())
+	g, _ := initWithPlugin(t, map[string]ServerConfig{"fx": {Transport: upstreamTr}})
+	localTool := genkit.DefineTool(g, "local", "Local tool.", func(ctx context.Context, _ struct{}) (string, error) {
+		return "local", nil
+	})
+	_ = localTool
+	// Resolve an upstream MCP tool into g's registry before calling NewServer.
+	if genkit.LookupTool(g, "mcp/fx_echo") == nil {
+		t.Fatal("LookupTool(mcp/fx_echo) = nil")
+	}
+
+	srv, err := NewServer(g, "app", ExposeAll())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := connectServer(t, srv).Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"local"}, toolNames(tools)); diff != "" {
+		t.Errorf("ExposeAll tools (-want +got):\n%s", diff)
+	}
+}
+
+func TestServerGatewayPreservesOutputSchemaAndMeta(t *testing.T) {
+	ctx := context.Background()
+	upstream := sdk.NewServer(&sdk.Implementation{Name: "up", Version: "v1"}, nil)
+	upstream.AddTool(&sdk.Tool{
+		Name:         "widget",
+		Title:        "Widget",
+		Description:  "Returns a widget.",
+		InputSchema:  map[string]any{"type": "object"},
+		OutputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}},
+		Meta:         sdk.Meta{"ui": map[string]any{"resourceUri": "ui://widget"}},
+	}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{
+			Content:           []sdk.Content{&sdk.TextContent{Text: `{"id":9}`}},
+			StructuredContent: map[string]any{"id": 9},
+		}, nil
+	})
+	tr, _ := serving(t, upstream)
+	up, err := Connect(ctx, "up", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+
+	gw, err := NewServer(genkit.MustInit(ctx), "gw", ExposeTools(up))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, gw)
+	tl, err := c.Tool(ctx, "up_widget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl.Definition().OutputSchema == nil {
+		t.Fatal("gateway dropped OutputSchema")
+	}
+	md, _ := tl.Definition().Metadata[metadataKey].(map[string]any)
+	if md["title"] != "Widget" || md["_meta"] == nil {
+		t.Errorf("gateway metadata = %v, want title and _meta", md)
+	}
+	resp, err := tl.RunRawMultipart(ctx, map[string]any{})
+	if err != nil {
+		t.Fatalf("gateway call failed: %v", err)
+	}
+	respMD, _ := resp.Metadata[metadataKey].(map[string]any)
+	if respMD["structuredContent"] == nil {
+		t.Errorf("gateway dropped structuredContent: %v", resp.Metadata)
+	}
+}
+
+func TestServerToolsetCallIgnoresUnrelatedFailingToolset(t *testing.T) {
+	ctx := context.Background()
+	broken := ai.NewToolset("broken", func(ctx context.Context) ([]ai.AnyTool, error) {
+		return nil, errors.New("upstream down")
+	})
+	healthy := ai.NewToolset("healthy", func(ctx context.Context) ([]ai.AnyTool, error) {
+		return []ai.AnyTool{ai.NewTool("ok", "Works.", func(ctx context.Context, _ struct{}) (string, error) {
+			return "alive", nil
+		})}, nil
+	})
+	srv, err := NewServer(genkit.MustInit(ctx), "gw", ExposeTools(broken, healthy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := connectServer(t, srv)
+	s, err := c.Session(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.CallTool(ctx, &sdk.CallToolParams{Name: "ok", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatalf("CallTool(ok) failed due to unrelated broken toolset: %v", err)
+	}
+	if len(res.Content) != 1 || res.Content[0].(*sdk.TextContent).Text != "alive" {
+		t.Errorf("CallTool(ok) = %+v, want alive", res)
+	}
+}
+
+func TestServerNullablePromptArgument(t *testing.T) {
+	got := argumentValue("42", map[string]any{"type": []any{"integer", "null"}})
+	if got != int64(42) {
+		t.Errorf("argumentValue(nullable integer) = %#v (%T), want int64(42)", got, got)
 	}
 }
