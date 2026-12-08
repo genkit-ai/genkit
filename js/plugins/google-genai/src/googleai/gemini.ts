@@ -500,10 +500,11 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
     .describe('Speech recognition settings.')
     .passthrough()
     .optional(),
-}).passthrough();
+});
 export type GeminiTranscribeConfigSchemaType =
   typeof GeminiTranscribeConfigSchema;
-export type GeminiTranscribeConfig = z.infer<GeminiTranscribeConfigSchemaType>;
+export type GeminiTranscribeConfig =
+  InferOutput<GeminiTranscribeConfigSchemaType>;
 
 export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
   imageConfig: z
