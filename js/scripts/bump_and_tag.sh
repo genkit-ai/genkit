@@ -30,11 +30,7 @@ for arg in "$@"; do
     ARGS+=("$arg")
   fi
 done
-if [[ ${#ARGS[@]} -gt 0 ]]; then
-  set -- "${ARGS[@]}"
-else
-  set --
-fi
+set -- "${ARGS[@]}"
 
 PACKAGE_PATH=$1
 PACKAGE_NAME=$2

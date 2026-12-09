@@ -30,11 +30,7 @@ for arg in "$@"; do
     ARGS+=("$arg")
   fi
 done
-if [[ ${#ARGS[@]} -gt 0 ]]; then
-  set -- "${ARGS[@]}"
-else
-  set --
-fi
+set -- "${ARGS[@]}"
 
 RELEASE_TYPE=$1
 PREID="${2:-rc}"

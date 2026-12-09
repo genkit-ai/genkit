@@ -56,15 +56,17 @@ bump_version() {
         # computing the exact next semver version.
         TMP_DIR=$(mktemp -d)
         cp package.json "$TMP_DIR/package.json"
-        if ! (cd "$TMP_DIR" && npm version "$RELEASE_TYPE" --preid "$PREID"); then
+        if (cd "$TMP_DIR" && npm version "$RELEASE_TYPE" --preid "$PREID" --no-git-tag-version --ignore-scripts) && \
+           NEW_VERSION=$(node -p "require(process.argv[1]).version" "$TMP_DIR/package.json"); then
             rm -rf "$TMP_DIR"
+        else
+            rm -rf "$TMP_DIR"
+            cd "$ROOT"
             return 1
         fi
-        NEW_VERSION=$(node -p "require(process.argv[1]).version" "$TMP_DIR/package.json")
-        rm -rf "$TMP_DIR"
     else
         npm version "$RELEASE_TYPE" --preid "$PREID"
-        NEW_VERSION=`node -p "require('./package.json').version"`
+        NEW_VERSION=$(node -p "require('./package.json').version")
     fi
 
     COMMIT_MSG="$COMMIT_MSG$PACKAGE_NAME version from $OLD_VERSION to $NEW_VERSION$NEWLINE"
