@@ -254,6 +254,12 @@ describe('jsonFormat with a scalar root', () => {
         want: null,
       },
       {
+        desc: 'prose holding an array',
+        schema: { type: ['string', 'null'] },
+        text: 'see [1,2]',
+        want: null,
+      },
+      {
         desc: 'prose',
         schema: { type: 'number' },
         text: 'The answer is 42.',

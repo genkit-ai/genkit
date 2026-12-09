@@ -48,13 +48,11 @@ ${JSON.stringify(schema)}
       },
 
       parseMessage: (message) => {
-        // For a scalar root the whole text is tried first: extractJson would
-        // pick an array or object out of a single-quoted string answer.
-        if (scalar) {
-          const whole = parseWholeText(message.text);
-          if (whole !== null) return whole;
-        }
-        return extractJson(message.text);
+        // A scalar root takes the whole text or nothing: extractJson only
+        // finds an object or array, which can't match the schema.
+        return scalar
+          ? parseWholeText(message.text)
+          : extractJson(message.text);
       },
 
       instructions,
