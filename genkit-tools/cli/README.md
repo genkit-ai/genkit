@@ -32,9 +32,9 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   list, inspect, and run any registered Genkit action
 
-- `flow run [flags] <flowName> [data] [-- <command...>]`
+- `flow list [flags]`, `flow view [flags] <name>`, `flow run [flags] <flowName> [data] [-- <command...>]`
 
-  run a flow using provided data
+  list, inspect, and run Genkit flows
 
 - `trace list [flags]`, `trace view [flags] <traceId>`
 

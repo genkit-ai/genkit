@@ -14,16 +14,9 @@
  * limitations under the License.
  */
 
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowView } from '../../../src/commands/flow/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
@@ -55,9 +48,9 @@ describe('flow view command', () => {
     flowView.setOptionValue('fields', undefined);
 
     mockManager = { listActions: vi.fn() };
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as any);
+      await action(mockManager as unknown as BaseRuntimeManager);
     });
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
   });
