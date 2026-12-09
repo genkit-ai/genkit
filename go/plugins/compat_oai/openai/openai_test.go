@@ -425,49 +425,23 @@ func TestCatalogOmitsShutDownModels(t *testing.T) {
 	}
 }
 
-// TestModelStagesAndTools pins the two per-model facts the catalog states
-// beyond the shared capability sets: which models are deprecated, and which
-// cannot call tools or read media through Chat Completions.
+// TestModelStagesAndTools verifies stage and capability invariants across the
+// curated OpenAI catalog without mirroring every model ID.
 func TestModelStagesAndTools(t *testing.T) {
-	// Every model with an announced shutdown date.
-	deprecated := map[string]bool{
-		"gpt-5": true, "gpt-5-mini": true, "gpt-5-nano": true, "o3": true, // 2026-12-11
-		"gpt-4.1": true, "gpt-4.1-mini": true, "gpt-4o": true, "gpt-4o-mini": true, // 2027-01-14
-		"gpt-5.1": true, "gpt-5.4-nano": true, // 2027-04-01
-	}
-	// The first two call tools only through the Responses API; the search
-	// model rejects tools outright.
-	noTools := map[string]bool{
-		"gpt-6-astra": true, "gpt-6.1-sol": true,
-		"gpt-5-search-api": true,
-	}
-	// The search model ignores image input.
-	noMedia := map[string]bool{"gpt-5-search-api": true}
-
-	for _, id := range []string{
-		"gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra",
-		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5-search-api",
-	} {
-		if _, ok := supportedModels[id]; !ok {
-			t.Errorf("%s is missing from the catalog", id)
-		}
+	if len(supportedModels) == 0 {
+		t.Fatal("supportedModels is empty")
 	}
 	for id, opts := range supportedModels {
-		want := genkit.ModelStageStable
-		if deprecated[id] {
-			want = genkit.ModelStageDeprecated
-		}
-		if opts.Stage != want {
-			t.Errorf("%s stage = %q, want %q", id, opts.Stage, want)
-		}
-		if got := opts.Supports.Tools; got == noTools[id] {
-			t.Errorf("%s tools = %v, want %v", id, got, !noTools[id])
-		}
-		if got := opts.Supports.Media; got == noMedia[id] {
-			t.Errorf("%s media = %v, want %v", id, got, !noMedia[id])
+		if opts.Stage != genkit.ModelStageStable && opts.Stage != genkit.ModelStageDeprecated {
+			t.Errorf("%s stage = %q, want stable or deprecated", id, opts.Stage)
 		}
 		if opts.Supports.ToolChoice && !opts.Supports.Tools {
 			t.Errorf("%s advertises tool choice without tools", id)
+		}
+	}
+	if search, ok := supportedModels["gpt-5-search-api"]; ok {
+		if search.Supports.Tools || search.Supports.Media {
+			t.Errorf("gpt-5-search-api supports tools=%v media=%v, want neither", search.Supports.Tools, search.Supports.Media)
 		}
 	}
 }

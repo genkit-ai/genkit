@@ -96,14 +96,6 @@ func decodeChatRequest(t *testing.T, r *http.Request) map[string]any {
 	return body
 }
 
-func writeSSE(w http.ResponseWriter, events ...string) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	for _, event := range events {
-		_, _ = io.WriteString(w, "data: "+event+"\n\n")
-	}
-	_, _ = io.WriteString(w, "data: [DONE]\n\n")
-}
-
 func newPlugin(server *httptest.Server) *mistral.Mistral {
 	return &mistral.Mistral{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 }
@@ -117,6 +109,23 @@ func TestContract(t *testing.T) {
 		NewEmpty:     func() genkit.Plugin { return &mistral.Mistral{} },
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &mistral.Mistral{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef: func(name string) genkit.ModelRef { return mistral.ModelRef(name, nil) },
+		ConfigProps: []string{
+			"temperature", "topP", "maxOutputTokens", "stopSequences", "frequencyPenalty",
+			"presencePenalty", "seed", "reasoningEffort", "parallelToolCalls", "safePrompt",
+			"promptCacheKey", "serviceTier", "version", "extra",
+		},
+		ConfigAbsentProps: []string{"user", "n", "topK"},
+		ConfigBounds: map[string]map[string]any{
+			"temperature":      {"minimum": 0.0, "maximum": 1.5},
+			"topP":             {"exclusiveMinimum": 0.0, "maximum": 1.0},
+			"frequencyPenalty": {"minimum": -2.0, "maximum": 2.0},
+			"presencePenalty":  {"minimum": -2.0, "maximum": 2.0},
+			"seed":             {"minimum": 0.0},
+			"maxOutputTokens":  {"minimum": 1.0},
+			"reasoningEffort":  {"enum": []any{"none", "low", "medium", "high", "max"}},
+			"serviceTier":      {"enum": []any{"auto", "standard_only"}},
 		},
 		UnknownModelCases: map[string]status.Name{
 			`{"object":"error","message":"Invalid model: no-such-model","type":"invalid_model","param":null,"code":"1500","raw_status_code":400}`: status.NotFound,
@@ -268,7 +277,7 @@ func TestStreamingOmitsStreamOptions(t *testing.T) {
 		if _, ok := body["stream_options"]; ok {
 			t.Errorf("stream_options = %v, want it left out", body["stream_options"])
 		}
-		writeSSE(w,
+		oaitest.WriteSSE(w,
 			`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-small-latest","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}`,
 			`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-small-latest","choices":[{"index":0,"delta":{"content":" there"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}`,
 		)
@@ -308,7 +317,7 @@ func TestThinkingChunks(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := decodeChatRequest(t, r)
 		if body["stream"] == true {
-			writeSSE(w,
+			oaitest.WriteSSE(w,
 				`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"role":"assistant","content":[{"type":"thinking","thinking":[{"type":"text","text":"Think "}]}]},"finish_reason":null}]}`,
 				`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"carefully."}]}]},"finish_reason":null}]}`,
 				`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"content":[{"type":"text","text":"Streamed "}]},"finish_reason":null}]}`,
@@ -502,7 +511,7 @@ func TestStreamedReasoningKeepsSignedBlocks(t *testing.T) {
 		mu.Unlock()
 		body := decodeChatRequest(t, r)
 		if reqNum == 1 {
-			writeSSE(w,
+			oaitest.WriteSSE(w,
 				`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"role":"assistant","content":[{"type":"thinking","thinking":[{"type":"text","text":"A1 "}]}]},"finish_reason":null}]}`,
 				`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"A2"}],"signature":"sigA"}]},"finish_reason":null}]}`,
 				`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"B"}],"signature":"sigB"}]},"finish_reason":null}]}`,
@@ -518,7 +527,7 @@ func TestStreamedReasoningKeepsSignedBlocks(t *testing.T) {
 				mu.Unlock()
 			}
 		}
-		writeSSE(w, `{"id":"c2","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`)
+		oaitest.WriteSSE(w, `{"id":"c2","object":"chat.completion.chunk","created":1,"model":"mistral-large-4","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`)
 	}))
 	defer server.Close()
 
@@ -697,72 +706,14 @@ func TestEmbedderRequest(t *testing.T) {
 	}
 }
 
-// TestModelRefAndConfigSchema pins the call-site surface: the refs carry the
-// prefixed name and the typed config, and the registered actions advertise
-// the camelCase config contract.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &mistral.ChatConfig{ReasoningEffort: mistral.ReasoningEffortHigh}
-	for _, name := range []string{"mistral-small-latest", "mistral/mistral-small-latest"} {
-		ref := mistral.ModelRef(name, cfg)
-		if want := "mistral/mistral-small-latest"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
+// TestEmbedderRefAndConfigSchema pins the embedder ref and its config schema.
+func TestEmbedderRefAndConfigSchema(t *testing.T) {
 	embedCfg := &mistral.EmbedConfig{Dimensions: 256}
 	if ref := mistral.EmbedderRef("mistral/codestral-embed", embedCfg); ref.Name() != "mistral/codestral-embed" || ref.Config() != embedCfg {
 		t.Errorf("EmbedderRef() = %q, %v, want the prefixed name and the config", ref.Name(), ref.Config())
 	}
 
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&mistral.Mistral{APIKey: "test-key"}))
-
-	m := genkit.LookupModel(g, "mistral/mistral-small-latest")
-	if m == nil {
-		t.Fatal("mistral-small-latest not registered by Init")
-	}
-	model := m.Desc().Metadata["model"].(map[string]any)
-	schema, _ := model["customOptions"].(map[string]any)
-	props, _ := schema["properties"].(map[string]any)
-	for _, key := range []string{"temperature", "topP", "maxOutputTokens", "stopSequences", "frequencyPenalty",
-		"presencePenalty", "seed", "reasoningEffort", "parallelToolCalls", "safePrompt", "promptCacheKey",
-		"serviceTier", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-	for _, key := range []string{"user", "n", "topK"} {
-		if props[key] != nil {
-			t.Errorf("config schema advertises %q, which Mistral does not take", key)
-		}
-	}
-	effort, _ := props["reasoningEffort"].(map[string]any)
-	if got, want := effort["enum"], []any{"none", "low", "medium", "high", "max"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("reasoningEffort enum = %#v, want %#v", got, want)
-	}
-	// The ranges Mistral's OpenAPI spec declares ride on the schema, where
-	// the framework enforces them.
-	for field, want := range map[string]map[string]any{
-		"temperature":      {"minimum": 0.0, "maximum": 1.5},
-		"topP":             {"exclusiveMinimum": 0.0, "maximum": 1.0},
-		"frequencyPenalty": {"minimum": -2.0, "maximum": 2.0},
-		"presencePenalty":  {"minimum": -2.0, "maximum": 2.0},
-		"seed":             {"minimum": 0.0},
-		"maxOutputTokens":  {"minimum": 1.0},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-	tier, _ := props["serviceTier"].(map[string]any)
-	if got, want := tier["enum"], []any{"auto", "standard_only"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("serviceTier enum = %#v, want %#v", got, want)
-	}
-
+	g := genkit.MustInit(t.Context(), genkit.WithPlugins(&mistral.Mistral{APIKey: "test-key"}))
 	e := genkit.LookupEmbedder(g, "mistral/codestral-embed")
 	if e == nil {
 		t.Fatal("codestral-embed not registered by Init")

@@ -52,7 +52,9 @@ type Contract struct {
 	// it returns must carry that same value.
 	ModelRefConfig     any
 	ConfigProps        []string
+	ConfigAbsentProps  []string
 	ConfigBounds       map[string]map[string]any
+	ConfigCheck        func(t *testing.T, props map[string]any)
 	UnknownModelCases  map[string]status.Name
 	UnknownModelStatus int
 	SkipAPIKeyCheck    bool
@@ -85,6 +87,65 @@ func ChatCompletionJSON(model, content string) string {
 		"usage": map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
 	})
 	return string(b)
+}
+
+// Capture records parsed chat completion requests served by NewCaptureServer.
+type Capture struct {
+	mu      sync.Mutex
+	bodies  []map[string]any
+	headers []http.Header
+}
+
+// NewCaptureServer starts an httptest.Server that records each request's JSON
+// body and headers and replies with a standard chat completion.
+func NewCaptureServer(t *testing.T, model, reply string) (*httptest.Server, *Capture) {
+	t.Helper()
+	cap := &Capture{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		cap.mu.Lock()
+		cap.bodies = append(cap.bodies, body)
+		cap.headers = append(cap.headers, r.Header.Clone())
+		cap.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, ChatCompletionJSON(model, reply))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, cap
+}
+
+// LastBody returns the JSON body of the most recent captured request.
+func (c *Capture) LastBody(t *testing.T) map[string]any {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.bodies) == 0 {
+		t.Fatal("no requests captured")
+	}
+	return c.bodies[len(c.bodies)-1]
+}
+
+// Headers returns a copy of all captured request headers.
+func (c *Capture) Headers() []http.Header {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]http.Header, len(c.headers))
+	copy(out, c.headers)
+	return out
+}
+
+// Bodies returns a copy of all captured request JSON bodies.
+func (c *Capture) Bodies() []map[string]any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]map[string]any, len(c.bodies))
+	copy(out, c.bodies)
+	return out
 }
 
 // RunContract executes the standard provider contract checks for c.
@@ -154,7 +215,7 @@ func RunContract(t *testing.T, c Contract) {
 		})
 	}
 
-	if c.ModelRef != nil || len(c.ConfigProps) > 0 || len(c.ConfigBounds) > 0 {
+	if c.ModelRef != nil || len(c.ConfigProps) > 0 || len(c.ConfigAbsentProps) > 0 || len(c.ConfigBounds) > 0 || c.ConfigCheck != nil {
 		t.Run("ModelRefAndConfigSchema", func(t *testing.T) {
 			fullName := c.Provider + "/" + c.DefaultModel
 			if c.ModelRef != nil {
@@ -168,7 +229,7 @@ func RunContract(t *testing.T, c Contract) {
 					}
 				}
 			}
-			if len(c.ConfigProps) == 0 && len(c.ConfigBounds) == 0 {
+			if len(c.ConfigProps) == 0 && len(c.ConfigAbsentProps) == 0 && len(c.ConfigBounds) == 0 && c.ConfigCheck == nil {
 				return
 			}
 			g := genkit.MustInit(t.Context(), genkit.WithPlugins(c.NewPlugin("test-key", "http://127.0.0.1:0"+c.BasePath)))
@@ -191,6 +252,11 @@ func RunContract(t *testing.T, c Contract) {
 					t.Errorf("config schema missing property %q", key)
 				}
 			}
+			for _, key := range c.ConfigAbsentProps {
+				if props[key] != nil {
+					t.Errorf("config schema should not advertise %q", key)
+				}
+			}
 			for field, bounds := range c.ConfigBounds {
 				prop, _ := props[field].(map[string]any)
 				for key, want := range bounds {
@@ -198,6 +264,9 @@ func RunContract(t *testing.T, c Contract) {
 						t.Errorf("%s.%s = %#v, want %#v", field, key, got, want)
 					}
 				}
+			}
+			if c.ConfigCheck != nil {
+				c.ConfigCheck(t, props)
 			}
 		})
 	}
