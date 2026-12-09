@@ -75,6 +75,27 @@ export class DirectTelemetryInstrumentation
     // subsequent export of this span.
     const customAttributes: SpanAttributes = {};
 
+    const exceptions: Array<Record<string, string>> = [];
+    let status: { code: number; message?: string } = {
+      code: STATUS_UNSET,
+    };
+    // Errors already recorded as exception events.
+    const recordedErrors = new Set<unknown>();
+    // The thrown error failed the span, so it owns the status; otherwise the
+    // first recorded one does (later ones are usually its consequences). Each
+    // error is one exception event, even if recorded and then rethrown.
+    const recordError = (e: unknown, thrown = false) => {
+      if (thrown || status.code !== STATUS_ERROR) {
+        status = { code: STATUS_ERROR, message: getErrorMessage(e) };
+      }
+      if (recordedErrors.has(e)) return;
+      recordedErrors.add(e);
+      if (e instanceof Error) {
+        const exception = toExceptionAttributes(e);
+        if (exception) exceptions.push(exception);
+      }
+    };
+
     // Ids surfaced to the composite and to log correlation.
     const spanCtx: GenkitSpanContext = {
       traceId,
@@ -82,11 +103,8 @@ export class DirectTelemetryInstrumentation
       setMetadata(values) {
         Object.assign(customAttributes, toSpanAttributes(values));
       },
-    };
-
-    const exceptions: Array<Record<string, string>> = [];
-    let status: { code: number; message?: string } = {
-      code: STATUS_UNSET,
+      // Picked up by the final export when the body returns.
+      recordError: (e) => recordError(e),
     };
 
     const exportSpan = (final: boolean) => {
@@ -150,11 +168,7 @@ export class DirectTelemetryInstrumentation
       exportSpan(true);
       return output;
     } catch (e) {
-      status = { code: STATUS_ERROR, message: getErrorMessage(e) };
-      if (e instanceof Error) {
-        const exception = toExceptionAttributes(e);
-        if (exception) exceptions.push(exception);
-      }
+      recordError(e, true);
       exportSpan(true);
       throw e;
     }

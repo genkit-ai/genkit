@@ -159,6 +159,8 @@ export class GenAiInstrumentation implements Instrumentation {
   private readonly injectedTracer?: Tracer;
   private readonly injectedMeter?: Meter;
   private readonly injectedLogger?: Logger;
+  /** Errors already recorded on each span; see `recordError`. */
+  private readonly spanErrors = new WeakMap<Span, Set<unknown>>();
 
   private cachedTracer?: Tracer;
   private cachedMetrics?: GenAiMetrics;
@@ -245,20 +247,35 @@ export class GenAiInstrumentation implements Instrumentation {
       spanOptions(info, SpanKind.CLIENT, attrs),
       async (span) => {
         this.maybeWarnNotRecording(span);
+        // Set when the model action handles a failure without throwing, so the
+        // finish reason and duration metric still count the call as failed.
+        // The first one wins, as for the span status; a throw overrides it.
+        let recordedErrorType: string | undefined;
         try {
-          const output = await next(spanContextOf(span));
+          const output = await next(
+            spanContextOf(span, (e) => {
+              recordedErrorType ??= errorTypeOf(e);
+              this.recordError(span, e);
+            })
+          );
+          const failed = recordedErrorType !== undefined;
           const response = asGenerateResponse(output);
-          if (response) this.addResponseAttributes(span, response, false);
+          if (response) this.addResponseAttributes(span, response, failed);
           if (this.contentCapturingMode !== 'NO_CONTENT') {
-            this.recordContent(span, request, response);
+            this.recordContent(span, request, response, failed);
           }
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           if (this.emitMetrics) {
-            this.recordModelMetrics(startTime, metricAttrs, response);
+            this.recordModelMetrics(
+              startTime,
+              metricAttrs,
+              response,
+              recordedErrorType
+            );
           }
           return output;
         } catch (e) {
-          this.recordError(span, e);
+          this.recordError(span, e, true);
           if (this.emitMetrics) {
             this.recordModelMetrics(
               startTime,
@@ -290,14 +307,16 @@ export class GenAiInstrumentation implements Instrumentation {
       async (span) => {
         this.maybeWarnNotRecording(span);
         try {
-          const output = await next(spanContextOf(span));
+          const output = await next(
+            spanContextOf(span, (e) => this.recordError(span, e))
+          );
           if (this.contentCapturingMode !== 'NO_CONTENT') {
             this.recordToolContent(span, info.metadata.input, output);
           }
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           return output;
         } catch (e) {
-          this.recordError(span, e);
+          this.recordError(span, e, true);
           throw e;
         } finally {
           span.end();
@@ -320,11 +339,13 @@ export class GenAiInstrumentation implements Instrumentation {
       async (span) => {
         this.maybeWarnNotRecording(span);
         try {
-          const output = await next(spanContextOf(span));
+          const output = await next(
+            spanContextOf(span, (e) => this.recordError(span, e))
+          );
           this.maybeCaptureActionIO(span, info.metadata.input, output);
           return output;
         } catch (e) {
-          this.recordError(span, e);
+          this.recordError(span, e, true);
           throw e;
         } finally {
           span.end();
@@ -459,7 +480,8 @@ export class GenAiInstrumentation implements Instrumentation {
   private recordContent(
     span: Span,
     request: GenerateRequest | undefined,
-    response: GenerateResponseData | undefined
+    response: GenerateResponseData | undefined,
+    failed: boolean
   ): void {
     const inputMessages = request
       ? normalizeMessages(request.messages)
@@ -467,7 +489,7 @@ export class GenAiInstrumentation implements Instrumentation {
     const outputMessages: Record<string, unknown>[] = [];
     const message = response ? resolveMessage(response) : undefined;
     if (message) {
-      const reason = this.resolveFinishReasons(response!, false)[0];
+      const reason = this.resolveFinishReasons(response!, failed)[0];
       outputMessages.push(mapOutputMessage(message, reason));
     }
 
@@ -537,10 +559,22 @@ export class GenAiInstrumentation implements Instrumentation {
     );
   }
 
-  private recordError(span: Span, e: unknown): void {
-    const message = e instanceof Error ? e.message : String(e);
-    span.setStatus({ code: SpanStatusCode.ERROR, message });
-    span.setAttribute(GenAiAttr.errorType, errorTypeOf(e));
+  /**
+   * The thrown error failed the span, so it owns the status and `error.type`;
+   * otherwise the first recorded one does (later ones are usually its
+   * consequences). Each error is one exception event, even if recorded and
+   * then rethrown.
+   */
+  private recordError(span: Span, e: unknown, thrown = false): void {
+    let seen = this.spanErrors.get(span);
+    if (!seen) this.spanErrors.set(span, (seen = new Set()));
+    if (thrown || seen.size === 0) {
+      const message = e instanceof Error ? e.message : String(e);
+      span.setStatus({ code: SpanStatusCode.ERROR, message });
+      span.setAttribute(GenAiAttr.errorType, errorTypeOf(e));
+    }
+    if (seen.has(e)) return;
+    seen.add(e);
     if (e instanceof Error) span.recordException(e);
   }
 
@@ -599,8 +633,15 @@ function resolveFinishReason(r: GenerateResponseData): string | undefined {
   return r.finishReason ?? r.candidates?.[0]?.finishReason;
 }
 
-/** A backend-independent span context derived from the OTel span. */
-function spanContextOf(span: Span): GenkitSpanContext {
+/**
+ * A backend-independent span context derived from the OTel span.
+ * `recordError` marks the span failed for a failure the body handled and did
+ * not rethrow; the span still ends normally.
+ */
+function spanContextOf(
+  span: Span,
+  recordError: (e: unknown) => void
+): GenkitSpanContext {
   return {
     get traceId() {
       return span.spanContext().traceId;
@@ -608,6 +649,7 @@ function spanContextOf(span: Span): GenkitSpanContext {
     get spanId() {
       return span.spanContext().spanId;
     },
+    recordError,
     setMetadata(values: Record<string, unknown>) {
       for (const [k, v] of Object.entries(values)) {
         if (v == null) continue;

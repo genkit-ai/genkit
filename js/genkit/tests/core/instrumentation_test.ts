@@ -23,6 +23,7 @@ import { initNodeFeatures } from '../../src/core/node.js';
 import {
   configureInstrumentation,
   flushTracing,
+  recordSpanError,
   resetInstrumentation,
   runInNewSpan,
   setTelemetryServerUrl,
@@ -203,6 +204,159 @@ describe('instrumentation abstraction', () => {
     });
 
     assert.deepStrictEqual(written, [{ a: 1 }, { b: 'two' }]);
+  });
+
+  describe('recorded errors', () => {
+    /** Records which errors each span (by name) was asked to record. */
+    function errorRecorder() {
+      const recorded: Array<{ span: string; error: unknown }> = [];
+      const spans: InstrumentationSpanInfo[] = [];
+      const provider: Instrumentation = {
+        runInNewSpan(info, next) {
+          spans.push(info);
+          return next({
+            traceId: '5'.repeat(32),
+            spanId: '6'.repeat(16),
+            setMetadata() {},
+            recordError: (error) =>
+              recorded.push({ span: info.metadata.name, error }),
+          });
+        },
+      };
+      const metadataOf = (name: string) =>
+        spans.find((s) => s.metadata.name === name)!.metadata;
+      return { provider, recorded, metadataOf };
+    }
+
+    it('marks the span failed while the body returns normally', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+      const err = new Error('handled');
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'handler' } },
+        async (_m, span) => {
+          span.recordError(err);
+          return 'fallback';
+        }
+      );
+
+      assert.equal(out, 'fallback');
+      assert.deepStrictEqual(recorded, [{ span: 'handler', error: err }]);
+      assert.equal(metadataOf('handler').state, 'error');
+      assert.equal(metadataOf('handler').isFailureSource, true);
+    });
+
+    it('recordSpanError targets the current span via async context', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'outer' } },
+        async () => {
+          try {
+            await runInNewSpan({ metadata: { name: 'inner' } }, async () => {
+              throw new Error('inner failed');
+            });
+          } catch (e) {
+            recordSpanError(e);
+          }
+          return 'recovered';
+        }
+      );
+
+      assert.equal(out, 'recovered');
+      assert.deepStrictEqual(
+        recorded.map((r) => r.span),
+        ['outer']
+      );
+      assert.equal(metadataOf('outer').state, 'error');
+      assert.equal(metadataOf('inner').state, 'error');
+      // The span that threw stays the failure's only source.
+      assert.equal(metadataOf('inner').isFailureSource, true);
+      assert.equal(metadataOf('outer').isFailureSource, undefined);
+    });
+
+    it('still sets genkit state for providers without recordError', async () => {
+      const fake = new FakeInstrumentation('7'.repeat(32), '8'.repeat(16));
+      configureInstrumentation(fake);
+
+      await runInNewSpan({ metadata: { name: 'legacy' } }, async () => {
+        recordSpanError(new Error('handled'));
+      });
+
+      assert.equal(fake.spans[0].metadata.state, 'error');
+    });
+
+    it('swallows a provider failure while recording', async () => {
+      configureInstrumentation({
+        runInNewSpan(_info, next) {
+          return next({
+            traceId: '',
+            spanId: '',
+            setMetadata() {},
+            recordError() {
+              throw new Error('exporter down');
+            },
+          });
+        },
+      });
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'safe' } },
+        async () => {
+          recordSpanError(new Error('handled'));
+          return 'ok';
+        }
+      );
+
+      assert.equal(out, 'ok');
+    });
+
+    it('records a frozen error without throwing', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+      const err = Object.freeze(new Error('frozen'));
+
+      const out = await runInNewSpan(
+        { metadata: { name: 'frozen' } },
+        async () => {
+          recordSpanError(err);
+          return 'ok';
+        }
+      );
+
+      assert.equal(out, 'ok');
+      assert.deepStrictEqual(recorded, [{ span: 'frozen', error: err }]);
+      assert.equal(metadataOf('frozen').state, 'error');
+    });
+
+    it('recordSpanError is a no-op outside a span', () => {
+      assert.doesNotThrow(() => recordSpanError(new Error('nowhere')));
+    });
+
+    it('ignores records made after the span settled', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+      const err = new Error('late');
+      let release!: () => void;
+      let late!: Promise<void>;
+
+      await runInNewSpan({ metadata: { name: 'done' } }, async () => {
+        // Detached work that inherits this span's async context.
+        late = new Promise<void>((resolve) => (release = resolve)).then(() =>
+          recordSpanError(err)
+        );
+      });
+      release();
+      await late;
+
+      assert.deepStrictEqual(recorded, []);
+      assert.equal(metadataOf('done').state, 'success');
+      // Not stamped, so a live span it is later thrown through can still
+      // claim to be its source.
+      assert.equal('ignoreFailedSpan' in err, false);
+    });
   });
 });
 
@@ -478,5 +632,77 @@ describe('DirectTelemetryInstrumentation realtime export', () => {
     const [attrs] = await exportedExceptionFor(new TypeError('bad input'));
     assert.equal(attrs['exception.type'], 'TypeError');
     assert.equal(attrs['exception.message'], 'bad input');
+  });
+
+  it('exports error status and exception for recorded errors', async () => {
+    delete process.env.GENKIT_ENABLE_REALTIME_TELEMETRY;
+    let spanId = '';
+    const out = await runInNewSpan(
+      { metadata: { name: 'handled' }, labels: { 'genkit:type': 'flow' } },
+      async (_m, span) => {
+        spanId = span.spanId;
+        span.recordError(new TypeError('bad input'));
+        span.recordError(new Error('cleanup failed'));
+        return 'fallback';
+      }
+    );
+    await flushTracing();
+
+    assert.equal(out, 'fallback');
+    const exported = posted
+      .flatMap((t) => Object.values(t.spans ?? {}))
+      .find((s: any) => s.spanId === spanId) as any;
+    assert.deepStrictEqual(exported.status, { code: 2, message: 'bad input' });
+    assert.equal(exported.attributes['genkit:state'], 'error');
+    // The status keeps the first error; each one is an exception event.
+    const [first, second] = exported.timeEvents.timeEvent.map(
+      (e: any) => e.annotation.attributes
+    );
+    assert.equal(first['exception.type'], 'TypeError');
+    assert.equal(first['exception.message'], 'bad input');
+    assert.equal(second['exception.message'], 'cleanup failed');
+  });
+
+  // Runs a span that records `recorded`, then throws `thrown`, and returns the
+  // final export.
+  async function exportedAfterRecordThenThrow(recorded: Error, thrown: Error) {
+    delete process.env.GENKIT_ENABLE_REALTIME_TELEMETRY;
+    let spanId = '';
+    await assert.rejects(
+      runInNewSpan(
+        { metadata: { name: 'mixed' }, labels: { 'genkit:type': 'flow' } },
+        async (_m, span) => {
+          spanId = span.spanId;
+          span.recordError(recorded);
+          throw thrown;
+        }
+      ),
+      thrown
+    );
+    await flushTracing();
+    return posted
+      .flatMap((t) => Object.values(t.spans ?? {}))
+      .find((s: any) => s.spanId === spanId) as any;
+  }
+
+  it('lets a thrown error own the status over a recorded one', async () => {
+    const exported = await exportedAfterRecordThenThrow(
+      new Error('handled'),
+      new TypeError('fatal')
+    );
+
+    assert.deepStrictEqual(exported.status, { code: 2, message: 'fatal' });
+    const messages = exported.timeEvents.timeEvent.map(
+      (e: any) => e.annotation.attributes['exception.message']
+    );
+    assert.deepStrictEqual(messages, ['handled', 'fatal']);
+  });
+
+  it('records one exception event for a recorded then rethrown error', async () => {
+    const err = new Error('rethrown');
+    const exported = await exportedAfterRecordThenThrow(err, err);
+
+    assert.deepStrictEqual(exported.status, { code: 2, message: 'rethrown' });
+    assert.equal(exported.timeEvents.timeEvent.length, 1);
   });
 });
