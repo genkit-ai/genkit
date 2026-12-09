@@ -15,7 +15,10 @@
  */
 
 import { GenkitError } from 'genkit';
-import { RESPONSES_ONLY_MODELS } from './transport-data.js';
+import {
+  RESPONSES_NON_STREAMING_MODELS,
+  RESPONSES_ONLY_MODELS,
+} from './transport-data.js';
 
 /** The values of the `transport` setting. */
 export const OPENAI_TRANSPORTS = ['chat_completions', 'responses'] as const;
@@ -108,5 +111,15 @@ export function resolveTransport(params: {
   return (
     parseTransport(params.config?.transport, 'config') ??
     defaultTransport(params.modelName, params.baseURL)
+  );
+}
+
+/**
+ * Whether a model rejects streaming on the Responses API. A suffixed id
+ * matches like its base.
+ */
+export function isNonStreamingResponsesModel(modelName: string): boolean {
+  return RESPONSES_NON_STREAMING_MODELS.some(
+    (base) => modelName === base || modelName.startsWith(`${base}-`)
   );
 }

@@ -45,3 +45,9 @@ export const SERVED_RESPONSES_ONLY_MODELS = [
   'gpt-5.5-pro',
   'gpt-5.3-codex',
 ] as const satisfies readonly (typeof RESPONSES_ONLY_MODELS)[number][];
+
+/** Responses-only models that reject `stream: true`. */
+export const RESPONSES_NON_STREAMING_MODELS = [
+  'o1-pro',
+  'o3-pro',
+] as const satisfies readonly (typeof RESPONSES_ONLY_MODELS)[number][];

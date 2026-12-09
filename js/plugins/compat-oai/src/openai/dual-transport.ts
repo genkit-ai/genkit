@@ -22,12 +22,13 @@ import type { PluginOptions } from '../index.js';
 import { openAIModelRunner, type InternalModelOptions } from '../model.js';
 import { openAIResponsesModelRunner } from '../responses.js';
 import { toModelName } from '../utils.js';
-import { resolveTransport } from './transport.js';
+import { isNonStreamingResponsesModel, resolveTransport } from './transport.js';
 
 /**
  * Defines an OpenAI text model that serves each request over Chat Completions
  * or the Responses API, as the request's transport resolves. A request's
- * `config.version` replaces the model id for its transport default and body.
+ * `config.version` replaces the model id for its transport default, streaming
+ * and body.
  */
 export function defineOpenAIModel<
   CustomOptions extends GenkitSchema = GenkitSchema,
@@ -56,11 +57,9 @@ export function defineOpenAIModel<
         baseURL: client.baseURL,
       });
       if (transport === 'responses') {
-        return openAIResponsesModelRunner(
-          modelId,
-          client,
-          pluginOptions
-        )({ ...request, config }, options);
+        return openAIResponsesModelRunner(modelId, client, pluginOptions, {
+          streaming: !isNonStreamingResponsesModel(modelId),
+        })({ ...request, config }, options);
       }
       const { timeout, ...chatConfig } = config;
       return openAIModelRunner(
