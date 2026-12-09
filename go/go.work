@@ -3,6 +3,7 @@ go 1.25.0
 use (
 	.
 	./samples
+	./tests
 	./plugins/a2ui
 	./plugins/anthropic
 	./plugins/compat_oai

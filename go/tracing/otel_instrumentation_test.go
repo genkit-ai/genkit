@@ -18,17 +18,113 @@ package tracing
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 )
+
+// recordingTracerProvider is a minimal OpenTelemetry API TracerProvider used
+// by unit tests in this package without pulling in go.opentelemetry.io/otel/sdk.
+// Real SDK integration tests live in the go/tests module.
+type recordingTracerProvider struct {
+	noop.TracerProvider
+	seq   atomic.Uint64
+	mu    sync.Mutex
+	ended []*recordedOTelSpan
+}
+
+func newRecordingTracerProvider() *recordingTracerProvider {
+	return &recordingTracerProvider{}
+}
+
+func (p *recordingTracerProvider) Tracer(string, ...trace.TracerOption) trace.Tracer {
+	return &recordingTracer{provider: p}
+}
+
+func (p *recordingTracerProvider) Ended() []*recordedOTelSpan {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]*recordedOTelSpan, len(p.ended))
+	copy(out, p.ended)
+	return out
+}
+
+type recordingTracer struct {
+	noop.Tracer
+	provider *recordingTracerProvider
+}
+
+func (t *recordingTracer) Start(ctx context.Context, spanName string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
+	cfg := trace.NewSpanStartConfig(opts...)
+	startAttrs := make(map[string]string, len(cfg.Attributes()))
+	for _, kv := range cfg.Attributes() {
+		startAttrs[string(kv.Key)] = kv.Value.Emit()
+	}
+
+	parent := trace.SpanContextFromContext(ctx)
+	var traceID trace.TraceID
+	if parent.IsValid() {
+		traceID = parent.TraceID()
+	} else {
+		binary.BigEndian.PutUint64(traceID[8:], t.provider.seq.Add(1))
+	}
+	var spanID trace.SpanID
+	binary.BigEndian.PutUint64(spanID[:], t.provider.seq.Add(1))
+
+	s := &recordedOTelSpan{
+		provider:   t.provider,
+		name:       spanName,
+		sc:         trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled}),
+		startAttrs: startAttrs,
+	}
+	return trace.ContextWithSpan(ctx, s), s
+}
+
+type recordedOTelSpan struct {
+	noop.Span
+	provider   *recordingTracerProvider
+	name       string
+	sc         trace.SpanContext
+	startAttrs map[string]string
+
+	mu     sync.Mutex
+	status codes.Code
+	desc   string
+	errs   []error
+}
+
+func (s *recordedOTelSpan) SpanContext() trace.SpanContext { return s.sc }
+func (s *recordedOTelSpan) IsRecording() bool              { return true }
+
+func (s *recordedOTelSpan) RecordError(err error, _ ...trace.EventOption) {
+	if err == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.errs = append(s.errs, err)
+}
+
+func (s *recordedOTelSpan) SetStatus(code codes.Code, description string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = code
+	s.desc = description
+}
+
+func (s *recordedOTelSpan) End(...trace.SpanEndOption) {
+	s.provider.mu.Lock()
+	defer s.provider.mu.Unlock()
+	s.provider.ended = append(s.provider.ended, s)
+}
 
 // TestOTelInstrumentation_EmptyIDsWhenUnconfigured verifies that
 // OTelInstrumentation installs no provider of its own. With OTel's no-op
@@ -93,73 +189,34 @@ func TestOTelInstrumentation_SkipsEncodingWhenNotRecording(t *testing.T) {
 	}
 }
 
-// TestOTelInstrumentation_RealIDsWhenConfigured verifies that once a real SDK
-// provider is registered (a user's setup, or a plugin), OTelInstrumentation
-// reads it and yields real ids.
-func TestOTelInstrumentation_RealIDsWhenConfigured(t *testing.T) {
-	prev := otel.GetTracerProvider()
-	t.Cleanup(func() { otel.SetTracerProvider(prev) })
-	otel.SetTracerProvider(sdktrace.NewTracerProvider())
-
-	o := &OTelInstrumentation{}
-	info := &SpanInfo{metadata: &spanMetadata{Name: "n"}}
-	_, span := o.StartSpan(context.Background(), info)
-	got := span.TraceInfo()
-	span.End(&SpanResult{})
-	if got.TraceID == "" || got.SpanID == "" {
-		t.Errorf("TraceInfo = %+v, want real ids (provider configured)", got)
-	}
-}
-
 // TestOTelInstrumentation_DedicatedTracerProvider checks that a provider set
 // on the field receives Genkit spans and the global one does not.
 func TestOTelInstrumentation_DedicatedTracerProvider(t *testing.T) {
-	globalExp := tracetest.NewInMemoryExporter()
+	globalTP := newRecordingTracerProvider()
 	prev := otel.GetTracerProvider()
 	t.Cleanup(func() { otel.SetTracerProvider(prev) })
-	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(globalExp)))
+	otel.SetTracerProvider(globalTP)
 
-	exp := tracetest.NewInMemoryExporter()
+	dedicatedTP := newRecordingTracerProvider()
 	useInstrumentation(t, &OTelInstrumentation{
-		TracerProvider: sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp)),
+		TracerProvider: dedicatedTP,
 	})
 
 	wantErr := errors.New("boom")
 	_, _ = RunInNewSpan(context.Background(), &SpanMetadata{Name: "root", Type: "action"}, "in",
 		func(ctx context.Context, _ string) (string, error) { return "", wantErr })
 
-	spans := exp.GetSpans()
-	if len(spans) != 1 || spans[0].Name != "root" {
+	spans := dedicatedTP.Ended()
+	if len(spans) != 1 || spans[0].name != "root" {
 		t.Fatalf("dedicated provider got %v, want one span named root", spans)
 	}
-	if spans[0].Status.Code != codes.Error || spans[0].Status.Description != "boom" {
-		t.Errorf("status = %+v, want error boom", spans[0].Status)
+	if spans[0].status != codes.Error || spans[0].desc != "boom" {
+		t.Errorf("status = (%v, %q), want error boom", spans[0].status, spans[0].desc)
 	}
-	if n := len(globalExp.GetSpans()); n != 0 {
+	if n := len(globalTP.Ended()); n != 0 {
 		t.Errorf("global provider got %d spans, want 0", n)
 	}
 }
-
-// startRecorder is a span processor that records each span's attributes as
-// they stand when the span starts.
-type startRecorder struct {
-	mu    sync.Mutex
-	attrs []map[string]string
-}
-
-func (r *startRecorder) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
-	m := map[string]string{}
-	for _, kv := range s.Attributes() {
-		m[string(kv.Key)] = kv.Value.Emit()
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.attrs = append(r.attrs, m)
-}
-
-func (*startRecorder) OnEnd(sdktrace.ReadOnlySpan)      {}
-func (*startRecorder) Shutdown(context.Context) error   { return nil }
-func (*startRecorder) ForceFlush(context.Context) error { return nil }
 
 // TestOTelInstrumentation_SeedsInputAtStartWhenRealtime checks that, when live
 // export is active, a span carries its input and init from the moment it
@@ -169,9 +226,9 @@ func TestOTelInstrumentation_SeedsInputAtStartWhenRealtime(t *testing.T) {
 	realtimeTelemetryActive = true
 	t.Cleanup(func() { realtimeTelemetryActive = prevRealtime })
 
-	rec := &startRecorder{}
+	tp := newRecordingTracerProvider()
 	useInstrumentation(t, &OTelInstrumentation{
-		TracerProvider: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)),
+		TracerProvider: tp,
 	})
 
 	_, err := RunInNewSpan(context.Background(),
@@ -182,13 +239,14 @@ func TestOTelInstrumentation_SeedsInputAtStartWhenRealtime(t *testing.T) {
 		t.Fatalf("RunInNewSpan() error: %v", err)
 	}
 
-	if len(rec.attrs) != 1 {
-		t.Fatalf("started %d spans, want 1", len(rec.attrs))
+	spans := tp.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("started %d spans, want 1", len(spans))
 	}
-	if got := rec.attrs[0]["genkit:input"]; got != `"my-input"` {
+	if got := spans[0].startAttrs["genkit:input"]; got != `"my-input"` {
 		t.Errorf("genkit:input at start = %q, want %q", got, `"my-input"`)
 	}
-	if got := rec.attrs[0]["genkit:init"]; got != `{"k":"v"}` {
+	if got := spans[0].startAttrs["genkit:init"]; got != `{"k":"v"}` {
 		t.Errorf("genkit:init at start = %q, want %q", got, `{"k":"v"}`)
 	}
 }

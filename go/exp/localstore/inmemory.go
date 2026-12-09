@@ -28,9 +28,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/google/uuid"
-
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -183,7 +182,7 @@ func (s *InMemorySessionStore[State]) SaveSnapshot(
 	defer s.mu.Unlock()
 
 	if id == "" {
-		id = uuid.New().String()
+		id = base.NewUUID()
 	}
 
 	var existing *genkitx.SessionSnapshot[State]

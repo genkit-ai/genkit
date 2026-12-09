@@ -35,7 +35,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
-	"github.com/google/uuid"
 )
 
 // ModelArg is the interface for model arguments. It is either a model value
@@ -1860,7 +1859,7 @@ func ensureToolRequestRefs(msg *Message) {
 		// The kind is a string a plugin sets, so the pointer it promises is
 		// guarded too rather than dereferenced on trust.
 		if part.IsToolRequest() && part.ToolRequest != nil && part.ToolRequest.Ref == "" {
-			part.ToolRequest.Ref = uuid.New().String()
+			part.ToolRequest.Ref = base.NewUUID()
 		}
 	}
 }

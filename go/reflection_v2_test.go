@@ -68,7 +68,7 @@ func newFakeManager(t *testing.T) *fakeManager {
 func (m *fakeManager) close() {
 	m.mu.Lock()
 	if m.conn != nil {
-		m.conn.Close(websocket.StatusNormalClosure, "")
+		m.conn.CloseNow()
 	}
 	m.mu.Unlock()
 	m.server.Close()

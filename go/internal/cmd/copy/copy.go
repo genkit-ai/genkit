@@ -47,12 +47,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"golang.org/x/exp/maps"
 )
 
 var (
@@ -354,8 +353,7 @@ func concatPieces(pieces []*piece) []byte {
 	var buf bytes.Buffer
 	for _, p := range pieces {
 		if p.sink != "" {
-			srcFiles := maps.Keys(p.srcFiles)
-			slices.Sort(srcFiles)
+			srcFiles := slices.Sorted(maps.Keys(p.srcFiles))
 			fmt.Fprintf(&buf, "//copy:sink %s from %s\n", p.sink, strings.Join(srcFiles, ", "))
 			fmt.Fprintf(&buf, "// DO NOT MODIFY below vvvv\n")
 		}
