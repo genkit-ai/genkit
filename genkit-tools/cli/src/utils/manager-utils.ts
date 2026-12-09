@@ -19,7 +19,7 @@ import {
   LocalFileTraceStore,
   startTelemetryServer,
 } from '@genkit-ai/telemetry-server';
-import type { Status } from '@genkit-ai/tools-common';
+import type { Status, TraceData } from '@genkit-ai/tools-common';
 import type {
   BaseRuntimeManager,
   GenkitToolsError,
@@ -453,6 +453,77 @@ export async function waitForActionKeys(
   }
 }
 
+export interface WaitForTraceFlushOptions {
+  /** How often to poll the telemetry server for the finalized root span. */
+  pollIntervalMs?: number;
+  /** Maximum time to wait before tearing down the ephemeral runtime. */
+  timeoutMs?: number;
+}
+
+function isTraceFinalized(trace: TraceData | undefined): boolean {
+  if (!trace) return false;
+  if (typeof trace.endTime === 'number' && trace.endTime > 0) {
+    return true;
+  }
+  const spans = Object.values(trace.spans ?? {});
+  return spans.some((span) => !span.parentSpanId && span.endTime > 0);
+}
+
+/**
+ * Polls the telemetry server until the root span of `traceId` has finalized
+ * (`endTime > 0`), or until `timeoutMs` elapses.
+ *
+ * Ephemeral runtimes (used by `-- <cmd>` commands) are stopped immediately in
+ * `runWithManager`'s `finally` block. Because SDK trace exporters flush spans
+ * asynchronously over HTTP (`POST /api/traces`), tearing down the runtime and
+ * in-process telemetry server right after `runAction` resolves can drop the
+ * finalized root span.
+ *
+ * Always bounded and never throws so an unresponsive or crashed runtime cannot
+ * hang CLI exit.
+ */
+export async function waitForTraceFlush(
+  manager: BaseRuntimeManager,
+  traceId: string,
+  { pollIntervalMs = 50, timeoutMs = 2000 }: WaitForTraceFlushOptions = {}
+): Promise<void> {
+  if (!traceId) return;
+
+  const deadline = Date.now() + timeoutMs;
+
+  while (true) {
+    try {
+      const trace = await manager.getTrace({ traceId });
+      if (isTraceFinalized(trace)) {
+        return;
+      }
+    } catch (e) {
+      // The trace may not have been written yet; keep polling until deadline.
+      logger.debug(
+        `Polling for trace '${traceId}' flush failed, will retry: ${String(e)}`
+      );
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      logger.debug(
+        `Timed out waiting for trace '${traceId}' root span to flush. Proceeding.`
+      );
+      return;
+    }
+    await new Promise((r) =>
+      setTimeout(r, Math.min(pollIntervalMs, remaining))
+    );
+  }
+}
+
+export interface RunWithManagerResult {
+  /** Trace ID emitted during the action to wait for before stopping an ephemeral runtime. */
+  traceId?: string;
+  /** Multiple trace IDs emitted during batch actions to wait for before stopping an ephemeral runtime. */
+  traceIds?: string[];
+}
+
 /**
  * Runs the given function with a runtime manager.
  */
@@ -467,11 +538,13 @@ export interface RunWithManagerOptions {
   waitForActionKeys?: string[];
   /** `--experimental-auth`. */
   auth?: boolean;
+  /** Options controlling the post-action trace flush wait in ephemeral mode. */
+  traceFlushOptions?: WaitForTraceFlushOptions;
 }
 
 export async function runWithManager(
   projectRoot: string,
-  fn: (manager: BaseRuntimeManager) => Promise<void>,
+  fn: (manager: BaseRuntimeManager) => Promise<void | RunWithManagerResult>,
   options?: RunWithManagerOptions
 ) {
   const useEphemeral =
@@ -523,11 +596,20 @@ export async function runWithManager(
     }
   }
 
+  const traceIdsToFlush = new Set<string>();
   try {
     if (useEphemeral && options?.waitForActionKeys?.length) {
       await waitForActionKeys(manager, options.waitForActionKeys);
     }
-    await fn(manager);
+    const result = await fn(manager);
+    if (result?.traceId) {
+      traceIdsToFlush.add(result.traceId);
+    }
+    if (result?.traceIds) {
+      for (const id of result.traceIds) {
+        if (id) traceIdsToFlush.add(id);
+      }
+    }
   } catch (err) {
     process.exitCode = 1;
     logger.error('Command exited with an Error:');
@@ -543,6 +625,7 @@ export async function runWithManager(
       logger.error(`\tCode: ${code}`);
       logger.error(`\tMessage: ${message}`);
       if (details?.traceId) {
+        traceIdsToFlush.add(details.traceId);
         logger.error(`\tTrace ID: ${details.traceId}\n`);
       }
     } else {
@@ -558,6 +641,13 @@ export async function runWithManager(
     logger.debug(`${error?.stack ?? ''}`);
   } finally {
     if (manager) {
+      if (useEphemeral && traceIdsToFlush.size > 0) {
+        await Promise.all(
+          Array.from(traceIdsToFlush, (traceId) =>
+            waitForTraceFlush(manager, traceId, options?.traceFlushOptions)
+          )
+        );
+      }
       await manager.stop();
     }
   }

@@ -94,6 +94,7 @@ export const flowBatchRun = new Command('flow:batch-run')
         }
 
         const outputValues: { input: unknown; output: unknown }[] = [];
+        const traceIds: string[] = [];
         for (const data of input) {
           logger.debug(`Running '/flow/${flowName}'...`);
           const response = await manager.runAction({
@@ -112,6 +113,7 @@ export const flowBatchRun = new Command('flow:batch-run')
               : JSON.stringify(response.result, undefined, '  ');
           writeStdout(resultOutput);
           if (response.telemetry?.traceId) {
+            traceIds.push(response.telemetry.traceId);
             writeStderr(
               `${clc.cyan('Trace ID:')} ${response.telemetry.traceId}`
             );
@@ -129,6 +131,8 @@ export const flowBatchRun = new Command('flow:batch-run')
             JSON.stringify(outputValues, undefined, ' ')
           );
         }
+
+        return { traceIds };
       };
 
       await runWithManager(projectRoot, runAction, {

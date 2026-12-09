@@ -46,6 +46,7 @@ import {
   startManager,
   waitForActionKeys,
   waitForRuntime,
+  waitForTraceFlush,
 } from '../../src/utils/manager-utils.js';
 
 describe('resolveTelemetryServer', () => {
@@ -513,6 +514,152 @@ describe('waitForActionKeys', () => {
   });
 });
 
+describe('waitForTraceFlush', () => {
+  let mockManager: any;
+
+  beforeEach(() => {
+    mockManager = {
+      getTrace: vi.fn(),
+    };
+    vi.spyOn(logger, 'debug').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('returns immediately without polling when traceId is empty', async () => {
+    await waitForTraceFlush(mockManager, '');
+    expect(mockManager.getTrace).not.toHaveBeenCalled();
+  });
+
+  it('resolves immediately when trace.endTime > 0', async () => {
+    mockManager.getTrace.mockResolvedValue({
+      traceId: 'trace-1',
+      endTime: 1700000000100,
+      spans: {},
+    });
+
+    await waitForTraceFlush(mockManager, 'trace-1', {
+      pollIntervalMs: 1,
+      timeoutMs: 1000,
+    });
+
+    expect(mockManager.getTrace).toHaveBeenCalledTimes(1);
+    expect(mockManager.getTrace).toHaveBeenCalledWith({ traceId: 'trace-1' });
+  });
+
+  it('resolves immediately when a root span has endTime > 0 even if trace.endTime is unset', async () => {
+    mockManager.getTrace.mockResolvedValue({
+      traceId: 'trace-2',
+      spans: {
+        root: {
+          spanId: 'root',
+          traceId: 'trace-2',
+          startTime: 100,
+          endTime: 200,
+        },
+      },
+    });
+
+    await waitForTraceFlush(mockManager, 'trace-2', {
+      pollIntervalMs: 1,
+      timeoutMs: 1000,
+    });
+
+    expect(mockManager.getTrace).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps polling until root span finalizes even if child spans have ended', async () => {
+    mockManager.getTrace
+      .mockResolvedValueOnce({
+        traceId: 'trace-3',
+        endTime: 0,
+        spans: {
+          root: {
+            spanId: 'root',
+            traceId: 'trace-3',
+            startTime: 100,
+            endTime: 0,
+          },
+          child: {
+            spanId: 'child',
+            traceId: 'trace-3',
+            parentSpanId: 'root',
+            startTime: 110,
+            endTime: 150,
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        traceId: 'trace-3',
+        endTime: 200,
+        spans: {
+          root: {
+            spanId: 'root',
+            traceId: 'trace-3',
+            startTime: 100,
+            endTime: 200,
+          },
+          child: {
+            spanId: 'child',
+            traceId: 'trace-3',
+            parentSpanId: 'root',
+            startTime: 110,
+            endTime: 150,
+          },
+        },
+      });
+
+    await waitForTraceFlush(mockManager, 'trace-3', {
+      pollIntervalMs: 1,
+      timeoutMs: 1000,
+    });
+
+    expect(mockManager.getTrace).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries through transient getTrace errors until trace finalizes', async () => {
+    mockManager.getTrace
+      .mockRejectedValueOnce(new Error('404 Not Found'))
+      .mockResolvedValueOnce({
+        traceId: 'trace-4',
+        endTime: 250,
+        spans: {},
+      });
+
+    await waitForTraceFlush(mockManager, 'trace-4', {
+      pollIntervalMs: 1,
+      timeoutMs: 1000,
+    });
+
+    expect(mockManager.getTrace).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops cleanly at timeoutMs without throwing when trace never finalizes', async () => {
+    mockManager.getTrace.mockResolvedValue({
+      traceId: 'trace-timeout',
+      endTime: 0,
+      spans: {
+        root: {
+          spanId: 'root',
+          traceId: 'trace-timeout',
+          startTime: 100,
+          endTime: 0,
+        },
+      },
+    });
+
+    await expect(
+      waitForTraceFlush(mockManager, 'trace-timeout', {
+        pollIntervalMs: 1,
+        timeoutMs: 25,
+      })
+    ).resolves.toBeUndefined();
+    expect(mockManager.getTrace).toHaveBeenCalled();
+  });
+});
+
 describe('runWithManager', () => {
   let mockManager: any;
   let origTelemetryServer: string | undefined;
@@ -613,6 +760,110 @@ describe('runWithManager', () => {
     } finally {
       logger.level = origLevel;
     }
+  });
+
+  it('waits for root span trace flush before stopping ephemeral manager on success', async () => {
+    const callOrder: string[] = [];
+    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+    mockManager.getTrace = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        callOrder.push('getTrace:pending');
+        return {
+          traceId: 'trace-ephemeral-ok',
+          endTime: 0,
+          spans: {
+            root: { spanId: 'root', traceId: 'trace-ephemeral-ok', startTime: 1, endTime: 0 },
+          },
+        };
+      })
+      .mockImplementationOnce(async () => {
+        callOrder.push('getTrace:finalized');
+        return {
+          traceId: 'trace-ephemeral-ok',
+          endTime: 100,
+          spans: {
+            root: { spanId: 'root', traceId: 'trace-ephemeral-ok', startTime: 1, endTime: 100 },
+          },
+        };
+      });
+    mockManager.stop = vi.fn().mockImplementation(async () => {
+      callOrder.push('stop');
+    });
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    await runWithManager(
+      '/mock/root',
+      async () => ({ traceId: 'trace-ephemeral-ok' }),
+      {
+        runtimeCommand: ['node', 'app.js'],
+        traceFlushOptions: { pollIntervalMs: 1, timeoutMs: 1000 },
+      }
+    );
+
+    expect(callOrder).toEqual(['getTrace:pending', 'getTrace:finalized', 'stop']);
+  });
+
+  it('waits for root span trace flush before stopping ephemeral manager on GenkitToolsError with details.traceId', async () => {
+    const callOrder: string[] = [];
+    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+    mockManager.getTrace = vi.fn().mockImplementation(async () => {
+      callOrder.push('getTrace');
+      return { traceId: 'trace-ephemeral-err', endTime: 100, spans: {} };
+    });
+    mockManager.stop = vi.fn().mockImplementation(async () => {
+      callOrder.push('stop');
+    });
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    const toolsError = Object.assign(new Error('Flow failed'), {
+      data: {
+        code: 13,
+        message: 'Boom',
+        details: { traceId: 'trace-ephemeral-err' },
+      },
+    });
+
+    await runWithManager(
+      '/mock/root',
+      async () => {
+        throw toolsError;
+      },
+      {
+        runtimeCommand: ['node', 'app.js'],
+        traceFlushOptions: { pollIntervalMs: 1, timeoutMs: 1000 },
+      }
+    );
+
+    expect(process.exitCode).toBe(1);
+    expect(mockManager.getTrace).toHaveBeenCalledWith({
+      traceId: 'trace-ephemeral-err',
+    });
+    expect(callOrder).toEqual(['getTrace', 'stop']);
+  });
+
+  it('skips trace flush wait in non-ephemeral mode even when traceId is returned', async () => {
+    mockManager.getTrace = vi.fn();
+
+    await runWithManager('/mock/root', async () => ({
+      traceId: 'trace-non-ephemeral',
+    }));
+
+    expect(mockManager.getTrace).not.toHaveBeenCalled();
+    expect(mockManager.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips trace flush wait in ephemeral mode when no traceId is returned', async () => {
+    mockManager.listRuntimes = vi.fn().mockReturnValue([{ id: 'rt-1' }]);
+    mockManager.getTrace = vi.fn();
+    vi.spyOn(ProcessManager.prototype, 'start').mockResolvedValue(undefined);
+
+    await runWithManager('/mock/root', async () => {}, {
+      runtimeCommand: ['node', 'app.js'],
+    });
+
+    expect(mockManager.getTrace).not.toHaveBeenCalled();
+    expect(mockManager.stop).toHaveBeenCalledTimes(1);
   });
 });
 

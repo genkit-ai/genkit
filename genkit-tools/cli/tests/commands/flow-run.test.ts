@@ -136,7 +136,8 @@ describe('flow:run and flow:batchRun validation', () => {
           }
         ),
       };
-      await action(mockManager as any);
+      const actionResult = await action(mockManager as any);
+      expect(actionResult).toEqual({ traceId: 'trace-123' });
     });
 
     await flowRun.parseAsync(['node', 'flow:run', 'myFlow', '--stream']);
@@ -150,6 +151,28 @@ describe('flow:run and flow:batchRun validation', () => {
     );
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('Trace ID:')
+    );
+  });
+
+  it('returns telemetry.traceId fallback when onTraceId callback is not invoked', async () => {
+    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+    let capturedResult: unknown;
+    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
+      const mockManager = {
+        runAction: vi.fn().mockResolvedValue({
+          result: 'ok',
+          telemetry: { traceId: 'trace-fallback-456' },
+        }),
+      };
+      capturedResult = await action(mockManager as any);
+    });
+
+    await flowRun.parseAsync(['node', 'flow:run', 'myFlow']);
+
+    expect(capturedResult).toEqual({ traceId: 'trace-fallback-456' });
+    expect(output.writeStderr).toHaveBeenCalledWith(
+      expect.stringContaining('trace-fallback-456')
     );
   });
 });

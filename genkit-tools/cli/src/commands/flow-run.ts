@@ -101,6 +101,7 @@ export const flowRun = new Command('flow:run')
         }
       );
 
+      traceId ??= response.telemetry?.traceId;
       const result = response.result;
 
       writeStderr(clc.green('Result:'));
@@ -116,6 +117,8 @@ export const flowRun = new Command('flow:run')
       if (options.output && result !== undefined) {
         await writeFile(options.output, JSON.stringify(result, undefined, ' '));
       }
+
+      return { traceId };
     };
 
     await runWithManager(projectRoot, runAction, {
