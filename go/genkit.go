@@ -604,9 +604,9 @@ func DefineFlow[In, Out any](g *Genkit, name string, fn ActionFunc[In, Out]) *Fl
 // [Action] of type [ActionTypeFlow], and returns a [Flow] handle callable via
 // [Flow.Stream] or [Flow.Run].
 //
-// fn streams intermediate chunks of type Stream by invoking the callback when
-// non-nil, then returns the final Out value. For unregistered streaming flows,
-// use [NewStreamingFlow].
+// fn streams intermediate chunks of type Stream by invoking the callback,
+// then returns the final Out value (a no-op callback is supplied when called
+// via [Flow.Run]). For unregistered streaming flows, use [NewStreamingFlow].
 //
 // Example:
 //

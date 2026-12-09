@@ -538,6 +538,9 @@ func ExampleDefineModel() {
 	echo := genkit.DefineModel(g, "custom/echo",
 		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			if len(req.Messages) == 0 {
+				return nil, fmt.Errorf("no messages")
+			}
 			reply := "Echo: " + req.Messages[len(req.Messages)-1].Text()
 			if cb != nil {
 				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(reply)}}); err != nil {
@@ -818,7 +821,11 @@ func ExampleDefineEmbedder() {
 		func(ctx context.Context, req *genkit.EmbedRequest, _ any) (*genkit.EmbedResponse, error) {
 			out := make([]*genkit.Embedding, len(req.Input))
 			for i, doc := range req.Input {
-				out[i] = &genkit.Embedding{Embedding: []float32{float32(len(doc.Content[0].Text))}}
+				var n int
+				for _, p := range doc.Content {
+					n += len(p.Text)
+				}
+				out[i] = &genkit.Embedding{Embedding: []float32{float32(n)}}
 			}
 			return &genkit.EmbedResponse{Embeddings: out}, nil
 		},
