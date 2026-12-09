@@ -33,6 +33,7 @@ export default defineConfig(
       eslintConfigPrettier,
     ],
     rules: {
+      curly: ['error', 'multi-line'],
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/no-import-type-side-effects': 'error',
@@ -51,11 +52,7 @@ export default defineConfig(
     files: ['*/src/**/*.ts', '*/tests/**/*.ts'],
     languageOptions: {
       parserOptions: {
-        project: [
-          './cli/tsconfig.test.json',
-          './common/tsconfig.test.json',
-          './telemetry-server/tsconfig.test.json',
-        ],
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -69,19 +66,27 @@ export default defineConfig(
         'error-handling-correctness-only',
       ],
       '@typescript-eslint/only-throw-error': 'error',
+      '@typescript-eslint/prefer-promise-reject-errors': 'error',
+      '@typescript-eslint/no-redundant-type-constituents': 'error',
+      '@typescript-eslint/no-deprecated': 'error',
+      '@typescript-eslint/no-base-to-string': 'error',
+      '@typescript-eslint/restrict-template-expressions': [
+        'error',
+        { allowNumber: true, allowBoolean: true },
+      ],
+      '@typescript-eslint/no-unnecessary-type-assertion': 'error',
     },
   },
   {
     files: ['*/src/**/*.ts'],
     rules: {
       'no-console': 'error',
+      '@typescript-eslint/no-explicit-any': 'error',
     },
   },
   {
     files: ['**/*.test.ts'],
-    plugins: {
-      vitest: vitestPlugin,
-    },
+    extends: [vitestPlugin.configs.recommended],
     rules: {
       // Allow `importOriginal<typeof import('...')>()` in Vitest `vi.mock()` factories.
       '@typescript-eslint/consistent-type-imports': [
@@ -94,7 +99,6 @@ export default defineConfig(
         { fn: 'it', withinDescribe: 'it' },
       ],
       'vitest/require-top-level-describe': 'error',
-      'vitest/no-identical-title': 'error',
       'vitest/expect-expect': [
         'error',
         { assertFunctionNames: ['expect', 'assert*'] },

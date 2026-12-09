@@ -19,11 +19,19 @@ Official OpenAI-compatible provider documentation:
 - [OpenAI](https://genkit.dev/docs/integrations/openai/)
 - [xAI (Grok)](https://genkit.dev/docs/integrations/xai/)
 - [DeepSeek](https://genkit.dev/docs/integrations/deepseek/)
+- [Mistral](#mistral) (in this README)
 - [Other compatible APIs](https://genkit.dev/docs/integrations/openai-compatible/)
 
 ## Supported models
 
 This plugin also supports OpenAI models, and custom models from other model providers.
+
+Notes on the OpenAI models:
+
+- Models with an announced shutdown date, and aliases that resolve to such a snapshot (for example `gpt-4o`), have `stage: 'deprecated'` in their model reference info (`openAI.model('gpt-4o').info.stage`). A dated snapshot id (for example `gpt-5-2025-08-07`) gets the stage and capabilities of its alias. The Dev UI and `generate` do not surface the stage for registered models yet ([#7221](https://github.com/genkit-ai/genkit/issues/7221)). Move to a current model before the shutdown date.
+- `gpt-5.4` and later, except the no-tools models below, take function tools on Chat Completions only at `reasoning_effort: 'none'`. `gpt-5.4*` and `gpt-5.5` default to `none`. The others do not, so set `reasoning_effort: 'none'` in the config when you pass tools.
+- `gpt-6-astra` and `gpt-6.1-sol` do not support function tools on Chat Completions.
+- `gpt-5-search-api` does not support function tools or media input.
 
 ## Installation
 
@@ -40,14 +48,14 @@ Install the plugin in your project with your favorite package manager:
 ```typescript
 import dotenv from 'dotenv';
 import { genkit } from 'genkit';
-import openAI, { gpt35Turbo } from '@genkit-ai/compat-oai';
+import { openAI } from '@genkit-ai/compat-oai/openai';
 
 dotenv.config();
 
 const ai = genkit({
   plugins: [openAI({ apiKey: process.env.OPENAI_API_KEY })],
   // specify a default model if not provided in generate params:
-  model: gpt35Turbo,
+  model: openAI.model('gpt-5.5'),
 });
 ```
 
@@ -57,7 +65,7 @@ The simplest way to generate text is by using the `generate` method:
 
 ```typescript
 const response = await ai.generate({
-  model: gpt4o
+  model: openAI.model('gpt-5.5'),
   prompt: 'Tell me a joke.',
 });
 
@@ -73,14 +81,12 @@ import { z } from 'genkit';
 import { openAI } from '@genkit-ai/compat-oai/openai';
 
 const response = await ai.generate({
-  model: openAI.model('gpt-5'),
+  model: openAI.model('gpt-5.5'),
   prompt: 'Extract the answer from the text.',
   output: {
-    schema: z
-      .object({
-        answer: z.string(),
-      })
-      .strict(),
+    schema: z.object({
+      answer: z.string(),
+    }),
   },
   config: {
     strict: true,
@@ -90,7 +96,7 @@ const response = await ai.generate({
 console.log(response.output);
 ```
 
-Apply `.strict()` to every object in the schema; Genkit does not automatically set `additionalProperties: false`.
+With `strict: true`, Genkit sets `additionalProperties: false` on every object in the schema, so `.strict()` is optional. This applies to any host configured through `openAICompatible`, not only OpenAI. It closes `.passthrough()` objects too, since their JSON Schema can't be told apart from a plain object's. Strict mode still rejects some schemas, such as ones with optional fields (`.optional()`, and `.default()`, which also leaves the field out of `required`) or `z.record`.
 See the [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
 
 OpenAI only accepts an object at the root of a schema, so `openAI()` sends any other schema (an array, enum or scalar) as the `value` property of an object and unwraps the reply. `response.output` and the streamed chunks hold the value itself, but `response.raw` is the reply as OpenAI sent it, so its message content is still `{"value": ...}`.
@@ -99,7 +105,7 @@ OpenAI only accepts an object at the root of a schema, so `openAI()` sends any o
 
 ```typescript
 const response = await ai.generate({
-  model: gpt4o,
+  model: openAI.model('gpt-5.5'),
   prompt: [
     { text: 'What animal is in the photo?' },
     { media: { url: imageUrl } },
@@ -181,10 +187,84 @@ const result = await ai.generate({
 console.log(result.text);
 ```
 
+### Mistral
+
+The `mistral` plugin uses Mistral's OpenAI-compatible API at
+`https://api.mistral.ai/v1`. Pass `apiKey` or set the `MISTRAL_API_KEY`
+environment variable. Set `baseURL` to go through a proxy.
+
+```typescript
+import { genkit } from 'genkit';
+import { mistral } from '@genkit-ai/compat-oai/mistral';
+
+const ai = genkit({
+  plugins: [mistral()],
+});
+
+const response = await ai.generate({
+  model: mistral.model('mistral-small-latest'),
+  prompt: 'Tell me a joke.',
+  config: {
+    maxOutputTokens: 256,
+    seed: 42,
+    safe_prompt: true,
+  },
+});
+
+const embeddings = await ai.embed({
+  embedder: mistral.embedder('codestral-embed', { outputDimension: 256 }),
+  content: 'Hello world',
+});
+```
+
+Mistral rejects request fields it doesn't know, so the plugin sends only
+Mistral's own field names:
+
+- `maxOutputTokens` is sent as `max_tokens`, and `seed` as `random_seed`.
+- `topK` is refused before the request goes out: Mistral's models reject
+  `top_k` sampling.
+- `reasoningEffort` is sent as `reasoning_effort`. Allowed values vary by
+  model: Mistral Small and Medium take `none` and `high`, Mistral Large 4
+  (`mistral-large-latest`) takes `low`, `medium` and `high`.
+- `temperature` (0 to 1.5), `topP` (above 0, at most 1) and `seed` (0 or
+  more) are checked against Mistral's ranges before the request goes out.
+- `toolChoice` (`auto`, `required` or `none`) is sent as `tool_choice`.
+- These Mistral-only fields are passed through as they are, under Mistral's
+  names: `safe_prompt`, `parallel_tool_calls`, `min_tokens`, `prompt_mode`,
+  `repetition_penalty`, `prediction`, `guardrails`, `prompt_cache_key`,
+  `service_tier` and `metadata`. Some models reject some of them, for example
+  Mistral Small rejects `min_tokens` and `repetition_penalty`.
+- OpenAI's `user` and `max_completion_tokens`, and any other config the plugin
+  doesn't map, are ignored.
+- The embedder's `outputDimension` is sent as `output_dimension`. Embeddings are
+  always requested as floats.
+- Streaming requests don't send `stream_options`.
+- An unknown or retired model is reported as `NOT_FOUND`, with Mistral's error
+  message. Request validation errors (HTTP 422) are reported as
+  `INVALID_ARGUMENT`, with Mistral's `detail`.
+- Only image media is sent. Other media, such as inline PDFs, is refused
+  before the request goes out: Mistral's chat API only takes uploaded files.
+
+With `reasoningEffort` set, the model's thinking comes back as reasoning parts
+(`response.reasoning`), one part per `thinking` chunk, with the chunk's
+signature in `metadata.thoughtSignature`. Reasoning from earlier turns is sent
+back to Mistral as `thinking` content. Only reasoning parts marked
+`metadata.reasoningSource: 'mistral'` (as Mistral's replies are, also in the
+Python plugin) are sent back; reasoning from other models in the history is
+dropped.
+
+Any model returned by `/v1/models` can be used by name, for example
+`mistral.model('ministral-14b-2512')` or `'mistral/ministral-14b-2512'`. When
+the plugin lists models (for example in the Developer UI), it reads each
+entry's `capabilities`: only chat models are listed, and tool and image
+support follow `function_calling` and `vision`. Models outside the known list
+never get constrained output, and a model that hasn't been listed is treated as
+text only.
+
 ### Custom models & other Cloud providers
 
 ```typescript
-import { GenerationCommonConfigSchema, genkit, z } from 'genkit';
+import { genkit, z } from 'genkit';
 import { ModelInfo } from 'genkit/model';
 import openAI from '@genkit-ai/compat-oai';
 
@@ -198,7 +278,14 @@ const modelInfo: ModelInfo = {
     output: ['json', 'text'],
   },
 };
-const schema = GenerationCommonConfigSchema.extend({});
+// Only list config the model actually supports. `z.looseObject` forwards any
+// other keys to the Chat Completions request body as-is.
+const schema = z.looseObject({
+  version: z.string().optional(),
+  temperature: z.number().min(0).max(1).optional(),
+  topP: z.number().optional(),
+  stopSequences: z.array(z.string()).optional(),
+});
 
 const ai = genkit({
   plugins: [

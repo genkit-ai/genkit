@@ -15,6 +15,7 @@
  */
 
 import * as assert from 'assert';
+import { GenkitError } from 'genkit';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
 import { TextEncoder } from 'util';
@@ -178,8 +179,8 @@ describe('Google AI Client', () => {
   describe('listModels', () => {
     it('should return a list of models', async () => {
       const mockModels: Model[] = [
-        { name: 'models/gemini-2.5-pro' } as Model,
-        { name: 'models/gemini-2.5-flash' } as Model,
+        { name: 'models/gemini-2.5-pro' },
+        { name: 'models/gemini-2.5-flash' },
       ];
       mockFetchResponse({ models: mockModels });
 
@@ -197,6 +198,54 @@ describe('Google AI Client', () => {
         },
         redirect: 'manual',
       });
+    });
+
+    it('keeps the fields it does not read, as the server sent them', async () => {
+      // As ListModels returns it (Dec 2026).
+      const geminiNeon = {
+        name: 'models/gemini-4-neon',
+        version: '3.0',
+        displayName: 'Gemini 4 Neon',
+        description: 'Gemini 4 Neon',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+        supportedGenerationMethods: [
+          'generateContent',
+          'countTokens',
+          'batchGenerateContent',
+        ],
+        temperature: 1,
+        topP: 0.95,
+        topK: 64,
+        maxTemperature: 2,
+        thinking: true,
+      };
+      mockFetchResponse({ models: [geminiNeon] });
+
+      assert.deepStrictEqual(await listModels(apiKey), [geminiNeon]);
+    });
+
+    it('skips an entry without a name and keeps the rest', async () => {
+      // genie-4 as ListModels returns it (no supportedGenerationMethods) is
+      // valid; only an entry the plugin can't name is dropped.
+      const genie4 = {
+        name: 'models/genie-4',
+        version: '001',
+        displayName: 'Genie 4',
+        description: 'Real-time audio-video generation model',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+      };
+      mockFetchResponse({
+        models: [{ displayName: 'No name' }, genie4, { name: 42 }],
+      });
+
+      assert.deepStrictEqual(await listModels(apiKey), [genie4]);
+    });
+
+    it('returns no models when the response has no models list', async () => {
+      mockFetchResponse({});
+      assert.deepStrictEqual(await listModels(apiKey), []);
     });
 
     it('should throw an error if fetch fails with JSON error', async () => {
@@ -393,6 +442,67 @@ describe('Google AI Client', () => {
         403,
         'Forbidden',
         'PERMISSION_DENIED'
+      );
+    });
+
+    it('reads an error body wrapped in a one-element array', async () => {
+      // A bad API key on the Interactions API returns the error in a list
+      // (seen live with the Dart plugin, Nov 2026).
+      mockFetchResponse(
+        [
+          {
+            error: {
+              code: 400,
+              message: 'API key not valid. Please pass a valid API key.',
+              status: 'INVALID_ARGUMENT',
+            },
+          },
+        ],
+        false,
+        400,
+        'Bad Request'
+      );
+      await assert.rejects(createInteraction(apiKey, request), (err) => {
+        assert.ok(err instanceof GenkitError, 'Expected GenkitError');
+        assert.strictEqual(err.status, 'INVALID_ARGUMENT');
+        assert.ok(
+          err.message.endsWith(
+            '] API key not valid. Please pass a valid API key.'
+          ),
+          err.message
+        );
+        assert.ok(!err.message.includes('[{'), err.message);
+        return true;
+      });
+    });
+
+    it('uses error.message without appending error.details', async () => {
+      mockFetchResponse(
+        {
+          error: {
+            code: 400,
+            message: 'Bad request',
+            details: [{ detail: '[ORIGINAL ERROR] field x is invalid [more]' }],
+          },
+        },
+        false,
+        400,
+        'Bad Request'
+      );
+      await assert.rejects(createInteraction(apiKey, request), (err) => {
+        assert.ok(err instanceof Error);
+        assert.ok(err.message.endsWith('] Bad request'), err.message);
+        assert.ok(!err.message.includes('Details:'), err.message);
+        return true;
+      });
+    });
+
+    it('maps the Interactions code of an error body wrapped in an array', async () => {
+      await expectStatus(
+        [{ error: { code: 'model_not_found', message: 'no such model' } }],
+        400,
+        'Bad Request',
+        'NOT_FOUND'
       );
     });
 

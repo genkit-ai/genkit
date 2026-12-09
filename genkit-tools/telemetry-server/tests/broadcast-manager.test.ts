@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import type { SpanData } from '@genkit-ai/tools-common';
 import { EventEmitter } from 'events';
 import type { Response } from 'express';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -70,7 +69,7 @@ function createSpanEvent(
       spanKind: 'INTERNAL',
       attributes: {},
       status: { code: 0 },
-    } as SpanData,
+    },
   };
 }
 

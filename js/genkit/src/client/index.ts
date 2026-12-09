@@ -60,6 +60,11 @@ export {
   type WaitForSnapshotOptions,
 } from './agent.js';
 
+export {
+  GenkitError,
+  type ErrorResponseMetadata,
+  type StatusName,
+} from '../core/error.js';
 export { runFlow, streamFlow } from './client.js';
 export type {
   AgentFinishReason,

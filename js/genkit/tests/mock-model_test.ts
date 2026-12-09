@@ -14,13 +14,18 @@
  * limitations under the License.
  */
 
-import { echoModel, mockModel, type MockResponse } from '@genkit-ai/ai/testing';
-import { z } from '@genkit-ai/core';
-import { initNodeFeatures } from '@genkit-ai/core/node';
 import * as assert from 'assert';
 import { beforeEach, describe, it } from 'node:test';
-import { genkit as genkitBeta, type GenkitBeta } from '../src/beta';
-import { genkit, type Genkit } from '../src/genkit';
+import {
+  echoModel,
+  mockModel,
+  type MockResponse,
+} from '../src/ai/testing/index.js';
+import { genkit as genkitBeta, type GenkitBeta } from '../src/beta.js';
+import { z } from '../src/core/index.js';
+import { initNodeFeatures } from '../src/core/node.js';
+import { genkit, type Genkit } from '../src/genkit.js';
+import { simulateConstrainedGeneration } from '../src/middleware.js';
 
 initNodeFeatures();
 
@@ -336,10 +341,9 @@ describe('mockModel', () => {
     );
   });
 
-  it('simulates constrained output when supports.constrained is none', async () => {
+  it('simulates constrained output when simulateConstrainedGeneration middleware is installed', async () => {
     let seenSchema: unknown = 'unset';
     const model = mockModel(ai, {
-      info: { supports: { constrained: 'none' } },
       respond: (req) => {
         seenSchema = req.output?.schema;
         return { text: JSON.stringify({ x: 'ok' }) };
@@ -350,6 +354,7 @@ describe('mockModel', () => {
       model,
       prompt: 'hello',
       output: { schema: z.object({ x: z.string() }) },
+      use: [simulateConstrainedGeneration()],
     });
 
     // Simulated path strips the schema from what the model sees...

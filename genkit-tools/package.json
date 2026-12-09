@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.22.0"
   },
   "scripts": {
     "preinstall": "npx only-allow pnpm",
@@ -28,7 +28,7 @@
     "json-schema": "catalog:",
     "only-allow": "^1.2.2",
     "tsx": "^4.23.15",
-    "typescript-eslint": "^8.72.1",
+    "typescript-eslint": "^8.72.2",
     "zod": "catalog:",
     "zod-to-json-schema": "catalog:"
   },

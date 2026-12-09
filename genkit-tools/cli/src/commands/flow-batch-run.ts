@@ -15,22 +15,27 @@
  */
 
 import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
-import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
+import {
+  findProjectRoot,
+  isRecord,
+  logger,
+} from '@genkit-ai/tools-common/utils';
 import * as clc from 'colorette';
-import { Command, Option } from 'commander';
+import { Command } from 'commander';
 import { readFile, writeFile } from 'fs/promises';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
   runWithManager,
 } from '../utils/manager-utils.js';
 import { parseJson } from '../utils/option-parsers.js';
+import { writeStderr, writeStdout } from '../utils/output.js';
 
 interface FlowBatchRunOptions {
   /** --experimental-auth. */
   experimentalAuth?: boolean;
   output?: string;
   label?: string;
-  context?: any;
+  context?: Record<string, unknown>;
 }
 
 /** Command to run flows with batch input. */
@@ -43,15 +48,6 @@ export const flowBatchRun = new Command('flow:batch-run')
   )
   .argument('<flowName>', 'name of the flow to run')
   .argument('<inputFileName>', 'JSON batch data to use to run the flow')
-  // Deprecated no-op option kept for backward compatibility; flows always run to completion.
-  .addOption(
-    new Option(
-      '-w, --wait',
-      'Wait for the flow to complete (deprecated: flows always run to completion)'
-    )
-      .default(false)
-      .hideHelp()
-  )
   .option('-c, --context <JSON>', 'JSON object passed to context', parseJson)
   .option('--output <filename>', 'name of the output file to store the output')
   .option('--label <label>', 'label flow run in this batch')
@@ -86,17 +82,18 @@ export const flowBatchRun = new Command('flow:batch-run')
         }
         const inputData = JSON.parse(
           await readFile(actualFileName, 'utf8')
-        ) as any[];
+        ) as unknown[];
         let input = inputData;
         if (inputData.length === 0) {
           throw new Error('batch input data must be a non-empty array');
         }
-        if (Object.hasOwn(inputData[0], 'input')) {
+        const first = inputData[0];
+        if (isRecord(first) && Object.hasOwn(first, 'input')) {
           // If object has "input" field, use that instead.
-          input = inputData.map((d) => d.input);
+          input = inputData.map((d) => (isRecord(d) ? d.input : undefined));
         }
 
-        const outputValues = [] as { input: any; output: any }[];
+        const outputValues: { input: unknown; output: unknown }[] = [];
         for (const data of input) {
           logger.debug(`Running '/flow/${flowName}'...`);
           const response = await manager.runAction({
@@ -108,14 +105,14 @@ export const flowBatchRun = new Command('flow:batch-run')
               : undefined,
           });
 
-          logger.info(clc.green('Result:'));
+          writeStderr(clc.green('Result:'));
           const resultOutput =
             typeof response.result === 'string'
               ? response.result
               : JSON.stringify(response.result, undefined, '  ');
-          logger.info(resultOutput);
+          writeStdout(resultOutput);
           if (response.telemetry?.traceId) {
-            logger.info(
+            writeStderr(
               `${clc.cyan('Trace ID:')} ${response.telemetry.traceId}`
             );
           }

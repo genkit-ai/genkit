@@ -8,6 +8,8 @@ description: Guide for writing and reviewing Vitest unit tests (*.test.ts) in ge
 ## 1. Test Structure & Philosophy
 
 - **One behavior per test**: Keep each `it(...)` block focused on a single behavior following `arrange -> act -> assert` with a clear, behavior-driven description. Split tests that assert multiple independent functions or behaviors.
+- **Keep `arrange` blocks minimal**: Only specify input fields relevant to the behavior under test and rely on builder defaults for the rest.
+- **Test edge cases at the right layer**: When a thin wrapper delegates to an already-tested unit, verify wiring with a concise integration test and test edge cases directly against the underlying unit.
 - **Prefer single structured assertions**: Use one `toMatchObject` / `toEqual` assertion on structured outputs instead of scattering field-by-field `expect(...)` calls on the same object, and avoid asserting incidental ordering (e.g. `Object.keys(...)` insertion order) when order isn't part of the contract.
 - **Parameterized variations (`it.each`)**: Use `it.each` when verifying the same behavior across multiple input variations and a table meaningfully reduces duplication:
   - Prefer **separate `it(...)` blocks** when cases exercise distinct behaviors or branches, need different setup or assertions, or are simple enough that `it.each` adds more indirection than clarity.
@@ -17,4 +19,4 @@ description: Guide for writing and reviewing Vitest unit tests (*.test.ts) in ge
 ## 2. File Layout & Shared Fixtures
 
 - **Mirror `src/` in `tests/`**: Place tests in `tests/<subpath>/<name>.test.ts` (kebab-case) mirroring `src/<subpath>/<name>.ts`.
-- **Keep fixtures separate from test suites**: Put reusable test builders and fixture constants in dedicated `testing/mock_data.ts` helpers rather than duplicating large inline objects across `*.test.ts` files.
+- **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides), test helpers, and large fixture constants in `tests/fixtures/<domain>.ts` (nesting under `tests/fixtures/<domain>/` only if a single domain grows large) rather than embedding verbose inline objects in `*.test.ts`.

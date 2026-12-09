@@ -17,7 +17,7 @@
 import EventEmitter from 'events';
 import getPort, { portNumbers } from 'get-port';
 import path from 'path';
-import type { WebSocket } from 'ws';
+import type { RawData, WebSocket } from 'ws';
 import { WebSocketServer } from 'ws';
 import type { Action, RunActionResponse } from '../types/action.js';
 import { RunActionResponseSchema } from '../types/action.js';
@@ -38,7 +38,7 @@ import {
   type ReflectionRegisterParams,
 } from '../types/reflection.js';
 import { logger } from '../utils/logger.js';
-import type { DevToolsInfo } from '../utils/utils.js';
+import { isRecord, type DevToolsInfo } from '../utils/utils.js';
 import type { RuntimeManagerOptions } from './manager.js';
 import { BaseRuntimeManager } from './manager.js';
 import type { ProcessManager } from './process-manager.js';
@@ -87,20 +87,34 @@ function registerRejectedMessage(
   );
 }
 
+function rawDataToString(data: RawData): string {
+  if (Buffer.isBuffer(data)) return data.toString('utf8');
+  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
+  return Buffer.from(data).toString('utf8');
+}
+
 interface JsonRpcRequest {
   jsonrpc: '2.0';
   method: string;
-  params?: any;
+  params?: unknown;
   id?: string;
 }
 
 interface JsonRpcResponse {
   jsonrpc: '2.0';
-  result?: any;
+  result?: unknown;
   error?: {
     code: number;
     message: string;
-    data?: any;
+    data?: {
+      message?: string;
+      details?: {
+        stack?: string;
+        traceId: string;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
   };
   id: string;
 }
@@ -118,12 +132,12 @@ interface ConnectedRuntime {
  * metadata schema treats metadata as optional (undefined), so we drop null
  * metadata to keep the exported schema, and the generated SDK types, unchanged.
  */
-function normalizeListActionsResult(result: any): any {
-  if (!result || typeof result !== 'object' || !result.actions) {
+function normalizeListActionsResult(result: unknown): unknown {
+  if (!isRecord(result) || !isRecord(result.actions)) {
     return result;
   }
-  for (const action of Object.values<any>(result.actions)) {
-    if (action && action.metadata === null) {
+  for (const action of Object.values(result.actions)) {
+    if (isRecord(action) && action.metadata === null) {
       delete action.metadata;
     }
   }
@@ -150,11 +164,11 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     number | string,
     {
       method: string;
-      resolve: (value: any) => void;
-      reject: (reason?: any) => void;
+      resolve: (value: unknown) => void;
+      reject: (reason: Error) => void;
     }
   > = new Map();
-  private streamCallbacks: Map<number | string, StreamingCallback<any>> =
+  private streamCallbacks: Map<number | string, StreamingCallback<unknown>> =
     new Map();
   private traceIdCallbacks: Map<number | string, (traceId: string) => void> =
     new Map();
@@ -263,7 +277,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
       ws.on('message', (data) => {
         try {
-          const message = JSON.parse(data.toString()) as JsonRpcMessage;
+          const message = JSON.parse(rawDataToString(data)) as JsonRpcMessage;
           this.handleMessage(ws, message);
         } catch (error) {
           logger.error('Failed to parse WebSocket message:', error);
@@ -286,16 +300,16 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     if (this.unregistered.has(ws)) {
       // One message before authentication, and it must be `register`.
       if ('method' in message && message.method === 'register') {
-        this.handleRegister(ws, message as JsonRpcRequest);
+        this.handleRegister(ws, message);
       } else {
         this.closeUnregistered(ws, 'register required');
       }
       return;
     }
     if ('method' in message) {
-      this.handleRequest(ws, message as JsonRpcRequest);
+      this.handleRequest(ws, message);
     } else {
-      this.handleResponse(message as JsonRpcResponse);
+      this.handleResponse(message);
     }
   }
 
@@ -447,6 +461,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
         const errorData = response.error.data || {};
         const massagedData = {
           ...errorData,
+          message: errorData.message ?? response.error.message,
           stack: errorData.details?.stack,
           data: {
             genkitErrorMessage: errorData.message,
@@ -474,7 +489,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
           // bubble up to the message handler, which would log a generic
           // "Failed to parse WebSocket message" and leave the promise pending
           // until it times out.
-          pending.reject(err);
+          pending.reject(err instanceof Error ? err : new Error(String(err)));
         }
       }
       this.pendingRequests.delete(response.id);
@@ -493,11 +508,11 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     }
   }
 
-  private async sendRequest(
+  private async sendRequest<T = unknown>(
     runtimeId: string,
     method: string,
-    params?: any
-  ): Promise<any> {
+    params?: unknown
+  ): Promise<T> {
     const runtime = this.runtimes.get(runtimeId);
     if (!runtime) {
       throw new Error(`Runtime ${runtimeId} not found`);
@@ -535,7 +550,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
         method,
         resolve: (value) => {
           clearTimeout(timeoutId);
-          resolve(value);
+          resolve(value as T);
         },
         reject: (reason) => {
           clearTimeout(timeoutId);
@@ -547,7 +562,11 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     });
   }
 
-  private sendNotification(runtimeId: string, method: string, params?: any) {
+  private sendNotification(
+    runtimeId: string,
+    method: string,
+    params?: unknown
+  ) {
     const runtime = this.runtimes.get(runtimeId);
     if (!runtime) {
       logger.warn(`Runtime ${runtimeId} not found, cannot send notification`);
@@ -647,7 +666,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
           : 'No runtimes found. Make sure your app is running using `genkit start -- ...`. See getting started documentation.'
       );
     }
-    const response = await this.sendRequest(runtimeId, 'listValues', {
+    const response = await this.sendRequest<{
+      values: Record<string, unknown>;
+    }>(runtimeId, 'listValues', {
       type: input.type,
     });
     return response.values;
@@ -667,9 +688,9 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
   async runAction(
     input: apis.RunActionRequest,
-    streamingCallback?: StreamingCallback<any>,
+    streamingCallback?: StreamingCallback<unknown>,
     onTraceId?: (traceId: string) => void,
-    inputStream?: AsyncIterable<any>
+    inputStream?: AsyncIterable<unknown>
   ): Promise<RunActionResponse> {
     const runtimeId = input.runtimeId || this.getMostRecentRuntime()?.id;
     if (!runtimeId) {
@@ -689,7 +710,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       this.streamCallbacks.set(id, streamingCallback);
     }
     if (onTraceId) {
-      this.traceIdCallbacks.set(id, onTraceId!);
+      this.traceIdCallbacks.set(id, onTraceId);
     }
 
     const message: JsonRpcRequest = {
@@ -705,7 +726,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
 
     const promise = new Promise((resolve, reject) => {
       this.pendingRequests.set(id, { method: 'runAction', resolve, reject });
-      runtime!.ws.send(JSON.stringify(message));
+      runtime.ws.send(JSON.stringify(message));
     })
       .then((result) => {
         return RunActionResponseSchema.parse(result);
@@ -722,22 +743,22 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
     if (inputStream) {
       void (async () => {
         try {
-          for await (const chunk of inputStream!) {
-            this.sendNotification(runtimeId!, 'sendInputStreamChunk', {
+          for await (const chunk of inputStream) {
+            this.sendNotification(runtimeId, 'sendInputStreamChunk', {
               requestId: id,
               chunk,
             });
           }
-          this.sendNotification(runtimeId!, 'endInputStream', {
+          this.sendNotification(runtimeId, 'endInputStream', {
             requestId: id,
           });
         } catch (e) {
-          logger.error(`Error streaming input: ${e}`);
+          logger.error(`Error streaming input: ${String(e)}`);
         }
       })();
     }
 
-    return promise as Promise<RunActionResponse>;
+    return promise;
   }
 
   async cancelAction(input: {
@@ -749,7 +770,7 @@ export class RuntimeManagerV2 extends BaseRuntimeManager {
       throw new Error('No runtime found');
     }
     // Assuming cancelAction is a request that returns a message
-    return this.sendRequest(runtimeId, 'cancelAction', {
+    return this.sendRequest<{ message: string }>(runtimeId, 'cancelAction', {
       traceId: input.traceId,
     });
   }

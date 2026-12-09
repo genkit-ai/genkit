@@ -77,7 +77,7 @@ function isErrorWithMessage(error: unknown): error is { message: string } {
     typeof error === 'object' &&
     error !== null &&
     'message' in error &&
-    typeof (error as any).message === 'string'
+    typeof (error as { message?: unknown }).message === 'string'
   );
 }
 
@@ -151,5 +151,36 @@ export function getErrorDetails(error: unknown): string {
     return code ? `${message} (${code})` : message;
   }
 
-  return String(error);
+  if (typeof error === 'object') {
+    try {
+      if (
+        typeof (error as { toString?: unknown }).toString === 'function' &&
+        (error as { toString: () => unknown }).toString !==
+          Object.prototype.toString
+      ) {
+        const customString = (error as { toString: () => unknown }).toString();
+        if (typeof customString === 'string') {
+          return customString;
+        }
+      }
+    } catch {
+      // Fall through to JSON.stringify fallback
+    }
+  }
+
+  if (
+    typeof error === 'string' ||
+    typeof error === 'number' ||
+    typeof error === 'boolean' ||
+    typeof error === 'bigint' ||
+    typeof error === 'symbol'
+  ) {
+    return String(error);
+  }
+
+  try {
+    return JSON.stringify(error) || 'Unknown error';
+  } catch {
+    return 'Unknown error';
+  }
 }

@@ -22,8 +22,10 @@ import { GeminiInteraction } from '../../src/common/interaction-types.js';
 import {
   AntigravityConfigSchema,
   defineModel,
+  listActions,
+  model,
 } from '../../src/googleai/antigravity.js';
-import { GoogleAIPluginOptions } from '../../src/googleai/types.js';
+import { GoogleAIPluginOptions, Model } from '../../src/googleai/types.js';
 
 describe('Antigravity', () => {
   const ORIGINAL_ENV = { ...process.env };
@@ -74,6 +76,65 @@ describe('Antigravity', () => {
       },
     ],
   };
+
+  describe('namespace', () => {
+    it('names refs googleai/ by default', () => {
+      assert.strictEqual(
+        model('antigravity-preview-09-2026').name,
+        'googleai/antigravity-preview-09-2026'
+      );
+    });
+
+    it('names known and unlisted models under the given namespace', () => {
+      for (const name of ['antigravity-preview-09-2026', 'antigravity-9']) {
+        const ref = model(name, {}, 'googlegenai');
+        assert.strictEqual(ref.name, `googlegenai/${name}`);
+        assert.strictEqual(ref.configSchema, AntigravityConfigSchema);
+        assert.deepStrictEqual(ref.info, model(name).info);
+      }
+    });
+
+    it('defines the model under the given namespace, sending the bare name', async () => {
+      const antigravity = defineModel(
+        'antigravity-preview-09-2026',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      assert.strictEqual(
+        antigravity.__action.name,
+        'googlegenai/antigravity-preview-09-2026'
+      );
+      mockFetchResponse(mockInteractionResponse);
+      await antigravity.run(minimalRequest);
+      const body = JSON.parse(fetchStub.lastCall.args[1].body);
+      assert.strictEqual(body.agent, 'antigravity-preview-09-2026');
+    });
+  });
+
+  describe('listActions', () => {
+    it('lists only Antigravity models that support generateContent', () => {
+      // antigravity-preview-latest as ListModels returns it (Dec 2026).
+      const latest: Model = {
+        name: 'models/antigravity-preview-latest',
+        version: 'Antigravity Agent Preview Latest',
+        displayName: 'Antigravity Agent Preview Latest',
+        description: 'Latest preview release of Antigravity Agent',
+        inputTokenLimit: 1048576,
+        outputTokenLimit: 65536,
+        supportedGenerationMethods: ['generateContent', 'countTokens'],
+      };
+      // Not seen live: the same model with only a streaming method.
+      const streamingOnly: Model = {
+        ...latest,
+        name: 'models/antigravity-preview-streaming',
+        supportedGenerationMethods: ['bidiGenerateContent'],
+      };
+      assert.deepStrictEqual(
+        listActions([latest, streamingOnly]).map((a) => a.name),
+        ['googleai/antigravity-preview-latest']
+      );
+    });
+  });
 
   describe('defineModel', () => {
     it('sets agent field and correctly maps empty config', async () => {
