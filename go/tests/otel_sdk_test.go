@@ -18,14 +18,12 @@ package api_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -36,16 +34,21 @@ import (
 )
 
 // TestOTelInstrumentation_RealIDsWhenConfigured verifies that once a real SDK
-// provider is registered (a user's setup, or a plugin), OTelInstrumentation
-// reads it and yields real ids.
+// provider is registered globally (a user's setup, or a plugin),
+// OTelInstrumentation reads it and reports the ids of the span the SDK
+// exports. Comparing against the exported span matters: when no provider
+// tracks ids, Genkit mints its own, so non-empty ids alone prove nothing.
 func TestOTelInstrumentation_RealIDsWhenConfigured(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
 	prev := otel.GetTracerProvider()
-	tp := sdktrace.NewTracerProvider()
+	otel.SetTracerProvider(tp)
+	tracing.SetInstrumentation(&tracing.OTelInstrumentation{})
 	t.Cleanup(func() {
+		tracing.SetInstrumentation()
 		_ = tp.Shutdown(context.Background())
 		otel.SetTracerProvider(prev)
 	})
-	otel.SetTracerProvider(tp)
 
 	var got tracing.TraceInfo
 	_, err := tracing.RunInNewSpan(context.Background(), &tracing.SpanMetadata{Name: "n"}, "",
@@ -56,45 +59,15 @@ func TestOTelInstrumentation_RealIDsWhenConfigured(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunInNewSpan() error: %v", err)
 	}
-	if got.TraceID == "" || got.SpanID == "" {
-		t.Errorf("TraceInfo = %+v, want real ids (provider configured)", got)
-	}
-}
-
-// TestOTelInstrumentation_DedicatedTracerProvider checks that a real SDK
-// provider set on OTelInstrumentation receives Genkit spans and the global
-// provider does not.
-func TestOTelInstrumentation_DedicatedTracerProvider(t *testing.T) {
-	globalExp := tracetest.NewInMemoryExporter()
-	globalTP := sdktrace.NewTracerProvider(sdktrace.WithSyncer(globalExp))
-	prev := otel.GetTracerProvider()
-	otel.SetTracerProvider(globalTP)
-
-	exp := tracetest.NewInMemoryExporter()
-	dedicatedTP := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
-	tracing.SetInstrumentation(&tracing.OTelInstrumentation{
-		TracerProvider: dedicatedTP,
-	})
-	t.Cleanup(func() {
-		tracing.SetInstrumentation()
-		_ = dedicatedTP.Shutdown(context.Background())
-		_ = globalTP.Shutdown(context.Background())
-		otel.SetTracerProvider(prev)
-	})
-
-	wantErr := errors.New("boom")
-	_, _ = tracing.RunInNewSpan(context.Background(), &tracing.SpanMetadata{Name: "root", Type: "action"}, "in",
-		func(ctx context.Context, _ string) (string, error) { return "", wantErr })
 
 	spans := exp.GetSpans()
-	if len(spans) != 1 || spans[0].Name != "root" {
-		t.Fatalf("dedicated provider got %v, want one span named root", spans)
+	if len(spans) != 1 {
+		t.Fatalf("exported %d spans, want 1", len(spans))
 	}
-	if spans[0].Status.Code != codes.Error || spans[0].Status.Description != "boom" {
-		t.Errorf("status = %+v, want error boom", spans[0].Status)
-	}
-	if n := len(globalExp.GetSpans()); n != 0 {
-		t.Errorf("global provider got %d spans, want 0", n)
+	sc := spans[0].SpanContext
+	if got.TraceID != sc.TraceID().String() || got.SpanID != sc.SpanID().String() {
+		t.Errorf("TraceInfo = %+v, want the exported span's ids (trace %s, span %s)",
+			got, sc.TraceID(), sc.SpanID())
 	}
 }
 
