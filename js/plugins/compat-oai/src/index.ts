@@ -50,6 +50,10 @@ export {
   type ModelRequestBuilder,
   type ModelRunnerOptions,
 } from './model.js';
+export type {
+  OpenAIMessageMetadata,
+  OpenAIPartMetadata,
+} from './responses-items.js';
 export {
   TranslationConfigSchema,
   compatOaiTranslationModelRef,

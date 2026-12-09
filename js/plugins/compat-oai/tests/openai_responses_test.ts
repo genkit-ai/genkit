@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { genkit, z } from 'genkit';
+import { genkit, z, type Part } from 'genkit';
 import { logger } from 'genkit/logging';
 import type { ModelAction } from 'genkit/model';
 import type { Fetch } from 'openai/core';
@@ -135,6 +135,13 @@ function fakeFetch(
     });
   };
   return { fetch, requests };
+}
+
+/** The parts of a result without their `metadata`. */
+function bareContent(result: { message?: { content: Part[] } }) {
+  return (result.message?.content ?? []).map(
+    ({ metadata: _m, ...part }) => part
+  );
 }
 
 const USER_HI = [{ role: 'user' as const, content: [{ text: 'hi' }] }];
@@ -498,7 +505,6 @@ describe('toOpenAIResponsesRequestBody', () => {
   it.each([
     [{ stream: true }, 'INVALID_ARGUMENT'],
     [{ background: true }, 'INVALID_ARGUMENT'],
-    [{ tools: [{ type: 'web_search' }] }, 'UNIMPLEMENTED'],
   ])('rejects config %j', (config, status) => {
     expect(() =>
       toOpenAIResponsesRequestBody('o3-pro', { messages: [], config })
@@ -620,7 +626,7 @@ describe('fromOpenAIResponse', () => {
       })
     );
     expect(result.finishReason).toBe('stop');
-    expect(result.message?.content).toEqual([
+    expect(bareContent(result)).toEqual([
       { reasoning: 'a' },
       { reasoning: 'b' },
       { text: 'hello' },
@@ -636,21 +642,25 @@ describe('fromOpenAIResponse', () => {
 
   it('parses json output, including truncated json', () => {
     expect(
-      fromOpenAIResponse(textResponse('{"a":1}'), { jsonMode: true }).message
-        ?.content
+      bareContent(
+        fromOpenAIResponse(textResponse('{"a":1}'), { jsonMode: true })
+      )
     ).toEqual([{ data: { a: 1 } }]);
     expect(
-      fromOpenAIResponse(textResponse('{"a":[1,2'), { jsonMode: true }).message
-        ?.content
+      bareContent(
+        fromOpenAIResponse(textResponse('{"a":[1,2'), { jsonMode: true })
+      )
     ).toEqual([{ data: { a: [1, 2] } }]);
   });
 
   it('unwraps a wrapped scalar root', () => {
     expect(
-      fromOpenAIResponse(textResponse('{"value":3}'), {
-        jsonMode: true,
-        unwrapRoot: true,
-      }).message?.content
+      bareContent(
+        fromOpenAIResponse(textResponse('{"value":3}'), {
+          jsonMode: true,
+          unwrapRoot: true,
+        })
+      )
     ).toEqual([{ data: 3 }]);
   });
 
@@ -724,12 +734,13 @@ describe('fromOpenAIResponse', () => {
   });
 
   it.each([
-    'web_search_call',
-    'code_interpreter_call',
-    'image_generation_call',
     'computer_call',
-    'future_call',
-  ])('rejects a %s output item', (type) => {
+    'local_shell_call',
+    'shell_call',
+    'apply_patch_call',
+    'mcp_approval_request',
+    'custom_tool_call',
+  ])('rejects a %s output item, which needs the caller to act', (type) => {
     const item = { id: 'x_1', type } as unknown as OpenAIResponse['output'][0];
     expect(() => fromOpenAIResponse(fakeResponse({ output: [item] }))).toThrow(
       expect.objectContaining({ status: 'UNIMPLEMENTED' })
@@ -1459,17 +1470,15 @@ describe('Responses function tools', () => {
   });
 
   it('maps a function_call item to a tool request', () => {
-    expect(fromOpenAIResponse(functionCallResponse()).message?.content).toEqual(
-      [
-        {
-          toolRequest: {
-            name: 'getWeather',
-            ref: 'call_1',
-            input: { city: 'Paris' },
-          },
+    expect(bareContent(fromOpenAIResponse(functionCallResponse()))).toEqual([
+      {
+        toolRequest: {
+          name: 'getWeather',
+          ref: 'call_1',
+          input: { city: 'Paris' },
         },
-      ]
-    );
+      },
+    ]);
   });
 
   /** A Response cut by the token cap inside a function call. */
@@ -1575,8 +1584,10 @@ describe('Responses function tools', () => {
         content: [{ type: 'input_text', text: 'Weather in Paris?' }],
       },
       {
+        id: 'fc_1',
         type: 'function_call',
         call_id: 'call_1',
+        status: 'completed',
         name: 'getWeather',
         arguments: '{"city":"Paris"}',
       },

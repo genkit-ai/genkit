@@ -29,6 +29,7 @@ import type {
   ResponseStreamEvent,
 } from 'openai/resources/responses/responses.mjs';
 import { failureStatus } from './responses-errors.js';
+import { imagePart, type OpenAIOutputItem } from './responses-items.js';
 import { WrapperStreamUnwrapper } from './schema-root.js';
 
 interface ToolCallAccumulator {
@@ -108,6 +109,10 @@ export function fromOpenAIResponsesStreamEvent(
           acc.args = event.item.arguments;
           return [partialToolRequest(acc)];
         }
+        case 'image_generation_call':
+          return event.item.result
+            ? [imagePart(event.item as unknown as OpenAIOutputItem)]
+            : [];
         default:
           return [];
       }

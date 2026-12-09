@@ -51,7 +51,22 @@ const { text } = await ai.generate({
 - `timeout` (ms) is passed to the OpenAI SDK. Long `pro` runs can need more than the default.
 - Genkit tools are sent as function tools with `strict: false`, as on Chat Completions. `toolChoice` is sent as on Chat Completions: `required` becomes `auto` after a tool response.
 - Streaming sends text, reasoning summaries and partial tool requests as they arrive. A tool call cut off by the token cap streams its partial chunks, but the final response holds no tool request for it. `o1-pro` and `o3-pro` reject streaming: a streaming request to them gets the whole reply as one chunk.
-- Built-in tools (`config.tools`) are not supported yet. A prior model message is replayed from its Genkit parts, without OpenAI item ids or reasoning.
+- `config.tools` takes raw OpenAI built-in tools, sent after the Genkit tools: `config: { tools: [{ type: 'web_search' }] }`. A `function` entry is rejected: declare it as a Genkit tool. An `mcp` entry needs `require_approval: 'never'`: the plugin cannot answer an approval request.
+
+#### History and metadata
+
+Each part made from a Responses API output item keeps that item, without its content, at `part.metadata.openai.item`. When the history goes back to the model, the plugin rebuilds each item from that envelope and the part's current content, so reasoning (with its `encrypted_content`), item ids and fields such as `phase` survive, and edits to text or tool input are sent.
+
+- Output items with no Genkit equivalent (`web_search_call`, `code_interpreter_call`, `file_search_call`, `mcp_call`, reasoning with no summary, ...) become `custom` parts with the payload `{ openai: { type: '<item type>' } }`. They are replayed as they are and never show in `response.text`. Item types the plugin does not know, such as `compaction`, are replayed as stored too. Input-only items such as `function_call_output`, and items with a role other than `assistant`, are never replayed from a model message: they are dropped with a warning. A `message` item always replays with role `assistant`.
+- Message content of a kind other than `output_text` or `refusal` becomes a `custom` part with the payload `{ openai: { type: 'message' } }`, replayed in place.
+- `image_generation_call` becomes a `media` part (a data URL). It is sent back to the model only from a message made with `store: true` (`message.metadata.openai.stored`), with its id: the API refers to a generated image by id only and keeps none when `store` is `false`. Use `store: true` for multi-turn image work. If the app replaced the data URL with another URL, the image from a stored message is sent by id only, with `result: null`.
+- Citations stay on the text part at `metadata.openai.annotations`.
+- The model message carries the response id at `message.metadata.openai.responseId`.
+- Items that need an action from the caller (`computer_call`, `local_shell_call`, `shell_call`, `apply_patch_call`, `mcp_approval_request`, `custom_tool_call`) throw `UNIMPLEMENTED`.
+- A history made with `store: true` and sent with `store: false` drops reasoning that has no `encrypted_content` and the item ids of that model message, except the id of a generated image.
+- Parts from other models, or made by hand, are rebuilt from their Genkit fields with no ids.
+- Media in a model message that the API cannot take (any media other than a generated image) is not sent, with a warning: assistant input carries text only.
+- One request never sends an item id twice. When an edit splits the parts of one item, the later parts are sent with no id.
 
 ## Installation
 
