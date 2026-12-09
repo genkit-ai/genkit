@@ -313,7 +313,7 @@ export async function resolveToolRequest(
     ) {
       const ie = e as ToolInterruptError;
       logger.debug(
-        `tool '${tool.__action.name}' triggered an interrupt${ie.metadata ? `: ${JSON.stringify(ie.metadata)}` : ''}`
+        `tool '${part.toolRequest.name}' triggered an interrupt${ie.metadata ? `: ${JSON.stringify(ie.metadata)}` : ''}`
       );
       return {
         interrupt: {
@@ -326,7 +326,7 @@ export async function resolveToolRequest(
       throw toolFailureError(part.toolRequest.name, e, initialCtx.abortSignal);
     }
     logger.debug(
-      `tool '${tool.__action.name}' failed, returning error to the model: ${getErrorMessage(e)}`
+      `tool '${part.toolRequest.name}' failed, returning error to the model: ${getErrorMessage(e)}`
     );
     if (!toolFailedInSpan) {
       await recordFailedToolSpan(
