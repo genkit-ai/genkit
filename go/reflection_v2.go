@@ -239,12 +239,11 @@ func (s *reflectionServerV2) session(ctx context.Context) {
 		// Clean up any pending responses so callers don't block forever.
 		s.drainPending(fmt.Errorf("connection closed"))
 
-		// Close the previous connection (best-effort) before exiting or reconnecting.
-		reason := "reconnecting"
-		if ctx.Err() != nil {
-			reason = "shutdown"
-		}
-		_ = s.conn.Close(websocket.StatusNormalClosure, reason)
+		// Close the previous connection immediately before exiting or
+		// reconnecting. Close (with a close handshake) waits up to 5s for a
+		// peer close frame, which stalls shutdown whenever the peer is not
+		// reading and races the 5s defaultShutdownTimeout.
+		_ = s.conn.CloseNow()
 
 		if ctx.Err() != nil {
 			return
