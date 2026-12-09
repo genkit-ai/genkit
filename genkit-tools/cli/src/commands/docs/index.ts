@@ -30,7 +30,7 @@ export const docs = new Command('docs')
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit docs list',
-      '$ genkit docs search "stream flows"',
+      '$ genkit docs search "stream flows" --json --fields path,title,score',
       '$ genkit docs view js/flows.md',
     ])
   );

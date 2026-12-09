@@ -28,6 +28,7 @@ export const trace = new Command('trace')
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit trace list --limit 10',
+      '$ genkit trace list --json --fields traceId,displayName,status',
       '$ genkit trace view <traceId>',
     ])
   );
