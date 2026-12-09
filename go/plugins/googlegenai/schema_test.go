@@ -5,7 +5,9 @@ package googlegenai
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/genai"
@@ -282,5 +284,34 @@ func TestToGeminiSchemaRecursiveRefInGoBuiltAnyOf(t *testing.T) {
 	}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("toGeminiSchema() diff (-want +got):\n%s", diff)
+	}
+}
+
+// TestToGeminiSchemaManyMutuallyRecursiveRefs checks that definitions which
+// all reference each other convert quickly instead of growing exponentially.
+func TestToGeminiSchemaManyMutuallyRecursiveRefs(t *testing.T) {
+	const n = 10
+	defs := map[string]any{}
+	for i := range n {
+		props := map[string]any{}
+		for j := range n {
+			if j != i {
+				props[fmt.Sprintf("d%d", j)] = map[string]any{"$ref": fmt.Sprintf("#/$defs/D%d", j)}
+			}
+		}
+		defs[fmt.Sprintf("D%d", i)] = map[string]any{"type": "object", "properties": props}
+	}
+	schema := map[string]any{"$ref": "#/$defs/D0", "$defs": defs}
+
+	start := time.Now()
+	got, err := toGeminiSchema(schema, schema)
+	if err != nil {
+		t.Fatalf("toGeminiSchema() error = %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("toGeminiSchema() took %v, want under 1s", elapsed)
+	}
+	if got.Type != genai.TypeObject || len(got.Properties) != n-1 {
+		t.Errorf("toGeminiSchema() root = %v with %d properties, want an object with %d", got.Type, len(got.Properties), n-1)
 	}
 }
