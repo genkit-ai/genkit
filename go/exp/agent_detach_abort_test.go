@@ -198,21 +198,14 @@ func TestAgent_Detach_AfterPriorTurns_ChainsParent(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 
-	// Background drainer.
-	drainInBackground(conn)
-
-	// Run two normal turns.
+	// Run two normal turns and wait for each TurnEnd so both turn-end snapshots
+	// land before the third turn and detach.
 	for i := 0; i < 2; i++ {
 		release <- struct{}{} // pre-load release so this turn's fn doesn't block
-		sendText(t, conn, fmt.Sprintf("sync-%d", i))
+		sendTurn(t, conn, fmt.Sprintf("sync-%d", i))
 		<-enter
 	}
-	// Brief settle so the second turn-end snapshot lands before detach.
-	time.Sleep(20 * time.Millisecond)
-	// Drain enter signal if buffered.
-	for len(enter) > 0 {
-		<-enter
-	}
+	drainInBackground(conn)
 
 	// Now start a third turn but DON'T release it — the third turn is
 	// in-flight when detach lands.
@@ -2544,8 +2537,10 @@ func TestAgent_ClientCancelMidStream(t *testing.T) {
 		t.Run(fmt.Sprintf("iteration%d", i), func(t *testing.T) {
 			reg := newTestRegistry(t)
 
+			fnReturned := make(chan struct{})
 			af := DefineCustomAgent(reg, "cancelFlow",
 				func(ctx context.Context, resp Responder, sess *SessionRunner[testState]) (*AgentResult, error) {
+					defer close(fnReturned)
 					return nil, sess.Run(ctx, func(ctx context.Context, input *AgentInput) (*TurnResult, error) {
 						resp.SendModelChunk(&genkit.ModelResponseChunk{
 							Content: []*genkit.Part{genkit.NewTextPart("step0")},
@@ -2576,9 +2571,11 @@ func TestAgent_ClientCancelMidStream(t *testing.T) {
 			for range conn.Receive() {
 				break
 			}
-			// Give the agent time to reach that parked state, then cancel
-			// instead of draining.
-			time.Sleep(50 * time.Millisecond)
+			select {
+			case <-fnReturned:
+			case <-time.After(5 * time.Second):
+				t.Fatal("agent fn did not return after first chunk was consumed")
+			}
 			cancel()
 
 			outputDone := make(chan struct{})

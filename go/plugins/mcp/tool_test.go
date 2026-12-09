@@ -19,6 +19,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -164,12 +165,39 @@ func TestToolInputSchemaDropsDialect(t *testing.T) {
 }
 
 func TestToolProgressStreams(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	g := genkit.MustInit(ctx)
 	scriptedModel(t, g, "fx_slow", map[string]any{})
-	c := connect(t)
+
+	// Hold the server's tool response until the client has observed both
+	// progress chunks so notification delivery does not race result completion.
+	progressDone := make(chan struct{})
+	srv := sdk.NewServer(&sdk.Implementation{Name: "progress", Version: "v1"}, nil)
+	sdk.AddTool(srv, &sdk.Tool{Name: "slow", Description: "Reports progress."},
+		func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+			for i := 1; i <= 2; i++ {
+				if err := req.Session.NotifyProgress(ctx, &sdk.ProgressNotificationParams{
+					ProgressToken: req.Params.GetProgressToken(), Progress: float64(i), Total: 2, Message: fmt.Sprintf("step %d", i),
+				}); err != nil {
+					return nil, nil, err
+				}
+			}
+			select {
+			case <-progressDone:
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			}
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "done"}}}, nil, nil
+		})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
 
 	var progress []string
+	var closed bool
 	for v, err := range genkit.GenerateStream(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c)) {
 		if err != nil {
 			t.Fatal(err)
@@ -180,8 +208,15 @@ func TestToolProgressStreams(t *testing.T) {
 		for _, p := range v.Chunk.Content {
 			if md, ok := p.Metadata[metadataKey].(map[string]any); ok && md["progress"] != nil {
 				progress = append(progress, p.Text)
+				if len(progress) == 2 && !closed {
+					close(progressDone)
+					closed = true
+				}
 			}
 		}
+	}
+	if !closed {
+		close(progressDone)
 	}
 	if diff := cmp.Diff([]string{"step 1", "step 2"}, progress); diff != "" {
 		t.Errorf("progress chunks (-want +got):\n%s", diff)
