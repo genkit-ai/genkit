@@ -163,6 +163,11 @@ export function formatHelpSection(heading: string, lines: string[]): string {
   return `\n${title}\n${body}`;
 }
 
+/**
+ * Computes restricted Damerau-Levenshtein (Optimal String Alignment) distance
+ * so single-character typos and adjacent transpositions (e.g. `veiw` -> `view`)
+ * count as a single edit.
+ */
 function editDistance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;
@@ -179,6 +184,7 @@ function editDistance(a: string, b: string): number {
         dp[i][j - 1] + 1,
         dp[i - 1][j - 1] + cost
       );
+      // Adjacent character transposition (e.g. "veiw" -> "view").
       if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
         dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
       }
@@ -187,6 +193,14 @@ function editDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
+/**
+ * Returns the closest matching command names for an unknown input.
+ *
+ * Needed because registering a custom `command:*` listener bypasses Commander's
+ * internal `suggestSimilar` helper. Accepts 2+ character prefix matches or
+ * edits within 40% of the longer string's length (capped at 3), returning only
+ * the lowest-distance ties.
+ */
 function suggestCommands(word: string, candidates: string[]): string[] {
   if (!word || candidates.length === 0) return [];
   const lower = word.toLowerCase();
