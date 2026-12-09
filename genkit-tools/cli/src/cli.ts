@@ -228,6 +228,13 @@ export async function startCLI(): Promise<void> {
   );
   program.addHelpText(
     'after',
+    formatHelpSection('JSON OUTPUT', [
+      'Data commands support `--json` (full JSON on stdout) and `--fields <a,b>`',
+      'to project specific fields. Run `genkit <cmd> --help` to see JSON FIELDS.',
+    ])
+  );
+  program.addHelpText(
+    'after',
     formatHelpSection('LEARN MORE', [
       'Use `genkit <command> --help` for more information about a command.',
       'Read the docs at https://genkit.dev/docs/devtools/',
