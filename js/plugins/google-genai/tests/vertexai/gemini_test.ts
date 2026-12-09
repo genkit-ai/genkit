@@ -1454,7 +1454,7 @@ describe('Vertex AI Gemini', () => {
         // The schemas accept values added to the API later; they get the
         // same Interactions conversion (lower case, no HARM_CATEGORY_).
         const config = {
-          thinkingConfig: { thinkingLevel: 'XHIGH' },
+          thinkingConfig: { thinkingLevel: 'MAX' },
           functionCallingConfig: { mode: 'VALIDATED' },
           safetySettings: [
             { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'OFF' },
@@ -1469,7 +1469,7 @@ describe('Vertex AI Gemini', () => {
         assert.deepStrictEqual(body.safety_settings, [
           { type: 'jailbreak', threshold: 'off' },
         ]);
-        assert.strictEqual(body.generation_config.thinking_level, 'xhigh');
+        assert.strictEqual(body.generation_config.thinking_level, 'max');
         assert.strictEqual(body.generation_config.tool_choice, 'validated');
       });
 

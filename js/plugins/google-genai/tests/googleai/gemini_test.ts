@@ -1176,7 +1176,7 @@ describe('Google AI Gemini', () => {
         // The schemas list the known values but accept others, so values
         // added to the API work without a plugin release.
         const config = {
-          thinkingConfig: { thinkingLevel: 'XHIGH' },
+          thinkingConfig: { thinkingLevel: 'MAX' },
           functionCallingConfig: { mode: 'VALIDATED' },
           safetySettings: [
             { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'OFF' },
@@ -1196,7 +1196,7 @@ describe('Google AI Gemini', () => {
           fetchStub.lastCall.args[1].body
         );
         assert.deepStrictEqual(apiRequest.generationConfig, {
-          thinkingConfig: { thinkingLevel: 'XHIGH' },
+          thinkingConfig: { thinkingLevel: 'MAX' },
           responseModalities: ['TEXT', 'VIDEO'],
         });
         assert.deepStrictEqual(apiRequest.toolConfig, {
