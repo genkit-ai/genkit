@@ -346,3 +346,19 @@ func TestNormalizeInputConvertsAnIntegerReachedByReference(t *testing.T) {
 		t.Errorf("NormalizeInput() = %#v, want %#v", got, want)
 	}
 }
+
+func TestNormalizeInputConvertsAnIntegerWithTypeList(t *testing.T) {
+	schema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"count": map[string]any{"type": []any{"integer", "null"}},
+		},
+	}
+	got, err := NormalizeInput(map[string]any{"count": 3.0}, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"count": int64(3)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("NormalizeInput() = %#v, want %#v", got, want)
+	}
+}

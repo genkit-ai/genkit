@@ -104,20 +104,22 @@ func (n normalizer) resolve(ref string) map[string]any {
 	return nil
 }
 
+// types is the type or list of types a schema declares.
+func types(schema map[string]any) []any {
+	switch t := schema["type"].(type) {
+	case string:
+		return []any{t}
+	case []any:
+		return t
+	}
+	return nil
+}
+
 // allowsNull reports whether any of schemas accepts null.
 func allowsNull(schemas []map[string]any) bool {
 	for _, s := range schemas {
-		switch t := s["type"].(type) {
-		case string:
-			if t == "null" {
-				return true
-			}
-		case []any:
-			for _, name := range t {
-				if name == "null" {
-					return true
-				}
-			}
+		if slices.Contains(types(s), "null") {
+			return true
 		}
 		if enum, ok := s["enum"].([]any); ok && slices.Contains(enum, nil) {
 			return true
@@ -134,12 +136,11 @@ func allowsNull(schemas []map[string]any) bool {
 func convertFloat64(f float64, schemas []map[string]any) (any, error) {
 	integer := false
 	for _, s := range schemas {
-		switch s["type"] {
-		case "integer":
-			integer = true
-		case "number":
+		declared := types(s)
+		if slices.Contains(declared, "number") {
 			return f, nil
 		}
+		integer = integer || slices.Contains(declared, "integer")
 	}
 	if !integer {
 		return f, nil
