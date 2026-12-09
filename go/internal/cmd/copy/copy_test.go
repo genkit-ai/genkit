@@ -125,7 +125,7 @@ func parseTxtarFile(filename string) ([]txtarFile, error) {
 		return nil, err
 	}
 	var files []txtarFile
-	var cur *txtarFile
+	curIdx := -1
 	for len(raw) > 0 {
 		var line []byte
 		if i := bytes.IndexByte(raw, '\n'); i >= 0 {
@@ -137,12 +137,12 @@ func parseTxtarFile(filename string) ([]txtarFile, error) {
 		if after, ok := bytes.CutPrefix(trimmed, []byte("-- ")); ok {
 			if name, ok := bytes.CutSuffix(after, []byte(" --")); ok {
 				files = append(files, txtarFile{name: strings.TrimSpace(string(name))})
-				cur = &files[len(files)-1]
+				curIdx = len(files) - 1
 				continue
 			}
 		}
-		if cur != nil {
-			cur.data = append(cur.data, line...)
+		if curIdx >= 0 {
+			files[curIdx].data = append(files[curIdx].data, line...)
 		}
 	}
 	return files, nil

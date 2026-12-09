@@ -24,7 +24,9 @@ import (
 // NewUUID returns a random RFC 9562 version 4 UUID string.
 func NewUUID() string {
 	var b [16]byte
-	_, _ = rand.Read(b[:])
+	if _, err := rand.Read(b[:]); err != nil {
+		panic("base: failed to read random bytes: " + err.Error())
+	}
 	b[6] = (b[6] & 0x0f) | 0x40 // version 4
 	b[8] = (b[8] & 0x3f) | 0x80 // RFC 9562 variant
 
