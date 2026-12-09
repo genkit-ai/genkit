@@ -42,13 +42,15 @@ type ToolFunc[In, Out any] = func(ctx context.Context, input In) (Out, error)
 // restart).
 type ResumableToolFunc[In, Out, Res any] = func(ctx context.Context, input In, resume *Res) (Out, error)
 
-// ToolArg is the interface for tool arguments. It is either a tool value
-// ([AnyTool]) or a [ToolName] that is looked up in the registry.
+// ToolArg is the interface for tool arguments. It is a tool value
+// ([AnyTool]), a [ToolName] that is looked up in the registry, or a [Toolset]
+// resolved when a generation starts.
 //
-// ToolArg is sealed: only the tools and names of this package satisfy it, so
-// passing a model or an embedder where a tool is expected fails to compile.
+// ToolArg is sealed: only the tools, toolsets, and names of this package
+// satisfy it, so passing a model or an embedder where a tool is expected fails
+// to compile.
 type ToolArg interface {
-	// Name returns the registry name of the tool.
+	// Name returns the registry name of the tool or toolset.
 	Name() string
 	toolArg()
 }
@@ -62,6 +64,72 @@ func (ToolName) toolArg() {}
 // Name returns the name of the tool.
 func (t ToolName) Name() string {
 	return (string)(t)
+}
+
+// ToolsetFunc returns the tools of a [Toolset] for one generation.
+type ToolsetFunc = func(ctx context.Context) ([]AnyTool, error)
+
+// Toolset is a named set of tools that is resolved when a generation starts,
+// with that generation's context, rather than when the generation is
+// configured. Pass it to [WithTools] like a single tool:
+//
+//	genkit.Generate(ctx, g, genkit.WithPrompt("..."), genkit.WithTools(files, search))
+//
+// A toolset suits tools that come from somewhere else and can change: the
+// tools of an MCP server, or registered tools chosen for the user who makes
+// the request. Unregistered tools from a toolset are registered for the
+// generation only, under their own names, and must not shadow a different
+// registered tool.
+//
+// A prompt defined with a toolset executes with it, also from the handle
+// [LookupPrompt] returns. A request that names its tools, such as the one the
+// Developer UI sends when it runs a prompt, cannot reach a toolset, which has
+// no registered name: for that, register the tools, as the MCP plugin does.
+//
+// Create one with [NewToolset]. A type that embeds a Toolset is one too, so a
+// client of a tool source can be passed to [WithTools] itself.
+type Toolset interface {
+	ToolArg
+	// Tools returns the tools of the set for one generation.
+	Tools(ctx context.Context) ([]AnyTool, error)
+}
+
+// NewToolset returns a [Toolset] named name whose tools fn returns. The name
+// identifies the set in errors and traces; it is not a tool name and the model
+// never sees it.
+func NewToolset(name string, fn ToolsetFunc) Toolset {
+	if name == "" {
+		panic("genkit.NewToolset: name is required")
+	}
+	if fn == nil {
+		panic("genkit.NewToolset: fn is required")
+	}
+	return &toolset{name: name, fn: fn}
+}
+
+// toolset is the [Toolset] that [NewToolset] returns.
+type toolset struct {
+	name string
+	fn   ToolsetFunc
+}
+
+func (*toolset) toolArg() {}
+
+// Name returns the name of the toolset.
+func (t *toolset) Name() string { return t.name }
+
+// Tools returns the tools of the set for one generation.
+func (t *toolset) Tools(ctx context.Context) ([]AnyTool, error) {
+	tools, err := t.fn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, tool := range tools {
+		if tool == nil {
+			return nil, errors.New("toolset returned a nil tool")
+		}
+	}
+	return tools, nil
 }
 
 // ResumableTool is a tool backed by a registry action, the concrete

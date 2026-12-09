@@ -78,10 +78,10 @@ type ResourceSet interface {
 // The name identifies the set in errors and traces.
 func NewResourceSet(name string, fn ResourceSetFunc) ResourceSet {
 	if name == "" {
-		panic("ai.NewResourceSet: name is required")
+		panic("genkit.NewResourceSet: name is required")
 	}
 	if fn == nil {
-		panic("ai.NewResourceSet: fn is required")
+		panic("genkit.NewResourceSet: fn is required")
 	}
 	return &resourceSet{name: name, fn: fn}
 }
@@ -235,13 +235,13 @@ func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(c
 //   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
 func NewResource(name, uri string, fn ResourceFunc, opts ...ResourceOption) *Resource {
 	if name == "" {
-		panic("ai.NewResource: name is required")
+		panic("genkit.NewResource: name is required")
 	}
 	if uri == "" {
-		panic("ai.NewResource: uri is required")
+		panic("genkit.NewResource: uri is required")
 	}
 	if fn == nil {
-		panic("ai.NewResource: fn is required")
+		panic("genkit.NewResource: fn is required")
 	}
 	return newResource(name, uri, "", nil, fn, opts)
 }
@@ -259,13 +259,13 @@ func NewResource(name, uri string, fn ResourceFunc, opts ...ResourceOption) *Res
 //   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
 func NewResourceTemplate(name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
 	if name == "" {
-		panic("ai.NewResourceTemplate: name is required")
+		panic("genkit.NewResourceTemplate: name is required")
 	}
 	if template == "" {
-		panic("ai.NewResourceTemplate: template is required")
+		panic("genkit.NewResourceTemplate: template is required")
 	}
 	if fn == nil {
-		panic("ai.NewResourceTemplate: fn is required")
+		panic("genkit.NewResourceTemplate: fn is required")
 	}
 	tmpl, err := uritemplate.New(template)
 	if err != nil {
