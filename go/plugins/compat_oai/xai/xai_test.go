@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -34,66 +35,47 @@ import (
 	"github.com/openai/openai-go/option"
 )
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("XAI_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// xAI would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&xai.XAI{}).Init(context.Background())
-	if err == nil || err.Error() != "xai plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-4.5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("XAI_API_KEY", "env-key")
-	t.Setenv("XAI_BASE_URL", wrong.URL+"/v1")
-
-	ctx := context.Background()
-	plugin := &xai.XAI{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL + "/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
-
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want struct fields to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	cfg := &xai.ChatConfig{ReasoningEffort: "low"}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:         "xai",
+		APIKeyEnv:        "XAI_API_KEY",
+		BaseURLEnv:       "XAI_BASE_URL",
+		BasePath:         "/v1",
+		DefaultModel:     "grok-4.5",
+		DynamicModel:     "grok-brand-new",
+		DynamicSchemaKey: "reasoningEffort",
+		NewEmpty:         func() genkit.Plugin { return &xai.XAI{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &xai.XAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:          func(name string) genkit.ModelRef { return xai.ModelRef(name, cfg) },
+		ModelRefConfig:    cfg,
+		ConfigProps:       []string{"temperature", "maxOutputTokens", "stopSequences", "reasoningEffort", "version", "extra"},
+		ConfigAbsentProps: []string{"searchParameters"},
+		ConfigBounds: map[string]map[string]any{
+			"temperature":      {"minimum": 0.0, "maximum": 2.0},
+			"frequencyPenalty": {"minimum": -2.0, "maximum": 2.0},
+			"presencePenalty":  {"minimum": -2.0, "maximum": 2.0},
+			"topLogProbs":      {"minimum": 0.0, "maximum": 8.0},
+			"maxOutputTokens":  {"minimum": 1.0},
+			"stopSequences":    {"maxItems": 4.0},
+			"reasoningEffort":  {"enum": []any{"none", "low", "medium", "high", "xhigh"}},
+			"serviceTier":      {"enum": []any{"default", "priority"}},
+		},
+		ConfigCheck: func(t *testing.T, props map[string]any) {
+			topP, _ := props["topP"].(map[string]any)
+			for _, key := range []string{"minimum", "maximum"} {
+				if got, has := topP[key]; has {
+					t.Errorf("topP %s = %v, want none since xAI documents no range", key, got)
+				}
+			}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"code":"Client specified an invalid argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}`: status.Unauthenticated,
+			`{"code":"Client specified an invalid argument","error":"Invalid request content."}`:                                                         status.InvalidArgument,
+		},
+	})
 }
 
 // TestPluginCountsReasoningApart pins that the plugin declares xAI's usage
@@ -361,93 +343,12 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 	}
 }
 
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the xAI-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &xai.ChatConfig{ReasoningEffort: "low"}
-	for _, name := range []string{"grok-4.5", "xai/grok-4.5"} {
-		ref := xai.ModelRef(name, cfg)
-		if want := "xai/grok-4.5"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	plugin := &xai.XAI{APIKey: "test-key"}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "xai/grok-4.5")
-	if m == nil {
-		t.Fatalf("%s not registered by Init", "grok-4.5")
-	}
-	model := m.Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"temperature", "maxOutputTokens", "stopSequences", "reasoningEffort", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-
-	// The constraints xAI documents ride on the schema, where the framework
-	// enforces them; the values are the ones docs.x.ai gives.
-	for field, want := range map[string]map[string]any{
-		"temperature":      {"minimum": 0.0, "maximum": 2.0},
-		"frequencyPenalty": {"minimum": -2.0, "maximum": 2.0},
-		"presencePenalty":  {"minimum": -2.0, "maximum": 2.0},
-		"topLogProbs":      {"minimum": 0.0, "maximum": 8.0},
-		"maxOutputTokens":  {"minimum": 1.0},
-		"stopSequences":    {"maxItems": 4.0},
-		"reasoningEffort":  {"enum": []any{"none", "low", "medium", "high", "xhigh"}},
-		"serviceTier":      {"enum": []any{"default", "priority"}},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-	// topP deliberately carries no range: xAI documents none for it.
-	topP, _ := props["topP"].(map[string]any)
-	for _, key := range []string{"minimum", "maximum"} {
-		if got, has := topP[key]; has {
-			t.Errorf("topP %s = %v, want none since xAI documents no range", key, got)
-		}
-	}
-	// searchParameters is deliberately absent: xAI retired live search, and
-	// the API answers any request carrying it with 410 Gone.
-	if props["searchParameters"] != nil {
-		t.Error("config schema still declares searchParameters, which the API rejects with 410 Gone")
-	}
-}
-
-// TestConfigConstraintsRejected pins that a documented constraint is enforced,
-// not just advertised: validation runs against the schema the model declares,
-// so an out-of-range value or an unknown level fails the request before it is
-// sent and billed. The server answers success so that, were validation to let
-// one through, the test fails on the nil error rather than on a network call.
+// TestConfigConstraintsRejected pins that schema validation rejects invalid
+// config before sending a request.
 func TestConfigConstraintsRejected(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-4.5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"should not be reached"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
+	server, _ := oaitest.NewCaptureServer(t, "grok-4.5", "should not be reached")
 
-	ctx := context.Background()
+	ctx := t.Context()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
@@ -476,49 +377,12 @@ func TestConfigConstraintsRejected(t *testing.T) {
 	}
 }
 
-// TestModelRefConfigReachesTheWire pins the whole typed path: a ModelRef
-// carrying a typed ChatConfig passes the framework's schema validation, the
-// common fields land on their wire names (with maxOutputTokens moved to the
-// max_completion_tokens xAI wants instead of the deprecated max_tokens), all
-// in one Generate call.
+// TestModelRefConfigReachesTheWire pins that a typed ChatConfig passes schema
+// validation and lands on xAI's wire fields (max_completion_tokens, reasoning_effort).
 func TestModelRefConfigReachesTheWire(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Model               string  `json:"model"`
-			Temperature         float64 `json:"temperature"`
-			MaxTokens           *int    `json:"max_tokens"`
-			MaxCompletionTokens int     `json:"max_completion_tokens"`
-			ReasoningEffort     string  `json:"reasoning_effort"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request: %v", err)
-			return
-		}
-		if body.Model != "grok-4.5-latest" {
-			t.Errorf("model = %q, want the pinned version %q", body.Model, "grok-4.5-latest")
-		}
-		if body.Temperature != 0.3 {
-			t.Errorf("temperature = %v, want 0.3", body.Temperature)
-		}
-		if body.MaxTokens != nil {
-			t.Errorf("max_tokens = %v, want it moved to max_completion_tokens", *body.MaxTokens)
-		}
-		if body.MaxCompletionTokens != 512 {
-			t.Errorf("max_completion_tokens = %v, want 512", body.MaxCompletionTokens)
-		}
-		if body.ReasoningEffort != "high" {
-			t.Errorf("reasoning_effort = %q, want %q", body.ReasoningEffort, "high")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-4.5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"typed config works"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
+	server, cap := oaitest.NewCaptureServer(t, "grok-4.5", "typed config works")
 
-	ctx := context.Background()
+	ctx := t.Context()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
@@ -536,6 +400,21 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	}
 	if got := resp.Text(); got != "typed config works" {
 		t.Fatalf("Text() = %q, want %q", got, "typed config works")
+	}
+
+	body := cap.LastBody(t)
+	for key, want := range map[string]any{
+		"model":                 "grok-4.5-latest",
+		"temperature":           0.3,
+		"max_completion_tokens": 512.0,
+		"reasoning_effort":      "high",
+	} {
+		if got := body[key]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %#v, want %#v", key, got, want)
+		}
+	}
+	if got, ok := body["max_tokens"]; ok {
+		t.Errorf("max_tokens = %#v, want it moved to max_completion_tokens", got)
 	}
 }
 
@@ -646,111 +525,26 @@ func TestCitationsReachTheCaller(t *testing.T) {
 	}
 }
 
-// TestJSONConfigExtraRidesTheWire pins the JSON contract of the inherited
-// passthrough: a map config (what the Dev UI and cross-runtime callers send)
-// passes this plugin's schema validation and its extra fields reach the wire
-// under xAI's own names.
+// TestJSONConfigExtraRidesTheWire pins that map configs pass schema validation
+// and extra fields reach the wire under xAI's field names.
 func TestJSONConfigExtraRidesTheWire(t *testing.T) {
-	var mu sync.Mutex
-	var deferred *bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Deferred *bool `json:"deferred"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request: %v", err)
-			return
-		}
-		mu.Lock()
-		deferred = body.Deferred
-		mu.Unlock()
+	server, cap := oaitest.NewCaptureServer(t, "grok-4.5", "searched")
 
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-4.5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"searched"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
+	ctx := t.Context()
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
 	if _, err := genkit.Generate(ctx, g,
 		genkit.WithPrompt("What is new?"),
 		genkit.WithConfig(map[string]any{
-			// deferred is a field the config does not declare, riding the
-			// inherited passthrough.
 			"extra": map[string]any{"deferred": true},
 		}),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
-	if deferred == nil || !*deferred {
-		t.Errorf("deferred = %v, want the config's extra field on the wire", deferred)
-	}
-}
-
-// TestDynamicListingAndResolution pins the on-demand surface: models the
-// endpoint reports are listed with the plugin's config schema, and generating
-// with an uncurated name resolves it instead of failing with model-not-found.
-func TestDynamicListingAndResolution(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/models" {
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"grok-brand-new","object":"model"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-brand-new",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"resolved"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-
-	var listed *genkit.ActionDesc
-	gotDescs, err := plugin.ListActions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, desc := range gotDescs {
-		if desc.Name == "xai/grok-brand-new" {
-			listed = &desc
-			break
-		}
-	}
-	if listed == nil {
-		t.Fatal("ListActions() does not include the endpoint's model")
-	}
-	model := listed.Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("listed model has no customOptions: %v", model)
-	}
-	props, _ := schema["properties"].(map[string]any)
-	if props["reasoningEffort"] == nil {
-		t.Error("listed model schema is missing the plugin's reasoningEffort property")
-	}
-
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("xai/grok-brand-new"),
-		genkit.WithPrompt("hi"),
-	)
-	if err != nil {
-		t.Fatalf("Generate() with an uncurated model error = %v", err)
-	}
-	if got := resp.Text(); got != "resolved" {
-		t.Fatalf("Text() = %q, want %q", got, "resolved")
+	if got := cap.LastBody(t)["deferred"]; got != true {
+		t.Errorf("deferred = %v, want true", got)
 	}
 }
 
@@ -799,30 +593,5 @@ func TestConstrainedSupport(t *testing.T) {
 	}
 	if got := constrained(resolved); got != genkit.ConstrainedSupportNoTools {
 		t.Errorf("dynamic constrained = %q, want %q", got, genkit.ConstrainedSupportNoTools)
-	}
-}
-
-// xAI answers a rejected key with 400 and a bare string in place of an error object. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestRejectedKeyIsUnauthenticated(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"code":"Client specified an invalid argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}`: status.Unauthenticated,
-		`{"code":"Client specified an invalid argument","error":"Invalid request content."}`:                                                         status.InvalidArgument,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&xai.XAI{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			genkit.WithModelName("xai/no-such-model"), genkit.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
-		}
 	}
 }

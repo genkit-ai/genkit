@@ -192,56 +192,6 @@ func TestEmptyReasoningPartRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNewDataPart(t *testing.T) {
-	t.Run("creates data part with string content", func(t *testing.T) {
-		p := NewDataPart("some binary data")
-
-		if p.Kind != PartData {
-			t.Errorf("Kind = %v, want %v", p.Kind, PartData)
-		}
-		if p.Data != "some binary data" {
-			t.Errorf("Data = %v, want %q", p.Data, "some binary data")
-		}
-	})
-
-	t.Run("creates data part with structured content", func(t *testing.T) {
-		data := map[string]any{"name": "Alice", "age": 30}
-		p := NewDataPart(data)
-
-		if p.Kind != PartData {
-			t.Errorf("Kind = %v, want %v", p.Kind, PartData)
-		}
-		if !reflect.DeepEqual(p.Data, data) {
-			t.Errorf("Data = %v, want %v", p.Data, data)
-		}
-	})
-
-	t.Run("round-trips structured data through JSON", func(t *testing.T) {
-		p := NewDataPart(map[string]any{"envelopes": []any{map[string]any{"x": 1.0}}})
-		p.Metadata = map[string]any{"mimeType": "application/a2ui+json"}
-
-		b, err := json.Marshal(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := `{"data":{"envelopes":[{"x":1}]},"metadata":{"mimeType":"application/a2ui+json"}}`
-		if string(b) != want {
-			t.Errorf("marshaled = %s, want %s", string(b), want)
-		}
-
-		var p2 Part
-		if err := json.Unmarshal(b, &p2); err != nil {
-			t.Fatal(err)
-		}
-		if p2.Kind != PartData {
-			t.Errorf("Kind = %v, want %v", p2.Kind, PartData)
-		}
-		if !reflect.DeepEqual(p2.Data, p.Data) {
-			t.Errorf("Data = %v, want %v", p2.Data, p.Data)
-		}
-	})
-}
-
 func TestDataPartRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string

@@ -90,7 +90,7 @@ jobs:
       # In workspace mode ./... matches only the module in the current
       # directory, so list each module of go.work.
       - name: Run tests
-        run: go test -v $(go work edit -json | jq -r '.Use[].DiskPath + "/..."')
+        run: go test -race $(go work edit -json | jq -r '.Use[].DiskPath + "/..."')
         working-directory: ./go
         env:
           GENKIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/genkit_test?sslmode=disable

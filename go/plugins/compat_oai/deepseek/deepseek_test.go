@@ -28,72 +28,60 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("DEEPSEEK_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// DeepSeek would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&deepseek.DeepSeek{}).Init(context.Background())
-	if err == nil || err.Error() != "deepseek plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"deepseek-v4-pro",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("DEEPSEEK_API_KEY", "env-key")
-	t.Setenv("DEEPSEEK_BASE_URL", wrong.URL)
-
-	ctx := context.Background()
-	plugin := &deepseek.DeepSeek{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
-
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want struct fields to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	cfg := &deepseek.ChatConfig{Thinking: &deepseek.ThinkingConfig{Type: "disabled"}}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:         "deepseek",
+		APIKeyEnv:        "DEEPSEEK_API_KEY",
+		BaseURLEnv:       "DEEPSEEK_BASE_URL",
+		DefaultModel:     "deepseek-v4-pro",
+		DynamicModel:     "deepseek-brand-new",
+		DynamicSchemaKey: "thinking",
+		NewEmpty:         func() genkit.Plugin { return &deepseek.DeepSeek{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &deepseek.DeepSeek{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:       func(name string) genkit.ModelRef { return deepseek.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
+		ConfigProps: []string{
+			"temperature", "maxOutputTokens", "stopSequences", "reasoningEffort", "thinking", "userId", "version", "extra",
+		},
+		ConfigBounds: map[string]map[string]any{
+			"temperature":     {"minimum": 0.0, "maximum": 2.0},
+			"topP":            {"maximum": 1.0},
+			"maxOutputTokens": {"minimum": 1.0},
+			"stopSequences":   {"maxItems": 16.0},
+			"topLogProbs":     {"minimum": 0.0, "maximum": 20.0},
+			"userId":          {"maxLength": 512.0, "pattern": "^[a-zA-Z0-9_-]*$"},
+			"reasoningEffort": {"enum": []any{
+				string(deepseek.ReasoningEffortLow),
+				string(deepseek.ReasoningEffortHigh),
+				string(deepseek.ReasoningEffortMax),
+			}},
+		},
+		ConfigCheck: func(t *testing.T, props map[string]any) {
+			if topP, _ := props["topP"].(map[string]any); topP["minimum"] != nil {
+				t.Errorf("topP minimum = %v, want none since DeepSeek documents only the upper bound", topP["minimum"])
+			}
+			thinking, _ := props["thinking"].(map[string]any)
+			thinkingProps, _ := thinking["properties"].(map[string]any)
+			thinkingType, _ := thinkingProps["type"].(map[string]any)
+			if got, want := thinkingType["enum"], []any{string(deepseek.ThinkingTypeEnabled), string(deepseek.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("thinking.type enum = %#v, want %#v", got, want)
+			}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"error":{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed no-such-model.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`: status.NotFound,
+			`{"error":{"message":"Invalid max_tokens value.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`:                                                                        status.InvalidArgument,
+		},
+	})
 }
 
 func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
@@ -333,137 +321,13 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 	}
 }
 
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the DeepSeek-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &deepseek.ChatConfig{Thinking: &deepseek.ThinkingConfig{Type: "disabled"}}
-	for _, name := range []string{"deepseek-v4-pro", "deepseek/deepseek-v4-pro"} {
-		ref := deepseek.ModelRef(name, cfg)
-		if want := "deepseek/deepseek-v4-pro"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	plugin := &deepseek.DeepSeek{APIKey: "test-key"}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "deepseek/deepseek-v4-pro")
-	if m == nil {
-		t.Fatalf("%s not registered by Init", "deepseek-v4-pro")
-	}
-	model := m.Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"temperature", "maxOutputTokens", "stopSequences", "reasoningEffort", "thinking", "userId", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-
-	// The constraints DeepSeek documents ride on the schema, where the
-	// framework enforces them.
-	for field, want := range map[string]map[string]any{
-		"temperature":     {"minimum": 0.0, "maximum": 2.0},
-		"topP":            {"maximum": 1.0},
-		"maxOutputTokens": {"minimum": 1.0},
-		"stopSequences":   {"maxItems": 16.0},
-		"topLogProbs":     {"minimum": 0.0, "maximum": 20.0},
-		"userId":          {"maxLength": 512.0, "pattern": "^[a-zA-Z0-9_-]*$"},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-	// topP has no documented lower bound, so the schema declares none.
-	topP, _ := props["topP"].(map[string]any)
-	if got, has := topP["minimum"]; has {
-		t.Errorf("topP minimum = %v, want none since DeepSeek documents only the upper bound", got)
-	}
-	effort, _ := props["reasoningEffort"].(map[string]any)
-	if got, want := effort["enum"], []any{string(deepseek.ReasoningEffortLow),
-		string(deepseek.ReasoningEffortHigh), string(deepseek.ReasoningEffortMax)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("reasoningEffort enum = %#v, want %#v", got, want)
-	}
-	thinking, _ := props["thinking"].(map[string]any)
-	thinkingProps, _ := thinking["properties"].(map[string]any)
-	thinkingType, _ := thinkingProps["type"].(map[string]any)
-	if got, want := thinkingType["enum"], []any{string(deepseek.ThinkingTypeEnabled),
-		string(deepseek.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("thinking.type enum = %#v, want %#v", got, want)
-	}
-}
-
 // TestModelRefConfigReachesTheWire pins the whole typed path: a ModelRef
-// carrying a typed ChatConfig passes the framework's schema validation, the
-// common fields land on their wire names (maxOutputTokens on the max_tokens
-// DeepSeek reads, not max_completion_tokens), and the thinking controls ride
-// along, all in one Generate call.
+// carrying a typed ChatConfig passes schema validation and lands on DeepSeek's
+// wire names (max_tokens, user_id, thinking, extra).
 func TestModelRefConfigReachesTheWire(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Model               string         `json:"model"`
-			Temperature         float64        `json:"temperature"`
-			MaxTokens           int            `json:"max_tokens"`
-			MaxCompletionTokens *int           `json:"max_completion_tokens"`
-			Thinking            map[string]any `json:"thinking"`
-			UserID              string         `json:"user_id"`
-			User                string         `json:"user"`
-			Logprobs            *bool          `json:"logprobs"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request: %v", err)
-			return
-		}
-		if body.Model != "deepseek-v4-pro-0731" {
-			t.Errorf("model = %q, want the pinned version %q", body.Model, "deepseek-v4-pro-0731")
-		}
-		if body.Temperature != 0.3 {
-			t.Errorf("temperature = %v, want 0.3", body.Temperature)
-		}
-		if body.MaxTokens != 512 {
-			t.Errorf("max_tokens = %v, want 512", body.MaxTokens)
-		}
-		if body.MaxCompletionTokens != nil {
-			t.Errorf("max_completion_tokens = %v, want DeepSeek's max_tokens instead", *body.MaxCompletionTokens)
-		}
-		if got := body.Thinking["type"]; got != "disabled" {
-			t.Errorf("thinking.type = %v, want %q", got, "disabled")
-		}
-		// DeepSeek partitions its cache by user_id; OpenAI's user is a
-		// different field it does not read.
-		if body.UserID != "tenant-42" {
-			t.Errorf("user_id = %q, want %q", body.UserID, "tenant-42")
-		}
-		if body.User != "" {
-			t.Errorf("user = %q, want it sent as user_id instead", body.User)
-		}
-		if body.Logprobs == nil || !*body.Logprobs {
-			t.Errorf("logprobs = %v, want the config's extra field on the wire", body.Logprobs)
-		}
+	server, cap := oaitest.NewCaptureServer(t, "deepseek-v4-pro", "typed config works")
 
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"deepseek-v4-pro",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"typed config works"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
+	ctx := t.Context()
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
@@ -471,9 +335,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 		genkit.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
 			RequestConfig: compat_oai.RequestConfig{
 				Version: "deepseek-v4-pro-0731",
-				// logprobs is a field the config does not declare, riding
-				// the inherited passthrough.
-				Extra: map[string]any{"logprobs": true},
+				Extra:   map[string]any{"logprobs": true},
 			},
 			Temperature:     openai.Ptr(0.3),
 			MaxOutputTokens: 512,
@@ -488,87 +350,25 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	if got := resp.Text(); got != "typed config works" {
 		t.Fatalf("Text() = %q, want %q", got, "typed config works")
 	}
-}
 
-// TestDynamicListingAndResolution pins the on-demand surface: models the
-// endpoint reports are listed with the plugin's config schema, and generating
-// with an uncurated name resolves it instead of failing with model-not-found.
-func TestDynamicListingAndResolution(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/models" {
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"deepseek-brand-new","object":"model","owned_by":"deepseek"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"deepseek-brand-new",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"resolved"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-
-	var listed *genkit.ActionDesc
-	gotDescs, err := plugin.ListActions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, desc := range gotDescs {
-		if desc.Name == "deepseek/deepseek-brand-new" {
-			listed = &desc
-			break
-		}
-	}
-	if listed == nil {
-		t.Fatal("ListActions() does not include the endpoint's model")
-	}
-	model := listed.Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("listed model has no customOptions: %v", model)
-	}
-	props, _ := schema["properties"].(map[string]any)
-	if props["thinking"] == nil {
-		t.Error("listed model schema is missing the plugin's thinking property")
-	}
-
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("deepseek/deepseek-brand-new"),
-		genkit.WithPrompt("hi"),
-	)
-	if err != nil {
-		t.Fatalf("Generate() with an uncurated model error = %v", err)
-	}
-	if got := resp.Text(); got != "resolved" {
-		t.Fatalf("Text() = %q, want %q", got, "resolved")
-	}
-}
-
-// DeepSeek answers an unknown model with 400 and a generic code; its message names the cause. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestUnknownModelIsNotFound(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"error":{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed no-such-model.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`: status.NotFound,
-		`{"error":{"message":"Invalid max_tokens value.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`:                                                                        status.InvalidArgument,
+	body := cap.LastBody(t)
+	for key, want := range map[string]any{
+		"model":       "deepseek-v4-pro-0731",
+		"temperature": 0.3,
+		"max_tokens":  512.0,
+		"user_id":     "tenant-42",
+		"logprobs":    true,
 	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&deepseek.DeepSeek{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			genkit.WithModelName("deepseek/no-such-model"), genkit.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
+		if got := body[key]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %#v, want %#v", key, got, want)
 		}
+	}
+	for _, absent := range []string{"max_completion_tokens", "user"} {
+		if got, ok := body[absent]; ok {
+			t.Errorf("%s = %#v, want absent", absent, got)
+		}
+	}
+	if thinking, _ := body["thinking"].(map[string]any); thinking["type"] != "disabled" {
+		t.Errorf("thinking.type = %v, want disabled", thinking["type"])
 	}
 }

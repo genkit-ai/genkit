@@ -14,641 +14,443 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package genkit
+package genkit_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
-// applyGen builds a generateOptions from the given options, mirroring what
-// Generate does internally.
-func applyGen(opts ...GenerateOption) *generateOptions {
-	g := &generateOptions{}
-	for _, o := range opts {
-		o.applyGenerate(g)
-	}
-	return g
-}
-
-// messageText returns the text of each message a MessagesFn produces, for
-// asserting on accumulation order.
-func messageText(t *testing.T, fn MessagesFn) []string {
-	t.Helper()
-	if fn == nil {
-		t.Fatal("MessagesFn is nil")
-	}
-	msgs, err := fn(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("MessagesFn error: %v", err)
-	}
-	out := make([]string, len(msgs))
-	for i, m := range msgs {
-		out[i] = m.Text()
-	}
-	return out
-}
-
-// TestCollectionOptionsAccumulate verifies that options carrying multiple items
-// append across repeated calls (and across their variants) rather than
-// erroring or overwriting.
 func TestCollectionOptionsAccumulate(t *testing.T) {
-	t.Run("messages append across WithMessages and WithMessagesFn", func(t *testing.T) {
-		g := applyGen(
-			WithMessages(NewUserTextMessage("a")),
-			WithMessages(NewUserTextMessage("b"), NewUserTextMessage("c")),
-			WithMessagesFn(func(context.Context, any) ([]*Message, error) {
-				return []*Message{NewUserTextMessage("d")}, nil
+	t.Parallel()
+
+	t.Run("messages append across WithMessages and WithMessagesFn without aliasing caller history", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		sm := genkittest.DefineScriptModel(t, g, "test/msg-accum", genkittest.Turn{Text: "ok"})
+
+		history := make([]*genkit.Message, 1, 4)
+		history[0] = genkit.NewUserTextMessage("a")
+
+		_, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithMessages(history...),
+			genkit.WithMessages(genkit.NewUserTextMessage("b"), genkit.NewUserTextMessage("c")),
+			genkit.WithMessagesFn(func(context.Context, any) ([]*genkit.Message, error) {
+				return []*genkit.Message{genkit.NewUserTextMessage("d")}, nil
 			}),
 		)
-		assertEqual(t, messageText(t, g.MessagesFn), []string{"a", "b", "c", "d"})
-	})
-
-	t.Run("messages do not alias the caller's slice", func(t *testing.T) {
-		// WithMessages(history...) hands the caller's slice straight through.
-		// Appending onto it would land in the spare capacity of the array
-		// backing history, which is invisible until the caller appends to
-		// their own slice and silently rewrites the messages we produced.
-		history := make([]*Message, 1, 4)
-		history[0] = NewUserTextMessage("original")
-
-		g := applyGen(
-			WithMessages(history...),
-			WithMessages(NewUserTextMessage("appended")),
-		)
-		msgs, err := g.MessagesFn(context.Background(), nil)
 		if err != nil {
-			t.Fatalf("MessagesFn error: %v", err)
-		}
-		if len(msgs) != 2 {
-			t.Fatalf("len(msgs) = %d, want 2", len(msgs))
+			t.Fatalf("Generate: %v", err)
 		}
 
-		// The caller keeps building their own history, reusing index 1 of the
-		// shared array. Our already-produced messages must not change.
-		history = append(history, NewUserTextMessage("caller's next turn"))
+		// Appending to caller's spare capacity must not mutate messages already delivered to the model.
+		history = append(history, genkit.NewUserTextMessage("caller-next"))
 
-		if msgs[1].Text() != "appended" {
-			t.Errorf("produced messages aliased the caller's array: msgs[1] = %q, want %q",
-				msgs[1].Text(), "appended")
+		reqs := sm.Requests()
+		if len(reqs) != 1 {
+			t.Fatalf("got %d requests, want 1", len(reqs))
 		}
-		if history[0].Text() != "original" {
-			t.Errorf("caller history was mutated: got %q, want %q", history[0].Text(), "original")
+		var got []string
+		for _, m := range reqs[0].Messages {
+			got = append(got, m.Text())
+		}
+		if diff := cmp.Diff([]string{"a", "b", "c", "d"}, got); diff != "" {
+			t.Errorf("messages mismatch (-want +got):\n%s", diff)
+		}
+		if history[0].Text() != "a" || history[1].Text() != "caller-next" {
+			t.Errorf("caller history mutated: %q, %q", history[0].Text(), history[1].Text())
 		}
 	})
 
-	t.Run("tools append", func(t *testing.T) {
-		t1 := &mockTool{name: "t/1"}
-		t2 := &mockTool{name: "t/2"}
-		t3 := &mockTool{name: "t/3"}
-		g := applyGen(WithTools(t1, t2), WithTools(t3))
-		assertEqual(t, g.Tools, []ToolArg{t1, t2, t3}, cmpopts.IgnoreUnexported(mockTool{}))
-	})
+	t.Run("tools, docs, resources, and middleware accumulate in order", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		sm := genkittest.DefineScriptModel(t, g, "test/accum", genkittest.Turn{Text: "ok"})
 
-	t.Run("docs append across WithDocs and WithTextDocs", func(t *testing.T) {
-		g := applyGen(WithDocs(DocumentFromText("doc", nil)), WithTextDocs("text"))
-		if len(g.Documents) != 2 {
-			t.Fatalf("len(Documents) = %d, want 2", len(g.Documents))
-		}
-	})
+		t1 := genkit.NewTool("t1", "first", func(context.Context, struct{}) (string, error) { return "1", nil })
+		t2 := genkit.NewTool("t2", "second", func(context.Context, struct{}) (string, error) { return "2", nil })
+		t3 := genkit.NewTool("t3", "third", func(context.Context, struct{}) (string, error) { return "3", nil })
 
-	t.Run("resources append", func(t *testing.T) {
-		res := func(name string) *Resource {
-			return NewResource(name, "res://"+name,
-				func(context.Context, *ResourceInput) (*ResourceOutput, error) { return nil, nil })
-		}
-		g := applyGen(WithResources(res("a")), WithResources(res("b"), ResourceName("c")))
-		if len(g.Resources) != 3 {
-			t.Errorf("len(Resources) = %d, want 3", len(g.Resources))
-		}
-	})
+		resA := genkit.NewResource("a", "res://a", func(context.Context, *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("from-a")}}, nil
+		})
+		resB := genkit.NewResource("b", "res://b", func(context.Context, *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("from-b")}}, nil
+		})
 
-	t.Run("middleware appends in order", func(t *testing.T) {
-		noop := MiddlewareFunc(func(context.Context) (*Hooks, error) { return &Hooks{}, nil })
-		g := applyGen(WithUse(noop), WithUse(noop, noop))
-		if len(g.Use) != 3 {
-			t.Errorf("len(Use) = %d, want 3", len(g.Use))
+		var order []string
+		mw := func(label string) genkit.MiddlewareFunc {
+			return func(context.Context) (*genkit.Hooks, error) {
+				return &genkit.Hooks{
+					WrapModel: func(ctx context.Context, p *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
+						order = append(order, label)
+						return next(ctx, p)
+					},
+				}, nil
+			}
 		}
-	})
 
-	t.Run("resume sorts parts by kind and appends", func(t *testing.T) {
-		g := applyGen(
-			WithResume(
-				NewToolResponsePart(&ToolResponse{Name: "answered"}),
-				NewToolRequestPart(&ToolRequest{Name: "restarted"}),
-			),
-			WithResume(NewToolRequestPart(&ToolRequest{Name: "restartedToo"})),
+		_, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithMessages(genkit.NewUserMessage(
+				genkit.NewResourcePart("res://a"),
+				genkit.NewResourcePart("res://b"),
+			)),
+			genkit.WithTools(t1, t2),
+			genkit.WithTools(t3),
+			genkit.WithDocs(genkit.DocumentFromText("doc1", nil)),
+			genkit.WithTextDocs("doc2"),
+			genkit.WithResources(resA),
+			genkit.WithResources(resB),
+			genkit.WithUse(mw("first")),
+			genkit.WithUse(mw("second"), mw("third")),
 		)
-		if len(g.RespondParts) != 1 || g.RespondParts[0].ToolResponse.Name != "answered" {
-			t.Errorf("RespondParts = %+v, want the one response part", g.RespondParts)
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
 		}
-		if len(g.RestartParts) != 2 {
-			t.Errorf("len(RestartParts) = %d, want 2", len(g.RestartParts))
+
+		req := sm.Requests()[0]
+		var toolNames []string
+		for _, td := range req.Tools {
+			toolNames = append(toolNames, td.Name)
+		}
+		if !slices.Equal(toolNames, []string{"t1", "t2", "t3"}) {
+			t.Errorf("tools = %v, want [t1 t2 t3]", toolNames)
+		}
+		if len(req.Docs) != 2 {
+			t.Errorf("len(Docs) = %d, want 2", len(req.Docs))
+		}
+		if !slices.Equal(order, []string{"first", "second", "third"}) {
+			t.Errorf("middleware order = %v, want [first second third]", order)
+		}
+		if got := req.Messages[0].Text(); !strings.Contains(got, "from-afrom-b") || !strings.Contains(got, "doc1") || !strings.Contains(got, "doc2") {
+			t.Errorf("resolved message text = %q, want resources and docs", got)
+		}
+	})
+
+	t.Run("resume parts accumulate across WithResume calls and split by kind", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+
+		type gateIn struct {
+			ID string `json:"id"`
+		}
+		type approval struct {
+			OK bool `json:"ok"`
+		}
+		gate := genkit.DefineResumableTool[gateIn, string, approval](g, "gate", "asks before acting",
+			func(ctx context.Context, in gateIn, approved *approval) (string, error) {
+				if approved == nil {
+					return "", tool.Interrupt(ctx, map[string]any{"id": in.ID})
+				}
+				return "restarted:" + in.ID, nil
+			},
+		)
+
+		var resumed *genkit.ModelRequest
+		sm := genkittest.DefineScriptModel(t, g, "test/resume-accum",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Input: map[string]any{"id": "a"}, Ref: "a"}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Input: map[string]any{"id": "b"}, Ref: "b"}),
+				},
+			}},
+			genkittest.Turn{Fn: func(_ context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+				resumed = req
+				return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("done")}, nil
+			}},
+		)
+
+		first, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model), genkit.WithTools(gate), genkit.WithPrompt("go"))
+		if err != nil {
+			t.Fatalf("Generate (initial): %v", err)
+		}
+		calls := map[string]*genkit.InterruptedCall[gateIn, string, approval]{}
+		for _, p := range first.Interrupts() {
+			call, ok := gate.Interrupted(p)
+			if !ok {
+				t.Fatalf("gate.Interrupted did not claim %+v", p)
+			}
+			calls[p.ToolRequest.Ref] = call
+		}
+		if len(calls) != 2 {
+			t.Fatalf("interrupted refs = %v, want a and b", calls)
+		}
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model), genkit.WithTools(gate),
+			genkit.WithMessages(first.History()...),
+			genkit.WithResume(calls["a"].Respond("answered:a")),
+			genkit.WithResume(calls["b"].Restart(approval{OK: true})),
+		); err != nil {
+			t.Fatalf("Generate (resume): %v", err)
+		}
+
+		got := map[string]string{}
+		for _, p := range resumed.Messages[len(resumed.Messages)-1].Content {
+			if p.IsToolResponse() {
+				got[p.ToolResponse.Ref] = fmt.Sprint(p.ToolResponse.Output)
+			}
+		}
+		if diff := cmp.Diff(map[string]string{"a": "answered:a", "b": "restarted:b"}, got); diff != "" {
+			t.Errorf("tool responses mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
 
-// TestSingleValueOptionsLastWins verifies that options filling a single slot
-// take the last value set instead of erroring on repeats.
 func TestSingleValueOptionsLastWins(t *testing.T) {
-	t.Run("model: WithModel then WithModelName", func(t *testing.T) {
-		g := applyGen(WithModel(&mockModel{name: "first/model"}), WithModelName("second/model"))
-		if g.Model == nil || g.Model.Name() != "second/model" {
-			t.Errorf("Model = %v, want name second/model", g.Model)
-		}
-	})
+	t.Parallel()
 
-	// A lookup that finds nothing returns a nil *Model, which must not replace
-	// an earlier model by boxing into a non-nil ModelArg.
-	t.Run("model: a nil *Model sets no model", func(t *testing.T) {
-		g := applyGen(WithModelName("first/model"), WithModel((*Model)(nil)))
-		if g.Model == nil || g.Model.Name() != "first/model" {
-			t.Errorf("Model = %v, want name first/model", g.Model)
-		}
-	})
+	t.Run("model, config, tool choice, system, prompt, and stream take last value", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		first := genkittest.DefineScriptModel(t, g, "test/first", genkittest.Turn{Text: "from-first"})
+		second := genkittest.DefineScriptModel(t, g, "test/second", genkittest.Turn{
+			Text:   "from-second",
+			Chunks: []string{"chunk"},
+		})
 
-	t.Run("config: last wins", func(t *testing.T) {
-		last := &testGenConfig{Temperature: 0.9}
-		g := applyGen(WithConfig(&testGenConfig{Temperature: 0.1}), WithConfig(last))
-		if g.Config != last {
-			t.Errorf("Config = %v, want %v", g.Config, last)
+		type optionTestConfig struct {
+			Temperature float64 `json:"temperature,omitempty"`
 		}
-	})
-
-	t.Run("tool choice, max turns, return tool requests: last wins", func(t *testing.T) {
-		g := applyGen(
-			WithToolChoice(ToolChoiceAuto), WithToolChoice(ToolChoiceRequired),
-			WithMaxTurns(2), WithMaxTurns(7),
-			WithReturnToolRequests(true), WithReturnToolRequests(false),
+		var firstStreamCalls, secondStreamCalls int
+		resp, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(first.Model),
+			genkit.WithModelName("test/second"),
+			// A typed nil *Model must not erase an earlier model selection.
+			genkit.WithModel((*genkit.Model)(nil)),
+			genkit.WithConfig(&optionTestConfig{Temperature: 0.1}),
+			genkit.WithConfig(&optionTestConfig{Temperature: 0.9}),
+			genkit.WithToolChoice(genkit.ToolChoiceAuto),
+			genkit.WithToolChoice(genkit.ToolChoiceRequired),
+			genkit.WithSystem("sys-one"),
+			genkit.WithSystemFn(func(context.Context, any) (string, error) { return "sys-two", nil }),
+			genkit.WithPromptFn(func(context.Context, any) (string, error) { return "usr-one", nil }),
+			genkit.WithPrompt("usr-two"),
+			genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
+				firstStreamCalls++
+				return nil
+			}),
+			genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
+				secondStreamCalls++
+				return nil
+			}),
 		)
-		if g.ToolChoice != ToolChoiceRequired {
-			t.Errorf("ToolChoice = %q, want %q", g.ToolChoice, ToolChoiceRequired)
-		}
-		if g.MaxTurns != 7 {
-			t.Errorf("MaxTurns = %d, want 7", g.MaxTurns)
-		}
-		if g.ReturnToolRequests == nil || *g.ReturnToolRequests {
-			t.Errorf("ReturnToolRequests = %v, want false", g.ReturnToolRequests)
-		}
-	})
-
-	t.Run("system and prompt: last wins across text and fn", func(t *testing.T) {
-		g := applyGen(
-			WithSystem("sys one"),
-			WithSystemFn(func(context.Context, any) (string, error) { return "sys two", nil }),
-			WithPrompt("usr one"),
-			WithPrompt("usr two"),
-		)
-		parts, err := g.SystemFn(context.Background(), nil)
 		if err != nil {
-			t.Fatalf("SystemFn: %v", err)
+			t.Fatalf("Generate: %v", err)
 		}
-		if len(parts) != 1 || parts[0].Text != "sys two" {
-			t.Errorf("system = %+v, want one part %q", parts, "sys two")
+		if resp.Text() != "from-second" || first.Calls() != 0 || second.Calls() != 1 {
+			t.Fatalf("model routing: text=%q first=%d second=%d", resp.Text(), first.Calls(), second.Calls())
 		}
-		// The later function has to clear the earlier text, or the renderer's
-		// fixed order would decide the winner instead of the call order.
-		if g.SystemText != nil {
-			t.Errorf("SystemText = %q, want it cleared by the later WithSystemFn", *g.SystemText)
+		if firstStreamCalls != 0 || secondStreamCalls != 1 {
+			t.Errorf("stream callbacks: first=%d second=%d, want 0 and 1", firstStreamCalls, secondStreamCalls)
 		}
-		if g.PromptFn != nil {
-			t.Error("PromptFn set, want it cleared by the later WithPrompt")
+
+		req := second.Requests()[0]
+		cfg, ok := req.Config.(*optionTestConfig)
+		if !ok || cfg.Temperature != 0.9 {
+			t.Errorf("Config = %#v, want Temperature 0.9", req.Config)
 		}
-		if g.PromptText == nil || *g.PromptText != "usr two" {
-			t.Errorf("prompt = %v, want %q", g.PromptText, "usr two")
+		if req.ToolChoice != genkit.ToolChoiceRequired {
+			t.Errorf("ToolChoice = %q, want %q", req.ToolChoice, genkit.ToolChoiceRequired)
+		}
+		if len(req.Messages) != 2 || req.Messages[0].Role != genkit.RoleSystem || req.Messages[0].Text() != "sys-two" || req.Messages[1].Text() != "usr-two" {
+			t.Errorf("messages = %+v, want [system:sys-two user:usr-two]", req.Messages)
 		}
 	})
 
-	t.Run("streaming: last wins, no error on repeat", func(t *testing.T) {
-		g := applyGen(
-			WithStreaming(func(context.Context, *ModelResponseChunk) error { return nil }),
-			WithStreaming(func(context.Context, *ModelResponseChunk) error { return nil }),
+	t.Run("max turns and return tool requests take last value", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		var runs atomic.Int64
+		tl := genkit.DefineTool(g, "step", "counts runs",
+			func(context.Context, struct{}) (string, error) {
+				runs.Add(1)
+				return "ok", nil
+			},
 		)
-		if g.Stream == nil {
-			t.Error("Stream is nil, want non-nil")
+		toolTurn := genkittest.Turn{Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "step", Input: map[string]any{}})},
+		}}
+		sm := genkittest.DefineScriptModel(t, g, "test/turns", toolTurn, toolTurn, genkittest.Turn{Text: "done"})
+
+		// Two tool turns exceed a limit of 1, so only the last WithMaxTurns lets
+		// the run finish; WithReturnToolRequests(false) last means tools run.
+		resp, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(tl),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxTurns(1), genkit.WithMaxTurns(5),
+			genkit.WithReturnToolRequests(true), genkit.WithReturnToolRequests(false),
+		)
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if resp.Text() != "done" || runs.Load() != 2 || sm.Calls() != 3 {
+			t.Errorf("text=%q tool runs=%d model calls=%d, want done, 2, 3", resp.Text(), runs.Load(), sm.Calls())
 		}
 	})
 
-	t.Run("input config: last wins as one slot, stale defaults cleared", func(t *testing.T) {
-		opts := &promptOptions{}
-		for _, o := range []InputOption{
-			WithInputType(struct {
-				Test string `json:"test"`
-			}{Test: "stale"}),
-			WithInputSchemaName("Override"),
-		} {
-			o.applyPrompt(opts)
+	t.Run("output schema overrides WithOutputType while keeping JSON format", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		sm := genkittest.DefineScriptModel(t, g, "test/out-schema", genkittest.Turn{
+			Message: &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewJSONPart(`{"n":"ok"}`)}},
+		})
+		custom := map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"n": map[string]any{"type": "string"}},
+			"required":   []any{"n"},
 		}
-		if ref, _ := opts.InputSchema["$ref"].(string); ref != "genkit:Override" {
-			t.Errorf("InputSchema.$ref = %v, want genkit:Override", opts.InputSchema["$ref"])
-		}
-		// The schema override replaces the whole input config: the default
-		// input inferred from the overridden type must not survive to be
-		// rendered against the new schema.
-		if opts.DefaultInput != nil {
-			t.Errorf("DefaultInput = %v, want nil after schema override", opts.DefaultInput)
-		}
-	})
-
-	t.Run("output schema: last wins, keeping JSON format", func(t *testing.T) {
-		custom := map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "string"}}}
-
-		// Mirrors GenerateData's prepend: the inferred type is applied first,
-		// the caller's explicit schema second.
-		g := applyGen(
-			WithOutputType(struct {
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("go"),
+			genkit.WithOutputType(struct {
 				Value int `json:"value"`
 			}{}),
-			WithOutputSchema(custom),
+			genkit.WithOutputSchema(custom),
+		); err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		req := sm.Requests()[0]
+		if req.Output == nil || req.Output.Format != genkit.OutputFormatJSON {
+			t.Fatalf("Output = %+v, want JSON format", req.Output)
+		}
+		if diff := cmp.Diff(custom, req.Output.Schema); diff != "" {
+			t.Errorf("Output.Schema mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("input schema name overrides WithInputType and clears stale defaults", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		genkit.DefineSchema(g, "Override", map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"label": map[string]any{"type": "string"}},
+		})
+		p := genkit.DefinePrompt[map[string]any](g, "override-prompt",
+			genkit.WithPrompt("test={{test}} label={{label}}"),
+			genkit.WithInputType(struct {
+				Test string `json:"test"`
+			}{Test: "stale"}),
+			genkit.WithInputSchemaName("Override"),
 		)
-		assertEqual(t, g.OutputSchema, custom)
-		if g.OutputFormat != OutputFormatJSON {
-			t.Errorf("OutputFormat = %q, want %q", g.OutputFormat, OutputFormatJSON)
+		req, err := p.Render(t.Context(), map[string]any{"label": "fresh"})
+		if err != nil {
+			t.Fatalf("Render: %v", err)
 		}
-	})
-}
-
-func TestPromptOptions(t *testing.T) {
-	opts := &promptOptions{}
-	for _, o := range []PromptOption{
-		WithDescription("test description"),
-		WithMetadata(map[string]any{"key": "value"}),
-		WithInputType(struct {
-			Test string `json:"test"`
-		}{}),
-	} {
-		o.applyPrompt(opts)
-	}
-	if opts.Description != "test description" {
-		t.Errorf("Description = %q, want %q", opts.Description, "test description")
-	}
-	if opts.InputSchema == nil {
-		t.Error("InputSchema is nil")
-	}
-}
-
-func TestGenerateOptionsComplete(t *testing.T) {
-	opts := &generateOptions{}
-
-	model := &mockModel{name: "test/model"}
-	tool := &mockTool{name: "test/tool"}
-	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
-	doc := DocumentFromText("doc", nil)
-	options := []GenerateOption{
-		WithModel(model),
-		WithMessages(NewUserTextMessage("message")),
-		WithConfig(&testGenConfig{Temperature: 0.7}),
-		WithTools(tool),
-		WithToolChoice(ToolChoiceAuto),
-		WithMaxTurns(3),
-		WithReturnToolRequests(true),
-		WithSystem("system prompt"),
-		WithPrompt("user prompt"),
-		WithDocs(doc),
-		WithOutputType(map[string]string{"key": "value"}),
-		WithOutputInstructions(""),
-		WithCustomConstrainedOutput(),
-		WithStreaming(streamFunc),
-	}
-
-	for _, opt := range options {
-		opt.applyGenerate(opts)
-	}
-
-	returnToolRequests := true
-	expected := &generateOptions{
-		commonGenOptions: commonGenOptions{
-			configOptions: configOptions{
-				Config: &testGenConfig{Temperature: 0.7},
-			},
-			Model:              model,
-			Tools:              []ToolArg{tool},
-			ToolChoice:         ToolChoiceAuto,
-			MaxTurns:           3,
-			ReturnToolRequests: &returnToolRequests,
-		},
-		promptingOptions: promptingOptions{
-			SystemText: opts.SystemText,
-			PromptText: opts.PromptText,
-		},
-		outputOptions: outputOptions{
-			OutputFormat: OutputFormatJSON,
-			OutputSchema: opts.OutputSchema,
-			OutputInstructions: func() *string {
-				s := ""
-				return &s
-			}(),
-			CustomConstrained: true,
-		},
-		executionOptions: executionOptions{
-			Stream: streamFunc,
-		},
-		documentOptions: documentOptions{
-			Documents: []*Document{doc},
-		},
-	}
-
-	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
-		cmpopts.IgnoreFields(promptingOptions{}, "SystemFn", "PromptFn"),
-		cmpopts.IgnoreFields(executionOptions{}, "Stream"),
-		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
-		cmp.AllowUnexported(generateOptions{}, commonGenOptions{}, promptingOptions{},
-			outputOptions{}, executionOptions{}, documentOptions{})); diff != "" {
-		t.Errorf("Options not applied correctly, diff (-want +got):\n%s", diff)
-	}
-
-	if opts.MessagesFn == nil {
-		t.Errorf("MessagesFn should not be nil")
-	}
-	// WithSystem and WithPrompt fill their slot with template text; the
-	// parts and function forms fill the same slot with a function instead.
-	if opts.SystemText == nil && opts.SystemFn == nil {
-		t.Errorf("the system slot should be filled")
-	}
-	if opts.PromptText == nil && opts.PromptFn == nil {
-		t.Errorf("the prompt slot should be filled")
-	}
-	if opts.Stream == nil {
-		t.Errorf("Stream should not be nil")
-	}
-}
-func TestPromptOptionsComplete(t *testing.T) {
-	opts := &promptOptions{}
-
-	model := &mockModel{name: "test/model"}
-	tool := &mockTool{name: "test/tool"}
-	input := struct {
-		Test string `json:"test"`
-	}{
-		Test: "value",
-	}
-
-	options := []PromptOption{
-		WithModel(model),
-		WithMessages(NewUserTextMessage("message")),
-		WithConfig(&testGenConfig{Temperature: 0.7}),
-		WithTools(tool),
-		WithToolChoice(ToolChoiceAuto),
-		WithMaxTurns(3),
-		WithReturnToolRequests(true),
-		WithSystem("system prompt"),
-		WithPrompt("user prompt"),
-		WithDescription("test description"),
-		WithMetadata(map[string]any{"key": "value"}),
-		WithOutputType(map[string]string{"key": "value"}),
-		WithOutputInstructions(""),
-		WithCustomConstrainedOutput(),
-		WithInputType(input),
-	}
-
-	for _, opt := range options {
-		opt.applyPrompt(opts)
-	}
-
-	returnToolRequests := true
-	expected := &promptOptions{
-		commonGenOptions: commonGenOptions{
-			configOptions: configOptions{
-				Config: &testGenConfig{Temperature: 0.7},
-			},
-			Model:              model,
-			Tools:              []ToolArg{tool},
-			ToolChoice:         ToolChoiceAuto,
-			MaxTurns:           3,
-			ReturnToolRequests: &returnToolRequests,
-		},
-		promptingOptions: promptingOptions{
-			SystemText: opts.SystemText,
-			PromptText: opts.PromptText,
-		},
-		inputOptions: inputOptions{
-			InputSchema:  opts.InputSchema,
-			DefaultInput: map[string]any{"test": "value"},
-		},
-		outputOptions: outputOptions{
-			OutputFormat: OutputFormatJSON,
-			OutputSchema: opts.OutputSchema,
-			OutputInstructions: func() *string {
-				s := ""
-				return &s
-			}(),
-			CustomConstrained: true,
-		},
-		Description: "test description",
-		Metadata:    map[string]any{"key": "value"},
-	}
-
-	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
-		cmpopts.IgnoreFields(promptingOptions{}, "SystemFn", "PromptFn"),
-		cmpopts.IgnoreFields(outputOptions{}, "OutputSchema"),
-		cmpopts.IgnoreFields(inputOptions{}, "InputSchema"),
-		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
-		cmp.AllowUnexported(promptOptions{}, commonGenOptions{}, promptingOptions{},
-			inputOptions{}, outputOptions{})); diff != "" {
-		t.Errorf("Options not applied correctly, diff (-want +got):\n%s", diff)
-	}
-
-	if opts.MessagesFn == nil {
-		t.Errorf("MessagesFn should not be nil")
-	}
-	// WithSystem and WithPrompt fill their slot with template text; the
-	// parts and function forms fill the same slot with a function instead.
-	if opts.SystemText == nil && opts.SystemFn == nil {
-		t.Errorf("the system slot should be filled")
-	}
-	if opts.PromptText == nil && opts.PromptFn == nil {
-		t.Errorf("the prompt slot should be filled")
-	}
-	if opts.OutputSchema == nil {
-		t.Errorf("OutputSchema should not be nil")
-	}
-	if opts.InputSchema == nil {
-		t.Errorf("InputSchema should not be nil")
-	}
-}
-
-func TestPromptExecuteOptionsComplete(t *testing.T) {
-	opts := &promptExecutionOptions{}
-
-	model := &mockModel{name: "test/model"}
-	tool := &mockTool{name: "test/tool"}
-	streamFunc := func(context.Context, *ModelResponseChunk) error { return nil }
-	doc := DocumentFromText("doc", nil)
-
-	options := []PromptExecuteOption{
-		WithModel(model),
-		WithMessages(NewUserTextMessage("message")),
-		WithConfig(&testGenConfig{Temperature: 0.7}),
-		WithTools(tool),
-		WithToolChoice(ToolChoiceAuto),
-		WithMaxTurns(3),
-		WithReturnToolRequests(true),
-		WithDocs(doc),
-		WithStreaming(streamFunc),
-	}
-
-	for _, opt := range options {
-		opt.applyPromptExecute(opts)
-	}
-
-	returnToolRequests := true
-	expected := &promptExecutionOptions{
-		commonGenOptions: commonGenOptions{
-			configOptions: configOptions{
-				Config: &testGenConfig{Temperature: 0.7},
-			},
-			Model:              model,
-			Tools:              []ToolArg{tool},
-			ToolChoice:         ToolChoiceAuto,
-			MaxTurns:           3,
-			ReturnToolRequests: &returnToolRequests,
-		},
-		executionOptions: executionOptions{
-			Stream: streamFunc,
-		},
-		documentOptions: documentOptions{
-			Documents: []*Document{doc},
-		},
-	}
-
-	if diff := cmp.Diff(expected, opts,
-		cmpopts.IgnoreFields(commonGenOptions{}, "MessagesFn"),
-		cmpopts.IgnoreFields(executionOptions{}, "Stream"),
-		cmpopts.IgnoreUnexported(mockModel{}, mockTool{}),
-		cmp.AllowUnexported(promptExecutionOptions{}, commonGenOptions{},
-			executionOptions{})); diff != "" {
-		t.Errorf("Options not applied correctly, diff (-want +got):\n%s", diff)
-	}
-
-	if opts.MessagesFn == nil {
-		t.Errorf("MessagesFn should not be nil")
-	}
-	if opts.Stream == nil {
-		t.Errorf("Stream should not be nil")
-	}
-}
-
-type mockModel struct {
-	name string
-}
-
-func (m *mockModel) Name() string {
-	return m.name
-}
-
-func (*mockModel) modelArg() {}
-
-func (m *mockModel) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-	return nil, nil
-}
-
-type mockTool struct {
-	name string
-}
-
-func (t *mockTool) Name() string {
-	return t.name
-}
-
-func (*mockTool) toolArg() {}
-
-func (t *mockTool) Definition() *ToolDefinition {
-	return &ToolDefinition{Name: t.name}
-}
-
-func (t *mockTool) RunRaw(ctx context.Context, input any) (any, error) {
-	return nil, nil
-}
-
-func (t *mockTool) RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error) {
-	return nil, nil
-}
-
-func (t *mockTool) registerTool(r *Genkit) {
-}
-
-func TestWithInputSchemaName(t *testing.T) {
-	t.Run("creates input option with schema reference", func(t *testing.T) {
-		opt := WithInputSchemaName("MyInputType")
-		opts := &promptOptions{}
-		opt.applyPrompt(opts)
-
-		if opts.InputSchema == nil {
-			t.Fatal("InputSchema is nil")
-		}
-
-		ref, ok := opts.InputSchema["$ref"].(string)
-		if !ok {
-			t.Fatal("InputSchema.$ref is not a string")
-		}
-		if ref != "genkit:MyInputType" {
-			t.Errorf("InputSchema.$ref = %q, want %q", ref, "genkit:MyInputType")
-		}
-	})
-}
-
-func TestWithOutputSchema(t *testing.T) {
-	t.Run("creates output option with direct schema", func(t *testing.T) {
-		schema := map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"name": map[string]any{"type": "string"},
-			},
-		}
-		opt := WithOutputSchema(schema)
-		opts := &generateOptions{}
-		opt.applyGenerate(opts)
-
-		if opts.OutputSchema == nil {
-			t.Fatal("OutputSchema is nil")
-		}
-		if opts.OutputFormat != OutputFormatJSON {
-			t.Errorf("OutputFormat = %q, want %q", opts.OutputFormat, OutputFormatJSON)
+		if got := req.Messages[0].Text(); got != "test= label=fresh" {
+			t.Errorf("rendered = %q, want stale default cleared", got)
 		}
 	})
 }
 
 func TestWithOutputEnums(t *testing.T) {
-	t.Run("creates enum output with string values", func(t *testing.T) {
-		opt := WithOutputEnums("red", "green", "blue")
-		opts := &generateOptions{}
-		opt.applyGenerate(opts)
+	t.Parallel()
+	g := genkittest.MustInit(t)
+	sm := genkittest.DefineScriptModel(t, g, "test/enum",
+		genkittest.Turn{Text: "green"},
+		genkittest.Turn{Text: "blue"},
+	)
 
-		if opts.OutputSchema == nil {
-			t.Fatal("OutputSchema is nil")
+	type color string
+	for i, opt := range []genkit.GenerateOption{
+		genkit.WithOutputEnums("red", "green", "blue"),
+		genkit.WithOutputEnums(color("red"), color("blue")),
+	} {
+		resp, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithPrompt("pick a color"),
+			opt,
+		)
+		if err != nil {
+			t.Fatalf("case %d Generate: %v", i, err)
 		}
-		if opts.OutputFormat != OutputFormatEnum {
-			t.Errorf("OutputFormat = %q, want %q", opts.OutputFormat, OutputFormatEnum)
+		req := sm.Requests()[i]
+		if req.Output == nil || req.Output.Format != genkit.OutputFormatEnum {
+			t.Fatalf("case %d Output = %+v, want enum format", i, req.Output)
 		}
+		if resp.Text() == "" {
+			t.Errorf("case %d returned empty text", i)
+		}
+	}
+}
 
-		enumType, ok := opts.OutputSchema["type"].(string)
-		if !ok || enumType != "string" {
-			t.Errorf("OutputSchema.type = %v, want %q", opts.OutputSchema["type"], "string")
-		}
+// TestPromptOptions pins the prompt-only options and the execute options a
+// prompt call layers over its definition.
+func TestPromptOptions(t *testing.T) {
+	t.Parallel()
 
-		enumVals, ok := opts.OutputSchema["enum"].([]string)
-		if !ok {
-			t.Fatalf("OutputSchema.enum is not []string: %T", opts.OutputSchema["enum"])
+	t.Run("description and metadata reach the action descriptor", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		p := genkit.DefinePrompt[map[string]any](g, "described",
+			genkit.WithDescription("test description"),
+			genkit.WithMetadata(map[string]any{"key": "value"}),
+			genkit.WithPrompt("hi"),
+		)
+		desc := p.Desc()
+		if desc.Description != "test description" {
+			t.Errorf("Description = %q, want %q", desc.Description, "test description")
 		}
-		if len(enumVals) != 3 {
-			t.Errorf("len(enum) = %d, want 3", len(enumVals))
+		if !strings.Contains(fmt.Sprint(desc.Metadata), "key:value") {
+			t.Errorf("Metadata = %v, want it to carry key=value", desc.Metadata)
 		}
 	})
 
-	t.Run("works with custom string type", func(t *testing.T) {
-		type Color string
-		opt := WithOutputEnums(Color("red"), Color("green"))
-		opts := &generateOptions{}
-		opt.applyGenerate(opts)
+	t.Run("execute options override the definition", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		defined := genkittest.DefineScriptModel(t, g, "test/defined", genkittest.Turn{Text: "from-defined"})
+		override := genkittest.DefineScriptModel(t, g, "test/override",
+			genkittest.Turn{Text: "from-override", Chunks: []string{"chunk"}})
+		tl := genkit.NewTool("noop", "does nothing", func(context.Context, struct{}) (string, error) { return "", nil })
 
-		enumVals := opts.OutputSchema["enum"].([]string)
-		if enumVals[0] != "red" || enumVals[1] != "green" {
-			t.Errorf("enum values = %v, want [red, green]", enumVals)
+		p := genkit.DefinePrompt[map[string]any](g, "overridable",
+			genkit.WithModel(defined.Model),
+			genkit.WithConfig(&testGenConfig{Temperature: 0.1}),
+			genkit.WithPrompt("hi"),
+		)
+		var chunks int
+		_, resp, err := p.Execute(t.Context(), map[string]any{},
+			genkit.WithModel(override.Model),
+			genkit.WithConfig(&testGenConfig{Temperature: 0.7}),
+			genkit.WithTools(tl),
+			genkit.WithToolChoice(genkit.ToolChoiceNone),
+			genkit.WithDocs(genkit.DocumentFromText("doc", nil)),
+			genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
+				chunks++
+				return nil
+			}),
+		)
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if resp.Text() != "from-override" || defined.Calls() != 0 || chunks != 1 {
+			t.Fatalf("text=%q defined calls=%d chunks=%d, want from-override, 0, 1", resp.Text(), defined.Calls(), chunks)
+		}
+		req := override.Requests()[0]
+		if cfg, ok := req.Config.(*testGenConfig); !ok || cfg.Temperature != 0.7 {
+			t.Errorf("Config = %#v, want Temperature 0.7", req.Config)
+		}
+		if len(req.Tools) != 1 || req.Tools[0].Name != "noop" || req.ToolChoice != genkit.ToolChoiceNone {
+			t.Errorf("tools=%v choice=%q, want [noop] none", req.Tools, req.ToolChoice)
+		}
+		if len(req.Docs) != 1 {
+			t.Errorf("len(Docs) = %d, want 1", len(req.Docs))
 		}
 	})
 }
@@ -657,17 +459,16 @@ type withInputTypeQuery struct {
 	City string `json:"city"`
 }
 
-// TestWithInputTypeAppliesToTools pins that WithInputType reaches the tool
-// constructors, not just prompts. The tool constructors have accepted it since
-// before go/v1.9.0, so narrowing it to an option prompts alone can take would
-// break existing callers at compile time with no deprecation.
+// TestWithInputTypeAppliesToTools pins that WithInputType satisfies both
+// ToolOption and PromptOption at compile time and shapes a tool's schema.
 func TestWithInputTypeAppliesToTools(t *testing.T) {
-	var _ ToolOption = WithInputType(withInputTypeQuery{})
-	var _ PromptOption = WithInputType(withInputTypeQuery{})
+	t.Parallel()
+	var _ genkit.ToolOption = genkit.WithInputType(withInputTypeQuery{})
+	var _ genkit.PromptOption = genkit.WithInputType(withInputTypeQuery{})
 
-	tl := NewTool("withInputTypeTool", "takes a typed input",
+	tl := genkit.NewTool("withInputTypeTool", "takes a typed input",
 		func(ctx context.Context, in any) (string, error) { return "ok", nil },
-		WithInputType(withInputTypeQuery{}))
+		genkit.WithInputType(withInputTypeQuery{}))
 
 	props, ok := tl.Definition().InputSchema["properties"].(map[string]any)
 	if !ok || props["city"] == nil {

@@ -579,16 +579,18 @@ func TestInMemoryStreamManager_ConcurrentOperations(t *testing.T) {
 	const numSubscribers = 5
 	const numChunks = 10
 
-	var wg sync.WaitGroup
+	var wg, ready sync.WaitGroup
 	errors := make(chan error, numSubscribers*numChunks)
 
 	// Start subscribers
 	for i := 0; i < numSubscribers; i++ {
 		wg.Add(1)
+		ready.Add(1)
 		go func(subID int) {
 			defer wg.Done()
 
 			events, unsubscribe, err := m.Subscribe(ctx, streamID)
+			ready.Done()
 			if err != nil {
 				errors <- err
 				return
@@ -610,8 +612,7 @@ func TestInMemoryStreamManager_ConcurrentOperations(t *testing.T) {
 		}(i)
 	}
 
-	// Give subscribers time to set up
-	time.Sleep(50 * time.Millisecond)
+	ready.Wait()
 
 	// Write chunks concurrently
 	for i := 0; i < numChunks; i++ {

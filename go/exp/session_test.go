@@ -205,23 +205,55 @@ func TestWaitSnapshot_SubscriptionDeliversSettlement(t *testing.T) {
 	}
 }
 
+// readSignalStore wraps a SessionStore and closes onRead on the first
+// GetSnapshot call so tests can settle a snapshot after waitSnapshot enters
+// its wait loop without sleeping.
+type readSignalStore[State any] struct {
+	SessionStore[State]
+	once   sync.Once
+	onRead chan struct{}
+}
+
+func (s *readSignalStore[State]) GetSnapshot(ctx context.Context, snapshotID string) (*SessionSnapshot[State], error) {
+	snap, err := s.SessionStore.GetSnapshot(ctx, snapshotID)
+	s.once.Do(func() { close(s.onRead) })
+	return snap, err
+}
+
+// inMemReadSignalStore embeds *testInMemStore so SnapshotSubscriber and
+// metadata capabilities stay intact while signaling the first GetSnapshot read.
+type inMemReadSignalStore struct {
+	*testInMemStore[any]
+	once   sync.Once
+	onRead chan struct{}
+}
+
+func (s *inMemReadSignalStore) GetSnapshot(ctx context.Context, snapshotID string) (*SessionSnapshot[any], error) {
+	snap, err := s.testInMemStore.GetSnapshot(ctx, snapshotID)
+	s.once.Do(func() { close(s.onRead) })
+	return snap, err
+}
+
 func TestWaitSnapshot_RereadsWithoutSubscriber(t *testing.T) {
 	restore := snapshotWaitPollInterval
 	snapshotWaitPollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { snapshotWaitPollInterval = restore })
 
 	inner := newTestInMemStore[any]()
-	store := unsubscribableStore[any]{SessionStore: inner}
+	store := &readSignalStore[any]{
+		SessionStore: unsubscribableStore[any]{SessionStore: inner},
+		onRead:       make(chan struct{}),
+	}
 	beat := time.Now()
-	putSnapshot[any](t, store, &SessionSnapshot[any]{
+	putSnapshot[any](t, inner, &SessionSnapshot[any]{
 		SnapshotID: "running", SessionID: "s1", Status: SnapshotStatusPending, HeartbeatAt: &beat,
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	go func() {
-		time.Sleep(30 * time.Millisecond)
-		settleSnapshot[any](t, store, "running", SnapshotStatusFailed)
+		<-store.onRead
+		settleSnapshot[any](t, inner, "running", SnapshotStatusFailed)
 	}()
 
 	got, err := waitSnapshot[any](ctx, store, nil, "waitForSnapshot", "running", "", 0)
@@ -241,6 +273,8 @@ type metadataPollStore struct {
 	unsubscribableStore[any]
 	mu                       sync.Mutex
 	fullReads, metadataReads int
+	metaOnce                 sync.Once
+	onMetadataRead           chan struct{}
 }
 
 func (s *metadataPollStore) GetSnapshot(ctx context.Context, snapshotID string) (*SessionSnapshot[any], error) {
@@ -255,6 +289,9 @@ func (s *metadataPollStore) GetSnapshotMetadata(ctx context.Context, snapshotID 
 	s.metadataReads++
 	s.mu.Unlock()
 	snap, err := s.unsubscribableStore.GetSnapshot(ctx, snapshotID)
+	if s.onMetadataRead != nil {
+		s.metaOnce.Do(func() { close(s.onMetadataRead) })
+	}
 	if snap == nil {
 		return nil, err
 	}
@@ -272,17 +309,21 @@ func TestWaitSnapshot_RereadsMetadataOnlyWhereTheStoreCan(t *testing.T) {
 	snapshotWaitPollInterval = 10 * time.Millisecond
 	t.Cleanup(func() { snapshotWaitPollInterval = restore })
 
-	store := &metadataPollStore{unsubscribableStore: unsubscribableStore[any]{SessionStore: newTestInMemStore[any]()}}
+	inner := newTestInMemStore[any]()
+	store := &metadataPollStore{
+		unsubscribableStore: unsubscribableStore[any]{SessionStore: inner},
+		onMetadataRead:      make(chan struct{}),
+	}
 	beat := time.Now()
-	putSnapshot[any](t, store, &SessionSnapshot[any]{
+	putSnapshot[any](t, inner, &SessionSnapshot[any]{
 		SnapshotID: "running", SessionID: "s1", Status: SnapshotStatusPending, HeartbeatAt: &beat,
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	go func() {
-		time.Sleep(30 * time.Millisecond)
-		settleSnapshot[any](t, store, "running", SnapshotStatusCompleted)
+		<-store.onMetadataRead
+		settleSnapshot[any](t, inner, "running", SnapshotStatusCompleted)
 	}()
 
 	got, err := waitSnapshot[any](ctx, store, nil, "waitForSnapshot", "running", "", 0)
@@ -335,24 +376,28 @@ func TestWaitSnapshot_LivenessRereadCatchesADeadWorker(t *testing.T) {
 	snapshotWaitLivenessInterval = 10 * time.Millisecond
 	t.Cleanup(func() { snapshotWaitLivenessInterval = restore })
 
-	store := newTestInMemStore[any]()
+	inner := newTestInMemStore[any]()
+	store := &inMemReadSignalStore{
+		testInMemStore: inner,
+		onRead:         make(chan struct{}),
+	}
 	beat := time.Now()
-	putSnapshot(t, store, &SessionSnapshot[any]{
+	putSnapshot(t, inner, &SessionSnapshot[any]{
 		SnapshotID: "running", SessionID: "s1", Status: SnapshotStatusPending, HeartbeatAt: &beat,
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	go func() {
-		time.Sleep(30 * time.Millisecond)
+		<-store.onRead
 		// Same status, so the store pushes nothing; only the heartbeat ages.
 		stale := time.Now().Add(-2 * defaultHeartbeatTimeout)
-		putSnapshot(t, store, &SessionSnapshot[any]{
+		putSnapshot(t, inner, &SessionSnapshot[any]{
 			SnapshotID: "running", SessionID: "s1", Status: SnapshotStatusPending, HeartbeatAt: &stale,
 		})
 	}()
 
-	got, err := waitSnapshot(ctx, store, nil, "waitForSnapshot", "running", "", 0)
+	got, err := waitSnapshot[any](ctx, store, nil, "waitForSnapshot", "running", "", 0)
 	if err != nil {
 		t.Fatalf("waitSnapshot: %v", err)
 	}

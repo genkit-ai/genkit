@@ -26,11 +26,26 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:        "anthropic",
+		APIKeyEnv:       "ANTHROPIC_API_KEY",
+		BasePath:        "/v1",
+		DefaultModel:    "claude-haiku-4-5-20251001",
+		SkipAPIKeyCheck: true,
+		SkipPrecedence:  true,
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &Anthropic{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+	})
+}
 
 // TestChatConfigApply pins the wire contract of the Claude compat config: the
 // camelCase fields land on their snake_case counterparts and thinking rides

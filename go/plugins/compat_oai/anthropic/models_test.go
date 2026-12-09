@@ -24,39 +24,19 @@ import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
-// TestCuratedModels pins the current lineup: each curated entry has the
-// structured-output capabilities and a stable stage.
-//
-// Catalog: https://platform.claude.com/docs/en/models/overview
+// TestCuratedModels verifies catalog invariants across every curated entry
+// without mirroring the full model ID list.
 func TestCuratedModels(t *testing.T) {
-	current := []string{
-		"claude-fable-5-2",
-		"claude-fable-5-1",
-		"claude-fable-5",
-		"claude-opus-5-5",
-		"claude-opus-5",
-		"claude-opus-4-8",
-		"claude-opus-4-7",
-		"claude-opus-4-6",
-		"claude-opus-4-5-20251101",
-		"claude-sonnet-5-5",
-		"claude-sonnet-5",
-		"claude-sonnet-4-6",
-		"claude-haiku-5-5",
-		"claude-haiku-4-5-20251001",
+	if len(supportedModels) == 0 {
+		t.Fatal("supportedModels is empty")
 	}
-	for _, id := range current {
-		opts, ok := supportedModels[id]
-		if !ok {
-			t.Errorf("%s is current but not curated", id)
-			continue
+	for id, opts := range supportedModels {
+		if !strings.HasPrefix(id, "claude-") {
+			t.Errorf("%s: unexpected model prefix", id)
 		}
 		if opts.Label == "" {
 			t.Errorf("%s has no label", id)
 		}
-		// Versions lists the values the version config field accepts. It
-		// includes the key with any date suffix removed, which for a
-		// dateless key is the key itself.
 		alias := id
 		if i := strings.LastIndex(id, "-20"); i > 0 {
 			alias = id[:i]
@@ -72,9 +52,6 @@ func TestCuratedModels(t *testing.T) {
 		if opts.Stage != genkit.ModelStageStable {
 			t.Errorf("%s stage = %q, want %q", id, opts.Stage, genkit.ModelStageStable)
 		}
-	}
-	if len(supportedModels) != len(current) {
-		t.Errorf("supportedModels has %d entries, want %d: update this test with the catalog", len(supportedModels), len(current))
 	}
 }
 

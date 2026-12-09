@@ -25,6 +25,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/openrouter"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -55,16 +56,20 @@ func completionServer(t *testing.T, capture func(r *http.Request, body map[strin
 	}))
 }
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("OPENROUTER_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// OpenRouter would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&openrouter.OpenRouter{}).Init(context.Background())
-	if err == nil || err.Error() != "openrouter plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "openrouter",
+		APIKeyEnv:    "OPENROUTER_API_KEY",
+		DefaultModel: "anthropic/claude-sonnet-4.5",
+		NewEmpty:     func() genkit.Plugin { return &openrouter.OpenRouter{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &openrouter.OpenRouter{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"error":{"message":"no-such-model is not a valid model ID","code":400}}`: status.NotFound,
+			`{"error":{"message":"Invalid request.","code":400}}`:                      status.InvalidArgument,
+		},
+	})
 }
 
 func TestPluginConfigPrecedenceAndAttribution(t *testing.T) {
@@ -575,30 +580,5 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "does not support media") {
 		t.Errorf("error = %v, want it to name the missing media support", err)
-	}
-}
-
-// OpenRouter answers an unknown model with 400; its message names the cause. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestUnknownModelIsNotFound(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"error":{"message":"no-such-model is not a valid model ID","code":400}}`: status.NotFound,
-		`{"error":{"message":"Invalid request.","code":400}}`:                      status.InvalidArgument,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&openrouter.OpenRouter{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			genkit.WithModelName("openrouter/no-such-model"), genkit.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
-		}
 	}
 }

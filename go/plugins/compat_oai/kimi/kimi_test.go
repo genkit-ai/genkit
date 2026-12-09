@@ -25,10 +25,55 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	t.Setenv("MOONSHOT_API_KEY", "")
+	cfg := &kimi.ChatConfig{ReasoningEffort: "high"}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "kimi",
+		APIKeyEnv:    "KIMI_API_KEY",
+		BasePath:     "/v1",
+		DefaultModel: "kimi-k3",
+		NewEmpty:     func() genkit.Plugin { return &kimi.Kimi{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &kimi.Kimi{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:       func(name string) genkit.ModelRef { return kimi.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
+		ConfigProps: []string{
+			"maxOutputTokens", "stopSequences", "logProbs", "topLogProbs", "thinking", "reasoningEffort", "version", "extra",
+		},
+		ConfigAbsentProps: []string{"temperature", "topP", "frequencyPenalty", "presencePenalty"},
+		ConfigBounds: map[string]map[string]any{
+			"maxOutputTokens": {"minimum": 1.0},
+			"stopSequences":   {"maxItems": 5.0},
+			"topLogProbs":     {"minimum": 0.0, "maximum": 20.0},
+			"reasoningEffort": {"enum": []any{
+				string(kimi.ReasoningEffortLow), string(kimi.ReasoningEffortHigh), string(kimi.ReasoningEffortMax),
+			}},
+		},
+		ConfigCheck: func(t *testing.T, props map[string]any) {
+			stop, _ := props["stopSequences"].(map[string]any)
+			if stopItems, _ := stop["items"].(map[string]any); stopItems["maxLength"] != 32.0 {
+				t.Errorf("stopSequences items maxLength = %v, want 32", stopItems["maxLength"])
+			}
+			thinking, _ := props["thinking"].(map[string]any)
+			thinkingProps, _ := thinking["properties"].(map[string]any)
+			thinkingType, _ := thinkingProps["type"].(map[string]any)
+			if got, want := thinkingType["enum"], []any{string(kimi.ThinkingTypeEnabled), string(kimi.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("thinking.type enum = %#v, want %#v", got, want)
+			}
+			if keep, _ := thinkingProps["keep"].(map[string]any); keep["enum"] != nil {
+				t.Errorf("thinking.keep enum = %v, want none", keep["enum"])
+			}
+		},
+	})
+}
 
 func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 	var mu sync.Mutex
@@ -392,99 +437,6 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	thinking, _ := body["thinking"].(map[string]any)
 	if got := thinking["type"]; got != "enabled" {
 		t.Errorf("thinking.type = %v, want the caller's extra winning over the config's own thinking", got)
-	}
-}
-
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("KIMI_API_KEY", "")
-	t.Setenv("MOONSHOT_API_KEY", "")
-
-	_, err := (&kimi.Kimi{}).Init(context.Background())
-	if err == nil || err.Error() != "kimi plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the Kimi-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &kimi.ChatConfig{ReasoningEffort: "high"}
-	for _, name := range []string{"kimi-k3", "kimi/kimi-k3"} {
-		ref := kimi.ModelRef(name, cfg)
-		if want := "kimi/kimi-k3"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	plugin := &kimi.Kimi{APIKey: "test-key"}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "kimi/kimi-k3")
-	if m == nil {
-		t.Fatal("kimi-k3 not registered by Init")
-	}
-	model := m.Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"maxOutputTokens", "stopSequences", "logProbs", "topLogProbs", "thinking", "reasoningEffort", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-	// Moonshot documents these for the legacy moonshot-v1 family only, so the
-	// K-series models this plugin serves must not advertise them.
-	for _, key := range []string{"temperature", "topP", "frequencyPenalty", "presencePenalty"} {
-		if props[key] != nil {
-			t.Errorf("config schema advertises %q, which the Kimi K-series does not take", key)
-		}
-	}
-
-	// The constraints Moonshot documents ride on the schema, where the
-	// framework enforces them.
-	for field, want := range map[string]map[string]any{
-		"maxOutputTokens": {"minimum": 1.0},
-		"stopSequences":   {"maxItems": 5.0},
-		"topLogProbs":     {"minimum": 0.0, "maximum": 20.0},
-		"reasoningEffort": {"enum": []any{
-			string(kimi.ReasoningEffortLow), string(kimi.ReasoningEffortHigh),
-			string(kimi.ReasoningEffortMax)}},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-	// The per-entry limit lands on the items schema, where each sequence is
-	// checked against Moonshot's 32 maximum.
-	stop, _ := props["stopSequences"].(map[string]any)
-	stopItems, _ := stop["items"].(map[string]any)
-	if got := stopItems["maxLength"]; got != 32.0 {
-		t.Errorf("stopSequences items maxLength = %v, want 32 to match Moonshot's per-entry limit", got)
-	}
-	thinking, _ := props["thinking"].(map[string]any)
-	thinkingProps, _ := thinking["properties"].(map[string]any)
-	thinkingType, _ := thinkingProps["type"].(map[string]any)
-	if got, want := thinkingType["enum"], []any{
-		string(kimi.ThinkingTypeEnabled), string(kimi.ThinkingTypeDisabled)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("thinking.type enum = %#v, want %#v", got, want)
-	}
-	// keep carries no enum: Moonshot documents a single value today, and a
-	// list of one would reject whatever it adds next.
-	keep, _ := thinkingProps["keep"].(map[string]any)
-	if got, has := keep["enum"]; has {
-		t.Errorf("thinking.keep enum = %v, want none since the set is Moonshot's to grow", got)
 	}
 }
 

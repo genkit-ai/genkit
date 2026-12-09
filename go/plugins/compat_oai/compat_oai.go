@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"reflect"
 	"slices"
 	"sync"
@@ -277,6 +278,11 @@ func (o *OpenAICompatible) Init(ctx context.Context) ([]genkit.AnyAction, error)
 
 	// create client
 	client := openai.NewClient(o.Opts...)
+	// openai-go's option.WithBaseURL mutates its captured *url.URL.Path on first
+	// Apply when the path lacks a trailing slash, which races under concurrent
+	// first requests. Apply all options once during Init; the trailing nil HTTP
+	// client aborts RequestConfig construction before any middleware or I/O runs.
+	_ = client.Execute(ctx, http.MethodGet, "", nil, nil, option.WithHTTPClient(nil))
 	o.client = &client
 	o.initted = true
 

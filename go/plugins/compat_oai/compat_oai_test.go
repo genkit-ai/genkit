@@ -283,3 +283,33 @@ func TestModelsSendToolMediaByMediaSupport(t *testing.T) {
 		}
 	}
 }
+
+// TestInitDoesNotRunMiddlewareOrHTTP pins that warming up openai-go client
+// options during Init aborts inside RequestConfig.Apply before any middleware
+// or HTTP request executes.
+func TestInitDoesNotRunMiddlewareOrHTTP(t *testing.T) {
+	var middlewareCalled, httpCalled bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalled = true
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
+	o := &OpenAICompatible{
+		Provider: "warmup-test",
+		APIKey:   "test-key",
+		BaseURL:  server.URL + "/v1",
+		Opts: []option.RequestOption{
+			option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+				middlewareCalled = true
+				return next(req)
+			}),
+		},
+	}
+	if _, err := o.Init(t.Context()); err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	if middlewareCalled || httpCalled {
+		t.Fatalf("Init ran middleware=%v http=%v, want neither", middlewareCalled, httpCalled)
+	}
+}

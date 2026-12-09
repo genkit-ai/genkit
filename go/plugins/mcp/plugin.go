@@ -272,6 +272,9 @@ func (m *MCP) Tools(ctx context.Context) ([]genkit.AnyTool, error) {
 	for _, c := range m.Clients() {
 		tools, err := m.clientTools(ctx, c, nil)
 		if err != nil {
+			if errors.Is(err, ErrClosed) && m.Client(c.name) != c {
+				continue
+			}
 			return nil, err
 		}
 		out = append(out, tools...)
@@ -286,6 +289,9 @@ func (m *MCP) Resources(ctx context.Context) ([]*genkit.Resource, error) {
 	for _, c := range m.Clients() {
 		resources, err := c.Resources(ctx)
 		if err != nil {
+			if errors.Is(err, ErrClosed) && m.Client(c.name) != c {
+				continue
+			}
 			return nil, err
 		}
 		out = append(out, resources...)
@@ -316,6 +322,9 @@ func (m *MCP) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	for _, c := range m.Clients() {
 		tools, err := m.listClientTools(ctx, c)
 		if err != nil {
+			if errors.Is(err, ErrClosed) && m.Client(c.name) != c {
+				continue
+			}
 			errs = append(errs, err)
 			continue
 		}
