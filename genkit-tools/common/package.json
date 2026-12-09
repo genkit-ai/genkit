@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^7.3.4",
-    "@trpc/server": "^11.28.0",
+    "@trpc/server": "^11.29.4",
     "adm-zip": "^0.6.1",
     "axios": "catalog:",
     "chokidar": "^6.0.0",
