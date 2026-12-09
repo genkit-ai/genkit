@@ -27,7 +27,7 @@ import (
 const (
 	// OutputFormatText is the default format.
 	OutputFormatText string = "text"
-	// OutputFormatJSON is the legacy format for JSON content.
+	// OutputFormatJSON is the format for JSON content (default when an output schema is provided).
 	// For streaming, each chunk represents the full object received up to that point.
 	OutputFormatJSON string = "json"
 	// OutputFormatJSONL is the format for JSONL content.
@@ -63,7 +63,8 @@ var defaultFormats = []Formatter{
 	enumFormatter{},
 }
 
-// Formatter represents the Formatter interface.
+// Formatter defines an output format for model responses (see [DefineFormats]
+// and [WithOutputFormat]).
 type Formatter interface {
 	// Name returns the name of the formatter.
 	Name() string
@@ -103,10 +104,12 @@ func configureFormats(g *Genkit) {
 // instructions into prompts and to parse the model response into the desired
 // output. Parsing reads the response and never changes it.
 //
-// Built-in formatters include:
-//   - "text": Plain text output (default if no format specified)
+// Built-in formatters registered during [Init]:
+//   - "text": Plain text output (default if no format or schema is specified)
 //   - "json": Structured JSON output (default when an output schema is provided)
-//   - "jsonl": JSON Lines format for streaming structured data
+//   - "jsonl": JSON Lines format for streaming sequences of JSON objects
+//   - "array": JSON array format for streaming array elements
+//   - "enum": Single string constrained to a set of enum values
 //
 // Example:
 //

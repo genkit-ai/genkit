@@ -96,26 +96,22 @@ type AnyAction interface {
 // concrete action types so internal registration never leaks into godoc.
 type regBinder = base.RegisterBinder
 
-// Func is an alias for non-streaming functions with input of type In and output of type Out.
+// ActionFunc is an alias for non-streaming functions with input of type In and output of type Out.
 type ActionFunc[In, Out any] = func(context.Context, In) (Out, error)
 
-// StreamingFunc is an alias for streaming functions with input of type In, output of type Out, and outgoing stream chunk of type Stream.
+// StreamingActionFunc is an alias for streaming functions with input of type In, output of type Out, and outgoing stream chunk of type Stream.
 type StreamingActionFunc[In, Out, Stream any] = func(context.Context, In, StreamCallback[Stream]) (Out, error)
 
 // StreamCallback is a function that is called during streaming to return the next chunk of the outgoing stream.
 type StreamCallback[Stream any] = func(context.Context, Stream) error
 
 // An Action is a named, observable operation that underlies all Genkit primitives.
-// It consists of a function that takes an input of type In and returns an output
-// of type Out, optionally streaming values of type Stream incrementally by
-// invoking a callback.
+// It takes an input of type In and returns an output of type Out, optionally
+// streaming values of type Stream incrementally via a callback, while validating
+// inputs and outputs against JSON Schemas and recording a trace span per run.
 //
-// It optionally has other metadata, like a description and JSON Schemas for its input and
-// output which it validates against.
-//
-// Each time an Action is run, it results in a new trace span.
-//
-// For internal use only.
+// For plugin and framework extensions; applications typically use [DefineFlow],
+// [DefineModel], [DefineTool], and their siblings.
 type Action[In, Out, Stream any] struct {
 	regBinder
 	fn       StreamingActionFunc[In, Out, Stream] // Function that is called during runtime. May not actually support streaming.
@@ -137,9 +133,8 @@ type Action[In, Out, Stream any] struct {
 // what makes such an options struct generic. See [BackgroundActionOptions].
 type ActionOptions struct {
 	// Description is the action's human-readable description and is the field
-	// tooling reads. When empty, Metadata["description"] is used if present,
-	// which is how the deprecated flat constructors supply one. The fallback
-	// is one-way: Metadata reaches the descriptor exactly as given, so a
+	// tooling reads. When empty, Metadata["description"] is used if present.
+	// The fallback is one-way: Metadata reaches the descriptor as given, so a
 	// caller setting both to different strings gets Description on the
 	// descriptor and its own value left in the metadata map.
 	Description string

@@ -112,7 +112,7 @@ type BidiJSONConnection interface {
 // the input stream with the zero Init value. Use [BidiAction.RunBidi] or
 // [BidiAction.RunBidiJSON] for one-shot calls that supply init.
 //
-// For internal use only.
+// For plugin and framework extensions.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiAction[In, Out, Stream, Init any] struct {
@@ -747,7 +747,7 @@ func (c *BidiConnection[In, Out, Stream]) Done() <-chan struct{} {
 }
 
 // bidiJSONConn adapts a typed BidiConnection to the JSON-encoded
-// api.BidiJSONConnection interface.
+// BidiJSONConnection interface.
 type bidiJSONConn[In, Out, Stream any] struct {
 	conn          *BidiConnection[In, Out, Stream]
 	key           string               // action key, for error messages

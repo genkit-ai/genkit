@@ -69,7 +69,7 @@ func AsFlow(a AnyAction) (AnyFlow, bool) {
 }
 
 // FlowStreamValue is either a streamed chunk or the final output of a flow,
-// the flow counterpart of [github.com/genkit-ai/genkit-go/v2/GenerateStreamValue].
+// the flow counterpart of [GenerateStreamValue].
 type FlowStreamValue[Out, Stream any] struct {
 	Done   bool
 	Chunk  Stream // valid if Done is false
@@ -118,34 +118,24 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingActionFunc[I
 	return newFlow(act)
 }
 
-// Run runs fn as a step of the current flow and returns what fn returns. It
-// returns an error if no flow is active.
+// Run runs fn as a traced step of the current flow and returns what fn returns.
+// It returns an error if called outside an active flow (see [DefineFlow],
+// [DefineStreamingFlow], and [WithFlowContext]).
 //
-// Each call to Run is a new step in the flow, with its own span in the trace,
-// which adds observability to sub-operations within a flow defined by
-// [DefineFlow] or [DefineStreamingFlow]. The name labels the span.
-//
-// fn receives the step's context, so work it starts with that context, such as
-// an HTTP or database call that traces itself, nests under the step instead of
-// under the flow:
+// Pass the context supplied to fn into any nested calls so their spans nest
+// under this step rather than beside it:
 //
 //	genkit.DefineFlow(g, "describe",
 //		func(ctx context.Context, path string) (string, error) {
-//			// The upload's own HTTP spans nest under "upload-image".
-//			file, err := genkit.Run(ctx, "upload-image",
-//				func(ctx context.Context) (*genai.File, error) {
-//					return client.Files.UploadFromPath(ctx, path, nil)
-//				})
+//			data, err := genkit.Run(ctx, "load-file", func(ctx context.Context) (string, error) {
+//				return loadFile(ctx, path)
+//			})
 //			if err != nil {
 //				return "", err
 //			}
-//			// ... use file.URI in a request ...
+//			return genkit.GenerateText(ctx, g, genkit.WithPrompt("Summarize: %s", data))
 //		},
 //	)
-//
-// Passing the enclosing context instead of the one supplied to fn is silent: the
-// step still records the right duration while the calls it made appear beside
-// it rather than beneath it.
 func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {
 	if flowContextKey.FromContext(ctx) == nil {
 		var z Out
@@ -183,23 +173,18 @@ func (f *Flow[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessa
 	return f.action.RunJSON(ctx, input, cb)
 }
 
-// Run runs the flow in the context of another flow.
+// Run executes the flow with input and returns its output.
 func (f *Flow[In, Out, Stream]) Run(ctx context.Context, input In) (Out, error) {
 	return f.action.Run(ctx, input, nil)
 }
 
-// Stream runs the flow in the context of another flow and streams the output.
-// It returns a function whose argument function (the "yield function") will be repeatedly
-// called with the results.
+// Stream executes the flow with input and returns a range-over-func iterator
+// over its streamed chunks and final output.
 //
-// If the yield function is passed a non-nil error, the flow has failed with that
-// error; the yield function will not be called again.
-//
-// If the yield function's [FlowStreamValue] argument has Done == true, the value's
-// Output field contains the final output; the yield function will not be called
-// again.
-//
-// Otherwise the Stream field of the passed [FlowStreamValue] holds a streamed result.
+// If the yielded error is non-nil, the flow failed and iteration ends. If
+// [FlowStreamValue.Done] is true, [FlowStreamValue.Output] holds the final
+// output and iteration ends. Otherwise [FlowStreamValue.Chunk] holds the next
+// streamed chunk.
 func (f *Flow[In, Out, Stream]) Stream(ctx context.Context, input In) func(func(*FlowStreamValue[Out, Stream], error) bool) {
 	return func(yield func(*FlowStreamValue[Out, Stream], error) bool) {
 		done := false

@@ -48,9 +48,9 @@ type Operation[Out any] struct {
 // internal detail rather than public surface.
 type action[In, Out, Stream any] = Action[In, Out, Stream]
 
-// BackgroundAction is a background action that can be used to start, check, and cancel background operations.
-// It promotes the start action's methods (Name, Desc, Run, RunJSON), so it can
-// be used anywhere a [AnyAction] is accepted.
+// BackgroundAction starts, checks, and optionally cancels long-running
+// background operations. It promotes the start action's methods (Name, Desc,
+// Run, RunJSON), so it satisfies [AnyAction].
 type BackgroundAction[In, Out any] struct {
 	regBinder
 	*action[In, *Operation[Out], struct{}]
@@ -140,8 +140,8 @@ type BackgroundActionOptions[In, Out any] struct {
 func checkOpName(name string) string  { return name + "/check" }
 func cancelOpName(name string) string { return name + "/cancel" }
 
-// NewBackgroundAction creates a new background action without
-// registering it. Register it with genkit.RegisterAction.
+// NewBackgroundAction creates a new background action without registering it.
+// Register it with [RegisterAction] or return it from a plugin's Init.
 //
 // startFn starts an operation; the rest of the operation lifecycle rides in
 // opts: [BackgroundActionOptions.Check] is required and
