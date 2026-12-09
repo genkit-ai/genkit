@@ -335,36 +335,43 @@ describe('startCLI', () => {
     expect(mockLoadDocs).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    {
-      name: 'root command',
-      argv: ['node', 'genkit', 'unknown-cmd'],
-      expectedHeader: "unknown command 'unknown-cmd' for 'genkit'",
-    },
-    {
-      name: 'subcommand',
-      argv: ['node', 'genkit', 'config', 'bogus'],
-      expectedHeader: "unknown command 'bogus' for 'genkit config'",
-    },
-  ])(
-    'exits 1 with scoped unknown-command output on unknown $name',
-    async ({ argv, expectedHeader }) => {
-      let stderr = '';
-      vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-        stderr += String(chunk);
-        return true;
-      });
-      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
-        throw new Error('process.exit');
-      });
-      process.argv = argv;
+  async function runAndCaptureStderr(argv: string[]) {
+    let stderr = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('process.exit');
+    });
+    process.argv = argv;
 
-      await expect(startCLI()).rejects.toThrow('process.exit');
+    await expect(startCLI()).rejects.toThrow('process.exit');
+    return { stderr, exitSpy };
+  }
 
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(stderr).toContain(expectedHeader);
-    }
-  );
+  it('exits 1 with scoped unknown-command output on unknown root commands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr([
+      'node',
+      'genkit',
+      'unknown-cmd',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("unknown command 'unknown-cmd' for 'genkit'");
+  });
+
+  it('exits 1 with scoped unknown-command output on unknown subcommands', async () => {
+    const { stderr, exitSpy } = await runAndCaptureStderr([
+      'node',
+      'genkit',
+      'config',
+      'bogus',
+    ]);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderr).toContain("unknown command 'bogus' for 'genkit config'");
+  });
 
   it('renders structured help with tagline, sections, and LEARN MORE footer on --help', async () => {
     let stdout = '';

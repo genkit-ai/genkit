@@ -233,43 +233,47 @@ describe('GenkitHelp', () => {
     );
   });
 
-  it.each([
-    {
-      name: 'suppresses (default: false) on boolean flags',
-      option: new Option('--json', 'Output as JSON').default(false),
-      expected: 'Output as JSON',
-    },
-    {
-      name: 'keeps (default: true) on boolean flags',
-      option: new Option('--enabled', 'Enabled by default').default(true),
-      expected: 'Enabled by default (default: true)',
-    },
-    {
-      name: 'keeps string defaults',
-      option: new Option('--limit <n>', 'Max items').default('15'),
-      expected: 'Max items (default: "15")',
-    },
-    {
-      name: 'preserves env metadata when (default: false) is suppressed',
-      option: new Option('--verbose', 'Verbose output')
-        .default(false)
-        .env('VERBOSE'),
-      expected: 'Verbose output (env: VERBOSE)',
-    },
-    {
-      name: 'keeps explicit custom default descriptions on false defaults',
-      option: new Option('--custom', 'Custom default desc').default(
-        false,
-        'off'
-      ),
-      expected: 'Custom default desc (default: off)',
-    },
-  ])('$name', ({ option, expected }) => {
+  function formatOptionDescription(option: Option): string {
     const root = createConfiguredProgram();
     const sub = root.command('list').addOption(option);
     applyHelpConfig(root);
+    return sub.createHelp().optionDescription(option);
+  }
 
-    expect(sub.createHelp().optionDescription(option)).toBe(expected);
+  it('suppresses (default: false) on boolean flags', () => {
+    const option = new Option('--json', 'Output as JSON').default(false);
+    expect(formatOptionDescription(option)).toBe('Output as JSON');
+  });
+
+  it('keeps (default: true) on boolean flags', () => {
+    const option = new Option('--enabled', 'Enabled by default').default(true);
+    expect(formatOptionDescription(option)).toBe(
+      'Enabled by default (default: true)'
+    );
+  });
+
+  it('keeps string defaults', () => {
+    const option = new Option('--limit <n>', 'Max items').default('15');
+    expect(formatOptionDescription(option)).toBe('Max items (default: "15")');
+  });
+
+  it('preserves env metadata when (default: false) is suppressed', () => {
+    const option = new Option('--verbose', 'Verbose output')
+      .default(false)
+      .env('VERBOSE');
+    expect(formatOptionDescription(option)).toBe(
+      'Verbose output (env: VERBOSE)'
+    );
+  });
+
+  it('keeps explicit custom default descriptions on false defaults', () => {
+    const option = new Option('--custom', 'Custom default desc').default(
+      false,
+      'off'
+    );
+    expect(formatOptionDescription(option)).toBe(
+      'Custom default desc (default: off)'
+    );
   });
 
   it('renders capitalized Show help for command in FLAGS even after optionsGroup', () => {
