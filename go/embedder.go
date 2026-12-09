@@ -90,7 +90,7 @@ type EmbedderOptions struct {
 }
 
 // Embedder is an embedder backed by a registry action. Create one with
-// [NewEmbedder], or [genkit.DefineEmbedder] in an application, and find a
+// [NewEmbedder], or [DefineEmbedder] in an application, and find a
 // registered one with [LookupEmbedder]. Pass it to [WithEmbedder] to use it
 // for embedding, or return it from a plugin's Init for the framework to
 // register.
@@ -134,8 +134,7 @@ func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(c
 
 // NewEmbedder creates an unregistered [Embedder]: return it from a
 // plugin's Init for the framework to register, or register it with
-// genkit.RegisterAction. Applications should define embedders with
-// genkit.DefineEmbedder.
+// [RegisterAction]. Applications should define embedders with [DefineEmbedder].
 //
 // Config is the embedder's typed configuration; it is usually inferred from
 // fn's signature. The framework deserializes the request's raw options into

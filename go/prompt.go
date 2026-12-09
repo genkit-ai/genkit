@@ -85,95 +85,39 @@ type TextPrompt[In any] = Prompt[In, string, *ModelResponseChunk]
 // far. [DefineDataPrompt] and [LookupDataPrompt] return it.
 type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 
-// DefinePrompt defines a prompt with input of type In and text output,
-// registers it as an [Action] of type Prompt, and returns an executable
-// [TextPrompt]. The input schema comes from In unless an input schema option
-// is given; an interface type such as any leaves the input untyped.
+// DefinePrompt defines a prompt with input type In and text output, registers
+// it on g as an [Action] of type [ActionTypeExecutablePrompt], and returns a
+// [TextPrompt]. The input schema is inferred from In unless an input schema
+// option is given; an interface type such as any leaves the input untyped.
+// Use [DefineDataPrompt] for structured output instead.
 //
-// The name follows [Generate]: DefinePrompt produces text, and
-// [DefineDataPrompt] produces structured output.
-//
-// This provides an alternative to defining prompts in `.prompt` files, offering
-// more flexibility through Go code. Prompts encapsulate configuration (model, parameters),
-// message templates (system, user, history), input/output schemas, and associated tools.
-//
-// Prompts can be executed in two main ways:
-//  1. Render + Generate: Call [Prompt.Render] to get [GenerateActionOptions],
-//     modify them if needed, and pass them to [GenerateWithRequest].
-//  2. Execute: Call [Prompt.Execute] directly, passing the input and execution
-//     options. It returns the response text and the full response.
+// Run the prompt directly with [Prompt.Execute] or [Prompt.ExecuteStream], or
+// render it into [GenerateActionOptions] with [Prompt.Render] and pass the
+// result to [GenerateWithRequest].
 //
 // # Options
 //
-// Model and Configuration:
-//   - [WithModel]: Specify the model (accepts a [Model] or [ModelRef])
-//   - [WithModelName]: Specify model by name string
-//   - [WithConfig]: Set generation parameters (temperature, max tokens, etc.)
+//   - Model & config: [WithModel], [WithModelName], [WithConfig]
+//   - Prompt content: [WithPrompt], [WithSystem], [WithMessagesTemplate] take
+//     Dotprompt templates (a {{role}} marker is only allowed in
+//     [WithMessagesTemplate]); [WithPromptParts], [WithSystemParts],
+//     [WithMessages], and all ...Fn variants ([WithPromptFn],
+//     [WithPromptPartsFn], [WithSystemFn], [WithSystemPartsFn],
+//     [WithMessagesFn]) produce verbatim content (functions convert input to
+//     their declared type or fail with [ErrInputTypeMismatch]).
+//   - Context documents: [WithDocs], [WithTextDocs], [WithDocsFn]
+//   - Schemas & output: [WithInputType], [WithInputSchema],
+//     [WithInputSchemaName], [WithOutputType], [WithOutputSchema],
+//     [WithOutputSchemaName], [WithOutputFormat], [WithOutputEnums]
+//   - Tools, resources & middleware: [WithTools], [WithToolChoice],
+//     [WithMaxTurns], [WithReturnToolRequests], [WithResources], [WithUse]
+//   - Metadata: [WithDescription], [WithMetadata]
 //
-// Prompt Content:
-//
-// Only [WithSystem], [WithPrompt], and [WithMessagesTemplate] take
-// dotprompt templates. Everything else is content the caller already produced
-// and is used verbatim, so it may hold user data and literal braces. The first
-// two each fill a single message whose role is fixed, so a {{role}} marker in
-// either is an error; [WithMessagesTemplate] is where turns with their own
-// roles belong.
-//
-// The ...Fn options take a function that declares its own input type. Genkit
-// converts whatever the caller supplied, so one function serves an in-process
-// call, the default from [WithInputType], and the reflection API alike. An
-// input that cannot be converted fails with [ErrInputTypeMismatch].
-//
-//   - [WithPrompt]: Set the user prompt template (supports {{variable}} syntax)
-//   - [WithPromptFn]: Set a function that generates the user prompt from the input
-//   - [WithPromptParts]: Set fixed multi-part user content, such as text plus media
-//   - [WithPromptPartsFn]: As above, derived from the input
-//   - [WithSystem]: Set system instructions template
-//   - [WithSystemFn]: Set a function that generates system instructions from the input
-//   - [WithSystemParts]: Set fixed multi-part system content, such as text plus media
-//   - [WithSystemPartsFn]: As above, derived from the input
-//   - [WithMessages]: Provide static conversation history
-//   - [WithMessagesTemplate]: Provide the conversation as a multi-turn template
-//   - [WithMessagesFn]: Provide a function that generates conversation history
-//
-// Setting any of the three makes the prompt responsible for the conversation
-// passed to [Prompt.Execute]: it is no longer spliced in automatically, and
-// the prompt places it with {{history}} in the template or
-// [HistoryFromContext] in the function. A prompt that sets none of them has
-// the caller's conversation used directly, between the system message and the
-// user prompt.
-//
-// Repeats merge by the rules in the package doc: the four system options
-// share one message and the four prompt options share another, so the last one
-// set in each group wins, while documents and messages accumulate. The one
-// refused combination is [WithMessagesTemplate] alongside [WithMessages]
-// or [WithMessagesFn], which panics here.
-//
-// Context Documents:
-//   - [WithDocs]: Attach a fixed set of context documents
-//   - [WithDocsFn]: Select context documents from the input, e.g. via a vector store
-//
-// Input Schema:
-//   - [WithInputType]: Set input schema from a Go value, which is also the
-//     default input when In is an interface type
-//   - [WithInputSchema]: Provide a custom JSON schema for input
-//   - [WithInputSchemaName]: Reference a pre-registered schema by name
-//
-// Output Schema:
-//   - [WithOutputType]: Set output schema from a Go type
-//   - [WithOutputSchema]: Provide a custom JSON schema for output
-//   - [WithOutputSchemaName]: Reference a pre-registered schema by name
-//   - [WithOutputFormat]: Specify output format (json, text, etc.)
-//
-// Tools and Resources:
-//   - [WithTools]: Enable tools the model can call
-//   - [WithToolChoice]: Control whether tool calls are required, optional, or disabled
-//   - [WithMaxTurns]: Set maximum tool call iterations
-//   - [WithResources]: Attach resources available during generation
-//
-// Metadata:
-//   - [WithDescription]: Set a description for the prompt
-//   - [WithMetadata]: Set arbitrary metadata
+// Setting [WithMessages], [WithMessagesTemplate], or [WithMessagesFn] makes
+// the prompt own conversation history passed to [Prompt.Execute] (place it
+// with {{history}} or [HistoryFromContext]); otherwise Execute splices history
+// between the system and user messages. Combining [WithMessagesTemplate] with
+// [WithMessages] or [WithMessagesFn] panics.
 //
 // Example:
 //
@@ -181,29 +125,16 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //		Country string `json:"country"`
 //	}
 //
-//	// Define the prompt
 //	capitalPrompt := genkit.DefinePrompt[GeoInput](g, "findCapital",
 //		genkit.WithDescription("Finds the capital of a country."),
-//		genkit.WithModelName("googleai/gemini-3-flash-preview"),
+//		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithSystem("You are a helpful geography assistant."),
 //		genkit.WithPrompt("What is the capital of {{country}}?"),
 //	)
 //
-//	// Option 1: Render + Generate
-//	actionOpts, err := capitalPrompt.Render(ctx, GeoInput{Country: "USA"})
-//	if err != nil {
-//		log.Fatalf("Render failed: %v", err)
-//	}
-//	resp, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil)
-//	if err != nil {
-//		log.Fatalf("GenerateWithRequest failed: %v", err)
-//	}
-//	fmt.Println(resp.Text())
-//
-//	// Option 2: Execute directly
 //	text, _, err := capitalPrompt.Execute(ctx, GeoInput{Country: "France"})
 //	if err != nil {
-//		log.Fatalf("Execute failed: %v", err)
+//		log.Fatal(err)
 //	}
 //	fmt.Println(text)
 func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPrompt[In] {
@@ -212,35 +143,30 @@ func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPro
 
 // DefineDataPrompt creates a prompt with input of type In and output of type
 // Out, registers it, and returns an executable [DataPrompt]. The input schema
-// comes from In, and the output schema and the JSON format come from Out,
-// unless the matching schema option is given. An interface type such as any
-// leaves that side untyped.
+// comes from In, and the output schema and JSON format come from Out, unless
+// the matching schema option is given. An interface type such as any leaves
+// that side untyped.
 //
-// The name follows [GenerateData]: DefineDataPrompt produces structured
-// output, and [DefinePrompt] produces text.
-//
-// DefineDataPrompt accepts the same options as [DefinePrompt]. See [DefinePrompt] for
-// the full list of available options.
+// DefineDataPrompt accepts the same options as [DefinePrompt].
 //
 // Example:
 //
 //	type GeoInput struct {
 //		Country string `json:"country"`
 //	}
-//
 //	type GeoOutput struct {
 //		Capital string `json:"capital"`
 //	}
 //
 //	capitalPrompt := genkit.DefineDataPrompt[GeoInput, GeoOutput](g, "findCapital",
-//		genkit.WithModelName("googleai/gemini-3-flash-preview"),
+//		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithSystem("You are a helpful geography assistant."),
 //		genkit.WithPrompt("What is the capital of {{country}}?"),
 //	)
 //
 //	output, _, err := capitalPrompt.Execute(ctx, GeoInput{Country: "France"})
 //	if err != nil {
-//		log.Fatalf("Execute failed: %v", err)
+//		log.Fatal(err)
 //	}
 //	fmt.Printf("Capital: %s\n", output.Capital)
 func DefineDataPrompt[In, Out any](g *Genkit, name string, opts ...PromptOption) *DataPrompt[In, Out] {
@@ -1288,48 +1214,24 @@ func convertToPartPointers(parts []dotprompt.Part) ([]*Part, error) {
 	return result, nil
 }
 
-// LoadPromptDirFromFS loads all `.prompt` files from the filesystem `fsys`
-// into g, associating them with the given `namespace`.
-// Files starting with `_` are treated as partials and are not registered as
-// executable prompts but can be included in other prompts.
+// LoadPromptDirFromFS loads all .prompt files under dir in fsys (for
+// example, an [embed.FS]) into g with the optional namespace prefix. Files
+// starting with "_" register as partials rather than executable prompts.
 //
-// The `fsys` parameter should be an [fs.FS] implementation (e.g., [embed.FS]).
-// The `dir` parameter specifies the directory within the filesystem where
-// prompts are located (e.g., "prompts" if using `//go:embed prompts/*`).
-// The `namespace` acts as a prefix to the prompt name (e.g., namespace "myApp" and
-// file "greeting.prompt" results in prompt name "myApp/greeting"). Use an empty
-// string for no namespace.
-//
-// A prompt file name.prompt in a subdirectory sub registers as "sub/name". [LookupPrompt]
-// also finds it as "name" if no other prompt has that name; see there.
-//
-// A partial file _name.prompt in a subdirectory sub registers as "sub/name". It also
-// registers as "name" if no other partial has that name yet. Root-level partials load
-// first, so they keep their name. When two nested partials share a base name, only the
-// first one in walk order gets the short name; reference the others by the full name.
-//
-// It returns an error for the first prompt or partial file that cannot be read
-// or parsed; the files loaded before it stay registered.
-//
-// This function provides an alternative to [LoadPromptDir] for loading prompts
-// from embedded filesystems, enabling self-contained binaries without external
-// prompt files.
+// A prompt at "sub/name.prompt" registers as "sub/name" (or
+// "namespace/sub/name"). Partials at "sub/_name.prompt" register under
+// "sub/name" and also "name" if untaken (root-level partials load first).
+// Returns the first read or parse error; files loaded before it remain
+// registered. See [LoadPromptDir] for OS directories and [WithPromptFS] to
+// load during [Init].
 //
 // Example:
-//
-//	import "embed"
 //
 //	//go:embed prompts/*
 //	var promptsFS embed.FS
 //
-//	func main() {
-//		g, err := genkit.Init(ctx)
-//		if err != nil {
-//			log.Fatal(err)
-//		}
-//		if err := genkit.LoadPromptDirFromFS(g, promptsFS, "prompts", "myNamespace"); err != nil {
-//			log.Fatal(err)
-//		}
+//	if err := genkit.LoadPromptDirFromFS(g, promptsFS, "prompts", "myApp"); err != nil {
+//		log.Fatal(err)
 //	}
 func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
 	if fsys == nil {
@@ -1469,7 +1371,7 @@ func registerPromptFallback(g *Genkit, name, shortName string) {
 // Example:
 //
 //	promptSource := `---
-//	model: googleai/gemini-3-flash-preview
+//	model: googleai/gemini-flash-latest
 //	input:
 //	  schema:
 //	    name: string

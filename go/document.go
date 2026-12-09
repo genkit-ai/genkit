@@ -31,8 +31,9 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
-// A Document is a piece of data that can be embedded, indexed, or retrieved.
-// It includes metadata. It can contain multiple parts.
+// A Document is a piece of data that can be embedded (see [Embed]) or passed
+// as context to a model (see [WithDocs]). It can contain multiple parts and
+// optional metadata.
 type Document struct {
 	// The data that is part of this document.
 	Content []*Part `json:"content,omitempty"`
@@ -40,20 +41,21 @@ type Document struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
-// A Part is one part of a [Document]. This may be plain text or it
-// may be a URL (possibly a "data:" URL with embedded data).
+// A Part is one piece of content in a [Message] or [Document]: text, media,
+// structured data, a tool request or response, reasoning, a resource
+// reference, or custom plugin data. Use the New*Part constructors to build one.
 type Part struct {
 	Kind         PartKind       `json:"kind,omitempty"`
-	ContentType  string         `json:"contentType,omitempty"`  // valid for kind==blob
-	Text         string         `json:"text,omitempty"`         // valid for kind∈{text,blob}
-	Data         any            `json:"data,omitempty"`         // valid for kind==data
-	ToolRequest  *ToolRequest   `json:"toolRequest,omitempty"`  // valid for kind==partToolRequest
-	ToolResponse *ToolResponse  `json:"toolResponse,omitempty"` // valid for kind==partToolResponse
-	Resource     *ResourcePart  `json:"resource,omitempty"`     // valid for kind==partResource
-	Custom       map[string]any `json:"custom,omitempty"`       // valid for plugin-specific custom parts
-	Interrupt    *ToolInterrupt `json:"-"`                      // valid for kind==partToolRequest
-	Restart      *ToolRestart   `json:"-"`                      // valid for kind==partToolRequest
-	Metadata     map[string]any `json:"metadata,omitempty"`     // valid for all kinds
+	ContentType  string         `json:"contentType,omitempty"`  // MIME type for PartMedia, PartText, or PartReasoning
+	Text         string         `json:"text,omitempty"`         // text content, or media URL / data: URL for PartMedia
+	Data         any            `json:"data,omitempty"`         // payload for PartData
+	ToolRequest  *ToolRequest   `json:"toolRequest,omitempty"`  // payload for PartToolRequest
+	ToolResponse *ToolResponse  `json:"toolResponse,omitempty"` // payload for PartToolResponse
+	Resource     *ResourcePart  `json:"resource,omitempty"`     // payload for PartResource
+	Custom       map[string]any `json:"custom,omitempty"`       // payload for PartCustom
+	Interrupt    *ToolInterrupt `json:"-"`                      // interrupt state for PartToolRequest
+	Restart      *ToolRestart   `json:"-"`                      // restart state for PartToolRequest
+	Metadata     map[string]any `json:"metadata,omitempty"`     // arbitrary metadata for any kind
 }
 
 // ToolInterrupt is the interrupt state of a tool request [Part]. A non-nil
@@ -229,8 +231,8 @@ func NewJSONPart(text string) *Part {
 	return &Part{Kind: PartText, ContentType: "application/json", Text: text}
 }
 
-// NewMediaPart returns a Part containing structured data described
-// by the given mimeType.
+// NewMediaPart returns a Part containing media content (a URL or "data:" URL)
+// described by mimeType.
 func NewMediaPart(mimeType, contents string) *Part {
 	return &Part{Kind: PartMedia, ContentType: mimeType, Text: contents}
 }
@@ -273,7 +275,8 @@ func NewCustomPart(customData map[string]any) *Part {
 	return &Part{Kind: PartCustom, Custom: customData}
 }
 
-// NewReasoningPart returns a Part containing reasoning text
+// NewReasoningPart returns a Part containing reasoning text and an optional
+// provider signature.
 func NewReasoningPart(text string, signature []byte) *Part {
 	p := &Part{
 		Kind:        PartReasoning,
@@ -299,12 +302,12 @@ func (p *Part) IsText() bool {
 	return p != nil && p.Kind == PartText
 }
 
-// IsMedia reports whether the [Part] contains structured media data.
+// IsMedia reports whether the [Part] contains media content.
 func (p *Part) IsMedia() bool {
 	return p != nil && p.Kind == PartMedia
 }
 
-// IsData reports whether the [Part] contains unstructured data.
+// IsData reports whether the [Part] contains structured data.
 func (p *Part) IsData() bool {
 	return p != nil && p.Kind == PartData
 }
@@ -382,7 +385,7 @@ func (p *Part) IsCustom() bool {
 	return p != nil && p.Kind == PartCustom
 }
 
-// IsReasoning reports whether the [Part] contains a reasoning text
+// IsReasoning reports whether the [Part] contains reasoning text.
 func (p *Part) IsReasoning() bool {
 	return p != nil && p.Kind == PartReasoning
 }

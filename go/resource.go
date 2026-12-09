@@ -61,8 +61,8 @@ type ResourceSetFunc = func(ctx context.Context) ([]*Resource, error)
 // [WithResources] like a single resource:
 //
 //	genkit.Generate(ctx, g,
-//		ai.WithPromptParts(ai.NewTextPart("Summarize:"), ai.NewResourcePart("docs://readme")),
-//		ai.WithResources(docs),
+//		genkit.WithPromptParts(genkit.NewTextPart("Summarize:"), genkit.NewResourcePart("docs://readme")),
+//		genkit.WithResources(docs),
 //	)
 //
 // Create one with [NewResourceSet]. A type that embeds a ResourceSet is one
@@ -124,10 +124,10 @@ type ResourceFunc = func(context.Context, *ResourceInput) (*ResourceOutput, erro
 
 // Resource is a URI-addressed content provider backed by a registry action.
 // Create one with [NewResource] or [NewResourceTemplate], or with
-// [genkit.DefineResource] and [genkit.DefineResourceTemplate] in an
-// application, and find a registered one with [LookupResource] or
-// [FindMatchingResource]. Pass it to [WithResources] to make it available
-// during generation ahead of registered resources.
+// [DefineResource] and [DefineResourceTemplate] in an application, and find a
+// registered one with [LookupResource] or [FindMatchingResource]. Pass it to
+// [WithResources] to make it available during generation ahead of registered
+// resources.
 //
 // It implements [ResourceArg] and [AnyAction].
 type Resource struct {
@@ -225,9 +225,9 @@ func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(c
 }
 
 // NewResource creates an unregistered [Resource] for a static URI.
-// Register it later with genkit.RegisterAction, or pass it per call via
+// Register it later with [RegisterAction], or pass it per call via
 // [WithResources]. Applications should define registered resources with
-// genkit.DefineResource.
+// [DefineResource].
 //
 // # Options
 //
@@ -248,8 +248,8 @@ func NewResource(name, uri string, fn ResourceFunc, opts ...ResourceOption) *Res
 
 // NewResourceTemplate creates an unregistered [Resource] matching an RFC 6570
 // URI template (for example "user://profile/{id}"). Register it later with
-// genkit.RegisterAction, or pass it per call via [WithResources]. Applications
-// should define registered resources with genkit.DefineResourceTemplate.
+// [RegisterAction], or pass it per call via [WithResources]. Applications
+// should define registered resources with [DefineResourceTemplate].
 //
 // It panics if template is empty or not a valid RFC 6570 URI template.
 //

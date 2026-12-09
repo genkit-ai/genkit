@@ -26,13 +26,13 @@ import (
 
 // BackgroundModel is a model that runs long operations in the background,
 // backed by registry actions. Create one with [NewBackgroundModel], or
-// [genkit.DefineBackgroundModel] in an application, and find a registered one
-// with [LookupBackgroundModel]. Return it from a plugin's Init for the
-// framework to register.
+// [DefineBackgroundModel] in an application, and find a registered one with
+// [LookupBackgroundModel]. Return it from a plugin's Init for the framework
+// to register.
 //
 // It implements [AnyAction], which lets a plugin resolver return the whole
-// model as the resolved action (googlegenai's resolveAction does this), and
-// the three component actions register together.
+// model as the resolved action so its start, check, and cancel actions
+// register together.
 type BackgroundModel struct {
 	regBinder
 	action *BackgroundAction[*ModelRequest, *ModelResponse] // named, not embedded; see Model
@@ -145,8 +145,8 @@ func LookupBackgroundModel(g *Genkit, name string) *BackgroundModel {
 
 // NewBackgroundModel creates an unregistered [BackgroundModel]:
 // return it from a plugin's Init for the framework to register, or register it
-// with genkit.RegisterAction. Applications should define background models
-// with genkit.DefineBackgroundModel.
+// with [RegisterAction]. Applications should define background models with
+// [DefineBackgroundModel].
 //
 // Config is the model's typed configuration; it is usually inferred from
 // startFn's signature. See [NewModel] for how the request's config
@@ -233,16 +233,11 @@ func NewBackgroundModel[Config any](
 	}, wrappedFn))
 }
 
-// GenerateOperation performs a model generation request using a flexible set of options
-// provided via [GenerateOption] arguments. It's designed for long-running generation
-// tasks that may not complete immediately.
+// GenerateOperation starts a long-running background model generation using
+// [GenerateOption] arguments and returns a [ModelOperation]. Poll the returned
+// operation with [CheckModelOperation] until Done is true.
 //
-// Unlike [Generate], this function returns a [ModelOperation] which can be used to
-// check the status of the operation and get the result. Use [CheckModelOperation] to
-// poll for completion.
-//
-// GenerateOperation accepts the same options as [Generate]. See [Generate] for the full
-// list of available options.
+// GenerateOperation accepts the same options as [Generate].
 //
 // Example:
 //
@@ -251,21 +246,19 @@ func NewBackgroundModel[Config any](
 //		genkit.WithPrompt("A banana riding a bicycle."),
 //	)
 //	if err != nil {
-//		log.Fatalf("GenerateOperation failed: %v", err)
+//		log.Fatal(err)
 //	}
-//
-//	fmt.Println(op.ID)
-//
-//	// Check the status of the operation
-//	op, err = genkit.CheckModelOperation(ctx, g, op)
-//	if err != nil {
-//		log.Fatalf("failed to check operation status: %v", err)
+//	for !op.Done {
+//		time.Sleep(5 * time.Second)
+//		op, err = genkit.CheckModelOperation(ctx, g, op)
+//		if err != nil {
+//			log.Fatal(err)
+//		}
 //	}
-//
-//	fmt.Println(op.Done)
-//
-//	// Get the result of the operation
-//	fmt.Println(op.Output.Text())
+//	if op.Error != nil {
+//		log.Fatal(op.Error)
+//	}
+//	fmt.Println(op.Output.Media())
 func GenerateOperation(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelOperation, error) {
 	resp, err := Generate(ctx, g, opts...)
 	if err != nil {

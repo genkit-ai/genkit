@@ -31,7 +31,7 @@ import (
 type Hooks struct {
 	// Tools are additional tools to register during the generation this
 	// middleware is attached to. They are available to the model alongside
-	// any user-supplied tools. Every tool constructor's result is a [Tool],
+	// any user-supplied tools. Every tool constructor satisfies [AnyTool],
 	// so a middleware can contribute one that interrupts; the application,
 	// which holds only the part, resolves the interrupt with
 	// [Part.ToToolRestart] and [Part.ToToolResponse].
@@ -46,8 +46,9 @@ type Hooks struct {
 	// WrapModel wraps each model API call. Retry, fallback, and caching
 	// middleware typically hook here. It sees only the calls of the Generate
 	// it is attached to; to watch every model call under a context, nested
-	// generates and subagents included, add an Observer from the ai/exp
-	// package to the context with tracing.WithInstrumentation.
+	// generates and subagents included, add an
+	// [github.com/genkit-ai/genkit-go/v2/exp.Observer] to the context with
+	// [github.com/genkit-ai/genkit-go/v2/tracing.WithInstrumentation].
 	//
 	// Models record the request they ran on in the response's Request, and
 	// [ModelResponse.History] reads the conversation from it. A hook that
@@ -123,8 +124,8 @@ type ModelNext = func(ctx context.Context, params *ModelParams) (*ModelResponse,
 type ToolNext = func(ctx context.Context, params *ToolParams) (*MultipartToolResponse, error)
 
 // Middleware is the contract every value passed to [WithUse] satisfies. The
-// config struct both identifies the middleware (via [Name]) and produces a
-// per-call [Hooks] bundle (via [New]).
+// config struct both identifies the middleware (via [Middleware.Name]) and
+// produces a per-call [Hooks] bundle (via [Middleware.New]).
 //
 // Plugin-level state belongs on unexported fields of the config type. A
 // plugin's [MiddlewarePlugin.Middlewares] sets those fields on a prototype,
@@ -162,7 +163,7 @@ func middlewareRegistryKey(name string) string {
 
 // NewMiddleware constructs a descriptor without registering it. Useful for
 // [MiddlewarePlugin.Middlewares] implementations that defer registration
-// to [genkit.Init]. The prototype argument supplies the registered name (via
+// to [Init]. The prototype argument supplies the registered name (via
 // its [Middleware.Name] method), the config schema, and any plugin-level
 // state on unexported fields; see [Middleware] for what belongs where.
 func NewMiddleware[M Middleware](description string, prototype M) *MiddlewareDesc {
@@ -214,7 +215,8 @@ func isolate[M Middleware](prototype M) M {
 // The name "inline" is reserved for this reason: a middleware registered
 // under it is never resolved from JSON. For middleware that must run from
 // JSON, define a named struct that implements [Middleware] and register it
-// with [NewMiddleware].
+// with [DefineMiddleware] (or return [NewMiddleware] from
+// [MiddlewarePlugin.Middlewares]).
 //
 // Example:
 //
@@ -226,18 +228,17 @@ type MiddlewareFunc func(ctx context.Context) (*Hooks, error)
 // inlineMiddlewareName is the name every [MiddlewareFunc] reports.
 const inlineMiddlewareName = "inline"
 
-// Name returns the placeholder name shared by all [MiddlewareFunc] values.
-// Uniqueness is unnecessary: inline middleware is resolved via the fast path
-// in [resolveRefs] and never goes through a name-keyed registry lookup.
+// Name returns the placeholder name ("inline") shared by all [MiddlewareFunc]
+// values. Uniqueness is unnecessary because inline middleware runs via the
+// local fast path rather than a registry lookup.
 func (MiddlewareFunc) Name() string { return inlineMiddlewareName }
 
 // New implements [Middleware] by calling f.
 func (f MiddlewareFunc) New(ctx context.Context) (*Hooks, error) { return f(ctx) }
 
-// MarshalJSON encodes f as null: a closure has no config to serialize. It
-// lets a request that carries f in [MiddlewareRef.Config] still encode, for
-// prompt output validation and trace span inputs, while the Go value stays on
-// the ref for [resolveRefs] to call.
+// MarshalJSON encodes f as null: a closure has no config to serialize. It lets
+// a request carrying f in [MiddlewareRef.Config] still encode for trace spans
+// and validation while the Go value stays on the ref for in-process execution.
 func (MiddlewareFunc) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
 
 // middlewareRefArg is a lazy [Middleware] that carries only a registered
@@ -275,7 +276,7 @@ func LookupMiddleware(g *Genkit, name string) *MiddlewareDesc {
 }
 
 // MiddlewarePlugin is implemented by plugins that provide middleware. The
-// returned descriptors are registered in the registry during [genkit.Init],
+// returned descriptors are registered in the registry during [Init],
 // with any plugin-level state captured by the descriptor's build closure via
 // the prototype passed to [NewMiddleware].
 type MiddlewarePlugin interface {

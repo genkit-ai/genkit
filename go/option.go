@@ -283,10 +283,10 @@ func WithMessagesFn[In any](fn func(context.Context, In) ([]*Message, error)) Co
 	return &commonGenOptions{MessagesFn: coerceFn("WithMessagesFn", fn)}
 }
 
-// WithTools adds tools to use for the generate request: tools, tool names, and
-// [Toolset]s, which are expanded into their tools when the request runs.
-// Repeating this option appends; duplicate tools (by name) are rejected when
-// the request runs.
+// WithTools adds tools to use for the generate request: tools ([AnyTool]),
+// tool names ([ToolName]), and [Toolset] values, which are expanded into their
+// tools when the request runs. Repeating this option appends; duplicate tool
+// names are rejected when the request runs.
 func WithTools(tools ...ToolArg) CommonGenOption {
 	return &commonGenOptions{Tools: tools}
 }
@@ -371,7 +371,7 @@ type inputOptions struct {
 }
 
 // InputOption is an option for the input of a prompt.
-// It applies only to DefinePrompt().
+// It applies to [DefinePrompt] and [DefineDataPrompt].
 type InputOption interface {
 	PromptOption
 	applyInput(*inputOptions)
@@ -429,7 +429,7 @@ func WithInputSchema(schema map[string]any) InputSchemaOption {
 
 // WithInputSchemaName sets a pre-registered schema by name for the input.
 // The schema is resolved from the registry at execution time; register it with
-// [github.com/genkit-ai/genkit-go/v2.DefineSchema].
+// [DefineSchema], [DefineSchemaFor], or [DefineSchemasFor].
 func WithInputSchemaName(name string) InputSchemaOption {
 	return &inputOptions{InputSchema: schema.Ref(name)}
 }
@@ -445,8 +445,8 @@ type promptOptions struct {
 	Metadata    map[string]any // Arbitrary metadata.
 }
 
-// PromptOption is an option for defining a prompt.
-// It applies only to DefinePrompt().
+// PromptOption is an option for defining a prompt with [DefinePrompt] or
+// [DefineDataPrompt].
 type PromptOption interface {
 	applyPrompt(*promptOptions)
 }
@@ -537,7 +537,8 @@ type resourceOptions struct {
 }
 
 // ResourceOption is an option for defining a resource, accepted by
-// [NewResource], [NewResourceTemplate], and their genkit counterparts.
+// [DefineResource], [DefineResourceTemplate], [NewResource], and
+// [NewResourceTemplate].
 //
 //   - [WithDescription]: Set a human-readable description
 //   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
@@ -557,8 +558,9 @@ type promptingOptions struct {
 	PromptFn   PartsFn // Function returning user prompt content.
 }
 
-// PromptingOption is an option for the system and user prompts of a prompt or generate request.
-// It applies only to DefinePrompt() and Generate().
+// PromptingOption is an option for the system and user prompts of a prompt or
+// generate request. It applies to [DefinePrompt], [DefineDataPrompt], and
+// [Generate] (and its variants).
 type PromptingOption interface {
 	PromptOption
 	GenerateOption
@@ -720,7 +722,8 @@ type outputOptions struct {
 }
 
 // OutputOption is an option for the output of a prompt or generate request.
-// It applies only to DefinePrompt() and Generate().
+// It applies to [DefinePrompt], [DefineDataPrompt], and [Generate] (and its
+// variants).
 type OutputOption interface {
 	PromptOption
 	GenerateOption
@@ -788,7 +791,8 @@ func WithOutputSchema(schema map[string]any) OutputSchemaOption {
 }
 
 // WithOutputSchemaName sets the schema name that will be resolved at execution time.
-// Register the schema with [github.com/genkit-ai/genkit-go/v2.DefineSchema].
+// Register the schema with [DefineSchema], [DefineSchemaFor], or
+// [DefineSchemasFor].
 func WithOutputSchemaName(name string) OutputSchemaOption {
 	return &outputOptions{
 		OutputSchema: schema.Ref(name),
@@ -845,7 +849,9 @@ type executionOptions struct {
 	chainStream bool                // Chain Stream after an existing callback instead of replacing it.
 }
 
-// ExecutionOption is an option for the execution of a prompt or generate request. It applies only to Generate() and prompt.Execute().
+// ExecutionOption is an option for the execution of a prompt or generate
+// request. It applies to [Generate] (and its variants), [Prompt.Execute], and
+// [Prompt.ExecuteStream].
 type ExecutionOption interface {
 	GenerateOption
 	PromptExecuteOption
@@ -987,10 +993,10 @@ func (o *embedderOptions) applyEmbedder(embedOpts *embedderOptions) {
 	}
 }
 
-// WithEmbedder sets either a [Embedder] or a [EmbedderRef] that may contain a config.
-// Passing [WithConfig] will take precedence over the config in WithEmbedder.
-// A nil *Embedder, such as that of a lookup that found nothing, sets no
-// embedder, so it does not replace an earlier one.
+// WithEmbedder sets either an [Embedder] or an [EmbedderRef] that may contain
+// a config. Passing [WithConfig] takes precedence over the config in
+// WithEmbedder. A nil *Embedder, such as one from a lookup that found nothing,
+// sets no embedder and does not replace an earlier one.
 func WithEmbedder(embedder EmbedderArg) EmbedderOption {
 	if e, ok := embedder.(*Embedder); ok && e == nil {
 		embedder = nil
@@ -1023,7 +1029,9 @@ type generateOptions struct {
 	pausedParts  []*Part // Still-interrupted parts given to WithResume; Generate rejects them.
 }
 
-// GenerateOption is an option for generating a model response. It applies only to Generate().
+// GenerateOption is an option for model generation, accepted by [Generate],
+// [GenerateText], [GenerateData], [GenerateStream], [GenerateDataStream], and
+// [GenerateOperation].
 type GenerateOption interface {
 	applyGenerate(*generateOptions)
 }
@@ -1086,11 +1094,11 @@ type toolOptions struct {
 	Metadata     map[string]any // The tool's own metadata.
 }
 
-// ToolOption is an option for defining a tool, accepted by every tool
-// constructor ([NewTool], [NewResumableTool], and their genkit
-// counterparts). An explicit schema stands in for a type parameter, so the
-// input options require In to be any and the output options require Out to
-// be any; any other type panics at definition.
+// ToolOption is an option for defining a tool, accepted by [DefineTool],
+// [DefineResumableTool], [NewTool], and [NewResumableTool]. An explicit schema
+// stands in for a type parameter, so the input options require In to be any
+// and the output options require Out to be any; any other type panics at
+// definition.
 //
 //   - [WithInputSchema]: Provide a JSON schema for the input
 //   - [WithInputSchemaName]: Reference a pre-registered input schema by name

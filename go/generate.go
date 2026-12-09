@@ -52,11 +52,10 @@ type ModelArg interface {
 	modelArg()
 }
 
-// ModelRef is a struct to hold model name and configuration.
+// ModelRef holds a model name and optional default configuration.
 //
-// ModelRef supports JSON marshaling: it serializes as a plain string when
-// only a name is present, or as {"name": "...", "config": ...} when
-// configuration is also set.
+// ModelRef marshals as a JSON object {"name": "...", "config": ...} and
+// unmarshals from either that object or a plain model name string.
 type ModelRef struct {
 	name   string
 	config any
@@ -87,9 +86,9 @@ type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 type modelMiddleware = func(modelFunc) modelFunc
 
 // Model is a generative model backed by a registry action. Create one with
-// [NewModel], or [genkit.DefineModel] in an application, and find a
-// registered one with [LookupModel]. Pass it to [WithModel] to use it for
-// generation, or return it from a plugin's Init for the framework to register.
+// [NewModel], or [DefineModel] in an application, and find a registered one
+// with [LookupModel]. Pass it to [WithModel] to use it for generation, or
+// return it from a plugin's Init for the framework to register.
 //
 // It implements [AnyAction].
 type Model struct {
@@ -188,10 +187,9 @@ func defineGenerateAction(g *Genkit) *Action[*GenerateActionOptions, *ModelRespo
 	return a
 }
 
-// NewModel creates an unregistered [Model]: return it from a
-// plugin's Init for the framework to register, or register it with
-// genkit.RegisterAction. Applications should define models with
-// genkit.DefineModel.
+// NewModel creates an unregistered [Model]: return it from a plugin's Init for
+// the framework to register, or register it with [RegisterAction]. Applications
+// should define models with [DefineModel].
 //
 // Config is the model's typed configuration; it is usually inferred from fn's
 // signature. The framework deserializes the request's raw config into Config
@@ -1292,120 +1290,76 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 		func(context.Context, any) (*MultipartToolResponse, error) { return resp, err })
 }
 
-// Generate performs a model generation request using a flexible set of options
-// provided via [GenerateOption] arguments. It's a convenient way to make
-// generation calls without pre-defining a prompt object.
+// Generate runs a model generation request configured with [GenerateOption]
+// arguments. See [GenerateText], [GenerateData], [GenerateStream], and
+// [GenerateDataStream] for convenience wrappers.
 //
 // # Options
 //
 // Model and Configuration:
-//   - [WithModel]: Specify the model (accepts a [Model] or [ModelRef])
-//   - [WithModelName]: Specify model by name string (e.g., "googleai/gemini-3-flash-preview")
-//   - [WithConfig]: Set generation parameters (temperature, max tokens, etc.)
+//   - [WithModel]: Specify the model (accepts a [Model], [BackgroundModel], or [ModelRef])
+//   - [WithModelName]: Specify model by name (e.g. "googleai/gemini-flash-latest")
+//   - [WithConfig]: Set provider-specific generation parameters
 //
-// Prompting:
+// Prompting (nothing is templated here; use [DefinePrompt] for templates and
+// input-driven prompts, and [WithMessagesTemplate] for multi-turn templates):
+//   - [WithPrompt], [WithPromptFn], [WithPromptParts], [WithPromptPartsFn]
+//   - [WithSystem], [WithSystemFn], [WithSystemParts], [WithSystemPartsFn]
+//   - [WithMessages], [WithMessagesFn]
 //
-// Nothing here is templated: Generate has no prompt input to render against, so
-// content functions receive the zero value of their input type. Use
-// [DefinePrompt] for templates and input-driven content.
-//
-//   - [WithPrompt]: Set the user prompt (supports format strings)
-//   - [WithPromptFn]: Set a function that generates the user prompt dynamically
-//   - [WithPromptParts]: Set fixed multi-part user content, such as text plus media
-//   - [WithPromptPartsFn]: As above, from a function
-//   - [WithSystem]: Set system instructions
-//   - [WithSystemFn]: Set a function that generates system instructions dynamically
-//   - [WithSystemParts]: Set fixed multi-part system content, such as text plus media
-//   - [WithSystemPartsFn]: As above, from a function
-//   - [WithMessages]: Provide conversation history
-//   - [WithMessagesFn]: Provide a function that generates conversation history
-//
-// [WithMessagesTemplate] is absent by design: compiling a template needs a
-// prompt, so it is a [PromptOption] and passing it here does not compile.
-//
-// Tools and Resources:
-//   - [WithTools]: Enable tools the model can call
-//   - [WithToolChoice]: Control whether tool calls are required, optional, or disabled
-//   - [WithMaxTurns]: Set maximum tool call iterations
+// Tools, Resources, and Resume:
+//   - [WithTools]: Enable tools or toolsets the model can call
+//   - [WithToolChoice]: Control whether tool calls are auto, required, or disabled
+//   - [WithMaxTurns]: Set maximum tool-call iterations (defaults to 50)
 //   - [WithReturnToolRequests]: Return tool requests instead of executing them
-//   - [WithResources]: Attach resources available during generation
+//   - [WithResources]: Attach resources or resource sets for [NewResourcePart]
+//   - [WithResume]: Resume generation after an interrupt with restart/response parts
 //
 // Output:
-//   - [WithOutputType]: Request structured output matching a Go type
-//   - [WithOutputSchema]: Provide a custom JSON schema for output
-//   - [WithOutputSchemaName]: Reference a pre-registered schema by name
-//   - [WithOutputFormat]: Specify output format (json, text, etc.)
-//   - [WithOutputEnums]: Constrain output to specific enum values
+//   - [WithOutputType], [WithOutputSchema], [WithOutputSchemaName]
+//   - [WithOutputFormat], [WithOutputEnums]
+//   - [WithOutputInstructions], [WithCustomConstrainedOutput]
 //
-// Context and Streaming:
-//   - [WithDocs]: Provide context documents
-//   - [WithTextDocs]: Provide context as text strings
-//   - [WithStreaming]: Enable streaming with a callback function
-//   - [WithUse]: Apply middleware to the generation
-//
-// Tool Continuation:
-//   - [WithResume]: Resume generation after an interrupt with the parts that resolve it
+// Context, Streaming, and Middleware:
+//   - [WithDocs], [WithTextDocs]: Provide context documents
+//   - [WithStreaming]: Stream chunks via a [ModelStreamCallback]
+//   - [WithUse]: Apply [Middleware] hooks
+//   - [WithStepName]: Override the trace span name (defaults to "generate")
 //
 // Example:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//		genkit.WithModelName("googleai/gemini-3-flash-preview"),
+//		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithPrompt("Write a short poem about clouds."),
 //	)
 //	if err != nil {
-//		log.Fatalf("Generate failed: %v", err)
+//		log.Fatal(err)
 //	}
-//
 //	fmt.Println(resp.Text())
 //
 // # Failures
 //
-// When generation fails after the request has resolved, the classified error
-// is returned together with a non-nil partial [ModelResponse].
+// Errors before a request starts (unknown model or tool, invalid options)
+// return a nil response. Once the loop starts, failures return a classified
+// error alongside a non-nil partial [ModelResponse]:
 //
-// A loop that stopped early leaves Message nil and reports FinishReason
-// [FinishReasonFailed] with the cause as the FinishMessage when something
-// broke (a failed model call, a failed tool), or [FinishReasonAborted] when
-// the caller stopped it instead: a cancelled context, an expired deadline, or
-// a limit it set such as [WithMaxTurns]. Error carries the same cause
-// classified, the structured form of the FinishMessage beside it.
-// [ModelResponse.History] is then a
-// conversation that can be sent again: it ends at a turn seam, meaning the
-// messages the failing turn started from, which are the caller's own or a run
-// of completed [model with tool requests, tool with every response] rounds.
-// Nothing from the failing turn rides along, since a conversation ending in a
-// tool request nothing answered is one no provider accepts. Text streamed
-// before the failure still reached the callback.
-//
-// One error is not a loop failure and keeps its response's message: a
-// response the model completed but post-processing rejected (structured
-// output that does not match the schema), which keeps the model's own finish
-// reason.
-//
-// A resume whose restarted call interrupts again, because a later middleware
-// hook holds it or the tool asks its own question, returns no error: like any
-// pause, it reports FinishReason interrupted and is answered with
-// [WithResume]. The model is not called.
-//
-// A resume whose restarted tool failed also keeps the resumed message, with
-// the failed request as it was and its siblings' outcomes recorded on their
-// requests. A resume waits for every restarted tool before it returns, so
-// resuming from that response again replays the siblings that finished
-// instead of running them a second time.
-//
-// A tool error the model can act on does not stop the loop: an error made
-// with [github.com/genkit-ai/genkit-go/v2/tool.Fail], or one that the
-// SoftToolErrors middleware (middleware) covers, answers the call
-// with a response for which [Part.IsToolError] is true, and the loop
-// continues.
-//
-// A tool that panics fails its call with [ErrToolFailed], as an error of its
-// own would, under the message "tool panicked": the panic value and its stack
-// go to the error log only, never to the model or the returned error. A
-// WrapTool hook that panics fails the call the same way, as its own error.
-//
-// Errors reported before a request is made (unknown model or tool, invalid
-// options) carry a nil response.
+//   - A loop that stopped early leaves Message nil and sets FinishReason to
+//     [FinishReasonFailed] (model or tool error) or [FinishReasonAborted]
+//     (cancelled context, deadline, [ErrMaxTurnsExceeded], [ErrBudgetExceeded]),
+//     with FinishMessage and Error carrying the cause. [ModelResponse.History]
+//     ends at the last completed turn seam (never an unanswered tool request),
+//     so callers can re-send it.
+//   - A response the model finished that failed output schema validation keeps
+//     its Message and model FinishReason.
+//   - A resumed call whose restarted tool interrupts again returns no error
+//     with [FinishReasonInterrupted]. If a restarted tool fails, the partial
+//     response keeps the resumed message with completed siblings recorded so a
+//     retry replays them instead of re-running them.
+//   - Tool errors created with [github.com/genkit-ai/genkit-go/v2/tool.Fail] or
+//     covered by [github.com/genkit-ai/genkit-go/v2/middleware.SoftToolErrors]
+//     return to the model as a [Part.IsToolError] response and do not stop the
+//     loop. Panics in tools or WrapTool hooks are caught and reported as
+//     [ErrToolFailed] ("tool panicked") while logging the stack trace.
 func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelResponse, error) {
 	genOpts := &generateOptions{}
 	for _, opt := range opts {
@@ -2278,9 +2232,8 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 	return &newReq, nil, nil
 }
 
-// Text returns the contents of the first candidate in a
-// [ModelResponse] as a string. It returns an empty string if there
-// are no candidates or if the candidate has no message.
+// Text returns the concatenated text parts of the response's message, or ""
+// if the response or message is nil or contains no text parts.
 func (mr *ModelResponse) Text() string {
 	if mr == nil || mr.Message == nil {
 		return ""
@@ -2570,10 +2523,10 @@ func extractTypedOutput[Out any](o outputer) (Out, error) {
 // raw data, or only a tool request comes back as; read those with
 // [Message.MediaParts] and ToolRequests instead.
 //
-// A data part is deliberately not text: it holds a blob, which the plugins
-// send as bytes and [ParseDataURL] decodes from a data: URI, so
-// concatenating one here would splice base64 into prose.
-// If you want to get reasoning from the message, use Reasoning() instead.
+// A data part is deliberately not text: it holds structured or binary data
+// rather than prose, so concatenating it here would splice raw data into text.
+// For reasoning parts, use [ModelResponse.Reasoning] or
+// [ModelResponseChunk.Reasoning].
 func (m *Message) Text() string {
 	if m == nil {
 		return ""
@@ -2689,8 +2642,9 @@ func (m *ModelRef) UnmarshalJSON(data []byte) error {
 }
 
 // JSONSchema describes the ModelRef's wire form for schema inference, as
-// schema.Provider in core/schema defines it. Reflection over the struct would
-// yield an empty object, since ModelRef has only unexported fields.
+// [github.com/genkit-ai/genkit-go/v2/schema.Provider] defines it. Reflection
+// over the struct would yield an empty object, since ModelRef has only
+// unexported fields.
 func (ModelRef) JSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",

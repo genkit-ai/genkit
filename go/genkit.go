@@ -149,6 +149,7 @@ type genkitOptions struct {
 	ReflectionPort *int
 }
 
+// InitOption configures a [Genkit] instance created with [Init] or [MustInit].
 type InitOption interface {
 	apply(g *genkitOptions) error
 }
@@ -258,16 +259,13 @@ func WithPromptFS(fsys fs.FS) InitOption {
 	return &genkitOptions{PromptFS: fsys}
 }
 
-// WithExperimental opts the Genkit instance into its experimental surface: the
-// constructors in the genkitx package, such as DefineAgent, DefineTool, and
-// DefineStreamingFlow. Without this option, calling any of those constructors
-// panics with a message pointing back here.
+// WithExperimental opts the Genkit instance into the experimental APIs in
+// [github.com/genkit-ai/genkit-go/v2/exp] (such as DefineAgent,
+// DefinePromptAgent, DefineCustomAgent, and DefineRemoteAgent). Without this
+// option, calling those constructors panics.
 //
-// These features are in preview and/or under active development. Their APIs are
-// still taking shape, so opting in means accepting that they may have breaking
-// or backward-incompatible changes between minor releases, without the
-// source-stability guarantees that apply to the rest of Genkit. Pin your Genkit
-// version if you build on them.
+// Experimental features may have breaking changes between minor releases. Pin
+// your Genkit version if you build on them.
 func WithExperimental() InitOption {
 	return &genkitOptions{Experimental: true}
 }
@@ -286,70 +284,34 @@ func WithReflectionPort(port int) InitOption {
 
 // Init creates and initializes a new [Genkit] instance with the provided options.
 // It sets up the registry, initializes plugins ([WithPlugins]), loads prompts
-// ([WithPromptDir]), and configures other settings like the default model
-// ([WithDefaultModel]).
+// ([WithPromptDir], [WithPromptFS]), and configures defaults such as the
+// default model ([WithDefaultModel]).
 //
-// During local development (when `GENKIT_ENV=dev` or
-// `GENKIT_REFLECTION_ENABLED=true` is set), Init also starts the Reflection API
-// server in the background so developer tools can discover and invoke registered
-// actions. By default, it probes upward from port 3100.
+// When GENKIT_ENV=dev or GENKIT_REFLECTION_ENABLED=true is set, Init also
+// starts the Reflection API server in the background (probing upward from port
+// 3100 unless [WithReflectionPort] is set) so developer tools can discover and
+// invoke registered actions.
 //
-// The provided context bounds initialization only (plugin setup and initial
-// reflection bind or dial); Init does not install OS signal handlers and does
-// not tie the reflection server's lifetime to ctx. Call [Genkit.Close] or
-// [Genkit.Shutdown] to drain the reflection server and remove its runtime
-// discovery file cleanly on exit.
+// ctx bounds initialization only (plugin setup and initial reflection startup);
+// Init does not install OS signal handlers or tie the reflection server's
+// lifetime to ctx. Call [Genkit.Close] or [Genkit.Shutdown] to stop the
+// reflection server, remove its discovery file, and shut down plugins cleanly.
 //
-// Init returns an error, and no [Genkit], when any part of initialization
-// fails: an option, a plugin's Init, a prompt file, or the reflection server.
-// A panic during initialization, such as a duplicate action name, is also
-// returned as an error. Use [MustInit] to panic instead.
+// Any initialization failure, including a recovered panic (such as a duplicate
+// action name), is returned as an error with a nil [*Genkit]. Use [MustInit]
+// to panic instead.
 //
 // Example:
 //
-//	package main
-//
-//	import (
-//		"context"
-//		"log"
-//
-//		genkit "github.com/genkit-ai/genkit-go/v2"
-//		"github.com/genkit-ai/genkit-go/plugins/googlegenai" // Example plugin
+//	g, err := genkit.Init(ctx,
+//		genkit.WithPlugins(&googlegenai.GoogleAI{}),
+//		genkit.WithDefaultModel("googleai/gemini-flash-latest"),
+//		genkit.WithPromptDir("./prompts"),
 //	)
-//
-//	func main() {
-//		ctx := context.Background()
-//
-//		// Assumes a prompt file at ./prompts/jokePrompt.prompt
-//		g, err := genkit.Init(ctx,
-//			genkit.WithPlugins(&googlegenai.GoogleAI{}),
-//			genkit.WithDefaultModel("googleai/gemini-flash-latest"),
-//			genkit.WithPromptDir("./prompts"),
-//		)
-//		if err != nil {
-//			log.Fatalf("genkit.Init failed: %v", err)
-//		}
-//		defer g.Close()
-//
-//		// Generate text using the default model
-//		funFact, err := genkit.GenerateText(ctx, g, genkit.WithPrompt("Tell me a fake fun fact!"))
-//		if err != nil {
-//			log.Fatalf("GenerateText failed: %v", err)
-//		}
-//		log.Println("Generated Fact:", funFact)
-//
-//		// Look up and execute a loaded prompt
-//		jokePrompt := genkit.LookupPrompt(g, "jokePrompt")
-//		if jokePrompt == nil {
-//			log.Fatalf("Prompt 'jokePrompt' not found.")
-//		}
-//
-//		joke, _, err := jokePrompt.Execute(ctx, nil) // Execute with default input (if any)
-//		if err != nil {
-//			log.Fatalf("jokePrompt.Execute failed: %v", err)
-//		}
-//		log.Println("Generated joke:", joke)
+//	if err != nil {
+//		log.Fatal(err)
 //	}
+//	defer g.Close()
 func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	// Registration reports a conflict such as a duplicate action name by
 	// panicking, and a plugin can panic on a bug. Recover here so that every
@@ -548,14 +510,14 @@ func pluginNames(plugins []Plugin) []string {
 	return names
 }
 
-// RegisterAction registers a [AnyAction] that was previously created by
-// calling NewX instead of DefineX. A Genkit primitive also registers the keys
-// that go with it, such as a background model's check and cancel actions or
-// an agent's snapshot actions. A type of your own that implements
-// [AnyAction] is registered under its descriptor's key.
+// RegisterAction registers an [AnyAction] created with a New* constructor
+// (such as [NewModel], [NewTool], or [NewFlow]). A Genkit primitive also
+// registers its companion keys (for example, a background model's check and
+// cancel actions). A custom [AnyAction] implementation is registered under its
+// descriptor's key.
 //
 // It panics if an action is already registered under the same key, or if
-// action is a type of your own that embeds a Genkit primitive: register the
+// action is a custom type that embeds a Genkit primitive: register the
 // primitive itself, or implement [AnyAction] without embedding one.
 //
 // Example:
@@ -584,14 +546,13 @@ func ListActions(g *Genkit) []AnyAction {
 	return g.reg.listActions()
 }
 
-// DefineValue records an arbitrary value in the registry under the given
-// name. Values are namespaced by convention using a "/type/name" key so
-// tooling can enumerate them by type (e.g. the Dev UI's GET /api/values?type=).
-// It panics if a value with the same name is already registered.
+// DefineValue records an arbitrary value in the registry under name. Values
+// are namespaced by convention with a "/type/name" key so tooling can list
+// them by type (for example, the Dev UI's GET /api/values?type=). It panics if
+// name is already registered; use [DefineValueIfAbsent] for idempotent
+// registration and [LookupValue] or [ListValues] to read values back.
 //
-// This is the general-purpose counterpart of the typed Define* helpers, for
-// plugins that need to publish non-action resources (e.g. catalogs) that the
-// Dev UI or other components can discover via [ListValues].
+//	genkit.DefineValue(g, "/catalog/widgets", catalog)
 func DefineValue(g *Genkit, name string, value any) {
 	g.reg.registerValue(name, value)
 }
@@ -618,84 +579,56 @@ func ListValues(g *Genkit) map[string]any {
 	return g.reg.listValues()
 }
 
-// DefineFlow defines a non-streaming flow, registers it by name as a
-// [Action] of type Flow on g (making it discoverable by the Genkit CLI,
-// Developer UI, and Reflection API), and returns a [Flow] runner for
-// invoking the flow directly from Go via [Flow.Run]. When a flow is only
-// invoked externally via the Genkit CLI or HTTP server, the returned value can
-// be ignored.
+// DefineFlow defines a non-streaming flow, registers it on g as an [Action] of
+// type [ActionTypeFlow] (discoverable by the CLI, Dev UI, and Reflection API),
+// and returns a [Flow] handle callable from Go via [Flow.Run].
 //
-// The provided function `fn` takes an input of type `In` and returns an output of type `Out`.
-// Flows are the primary mechanism for orchestrating multi-step AI tasks in Genkit.
-// Each run of a flow is traced, and steps within the flow can be traced using [Run].
+// Each run is traced; use [Run] inside fn to record traced sub-steps. For
+// unregistered flows, use [NewFlow].
 //
 // Example:
 //
-//	myFlow := genkit.DefineFlow(g, "mySimpleFlow",
+//	greetFlow := genkit.DefineFlow(g, "greet",
 //		func(ctx context.Context, name string) (string, error) {
-//			greeting := fmt.Sprintf("Hello, %s!", name)
-//			// You could add more steps here, potentially using genkit.Run()
-//			return greeting, nil
+//			return fmt.Sprintf("Hello, %s!", name), nil
 //		},
 //	)
-//
-//	// Later, run the flow:
-//	result, err := myFlow.Run(ctx, "World")
-//	if err != nil {
-//		// handle error
-//	}
-//	fmt.Println(result) // Output: Hello, World!
+//	result, err := greetFlow.Run(ctx, "World")
 func DefineFlow[In, Out any](g *Genkit, name string, fn ActionFunc[In, Out]) *Flow[In, Out, struct{}] {
 	f := NewFlow(name, fn)
 	registerAction(g, f)
 	return f
 }
 
-// DefineStreamingFlow defines a streaming flow, registers it by name as a
-// [Action] of type Flow on g (making it discoverable by the Genkit CLI,
-// Developer UI, and Reflection API), and returns a [Flow] runner capable
-// of streaming. When a flow is only invoked externally via the Genkit CLI or
-// HTTP server, the returned value can be ignored.
+// DefineStreamingFlow defines a streaming flow, registers it on g as an
+// [Action] of type [ActionTypeFlow], and returns a [Flow] handle callable via
+// [Flow.Stream] or [Flow.Run].
 //
-// The provided function `fn` takes an input of type `In`. It can optionally stream
-// intermediate results of type `Stream` by invoking the provided callback function.
-// Finally, it returns a final output of type `Out`.
-//
-// If the function supports streaming and the callback is non-nil when the flow is run,
-// it should invoke the callback periodically with `Stream` values. The final `Out` value,
-// typically an aggregation of the streamed data, is returned at the end.
-// If the callback is nil or the function doesn't support streaming for a given input,
-// it should simply compute and return the `Out` value directly.
+// fn streams intermediate chunks of type Stream by invoking the callback when
+// non-nil, then returns the final Out value. For unregistered streaming flows,
+// use [NewStreamingFlow].
 //
 // Example:
 //
 //	counterFlow := genkit.DefineStreamingFlow(g, "counter",
-//		func(ctx context.Context, limit int, stream genkit.StreamCallback[int]) (string, error) {
-//			if stream == nil { // Non-streaming case
-//				return fmt.Sprintf("Counted up to %d", limit), nil
-//			}
-//			// Streaming case
+//		func(ctx context.Context, limit int, sendChunk genkit.StreamCallback[int]) (string, error) {
 //			for i := 1; i <= limit; i++ {
-//				if err := stream(ctx, i); err != nil {
-//					return "", fmt.Errorf("streaming error: %w", err)
+//				if err := sendChunk(ctx, i); err != nil {
+//					return "", err
 //				}
-//				// time.Sleep(100 * time.Millisecond) // Optional delay
 //			}
 //			return fmt.Sprintf("Finished counting to %d", limit), nil
 //		},
 //	)
 //
-//	// Later, run the flow with streaming. Stream returns a range-over-func
-//	// iterator, so the error arrives as the loop's second value.
 //	for result, err := range counterFlow.Stream(ctx, 5) {
 //		if err != nil {
-//			log.Printf("Stream error: %v", err)
-//			break
+//			log.Fatal(err)
 //		}
 //		if result.Done {
-//			fmt.Println("Final Output:", result.Output) // Output: Finished counting to 5
+//			fmt.Println("Final:", result.Output)
 //		} else {
-//			fmt.Println("Stream Chunk:", result.Stream) // Outputs: 1, 2, 3, 4, 5
+//			fmt.Println("Chunk:", result.Chunk)
 //		}
 //	}
 func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn StreamingActionFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
@@ -745,33 +678,32 @@ func ListTools(g *Genkit) []AnyTool {
 	return tools
 }
 
-// DefineModel defines a custom model implementation, registers it as a
-// [Action] of type Model, and returns the concrete [Model].
+// DefineModel defines a custom model, registers it on g as an [Action] of type
+// [ActionTypeModel], and returns the [Model].
 //
-// name identifies the model (e.g. "myProvider/myModel"), opts describes what it
-// supports, and fn implements generation, streaming chunks through its callback.
-//
-// Config is the model's typed configuration; it is usually inferred from fn's
-// signature. See [NewModel] for how the request's config is
-// deserialized and validated.
-//
-// For models that don't need to be registered (e.g., for plugin development or
-// testing), use [NewModel] instead.
+// name identifies the model (e.g. "myProvider/myModel"), opts describes its
+// capabilities, and fn implements generation, streaming chunks through cb when
+// non-nil. Config is the model's typed configuration, usually inferred from fn
+// (see [NewModel] for config deserialization and validation). For unregistered
+// models (such as in plugins or tests), use [NewModel].
 //
 // Example:
 //
 //	echoModel := genkit.DefineModel(g, "custom/echo",
 //		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
-//		func(ctx context.Context, req *genkit.ModelRequest, cfg *echoConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+//		func(ctx context.Context, req *genkit.ModelRequest, cfg any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 //			text := req.Messages[len(req.Messages)-1].Text()
 //			if cb != nil {
-//				cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(text)}})
+//				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(text)}}); err != nil {
+//					return nil, err
+//				}
 //			}
 //			return &genkit.ModelResponse{
 //				Message:      genkit.NewModelTextMessage(text),
 //				FinishReason: genkit.FinishReasonStop,
 //			}, nil
-//		})
+//		},
+//	)
 func DefineModel[Config any](
 	g *Genkit,
 	name string,
@@ -783,19 +715,32 @@ func DefineModel[Config any](
 	return m
 }
 
-// DefineBackgroundModel defines a background model, registers it, and
-// returns the concrete [BackgroundModel].
+// DefineBackgroundModel defines a long-running model, registers it on g along
+// with its check (and optional cancel) actions, and returns the
+// [BackgroundModel]. Callers start operations with [GenerateOperation] and poll
+// them with [CheckModelOperation].
 //
-// The `name` is the identifier the model uses to request the background model. The `opts`
-// are the options for the background model. The `startFn` is the function that starts the background model.
-// The `checkFn` is the function that checks the status of the background model.
+// name identifies the model (e.g. "myProvider/videoGen"), startFn initiates an
+// operation, and checkFn returns its updated status. Set
+// [BackgroundModelOptions.Cancel] to support cancellation. Config is usually
+// inferred from startFn (see [NewModel] for config deserialization). For
+// unregistered background models, use [NewBackgroundModel].
 //
-// Config is the model's typed configuration; it is usually inferred from
-// startFn's signature. See [NewModel] for how the request's config is
-// deserialized and validated.
+// Example:
 //
-// For background models that don't need to be registered (e.g., for plugin
-// development), use [NewBackgroundModel] instead.
+//	genkit.DefineBackgroundModel(g, "custom/async",
+//		&genkit.BackgroundModelOptions{},
+//		func(ctx context.Context, req *genkit.ModelRequest, cfg any) (*genkit.ModelOperation, error) {
+//			return &genkit.ModelOperation{ID: "op-1", Done: false}, nil
+//		},
+//		func(ctx context.Context, op *genkit.ModelOperation) (*genkit.ModelOperation, error) {
+//			return &genkit.ModelOperation{
+//				ID:     op.ID,
+//				Done:   true,
+//				Output: &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ready")},
+//			}, nil
+//		},
+//	)
 func DefineBackgroundModel[Config any](
 	g *Genkit,
 	name string,
@@ -808,65 +753,30 @@ func DefineBackgroundModel[Config any](
 	return m
 }
 
-// DefineTool defines a tool that can be used by models during generation,
-// registers it as a [Action] of type Tool, and returns the concrete
-// [Tool].
-// Tools allow models to interact with external systems or perform specific computations.
+// DefineTool defines a tool that models can invoke during generation, registers
+// it on g as an [Action], and returns the [Tool].
 //
-// The `name` is the identifier the model uses to request the tool. The `description`
-// helps the model understand when to use the tool. The function `fn` implements
-// the tool's logic, taking a [context.Context] and an input of type `In`, and
-// returning an output of type `Out`. The input and output types determine the
-// `inputSchema` and `outputSchema` in the tool's definition, which guide the model
-// on how to provide input and interpret output.
+// name identifies the tool to the model and description tells the model when
+// to call it. In and Out determine the tool's input and output JSON schemas.
+// Inside fn, package [github.com/genkit-ai/genkit-go/v2/tool] provides runtime
+// verbs (tool.AttachParts, tool.SendChunk, tool.Fail).
 //
-// Inside fn, the verbs of package [github.com/genkit-ai/genkit-go/v2/tool]
-// act on the running call through ctx, for example to attach media to the
-// response or to stream progress.
-//
-// A tool that pauses generation to ask the caller something is defined with
-// [DefineResumableTool] instead, which hands it the caller's answer.
-//
-// For tools that don't need to be registered (e.g., dynamically created tools),
-// use [NewTool] instead.
-//
-// # Options
-//
-// An explicit schema stands in for a type parameter, so the input options
-// require In to be any and the output options require Out to be any; any
-// other type panics here.
-//
-//   - [WithInputSchema]: Provide a JSON schema for the input
-//   - [WithInputSchemaName]: Reference a pre-registered input schema by name
-//   - [WithInputType]: Derive the input schema from a Go value (prefer the In type parameter)
-//   - [WithOutputSchema]: Provide a JSON schema for the output
-//   - [WithOutputSchemaName]: Reference a pre-registered output schema by name
-//   - [WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
+// For tools that pause generation and resume with typed caller data, use
+// [DefineResumableTool]. For unregistered tools passed directly to [WithTools],
+// use [NewTool]. See [ToolOption] for available options.
 //
 // Example:
 //
-//	weatherTool := genkit.DefineTool(g, "getWeather", "Fetches the weather for a given city",
+//	weatherTool := genkit.DefineTool(g, "getWeather", "Fetches the weather for a city",
 //		func(ctx context.Context, city string) (string, error) {
-//			// In a real scenario, call a weather API
-//			log.Printf("Tool: Fetching weather for %s", city)
-//			if city == "Paris" {
-//				return "Sunny, 25°C", nil
-//			}
-//			return "Cloudy, 18°C", nil
+//			return "Sunny, 25°C", nil
 //		},
 //	)
 //
-//	// Use the tool in a generation request:
 //	resp, err := genkit.Generate(ctx, g,
-//		genkit.WithPrompt("What's the weather like in Paris?"),
-//		genkit.WithTools(weatherTool), // Make the tool available
-//		// Optionally use WithToolChoice(...)
+//		genkit.WithPrompt("What's the weather in Paris?"),
+//		genkit.WithTools(weatherTool),
 //	)
-//	if err != nil {
-//		log.Fatalf("Generate failed: %v", err)
-//	}
-//
-//	fmt.Println(resp.Text()) // Might output something like "The weather in Paris is Sunny, 25°C."
 func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
 	t := NewTool(name, description, fn, opts...)
 	registerAction(g, t)
@@ -874,40 +784,21 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 }
 
 // DefineResumableTool defines a tool that can pause generation to ask the
-// caller something and resume with the caller's answer, typed as Res,
-// registers it as a [Action] of type Tool, and returns the concrete
-// [ResumableTool].
+// caller for input and resume with the caller's answer (typed as Res),
+// registers it on g as an [Action], and returns the [ResumableTool].
 //
-// Unlike [DefineTool], the function receives a plain [context.Context] and a
-// third parameter for the resume payload: nil on the first call, and set to
-// what the caller sent when the tool is re-executed after an interrupt. Inside
-// the function, return [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] to
-// pause, with typed data if there is something to say about the pause. Res must
-// be a struct or a map with string keys, so that the payload serializes to a
-// JSON object; any other type panics here. The schema inferred from Res is
-// advertised on the tool's definition as the "resumeSchema" metadata. A
-// payload built as Res reaches the function as is; any other, such as one
-// that crossed the wire, is validated against that schema before the tool
-// re-executes, as the model's input is against In.
+// fn receives a third parameter for the resume payload: nil on the first call,
+// and set to the caller's answer on re-execution. Inside fn, return
+// [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] to pause. Res must
+// serialize to a JSON object (a struct or map with string keys), or definition
+// panics; its inferred schema is advertised under "resumeSchema" in
+// [ResumableTool.Definition] and validated on wire payloads.
 //
-// The caller claims the interrupted part with
-// [ResumableTool.Interrupted], which decodes the input to In,
-// then re-executes the tool with [InterruptedCall.Restart] or answers the
-// call outright with [InterruptedCall.Respond], and resumes generation
-// with [WithResume].
-//
-// # Options
-//
-// An explicit schema stands in for a type parameter, so the input options
-// require In to be any and the output options require Out to be any; any
-// other type panics here.
-//
-//   - [WithInputSchema]: Provide a JSON schema for the input
-//   - [WithInputSchemaName]: Reference a pre-registered input schema by name
-//   - [WithInputType]: Derive the input schema from a Go value (prefer the In type parameter)
-//   - [WithOutputSchema]: Provide a JSON schema for the output
-//   - [WithOutputSchemaName]: Reference a pre-registered output schema by name
-//   - [WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
+// Callers claim paused parts from [ModelResponse.Interrupts] using
+// [ResumableTool.Interrupted], resolve them with [InterruptedCall.Restart] or
+// [InterruptedCall.Respond], and resume generation via [WithResume]. For
+// unregistered resumable tools, use [NewResumableTool]. See [ToolOption] for
+// available options.
 //
 // Example:
 //
@@ -915,7 +806,6 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //		ToAccount string  `json:"toAccount"`
 //		Amount    float64 `json:"amount"`
 //	}
-//
 //	type Confirmation struct {
 //		Approved bool `json:"approved"`
 //	}
@@ -924,7 +814,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //		"Transfers money to another account.",
 //		func(ctx context.Context, input TransferInput, confirm *Confirmation) (string, error) {
 //			if confirm == nil && input.Amount > 100 {
-//				return "", tool.Interrupt(ctx, nil) // Pause; the input says what to approve.
+//				return "", tool.Interrupt(ctx, nil)
 //			}
 //			if confirm != nil && !confirm.Approved {
 //				return "Transfer cancelled.", nil
@@ -941,8 +831,6 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //	var parts []*genkit.Part
 //	for _, part := range resp.Interrupts() {
 //		if call, ok := transferMoney.Interrupted(part); ok {
-//			// Ask the person, then re-execute the tool with their answer. It
-//			// arrives as the tool's *Confirmation parameter.
 //			approved := askHuman(call.Input.Amount, call.Input.ToAccount)
 //			parts = append(parts, call.Restart(Confirmation{Approved: approved}))
 //		}
@@ -960,37 +848,22 @@ func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, 
 	return t
 }
 
-// DefineMiddleware registers a middleware descriptor with the Genkit instance
-// and returns the resulting [*MiddlewareDesc]. Registered middleware is
-// surfaced to the Dev UI and addressable by name for cross-runtime dispatch.
+// DefineMiddleware registers a middleware descriptor on g so it appears in the
+// Dev UI and can be dispatched by name from JSON (for example, .prompt files).
+// Plugins should instead return [NewMiddleware] descriptors from
+// [MiddlewarePlugin.Middlewares].
 //
-// This is the path for application code that declares its own middleware
-// directly. Plugins should instead construct descriptors with [NewMiddleware]
-// (no registration) and return them from [MiddlewarePlugin.Middlewares];
-// [Init] registers those descriptors during plugin setup.
-//
-// The `description` is a human-readable explanation shown in the Dev UI. The
-// `prototype` is a value of a type that implements [Middleware]. Its
-// [Middleware.Name] method supplies the registered name, and each
-// JSON-dispatched invocation copies it so unexported plugin-level state
-// carries into the call while the call's own config is unmarshalled over the
-// exported fields (see [Middleware] for what belongs where).
-//
-// For pure Go use, registration is not strictly required: passing a middleware
-// config directly to [WithUse] invokes its [Middleware.New] method on
-// the local fast path without a registry lookup. Registration is what makes
-// the middleware visible to the Dev UI and callable from other runtimes. For
-// ad-hoc one-off middleware that doesn't need Dev UI visibility, use
-// [MiddlewareFunc] instead of defining a type.
+// prototype supplies the registered name ([Middleware.Name]), the config schema,
+// and any unexported plugin-level state copied into each JSON-dispatched call
+// (see [Middleware]). Pure-Go callers may pass any [Middleware] directly to
+// [WithUse] without registering it, or use [MiddlewareFunc] for inline hooks.
 //
 // Example:
 //
 //	type Trace struct {
 //		Label string `json:"label,omitempty"`
 //	}
-//
 //	func (Trace) Name() string { return "mine/trace" }
-//
 //	func (t Trace) New(ctx context.Context) (*genkit.Hooks, error) {
 //		return &genkit.Hooks{
 //			WrapModel: func(ctx context.Context, p *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
@@ -1002,10 +875,7 @@ func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, 
 //		}, nil
 //	}
 //
-//	// Register so it appears in the Dev UI and can be called by name:
 //	genkit.DefineMiddleware(g, "logs model call latency", Trace{})
-//
-//	// Use it per-call:
 //	resp, err := genkit.Generate(ctx, g,
 //		genkit.WithPrompt("hello"),
 //		genkit.WithUse(Trace{Label: "debug"}),
@@ -1122,21 +992,27 @@ func DefineSchemaFor[T any](g *Genkit) {
 	defineSchemasFor(g, "genkit.DefineSchemaFor", v)
 }
 
-// DefineEmbedder defines a custom text embedding implementation,
-// registers it as a [Action] of type Embedder, and returns the concrete
-// [Embedder]. Embedders convert text documents or queries into
-// numerical vector representations (embeddings).
+// DefineEmbedder defines a custom embedder, registers it on g as an [Action]
+// of type [ActionTypeEmbedder], and returns the [Embedder]. Embedders convert
+// [Document] inputs into vector embeddings (see [Embed]).
 //
-// The `name` is the unique identifier for the embedder.
-// The `fn` function contains the logic to process an [EmbedRequest] (containing documents or a query)
-// and return an [EmbedResponse] (containing the corresponding embeddings).
+// name identifies the embedder (e.g. "myProvider/embed-v1") and fn processes
+// an [EmbedRequest] into an [EmbedResponse]. Config is usually inferred from
+// fn (see [NewEmbedder] for config deserialization). For unregistered
+// embedders, use [NewEmbedder].
 //
-// Config is the embedder's typed configuration; it is usually inferred from
-// fn's signature. See [NewEmbedder] for how the request's
-// options are deserialized.
+// Example:
 //
-// For embedders that don't need to be registered (e.g., for plugin development),
-// use [NewEmbedder] instead.
+//	embedder := genkit.DefineEmbedder(g, "custom/embed", nil,
+//		func(ctx context.Context, req *genkit.EmbedRequest, cfg any) (*genkit.EmbedResponse, error) {
+//			embeddings := make([]*genkit.Embedding, len(req.Input))
+//			for i := range req.Input {
+//				embeddings[i] = &genkit.Embedding{Embedding: []float32{0.1, 0.2, 0.3}}
+//			}
+//			return &genkit.EmbedResponse{Embeddings: embeddings}, nil
+//		},
+//	)
+//	resp, err := genkit.Embed(ctx, g, genkit.WithEmbedder(embedder), genkit.WithTextDocs("hello"))
 func DefineEmbedder[Config any](
 	g *Genkit,
 	name string,
@@ -1148,11 +1024,9 @@ func DefineEmbedder[Config any](
 	return e
 }
 
-// LookupPlugin retrieves a registered plugin instance by its name.
-// Plugins are registered during initialization via [WithPlugins].
-// It returns the plugin instance as `Plugin` if found, or `nil` otherwise.
-// The caller is responsible for type-asserting the returned value to the
-// specific plugin api.
+// LookupPlugin retrieves a registered [Plugin] by name, or nil if not found.
+// Plugins are registered during [Init] via [WithPlugins]. Type-assert the
+// returned value to access plugin-specific methods.
 func LookupPlugin(g *Genkit, name string) Plugin {
 	return g.reg.lookupPlugin(name)
 }
@@ -1186,24 +1060,24 @@ func loadPromptDirOS(g *Genkit, dir, namespace string) error {
 	return LoadPromptDirFromFS(g, os.DirFS(absPath), ".", namespace)
 }
 
-// DefinePartial wraps DefinePartial to register a partial template with the given name and source.
-// Partials can be referenced in templates with the syntax {{>partialName}}.
+// DefinePartial registers a reusable Dotprompt partial template under name.
+// Include it in prompt templates with {{>partialName}}.
+//
+// Example:
+//
+//	genkit.DefinePartial(g, "disclaimer", "Responses may contain mistakes.")
+//	// In a prompt template: "{{>disclaimer}}\nAnswer: {{question}}"
 func DefinePartial(g *Genkit, name string, source string) {
 	g.reg.registerPartial(name, source)
 }
 
-// DefineHelper wraps DefineHelper to register a helper function with the given name.
-// This allows for extending the templating capabilities with custom logic.
+// DefineHelper registers a custom Handlebars helper function under name for
+// use in Dotprompt templates.
 //
-// Example usage:
+// Example:
 //
-//	genkit.DefineHelper(g, "uppercase", func(s string) string {
-//		return strings.ToUpper(s)
-//	})
-//
-// In a template, you would use it as:
-//
-//	{{uppercase "hello"}} => "HELLO"
+//	genkit.DefineHelper(g, "uppercase", strings.ToUpper)
+//	// In a prompt template: {{uppercase name}}
 func DefineHelper(g *Genkit, name string, fn any) {
 	g.reg.registerHelper(name, fn)
 }
@@ -1255,17 +1129,23 @@ func DefineResource(g *Genkit, name, uri string, fn ResourceFunc, opts ...Resour
 }
 
 // DefineResourceTemplate defines a resource matching an RFC 6570 URI template
-// (for example "user://profile/{id}") and registers it with the Genkit
-// instance. Matched template variables are passed to fn in
-// [ResourceInput.Variables].
+// (for example "user://profile/{id}") and registers it on g. Matched template
+// variables are passed to fn in [ResourceInput.Variables].
 //
 // For unregistered template resources passed per call via [WithResources],
-// use [NewResourceTemplate].
+// use [NewResourceTemplate]. See [ResourceOption] for available options.
 //
-// # Options
+// Example:
 //
-//   - [WithDescription]: Set a human-readable description
-//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
+//	genkit.DefineResourceTemplate(g, "user-profile", "user://profile/{id}",
+//		func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+//			id := input.Variables["id"]
+//			return &genkit.ResourceOutput{
+//				Content: []*genkit.Part{genkit.NewTextPart("Profile for " + id)},
+//			}, nil
+//		},
+//		genkit.WithDescription("Looks up a user profile by ID"),
+//	)
 func DefineResourceTemplate(g *Genkit, name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
 	res := NewResourceTemplate(name, template, fn, opts...)
 	registerAction(g, res)
@@ -1299,23 +1179,22 @@ func Version() string {
 	return internal.Version
 }
 
-// Plugin is the interface implemented by types that extend Genkit's functionality.
-// Plugins are typically used to integrate external services like model providers,
-// vector databases, or monitoring tools.
-// They are registered and initialized via genkit.WithPlugins during genkit.Init.
+// Plugin is the interface implemented by types that extend Genkit's
+// functionality (such as model providers, MCP clients, or telemetry exporters).
+// Pass plugins to [Init] via [WithPlugins].
 //
 // A plugin that holds resources, such as connections or child processes,
 // releases them when Genkit shuts down by also implementing
-// Shutdown(context.Context) error, or io.Closer when it needs no deadline.
-// [Genkit.Shutdown] calls it on each initialized plugin, in the reverse of
-// the order they were initialized in, and so does an [Init] that fails
-// after the plugin was initialized.
+// Shutdown(context.Context) error, or [io.Closer] when it needs no deadline.
+// [Genkit.Shutdown] calls it on each initialized plugin in reverse
+// initialization order, and so does an [Init] that fails after the plugin
+// initialized.
 type Plugin interface {
-	// Name returns the unique identifier for the plugin.
-	// This name is used for registration and lookup.
+	// Name returns the unique identifier for the plugin, used for registration
+	// and [LookupPlugin].
 	Name() string
 	// Init initializes the plugin and returns the actions to register. It is
-	// called once during genkit.Init, which fails with any error it returns.
+	// called once during [Init], which fails with any error it returns.
 	// Report configuration problems, such as a missing API key, as errors.
 	// A plugin whose Init fails is not shut down: release anything it
 	// started before returning the error.
@@ -1326,9 +1205,9 @@ type Plugin interface {
 type DynamicPlugin interface {
 	Plugin
 	// ListActions returns descriptors of the actions the plugin can resolve
-	// to [AnyAction]s. It may call the provider's API, for example to list its
-	// models. When it returns an error, the descriptors it returns with the
-	// error are still listed, so a plugin can report a failed listing and
+	// to [AnyAction] values. It may call the provider's API, for example to list
+	// its models. When it returns an error, the descriptors returned alongside
+	// the error are still listed, so a plugin can report a failed listing and
 	// still describe the actions it knows without one.
 	ListActions(ctx context.Context) ([]ActionDesc, error)
 	// ResolveAction resolves an action type and ID to an [AnyAction]. id is the
@@ -1404,8 +1283,8 @@ var (
 
 	// ErrInputTypeMismatch means a prompt's input could not be interpreted as
 	// the type a content function declared, so the function was never called.
-	// The input may have come from [WithInput], the default recorded by
-	// [WithInputType], or the wire.
+	// The input may have come from [Prompt.Execute], [Prompt.Render], the
+	// default recorded by [WithInputType], or the wire.
 	ErrInputTypeMismatch = status.ErrInvalidArgument.Subtype("input type mismatch")
 
 	// ErrUnresolvedToolRequest means a resumed generation left an interrupted
