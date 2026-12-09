@@ -118,7 +118,9 @@ type txtarFile struct {
 	data []byte
 }
 
-// parseTxtarFile splits a txtar archive on "-- <name> --" header lines.
+// parseTxtarFile splits a txtar archive on "-- <name> --" header lines. As in
+// golang.org/x/tools/txtar, a marker needs a non-blank name, text before the
+// first marker is ignored, and each non-empty file ends with a newline.
 func parseTxtarFile(filename string) ([]txtarFile, error) {
 	raw, err := os.ReadFile(filename)
 	if err != nil {
@@ -136,13 +138,20 @@ func parseTxtarFile(filename string) ([]txtarFile, error) {
 		trimmed := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
 		if after, ok := bytes.CutPrefix(trimmed, []byte("-- ")); ok {
 			if name, ok := bytes.CutSuffix(after, []byte(" --")); ok {
-				files = append(files, txtarFile{name: strings.TrimSpace(string(name))})
-				curIdx = len(files) - 1
-				continue
+				if name := strings.TrimSpace(string(name)); name != "" {
+					files = append(files, txtarFile{name: name})
+					curIdx = len(files) - 1
+					continue
+				}
 			}
 		}
 		if curIdx >= 0 {
 			files[curIdx].data = append(files[curIdx].data, line...)
+		}
+	}
+	for i := range files {
+		if d := files[i].data; len(d) > 0 && d[len(d)-1] != '\n' {
+			files[i].data = append(d, '\n')
 		}
 	}
 	return files, nil
