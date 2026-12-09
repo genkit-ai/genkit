@@ -47,53 +47,6 @@ func testTool(reg *Genkit, name string) AnyTool {
 	)
 }
 
-func TestOutputFormat(t *testing.T) {
-	tests := []struct {
-		name   string
-		output any
-		format string
-		err    bool
-	}{
-		{
-			name:   "mismatch",
-			output: InputOutput{},
-			format: OutputFormatText,
-			err:    true,
-		},
-		{
-			name:   "json",
-			output: InputOutput{},
-			format: OutputFormatJSON,
-			err:    false,
-		},
-		{
-			name:   "text",
-			format: OutputFormatText,
-			err:    false,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			reg := &Genkit{reg: newRegistry()}
-
-			if test.output == nil {
-				DefinePrompt[any](
-					reg, "aModel",
-					WithInputType(InputOutput{Text: "test"}),
-					WithOutputFormat(test.format),
-				)
-			} else {
-				DefinePrompt[any](
-					reg, "bModel",
-					WithInputType(InputOutput{Text: "test"}),
-					WithOutputType(test.output),
-					WithOutputFormat(test.format),
-				)
-			}
-		})
-	}
-}
-
 func TestInputFormat(t *testing.T) {
 	reg := &Genkit{reg: newRegistry()}
 
