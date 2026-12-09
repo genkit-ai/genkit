@@ -29,18 +29,15 @@ import {
   GenerateRequest,
   GenerateResponseChunkData,
   GenerateResponseData,
-  GenerationCommonConfigDescriptions,
-  GenerationCommonConfigSchema,
   MessageData,
   ModelAction,
   ModelInfo,
-  ModelMiddleware,
   ModelReference,
   getBasicUsageStats,
   modelRef,
 } from 'genkit/model';
-import { downloadRequestMedia } from 'genkit/model/middleware';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   fromGeminiCandidate,
   toGeminiFunctionModeEnum,
@@ -51,6 +48,7 @@ import {
 import {
   applyLatLngToGoogleMapsTools,
   createInteractionChunkConverter,
+  ensureToolIds,
   fromInteractionSync,
   mergeStreamedAudio,
   selectInteractionInput,
@@ -94,12 +92,14 @@ import {
   VertexPluginOptions,
 } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   calculateRequestOptions,
   checkModelName,
   cleanSchema,
   extractVersion,
   modelName,
   toInteractionsClientOptions,
+  type PluginNamespace,
 } from './utils.js';
 
 export const SafetySettingsSchema = z
@@ -143,8 +143,8 @@ const VertexRetrievalSchema = z
               'locations/{location}/collections/default_collection/dataStores/{data_store}".'
           ),
       })
-      .describe('Vertex AI Search data store details')
-      .passthrough(),
+      .passthrough()
+      .describe('Vertex AI Search data store details'),
     disableAttribution: z
       .boolean()
       .describe(
@@ -171,7 +171,46 @@ const GoogleSearchRetrievalSchema = z
  * Zod schema of Gemini model options.
  * Please refer to: https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference#generationconfig, for further information.
  */
-export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
+export const GeminiConfigSchema = z.looseObject({
+  version: z
+    .string()
+    .describe('A specific version of a model family, e.g. `gemini-3.6-flash`.')
+    .optional(),
+  temperature: z
+    .number()
+    .min(0.0)
+    .max(2.0)
+    .describe(
+      'Controls the degree of randomness in token selection. A lower value is ' +
+        'good for a more predictable response. A higher value leads to more ' +
+        'diverse or unexpected results. The default value is 1.0.'
+    )
+    .optional(),
+  maxOutputTokens: z
+    .number()
+    .describe('The maximum number of tokens to include in the response.')
+    .optional(),
+  topK: z
+    .number()
+    .describe('The maximum number of tokens to consider when sampling.')
+    .optional(),
+  topP: z
+    .number()
+    .min(0)
+    .max(1.0)
+    .describe(
+      'Decides how many possible words to consider. A higher value means ' +
+        'that the model looks at more possible words, even the less likely ' +
+        'ones, which makes the generated text more diverse. The default value is 0.95.'
+    )
+    .optional(),
+  stopSequences: z
+    .array(z.string())
+    .max(5)
+    .describe(
+      'Set of character sequences (up to 5) that will stop output generation.'
+    )
+    .optional(),
   apiKey: z
     .string()
     .describe('Overrides the plugin-configured API key, if specified.')
@@ -183,26 +222,9 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
     )
     .optional(),
   labels: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe('Key-value labels to attach to the request for cost tracking.'),
-  temperature: z
-    .number()
-    .min(0.0)
-    .max(2.0)
-    .describe(
-      GenerationCommonConfigDescriptions.temperature +
-        ' The default value is 1.0.'
-    )
-    .optional(),
-  topP: z
-    .number()
-    .min(0)
-    .max(1.0)
-    .describe(
-      GenerationCommonConfigDescriptions.topP + ' The default value is 0.95.'
-    )
-    .optional(),
   location: z
     .string()
     .describe('Google Cloud region e.g. us-central1.')
@@ -324,6 +346,7 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
        */
       streamFunctionCallArguments: z.boolean().optional(),
     })
+    .passthrough()
     .describe(
       'Controls how the model uses the provided tools (function declarations). ' +
         'With AUTO (Default) mode, the model decides whether to generate a ' +
@@ -332,7 +355,6 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
         'predict a function call and guarantee function schema adherence. ' +
         'With NONE, the model is prohibited from making function calls.'
     )
-    .passthrough()
     .optional(),
   /**
    * Retrieval config for search grounding and maps grounding
@@ -390,17 +412,19 @@ export const GeminiConfigSchema = GenerationCommonConfigSchema.extend({
         )
         .optional(),
       thinkingLevel: z
-        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'])
+        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
         .describe(
-          'For Gemini 3.0 - Indicates the thinking level. A higher level ' +
-            'is associated with more detailed thinking, which is needed for solving ' +
-            'more complex tasks.'
+          'For Gemini 3.0 and later - Indicates the thinking level. A higher ' +
+            'level is associated with more detailed thinking, which is needed ' +
+            'for solving more complex tasks. Supported levels depend on the ' +
+            'model (e.g. XHIGH on gemini-4-neon and gemini-4-hydrogen; no ' +
+            'MINIMAL on Gemini 4 models).'
         )
         .optional(),
     })
     .passthrough()
     .optional(),
-}).passthrough();
+});
 export type GeminiConfigSchemaType = typeof GeminiConfigSchema;
 /**
  * Gemini model configuration options.
@@ -434,7 +458,7 @@ export type GeminiConfigSchemaType = typeof GeminiConfigSchema;
  *   }
  * ```
  */
-export type GeminiConfig = z.infer<GeminiConfigSchemaType>;
+export type GeminiConfig = InferOutput<GeminiConfigSchemaType>;
 
 export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
   imageConfig: z
@@ -457,9 +481,9 @@ export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
     })
     .passthrough()
     .optional(),
-}).passthrough();
+});
 export type GeminiImageConfigSchemaType = typeof GeminiImageConfigSchema;
-export type GeminiImageConfig = z.infer<GeminiImageConfigSchemaType>;
+export type GeminiImageConfig = InferOutput<GeminiImageConfigSchemaType>;
 
 const VoiceConfigSchema = z
   .object({
@@ -515,11 +539,11 @@ const VoiceConfigSchema = z
       .passthrough()
       .optional(),
   })
+  .passthrough()
   .describe(
     'Configuration for the voice to use: `voice`, or `prebuiltVoiceConfig` ' +
       '(the googleAI shape)'
-  )
-  .passthrough();
+  );
 
 export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
   speechConfig: z
@@ -534,22 +558,22 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
                   speaker: z.string().describe('Name of the speaker to use'),
                   voiceConfig: VoiceConfigSchema,
                 })
+                .passthrough()
                 .describe(
                   'Configuration for a single speaker in a multi speaker setup'
                 )
-                .passthrough()
             )
             .describe(
               'Configuration for the two speaker voices. Each text part must ' +
                 'name its speaker in `metadata.speechMetadata.speaker`.'
             ),
         })
-        .describe('Configuration for multi-speaker setup')
         .passthrough()
+        .describe('Configuration for multi-speaker setup')
         .optional(),
     })
-    .describe('Speech generation config')
     .passthrough()
+    .describe('Speech generation config')
     .optional(),
   audioFormat: z
     .object({
@@ -565,12 +589,12 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
         )
         .optional(),
     })
-    .describe('Format of the generated audio.')
     .passthrough()
+    .describe('Format of the generated audio.')
     .optional(),
-}).passthrough();
+});
 export type GeminiTtsConfigSchemaType = typeof GeminiTtsConfigSchema;
-export type GeminiTtsConfig = z.infer<GeminiTtsConfigSchemaType>;
+export type GeminiTtsConfig = InferOutput<GeminiTtsConfigSchemaType>;
 
 // Gemini Omni (video generation). The fields follow the platform's
 // Interactions `VideoResponseFormat` and the Omni guide's `video_config`.
@@ -612,9 +636,18 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
             'delivery is "uri".'
         )
         .optional(),
+      duration: z
+        .string()
+        .describe(
+          'Length of the generated video in whole seconds, e.g. "8s". ' +
+            'Defaults to 10s. Supported range depends on the model ' +
+            '(gemini-omni-1.2-flash: 3s to 15s, 3s to 10s for first and last ' +
+            'frame interpolation and extension).'
+        )
+        .optional(),
     })
-    .describe('Format of the generated video.')
     .passthrough()
+    .describe('Format of the generated video.')
     .optional(),
   videoConfig: z
     .object({
@@ -635,12 +668,12 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
         )
         .optional(),
     })
-    .describe('Video generation settings.')
     .passthrough()
+    .describe('Video generation settings.')
     .optional(),
-}).passthrough();
+});
 export type GeminiVideoConfigSchemaType = typeof GeminiVideoConfigSchema;
-export type GeminiVideoConfig = z.infer<GeminiVideoConfigSchemaType>;
+export type GeminiVideoConfig = InferOutput<GeminiVideoConfigSchemaType>;
 
 // This contains all the Gemini config schema types
 type ConfigSchemaType =
@@ -648,7 +681,7 @@ type ConfigSchemaType =
   | GeminiImageConfigSchemaType
   | GeminiTtsConfigSchemaType
   | GeminiVideoConfigSchemaType;
-type ConfigSchema = z.infer<ConfigSchemaType>;
+type ConfigSchema = InferOutput<ConfigSchemaType>;
 
 /** Whether each known model uses the Interactions API (see `usesInteractions`). */
 const modelInteractionsMap = new Map<string, boolean>();
@@ -661,8 +694,9 @@ function commonRef(
 ): ModelReference<ConfigSchemaType> {
   modelInteractionsMap.set(name, useInteractions);
 
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
     info: info ?? {
       supports: {
@@ -722,6 +756,15 @@ const GENERIC_VIDEO_MODEL = commonRef(
 // googleAI plugin) and models whose docs page says the Interactions API isn't
 // supported.
 export const KNOWN_GEMINI_MODELS = {
+  'gemini-4-carbon': commonRef('gemini-4-carbon'),
+  // Allowlist only.
+  'gemini-4-carbon-cyber-permissive': commonRef(
+    'gemini-4-carbon-cyber-permissive'
+  ),
+  'gemini-4-neon': commonRef('gemini-4-neon'),
+  // Allowlist only.
+  'gemini-4-neon-cyber-permissive': commonRef('gemini-4-neon-cyber-permissive'),
+  'gemini-4-hydrogen': commonRef('gemini-4-hydrogen'),
   'gemini-4-argon': commonRef('gemini-4-argon'),
   // Allowlist only.
   'gemini-4-argon-cyber-permissive': commonRef(
@@ -849,6 +892,11 @@ export function isTTSModelName(value?: string): value is TTSModelName {
 
 // Omni video models use the Interactions API.
 export const KNOWN_VIDEO_MODELS = {
+  'gemini-omni-1.2-flash': commonRef(
+    'gemini-omni-1.2-flash',
+    { ...GENERIC_VIDEO_MODEL.info },
+    GeminiVideoConfigSchema
+  ),
   'gemini-omni-1.1-flash-preview': commonRef(
     'gemini-omni-1.1-flash-preview',
     { ...GENERIC_VIDEO_MODEL.info },
@@ -882,7 +930,8 @@ export type KnownModels = keyof typeof KNOWN_MODELS;
 // - 'legacy': not deprecated, but no longer offered to new projects.
 // Remove a model once the server returns 404 for it.
 const HIDDEN_MODELS = {
-  // Retirement date Oct 20 2026; kept until the server stops serving them.
+  // Retirement date Oct 20 2026, but still answering on Nov 30 2026; kept
+  // until the server stops serving them.
   // They aren't on the Interactions API, so they must stay listed (`false`):
   // unlisted names would be sent to the Interactions API.
   'gemini-2.5-pro': commonRef(
@@ -932,17 +981,24 @@ function usesInteractions(modelVersion: string): boolean {
 
 export function model(
   version: string,
-  config: ConfigSchema = {}
+  config: ConfigSchema = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
-    return ALL_MODELS[name].withConfig(config);
+    const known = ALL_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   if (isImageModelName(name)) {
     return modelRef({
-      name: `vertexai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiImageConfigSchema,
       info: { ...GENERIC_IMAGE_MODEL.info },
@@ -951,7 +1007,7 @@ export function model(
 
   if (isVideoModelName(name)) {
     return modelRef({
-      name: `vertexai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiVideoConfigSchema,
       info: { ...GENERIC_VIDEO_MODEL.info },
@@ -960,7 +1016,7 @@ export function model(
 
   if (isTTSModelName(name)) {
     return modelRef({
-      name: `vertexai/${name}`,
+      name: `${namespace}/${name}`,
       config,
       configSchema: GeminiTtsConfigSchema,
       info: { ...GENERIC_TTS_MODEL.info },
@@ -968,7 +1024,7 @@ export function model(
   }
 
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: GeminiConfigSchema,
     info: {
@@ -977,7 +1033,10 @@ export function model(
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
   const KNOWN_DECOMISSIONED_MODELS = [
     'gemini-pro-vision',
     'gemini-pro',
@@ -995,7 +1054,7 @@ export function listActions(models: Model[]): ActionMetadata[] {
         !KNOWN_DECOMISSIONED_MODELS.includes(modelName(m.name) || '')
     )
     .map((m) => {
-      const ref = model(m.name);
+      const ref = model(m.name, {}, namespace);
       return modelActionMetadata({
         name: ref.name,
         info: ref.info,
@@ -1006,10 +1065,11 @@ export function listActions(models: Model[]): ActionMetadata[] {
 
 export function listKnownModels(
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ) {
   return Object.keys(ALL_MODELS).map((name) =>
-    defineModel(name, clientOptions, pluginOptions)
+    defineModel(name, clientOptions, pluginOptions, namespace)
   );
 }
 
@@ -1291,7 +1351,11 @@ async function generateWithInteractions(params: {
     tools: tools.length ? tools : undefined,
     generation_config: generationConfig,
     stream: params.streamingRequested,
-    input: withoutUnsupportedResentSteps(toInteractionSteps(messages)),
+    // Tool requests/responses without a ref (e.g. a history saved from
+    // generateContent) get IDs: the API rejects empty ones (400).
+    input: withoutUnsupportedResentSteps(
+      toInteractionSteps(ensureToolIds(messages))
+    ),
     store,
     safety_settings: toInteractionSafetySettings(safetySettings),
     labels: toGeminiLabels(labels),
@@ -1359,38 +1423,15 @@ async function generateWithInteractions(params: {
 export function defineModel(
   name: string,
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction {
-  const ref = model(name);
-  const middlewares: ModelMiddleware[] = [];
-  if (ref.info?.supports?.media) {
-    // the gemini api doesn't support downloading media from http(s)
-    middlewares.push(
-      downloadRequestMedia({
-        maxBytes: 1024 * 1024 * 20,
-        filter: (part) => {
-          try {
-            const url = new URL(part.media.url);
-            if (
-              // Gemini can handle these URLs
-              ['www.youtube.com', 'youtube.com', 'youtu.be'].includes(
-                url.hostname
-              )
-            )
-              return false;
-          } catch {}
-          return true;
-        },
-      })
-    );
-  }
-
+  const ref = model(name, {}, namespace);
   return pluginModel(
     {
       name: ref.name,
       ...ref.info,
       configSchema: ref.configSchema,
-      use: middlewares,
     },
     async (request, { streamingRequested, sendChunk, abortSignal }) => {
       let clientOpt = { ...clientOptions, signal: abortSignal };
@@ -1617,7 +1658,7 @@ export function defineModel(
 
         const chunks: CandidateData[] = [];
         for await (const item of result.stream) {
-          (item as GenerateContentResponse).candidates?.forEach((candidate) => {
+          item.candidates?.forEach((candidate) => {
             const c = fromGeminiCandidate(candidate, chunks);
             chunks.push(c);
             sendChunk({
@@ -1657,7 +1698,7 @@ export function defineModel(
 
       return {
         candidates: candidateData,
-        custom: response,
+        raw: response,
         usage: {
           ...getBasicUsageStats(request.messages, candidateData),
           inputTokens: response.usageMetadata?.promptTokenCount,

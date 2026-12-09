@@ -294,12 +294,12 @@ func TestDefineModelRejectsBackgroundModel(t *testing.T) {
 	ga := &GoogleAI{}
 	g := genkit.Init(context.Background(), genkit.WithPlugins(ga))
 
-	if _, err := ga.DefineModel(g, veo31GeneratePreview, nil); err == nil {
-		t.Errorf("DefineModel(%q) = nil error, want it refused as a background model", veo31GeneratePreview)
+	if _, err := ga.DefineModel(g, veo31Generate001, nil); err == nil {
+		t.Errorf("DefineModel(%q) = nil error, want it refused as a background model", veo31Generate001)
 	}
 	opts := &ai.ModelOptions{Label: "Test model", Supports: &ai.ModelSupports{Multiturn: true}}
-	if _, err := ga.DefineModel(g, veo31GeneratePreview, opts); err == nil {
-		t.Errorf("DefineModel(%q, opts) = nil error, want the modality checked before opts", veo31GeneratePreview)
+	if _, err := ga.DefineModel(g, veo31Generate001, opts); err == nil {
+		t.Errorf("DefineModel(%q, opts) = nil error, want the modality checked before opts", veo31Generate001)
 	}
 }
 

@@ -94,7 +94,9 @@ ai.defineFlow(
       personality,
     });
     for await (const chunk of stream) {
-      sendChunk(chunk.content[0]?.text!);
+      if (chunk.text) {
+        sendChunk(chunk.text);
+      }
     }
     return (await response).text;
   }

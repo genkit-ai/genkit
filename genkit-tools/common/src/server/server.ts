@@ -68,12 +68,12 @@ class PushableAsyncIterable<T> implements AsyncIterable<T> {
     };
   }
 
-  next(): Promise<IteratorResult<T>> {
+  next(): Promise<IteratorResult<T, undefined>> {
     if (this.queue.length > 0) {
       return Promise.resolve({ value: this.queue.shift()!, done: false });
     }
     if (this.closed) {
-      return Promise.resolve({ value: undefined as any, done: true });
+      return Promise.resolve({ value: undefined, done: true });
     }
     return new Promise((resolve) => this.resolvers.push(resolve));
   }
@@ -90,12 +90,12 @@ class PushableAsyncIterable<T> implements AsyncIterable<T> {
   close() {
     this.closed = true;
     while (this.resolvers.length > 0) {
-      this.resolvers.shift()!({ value: undefined as any, done: true });
+      this.resolvers.shift()!({ value: undefined, done: true });
     }
   }
 }
 
-const activeInputStreams = new Map<string, PushableAsyncIterable<any>>();
+const activeInputStreams = new Map<string, PushableAsyncIterable<unknown>>();
 
 const loggedExpressRoute = (routeName: string, projectRuntime?: string) => {
   return (
@@ -147,7 +147,6 @@ export function startServer(
   host: string = DEFAULT_HOST
 ) {
   const projectRuntime = detectRuntimeSync(manager.projectRoot) || 'unknown';
-  let server: Server;
   const app = express();
 
   app.use(
@@ -159,7 +158,7 @@ export function startServer(
   );
 
   // Download UI assets from public GCS bucket and serve locally
-  downloadAndExtractUiAssets({
+  void downloadAndExtractUiAssets({
     fileUrl: UI_ASSETS_ZIP_GCS_PATH,
     extractPath: UI_ASSETS_ROOT,
     zipFileName: UI_ASSETS_ZIP_FILE_NAME,
@@ -233,7 +232,7 @@ export function startServer(
         res.flushHeaders();
       }
 
-      let inputStream: PushableAsyncIterable<any> | undefined;
+      let inputStream: PushableAsyncIterable<unknown> | undefined;
       const bidi = req.query.bidi === 'true';
       if (bidi) {
         inputStream = new PushableAsyncIterable();
@@ -392,12 +391,12 @@ export function startServer(
   };
   app.use(errorHandler);
 
-  server = app.listen(port, host, async () => {
+  const server: Server = app.listen(port, host, () => {
     const uiUrl = 'http://localhost:' + port;
     const projectRoot = manager.projectRoot;
     logger.info(`${clc.green(clc.bold('Project root:'))} ${projectRoot}`);
     logger.info(`${clc.green(clc.bold('Genkit Developer UI:'))} ${uiUrl}`);
-    await writeToolsInfoFile(uiUrl, projectRoot);
+    void writeToolsInfoFile(uiUrl, projectRoot);
   });
 
   return new Promise<void>((resolve) => {

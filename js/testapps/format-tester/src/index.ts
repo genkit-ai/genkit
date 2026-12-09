@@ -25,7 +25,7 @@ const ai = genkit({
   plugins: [
     googleAI(),
     vertexAI({
-      location: 'us-east5',
+      location: 'global',
     }),
     vertexModelGarden({
       location: 'us-east5',
@@ -136,7 +136,7 @@ const prompts: Record<string, GenerateOptions> = {
   },
 };
 
-const flows: Flow<z.ZodString, z.ZodTypeAny>[] = [];
+const flows: Flow<z.ZodString>[] = [];
 for (const format in prompts) {
   flows.push(formatFlow(format, prompts[format]));
 }
@@ -144,10 +144,10 @@ for (const format in prompts) {
 let models = process.argv.slice(2);
 if (!models.length) {
   models = [
-    'vertexai/gemini-2.5-pro',
-    'vertexai/gemini-2.5-flash',
-    'googleai/gemini-2.5-pro',
-    'googleai/gemini-2.5-flash',
+    'vertexai/gemini-4-carbon',
+    'vertexai/gemini-4-hydrogen',
+    'googleai/gemini-4-carbon',
+    'googleai/gemini-4-hydrogen',
   ];
 }
 

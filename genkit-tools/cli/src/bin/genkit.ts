@@ -18,8 +18,13 @@
 /** Shim wrapper for genkit CLI */
 
 import { startCLI } from '../cli.js';
+import { flushStdio } from '../utils/output.js';
 
 void (async () => {
-  await startCLI();
+  try {
+    await startCLI();
+  } finally {
+    await flushStdio();
+  }
   process.exit();
 })();

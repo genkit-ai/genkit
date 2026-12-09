@@ -24,7 +24,7 @@ import {
   StatusName,
   StatusNameSchema,
   getClientHeader as defaultGetClientHeader,
-  z,
+  type GenkitSchema,
 } from 'genkit';
 import { logger } from 'genkit/logging';
 import { GenerateRequest } from 'genkit/model';
@@ -139,10 +139,23 @@ export function stringTruncator(key: string, value: unknown): unknown {
  * Gets the un-prefixed model name from a modelReference
  */
 export function extractVersion(
-  model: ModelReference<z.ZodTypeAny> | EmbedderReference<z.ZodTypeAny>
+  model: ModelReference<GenkitSchema> | EmbedderReference<GenkitSchema>
 ): string {
   return model.version ? model.version : checkModelName(model.name);
 }
+
+/**
+ * The namespaces model and embedder actions can be registered under.
+ * `modelName` strips each of them (the prefixes below are built from this
+ * list), so the model version can be read back from an action name.
+ */
+const PLUGIN_NAMESPACES = ['googleai', 'vertexai', 'googlegenai'] as const;
+export type PluginNamespace = (typeof PLUGIN_NAMESPACES)[number];
+
+const PREFIXES_TO_REMOVE = new RegExp(
+  `(background-model|models?|embedders|${PLUGIN_NAMESPACES.join('|')})/`,
+  'g'
+);
 
 /**
  * Gets the model name without certain prefixes..
@@ -152,11 +165,7 @@ export function extractVersion(
  */
 export function modelName(name?: string): string | undefined {
   if (!name) return name;
-
-  // Remove any of these prefixes:
-  const prefixesToRemove =
-    /background-model\/|model\/|models\/|embedders\/|googleai\/|vertexai\//g;
-  return name.replace(prefixesToRemove, '');
+  return name.replace(PREFIXES_TO_REMOVE, '');
 }
 
 /**
@@ -488,6 +497,18 @@ export function interactionErrorCodeToGenkitStatus(
 }
 
 /**
+ * Unwraps an error body sent as a one-element JSON array. The Interactions API
+ * sometimes wraps its error that way: a bad API key gives
+ * `[{"error": {"code": 400, "message": "API key not valid. ..."}}]` (seen
+ * with the Dart plugin, Nov 2026). Anything else is returned as is.
+ *
+ * @param json A parsed error body.
+ */
+export function unwrapErrorBody(json: unknown): unknown {
+  return Array.isArray(json) && json.length === 1 ? json[0] : json;
+}
+
+/**
  * Builds an error for leftover, unparsed Interactions stream text. When the
  * model is overloaded (or otherwise fails), the API may return a plain JSON
  * error body (e.g. `{"error":{"code":"service_unavailable","message":"..."}}`)
@@ -500,13 +521,9 @@ export function interactionErrorCodeToGenkitStatus(
  */
 export function parseInteractionStreamErrorText(text: string): Error {
   try {
-    const json = JSON.parse(text);
-    const apiError = json?.error;
-    if (
-      apiError &&
-      typeof apiError === 'object' &&
-      (apiError.code || apiError.status)
-    ) {
+    const json = unwrapErrorBody(JSON.parse(text));
+    const apiError = isObject(json) ? json.error : undefined;
+    if (isObject(apiError) && (apiError.code || apiError.status)) {
       // Prefer an explicit Google-style `status` if present, otherwise map the
       // Interactions `code`.
       const parsedStatus = StatusNameSchema.safeParse(apiError.status);
@@ -920,10 +937,29 @@ export function isStringArray(values: unknown[]): values is string[] {
 /** Hints for config fields the Interactions API doesn't support. */
 const DROPPED_CONFIG_FIELD_HINTS: Record<string, string> = {
   'thinkingConfig.thinkingBudget':
-    " Use thinkingConfig.thinkingLevel ('LOW' | 'MEDIUM' | 'HIGH') instead.",
+    " Use thinkingConfig.thinkingLevel ('LOW' | 'MEDIUM' | 'HIGH', or " +
+    "'XHIGH' where the model supports it) instead.",
   'functionCallingConfig.allowedFunctionNames':
     " It only applies with mode 'ANY' or 'VALIDATED'.",
 };
+
+/**
+ * Config fields with their own warning text (instead of "<field> is not
+ * supported by '<model>' and was ignored.").
+ */
+const DROPPED_CONFIG_FIELD_MESSAGES: Record<string, (model: string) => string> =
+  {
+    // generateContent turned thinking off with a budget of 0. Not mapped to a
+    // level: the lowest level differs per model (MINIMAL isn't accepted by
+    // every model, LOW would raise thinking on models that default lower),
+    // and some models can't turn thinking off at all.
+    'thinkingConfig.thinkingBudget: 0': (model) =>
+      `thinkingConfig.thinkingBudget: 0 (thinking off) was ignored: ` +
+      `'${model}' can't turn thinking off (the Interactions API has no ` +
+      'thinking budget). For the least thinking, set ' +
+      "thinkingConfig.thinkingLevel to the model's lowest level ('LOW', or " +
+      "'MINIMAL' where the model supports it).",
+  };
 
 /** `model:field` pairs that have already been warned about. */
 const warnedDroppedConfigFields = new Set<string>();
@@ -936,9 +972,12 @@ export function warnDroppedConfigField(model: string, field: string) {
   const key = `${model}:${field}`;
   if (warnedDroppedConfigFields.has(key)) return;
   warnedDroppedConfigFields.add(key);
+  const message = DROPPED_CONFIG_FIELD_MESSAGES[field];
   logger.warn(
-    `${field} is not supported by '${model}' and was ignored.` +
-      (DROPPED_CONFIG_FIELD_HINTS[field] ?? '')
+    message
+      ? message(model)
+      : `${field} is not supported by '${model}' and was ignored.` +
+          (DROPPED_CONFIG_FIELD_HINTS[field] ?? '')
   );
 }
 
@@ -978,10 +1017,9 @@ export function parseStreamErrorText(text: string): Error {
     ) {
       // Coerce `code` to a number so a stringified code (e.g. "503") still maps.
       const rawCode = Number(apiError.code);
-      const status: StatusName = StatusNameSchema.safeParse(apiError.status)
-        .success
-        ? (apiError.status as StatusName)
-        : httpStatusToGenkitStatus(isNaN(rawCode) ? undefined : rawCode);
+      const status: StatusName =
+        StatusNameSchema.safeParse(apiError.status).data ??
+        httpStatusToGenkitStatus(isNaN(rawCode) ? undefined : rawCode);
       const message =
         typeof apiError.message === 'string'
           ? apiError.message
@@ -1256,7 +1294,7 @@ function aggregateResponses(
         }
 
         for (const part of candidate.content.parts) {
-          const newPart: Partial<Part> = {};
+          const newPart: Part = {};
 
           // Instead of iterating over the keys in the Object, which might
           // Contain new, unsupported things, we iterate over the PART_KEYS
@@ -1292,7 +1330,7 @@ function aggregateResponses(
           if (Object.keys(newPart).length === 0) {
             newPart.text = '';
           }
-          aggregatedCandidate.content.parts.push(newPart as Part);
+          aggregatedCandidate.content.parts.push(newPart);
         }
       }
     }
@@ -1317,17 +1355,15 @@ function aggregateMetadata<K extends keyof GenerateContentCandidate>(
     return;
   }
 
-  if (isObject(chunkObj)) {
-    const chunkRecord = chunkObj as Record<string, unknown>;
-    const aggRecord = aggObj as Record<string, unknown>;
-    for (const k of Object.keys(chunkRecord)) {
-      if (Array.isArray(aggRecord[k]) && Array.isArray(chunkRecord[k])) {
-        aggRecord[k] = (aggRecord[k] as unknown[]).concat(
-          chunkRecord[k] as unknown[]
-        );
+  if (isObject(chunkObj) && isObject(aggObj)) {
+    for (const k of Object.keys(chunkObj)) {
+      const aggValue = aggObj[k];
+      const chunkValue = chunkObj[k];
+      if (Array.isArray(aggValue) && Array.isArray(chunkValue)) {
+        aggObj[k] = aggValue.concat(chunkValue);
       } else {
         // last one wins, also handles only one being an array.
-        aggRecord[k] = chunkRecord[k] ?? aggRecord[k];
+        aggObj[k] = chunkValue ?? aggValue;
       }
     }
   }
@@ -1425,20 +1461,19 @@ export function convertObjectKeysToSnakeCase(
 export function convertObjectKeysToSnakeCase(obj: unknown): unknown;
 
 export function convertObjectKeysToSnakeCase(obj: unknown): unknown {
-  if (typeof obj !== 'object' || obj === null) {
-    return obj;
-  }
-
   if (Array.isArray(obj)) {
     return obj.map((item) => convertObjectKeysToSnakeCase(item));
   }
 
-  const objRecord = obj as Record<string, unknown>;
+  if (!isObject(obj)) {
+    return obj;
+  }
+
   const newObj: Record<string, unknown> = {};
-  for (const key in objRecord) {
-    if (Object.prototype.hasOwnProperty.call(objRecord, key)) {
+  for (const key in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, key)) {
       const snakeCaseKey = camelToSnakeCase(key);
-      newObj[snakeCaseKey] = convertObjectKeysToSnakeCase(objRecord[key]);
+      newObj[snakeCaseKey] = convertObjectKeysToSnakeCase(obj[key]);
     }
   }
   return newObj;
@@ -1447,6 +1482,24 @@ export function convertObjectKeysToSnakeCase(obj: unknown): unknown {
 export function toSnakeCaseObj(val: unknown): Record<string, unknown> {
   const snakeVal = convertObjectKeysToSnakeCase(val);
   return isObject(snakeVal) ? snakeVal : {};
+}
+
+/**
+ * Converts only the top-level keys of an object to snake_case; values,
+ * including nested objects, are kept as they are. For objects whose own
+ * keys are API field names but whose values can hold keys chosen by the
+ * user (e.g. HTTP header names, a JSON schema's property names), which
+ * must be sent unchanged. A non-object gives `{}`.
+ */
+export function toSnakeCaseKeys(val: unknown): Record<string, unknown> {
+  if (!isObject(val)) {
+    return {};
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(val)) {
+    result[camelToSnakeCase(key)] = value;
+  }
+  return result;
 }
 
 /**

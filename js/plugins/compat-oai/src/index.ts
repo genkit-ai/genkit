@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 import { ActionMetadata } from 'genkit';
-import { ResolvableAction, genkitPluginV2 } from 'genkit/plugin';
+import { ResolvableAction, genkitPlugin } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI, { type ClientOptions } from 'openai';
 import { compatOaiModelRef, defineCompatOpenAIModel } from './model.js';
@@ -31,7 +31,10 @@ export {
   type SpeechRequestBuilder,
   type TranscriptionRequestBuilder,
 } from './audio.js';
-export { defineCompatOpenAIEmbedder } from './embedder.js';
+export {
+  defineCompatOpenAIEmbedder,
+  type EmbedderRequestBuilder,
+} from './embedder.js';
 export {
   ImageGenerationCommonConfigSchema,
   compatOaiImageModelRef,
@@ -43,7 +46,9 @@ export {
   compatOaiModelRef,
   defineCompatOpenAIModel,
   openAIModelRunner,
+  type ErrorStatusClassifier,
   type ModelRequestBuilder,
+  type ModelRunnerOptions,
 } from './model.js';
 export {
   TranslationConfigSchema,
@@ -128,7 +133,7 @@ export const openAICompatible = (options: PluginOptions) => {
     });
     return client;
   }
-  return genkitPluginV2({
+  return genkitPlugin({
     name: options.name,
     async init() {
       if (!options.initializer) {

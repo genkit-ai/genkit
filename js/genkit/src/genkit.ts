@@ -15,6 +15,12 @@
  */
 
 import {
+  defineEmbedder,
+  type EmbedderAction,
+  type EmbedderFn,
+} from './ai/embedder.js';
+import { configureFormats } from './ai/formats/index.js';
+import {
   GenkitAI,
   defineHelper,
   definePartial,
@@ -24,37 +30,20 @@ import {
   loadPromptFolder,
   modelRef,
   prompt,
-  type BaseDataPointSchema,
-  type Document,
   type EmbedderInfo,
   type ExecutablePrompt,
   type GenerateOptions,
-  type GenerateRequest,
   type GenerateResponse,
   type GenerateResponseChunk,
-  type GenerateResponseData,
   type GenerateStreamResponse,
   type ModelArgument,
   type ModelReference,
   type PromptConfig,
   type PromptGenerateOptions,
-  type RetrieverAction,
-  type RetrieverInfo,
+  type PromptStreamOptions,
   type ToolAction,
   type ToolConfig,
-} from '@genkit-ai/ai';
-import {
-  defineEmbedder,
-  type EmbedderAction,
-  type EmbedderFn,
-} from '@genkit-ai/ai/embedder';
-import {
-  defineEvaluator,
-  evaluate,
-  type EvaluatorAction,
-  type EvaluatorFn,
-} from '@genkit-ai/ai/evaluator';
-import { configureFormats } from '@genkit-ai/ai/formats';
+} from './ai/index.js';
 import {
   defineBackgroundModel,
   defineGenerateAction,
@@ -62,38 +51,12 @@ import {
   type BackgroundModelAction,
   type DefineBackgroundModelOptions,
   type DefineModelOptions,
-  type GenerateResponseChunkData,
   type ModelAction,
-} from '@genkit-ai/ai/model';
+  type ModelFn,
+} from './ai/model.js';
+import { type MultipartToolFn, type ToolFn } from './ai/tool.js';
+import { Channel } from './core/async.js';
 import {
-  RankedDocument,
-  RerankerParams,
-  defineReranker,
-  rerank,
-  type RerankerFn,
-  type RerankerInfo,
-} from '@genkit-ai/ai/reranker';
-import {
-  IndexerParams,
-  RetrieverParams,
-  defineIndexer,
-  defineRetriever,
-  defineSimpleRetriever,
-  index,
-  retrieve,
-  type IndexerAction,
-  type IndexerFn,
-  type RetrieverFn,
-  type SimpleRetrieverOptions,
-} from '@genkit-ai/ai/retriever';
-import {
-  dynamicTool,
-  type MultipartToolAction,
-  type MultipartToolFn,
-  type ToolFn,
-} from '@genkit-ai/ai/tool';
-import {
-  ActionFnArg,
   GenkitError,
   ReflectionServer,
   defineDynamicActionProvider,
@@ -112,41 +75,23 @@ import {
   type DynamicActionProviderAction,
   type FlowConfig,
   type FlowFn,
+  type GenkitSchema,
+  type InferInput,
+  type InferOutput,
   type JSONSchema,
-  type StreamingCallback,
-  type z,
-} from '@genkit-ai/core';
-import { Channel } from '@genkit-ai/core/async';
-import type { HasRegistry } from '@genkit-ai/core/registry';
-import type {
-  BaseEvalDataPointSchema,
-  EvalResponses,
-  EvaluatorParams,
-} from './evaluator.js';
+} from './core/index.js';
+import type { HasRegistry } from './core/registry.js';
 import { logger } from './logging.js';
-import {
-  isPluginV2,
-  type GenkitPlugin,
-  type GenkitPluginV2,
-  type ResolvableAction,
-} from './plugin.js';
+import type { GenkitPlugin, ResolvableAction } from './plugin.js';
 import { Registry, type ActionType } from './registry.js';
 import { SPAN_TYPE_ATTR, runInNewSpan } from './tracing.js';
-
-/**
- * @deprecated use `ai.definePrompt({messages: fn})`
- */
-export type PromptFn<
-  I extends z.ZodTypeAny = z.ZodTypeAny,
-  CustomOptionsSchema extends z.ZodTypeAny = z.ZodTypeAny,
-> = (input: z.infer<I>) => Promise<GenerateRequest<CustomOptionsSchema>>;
 
 /**
  * Options for initializing Genkit.
  */
 export interface GenkitOptions {
   /** List of plugins to load. */
-  plugins?: (GenkitPlugin | GenkitPluginV2)[];
+  plugins?: GenkitPlugin[];
   /** Directory where dotprompts are stored. Set to `null` to disable automatic prompt loading. */
   promptDir?: string | null;
   /** Default model to use if no model is specified. */
@@ -229,15 +174,29 @@ export class Genkit extends GenkitAI implements HasRegistry {
 
   /**
    * Defines and registers a flow function.
+   *
+   * @example
+   * ```ts
+   * const greetFlow = ai.defineFlow(
+   *   {
+   *     name: 'greetFlow',
+   *     inputSchema: z.object({ name: z.string() }),
+   *     outputSchema: z.string(),
+   *   },
+   *   async ({ name }) => `Hello, ${name}!`
+   * );
+   *
+   * const greeting = await greetFlow({ name: 'world' });
+   * ```
    */
   defineFlow<
-    I extends z.ZodTypeAny = z.ZodTypeAny,
-    O extends z.ZodTypeAny = z.ZodTypeAny,
-    S extends z.ZodTypeAny = z.ZodTypeAny,
-    Init extends z.ZodTypeAny = z.ZodTypeAny,
+    I extends GenkitSchema = GenkitSchema,
+    O extends GenkitSchema = GenkitSchema,
+    S extends GenkitSchema = GenkitSchema,
+    Init extends GenkitSchema = GenkitSchema,
   >(
     config: FlowConfig<I, O, S, Init> | string,
-    fn: FlowFn<I, O, S>
+    fn: FlowFn<I, O, S, Init>
   ): Action<I, O, S, any, Init> {
     const flow = defineFlow(this.registry, config, fn);
     this.flows.push(flow);
@@ -249,37 +208,26 @@ export class Genkit extends GenkitAI implements HasRegistry {
    *
    * Tools can be passed to models by name or value during `generate` calls to be called automatically based on the prompt and situation.
    */
-  defineTool<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(
+  defineTool<I extends GenkitSchema, O extends GenkitSchema>(
     config: { multipart: true } & ToolConfig<I, O>,
     fn: MultipartToolFn<I, O>
-  ): MultipartToolAction<I, O>;
+  ): ToolAction<I, O>;
 
   /**
    * Defines and registers a tool.
    *
    * Tools can be passed to models by name or value during `generate` calls to be called automatically based on the prompt and situation.
    */
-  defineTool<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(
+  defineTool<I extends GenkitSchema, O extends GenkitSchema>(
     config: ToolConfig<I, O>,
     fn: ToolFn<I, O>
   ): ToolAction<I, O>;
 
-  defineTool<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(
+  defineTool<I extends GenkitSchema, O extends GenkitSchema>(
     config: ({ multipart?: true } & ToolConfig<I, O>) | string,
     fn: ToolFn<I, O> | MultipartToolFn<I, O>
-  ): ToolAction<I, O> | MultipartToolAction<I, O> {
-    return defineTool(this.registry, config as any, fn as any);
-  }
-
-  /**
-   * Defines a dynamic tool. Dynamic tools are just like regular tools ({@link Genkit.defineTool}) but will not be registered in the
-   * Genkit registry and can be defined dynamically at runtime.
-   */
-  dynamicTool<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(
-    config: ToolConfig<I, O>,
-    fn?: ToolFn<I, O>
   ): ToolAction<I, O> {
-    return dynamicTool(config, fn) as ToolAction<I, O>;
+    return defineTool(this.registry, config as any, fn as any);
   }
 
   /**
@@ -297,7 +245,7 @@ export class Genkit extends GenkitAI implements HasRegistry {
    *
    * Defined schemas can be referenced by `name` in prompts in place of inline schemas.
    */
-  defineSchema<T extends z.ZodTypeAny>(name: string, schema: T): T {
+  defineSchema<T extends GenkitSchema>(name: string, schema: T): T {
     return defineSchema(this.registry, name, schema);
   }
 
@@ -312,37 +260,20 @@ export class Genkit extends GenkitAI implements HasRegistry {
 
   /**
    * Defines a new model and adds it to the registry.
+   *
+   * ```ts
+   * ai.defineModel(
+   *   { name: 'myModel', supports: { multiturn: true } },
+   *   async (request, { sendChunk, streamingRequested, abortSignal }) => {
+   *     if (streamingRequested) sendChunk({ content: [{ text: 'partial' }] });
+   *     return { message: { role: 'model', content: [{ text: 'done' }] } };
+   *   }
+   * );
+   * ```
    */
-  defineModel<CustomOptionsSchema extends z.ZodTypeAny = z.ZodTypeAny>(
-    options: {
-      apiVersion: 'v2';
-    } & DefineModelOptions<CustomOptionsSchema>,
-    runner: (
-      request: GenerateRequest<CustomOptionsSchema>,
-      options: ActionFnArg<GenerateResponseChunkData>
-    ) => Promise<GenerateResponseData>
-  ): ModelAction<CustomOptionsSchema>;
-
-  /**
-   * Defines a new model and adds it to the registry.
-   */
-  defineModel<CustomOptionsSchema extends z.ZodTypeAny = z.ZodTypeAny>(
+  defineModel<CustomOptionsSchema extends GenkitSchema = GenkitSchema>(
     options: DefineModelOptions<CustomOptionsSchema>,
-    runner: (
-      request: GenerateRequest<CustomOptionsSchema>,
-      streamingCallback?: StreamingCallback<GenerateResponseChunkData>
-    ) => Promise<GenerateResponseData>
-  ): ModelAction<CustomOptionsSchema>;
-
-  /**
-   * Defines a new model and adds it to the registry.
-   */
-  defineModel<CustomOptionsSchema extends z.ZodTypeAny = z.ZodTypeAny>(
-    options: any,
-    runner: (
-      request: GenerateRequest<CustomOptionsSchema>,
-      streamingCallback: any
-    ) => Promise<GenerateResponseData>
+    runner: ModelFn<CustomOptionsSchema>
   ): ModelAction<CustomOptionsSchema> {
     return defineModel(this.registry, options, runner);
   }
@@ -351,7 +282,7 @@ export class Genkit extends GenkitAI implements HasRegistry {
    * Defines a new background model and adds it to the registry.
    */
   defineBackgroundModel<
-    CustomOptionsSchema extends z.ZodTypeAny = z.ZodTypeAny,
+    CustomOptionsSchema extends GenkitSchema = GenkitSchema,
   >(
     options: DefineBackgroundModelOptions<CustomOptionsSchema>
   ): BackgroundModelAction<CustomOptionsSchema> {
@@ -363,13 +294,13 @@ export class Genkit extends GenkitAI implements HasRegistry {
    * .prompt files or prompts previously defined with {@link Genkit.definePrompt}
    */
   prompt<
-    I extends z.ZodTypeAny = z.ZodTypeAny,
-    O extends z.ZodTypeAny = z.ZodTypeAny,
-    CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+    I extends GenkitSchema = GenkitSchema,
+    O extends GenkitSchema = GenkitSchema,
+    CustomOptions extends GenkitSchema = GenkitSchema,
   >(
     name: string,
     options?: { variant?: string }
-  ): ExecutablePrompt<z.infer<I>, O, CustomOptions> {
+  ): ExecutablePrompt<InferInput<I>, O, CustomOptions> {
     return this.wrapExecutablePromptPromise(
       `${name}${options?.variant ? `.${options?.variant}` : ''}`,
       prompt(this.registry, name, {
@@ -383,24 +314,24 @@ export class Genkit extends GenkitAI implements HasRegistry {
   }
 
   private wrapExecutablePromptPromise<
-    I extends z.ZodTypeAny = z.ZodTypeAny,
-    O extends z.ZodTypeAny = z.ZodTypeAny,
-    CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+    I extends GenkitSchema = GenkitSchema,
+    O extends GenkitSchema = GenkitSchema,
+    CustomOptions extends GenkitSchema = GenkitSchema,
   >(
     name: string,
-    promise: Promise<ExecutablePrompt<z.infer<I>, O, CustomOptions>>
+    promise: Promise<ExecutablePrompt<InferInput<I>, O, CustomOptions>>
   ) {
     const executablePrompt = (async (
-      input?: I,
+      input?: InferInput<I>,
       opts?: PromptGenerateOptions<O, CustomOptions>
-    ): Promise<GenerateResponse<z.infer<O>>> => {
+    ): Promise<GenerateResponse<InferOutput<O>>> => {
       return (await promise)(input, opts);
-    }) as ExecutablePrompt<z.infer<I>, O, CustomOptions>;
+    }) as ExecutablePrompt<InferInput<I>, O, CustomOptions>;
 
     executablePrompt.ref = { name };
 
     executablePrompt.render = async (
-      input?: I,
+      input?: InferInput<I>,
       opts?: PromptGenerateOptions<O, CustomOptions>
     ): Promise<GenerateOptions<O, CustomOptions>> => {
       return (await promise).render(input, opts) as Promise<
@@ -409,13 +340,12 @@ export class Genkit extends GenkitAI implements HasRegistry {
     };
 
     executablePrompt.stream = (
-      input?: I,
-      opts?: PromptGenerateOptions<O, CustomOptions>
-    ): GenerateStreamResponse<O> => {
+      input?: InferInput<I>,
+      opts?: PromptStreamOptions<O, CustomOptions>
+    ): GenerateStreamResponse<InferOutput<O>> => {
       let channel = new Channel<GenerateResponseChunk>();
 
       const generated = runInNewSpan(
-        this.registry,
         {
           metadata: {
             name,
@@ -447,155 +377,50 @@ export class Genkit extends GenkitAI implements HasRegistry {
       };
     };
 
-    executablePrompt.asTool = async (): Promise<ToolAction<I, O>> => {
-      return (await promise).asTool() as Promise<ToolAction<I, O>>;
-    };
-
     return executablePrompt;
   }
 
   /**
-   * Defines and registers a prompt based on a function.
+   * Defines and registers a prompt.
    *
    * This is an alternative to defining and importing a .prompt file, providing
    * the most advanced control over how the final request to the model is made.
    *
    * @param options - Prompt metadata including model, model params,
-   * input/output schemas, etc
-   * @param fn - A function that returns a {@link GenerateRequest}. Any config
-   * parameters specified by the {@link GenerateRequest} will take precedence
-   * over any parameters specified by `options`.
+   * input/output schemas, messages, etc.
    *
    * ```ts
-   * const hi = ai.definePrompt(
-   *   {
-   *     name: 'hi',
-   *     input: {
-   *       schema: z.object({
-   *         name: z.string(),
-   *       }),
-   *     },
-   *     config: {
-   *       temperature: 1,
-   *     },
+   * const hi = ai.definePrompt({
+   *   name: 'hi',
+   *   input: {
+   *     schema: z.object({
+   *       name: z.string(),
+   *     }),
    *   },
-   *   async (input) => {
-   *     return {
-   *       messages: [ { role: 'user', content: [{ text: `hi ${input.name}` }] } ],
-   *     };
-   *   }
-   * );
+   *   config: {
+   *     temperature: 1,
+   *   },
+   *   messages: async (input) => [
+   *     { role: 'user', content: [{ text: `hi ${input.name}` }] },
+   *   ],
+   * });
    * const { text } = await hi({ name: 'Genkit' });
    * ```
    */
   definePrompt<
-    I extends z.ZodTypeAny = z.ZodTypeAny,
-    O extends z.ZodTypeAny = z.ZodTypeAny,
-    CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
+    I extends GenkitSchema = GenkitSchema,
+    O extends GenkitSchema = GenkitSchema,
+    CustomOptions extends GenkitSchema = GenkitSchema,
   >(
-    options: PromptConfig<I, O, CustomOptions>,
-    /** @deprecated use `options.messages` with a template string instead. */
-    templateOrFn?: string | PromptFn<I>
-  ): ExecutablePrompt<z.infer<I>, O, CustomOptions> {
-    // For backwards compatibility...
-    if (templateOrFn) {
-      if (options.messages) {
-        throw new GenkitError({
-          status: 'INVALID_ARGUMENT',
-          message:
-            'Cannot specify template/function argument and `options.messages` at the same time',
-        });
-      }
-      if (typeof templateOrFn === 'string') {
-        return definePrompt(this.registry, {
-          ...options,
-          messages: templateOrFn,
-        });
-      } else {
-        // it's the PromptFn
-        return definePrompt(this.registry, {
-          ...options,
-          messages: async (input) => {
-            const response = await (
-              templateOrFn as PromptFn<z.infer<I>, CustomOptions>
-            )(input);
-            return response.messages;
-          },
-        });
-      }
-    }
+    options: PromptConfig<I, O, CustomOptions>
+  ): ExecutablePrompt<InferInput<I>, O, CustomOptions> {
     return definePrompt(this.registry, options);
-  }
-
-  /**
-   * Creates a retriever action for the provided {@link RetrieverFn} implementation.
-   */
-  defineRetriever<OptionsType extends z.ZodTypeAny = z.ZodTypeAny>(
-    options: {
-      name: string;
-      configSchema?: OptionsType;
-      info?: RetrieverInfo;
-    },
-    runner: RetrieverFn<OptionsType>
-  ): RetrieverAction<OptionsType> {
-    return defineRetriever(this.registry, options, runner);
-  }
-
-  /**
-   * defineSimpleRetriever makes it easy to map existing data into documents that
-   * can be used for prompt augmentation.
-   *
-   * @param options Configuration options for the retriever.
-   * @param handler A function that queries a datastore and returns items from which to extract documents.
-   * @returns A Genkit retriever.
-   */
-  defineSimpleRetriever<C extends z.ZodTypeAny = z.ZodTypeAny, R = any>(
-    options: SimpleRetrieverOptions<C, R>,
-    handler: (query: Document, config: z.infer<C>) => Promise<R[]>
-  ): RetrieverAction<C> {
-    return defineSimpleRetriever(this.registry, options, handler);
-  }
-
-  /**
-   * Creates an indexer action for the provided {@link IndexerFn} implementation.
-   */
-  defineIndexer<IndexerOptions extends z.ZodTypeAny>(
-    options: {
-      name: string;
-      embedderInfo?: EmbedderInfo;
-      configSchema?: IndexerOptions;
-    },
-    runner: IndexerFn<IndexerOptions>
-  ): IndexerAction<IndexerOptions> {
-    return defineIndexer(this.registry, options, runner);
-  }
-
-  /**
-   * Creates evaluator action for the provided {@link EvaluatorFn} implementation.
-   */
-  defineEvaluator<
-    DataPoint extends typeof BaseDataPointSchema = typeof BaseDataPointSchema,
-    EvalDataPoint extends typeof BaseEvalDataPointSchema =
-      typeof BaseEvalDataPointSchema,
-    EvaluatorOptions extends z.ZodTypeAny = z.ZodTypeAny,
-  >(
-    options: {
-      name: string;
-      displayName: string;
-      definition: string;
-      dataPointType?: DataPoint;
-      configSchema?: EvaluatorOptions;
-      isBilled?: boolean;
-    },
-    runner: EvaluatorFn<EvalDataPoint, EvaluatorOptions>
-  ): EvaluatorAction {
-    return defineEvaluator(this.registry, options, runner);
   }
 
   /**
    * Creates embedder model for the provided {@link EmbedderFn} model implementation.
    */
-  defineEmbedder<ConfigSchema extends z.ZodTypeAny = z.ZodTypeAny>(
+  defineEmbedder<ConfigSchema extends GenkitSchema = GenkitSchema>(
     options: {
       name: string;
       configSchema?: ConfigSchema;
@@ -621,57 +446,6 @@ export class Genkit extends GenkitAI implements HasRegistry {
   }
 
   /**
-   *  Creates a reranker action for the provided {@link RerankerFn} implementation.
-   */
-  defineReranker<OptionsType extends z.ZodTypeAny = z.ZodTypeAny>(
-    options: {
-      name: string;
-      configSchema?: OptionsType;
-      info?: RerankerInfo;
-    },
-    runner: RerankerFn<OptionsType>
-  ) {
-    return defineReranker(this.registry, options, runner);
-  }
-
-  /**
-   * Evaluates the given `dataset` using the specified `evaluator`.
-   */
-  evaluate<
-    DataPoint extends typeof BaseDataPointSchema = typeof BaseDataPointSchema,
-    CustomOptions extends z.ZodTypeAny = z.ZodTypeAny,
-  >(params: EvaluatorParams<DataPoint, CustomOptions>): Promise<EvalResponses> {
-    return evaluate(this.registry, params);
-  }
-
-  /**
-   * Reranks documents from a {@link RerankerArgument} based on the provided query.
-   */
-  rerank<CustomOptions extends z.ZodTypeAny>(
-    params: RerankerParams<CustomOptions>
-  ): Promise<Array<RankedDocument>> {
-    return rerank(this.registry, params);
-  }
-
-  /**
-   * Indexes `documents` using the provided `indexer`.
-   */
-  index<CustomOptions extends z.ZodTypeAny>(
-    params: IndexerParams<CustomOptions>
-  ): Promise<void> {
-    return index(this.registry, params);
-  }
-
-  /**
-   * Retrieves documents from the `retriever` based on the provided `query`.
-   */
-  retrieve<CustomOptions extends z.ZodTypeAny>(
-    params: RetrieverParams<CustomOptions>
-  ): Promise<Array<Document>> {
-    return retrieve(this.registry, params);
-  }
-
-  /**
    * Configures the Genkit instance.
    */
   private configure() {
@@ -694,71 +468,54 @@ export class Genkit extends GenkitAI implements HasRegistry {
         ''
       );
     }
-    plugins.forEach((plugin) => {
-      if (isPluginV2(plugin)) {
-        logger.debug(`Registering v2 plugin ${plugin.name}...`);
-        plugin.middleware?.()?.forEach((middleware) => {
-          activeRegistry.registerValue(
-            'middleware',
-            middleware.name,
-            middleware
-          );
-        });
-        activeRegistry.registerPluginProvider(plugin.name, {
-          name: plugin.name,
-          async initializer() {
-            logger.debug(`Initializing plugin ${plugin.name}:`);
-            if (!plugin.init) return;
-            const resolvedActions = await plugin.init();
-            resolvedActions?.forEach((resolvedAction) => {
-              registerActionV2(activeRegistry, resolvedAction, plugin);
-            });
-          },
-          async resolver(action: ActionType, target: string) {
-            if (!plugin.resolve) return;
-            const resolvedAction = await plugin.resolve(action, target);
-            if (resolvedAction) {
-              registerActionV2(activeRegistry, resolvedAction, plugin);
-            }
-          },
-          async listActions() {
-            if (typeof plugin.list === 'function') {
-              return (await plugin.list()).map((a) => {
-                if (a.name.startsWith(`${plugin.name}/`)) {
-                  return a;
-                }
-                return {
-                  ...a,
-                  // Apply namespace for v2 plugins.
-                  name: `${plugin.name}/${a.name}`,
-                };
-              });
-            }
-            return [];
-          },
-        });
-      } else {
-        const loadedPlugin = (plugin as GenkitPlugin)(this);
-        logger.debug(`Registering plugin ${loadedPlugin.name}...`);
-        activeRegistry.registerPluginProvider(loadedPlugin.name, {
-          name: loadedPlugin.name,
-          async initializer() {
-            logger.debug(`Initializing plugin ${loadedPlugin.name}:`);
-            await loadedPlugin.initializer();
-          },
-          async resolver(action: ActionType, target: string) {
-            if (loadedPlugin.resolver) {
-              await loadedPlugin.resolver(action, target);
-            }
-          },
-          async listActions() {
-            if (loadedPlugin.listActions) {
-              return await loadedPlugin.listActions();
-            }
-            return [];
-          },
+    plugins.forEach((plugin, i) => {
+      // Not representable in the types; catches un-migrated JS callers and
+      // third-party plugins built against the 1.x API.
+      const raw: unknown = plugin;
+      if (typeof raw === 'function') {
+        throw new GenkitError({
+          status: 'INVALID_ARGUMENT',
+          message:
+            `Plugin at plugins[${i}] uses the v1 plugin API (a function), which was removed in Genkit 2.0. ` +
+            'Plugins are now objects that return actions: genkitPlugin({ name, init }) from genkit/plugin.',
         });
       }
+      logger.debug(`Registering plugin ${plugin.name}...`);
+      plugin.middleware?.()?.forEach((middleware) => {
+        activeRegistry.registerValue('middleware', middleware.name, middleware);
+      });
+      activeRegistry.registerPluginProvider(plugin.name, {
+        name: plugin.name,
+        async initializer() {
+          logger.debug(`Initializing plugin ${plugin.name}:`);
+          if (!plugin.init) return;
+          const resolvedActions = await plugin.init();
+          resolvedActions?.forEach((resolvedAction) => {
+            registerPluginAction(activeRegistry, resolvedAction, plugin);
+          });
+        },
+        async resolver(action: ActionType, target: string) {
+          if (!plugin.resolve) return;
+          const resolvedAction = await plugin.resolve(action, target);
+          if (resolvedAction) {
+            registerPluginAction(activeRegistry, resolvedAction, plugin);
+          }
+        },
+        async listActions() {
+          if (typeof plugin.list === 'function') {
+            return (await plugin.list()).map((a) => {
+              if (a.name.startsWith(`${plugin.name}/`)) {
+                return a;
+              }
+              return {
+                ...a,
+                name: `${plugin.name}/${a.name}`,
+              };
+            });
+          }
+          return [];
+        },
+      });
     });
   }
 
@@ -771,10 +528,10 @@ export class Genkit extends GenkitAI implements HasRegistry {
   }
 }
 
-function registerActionV2(
+function registerPluginAction(
   registry: Registry,
   resolvedAction: ResolvableAction,
-  plugin: GenkitPluginV2
+  plugin: GenkitPlugin
 ) {
   if (isBackgroundAction(resolvedAction)) {
     registerBackgroundAction(registry, resolvedAction, {
@@ -808,6 +565,21 @@ function registerActionV2(
  *
  * This will create a new Genkit registry, register the provided plugins, stores, and other configuration. This
  * should be called before any flows are registered.
+ *
+ * @example
+ * ```ts
+ * import { genkit } from 'genkit';
+ * import { googleAI } from '@genkit-ai/google-genai';
+ *
+ * const ai = genkit({
+ *   plugins: [googleAI()],
+ * });
+ *
+ * const { text } = await ai.generate({
+ *   model: googleAI.model('gemini-flash-latest'),
+ *   prompt: 'Why is Genkit awesome?',
+ * });
+ * ```
  */
 export function genkit(options: GenkitOptions): Genkit {
   return new Genkit(options);

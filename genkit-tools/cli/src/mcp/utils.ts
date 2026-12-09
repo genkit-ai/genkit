@@ -14,10 +14,8 @@
  * limitations under the License.
  */
 
-import {
-  BaseRuntimeManager,
-  GenkitToolsError,
-} from '@genkit-ai/tools-common/manager';
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
+import { GenkitToolsError } from '@genkit-ai/tools-common/manager';
 import path from 'path';
 import { z } from 'zod';
 import {
@@ -73,10 +71,11 @@ export function getCommonSchema(
 export function resolveProjectRoot(
   explicitProjectRoot: boolean,
   opts: {
-    [x: string]: any;
+    projectRoot?: string;
+    [x: string]: unknown;
   },
   fallback: string
-): string | { content: any[]; isError: boolean } {
+): string | { content: { type: 'text'; text: string }[]; isError: boolean } {
   if (explicitProjectRoot && !opts?.projectRoot) {
     return {
       content: [
