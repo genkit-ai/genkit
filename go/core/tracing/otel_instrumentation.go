@@ -142,3 +142,16 @@ func (o *OTelInstrumentation) StartSpan(ctx context.Context, info *SpanInfo) (co
 	ctx, span := o.getTracer().Start(ctx, sm.Name, opts...)
 	return ctx, &otelSpan{span: span, sm: sm, ownIDs: hasOwnSpanContext(parent, span)}
 }
+
+// ForceFlush flushes pending spans from the underlying OpenTelemetry
+// TracerProvider if it supports ForceFlush (such as *sdktrace.TracerProvider).
+func (o *OTelInstrumentation) ForceFlush(ctx context.Context) error {
+	tp := o.TracerProvider
+	if tp == nil {
+		tp = otel.GetTracerProvider()
+	}
+	if flusher, ok := tp.(interface{ ForceFlush(context.Context) error }); ok {
+		return flusher.ForceFlush(ctx)
+	}
+	return nil
+}

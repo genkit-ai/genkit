@@ -36,3 +36,8 @@ var SetDevTelemetryServer func(url string)
 // visible through the OTel context. Installed by core/tracing's init; nil when
 // core/tracing is not linked in.
 var HasSpan func(ctx context.Context) bool
+
+// FlushTelemetry flushes pending trace span exports from all active
+// instrumentation providers that support ForceFlush. Installed by
+// core/tracing's init; nil when core/tracing is not linked in.
+var FlushTelemetry func(ctx context.Context) error

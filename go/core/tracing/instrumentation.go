@@ -18,6 +18,7 @@ package tracing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -234,6 +235,7 @@ func init() {
 	rebuildChainLocked()
 	tracingbridge.SetDevTelemetryServer = setDevTelemetryServer
 	tracingbridge.HasSpan = func(ctx context.Context) bool { return spanMetaKey.FromContext(ctx) != nil }
+	tracingbridge.FlushTelemetry = flushInstrumentation
 }
 
 // SetInstrumentation sets the providers every Genkit span is reported to, in
@@ -437,4 +439,20 @@ func (cs compositeSpan) SetMetadata(md map[string]string) {
 	for _, s := range cs {
 		s.SetMetadata(md)
 	}
+}
+
+// flushInstrumentation flushes every active process-wide instrumentation
+// provider that implements ForceFlush(context.Context) error. Wired to
+// [tracingbridge.FlushTelemetry] so the reflection server can drain pending
+// span exports before completing an action response or shutting down.
+func flushInstrumentation(ctx context.Context) error {
+	var errs []error
+	for _, p := range activeInstrumentations() {
+		if flusher, ok := p.(interface{ ForceFlush(context.Context) error }); ok {
+			if err := flusher.ForceFlush(ctx); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

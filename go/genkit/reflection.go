@@ -44,6 +44,24 @@ import (
 
 type streamingCallback[Stream any] = func(context.Context, Stream) error
 
+// telemetryFlushTimeout bounds how long reflection action completion or
+// shutdown waits for pending trace span exports to flush.
+const telemetryFlushTimeout = 2 * time.Second
+
+// flushTelemetry flushes pending trace span exports with a bounded timeout.
+// It uses a fresh background context so a canceled action or shutdown context
+// does not abort exporting the final span state.
+func flushTelemetry(timeout time.Duration) {
+	if tracingbridge.FlushTelemetry == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := tracingbridge.FlushTelemetry(ctx); err != nil {
+		slog.Debug("failed to flush telemetry", "error", err)
+	}
+}
+
 // runtimeFileData is the data written to the file describing this runtime.
 type runtimeFileData struct {
 	ID                       string `json:"id"`
@@ -204,6 +222,8 @@ func startReflectionServer(ctx context.Context, g *Genkit, cfg reflectionConfig,
 		if err := s.cleanupRuntimeFile(); err != nil {
 			slog.Error("failed to cleanup runtime file", "error", err)
 		}
+
+		flushTelemetry(telemetryFlushTimeout)
 	}()
 
 	return s
@@ -523,6 +543,10 @@ func handleRunAction(g *Genkit, activeActions *activeActionsMap) func(w http.Res
 		if resp != nil && resp.Telemetry.TraceID != "" {
 			activeActions.Delete(resp.Telemetry.TraceID)
 		}
+
+		// Flush pending trace spans before completing the HTTP response on both
+		// success and error paths so callers observe finalized root spans.
+		flushTelemetry(telemetryFlushTimeout)
 
 		if err != nil {
 			// Check if context was cancelled

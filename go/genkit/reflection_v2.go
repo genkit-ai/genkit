@@ -222,6 +222,7 @@ func (s *reflectionServerV2) session(ctx context.Context) {
 		_ = s.conn.Close(websocket.StatusNormalClosure, "reconnecting")
 
 		if ctx.Err() != nil {
+			flushTelemetry(telemetryFlushTimeout)
 			return
 		}
 		// The CLI refused this runtime's secret. That will not change, so
@@ -238,6 +239,7 @@ func (s *reflectionServerV2) session(ctx context.Context) {
 
 		select {
 		case <-ctx.Done():
+			flushTelemetry(telemetryFlushTimeout)
 			return
 		case <-time.After(delay):
 		}
@@ -482,6 +484,7 @@ func (s *reflectionServerV2) handleRunAction(ctx context.Context, req *jsonRPCMe
 	resp, err := runAction(actionCtx, s.g, params.Key, params.Input, params.Init, params.TelemetryLabels, streamCb, contextMap)
 
 	capturedTraceID := rt.finish()
+	flushTelemetry(telemetryFlushTimeout)
 
 	if err != nil {
 		s.sendRunActionError(req.ID, err, capturedTraceID)
@@ -635,6 +638,7 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 	<-forwardDone
 
 	capturedTraceID := rt.finish()
+	flushTelemetry(telemetryFlushTimeout)
 
 	if runErr != nil {
 		s.sendRunActionError(req.ID, runErr, capturedTraceID)
