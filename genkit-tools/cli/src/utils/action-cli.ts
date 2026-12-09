@@ -192,15 +192,24 @@ export function addActionRunOptions(
   );
 }
 
+/** Optional overrides for {@link executeActionRun} (e.g. session init for agents). */
+export interface ExecuteActionRunExtras {
+  /** Initialization parameters passed to `manager.runAction({ init })`. */
+  init?: Record<string, unknown>;
+  /** Pre-built input payload used instead of parsing `[data]` JSON. */
+  inputOverride?: unknown;
+}
+
 /**
  * Executes a registered Genkit action using the shared Reflection API runner.
- * Used by `action run` and `flow run`.
+ * Used by `action run`, `agent run`, and `flow run`.
  */
 export async function executeActionRun(
   actionKey: string,
   data: string | undefined,
   options: ActionRunOptions,
-  cmd: Command
+  cmd: Command,
+  extras?: ExecuteActionRunExtras
 ): Promise<void> {
   const { commandArgs, runtimeCommand } = parseRuntimeCommandArgs(cmd);
   if (runtimeCommand && commandArgs.length === 0) {
@@ -221,7 +230,9 @@ export async function executeActionRun(
   }
 
   let parsedInput: unknown;
-  if (actualData !== undefined) {
+  if (extras?.inputOverride !== undefined) {
+    parsedInput = extras.inputOverride;
+  } else if (actualData !== undefined) {
     try {
       parsedInput = parseJson(actualData);
     } catch (e: unknown) {
@@ -241,6 +252,7 @@ export async function executeActionRun(
       {
         key: actionKey,
         input: parsedInput,
+        ...(extras?.init ? { init: extras.init } : {}),
         context: options.context,
       },
       options.stream
