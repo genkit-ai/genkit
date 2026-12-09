@@ -5,11 +5,15 @@ package googlegenai_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -362,5 +366,104 @@ func TestClient_RequiresInit(t *testing.T) {
 	}
 	if _, err := (&googlegenai.VertexAI{}).Client(); err == nil {
 		t.Error("VertexAI.Client before Init = nil error, want error")
+	}
+}
+
+// TestGoogleAI_ConcurrentGenerate sends parallel Generate requests through one
+// shared GoogleAI plugin instance to verify thread safety and response isolation
+// across both Interactions and generateContent wire paths.
+func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// Extract the prompt text from either Interactions input or generateContent contents.
+		var prompt string
+		if input, ok := body["input"].([]any); ok && len(input) > 0 {
+			if turn, ok := input[0].(map[string]any); ok {
+				if content, ok := turn["content"].([]any); ok && len(content) > 0 {
+					if part, ok := content[0].(map[string]any); ok {
+						prompt, _ = part["text"].(string)
+					}
+				}
+			}
+		} else if contents, ok := body["contents"].([]any); ok && len(contents) > 0 {
+			if c, ok := contents[0].(map[string]any); ok {
+				if parts, ok := c["parts"].([]any); ok && len(parts) > 0 {
+					if part, ok := parts[0].(map[string]any); ok {
+						prompt, _ = part["text"].(string)
+					}
+				}
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "interactions") {
+			resp, _ := json.Marshal(map[string]any{
+				"id":     "int-" + prompt,
+				"status": "completed",
+				"outputs": []map[string]any{
+					{"type": "text", "text": "echo:" + prompt},
+				},
+				"usage": map[string]any{"total_input_tokens": 1, "total_output_tokens": 1, "total_tokens": 2},
+			})
+			_, _ = w.Write(resp)
+			return
+		}
+		resp, _ := json.Marshal(map[string]any{
+			"candidates": []map[string]any{{
+				"content":      map[string]any{"role": "model", "parts": []map[string]any{{"text": "echo:" + prompt}}},
+				"finishReason": "STOP",
+			}},
+		})
+		_, _ = w.Write(resp)
+	}))
+	t.Cleanup(srv.Close)
+
+	g := genkit.MustInit(t.Context(),
+		genkit.WithPlugins(&googlegenai.GoogleAI{
+			APIKey:     "test-key",
+			BaseURL:    srv.URL,
+			HTTPClient: srv.Client(),
+		}),
+	)
+	t.Cleanup(func() { _ = g.Close() })
+
+	const workers = 16
+	start := make(chan struct{})
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := range workers {
+		go func(id int) {
+			defer wg.Done()
+			<-start
+			tag := fmt.Sprintf("g-%d", id)
+			resp, err := genkit.Generate(t.Context(), g,
+				genkit.WithModelName("googleai/gemini-2.5-flash"),
+				genkit.WithPrompt(tag),
+			)
+			if err != nil {
+				errCh <- fmt.Errorf("worker %d: %w", id, err)
+				return
+			}
+			if got, want := resp.Text(), "echo:"+tag; got != want {
+				errCh <- fmt.Errorf("worker %d: text = %q, want %q", id, got, want)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
 	}
 }

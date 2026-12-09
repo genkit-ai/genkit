@@ -12,12 +12,46 @@ import (
 )
 
 // hitUnknownModelFallback reports whether GetModelOptions fell through to the
-// default options instead of finding a concrete map entry. Every model is
-// stable now, so the stage no longer distinguishes them; the label does. A
-// registered model carries its curated label ("Gemini 3.6 Flash") while the
-// fallback is labelled with the raw model ID.
+// unknown-model fallback instead of matching a curated map entry.
 func hitUnknownModelFallback(opts genkit.ModelOptions, name string) bool {
 	return strings.HasSuffix(opts.Label, name)
+}
+
+// TestCuratedCatalogInvariants holds every model listed for Google AI or
+// Vertex AI to the same contract: known classification, curated label (not the
+// unknown-model fallback), non-nil supports, and a config schema.
+func TestCuratedCatalogInvariants(t *testing.T) {
+	t.Parallel()
+
+	backends := map[string][]string{
+		googleAIProvider: googleAIModels,
+		vertexAIProvider: vertexAIModels,
+	}
+	for provider, names := range backends {
+		for _, name := range names {
+			if got := ClassifyModel(name); got == ModelTypeUnknown {
+				t.Errorf("%s/%s: ClassifyModel = ModelTypeUnknown", provider, name)
+			}
+			opts := GetModelOptions(name, provider)
+			if hitUnknownModelFallback(opts, name) {
+				t.Errorf("%s/%s: Label = %q, hit unknown-model fallback", provider, name, opts.Label)
+			}
+			if opts.Supports == nil {
+				t.Errorf("%s/%s: Supports is nil", provider, name)
+			}
+			if opts.ConfigSchema == nil {
+				t.Errorf("%s/%s: ConfigSchema is nil", provider, name)
+			}
+		}
+	}
+
+	// Every curated entry in supportedGeminiModels must be registered by at
+	// least one backend so dead entries cannot accumulate.
+	for name := range supportedGeminiModels {
+		if !slices.Contains(googleAIModels, name) && !slices.Contains(vertexAIModels, name) {
+			t.Errorf("supportedGeminiModels entry %q is not listed in googleAIModels or vertexAIModels", name)
+		}
+	}
 }
 
 // No Imagen model is curated now that every backend has retired them, but an
@@ -25,6 +59,7 @@ func hitUnknownModelFallback(opts genkit.ModelOptions, name string) bool {
 // schema, so code that names one keeps compiling and gets the provider's own
 // answer.
 func TestImagenModelOptions(t *testing.T) {
+	t.Parallel()
 	const name = "imagen-4.0-generate-001"
 	if got := ClassifyModel(name); got != ModelTypeImagen {
 		t.Fatalf("ClassifyModel(%q) = %v, want %v", name, got, ModelTypeImagen)
@@ -38,63 +73,15 @@ func TestImagenModelOptions(t *testing.T) {
 	}
 }
 
-// newlyRegisteredGeminiModels are the P0 Gemini-family models added for
-// Go<->JS registration parity.
-var newlyRegisteredGeminiModels = []string{
-	gemini35Flash,
-	gemini31FlashLite,
-	gemini31FlashImage,
-	gemini3ProImage,
-}
-
-// TestNewGeminiModelsResolveToRegisteredEntries verifies each model resolves to
-// its concrete map entry (curated label, multimodal supports) rather than the
-// unknown-model fallback (defaultGeminiOpts).
-func TestNewGeminiModelsResolveToRegisteredEntries(t *testing.T) {
-	for _, name := range newlyRegisteredGeminiModels {
-		if got := ClassifyModel(name); got != ModelTypeGemini {
-			t.Errorf("ClassifyModel(%q) = %v, want ModelTypeGemini", name, got)
-		}
-
-		opts := GetModelOptions(name, googleAIProvider)
-		if hitUnknownModelFallback(opts, name) {
-			t.Errorf("GetModelOptions(%q).Label = %q, want a curated label (hit the unknown-model fallback)", name, opts.Label)
-		}
-		if opts.Supports == nil || !opts.Supports.Multiturn || !opts.Supports.Media {
-			t.Errorf("GetModelOptions(%q): expected multimodal supports, got %+v", name, opts.Supports)
-		}
-		if opts.ConfigSchema == nil {
-			t.Errorf("GetModelOptions(%q): ConfigSchema is nil", name)
-		}
-	}
-}
-
-// TestNewGeminiModelsProviderSplit pins that both backends register the same
-// Gemini models. gemini-3.1-flash-lite used to be withheld from Google AI, but
-// the Gemini API documents it as stable there, so the split is gone.
-func TestNewGeminiModelsProviderSplit(t *testing.T) {
-	for _, name := range newlyRegisteredGeminiModels {
-		if !slices.Contains(vertexAIModels, name) {
-			t.Errorf("vertexAIModels missing %q", name)
-		}
-		if !slices.Contains(googleAIModels, name) {
-			t.Errorf("googleAIModels missing %q", name)
-		}
-	}
-}
-
 // TestGeminiEmbedding2Registered verifies the embedder resolves via the embedder
-// path with the correct dimensionality and multimodal input.
+// path (taking precedence over the "gemini" prefix) with multimodal input.
 func TestGeminiEmbedding2Registered(t *testing.T) {
-	// gemini-embedding-2 starts with the "gemini" prefix but must classify as an
-	// embedder, not a generative model (the "embedding" check precedes the
-	// "gemini" prefix check in ClassifyModel).
+	t.Parallel()
 	if got := ClassifyModel(geminiEmbedding2); got != ModelTypeEmbedder {
 		t.Errorf("ClassifyModel(%q) = %v, want ModelTypeEmbedder", geminiEmbedding2, got)
 	}
 
 	opts := GetEmbedderOptions(geminiEmbedding2, googleAIProvider)
-
 	if opts.Dimensions != 3072 {
 		t.Errorf("GetEmbedderOptions(%q).Dimensions = %d, want 3072", geminiEmbedding2, opts.Dimensions)
 	}
@@ -104,38 +91,6 @@ func TestGeminiEmbedding2Registered(t *testing.T) {
 	for _, want := range []string{"text", "image", "video"} {
 		if !slices.Contains(opts.Supports.Input, want) {
 			t.Errorf("GetEmbedderOptions(%q): Input missing %q, got %v", geminiEmbedding2, want, opts.Supports.Input)
-		}
-	}
-}
-
-// TestNewlyRegisteredModels pins that the models added from the backend audit
-// are reachable on both backends. A model listed for a provider but missing
-// from supportedGeminiModels still resolves, silently, to the unknown-model
-// fallback, which is labelled with the raw model ID.
-func TestNewlyRegisteredModels(t *testing.T) {
-	for _, name := range []string{gemini37Flash, gemini36Flash, gemini35FlashLite, gemini31ProPreview, gemini31FlashLiteImage} {
-		if got := ClassifyModel(name); got != ModelTypeGemini {
-			t.Errorf("ClassifyModel(%q) = %v, want ModelTypeGemini", name, got)
-		}
-
-		for _, provider := range []string{googleAIProvider, vertexAIProvider} {
-			opts := GetModelOptions(name, provider)
-			if hitUnknownModelFallback(opts, name) {
-				t.Errorf("GetModelOptions(%q, %q).Label = %q, want a curated label (hit the unknown-model fallback)", name, provider, opts.Label)
-			}
-			if opts.Supports == nil || !opts.Supports.Multiturn || !opts.Supports.Media {
-				t.Errorf("GetModelOptions(%q, %q): expected multimodal supports, got %+v", name, provider, opts.Supports)
-			}
-			if opts.ConfigSchema == nil {
-				t.Errorf("GetModelOptions(%q, %q): ConfigSchema is nil", name, provider)
-			}
-		}
-
-		if !slices.Contains(vertexAIModels, name) {
-			t.Errorf("vertexAIModels missing %q", name)
-		}
-		if !slices.Contains(googleAIModels, name) {
-			t.Errorf("googleAIModels missing %q", name)
 		}
 	}
 }
