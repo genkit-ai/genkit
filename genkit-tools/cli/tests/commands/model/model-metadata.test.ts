@@ -24,13 +24,13 @@ import { makeAction } from '../../fixtures/actions.js';
 describe('model-metadata', () => {
   it('extracts label, stage, versions, supports, and configSchema from action.metadata.model', () => {
     const action = makeAction({
-      key: '/model/googleai/gemini-2.5-flash',
-      name: 'googleai/gemini-2.5-flash',
+      key: '/model/googleai/gemini-4-hydrogen',
+      name: 'googleai/gemini-4-hydrogen',
       metadata: {
         model: {
-          label: 'Google AI - Gemini 2.5 Flash',
+          label: 'Google AI - Gemini 4 Hydrogen',
           stage: 'stable',
-          versions: ['gemini-2.5-flash-001'],
+          versions: ['gemini-4-hydrogen-001'],
           supports: { multiturn: true, tools: true, media: true },
           customOptions: {
             type: 'object',
@@ -41,13 +41,35 @@ describe('model-metadata', () => {
     });
 
     expect(extractModelMetadata(action)).toEqual({
-      label: 'Google AI - Gemini 2.5 Flash',
+      label: 'Google AI - Gemini 4 Hydrogen',
       stage: 'stable',
-      versions: ['gemini-2.5-flash-001'],
+      versions: ['gemini-4-hydrogen-001'],
       supports: { multiturn: true, tools: true, media: true },
       configSchema: {
         type: 'object',
         properties: { temperature: { type: 'number' } },
+      },
+    });
+  });
+
+  it('falls back to metadata.model.configSchema when customOptions is absent', () => {
+    const action = makeAction({
+      key: '/model/googleai/gemini-4-hydrogen',
+      name: 'googleai/gemini-4-hydrogen',
+      metadata: {
+        model: {
+          configSchema: {
+            type: 'object',
+            properties: { topK: { type: 'number' } },
+          },
+        },
+      },
+    });
+
+    expect(extractModelMetadata(action)).toEqual({
+      configSchema: {
+        type: 'object',
+        properties: { topK: { type: 'number' } },
       },
     });
   });

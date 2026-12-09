@@ -14,16 +14,9 @@
  * limitations under the License.
  */
 
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelView } from '../../../src/commands/model/view.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
@@ -55,9 +48,9 @@ describe('model view command', () => {
     modelView.setOptionValue('fields', undefined);
 
     mockManager = { listActions: vi.fn() };
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as any);
+      await action(mockManager as unknown as BaseRuntimeManager);
     });
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
   });
@@ -69,14 +62,14 @@ describe('model view command', () => {
 
   it('displays model metadata, capabilities, versions, and config schema', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-2.5-flash': makeAction({
-        key: '/model/googleai/gemini-2.5-flash',
-        name: 'googleai/gemini-2.5-flash',
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
         metadata: {
           model: {
-            label: 'Gemini 2.5 Flash',
+            label: 'Gemini 4 Hydrogen',
             stage: 'stable',
-            versions: ['gemini-2.5-flash-001'],
+            versions: ['gemini-4-hydrogen-001'],
             supports: { multiturn: true, tools: true },
             customOptions: {
               type: 'object',
@@ -87,23 +80,24 @@ describe('model view command', () => {
       }),
     });
 
-    await modelView.parseAsync(['node', 'view', 'googleai/gemini-2.5-flash']);
+    await modelView.parseAsync(['node', 'view', 'googleai/gemini-4-hydrogen']);
 
     const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(rendered).toContain('/model/googleai/gemini-2.5-flash');
-    expect(rendered).toContain('Gemini 2.5 Flash');
+    expect(rendered).toContain('/model/googleai/gemini-4-hydrogen');
+    expect(rendered).toContain('Gemini 4 Hydrogen');
     expect(rendered).toContain('stable');
-    expect(rendered).toContain('gemini-2.5-flash-001');
+    expect(rendered).toContain('gemini-4-hydrogen-001');
     expect(rendered).toContain('multiturn, tools');
     expect(rendered).toContain('Config Schema:');
     expect(rendered).toContain('temperature');
+    expect(rendered).not.toContain('Metadata:');
   });
 
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-2.5-flash': makeAction({
-        key: '/model/googleai/gemini-2.5-flash',
-        name: 'googleai/gemini-2.5-flash',
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
         metadata: {
           model: {
             supports: { multiturn: true },
@@ -116,7 +110,7 @@ describe('model view command', () => {
     await modelView.parseAsync([
       'node',
       'view',
-      'googleai/gemini-2.5-flash',
+      'googleai/gemini-4-hydrogen',
       '--json',
       '--fields',
       'name,supports,configSchema',
@@ -125,7 +119,7 @@ describe('model view command', () => {
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify(
         {
-          name: 'googleai/gemini-2.5-flash',
+          name: 'googleai/gemini-4-hydrogen',
           supports: { multiturn: true },
           configSchema: { type: 'object' },
         },

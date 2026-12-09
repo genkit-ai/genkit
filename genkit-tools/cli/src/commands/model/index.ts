@@ -30,7 +30,7 @@ export const model = new Command('model')
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit model list',
-      '$ genkit model view googleai/gemini-2.5-flash',
-      `$ genkit model run googleai/gemini-2.5-flash '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
+      '$ genkit model view googleai/gemini-4-hydrogen',
+      `$ genkit model run googleai/gemini-4-hydrogen '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
     ])
   );

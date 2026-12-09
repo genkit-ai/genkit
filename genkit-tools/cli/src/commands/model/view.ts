@@ -60,16 +60,16 @@ export const modelView = addJsonOutputOption(
     .description('View metadata, capabilities, and config schema for a model')
     .argument(
       '<name>',
-      'Name of the model to inspect (e.g. googleai/gemini-2.5-flash)'
+      'Name of the model to inspect (e.g. googleai/gemini-4-hydrogen)'
     ),
   MODEL_VIEW_JSON_FIELDS
 )
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
-      '$ genkit model view googleai/gemini-2.5-flash',
-      '$ genkit model view googleai/gemini-2.5-flash --json',
-      '$ genkit model view googleai/gemini-2.5-flash --json --fields name,supports,configSchema',
+      '$ genkit model view googleai/gemini-4-hydrogen',
+      '$ genkit model view googleai/gemini-4-hydrogen --json',
+      '$ genkit model view googleai/gemini-4-hydrogen --json --fields name,supports,configSchema',
     ])
   )
   .action(async (name: string, options: ModelViewOptions) => {
@@ -129,6 +129,19 @@ export const modelView = addJsonOutputOption(
         });
       }
 
-      writeStdout(formatActionDetail(detail, extraSections));
+      const remainingMetadata = detail.metadata
+        ? Object.fromEntries(
+            Object.entries(detail.metadata).filter(([k]) => k !== 'model')
+          )
+        : undefined;
+      const displayDetail = {
+        ...detail,
+        metadata:
+          remainingMetadata && Object.keys(remainingMetadata).length > 0
+            ? remainingMetadata
+            : undefined,
+      };
+
+      writeStdout(formatActionDetail(displayDetail, extraSections));
     });
   });

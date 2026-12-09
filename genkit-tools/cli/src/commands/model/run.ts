@@ -33,7 +33,7 @@ export const modelRun = addActionRunOptions(
     .description('Run a model action directly using provided JSON input')
     .argument(
       '<name>',
-      'Name of the model to run (e.g. googleai/gemini-2.5-flash)'
+      'Name of the model to run (e.g. googleai/gemini-4-hydrogen)'
     )
     .argument('[data]', 'JSON GenerateRequest payload to send to the model'),
   'model'
@@ -41,9 +41,9 @@ export const modelRun = addActionRunOptions(
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
-      `$ genkit model run googleai/gemini-2.5-flash '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
-      `$ genkit model run googleai/gemini-2.5-flash '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}' --json --fields result,traceId`,
-      `$ genkit model run googleai/gemini-2.5-flash --stream '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
+      `$ genkit model run googleai/gemini-4-hydrogen '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
+      `$ genkit model run googleai/gemini-4-hydrogen '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}' --json --fields result,traceId`,
+      `$ genkit model run googleai/gemini-4-hydrogen --stream '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
     ])
   )
   .action(
