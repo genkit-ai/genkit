@@ -1,0 +1,87 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
+import { findProjectRoot } from '@genkit-ai/tools-common/utils';
+import { Command } from 'commander';
+import {
+  filterActions,
+  formatTable,
+  toActionSummary,
+} from '../../utils/action-utils.js';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
+
+export const FLOW_LIST_JSON_FIELDS = ['key', 'name', 'description'] as const;
+
+export type FlowListOptions = JsonOutputOptions;
+
+/** Command to list registered Genkit flows. */
+export const flowList = addJsonOutputOption(
+  new Command('list').description('List registered flows'),
+  FLOW_LIST_JSON_FIELDS
+)
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit flow list',
+      '$ genkit flow list --json --fields name,description',
+    ])
+  )
+  .action(async (options: FlowListOptions) => {
+    const projectRoot = await findProjectRoot();
+
+    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
+      const actionsMap = await manager.listActions();
+      const flows = filterActions(actionsMap, { type: 'flow' }).map((a) => {
+        const summary = toActionSummary(a);
+        return {
+          key: summary.key,
+          name: summary.name,
+          ...(summary.description ? { description: summary.description } : {}),
+        };
+      });
+
+      if (flows.length === 0) {
+        if (options.json) {
+          writeJsonOutput([], options);
+        } else {
+          writeStderr('No flows found.');
+        }
+        return;
+      }
+
+      if (options.json) {
+        writeJsonOutput(flows, options);
+        return;
+      }
+
+      const table = formatTable(
+        ['NAME', 'DESCRIPTION'],
+        flows.map((f) => [f.name, f.description ?? ''])
+      );
+      writeStdout(table);
+      writeStderr(
+        `\nTip: Use "genkit flow view <name>" to inspect a flow's schemas.`
+      );
+    });
+  });

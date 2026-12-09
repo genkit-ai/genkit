@@ -1,0 +1,77 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
+import { Command } from 'commander';
+import {
+  ACTION_VIEW_JSON_FIELDS,
+  findActionByKey,
+  formatActionDetail,
+  resolveActionKey,
+  toActionDetail,
+} from '../../utils/action-utils.js';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
+import { writeStdout } from '../../utils/output.js';
+
+export const FLOW_VIEW_JSON_FIELDS = ACTION_VIEW_JSON_FIELDS;
+
+export type FlowViewOptions = JsonOutputOptions;
+
+/** Command to inspect a registered flow's metadata and input/output schemas. */
+export const flowView = addJsonOutputOption(
+  new Command('view')
+    .description('View metadata and schemas for a registered flow')
+    .argument('<name>', 'Name of the flow to inspect'),
+  FLOW_VIEW_JSON_FIELDS
+)
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit flow view myFlow',
+      '$ genkit flow view myFlow --json',
+      '$ genkit flow view myFlow --json --fields name,inputSchema,outputSchema',
+    ])
+  )
+  .action(async (name: string, options: FlowViewOptions) => {
+    const projectRoot = await findProjectRoot();
+    const actionKey = resolveActionKey(name, 'flow');
+
+    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
+      const actionsMap = await manager.listActions();
+      const action = findActionByKey(actionsMap, actionKey);
+
+      if (!action) {
+        logger.error(`Flow '${name}' not found.`);
+        process.exitCode = 1;
+        return;
+      }
+
+      const detail = toActionDetail(action);
+      if (options.json) {
+        writeJsonOutput(detail, options);
+        return;
+      }
+
+      writeStdout(formatActionDetail(detail));
+    });
+  });

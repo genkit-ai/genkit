@@ -1,0 +1,133 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { findProjectRoot } from '@genkit-ai/tools-common/utils';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest';
+import { flowList } from '../../../src/commands/flow/list.js';
+import { runWithManager } from '../../../src/utils/manager-utils.js';
+import * as output from '../../../src/utils/output.js';
+import { makeAction } from '../../fixtures/actions.js';
+
+vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
+  return {
+    ...actual,
+    findProjectRoot: vi.fn(),
+  };
+});
+vi.mock('../../../src/utils/manager-utils.js');
+
+describe('flow list command', () => {
+  let mockManager: { listActions: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    flowList.setOptionValue('json', undefined);
+    flowList.setOptionValue('fields', undefined);
+
+    mockManager = { listActions: vi.fn() };
+    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
+      await action(mockManager as any);
+    });
+    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('lists only flow actions in a formatted table', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/flow/summarize': makeAction({
+        key: '/flow/summarize',
+        name: 'summarize',
+        description: 'Summarizes articles',
+      }),
+      '/tool/getWeather': makeAction({
+        key: '/tool/getWeather',
+        name: 'getWeather',
+      }),
+    });
+
+    await flowList.parseAsync(['node', 'list']);
+
+    const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
+    expect(tableOutput).toContain('summarize');
+    expect(tableOutput).toContain('Summarizes articles');
+    expect(tableOutput).not.toContain('getWeather');
+    expect(output.writeStderr).toHaveBeenCalledWith(
+      expect.stringContaining('genkit flow view <name>')
+    );
+  });
+
+  it('supports --json with --fields projection', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/flow/summarize': makeAction({
+        key: '/flow/summarize',
+        name: 'summarize',
+        description: 'Summarizes articles',
+      }),
+    });
+
+    await flowList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      '--fields',
+      'name,description',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        [{ name: 'summarize', description: 'Summarizes articles' }],
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('handles empty flow lists for both human and --json output', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/tool/getWeather': makeAction({
+        key: '/tool/getWeather',
+        name: 'getWeather',
+      }),
+    });
+
+    await flowList.parseAsync(['node', 'list']);
+    expect(output.writeStderr).toHaveBeenCalledWith('No flows found.');
+    expect(output.writeStdout).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    await flowList.parseAsync(['node', 'list', '--json']);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+});
