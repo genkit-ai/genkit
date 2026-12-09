@@ -20,7 +20,7 @@
 set -euo pipefail
 
 cd go
-if ! gen_output=$(go run ./internal/cmd/jsonschemagen -outdir . -config schemas.config ../genkit-tools/genkit-schema.json . 2>&1); then
+if ! gen_output=$(go run ./internal/cmd/jsonschemagen -schema ../genkit-tools/genkit-schema.json 2>&1); then
     echo "$gen_output"
     echo "::error::jsonschemagen failed."
     exit 1
@@ -44,7 +44,7 @@ done
 
 if [ "$out_of_date" -ne 0 ]; then
     echo "::error::Please run the following and commit the result:"
-    echo "::error::cd go && go run ./internal/cmd/jsonschemagen -outdir . -config schemas.config ../genkit-tools/genkit-schema.json ."
+    echo "::error::cd go && go generate ."
     git --no-pager diff -- $gen_files
     exit 1
 fi
