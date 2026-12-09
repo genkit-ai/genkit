@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"go/format"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -35,7 +36,6 @@ import (
 	"unicode"
 
 	gocmp "github.com/google/go-cmp/cmp"
-	"golang.org/x/exp/maps"
 )
 
 var (
@@ -685,9 +685,7 @@ func adjustIdentifier(name string) string {
 }
 
 func sortedKeys[K cmp.Ordered, V any](m map[K]V) []K {
-	keys := maps.Keys(m)
-	slices.Sort(keys)
-	return keys
+	return slices.Sorted(maps.Keys(m))
 }
 
 // typeParamArgs converts a Go type-parameter list like "[State any]" or

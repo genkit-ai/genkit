@@ -26,7 +26,7 @@ import (
 	"sync/atomic"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/google/uuid"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
 // Test-local define helpers: New* + Register in one call, mirroring the
@@ -155,7 +155,7 @@ func (s *testInMemStore[State]) SaveSnapshot(
 	defer s.mu.Unlock()
 
 	if id == "" {
-		id = uuid.New().String()
+		id = base.NewUUID()
 	}
 
 	var existing *SessionSnapshot[State]

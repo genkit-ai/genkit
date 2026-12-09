@@ -1,4 +1,4 @@
-// Copyright 2025 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,25 +14,25 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package test_utils
+package base
 
 import (
-	"slices"
-
-	"github.com/google/go-cmp/cmp"
+	"regexp"
+	"testing"
 )
 
-// IgnoreNoisyParts is a go-cmp/cmp package Option that allows specifying paths to ignore
-// in the comparison.
-func IgnoreNoisyParts(ignoredPaths []string) cmp.Option {
-	return cmp.FilterPath(func(ps cmp.Path) bool {
-		path := ""
-		for _, p := range ps {
-			if p.String() != "*" {
-				path += p.String()
-			}
-		}
+var uuidV4Pattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-		return slices.Contains(ignoredPaths, path)
-	}, cmp.Ignore())
+func TestNewUUID(t *testing.T) {
+	seen := make(map[string]struct{}, 64)
+	for range 64 {
+		id := NewUUID()
+		if !uuidV4Pattern.MatchString(id) {
+			t.Fatalf("NewUUID() = %q, does not match UUID v4 format", id)
+		}
+		if _, dup := seen[id]; dup {
+			t.Fatalf("NewUUID() returned duplicate %q", id)
+		}
+		seen[id] = struct{}{}
+	}
 }

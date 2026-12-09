@@ -29,8 +29,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // TODO: add tests that compare tracing data saved to disk with goldens.
@@ -668,10 +666,10 @@ func TestIsFailureSourceOnError(t *testing.T) {
 func TestIsFailureSourceOnlyOnOriginatingSpan(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("boom")
-	recorder := tracetest.NewSpanRecorder()
+	recorder := newRecordingTracerProvider()
 	prevTP := otel.GetTracerProvider()
 	t.Cleanup(func() { otel.SetTracerProvider(prevTP) })
-	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	otel.SetTracerProvider(recorder)
 
 	var outerSM, middleSM, innerSM *spanMetadata
 
@@ -712,11 +710,11 @@ func TestIsFailureSourceOnlyOnOriginatingSpan(t *testing.T) {
 		t.Fatalf("recorded %d spans, want 3", len(spans))
 	}
 	for _, span := range spans {
-		if status := span.Status(); status.Code != codes.Error || status.Description != boom.Error() {
-			t.Errorf("span %q status = %v, want Error with description %q", span.Name(), status, boom.Error())
+		if span.status != codes.Error || span.desc != boom.Error() {
+			t.Errorf("span %q status = (%v, %q), want Error with description %q", span.name, span.status, span.desc, boom.Error())
 		}
-		if events := span.Events(); len(events) != 1 || events[0].Name != "exception" {
-			t.Errorf("span %q events = %v, want one exception event", span.Name(), events)
+		if len(span.errs) != 1 || span.errs[0] != boom {
+			t.Errorf("span %q recorded errors = %v, want [%v]", span.name, span.errs, boom)
 		}
 	}
 }

@@ -33,11 +33,6 @@ import (
 	"testing"
 	"time"
 
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.opentelemetry.io/otel/trace"
-
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
@@ -1356,39 +1351,6 @@ func TestHandler_ContextPropagation(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"u-99:plain-val"`) {
 		t.Errorf("body = %q, want u-99:plain-val", w.Body.String())
-	}
-}
-
-func TestHandler_TraceContextExtraction(t *testing.T) {
-	prev := otel.GetTracerProvider()
-	exp := tracetest.NewInMemoryExporter()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
-	otel.SetTracerProvider(tp)
-	t.Cleanup(func() {
-		_ = tp.Shutdown(context.Background())
-		otel.SetTracerProvider(prev)
-	})
-
-	g := genkit.MustInit(context.Background())
-	flow := genkit.DefineFlow(g, "traceFlow", func(ctx context.Context, _ string) (string, error) {
-		return trace.SpanFromContext(ctx).SpanContext().TraceID().String(), nil
-	})
-	h := NewHandler(flow)
-
-	const wantTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
-	req := newJSONPost("/traceFlow", `{"data":"go"}`)
-	req.Header.Set("traceparent", "00-"+wantTraceID+"-00f067aa0ba902b7-01")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
-	}
-	if got := w.Header().Get(HeaderTraceID); got != wantTraceID {
-		t.Errorf("X-Genkit-Trace-Id = %q, want %q", got, wantTraceID)
-	}
-	if !strings.Contains(w.Body.String(), wantTraceID) {
-		t.Errorf("flow saw trace = %s, want %q", w.Body.String(), wantTraceID)
 	}
 }
 

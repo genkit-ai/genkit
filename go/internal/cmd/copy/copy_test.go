@@ -17,12 +17,13 @@
 package main
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"golang.org/x/tools/txtar"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -81,35 +82,70 @@ func TestFull(t *testing.T) {
 
 	for _, file := range files {
 		t.Run(strings.TrimPrefix(filepath.Base(file), ".txt"), func(t *testing.T) {
-			ar, err := txtar.ParseFile(file)
+			ar, err := parseTxtarFile(file)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var source, dest, want txtar.File
-			for _, f := range ar.Files {
-				switch f.Name {
+			var source, dest, want []byte
+			for _, f := range ar {
+				switch f.name {
 				case "source":
-					source = f
+					source = f.data
 				case "dest":
-					dest = f
+					dest = f.data
 				case "want":
-					want = f
+					want = f.data
 				default:
 					t.Fatal("unknown txtar filename")
 				}
 			}
-			got := doit(t, dest.Data, source.Data)
-			if diff := cmp.Diff(want.Data, got); diff != "" {
+			got := doit(t, dest, source)
+			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("mismatch (-want, +got)\n%s", diff)
 			}
 
 			// Running it on the output should produce the same result.
-			got = doit(t, got, source.Data)
-			if diff := cmp.Diff(want.Data, got); diff != "" {
+			got = doit(t, got, source)
+			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("second time: mismatch (-want, +got)\n%s", diff)
 			}
 		})
 	}
+}
+
+type txtarFile struct {
+	name string
+	data []byte
+}
+
+// parseTxtarFile splits a txtar archive on "-- <name> --" header lines.
+func parseTxtarFile(filename string) ([]txtarFile, error) {
+	raw, err := os.ReadFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	var files []txtarFile
+	var cur *txtarFile
+	for len(raw) > 0 {
+		var line []byte
+		if i := bytes.IndexByte(raw, '\n'); i >= 0 {
+			line, raw = raw[:i+1], raw[i+1:]
+		} else {
+			line, raw = raw, nil
+		}
+		trimmed := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+		if after, ok := bytes.CutPrefix(trimmed, []byte("-- ")); ok {
+			if name, ok := bytes.CutSuffix(after, []byte(" --")); ok {
+				files = append(files, txtarFile{name: strings.TrimSpace(string(name))})
+				cur = &files[len(files)-1]
+				continue
+			}
+		}
+		if cur != nil {
+			cur.data = append(cur.data, line...)
+		}
+	}
+	return files, nil
 }
 
 func TestUnused(t *testing.T) {

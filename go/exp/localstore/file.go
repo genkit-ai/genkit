@@ -28,9 +28,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -217,7 +216,7 @@ func (s *FileSessionStore[State]) SaveSnapshot(
 	fn func(existing *genkitx.SessionSnapshot[State]) (*genkitx.SessionSnapshot[State], error),
 ) (*genkitx.SessionSnapshot[State], error) {
 	if id == "" {
-		id = uuid.New().String()
+		id = base.NewUUID()
 	} else if err := validateSnapshotID(id); err != nil {
 		return nil, err
 	}

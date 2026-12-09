@@ -32,13 +32,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -313,7 +313,7 @@ func (h *Handler) serveStream(ctx context.Context, w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) serveDurableStream(ctx context.Context, w http.ResponseWriter, r *http.Request, body *wire.Request, start time.Time) {
-	streamID := uuid.New().String()
+	streamID := base.NewUUID()
 	storageID := h.scopedStreamID(streamID)
 	durableStream, err := h.cfg.streamManager.Open(ctx, storageID)
 	if err != nil {

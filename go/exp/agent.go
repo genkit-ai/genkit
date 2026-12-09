@@ -29,14 +29,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/schema"
-
-	"github.com/google/uuid"
-
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
@@ -476,7 +473,7 @@ func (s *SessionRunner[State]) reserveTurnSnapshotID() string {
 	if s.store == nil {
 		return ""
 	}
-	return uuid.New().String()
+	return base.NewUUID()
 }
 
 // endTurn records how the turn ended and runs the shared turn-end tail:
@@ -1568,14 +1565,14 @@ func newAgentRuntime[State any](
 		default:
 			// Fresh conversation, or one resumed from a snapshot that predates
 			// session IDs: mint one.
-			session.state.SessionID = uuid.New().String()
+			session.state.SessionID = base.NewUUID()
 		}
 	} else if session.state.SessionID == "" {
 		// Client-managed: the state object is canonical; keep the ID it
 		// carried. Mint one when absent (a fresh conversation) so the
 		// output state is self-describing from the first turn and the
 		// client can round-trip it without tracking a separate field.
-		session.state.SessionID = uuid.New().String()
+		session.state.SessionID = base.NewUUID()
 	}
 
 	// Tag the agent's root action span (the current span here, before any turn
@@ -2174,7 +2171,7 @@ func (rt *agentRuntime[State]) handleDetach(
 	// particular, it contains no ':'), which a store-minted ID would not
 	// guarantee.
 	now := snapshotTime(parentAt)
-	pending, err := rt.cfg.store.SaveSnapshot(context.WithoutCancel(clientCtx), uuid.New().String(),
+	pending, err := rt.cfg.store.SaveSnapshot(context.WithoutCancel(clientCtx), base.NewUUID(),
 		func(_ *SessionSnapshot[State]) (*SessionSnapshot[State], error) {
 			return &SessionSnapshot[State]{
 				SessionID:   sessionID,

@@ -33,7 +33,6 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/status"
-	test_utils "github.com/genkit-ai/genkit-go/v2/tests/utils"
 	"github.com/goccy/go-yaml"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -460,7 +459,7 @@ func TestGenerate(t *testing.T) {
 		if diff := cmp.Diff(streamText, wantStreamText); diff != "" {
 			t.Errorf("Text() diff (+got -want):\n%s", diff)
 		}
-		if diff := cmp.Diff(wantRequest, res.Request, test_utils.IgnoreNoisyParts([]string{
+		if diff := cmp.Diff(wantRequest, res.Request, ignoreNoisyParts([]string{
 			"{*genkit.ModelRequest}.Messages[0].Content[1].Text", "{*genkit.ModelRequest}.Messages[0].Content[1].Metadata",
 		})); diff != "" {
 			t.Errorf("Request diff (+got -want):\n%s", diff)
@@ -6096,4 +6095,16 @@ func TestModelResponseChunk_TextIgnoresNonTextParts(t *testing.T) {
 	if got := (*ModelResponseChunk)(nil).Text(); got != "" {
 		t.Errorf("nil chunk Text() = %q, want empty", got)
 	}
+}
+
+func ignoreNoisyParts(ignoredPaths []string) cmp.Option {
+	return cmp.FilterPath(func(ps cmp.Path) bool {
+		path := ""
+		for _, p := range ps {
+			if p.String() != "*" {
+				path += p.String()
+			}
+		}
+		return slices.Contains(ignoredPaths, path)
+	}, cmp.Ignore())
 }
