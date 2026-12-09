@@ -138,8 +138,8 @@ type GenerateActionOutputConfig struct {
 	Format string `json:"format,omitempty"`
 	// Instructions provides additional guidance for the output format.
 	Instructions *string `json:"instructions,omitempty"`
-	// JsonSchema is a JSON Schema describing the desired structure of JSON output.
-	JsonSchema map[string]any `json:"jsonSchema,omitempty"`
+	// JSONSchema is a JSON Schema describing the desired structure of JSON output.
+	JSONSchema map[string]any `json:"jsonSchema,omitempty"`
 }
 
 // GenerationCommonConfig holds configuration parameters for model generation requests.
@@ -219,8 +219,8 @@ type GenerationUsage struct {
 type Media struct {
 	// ContentType specifies the MIME type of the media. Inferred from the data URI if not provided.
 	ContentType string `json:"contentType,omitempty"`
-	// Url is a "data:" or "https:" URI containing the media content.
-	Url string `json:"url,omitempty"`
+	// URL is a "data:" or "https:" URI containing the media content.
+	URL string `json:"url,omitempty"`
 }
 
 type mediaPart struct {
@@ -457,7 +457,7 @@ type reflectionRegisterParams struct {
 	// Process ID of the runtime.
 	PID int `json:"pid,omitempty"`
 	// Protocol version for payload compatibility checking.
-	ReflectionApiSpecVersion int `json:"reflectionApiSpecVersion,omitempty"`
+	ReflectionAPISpecVersion int `json:"reflectionApiSpecVersion,omitempty"`
 	// Value of GENKIT_REFLECTION_SECRET_TOKEN, when the runtime has one.
 	// The CLI rejects the connection when it requires a secret and this
 	// does not match.
@@ -526,8 +526,8 @@ type resourcePart struct {
 }
 
 type ResourcePart struct {
-	// Uri is the URI of the external resource.
-	Uri string `json:"uri,omitempty"`
+	// URI is the URI of the external resource.
+	URI string `json:"uri,omitempty"`
 }
 
 // Role indicates which entity is responsible for the content of a message.

@@ -5827,7 +5827,7 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 			Messages: []*Message{NewUserTextMessage("hi")},
 			Output: &GenerateActionOutputConfig{
 				Format:       OutputFormatJSON,
-				JsonSchema:   map[string]any{"type": "object"},
+				JSONSchema:   map[string]any{"type": "object"},
 				Constrained:  true,
 				Instructions: &custom,
 			},

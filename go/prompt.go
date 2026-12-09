@@ -926,7 +926,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		Use:                useRefs,
 		Output: &GenerateActionOutputConfig{
 			Format:       p.opts.OutputFormat,
-			JsonSchema:   outputSchema,
+			JSONSchema:   outputSchema,
 			Instructions: p.opts.OutputInstructions,
 			Constrained:  !p.opts.CustomConstrained,
 		},

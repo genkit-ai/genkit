@@ -58,6 +58,56 @@ func Test(t *testing.T) {
 	}
 }
 
+func TestAdjustIdentifier(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"id", "ID"},
+		{"ids", "IDs"},
+		{"traceId", "TraceID"},
+		{"traceIds", "TraceIDs"},
+		{"url", "URL"},
+		{"urls", "URLs"},
+		{"schemaUrl", "SchemaURL"},
+		{"telemetryServerUrl", "TelemetryServerURL"},
+		{"uri", "URI"},
+		{"uris", "URIs"},
+		{"apiKey", "APIKey"},
+		{"reflectionApiSpecVersion", "ReflectionAPISpecVersion"},
+		{"pid", "PID"},
+		{"jsonSchema", "JSONSchema"},
+		{"inputJsonSchema", "InputJSONSchema"},
+		{"JsonPatch", "JSONPatch"},
+		{"JsonPatchOp", "JSONPatchOp"},
+		{"JsonPatchOperation", "JSONPatchOperation"},
+		{"json", "JSON"},
+		{"http", "HTTP"},
+		{"https", "HTTPS"},
+		{"httpsUrl", "HTTPSURL"},
+		{"mimeType", "MIMEType"},
+		{"utf8Text", "UTF8Text"},
+		{"no-tools", "NoTools"},
+		{"json_schema", "JSONSchema"},
+		{"latencyMs", "LatencyMs"},
+		{"topK", "TopK"},
+		{"topP", "TopP"},
+		{"HTMLParser", "HTMLParser"},
+		{"XMLUsage", "XMLUsage"},
+		{"TraceIDs", "TraceIDs"},
+		{"IDsList", "IDsList"},
+		{"UNKNOWN", "UNKNOWN"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			if got := adjustIdentifier(tt.in); got != tt.want {
+				t.Errorf("adjustIdentifier(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTypeParamArgs(t *testing.T) {
 	tests := []struct {
 		in   string

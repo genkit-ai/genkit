@@ -134,7 +134,7 @@ func toGeminiToolResponseContent(content []*genkit.Part) ([]*genai.FunctionRespo
 		case p.IsData():
 			text = append(text, p.DataString())
 		case p.IsResource():
-			text = append(text, "Resource: "+p.Resource.Uri)
+			text = append(text, "Resource: "+p.Resource.URI)
 		default:
 			b, err := json.Marshal(p)
 			if err != nil {

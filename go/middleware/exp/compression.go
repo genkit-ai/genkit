@@ -1985,8 +1985,8 @@ func renderPart(p *genkit.Part) string {
 		}
 		texts = slices.DeleteFunc(texts, func(s string) bool { return s == "" })
 		return "[Tool response: " + p.ToolResponse.Name + " → " + strings.Join(texts, " ") + "]"
-	case p.IsResource() && p.Resource != nil && p.Resource.Uri != "":
-		return "[resource: " + p.Resource.Uri + "]"
+	case p.IsResource() && p.Resource != nil && p.Resource.URI != "":
+		return "[resource: " + p.Resource.URI + "]"
 	case p.IsData() && p.Data != nil:
 		return "[data: " + stringifyOutput(p.Data) + "]"
 	default:

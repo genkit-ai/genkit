@@ -929,7 +929,7 @@ func toolMessages(parts []*genkit.Part, media bool) ([]*ollamaMessage, error) {
 					text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(mediaType(c), "media")))
 				}
 			case c.IsResource() && c.Resource != nil:
-				text = append(text, "Resource: "+c.Resource.Uri)
+				text = append(text, "Resource: "+c.Resource.URI)
 			case c.IsData():
 				text = append(text, c.DataString())
 			default:

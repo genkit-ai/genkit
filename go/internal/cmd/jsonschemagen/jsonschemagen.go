@@ -556,9 +556,11 @@ func (g *generator) typeExpr(s *Schema) (string, error) {
 			}
 			return "", fmt.Errorf("unknown type in reference: %q", name)
 		}
-		// Apply a config that changes the name.
+		// Apply a config that changes the name, or adjust the schema name to idiomatic Go.
 		if ic != nil && ic.name != "" {
 			name = ic.name
+		} else {
+			name = adjustIdentifier(name)
 		}
 		// If the target type is generic, append its type-args so the
 		// reference is well-formed (e.g. `*SessionState[State]`). The
@@ -661,27 +663,123 @@ func (g *generator) resolveRef(ref string) (*Schema, string, error) {
 	return s, parts[0], nil
 }
 
-// adjustIdentifier returns name with the first letter capitalized
-// so it is exported, and makes other idiomatic Go adjustments.
+// commonInitialisms is the standard Go set of initialisms (per the Go style
+// guide and staticcheck ST1003), plus MIME and PID which appear in Genkit schemas.
+var commonInitialisms = map[string]bool{
+	"ACL":   true,
+	"API":   true,
+	"ASCII": true,
+	"CPU":   true,
+	"CSS":   true,
+	"DNS":   true,
+	"EOF":   true,
+	"GID":   true,
+	"GUID":  true,
+	"HTML":  true,
+	"HTTP":  true,
+	"HTTPS": true,
+	"ID":    true,
+	"IP":    true,
+	"JSON":  true,
+	"LHS":   true,
+	"MIME":  true,
+	"PID":   true,
+	"QPS":   true,
+	"RAM":   true,
+	"RHS":   true,
+	"RPC":   true,
+	"SLA":   true,
+	"SMTP":  true,
+	"SQL":   true,
+	"SSH":   true,
+	"TCP":   true,
+	"TLS":   true,
+	"TTL":   true,
+	"UDP":   true,
+	"UI":    true,
+	"UID":   true,
+	"URI":   true,
+	"URL":   true,
+	"UTF8":  true,
+	"UUID":  true,
+	"VM":    true,
+	"XML":   true,
+	"XMPP":  true,
+	"XSRF":  true,
+	"XSS":   true,
+}
+
+// adjustIdentifier converts a schema identifier (camelCase, PascalCase,
+// kebab-case, or snake_case) into an exported Go identifier with idiomatic
+// initialism capitalization (e.g. "id" -> "ID", "url" -> "URL",
+// "jsonSchema" -> "JSONSchema", "traceIds" -> "TraceIDs").
 func adjustIdentifier(name string) string {
-	// Replace hyphens with camel case
-	if strings.Contains(name, "-") {
-		parts := strings.Split(name, "-")
-		for i := 1; i < len(parts); i++ {
-			if len(parts[i]) > 0 {
-				parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+	words := splitIdentifierWords(name)
+	var b strings.Builder
+	for _, w := range words {
+		b.WriteString(formatIdentifierWord(w))
+	}
+	return b.String()
+}
+
+// splitIdentifierWords splits an identifier on '-', '_', and camelCase/PascalCase
+// word boundaries, preserving existing plural initialisms such as "IDs" or "URLs".
+func splitIdentifierWords(s string) []string {
+	runes := []rune(s)
+	var words []string
+	start := -1
+	flush := func(end int) {
+		if start >= 0 && start < end {
+			words = append(words, string(runes[start:end]))
+		}
+		start = -1
+	}
+	for i, r := range runes {
+		if r == '-' || r == '_' {
+			flush(i)
+			continue
+		}
+		if start < 0 {
+			start = i
+			continue
+		}
+		prev := runes[i-1]
+		if unicode.IsUpper(r) {
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) {
+				flush(i)
+				start = i
+			} else if unicode.IsUpper(prev) && i+1 < len(runes) && unicode.IsLower(runes[i+1]) {
+				// Keep plural initialism suffixes like "IDs" or "URLs" intact
+				// instead of splitting into "I" + "Ds".
+				isPluralS := runes[i+1] == 's' && (i+2 == len(runes) || !unicode.IsLower(runes[i+2]))
+				if !isPluralS {
+					flush(i)
+					start = i
+				}
 			}
 		}
-		name = strings.Join(parts, "")
 	}
+	flush(len(runes))
+	return words
+}
 
-	// "Id" is common; change to "ID".
-	if pre, ok := strings.CutSuffix(name, "Id"); ok {
-		name = pre + "ID"
-	} else if pre, ok := strings.CutSuffix(name, "Ids"); ok {
-		name = pre + "IDs"
+func formatIdentifierWord(w string) string {
+	if w == "" {
+		return ""
 	}
-	return fmt.Sprintf("%c%s", unicode.ToUpper(rune(name[0])), name[1:])
+	upper := strings.ToUpper(w)
+	if commonInitialisms[upper] {
+		return upper
+	}
+	if len(w) > 1 && w[len(w)-1] == 's' {
+		base := strings.ToUpper(w[:len(w)-1])
+		if commonInitialisms[base] {
+			return base + "s"
+		}
+	}
+	runes := []rune(w)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
 }
 
 func sortedKeys[K cmp.Ordered, V any](m map[K]V) []K {

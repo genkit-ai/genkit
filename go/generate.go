@@ -595,12 +595,12 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	var formatHandler FormatHandler
 
 	if opts.Output != nil {
-		formatter, err := resolveFormat(g, opts.Output.JsonSchema, opts.Output.Format)
+		formatter, err := resolveFormat(g, opts.Output.JSONSchema, opts.Output.Format)
 		if err != nil {
 			return nil, err
 		}
 
-		formatHandler, err = formatter.Handler(opts.Output.JsonSchema)
+		formatHandler, err = formatter.Handler(opts.Output.JSONSchema)
 		if err != nil {
 			return nil, err
 		}
@@ -608,7 +608,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 
 		// Native constrained output is enabled only when the user has
 		// requested it, the model supports it, and there's a JSON schema.
-		outputCfg.Constrained = opts.Output.JsonSchema != nil &&
+		outputCfg.Constrained = opts.Output.JSONSchema != nil &&
 			opts.Output.Constrained && outputCfg.Constrained && m.supportsConstrained(len(toolDefs) > 0)
 
 		// Add schema instructions to prompt when not using native constraints.
@@ -827,7 +827,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 		if !hasToolRequests || opts.ReturnToolRequests {
 			// As in JS, only a final message is checked, and only against a
 			// schema. Parsing reads the message and never rewrites it.
-			if !hasToolRequests && formatHandler != nil && opts.Output.JsonSchema != nil {
+			if !hasToolRequests && formatHandler != nil && opts.Output.JSONSchema != nil {
 				if err := checkOutput(ctx, opts.Model, formatHandler, resp, req); err != nil {
 					return resp, err
 				}
@@ -1456,7 +1456,7 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		ReturnToolRequests: genOpts.ReturnToolRequests != nil && *genOpts.ReturnToolRequests,
 		StepName:           genOpts.StepName,
 		Output: &GenerateActionOutputConfig{
-			JsonSchema:   genOpts.OutputSchema,
+			JSONSchema:   genOpts.OutputSchema,
 			Format:       genOpts.OutputFormat,
 			Instructions: genOpts.OutputInstructions,
 			Constrained:  !genOpts.CustomConstrained,

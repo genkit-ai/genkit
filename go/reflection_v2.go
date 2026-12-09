@@ -310,7 +310,7 @@ func (s *reflectionServerV2) register(ctx context.Context) {
 		PID:                      os.Getpid(),
 		Name:                     name,
 		GenkitVersion:            "go/" + internal.Version,
-		ReflectionApiSpecVersion: internal.GENKIT_REFLECTION_API_SPEC_VERSION,
+		ReflectionAPISpecVersion: internal.GENKIT_REFLECTION_API_SPEC_VERSION,
 		Envs:                     []string{"dev"},
 		Secret:                   s.opts.Secret,
 	}

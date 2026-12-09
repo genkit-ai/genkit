@@ -188,7 +188,7 @@ func contentFromPart(p *genkit.Part, uri string) (sdk.Content, error) {
 		}
 		return &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: uri, MIMEType: mimeType, Blob: data}}, nil
 	case p.IsResource():
-		return &sdk.ResourceLink{URI: p.Resource.Uri, Name: p.Resource.Uri}, nil
+		return &sdk.ResourceLink{URI: p.Resource.URI, Name: p.Resource.URI}, nil
 	}
 	return nil, fmt.Errorf("MCP has no content for a %s part", partKindName(p))
 }

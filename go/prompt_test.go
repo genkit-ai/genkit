@@ -1594,12 +1594,12 @@ Generate something
 		if actionOpts.Output.Format != OutputFormatJSON {
 			t.Errorf("Expected output format 'json', got %q", actionOpts.Output.Format)
 		}
-		if actionOpts.Output.JsonSchema == nil {
-			t.Fatal("Expected output JsonSchema to be set for inline schema")
+		if actionOpts.Output.JSONSchema == nil {
+			t.Fatal("Expected output JSONSchema to be set for inline schema")
 		}
 
 		// Verify the schema structure
-		schema := actionOpts.Output.JsonSchema
+		schema := actionOpts.Output.JSONSchema
 		if schema["type"] != "object" {
 			t.Errorf("Expected schema type 'object', got %v", schema["type"])
 		}
@@ -5433,7 +5433,7 @@ func callerMessagesSurviveInstructionInjection(t *testing.T) {
 			Messages: []*Message{mine},
 			Output: &GenerateActionOutputConfig{
 				Format:      OutputFormatJSON,
-				JsonSchema:  schema,
+				JSONSchema:  schema,
 				Constrained: false,
 			},
 		}, nil)

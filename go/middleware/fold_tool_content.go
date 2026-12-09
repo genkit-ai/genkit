@@ -109,7 +109,7 @@ func foldToolContent(msgs []*genkit.Message, media bool) []*genkit.Message {
 				case c.IsText():
 					notes = append(notes, c.Text)
 				case c.IsResource() && c.Resource != nil:
-					notes = append(notes, "Resource: "+c.Resource.Uri)
+					notes = append(notes, "Resource: "+c.Resource.URI)
 				case c.IsMedia() && media:
 					toolMediaParts = append(toolMediaParts, c)
 				case c.IsMedia():

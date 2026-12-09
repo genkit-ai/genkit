@@ -564,10 +564,10 @@ func processResources(ctx context.Context, g *Genkit, messages []*Message, args 
 				content = append(content, part)
 				continue
 			}
-			if part.Resource == nil || part.Resource.Uri == "" {
+			if part.Resource == nil || part.Resource.URI == "" {
 				return nil, status.Errorf(ErrInvalidPart, "resource part has empty URI")
 			}
-			uri := part.Resource.Uri
+			uri := part.Resource.URI
 			res := matchExplicitResource(explicit, uri)
 			if res == nil {
 				res = FindMatchingResource(g, uri)

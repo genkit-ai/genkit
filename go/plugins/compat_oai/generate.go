@@ -332,7 +332,7 @@ func (g *ModelGenerator) toolContentPart(p *genkit.Part) (string, *openai.ChatCo
 	case p.IsText():
 		return p.Text, nil, nil
 	case p.IsResource() && p.Resource != nil:
-		return "Resource: " + p.Resource.Uri, nil, nil
+		return "Resource: " + p.Resource.URI, nil, nil
 	case p.IsData():
 		return p.DataString(), nil, nil
 	case !p.IsMedia():

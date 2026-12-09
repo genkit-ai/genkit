@@ -648,7 +648,7 @@ func toAnthropicToolResultContent(p *genkit.Part) (anthropic.ToolResultBlockPara
 	case p.IsText():
 		return toolResultText(p.Text), nil
 	case p.IsResource() && p.Resource != nil:
-		return toolResultText("Resource: " + p.Resource.Uri), nil
+		return toolResultText("Resource: " + p.Resource.URI), nil
 	case p.IsMedia():
 		return toolResultMedia(p.ContentType, p.Text), nil
 	case p.IsData():

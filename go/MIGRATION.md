@@ -1265,6 +1265,9 @@ the interaction and continue it on the next turn.
   `AnyAction`, so range loops over the slice need no change, while explicit
   `[]api.Action` or `[]genkit.AnyAction` slice types must change to
   `[]genkit.AnyFlow`.
+- **Generated struct fields follow Go initialism casing.**
+  `GenerateActionOutputConfig.JsonSchema` is `JSONSchema`, `Media.Url` is `URL`,
+  and `ResourcePart.Uri` is `URI`. JSON tags are unchanged.
 
 ## Experimental packages are named after their import aliases
 
