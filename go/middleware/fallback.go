@@ -21,9 +21,8 @@ import (
 	"slices"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // defaultFallbackStatuses are the status codes that trigger a fallback by default.
@@ -43,7 +42,7 @@ var defaultFallbackStatuses = []status.Name{
 // It only hooks the Model stage -- when a model API call fails with a matching
 // status, the request is forwarded to the next model in the list.
 //
-// Models are specified as [ai.ModelRef] values (created via [ai.NewModelRef])
+// Models are specified as [genkit.ModelRef] values (created via [genkit.NewModelRef])
 // and resolved via the [genkit.Genkit] instance at call time.
 //
 // A model that fails with a status that does not clear up between calls
@@ -60,9 +59,9 @@ var defaultFallbackStatuses = []status.Name{
 // Usage:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithModel(primary),
-//	    ai.WithPrompt("hello"),
-//	    ai.WithUse(&middleware.Fallback{Models: []ai.ModelRef{
+//	    genkit.WithModel(primary),
+//	    genkit.WithPrompt("hello"),
+//	    genkit.WithUse(&middleware.Fallback{Models: []genkit.ModelRef{
 //	        googlegenai.ModelRef("googleai/gemini-flash-latest", ...),
 //	        googlegenai.ModelRef("vertexai/gemini-flash-latest", ...),
 //	    }}),
@@ -71,23 +70,23 @@ type Fallback struct {
 	// Models is the ordered list of fallback models to try.
 	// These are tried in order after the primary model fails. Each ref's
 	// Config is used verbatim for that model -- the original request's
-	// Config is not inherited. Use [ai.NewModelRef] to attach config.
-	Models []ai.ModelRef `json:"models,omitempty" jsonschema_description:"Ordered list of fallback models to try after the primary model fails. Each ref's config is used verbatim for that model, and the original request's config is not inherited."`
+	// Config is not inherited. Use [genkit.NewModelRef] to attach config.
+	Models []genkit.ModelRef `json:"models,omitempty" jsonschema_description:"Ordered list of fallback models to try after the primary model fails. Each ref's config is used verbatim for that model, and the original request's config is not inherited."`
 	// Statuses is the set of status codes that trigger a fallback for
 	// classified errors; unclassified errors propagate immediately and never
 	// trigger one. Defaults to [defaultFallbackStatuses].
 	Statuses []status.Name `json:"statuses,omitempty" jsonschema_description:"Status codes that trigger a fallback for classified errors. Unclassified errors propagate immediately and never trigger one. Defaults to UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED, ABORTED, INTERNAL, NOT_FOUND and UNIMPLEMENTED." jsonschema:"enum=OK,enum=CANCELLED,enum=UNKNOWN,enum=INVALID_ARGUMENT,enum=DEADLINE_EXCEEDED,enum=NOT_FOUND,enum=ALREADY_EXISTS,enum=PERMISSION_DENIED,enum=UNAUTHENTICATED,enum=RESOURCE_EXHAUSTED,enum=FAILED_PRECONDITION,enum=ABORTED,enum=OUT_OF_RANGE,enum=UNIMPLEMENTED,enum=INTERNAL,enum=UNAVAILABLE,enum=DATA_LOSS"`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (f Fallback) Name() string { return provider + "/fallback" }
 
-// New implements [ai.Middleware], hooking the model stage. It also hooks the
+// New implements [genkit.Middleware], hooking the model stage. It also hooks the
 // generate stage to learn the primary model's name, which the model stage
 // does not carry.
-func (f Fallback) New(ctx context.Context) (*ai.Hooks, error) {
+func (f Fallback) New(ctx context.Context) (*genkit.Hooks, error) {
 	run := &fallbackRun{f: &f, failed: map[string]error{}}
-	return &ai.Hooks{
+	return &genkit.Hooks{
 		WrapGenerate: run.wrapGenerate,
 		WrapModel:    run.wrapModel,
 	}, nil
@@ -122,12 +121,12 @@ type fallbackRun struct {
 	failed map[string]error
 }
 
-func (r *fallbackRun) wrapGenerate(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+func (r *fallbackRun) wrapGenerate(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 	r.primary = params.Options.Model
 	return next(ctx, params)
 }
 
-func (r *fallbackRun) wrapModel(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+func (r *fallbackRun) wrapModel(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 	statuses := r.f.statuses()
 	// failedModel names the last model called in this turn that failed, and
 	// lastErr holds its error, or the first skipped model's error when no
@@ -170,7 +169,7 @@ func (r *fallbackRun) wrapModel(ctx context.Context, params *ai.ModelParams, nex
 		}
 		m := genkit.LookupModel(g, name)
 		if m == nil {
-			return nil, status.Errorf(ai.ErrModelNotFound, "fallback: model %q not found", name)
+			return nil, status.Errorf(genkit.ErrModelNotFound, "fallback: model %q not found", name)
 		}
 		req := *params.Request
 		req.Config = ref.Config()

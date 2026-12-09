@@ -24,7 +24,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/anthropiclive"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestPluginLive(t *testing.T) {
@@ -52,8 +51,8 @@ func TestPluginLive(t *testing.T) {
 	// the two disjoint.
 	t.Run("usage with thinking", func(t *testing.T) {
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(reasoningModel),
-			ai.WithPrompt("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much is the ball?"))
+			genkit.WithModel(reasoningModel),
+			genkit.WithPrompt("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much is the ball?"))
 		if err != nil {
 			t.Fatalf("generate() error = %v", err)
 		}

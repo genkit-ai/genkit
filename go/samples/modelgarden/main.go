@@ -25,7 +25,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
@@ -46,11 +45,11 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithConfig(&anthropic.MessageNewParams{
+			genkit.WithModel(m),
+			genkit.WithConfig(&anthropic.MessageNewParams{
 				Temperature: anthropic.Float(1.0),
 			}),
-			ai.WithPrompt(`Tell a short joke about %s`, input))
+			genkit.WithPrompt(`Tell a short joke about %s`, input))
 		if err != nil {
 			return "", err
 		}

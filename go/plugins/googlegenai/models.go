@@ -9,15 +9,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
 // Model capability definitions - these describe what different model types support.
 var (
 	// BasicText describes model capabilities for text-only Gemini models.
-	BasicText = ai.ModelSupports{
+	BasicText = genkit.ModelSupports{
 		Multiturn:  true,
 		Tools:      true,
 		ToolChoice: true,
@@ -26,31 +26,31 @@ var (
 	}
 
 	// Multimodal describes model capabilities for multimodal Gemini models.
-	Multimodal = ai.ModelSupports{
+	Multimodal = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		ToolChoice:  true,
 		SystemRole:  true,
 		Media:       true,
-		Constrained: ai.ConstrainedSupportAll,
+		Constrained: genkit.ConstrainedSupportAll,
 	}
 
 	// Media describes model capabilities for image generation models (Imagen).
-	Media = ai.ModelSupports{
+	Media = genkit.ModelSupports{
 		Multiturn:  false,
 		Tools:      false,
 		SystemRole: false,
 		Media:      true,
-		Output:     []string{ai.OutputFormatMedia},
+		Output:     []string{genkit.OutputFormatMedia},
 	}
 
 	// VeoSupports describes model capabilities for video generation models (Veo).
-	VeoSupports = ai.ModelSupports{
+	VeoSupports = genkit.ModelSupports{
 		Media:       true,
 		Multiturn:   false,
 		Tools:       false,
 		SystemRole:  false,
-		Output:      []string{ai.OutputFormatMedia},
+		Output:      []string{genkit.OutputFormatMedia},
 		LongRunning: true,
 	}
 
@@ -59,13 +59,13 @@ var (
 	// do not support tools, multi-turn history, or system roles. Output is
 	// "media" to match the convention used by the other media producers
 	// (Imagen, Veo) rather than a TTS-only token.
-	TTSSupports = ai.ModelSupports{
+	TTSSupports = genkit.ModelSupports{
 		Multiturn:  false,
 		Media:      false,
 		Tools:      false,
 		ToolChoice: false,
 		SystemRole: false,
-		Output:     []string{ai.OutputFormatMedia},
+		Output:     []string{genkit.OutputFormatMedia},
 	}
 )
 
@@ -88,26 +88,26 @@ var (
 // not know, so they stay unstable: the stage is the only thing telling a
 // curated model apart from a typo the plugin served anyway.
 var (
-	defaultGeminiOpts = ai.ModelOptions{
+	defaultGeminiOpts = genkit.ModelOptions{
 		Supports:     &Multimodal,
-		Stage:        ai.ModelStageUnstable,
+		Stage:        genkit.ModelStageUnstable,
 		ConfigSchema: geminiConfigSchema,
 	}
 
-	defaultImagenOpts = ai.ModelOptions{
+	defaultImagenOpts = genkit.ModelOptions{
 		Supports:     &Media,
-		Stage:        ai.ModelStageUnstable,
+		Stage:        genkit.ModelStageUnstable,
 		ConfigSchema: imagenConfigSchema,
 	}
 
-	defaultVeoOpts = ai.ModelOptions{
+	defaultVeoOpts = genkit.ModelOptions{
 		Supports:     &VeoSupports,
-		Stage:        ai.ModelStageUnstable,
+		Stage:        genkit.ModelStageUnstable,
 		ConfigSchema: veoConfigSchema,
 	}
 
-	defaultEmbedOpts = ai.EmbedderOptions{
-		Supports:   &ai.EmbedderSupports{Input: []string{"text"}},
+	defaultEmbedOpts = genkit.EmbedderOptions{
+		Supports:   &genkit.EmbedderSupports{Input: []string{"text"}},
 		Dimensions: 768,
 	}
 )
@@ -221,206 +221,206 @@ var (
 		veo31LiteGeneratePreview,
 	}
 
-	supportedGeminiModels = map[string]ai.ModelOptions{
+	supportedGeminiModels = map[string]genkit.ModelOptions{
 		gemini25Flash: {
 			Label:    "Gemini 2.5 Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25FlashLite: {
 			Label:    "Gemini 2.5 Flash Lite",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25FlashImage: {
 			Label:    "Gemini 2.5 Flash Image",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25Pro: {
 			Label:    "Gemini 2.5 Pro",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		geminiOmniFlash: {
 			Label:    "Gemini Omni Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		geminiOmniFlashPreview: {
 			Label:    "Gemini Omni Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini3FlashPreview: {
 			Label:    "Gemini 3 Flash Preview",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini37Flash: {
 			Label:    "Gemini 3.7 Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini36Flash: {
 			Label:    "Gemini 3.6 Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini35Flash: {
 			Label:    "Gemini 3.5 Flash",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini35FlashLite: {
 			Label:    "Gemini 3.5 Flash Lite",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini31ProPreview: {
 			Label:    "Gemini 3.1 Pro Preview",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini31FlashLite: {
 			Label:    "Gemini 3.1 Flash Lite",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini31FlashImage: {
 			Label:    "Gemini 3.1 Flash Image",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini31FlashLiteImage: {
 			Label:    "Gemini 3.1 Flash Lite Image",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini3ProImage: {
 			Label:    "Gemini 3 Pro Image",
 			Versions: []string{},
 			Supports: &Multimodal,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25FlashPreviewTTS: {
 			Label:    "Gemini 2.5 Flash Preview TTS",
 			Versions: []string{},
 			Supports: &TTSSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25ProPreviewTTS: {
 			Label:    "Gemini 2.5 Pro Preview TTS",
 			Versions: []string{},
 			Supports: &TTSSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25FlashTTS: {
 			Label:    "Gemini 2.5 Flash TTS",
 			Versions: []string{},
 			Supports: &TTSSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25ProTTS: {
 			Label:    "Gemini 2.5 Pro TTS",
 			Versions: []string{},
 			Supports: &TTSSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini25FlashLitePreviewTTS: {
 			Label:    "Gemini 2.5 Flash Lite Preview TTS",
 			Versions: []string{},
 			Supports: &TTSSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		gemini31FlashTTSPreview: {
 			Label:    "Gemini 3.1 Flash TTS Preview",
 			Versions: []string{},
 			Supports: &TTSSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 	}
 
-	supportedVideoModels = map[string]ai.ModelOptions{
+	supportedVideoModels = map[string]genkit.ModelOptions{
 		veo31Generate001: {
 			Label:    "Veo 3.1 Generate 001",
 			Versions: []string{},
 			Supports: &VeoSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		veo31FastGenerate001: {
 			Label:    "Veo 3.1 Fast Generate 001",
 			Versions: []string{},
 			Supports: &VeoSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		veo31GeneratePreview: {
 			Label:    "Veo 3.1 Generate Preview",
 			Versions: []string{},
 			Supports: &VeoSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		veo31FastGeneratePreview: {
 			Label:    "Veo 3.1 Fast Generate Preview",
 			Versions: []string{},
 			Supports: &VeoSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		veo31LiteGenerate001: {
 			Label:    "Veo 3.1 Lite Generate 001",
 			Versions: []string{},
 			Supports: &VeoSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 		veo31LiteGeneratePreview: {
 			Label:    "Veo 3.1 Lite Generate Preview",
 			Versions: []string{},
 			Supports: &VeoSupports,
-			Stage:    ai.ModelStageStable,
+			Stage:    genkit.ModelStageStable,
 		},
 	}
 
-	embedderConfig = map[string]ai.EmbedderOptions{
+	embedderConfig = map[string]genkit.EmbedderOptions{
 		textembedding005: {
 			Dimensions: 768,
 			Label:      "Text Embedding 005",
-			Supports: &ai.EmbedderSupports{
+			Supports: &genkit.EmbedderSupports{
 				Input: []string{"text"},
 			},
 		},
 		textembedding004: {
 			Dimensions: 768,
 			Label:      "Text Embedding 004",
-			Supports: &ai.EmbedderSupports{
+			Supports: &genkit.EmbedderSupports{
 				Input: []string{"text"},
 			},
 		},
 		textmultilingualembedding002: {
 			Dimensions: 768,
 			Label:      "Text Multilingual Embedding 002",
-			Supports: &ai.EmbedderSupports{
+			Supports: &genkit.EmbedderSupports{
 				Input: []string{"text"},
 			},
 		},
 		multimodalembedding: {
 			Dimensions: 768,
 			Label:      "Multimodal Embedding",
-			Supports: &ai.EmbedderSupports{
+			Supports: &genkit.EmbedderSupports{
 				Input: []string{
 					"text",
 					"image",
@@ -431,14 +431,14 @@ var (
 		geminiEmbedding001: {
 			Dimensions: 3072,
 			Label:      "Gemini Embedding 001",
-			Supports: &ai.EmbedderSupports{
+			Supports: &genkit.EmbedderSupports{
 				Input: []string{"text"},
 			},
 		},
 		geminiEmbedding2: {
 			Dimensions: 3072,
 			Label:      "Gemini Embedding 2",
-			Supports: &ai.EmbedderSupports{
+			Supports: &genkit.EmbedderSupports{
 				Input: []string{
 					"text",
 					"image",
@@ -452,9 +452,9 @@ var (
 // GetModelOptions returns ModelOptions for a model name with provider-prefixed label.
 // The returned options share the package's schema maps and supports structs;
 // they are read-only and must not be mutated.
-func GetModelOptions(name, provider string) ai.ModelOptions {
+func GetModelOptions(name, provider string) genkit.ModelOptions {
 	mt := ClassifyModel(name)
-	var opts ai.ModelOptions
+	var opts genkit.ModelOptions
 	var ok bool
 
 	switch mt {
@@ -491,7 +491,7 @@ func GetModelOptions(name, provider string) ai.ModelOptions {
 }
 
 // GetEmbedderOptions returns EmbedderOptions for an embedder name with provider-prefixed label.
-func GetEmbedderOptions(name, provider string) ai.EmbedderOptions {
+func GetEmbedderOptions(name, provider string) genkit.EmbedderOptions {
 	opts, ok := embedderConfig[name]
 	if !ok {
 		opts = defaultEmbedOpts
@@ -507,7 +507,7 @@ func GetEmbedderOptions(name, provider string) ai.EmbedderOptions {
 
 // listModels returns a map of supported models and their capabilities
 // based on the detected backend.
-func listModels(provider string) (map[string]ai.ModelOptions, error) {
+func listModels(provider string) (map[string]genkit.ModelOptions, error) {
 	var names []string
 
 	switch provider {
@@ -519,7 +519,7 @@ func listModels(provider string) (map[string]ai.ModelOptions, error) {
 		return nil, status.Errorf(status.ErrInvalidArgument, "unknown provider detected %s", provider)
 	}
 
-	models := make(map[string]ai.ModelOptions, len(names))
+	models := make(map[string]genkit.ModelOptions, len(names))
 	for _, n := range names {
 		opts := GetModelOptions(n, provider)
 		models[n] = opts

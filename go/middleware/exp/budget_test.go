@@ -26,22 +26,20 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // defineStepModel defines a model that asks for the "step" tool until the
 // conversation holds `steps` tool responses, then answers "done". Each call
 // reports usage (10 input tokens when nil) and is counted in calls. It
 // returns the model and the tool.
-func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.Int32, usage *ai.GenerationUsage) (*ai.Model, ai.AnyTool) {
+func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.Int32, usage *genkit.GenerationUsage) (*genkit.Model, genkit.AnyTool) {
 	t.Helper()
 	if usage == nil {
-		usage = &ai.GenerationUsage{InputTokens: 10}
+		usage = &genkit.GenerationUsage{InputTokens: 10}
 	}
 	step := genkit.DefineTool(g, "step", "takes a step",
 		func(ctx context.Context, in struct {
@@ -49,7 +47,7 @@ func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.In
 		}) (string, error) {
 			return "stepped", nil
 		})
-	m := toolModel(t, g, "test/steps", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := toolModel(t, g, "test/steps", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls.Add(1)
 		responses := 0
 		for _, msg := range req.Messages {
@@ -61,9 +59,9 @@ func defineStepModel(t *testing.T, g *genkit.Genkit, steps int, calls *atomic.In
 		}
 		resp := textResp(req, "done")
 		if responses < steps {
-			resp = toolReqResp(req, &ai.ToolRequest{Name: "step", Input: map[string]any{"v": "x"}})
+			resp = toolReqResp(req, &genkit.ToolRequest{Name: "step", Input: map[string]any{"v": "x"}})
 		}
-		resp.FinishReason = ai.FinishReasonStop
+		resp.FinishReason = genkit.FinishReasonStop
 		resp.Usage = usage
 		return resp, nil
 	})
@@ -76,12 +74,12 @@ func TestBudgetStopsTheRunBeforeTheTurnPastItsLimit(t *testing.T) {
 	m, step := defineStepModel(t, g, 100, &calls, nil)
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(step),
-		ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 25}}),
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(step),
+		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 25}}),
 	)
-	if !errors.Is(err, ai.ErrBudgetExceeded) {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) {
 		t.Fatalf("err = %v, want ErrBudgetExceeded", err)
 	}
 	// 10 and 20 are under 25, so the second and third turns run; 30 is not,
@@ -89,8 +87,8 @@ func TestBudgetStopsTheRunBeforeTheTurnPastItsLimit(t *testing.T) {
 	if got := calls.Load(); got != 3 {
 		t.Errorf("model calls = %d, want 3", got)
 	}
-	if resp.FinishReason != ai.FinishReasonAborted {
-		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonAborted)
+	if resp.FinishReason != genkit.FinishReasonAborted {
+		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonAborted)
 	}
 }
 
@@ -100,8 +98,8 @@ func TestBudgetCountsCallsAHookMakes(t *testing.T) {
 	g := newTestGenkit(t)
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 100, &calls, nil)
-	twice := ai.MiddlewareFunc(func(ctx context.Context) (*ai.Hooks, error) {
-		return &ai.Hooks{WrapModel: func(ctx context.Context, p *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+	twice := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
+		return &genkit.Hooks{WrapModel: func(ctx context.Context, p *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 			if _, err := next(ctx, p); err != nil {
 				return nil, err
 			}
@@ -110,12 +108,12 @@ func TestBudgetCountsCallsAHookMakes(t *testing.T) {
 	})
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(step),
-		ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 20}}, twice),
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(step),
+		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 20}}, twice),
 	)
-	if !errors.Is(err, ai.ErrBudgetExceeded) {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) {
 		t.Fatalf("err = %v, want ErrBudgetExceeded", err)
 	}
 	if got := calls.Load(); got != 2 {
@@ -127,15 +125,15 @@ func TestBudgetCountsCallsAHookMakes(t *testing.T) {
 func TestBudgetCapsCustomUsage(t *testing.T) {
 	g := newTestGenkit(t)
 	var calls atomic.Int32
-	m, step := defineStepModel(t, g, 100, &calls, &ai.GenerationUsage{Custom: map[string]float64{"cost": 0.5}})
+	m, step := defineStepModel(t, g, 100, &calls, &genkit.GenerationUsage{Custom: map[string]float64{"cost": 0.5}})
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(step),
-		ai.WithUse(&Budget{Limit: ai.GenerationUsage{Custom: map[string]float64{"cost": 1}}}),
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(step),
+		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{Custom: map[string]float64{"cost": 1}}}),
 	)
-	if !errors.Is(err, ai.ErrBudgetExceeded) {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) {
 		t.Fatalf("err = %v, want ErrBudgetExceeded", err)
 	}
 	if got := calls.Load(); got != 2 {
@@ -147,7 +145,7 @@ func TestBudgetCapsCustomUsage(t *testing.T) {
 // it and names the field.
 func TestBudgetRejectsANonFiniteLimit(t *testing.T) {
 	for _, v := range []float64{math.NaN(), math.Inf(1)} {
-		_, err := Budget{Limit: ai.GenerationUsage{InputTokens: 10, Custom: map[string]float64{"cost": v}}}.New(ctx)
+		_, err := Budget{Limit: genkit.GenerationUsage{InputTokens: 10, Custom: map[string]float64{"cost": v}}}.New(ctx)
 		if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "custom.cost") {
 			t.Errorf("New with cost %v = %v, want INVALID_ARGUMENT naming custom.cost", v, err)
 		}
@@ -158,10 +156,10 @@ func TestBudgetRejectsANonFiniteLimit(t *testing.T) {
 // on the parent's run counts them, so delegation cannot spend around it.
 func TestBudgetRunScopeCountsSubagents(t *testing.T) {
 	g := newTestGenkit(t)
-	child := genkitx.DefineAgent[any](g, "child", aix.InlinePrompt{
-		ai.WithModel(toolModel(t, g, "test/child", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	child := genkitx.DefineAgent[any](g, "child", genkitx.InlinePrompt{
+		genkit.WithModel(toolModel(t, g, "test/child", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			resp := textResp(req, "answered")
-			resp.Usage = &ai.GenerationUsage{InputTokens: 10}
+			resp.Usage = &genkit.GenerationUsage{InputTokens: 10}
 			return resp, nil
 		})),
 	})
@@ -176,20 +174,20 @@ func TestBudgetRunScopeCountsSubagents(t *testing.T) {
 			return out.Message.Text(), nil
 		})
 	var calls atomic.Int32
-	parent := toolModel(t, g, "test/parent", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	parent := toolModel(t, g, "test/parent", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls.Add(1)
-		resp := toolReqResp(req, &ai.ToolRequest{Name: "ask", Input: map[string]any{"v": "x"}})
-		resp.Usage = &ai.GenerationUsage{InputTokens: 10}
+		resp := toolReqResp(req, &genkit.ToolRequest{Name: "ask", Input: map[string]any{"v": "x"}})
+		resp.Usage = &genkit.GenerationUsage{InputTokens: 10}
 		return resp, nil
 	})
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(parent),
-		ai.WithPrompt("go"),
-		ai.WithTools(ask),
-		ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 15}}),
+		genkit.WithModel(parent),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(ask),
+		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 15}}),
 	)
-	if !errors.Is(err, ai.ErrBudgetExceeded) {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) {
 		t.Fatalf("err = %v, want ErrBudgetExceeded", err)
 	}
 	// The parent's 10 plus the child's 10 reach 15 before the second turn.
@@ -204,28 +202,28 @@ func TestBudgetSessionScope(t *testing.T) {
 	g := newTestGenkit(t)
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 2, &calls, nil)
-	agent := genkitx.DefineAgent[any](g, "budgeted", aix.InlinePrompt{
-		ai.WithModel(m),
-		ai.WithTools(step),
-		ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession}),
-	}, aix.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
+	agent := genkitx.DefineAgent[any](g, "budgeted", genkitx.InlinePrompt{
+		genkit.WithModel(m),
+		genkit.WithTools(step),
+		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession}),
+	}, genkitx.WithSessionStore[any](localstore.NewInMemorySessionStore[any]()))
 
 	// 10, then 20: the third turn would start over the limit.
 	out, err := agent.RunText(ctx, "go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.FinishReason != aix.AgentFinishReasonAborted {
-		t.Fatalf("FinishReason = %q, want %q", out.FinishReason, aix.AgentFinishReasonAborted)
+	if out.FinishReason != genkitx.AgentFinishReasonAborted {
+		t.Fatalf("FinishReason = %q, want %q", out.FinishReason, genkitx.AgentFinishReasonAborted)
 	}
 
 	before := calls.Load()
-	out, err = agent.RunText(ctx, "again", aix.WithSessionID[any](out.SessionID))
+	out, err = agent.RunText(ctx, "again", genkitx.WithSessionID[any](out.SessionID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.FinishReason != aix.AgentFinishReasonAborted {
-		t.Errorf("FinishReason = %q, want %q", out.FinishReason, aix.AgentFinishReasonAborted)
+	if out.FinishReason != genkitx.AgentFinishReasonAborted {
+		t.Errorf("FinishReason = %q, want %q", out.FinishReason, genkitx.AgentFinishReasonAborted)
 	}
 	if calls.Load() != before {
 		t.Errorf("model calls = %d after the invocation, want %d", calls.Load(), before)
@@ -239,9 +237,9 @@ func TestBudgetRejectsAnUnenforceableSessionBudget(t *testing.T) {
 		g := newTestGenkit(t)
 		var calls atomic.Int32
 		m, _ := defineStepModel(t, g, 0, &calls, nil)
-		agent := genkitx.DefineAgent[any](g, "clientManaged", aix.InlinePrompt{
-			ai.WithModel(m),
-			ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession}),
+		agent := genkitx.DefineAgent[any](g, "clientManaged", genkitx.InlinePrompt{
+			genkit.WithModel(m),
+			genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession}),
 		})
 		out, err := agent.RunText(ctx, "go")
 		if err != nil {
@@ -254,7 +252,7 @@ func TestBudgetRejectsAnUnenforceableSessionBudget(t *testing.T) {
 	t.Run("interrupt", func(t *testing.T) {
 		// A later turn would start over the limit with no tool call to
 		// pause on.
-		_, err := Budget{Limit: ai.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession, Interrupt: true}.New(ctx)
+		_, err := Budget{Limit: genkit.GenerationUsage{InputTokens: 15}, Scope: BudgetScopeSession, Interrupt: true}.New(ctx)
 		if !errors.Is(err, status.ErrInvalidArgument) {
 			t.Errorf("New err = %v, want INVALID_ARGUMENT", err)
 		}
@@ -268,37 +266,37 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 	g := newTestGenkit(t)
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 2, &calls, nil)
-	budget := &Budget{Limit: ai.GenerationUsage{InputTokens: 15}, Interrupt: true}
+	budget := &Budget{Limit: genkit.GenerationUsage{InputTokens: 15}, Interrupt: true}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithTools(step),
-		ai.WithUse(budget),
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(step),
+		genkit.WithUse(budget),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	interrupts := resp.Interrupts()
-	if resp.FinishReason != ai.FinishReasonInterrupted || len(interrupts) != 1 {
+	if resp.FinishReason != genkit.FinishReasonInterrupted || len(interrupts) != 1 {
 		t.Fatalf("FinishReason = %q with %d interrupts, want one interrupt", resp.FinishReason, len(interrupts))
 	}
 	call, ok := BudgetInterrupted(interrupts[0])
 	if !ok {
 		t.Fatalf("BudgetInterrupted(%+v) = false, want the budget's hold", interrupts[0])
 	}
-	data, _ := ai.InterruptAs[BudgetExceeded](call.Part)
+	data, _ := genkit.InterruptAs[BudgetExceeded](call.Part)
 	if data.Spent["inputTokens"] != 20 || data.Limit["inputTokens"] != 15 {
 		t.Errorf("hold = %v spent of %v, want 20 of 15", data.Spent, data.Limit)
 	}
 
-	resume := func(decision BudgetDecision) (*ai.ModelResponse, error) {
+	resume := func(decision BudgetDecision) (*genkit.ModelResponse, error) {
 		return genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithMessages(resp.History()...),
-			ai.WithTools(step),
-			ai.WithResume(call.Restart(decision)),
-			ai.WithUse(budget),
+			genkit.WithModel(m),
+			genkit.WithMessages(resp.History()...),
+			genkit.WithTools(step),
+			genkit.WithResume(call.Restart(decision)),
+			genkit.WithUse(budget),
 		)
 	}
 
@@ -306,10 +304,10 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 	// runs, with the caller's reason.
 	before := calls.Load()
 	refused, err := resume(BudgetDecision{Reason: "too costly"})
-	if !errors.Is(err, ai.ErrBudgetExceeded) || !strings.Contains(err.Error(), "too costly") {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) || !strings.Contains(err.Error(), "too costly") {
 		t.Fatalf("refused resume = %v, want ErrBudgetExceeded with the reason", err)
 	}
-	if refused == nil || refused.FinishReason != ai.FinishReasonAborted || calls.Load() != before {
+	if refused == nil || refused.FinishReason != genkit.FinishReasonAborted || calls.Load() != before {
 		t.Errorf("refused resume = %+v after %d more model calls, want aborted after none", refused, calls.Load()-before)
 	}
 
@@ -317,13 +315,13 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 	// saying so.
 	before = calls.Load()
 	_, err = genkit.Generate(ctx, g,
-		ai.WithModel(m),
-		ai.WithMessages(resp.History()...),
-		ai.WithTools(step),
-		ai.WithResume(call.Respond("stepped")),
-		ai.WithUse(budget),
+		genkit.WithModel(m),
+		genkit.WithMessages(resp.History()...),
+		genkit.WithTools(step),
+		genkit.WithResume(call.Respond("stepped")),
+		genkit.WithUse(budget),
 	)
-	if !errors.Is(err, ai.ErrBudgetExceeded) || !strings.Contains(err.Error(), "answered with a response") || calls.Load() != before {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) || !strings.Contains(err.Error(), "answered with a response") || calls.Load() != before {
 		t.Errorf("responded resume = %v after %d more model calls, want a refusal after none", err, calls.Load()-before)
 	}
 
@@ -341,32 +339,32 @@ func TestBudgetInterruptPausesTheRun(t *testing.T) {
 // left to hold, so it stops at the next check, and says it could not pause.
 func TestBudgetInterruptCannotPauseSpendInATool(t *testing.T) {
 	g := newTestGenkit(t)
-	inner := toolModel(t, g, "test/inner", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	inner := toolModel(t, g, "test/inner", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		resp := textResp(req, "checked")
-		resp.Usage = &ai.GenerationUsage{InputTokens: 100}
+		resp.Usage = &genkit.GenerationUsage{InputTokens: 100}
 		return resp, nil
 	})
 	check := genkit.DefineTool(g, "check", "asks another model",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			resp, err := genkit.Generate(ctx, g, ai.WithModel(inner), ai.WithPrompt("check"))
+			resp, err := genkit.Generate(ctx, g, genkit.WithModel(inner), genkit.WithPrompt("check"))
 			if err != nil {
 				return "", err
 			}
 			return resp.Text(), nil
 		})
-	outer := toolModel(t, g, "test/outer", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		resp := toolReqResp(req, &ai.ToolRequest{Name: "check", Input: map[string]any{}})
-		resp.Usage = &ai.GenerationUsage{InputTokens: 10}
+	outer := toolModel(t, g, "test/outer", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		resp := toolReqResp(req, &genkit.ToolRequest{Name: "check", Input: map[string]any{}})
+		resp.Usage = &genkit.GenerationUsage{InputTokens: 10}
 		return resp, nil
 	})
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(outer),
-		ai.WithPrompt("go"),
-		ai.WithTools(check),
-		ai.WithUse(&Budget{Limit: ai.GenerationUsage{InputTokens: 50}, Interrupt: true}),
+		genkit.WithModel(outer),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(check),
+		genkit.WithUse(&Budget{Limit: genkit.GenerationUsage{InputTokens: 50}, Interrupt: true}),
 	)
-	if !errors.Is(err, ai.ErrBudgetExceeded) || !strings.Contains(err.Error(), "could not pause") {
+	if !errors.Is(err, genkit.ErrBudgetExceeded) || !strings.Contains(err.Error(), "could not pause") {
 		t.Fatalf("Generate error = %v, want ErrBudgetExceeded saying it could not pause", err)
 	}
 	if resp == nil || len(resp.Interrupts()) != 0 {
@@ -381,26 +379,26 @@ func TestBudgetCountsARunAcrossResumes(t *testing.T) {
 	g := newTestGenkit(t)
 	var calls atomic.Int32
 	m, step := defineStepModel(t, g, 1, &calls, nil) // 10 input tokens a call
-	use := ai.WithUse(&middleware.ToolApproval{}, &Budget{Limit: ai.GenerationUsage{InputTokens: 10}, Interrupt: true})
+	use := genkit.WithUse(&middleware.ToolApproval{}, &Budget{Limit: genkit.GenerationUsage{InputTokens: 10}, Interrupt: true})
 	approve := middleware.ToolCallDecision{Approved: true}
-	generate := func(opts ...ai.GenerateOption) (*ai.ModelResponse, error) {
-		return genkit.Generate(ctx, g, append([]ai.GenerateOption{ai.WithModel(m), ai.WithTools(step), use}, opts...)...)
+	generate := func(opts ...genkit.GenerateOption) (*genkit.ModelResponse, error) {
+		return genkit.Generate(ctx, g, append([]genkit.GenerateOption{genkit.WithModel(m), genkit.WithTools(step), use}, opts...)...)
 	}
 	// The conversation crosses the wire between calls, as a client's would.
-	overWire := func(msgs []*ai.Message) []*ai.Message {
+	overWire := func(msgs []*genkit.Message) []*genkit.Message {
 		b, err := json.Marshal(msgs)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []*ai.Message
+		var out []*genkit.Message
 		if err := json.Unmarshal(b, &out); err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
-	only := func(resp *ai.ModelResponse, claim func(*ai.Part) bool) *ai.Part {
+	only := func(resp *genkit.ModelResponse, claim func(*genkit.Part) bool) *genkit.Part {
 		t.Helper()
-		if resp == nil || resp.FinishReason != ai.FinishReasonInterrupted || len(resp.Interrupts()) != 1 || !claim(resp.Interrupts()[0]) {
+		if resp == nil || resp.FinishReason != genkit.FinishReasonInterrupted || len(resp.Interrupts()) != 1 || !claim(resp.Interrupts()[0]) {
 			t.Fatalf("response = %+v, want one interrupt of the expected kind", resp)
 		}
 		return resp.Interrupts()[0]
@@ -408,17 +406,17 @@ func TestBudgetCountsARunAcrossResumes(t *testing.T) {
 
 	// The first turn spends the whole budget, and the approval gate holds
 	// its call before the budget sees it.
-	resp, err := generate(ai.WithPrompt("go"))
+	resp, err := generate(genkit.WithPrompt("go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := only(resp, func(p *ai.Part) bool { _, ok := middleware.ToolApprovalInterrupted(p); return ok })
+	held := only(resp, func(p *genkit.Part) bool { _, ok := middleware.ToolApprovalInterrupted(p); return ok })
 	approval, _ := middleware.ToolApprovalInterrupted(held)
 
 	// Approving it resumes the same run, still over its limit: the budget
 	// holds the call instead of letting it run on a fresh count.
-	resp, _ = generate(ai.WithMessages(overWire(resp.History())...), ai.WithResume(approval.Restart(approve)))
-	held = only(resp, func(p *ai.Part) bool { _, ok := BudgetInterrupted(p); return ok })
+	resp, _ = generate(genkit.WithMessages(overWire(resp.History())...), genkit.WithResume(approval.Restart(approve)))
+	held = only(resp, func(p *genkit.Part) bool { _, ok := BudgetInterrupted(p); return ok })
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("model called %d times, want 1: the approval must not buy another turn", n)
 	}
@@ -426,8 +424,8 @@ func TestBudgetCountsARunAcrossResumes(t *testing.T) {
 	// Approving the budget renews it, and the run finishes. The approval
 	// crosses the wire too, so the budget reads it by its JSON shape.
 	cont, _ := BudgetInterrupted(held)
-	approved := overWire([]*ai.Message{ai.NewModelMessage(cont.Restart(BudgetDecision{Approved: true}))})[0].Content[0]
-	resp, err = generate(ai.WithMessages(overWire(resp.History())...), ai.WithResume(approved))
+	approved := overWire([]*genkit.Message{genkit.NewModelMessage(cont.Restart(BudgetDecision{Approved: true}))})[0].Content[0]
+	resp, err = generate(genkit.WithMessages(overWire(resp.History())...), genkit.WithResume(approved))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,21 +434,21 @@ func TestBudgetCountsARunAcrossResumes(t *testing.T) {
 	}
 
 	// A new turn is a new run, whatever the last one spent.
-	if _, err := generate(ai.WithMessages(overWire(resp.History())...), ai.WithPrompt("again")); err != nil {
+	if _, err := generate(genkit.WithMessages(overWire(resp.History())...), genkit.WithPrompt("again")); err != nil {
 		t.Errorf("new turn = %v, want a fresh budget", err)
 	}
 
 	// Without Interrupt, the approved call runs and the run stops before
 	// the model call it would lead to.
 	calls.Store(0)
-	use = ai.WithUse(&middleware.ToolApproval{}, &Budget{Limit: ai.GenerationUsage{InputTokens: 10}})
-	resp, err = generate(ai.WithPrompt("go"))
+	use = genkit.WithUse(&middleware.ToolApproval{}, &Budget{Limit: genkit.GenerationUsage{InputTokens: 10}})
+	resp, err = generate(genkit.WithPrompt("go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	approval, _ = middleware.ToolApprovalInterrupted(only(resp, func(p *ai.Part) bool { _, ok := middleware.ToolApprovalInterrupted(p); return ok }))
-	_, err = generate(ai.WithMessages(overWire(resp.History())...), ai.WithResume(approval.Restart(approve)))
-	if !errors.Is(err, ai.ErrBudgetExceeded) || calls.Load() != 1 {
+	approval, _ = middleware.ToolApprovalInterrupted(only(resp, func(p *genkit.Part) bool { _, ok := middleware.ToolApprovalInterrupted(p); return ok }))
+	_, err = generate(genkit.WithMessages(overWire(resp.History())...), genkit.WithResume(approval.Restart(approve)))
+	if !errors.Is(err, genkit.ErrBudgetExceeded) || calls.Load() != 1 {
 		t.Errorf("approved resume = %v after %d model calls, want ErrBudgetExceeded after 1", err, calls.Load())
 	}
 }

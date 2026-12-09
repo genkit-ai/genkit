@@ -25,13 +25,13 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tool"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // BudgetScope is what a [Budget] counts against.
@@ -54,21 +54,21 @@ const (
 
 // Budget caps the usage a generate run, or an agent session, may spend.
 //
-// Limit caps each of its non-zero fields, [ai.GenerationUsage.Custom] key by
+// Limit caps each of its non-zero fields, [genkit.GenerationUsage.Custom] key by
 // key: InputTokens and OutputTokens, but also ThoughtsTokens, OutputImages,
 // or a provider-reported cost such as Custom["cost"]. Usage counts as models
-// report it, under the convention [ai.GenerationUsage] documents, so
+// report it, under the convention [genkit.GenerationUsage] documents, so
 // OutputTokens leaves out ThoughtsTokens: cap both to cap what a model
 // generates. A model that reports no usage spends nothing, and a background
 // model (such as a video model) is not counted.
 //
 // The limit is checked before each model call of the tool loop. Once a capped
-// field reaches its limit, the run stops with [ai.ErrBudgetExceeded], which
+// field reaches its limit, the run stops with [genkit.ErrBudgetExceeded], which
 // reports it as aborted rather than failed and keeps its partial response.
 // A turn already under way finishes, so a run can overshoot by one turn, and
 // with a Retry middleware in the chain, one turn can be several billed calls.
 // Because the check sits outside every WrapModel hook, a retry or fallback
-// middleware never sees the stop, whatever the order in [ai.WithUse].
+// middleware never sees the stop, whatever the order in [genkit.WithUse].
 //
 // A budget stops only the run it wraps. A background delegation the run
 // started (see [Agents.Async]) counts while the run lasts, and keeps running,
@@ -105,7 +105,7 @@ const (
 // a client-managed history can do, starts the count over.
 type Budget struct {
 	// Limit caps each of its non-zero fields. At least one must be set.
-	Limit ai.GenerationUsage `json:"limit" jsonschema_description:"Usage the run or session may spend. Each non-zero field is a cap, custom key by key."`
+	Limit genkit.GenerationUsage `json:"limit" jsonschema_description:"Usage the run or session may spend. Each non-zero field is a cap, custom key by key."`
 	// Scope is what the limit counts against. Defaults to [BudgetScopeRun].
 	Scope BudgetScope `json:"scope,omitempty" jsonschema:"enum=run,enum=session" jsonschema_description:"What the limit counts against: one generate run, or the agent session. Defaults to run."`
 	// Interrupt pauses a run-scoped budget for approval instead of stopping
@@ -114,7 +114,7 @@ type Budget struct {
 }
 
 // BudgetExceeded is the data a [Budget] hold carries; read it with
-// [ai.InterruptAs] on the part [BudgetInterrupted] claims.
+// [genkit.InterruptAs] on the part [BudgetInterrupted] claims.
 type BudgetExceeded struct {
 	// Message says which limit the run reached.
 	Message string `json:"message"`
@@ -126,12 +126,12 @@ type BudgetExceeded struct {
 }
 
 // BudgetDecision is the answer to a [Budget] hold, sent with
-// [ai.InterruptedCall.Restart] on the call [BudgetInterrupted] claims. The
+// [genkit.InterruptedCall.Restart] on the call [BudgetInterrupted] claims. The
 // holds of one run share one decision: the run continues only if no restart
 // of them refuses.
 type BudgetDecision struct {
 	// Approved decides the run: true continues it with the full limit
-	// again, and false, the zero value, stops it with [ai.ErrBudgetExceeded]
+	// again, and false, the zero value, stops it with [genkit.ErrBudgetExceeded]
 	// before it runs the held calls.
 	Approved bool `json:"budgetApproved"`
 	// Reason, when Approved is false, is added to the error the run stops
@@ -142,9 +142,9 @@ type BudgetDecision struct {
 // BudgetInterrupted claims part for [Budget]: it reports whether part is a
 // call a budget held and, when it is, returns the call, to be answered with a
 // [BudgetDecision]. Every Budget in a chain claims the same holds. See
-// [ai.MiddlewareInterrupted].
-func BudgetInterrupted(part *ai.Part) (*ai.InterruptedCall[any, any, BudgetDecision], bool) {
-	return ai.MiddlewareInterrupted[BudgetDecision](Budget{}.Name(), part)
+// [genkit.MiddlewareInterrupted].
+func BudgetInterrupted(part *genkit.Part) (*genkit.InterruptedCall[any, any, BudgetDecision], bool) {
+	return genkit.MiddlewareInterrupted[BudgetDecision](Budget{}.Name(), part)
 }
 
 // budgetRecord is what a run-scoped budget writes on the run's final message,
@@ -152,10 +152,10 @@ func BudgetInterrupted(part *ai.Part) (*ai.InterruptedCall[any, any, BudgetDecis
 // a stored session too, but matters only to a resume of that run: it is not
 // the run's usage, which TotalUsage and the session state report.
 type budgetRecord struct {
-	Spent *ai.GenerationUsage `json:"spent,omitempty"`
+	Spent *genkit.GenerationUsage `json:"spent,omitempty"`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (b Budget) Name() string { return provider + "/budget" }
 
 // budgetFields is Budget without its methods, so inferring its schema does
@@ -183,8 +183,8 @@ func (Budget) JSONSchema() map[string]any {
 	return s
 }
 
-// New implements [ai.Middleware]. Each Generate call gets its own count.
-func (b Budget) New(ctx context.Context) (*ai.Hooks, error) {
+// New implements [genkit.Middleware]. Each Generate call gets its own count.
+func (b Budget) New(ctx context.Context) (*genkit.Hooks, error) {
 	// JSON, which usageFields reads the limit through, cannot encode a NaN or
 	// an infinity, so those are caught first.
 	for k, v := range b.Limit.Custom {
@@ -205,14 +205,14 @@ func (b Budget) New(ctx context.Context) (*ai.Hooks, error) {
 		return nil, status.Errorf(status.ErrInvalidArgument, "budget: set at least one field of Limit")
 	}
 	s := &budgetState{limit: limit, interrupt: b.Interrupt}
-	hooks := &ai.Hooks{WrapGenerate: s.wrapGenerate}
+	hooks := &genkit.Hooks{WrapGenerate: s.wrapGenerate}
 	switch b.Scope {
 	case "", BudgetScopeRun:
 	case BudgetScopeSession:
 		if b.Interrupt {
 			return nil, status.Errorf(status.ErrInvalidArgument, "budget: a session budget cannot interrupt")
 		}
-		u, ok := aix.SessionUsageFromContext(ctx)
+		u, ok := genkitx.SessionUsageFromContext(ctx)
 		if !ok {
 			return nil, status.Errorf(status.ErrFailedPrecondition, "budget: session scope needs an agent with a session store")
 		}
@@ -232,7 +232,7 @@ type budgetState struct {
 	limit map[string]float64
 	// session is the agent session's usage when the run started; nil for
 	// run scope.
-	session *ai.GenerationUsage
+	session *genkit.GenerationUsage
 	// interrupt is [Budget.Interrupt].
 	interrupt bool
 	// refusal is set when the resume refuses one of the budget's holds.
@@ -240,7 +240,7 @@ type budgetState struct {
 
 	mu sync.Mutex
 	// tree counts every model call under the run, subagents included.
-	tree *ai.GenerationUsage
+	tree *genkit.GenerationUsage
 }
 
 // wrapGenerate counts the run's calls through an observer and checks the
@@ -248,11 +248,11 @@ type budgetState struct {
 // first turn's sees the run's final response; only that one adds the observer
 // and, for run scope, continues a resumed run's count and records the count
 // on the final message.
-func (s *budgetState) wrapGenerate(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+func (s *budgetState) wrapGenerate(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 	first := params.Iteration == 0
 	if first {
 		// TODO: count background models once their operations report usage.
-		ctx = tracing.WithInstrumentation(ctx, aix.Observer{ModelDone: s.count})
+		ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{ModelDone: s.count})
 		if s.session == nil {
 			s.resume(params)
 		}
@@ -262,7 +262,7 @@ func (s *budgetState) wrapGenerate(ctx context.Context, params *ai.GenerateParam
 			if s.refusal.Reason != "" {
 				msg += ": " + s.refusal.Reason
 			}
-			return nil, status.Errorf(ai.ErrBudgetExceeded, "budget: %s", msg)
+			return nil, status.Errorf(genkit.ErrBudgetExceeded, "budget: %s", msg)
 		}
 	}
 	// A resume's first turn runs the restarted calls before any model call,
@@ -275,7 +275,7 @@ func (s *budgetState) wrapGenerate(ctx context.Context, params *ai.GenerateParam
 			msg += "; the limit was reached while tools ran, so the run could not pause"
 		}
 		logger.Debug(ctx, "run stopped by budget", "reason", msg)
-		return nil, status.Errorf(ai.ErrBudgetExceeded, "budget: %s", msg)
+		return nil, status.Errorf(genkit.ErrBudgetExceeded, "budget: %s", msg)
 	}
 	resp, err := next(ctx, params)
 	if first && s.session == nil && resp != nil && resp.Message != nil {
@@ -299,13 +299,13 @@ func (s *budgetState) wrapGenerate(ctx context.Context, params *ai.GenerateParam
 // which decides the run: approved, the limit is renewed; refused, the run
 // stops. A response directive for a hold refuses it. A call that is not a
 // resume starts from zero.
-func (s *budgetState) resume(params *ai.GenerateParams) {
+func (s *budgetState) resume(params *genkit.GenerateParams) {
 	opts, msgs := params.Options, params.Request.Messages
 	if opts == nil || opts.Resume == nil || len(msgs) == 0 {
 		return
 	}
 	last := msgs[len(msgs)-1]
-	if last.Role != ai.RoleModel {
+	if last.Role != genkit.RoleModel {
 		return
 	}
 	approved := false
@@ -323,7 +323,7 @@ func (s *budgetState) resume(params *ai.GenerateParams) {
 				s.refusal = &d
 			}
 		}
-		if s.refusal == nil && slices.ContainsFunc(opts.Resume.Respond, func(a *ai.Part) bool { return answersRequest(a, p.ToolRequest) }) {
+		if s.refusal == nil && slices.ContainsFunc(opts.Resume.Respond, func(a *genkit.Part) bool { return answersRequest(a, p.ToolRequest) }) {
 			s.refusal = &BudgetDecision{Reason: "the hold was answered with a response, which does not approve it"}
 		}
 	}
@@ -335,13 +335,13 @@ func (s *budgetState) resume(params *ai.GenerateParams) {
 		return
 	}
 	s.mu.Lock()
-	s.tree = ai.SumUsage(s.tree, rec.Spent)
+	s.tree = genkit.SumUsage(s.tree, rec.Spent)
 	s.mu.Unlock()
 }
 
 // budgetDecision reads the decision restart carries. A bare restart, or one
 // whose payload does not decode, refuses.
-func budgetDecision(restart *ai.Part) BudgetDecision {
+func budgetDecision(restart *genkit.Part) BudgetDecision {
 	if restart.Restart == nil {
 		return BudgetDecision{}
 	}
@@ -354,7 +354,7 @@ func budgetDecision(restart *ai.Part) BudgetDecision {
 
 // answersRequest reports whether a, a restart or a response directive,
 // answers req, matched on tool name and ref as the generate loop matches it.
-func answersRequest(a *ai.Part, req *ai.ToolRequest) bool {
+func answersRequest(a *genkit.Part, req *genkit.ToolRequest) bool {
 	switch {
 	case a == nil:
 		return false
@@ -367,10 +367,10 @@ func answersRequest(a *ai.Part, req *ai.ToolRequest) bool {
 }
 
 // count adds a model call's usage to the run's count.
-func (s *budgetState) count(_ context.Context, call *aix.ModelCall) {
+func (s *budgetState) count(_ context.Context, call *genkitx.ModelCall) {
 	if u := call.Response.Usage; u != nil {
 		s.mu.Lock()
-		s.tree = ai.SumUsage(s.tree, u)
+		s.tree = genkit.SumUsage(s.tree, u)
 		s.mu.Unlock()
 	}
 }
@@ -378,7 +378,7 @@ func (s *budgetState) count(_ context.Context, call *aix.ModelCall) {
 // wrapTool holds the call once the run reached its limit. A restart answering
 // a later stage, such as the tool's own question, passes a call this hook
 // already let through.
-func (s *budgetState) wrapTool(ctx context.Context, params *ai.ToolParams, next ai.ToolNext) (*ai.MultipartToolResponse, error) {
+func (s *budgetState) wrapTool(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
 	msg, over := s.exceeded()
 	if !over || tool.Released(ctx) {
 		return next(ctx, params)
@@ -419,9 +419,9 @@ func (s *budgetState) exceeded() (string, bool) {
 }
 
 // usageFields flattens u into its numeric fields by JSON name, with Custom
-// keys as "custom.<key>", so a field added to [ai.GenerationUsage] is capped
+// keys as "custom.<key>", so a field added to [genkit.GenerationUsage] is capped
 // with no change here. A nil u flattens to an empty map.
-func usageFields(u *ai.GenerationUsage) map[string]float64 {
+func usageFields(u *genkit.GenerationUsage) map[string]float64 {
 	out := map[string]float64{}
 	if u == nil {
 		return out

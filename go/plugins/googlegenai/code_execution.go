@@ -4,7 +4,7 @@
 package googlegenai
 
 import (
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // CodeExecutionResult represents the result of a code execution.
@@ -21,8 +21,8 @@ type ExecutableCode struct {
 
 // newCodeExecutionResultPart returns a Part containing the result of code execution.
 // This is internal and used by translateCandidate.
-func newCodeExecutionResultPart(outcome string, output string) *ai.Part {
-	return ai.NewCustomPart(map[string]any{
+func newCodeExecutionResultPart(outcome string, output string) *genkit.Part {
+	return genkit.NewCustomPart(map[string]any{
 		"codeExecutionResult": map[string]any{
 			"outcome": outcome,
 			"output":  output,
@@ -32,8 +32,8 @@ func newCodeExecutionResultPart(outcome string, output string) *ai.Part {
 
 // newExecutableCodePart returns a Part containing executable code.
 // This is internal and used by translateCandidate.
-func newExecutableCodePart(language string, code string) *ai.Part {
-	return ai.NewCustomPart(map[string]any{
+func newExecutableCodePart(language string, code string) *genkit.Part {
+	return genkit.NewCustomPart(map[string]any{
 		"executableCode": map[string]any{
 			"language": language,
 			"code":     code,
@@ -41,9 +41,9 @@ func newExecutableCodePart(language string, code string) *ai.Part {
 	})
 }
 
-// ToCodeExecutionResult tries to convert an ai.Part to a CodeExecutionResult.
+// ToCodeExecutionResult tries to convert an genkit.Part to a CodeExecutionResult.
 // Returns nil if the part doesn't contain code execution results.
-func ToCodeExecutionResult(part *ai.Part) *CodeExecutionResult {
+func ToCodeExecutionResult(part *genkit.Part) *CodeExecutionResult {
 	if !part.IsCustom() {
 		return nil
 	}
@@ -67,9 +67,9 @@ func ToCodeExecutionResult(part *ai.Part) *CodeExecutionResult {
 	}
 }
 
-// ToExecutableCode tries to convert an ai.Part to an ExecutableCode.
+// ToExecutableCode tries to convert an genkit.Part to an ExecutableCode.
 // Returns nil if the part doesn't contain executable code.
-func ToExecutableCode(part *ai.Part) *ExecutableCode {
+func ToExecutableCode(part *genkit.Part) *ExecutableCode {
 	if !part.IsCustom() {
 		return nil
 	}
@@ -94,13 +94,13 @@ func ToExecutableCode(part *ai.Part) *ExecutableCode {
 }
 
 // HasCodeExecution checks if a message contains code execution results or executable code.
-func HasCodeExecution(msg *ai.Message) bool {
+func HasCodeExecution(msg *genkit.Message) bool {
 	return GetCodeExecutionResult(msg) != nil || GetExecutableCode(msg) != nil
 }
 
 // GetExecutableCode returns the first executable code from a message.
 // Returns nil if the message doesn't contain executable code.
-func GetExecutableCode(msg *ai.Message) *ExecutableCode {
+func GetExecutableCode(msg *genkit.Message) *ExecutableCode {
 	for _, part := range msg.Content {
 		if code := ToExecutableCode(part); code != nil {
 			return code
@@ -111,7 +111,7 @@ func GetExecutableCode(msg *ai.Message) *ExecutableCode {
 
 // GetCodeExecutionResult returns the first code execution result from a message.
 // Returns nil if the message doesn't contain a code execution result.
-func GetCodeExecutionResult(msg *ai.Message) *CodeExecutionResult {
+func GetCodeExecutionResult(msg *genkit.Message) *CodeExecutionResult {
 	for _, part := range msg.Content {
 		if result := ToCodeExecutionResult(part); result != nil {
 			return result

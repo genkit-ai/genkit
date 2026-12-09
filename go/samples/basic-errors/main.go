@@ -73,11 +73,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -137,7 +135,7 @@ func main() {
 	// it wraps with fmt.Errorf rather than a new status, so the classification
 	// chosen at the source survives to the HTTP boundary.
 	genkit.DefineStreamingFlow(g, "cookbookFlow",
-		func(ctx context.Context, input CookbookRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input CookbookRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			dish := input.Dish
 			if strings.TrimSpace(dish) == "" {
 				// A bad request: classify it INVALID_ARGUMENT and make the
@@ -162,9 +160,9 @@ func main() {
 			// says it in one option. improviseFlow below needs to act on a
 			// failure mid-stream, which is what GenerateStream is for.
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Rewrite this recipe as three cheerful numbered steps: %s", recipe),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithModel(model),
+				genkit.WithPrompt("Rewrite this recipe as three cheerful numbered steps: %s", recipe),
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
@@ -177,7 +175,7 @@ func main() {
 	// improviseFlow branches on sentinels with errors.Is and recovers instead
 	// of letting failures propagate.
 	genkit.DefineStreamingFlow(g, "improviseFlow",
-		func(ctx context.Context, input ImproviseRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input ImproviseRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			if strings.TrimSpace(input.Dish) == "" {
 				return "", status.PublicErrorf(status.ErrInvalidArgument, "dish must not be empty")
 			}
@@ -195,7 +193,7 @@ func main() {
 			}
 
 			started := false
-			for val, err := range genkit.GenerateStream(ctx, g, ai.WithModel(model), ai.WithPrompt(prompt)) {
+			for val, err := range genkit.GenerateStream(ctx, g, genkit.WithModel(model), genkit.WithPrompt(prompt)) {
 				switch {
 				case errors.Is(err, status.ErrUnavailable), errors.Is(err, status.ErrResourceExhausted):
 					// Transient trouble: degrade instead of surfacing a 5xx.

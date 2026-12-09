@@ -56,10 +56,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -127,11 +125,11 @@ func DefineCharacterWithJSON(g *genkit.Genkit) {
 		// Asking for a value rather than a pointer means every chunk is usable
 		// as it lands: a half-filled Character reads the same as one whose
 		// fields have not arrived yet, so there is nothing to nil-check.
-		func(ctx context.Context, input StoryRequest, sendChunk core.StreamCallback[Character]) (Character, error) {
+		func(ctx context.Context, input StoryRequest, sendChunk genkit.StreamCallback[Character]) (Character, error) {
 			for val, err := range genkit.GenerateDataStream[Character](ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
-				ai.WithPrompt("Invent one character for a story about %s.", input.Premise),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
+				genkit.WithPrompt("Invent one character for a story about %s.", input.Premise),
 			) {
 				if err != nil {
 					return Character{}, fmt.Errorf("could not invent a character: %w", err)
@@ -153,14 +151,14 @@ func DefineCharacterWithJSON(g *genkit.Genkit) {
 // item per line, so it needs an array schema to work from.
 func DefineCastWithJSONL(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "castFlow",
-		func(ctx context.Context, input StoryRequest, sendChunk core.StreamCallback[Character]) ([]Character, error) {
+		func(ctx context.Context, input StoryRequest, sendChunk genkit.StreamCallback[Character]) ([]Character, error) {
 			for val, err := range genkit.GenerateDataStream[[]Character](ctx, g,
-				ai.WithModel(model),
+				genkit.WithModel(model),
 				// The schema comes from the type parameter either way; this
 				// changes only how the model is asked to write it out.
-				ai.WithOutputFormat(ai.OutputFormatJSONL),
-				ai.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
-				ai.WithPrompt("Invent four characters for a story about %s.", input.Premise),
+				genkit.WithOutputFormat(genkit.OutputFormatJSONL),
+				genkit.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
+				genkit.WithPrompt("Invent four characters for a story about %s.", input.Premise),
 			) {
 				if err != nil {
 					return nil, fmt.Errorf("could not invent a cast: %w", err)
@@ -187,9 +185,9 @@ func DefineRatingWithEnum(g *genkit.Genkit) {
 	genkit.DefineFlow(g, "ratingFlow",
 		func(ctx context.Context, input StoryRequest) (Rating, error) {
 			rating, _, err := genkit.GenerateData[Rating](ctx, g,
-				ai.WithModel(model),
-				ai.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
-				ai.WithPrompt("Which audience is a story about %s written for?", input.Premise),
+				genkit.WithModel(model),
+				genkit.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
+				genkit.WithPrompt("Which audience is a story about %s written for?", input.Premise),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not rate the story: %w", err)

@@ -45,8 +45,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 func main() {
@@ -72,8 +71,8 @@ func main() {
 	// generate span) that you can inspect in Jaeger or the Dev UI. The deferred
 	// shutdown flushes it before exit.
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("googleai/gemini-flash-latest"),
-		ai.WithPrompt("Tell me a short, clean joke about OpenTelemetry."))
+		genkit.WithModelName("googleai/gemini-flash-latest"),
+		genkit.WithPrompt("Tell me a short, clean joke about OpenTelemetry."))
 	if err != nil {
 		log.Fatalf("failed to generate joke: %v", err)
 	}

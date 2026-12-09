@@ -31,9 +31,7 @@ import (
 	"firebase.google.com/go/v4/auth"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -164,7 +162,7 @@ func TestNewAuthMiddleware(t *testing.T) {
 	t.Run("valid token reaches the handler, enforces policy, and exposes custom claims to Dotprompt", func(t *testing.T) {
 		g := genkit.MustInit(context.Background())
 		prompt := genkit.DefinePrompt[struct{}](g, "authClaimsPrompt",
-			ai.WithPrompt("uid={{@auth.uid}} email={{@auth.email}} role={{@auth.role}}"),
+			genkit.WithPrompt("uid={{@auth.uid}} email={{@auth.email}} role={{@auth.role}}"),
 		)
 
 		want := &auth.Token{
@@ -245,7 +243,7 @@ func TestNewAuthMiddleware(t *testing.T) {
 
 func TestAuthFromContext(t *testing.T) {
 	t.Run("decodes a Dev UI auth object with its custom claims", func(t *testing.T) {
-		ctx := core.WithActionContextValue(context.Background(), "auth",
+		ctx := genkit.WithActionContextValue(context.Background(), "auth",
 			map[string]any{"sub": "user-42", "exp": float64(1733265000), "email": "ada@example.com"})
 		got, ok := AuthFromContext(ctx)
 		if !ok {
@@ -265,7 +263,7 @@ func TestAuthFromContext(t *testing.T) {
 	t.Run("reports no token when the auth entry is missing or not an object", func(t *testing.T) {
 		for _, ctx := range []context.Context{
 			context.Background(),
-			core.WithActionContextValue(context.Background(), "auth", "not-an-object"),
+			genkit.WithActionContextValue(context.Background(), "auth", "not-an-object"),
 		} {
 			if tok, ok := AuthFromContext(ctx); ok {
 				t.Errorf("AuthFromContext = %v, true; want nil, false", tok)

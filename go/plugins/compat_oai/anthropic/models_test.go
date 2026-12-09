@@ -22,7 +22,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // TestCuratedModels pins the current lineup: each curated entry has the
@@ -67,11 +66,11 @@ func TestCuratedModels(t *testing.T) {
 		}
 		if opts.Supports == nil {
 			t.Errorf("%s has no supports", id)
-		} else if opts.Supports.Constrained != ai.ConstrainedSupportAll || !opts.Supports.SystemRole || !opts.Supports.Tools || !opts.Supports.Media {
+		} else if opts.Supports.Constrained != genkit.ConstrainedSupportAll || !opts.Supports.SystemRole || !opts.Supports.Tools || !opts.Supports.Media {
 			t.Errorf("%s supports = %+v, want the structured-output set", id, opts.Supports)
 		}
-		if opts.Stage != ai.ModelStageStable {
-			t.Errorf("%s stage = %q, want %q", id, opts.Stage, ai.ModelStageStable)
+		if opts.Stage != genkit.ModelStageStable {
+			t.Errorf("%s stage = %q, want %q", id, opts.Stage, genkit.ModelStageStable)
 		}
 	}
 	if len(supportedModels) != len(current) {
@@ -122,8 +121,8 @@ func TestDynamicModelOptions(t *testing.T) {
 	if !opts.Supports.Tools || !opts.Supports.SystemRole || !opts.Supports.Media || !opts.Supports.Multiturn {
 		t.Errorf("dynamic supports = %+v, want the full Claude set", opts.Supports)
 	}
-	if opts.Stage != ai.ModelStageStable {
-		t.Errorf("dynamic stage = %q, want %q", opts.Stage, ai.ModelStageStable)
+	if opts.Stage != genkit.ModelStageStable {
+		t.Errorf("dynamic stage = %q, want %q", opts.Stage, genkit.ModelStageStable)
 	}
 }
 
@@ -152,12 +151,12 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 				// later and returns 400 when set. A model that thinks by
 				// default can use the whole budget before any text, so a stop
 				// at the output limit counts as servable.
-				ai.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
-				ai.WithPrompt("Reply with the single word: ok"))
+				genkit.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
+				genkit.WithPrompt("Reply with the single word: ok"))
 			if err != nil {
 				t.Fatalf("%s is curated but not servable: %v", id, err)
 			}
-			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != ai.FinishReasonLength {
+			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != genkit.FinishReasonLength {
 				t.Errorf("%s returned an empty response (finish reason %q)", id, resp.FinishReason)
 			}
 		})

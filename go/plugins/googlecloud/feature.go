@@ -22,7 +22,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -103,7 +103,7 @@ func (f *FeatureTelemetry) writeFeatureSuccess(featureName string, latencyMs flo
 		"name":          featureName,
 		"status":        "success",
 		"source":        "go",
-		"sourceVersion": core.Version(),
+		"sourceVersion": genkit.Version(),
 	}
 
 	f.featureCounter.Add(1, dimensions)
@@ -116,7 +116,7 @@ func (f *FeatureTelemetry) writeFeatureFailure(featureName string, latencyMs flo
 		"name":          featureName,
 		"status":        "failure",
 		"source":        "go",
-		"sourceVersion": core.Version(),
+		"sourceVersion": genkit.Version(),
 		"error":         errorName,
 	}
 

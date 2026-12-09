@@ -191,9 +191,9 @@ metadata, and the next request sends only the messages after that message:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-3.8-flash"),
-    ai.WithConfig(&genai.GenerateContentConfig{Store: genai.Ptr(true)}),
-    ai.WithMessages(history...),
+    genkit.WithModelName("googleai/gemini-3.8-flash"),
+    genkit.WithConfig(&genai.GenerateContentConfig{Store: genai.Ptr(true)}),
+    genkit.WithMessages(history...),
 )
 ```
 
@@ -242,7 +242,7 @@ often one released after the SDK version your build links:
 ```go
 g, err := genkit.Init(ctx,
     genkit.WithPlugins(&googlegenai.GoogleAI{
-        Models: map[string]ai.ModelOptions{
+        Models: map[string]genkit.ModelOptions{
             "gemini-4.0-flash": {Label: "Gemini 4.0 Flash"},
         },
     }),
@@ -261,15 +261,14 @@ import (
     "log"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
     // ... Init genkit with googlegenai plugin ...
 
     resp, err := genkit.Generate(ctx, g,
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithPrompt("Explain how neural networks learn in simple terms."),
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithPrompt("Explain how neural networks learn in simple terms."),
     )
     if err != nil {
         log.Fatal(err)
@@ -279,17 +278,17 @@ func main() {
 }
 ```
 
-`googlegenai.ModelRef` binds a typed config to a model name so `ai.WithModel`
+`googlegenai.ModelRef` binds a typed config to a model name so `genkit.WithModel`
 carries both:
 
 ```go
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+    genkit.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
         Temperature: genai.Ptr[float32](0.2),
     })),
-    ai.WithPrompt("Explain how neural networks learn in simple terms."),
+    genkit.WithPrompt("Explain how neural networks learn in simple terms."),
 )
 ```
 
@@ -308,8 +307,8 @@ type Character struct {
 
 // Automatically infers schema from the struct and unmarshals the result
 char, resp, err := genkit.GenerateData[Character](ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Generate a profile for a fictional character"),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Generate a profile for a fictional character"),
 )
 if err != nil {
     log.Fatal(err)
@@ -324,9 +323,9 @@ You can also use the standard `Generate` function and unmarshal manually:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Generate a profile for a fictional character"),
-    ai.WithOutputType(Character{}),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Generate a profile for a fictional character"),
+    genkit.WithOutputType(Character{}),
 )
 if err != nil {
     log.Fatal(err)
@@ -356,9 +355,9 @@ Gemini 2.5 and newer models use an internal thinking process that improves reaso
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("what is heavier, one kilo of steel or one kilo of feathers"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("what is heavier, one kilo of steel or one kilo of feathers"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         ThinkingConfig: &genai.ThinkingConfig{
             ThinkingLevel:   genai.ThinkingLevelLow, // How much the model thinks
             IncludeThoughts: true,                   // Include thought summaries
@@ -387,9 +386,9 @@ Read the hit off the response:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(ai.NewUserTextMessage(largeStableContext)),
-    ai.WithPrompt("Task 1..."),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithMessages(genkit.NewUserTextMessage(largeStableContext)),
+    genkit.WithPrompt("Task 1..."),
 )
 // Tokens billed at the cached rate.
 fmt.Println(resp.Usage.CachedContentTokens)
@@ -404,7 +403,7 @@ See [Gemini API context caching][gemini-caching] and
 ### Handling Errors and Blocked Content
 
 API errors carry the status the service reported, so status-aware code
-(retries, fallbacks) can classify them with `core/status`. Rate-limit errors
+(retries, fallbacks) can classify them with `status`. Rate-limit errors
 include the delay the service asked you to wait:
 
 ```go
@@ -425,7 +424,7 @@ generateContent, the raw safety ratings and prompt feedback are available under
 `resp.Custom["candidates"]` and `resp.Custom["promptFeedback"]`.
 
 ```go
-if resp.FinishReason == ai.FinishReasonBlocked {
+if resp.FinishReason == genkit.FinishReasonBlocked {
  log.Printf("response blocked: %s", resp.FinishMessage)
 }
 ```
@@ -438,9 +437,9 @@ You can configure safety settings to control content filtering:
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Your prompt here"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Your prompt here"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         SafetySettings: []*genai.SafetySetting{
             {
                 Category:  genai.HarmCategoryHateSpeech,
@@ -463,9 +462,9 @@ Enable Google Search to provide answers with current information and verifiable 
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("What are the top tech news stories this week?"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("What are the top tech news stories this week?"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         Tools: []*genai.Tool{
             {
                 GoogleSearch: &genai.GoogleSearch{},
@@ -486,9 +485,9 @@ import (
 )
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Find coffee shops near Times Square"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Find coffee shops near Times Square"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         Tools: []*genai.Tool{
             {
                 GoogleMaps: &genai.GoogleMaps{
@@ -531,9 +530,9 @@ Enable the model to write and execute Python code for calculations and logic.
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Calculate the 20th Fibonacci number"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Calculate the 20th Fibonacci number"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         Tools: []*genai.Tool{
             {
                 CodeExecution: &genai.ToolCodeExecution{},
@@ -551,8 +550,8 @@ images natively alongside text. They default `ResponseModalities` to
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-3.1-flash-image"),
-    ai.WithPrompt("Create a picture of a futuristic city and describe it"),
+    genkit.WithModelName("googleai/gemini-3.1-flash-image"),
+    genkit.WithPrompt("Create a picture of a futuristic city and describe it"),
 )
 
 for _, part := range resp.Message.Content {
@@ -565,22 +564,22 @@ for _, part := range resp.Message.Content {
 
 ### Multimodal Input Capabilities
 
-Genkit supports multimodal input (text, image, video, audio) via `ai.Part`.
+Genkit supports multimodal input (text, image, video, audio) via `genkit.Part`.
 
 **Video/Image/Audio/PDF Input:**
 
 ```go
 // Using a URL
-videoPart := ai.NewMediaPart("video/mp4", "https://example.com/video.mp4")
+videoPart := genkit.NewMediaPart("video/mp4", "https://example.com/video.mp4")
 
 // Using inline data (base64)
-imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
+imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithMessages(
-        ai.NewUserMessage(
-            ai.NewTextPart("Describe this content"),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithMessages(
+        genkit.NewUserMessage(
+            genkit.NewTextPart("Describe this content"),
             videoPart,
         ),
     ),
@@ -599,8 +598,8 @@ resp, err := genkit.Generate(ctx, g,
 
 ```go
 res, err := genkit.Embed(ctx, g,
-    ai.WithEmbedderName("googleai/gemini-embedding-001"),
-    ai.WithTextDocs("Machine learning models process data to make predictions."),
+    genkit.WithEmbedderName("googleai/gemini-embedding-001"),
+    genkit.WithTextDocs("Machine learning models process data to make predictions."),
 )
 if err != nil {
     log.Fatal(err)
@@ -679,7 +678,7 @@ for _, part := range op.Output.Message.Content {
 
 Veo has strict safety policies. If a prompt triggers a safety filter, the operation will complete but return no video. In this case:
 
-1. `FinishReason` will be `ai.FinishReasonBlocked`.
+1. `FinishReason` will be `genkit.FinishReasonBlocked`.
 2. The output message will contain a text part listing the specific reasons the content was filtered.
 3. The original API response (including RAI counts) is available in the `Raw` field.
 
@@ -689,9 +688,9 @@ Generate a video from a text description.
 
 ```go
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("googleai/veo-3.1-generate-preview"),
-    ai.WithMessages(ai.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
-    ai.WithConfig(&genai.GenerateVideosConfig{
+    genkit.WithModelName("googleai/veo-3.1-generate-preview"),
+    genkit.WithMessages(genkit.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
+    genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio:     "16:9",
         DurationSeconds: genai.Ptr(int32(8)),
         Resolution:      "720p",
@@ -711,15 +710,15 @@ Animate a static image using a text prompt.
 
 ```go
 // Load image data (e.g., base64 encoded)
-imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
+imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("googleai/veo-3.1-generate-preview"),
-    ai.WithMessages(ai.NewUserMessage(
-        ai.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
+    genkit.WithModelName("googleai/veo-3.1-generate-preview"),
+    genkit.WithMessages(genkit.NewUserMessage(
+        genkit.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
         imagePart,
     )),
-    ai.WithConfig(&genai.GenerateVideosConfig{
+    genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio: "16:9",
     }),
 )
@@ -733,15 +732,15 @@ Edit or transform an existing video.
 
 ```go
 // Provide the URI of a Veo-generated video to edit
-videoPart := ai.NewMediaPart("video/mp4", "https://generativelanguage.googleapis.com/...")
+videoPart := genkit.NewMediaPart("video/mp4", "https://generativelanguage.googleapis.com/...")
 
 op, err := genkit.GenerateOperation(ctx, g,
-    ai.WithModelName("googleai/veo-3.1-generate-preview"),
-    ai.WithMessages(ai.NewUserMessage(
-        ai.NewTextPart("Change the video style to be a cartoon from 1950."),
+    genkit.WithModelName("googleai/veo-3.1-generate-preview"),
+    genkit.WithMessages(genkit.NewUserMessage(
+        genkit.NewTextPart("Change the video style to be a cartoon from 1950."),
         videoPart,
     )),
-    ai.WithConfig(&genai.GenerateVideosConfig{
+    genkit.WithConfig(&genai.GenerateVideosConfig{
         AspectRatio: "16:9",
     }),
 )
@@ -766,9 +765,9 @@ the JavaScript Gemini TTS samples, which convert the returned PCM bytes with a
 import "google.golang.org/genai"
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-3.1-flash-tts-preview"),
-    ai.WithPrompt("Say that Genkit is an amazing AI framework"),
-    ai.WithConfig(&genai.GenerateContentConfig{
+    genkit.WithModelName("googleai/gemini-3.1-flash-tts-preview"),
+    genkit.WithPrompt("Say that Genkit is an amazing AI framework"),
+    genkit.WithConfig(&genai.GenerateContentConfig{
         SpeechConfig: &genai.SpeechConfig{
             VoiceConfig: &genai.VoiceConfig{
                 PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{

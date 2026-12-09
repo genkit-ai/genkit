@@ -107,11 +107,8 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/postgresql"
 	postgresqlx "github.com/genkit-ai/genkit-go/plugins/postgresql/exp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/genai"
@@ -133,7 +130,7 @@ func main() {
 
 	// The Google AI plugin reads the API key from GEMINI_API_KEY or
 	// GOOGLE_API_KEY, which is the recommended practice.
-	plugins := []core.Plugin{&googlegenai.GoogleAI{}}
+	plugins := []genkit.Plugin{&googlegenai.GoogleAI{}}
 	if *storeKind == "postgres" {
 		// The PostgreSQL session store shares the pool of the PostgreSQL
 		// plugin, as the plugin's vector store does.
@@ -160,20 +157,20 @@ func main() {
 		log.Fatalf("creating session store: %v", err)
 	}
 	chatAgent := genkitx.DefineAgent(g, "chat",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
 		},
-		aix.WithSessionStore(store),
+		genkitx.WithSessionStore(store),
 	)
 
 	// "statelessChat" keeps no state on the server: each response carries
 	// the full conversation state and the client round-trips it on the next
 	// request. This suits deployments where the server must stay stateless.
 	statelessChatAgent := genkitx.DefineAgent[any](g, "statelessChat",
-		aix.InlinePrompt{
-			ai.WithModel(model),
-			ai.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
+		genkitx.InlinePrompt{
+			genkit.WithModel(model),
+			genkit.WithSystem("You are a helpful travel assistant. Keep responses to a couple of sentences."),
 		},
 	)
 
@@ -199,7 +196,7 @@ func main() {
 // newStore returns the session store that -store selects. With "file",
 // snapshots land under ./.genkit/snapshots/chat/; with "postgres", in a table
 // the store creates when it does not exist.
-func newStore(ctx context.Context, g *genkit.Genkit) (aix.SessionStore[any], error) {
+func newStore(ctx context.Context, g *genkit.Genkit) (genkitx.SessionStore[any], error) {
 	switch *storeKind {
 	case "file":
 		return localstore.NewFileSessionStore[any]("./.genkit/snapshots/chat")

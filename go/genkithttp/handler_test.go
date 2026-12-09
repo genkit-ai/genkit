@@ -39,10 +39,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	corex "github.com/genkit-ai/genkit-go/v2/core/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 func newJSONPost(target, body string) *http.Request {
@@ -268,7 +267,7 @@ func TestHandler_BidiInitEnvelope(t *testing.T) {
 	type cfg struct {
 		Prefix string `json:"prefix"`
 	}
-	bidi := core.NewBidiAction(core.ActionTypeCustom, "bidiEcho", nil,
+	bidi := genkit.NewBidiAction(genkit.ActionTypeCustom, "bidiEcho", nil,
 		func(ctx context.Context, c cfg, inCh <-chan string, outCh chan<- string) (string, error) {
 			for in := range inCh {
 				outCh <- c.Prefix + in
@@ -565,7 +564,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
 		cases := []struct {
 			name    string
-			flow    core.AnyAction
+			flow    genkit.AnyAction
 			code    int
 			secrets []string
 		}{
@@ -736,7 +735,7 @@ func (h *recordingHandler) messages(level slog.Level) []string {
 func TestHandler_ClientDisconnectLogging(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) core.AnyAction {
+	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) genkit.AnyAction {
 		return genkit.DefineStreamingFlow(g, name,
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				if cb != nil {
@@ -892,12 +891,12 @@ func TestHandler_ErrorLogLevel(t *testing.T) {
 type tenantCtxKey struct{}
 
 type tenantStreamManager struct {
-	inner  corex.StreamManager
+	inner  genkitx.StreamManager
 	mu     sync.Mutex
 	owners map[string]string
 }
 
-func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (corex.StreamInput, error) {
+func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (genkitx.StreamInput, error) {
 	tenant, _ := ctx.Value(tenantCtxKey{}).(string)
 	m.mu.Lock()
 	m.owners[streamID] = tenant
@@ -905,7 +904,7 @@ func (m *tenantStreamManager) Open(ctx context.Context, streamID string) (corex.
 	return m.inner.Open(ctx, streamID)
 }
 
-func (m *tenantStreamManager) Subscribe(ctx context.Context, streamID string) (<-chan corex.StreamEvent, func(), error) {
+func (m *tenantStreamManager) Subscribe(ctx context.Context, streamID string) (<-chan genkitx.StreamEvent, func(), error) {
 	tenant, _ := ctx.Value(tenantCtxKey{}).(string)
 	m.mu.Lock()
 	owner, ok := m.owners[streamID]
@@ -930,7 +929,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		})
 
 	t.Run("emits stream ID with chunk IDs, replays with Last-Event-ID, enforces tenant and action scope, returns 204 on unknown", func(t *testing.T) {
-		inner := corex.NewInMemoryStreamManager()
+		inner := genkitx.NewInMemoryStreamManager()
 		defer inner.Close()
 		sm := &tenantStreamManager{inner: inner, owners: map[string]string{}}
 
@@ -1064,7 +1063,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 				}
 				return "completed", nil
 			})
-		sm := corex.NewInMemoryStreamManager()
+		sm := genkitx.NewInMemoryStreamManager()
 		defer sm.Close()
 		h := NewHandler(slowConnected, withStreamManager(sm), withStreamTimeout(40*time.Millisecond), WithHeartbeat(0))
 
@@ -1092,7 +1091,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 				return "", ctx.Err()
 			})
 
-		inner := corex.NewInMemoryStreamManager()
+		inner := genkitx.NewInMemoryStreamManager()
 		defer inner.Close()
 		reported := make(chan error, 2)
 		h := NewHandler(hangingFlow,
@@ -1190,7 +1189,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		slog.SetDefault(slog.New(rec))
 		t.Cleanup(func() { slog.SetDefault(prev) })
 
-		inner := corex.NewInMemoryStreamManager()
+		inner := genkitx.NewInMemoryStreamManager()
 		defer inner.Close()
 		h := NewHandler(streamingFlow, withStreamManager(failingWriteStreamManager{inner}), WithHeartbeat(0))
 
@@ -1214,7 +1213,7 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 				panic("boom")
 			})
 
-		sm := corex.NewInMemoryStreamManager()
+		sm := genkitx.NewInMemoryStreamManager()
 		defer sm.Close()
 		reported := make(chan error, 1)
 		h := NewHandler(panicking,
@@ -1246,7 +1245,7 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 				panic("boom")
 			})
 
-		sm := corex.NewInMemoryStreamManager()
+		sm := genkitx.NewInMemoryStreamManager()
 		defer sm.Close()
 		reported := make(chan error, 1)
 		h := NewHandler(panicking,
@@ -1272,9 +1271,9 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 	})
 }
 
-type failingWriteStreamManager struct{ corex.StreamManager }
+type failingWriteStreamManager struct{ genkitx.StreamManager }
 
-func (m failingWriteStreamManager) Open(ctx context.Context, streamID string) (corex.StreamInput, error) {
+func (m failingWriteStreamManager) Open(ctx context.Context, streamID string) (genkitx.StreamInput, error) {
 	in, err := m.StreamManager.Open(ctx, streamID)
 	if err != nil {
 		return nil, err
@@ -1282,7 +1281,7 @@ func (m failingWriteStreamManager) Open(ctx context.Context, streamID string) (c
 	return failingWriteStreamInput{in}, nil
 }
 
-type failingWriteStreamInput struct{ corex.StreamInput }
+type failingWriteStreamInput struct{ genkitx.StreamInput }
 
 func (in failingWriteStreamInput) Write(context.Context, json.RawMessage) error {
 	return errors.New("document exceeds 1 MiB limit")
@@ -1290,9 +1289,9 @@ func (in failingWriteStreamInput) Write(context.Context, json.RawMessage) error 
 
 // ctxHonoringStreamManager rejects writes on a done context, as a
 // network-backed store such as Firestore does.
-type ctxHonoringStreamManager struct{ corex.StreamManager }
+type ctxHonoringStreamManager struct{ genkitx.StreamManager }
 
-func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (corex.StreamInput, error) {
+func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (genkitx.StreamInput, error) {
 	in, err := m.StreamManager.Open(ctx, streamID)
 	if err != nil {
 		return nil, err
@@ -1300,7 +1299,7 @@ func (m ctxHonoringStreamManager) Open(ctx context.Context, streamID string) (co
 	return ctxHonoringStreamInput{in}, nil
 }
 
-type ctxHonoringStreamInput struct{ corex.StreamInput }
+type ctxHonoringStreamInput struct{ genkitx.StreamInput }
 
 func (in ctxHonoringStreamInput) Done(ctx context.Context, output json.RawMessage) error {
 	if err := ctx.Err(); err != nil {
@@ -1326,7 +1325,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 
 	tool := genkit.DefineTool(g, "readCtxTool", "reads context values",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			u, ok := core.ActionContextValue[user](ctx, "auth")
+			u, ok := genkit.ActionContextValue[user](ctx, "auth")
 			if !ok {
 				return "", errors.New("missing auth in the action context")
 			}
@@ -1342,7 +1341,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 	mw := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := context.WithValue(r.Context(), plainKey{}, "plain-val")
-			ctx = core.WithActionContextValue(ctx, "auth", user{UID: "u-99"})
+			ctx = genkit.WithActionContextValue(ctx, "auth", user{UID: "u-99"})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

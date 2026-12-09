@@ -30,7 +30,7 @@
 //     reads a typed value instead of asking whether it was resumed and then
 //     pulling metadata out by key.
 //   - tool.Interrupt pauses with a typed value the flow reads back with
-//     ai.InterruptAs.
+//     genkit.InterruptAs.
 //   - The tool's Interrupted claims the paused call, with its input decoded,
 //     and Restart on that call carries a typed Approval back. Nothing on that
 //     path can fail, so there is no error to handle.
@@ -79,12 +79,10 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"google.golang.org/genai"
 )
 
@@ -186,12 +184,12 @@ func main() {
 		})
 
 	genkit.DefineStreamingFlow(g, "transferFlow",
-		func(ctx context.Context, input TransferRequest, sendChunk core.StreamCallback[string]) (*Transfer, error) {
+		func(ctx context.Context, input TransferRequest, sendChunk genkit.StreamCallback[string]) (*Transfer, error) {
 			// Forwarding the model's text is all the streaming this flow does,
 			// so WithStreaming carries it and Generate still returns the
 			// finished response to inspect. The tool turn streams as well and
 			// carries no text, so the check keeps blank chunks off the wire.
-			forward := ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+			forward := genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 				if text := chunk.Text(); text != "" {
 					return sendChunk(ctx, text)
 				}
@@ -202,10 +200,10 @@ func main() {
 			// holds a paused tool call rather than a finished answer. Both
 			// turns stream, so the pause shows up as a gap in the output.
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are a payment assistant. Use transferMoney to move money, and tell the user what happened."),
-				ai.WithPrompt(input.Request),
-				ai.WithTools(transferMoney),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are a payment assistant. Use transferMoney to move money, and tell the user what happened."),
+				genkit.WithPrompt(input.Request),
+				genkit.WithTools(transferMoney),
 				forward,
 			)
 			if err != nil {
@@ -221,7 +219,7 @@ func main() {
 			// Answer every interrupt. Interrupted claims the paused call for
 			// this tool, and Restart builds a part rather than calling the
 			// model, so the decision travels with the next request.
-			var parts []*ai.Part
+			var parts []*genkit.Part
 			for _, interrupt := range interrupts {
 				call, ok := transferMoney.Interrupted(interrupt)
 				if !ok {
@@ -229,7 +227,7 @@ func main() {
 				}
 				// The input says what the model asked for; the interrupt data
 				// adds what only the tool knew when it paused.
-				meta, _ := ai.InterruptAs[TransferInterrupt](interrupt)
+				meta, _ := genkit.InterruptAs[TransferInterrupt](interrupt)
 				logger.Info(ctx, "transfer needs approval",
 					"amount", call.Input.Amount, "toAccount", call.Input.ToAccount,
 					"reason", meta.Reason, "balance", meta.Balance, "approve", input.Approve)
@@ -240,10 +238,10 @@ func main() {
 			// Turn two: the same conversation, plus the answers. History
 			// carries the paused call, so the model picks up where it left off.
 			resp, err = genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithMessages(resp.History()...),
-				ai.WithTools(transferMoney),
-				ai.WithResume(parts...),
+				genkit.WithModel(model),
+				genkit.WithMessages(resp.History()...),
+				genkit.WithTools(transferMoney),
+				genkit.WithResume(parts...),
 				forward,
 			)
 			if err != nil {

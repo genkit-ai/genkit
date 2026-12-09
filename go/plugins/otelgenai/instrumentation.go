@@ -61,8 +61,8 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // CaptureContentEnvVar is the spec's canonical opt-in env var for capturing
@@ -240,9 +240,9 @@ func (g *Instrumentation) StartSpan(ctx context.Context, info *tracing.SpanInfo)
 		actionType = info.Type()
 	}
 	switch actionType {
-	case string(core.ActionTypeModel):
+	case string(genkit.ActionTypeModel):
 		return g.startModelSpan(ctx, info)
-	case string(core.ActionTypeTool), string(core.ActionTypeToolV2):
+	case string(genkit.ActionTypeTool), string(genkit.ActionTypeToolV2):
 		// DefineTool registers tool.v2; plain "tool" is the legacy spelling.
 		if g.emitToolSpans {
 			return g.startToolSpan(ctx, info)

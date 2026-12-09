@@ -29,9 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -85,7 +83,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 	plugin := &xai.XAI{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
-	if _, err := genkit.Generate(ctx, g, ai.WithPrompt("hi")); err != nil {
+	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 	mu.Lock()
@@ -117,7 +115,7 @@ func TestPluginCountsReasoningApart(t *testing.T) {
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
-	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("hi"))
+	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -222,7 +220,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	// above asserts it reaches the wire as reasoning_effort.
 	config := map[string]any{"reasoningEffort": "high"}
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, ai.WithPrompt("Say hi."), ai.WithConfig(config))
+		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Say hi."), genkit.WithConfig(config))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -237,9 +235,9 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithPrompt("Say hi, streamed."),
-			ai.WithConfig(config),
-			ai.WithStreaming(func(_ context.Context, chunk *ai.ModelResponseChunk) error {
+			genkit.WithPrompt("Say hi, streamed."),
+			genkit.WithConfig(config),
+			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
 				text.WriteString(chunk.Text())
 				return nil
@@ -346,9 +344,9 @@ func TestPluginHandlesToolCalls(t *testing.T) {
 	)
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithPrompt("Use the lookup tool."),
-		ai.WithTools(lookup),
-		ai.WithToolChoice(ai.ToolChoiceRequired),
+		genkit.WithPrompt("Use the lookup tool."),
+		genkit.WithTools(lookup),
+		genkit.WithToolChoice(genkit.ToolChoiceRequired),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -464,9 +462,9 @@ func TestConfigConstraintsRejected(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := genkit.Generate(ctx, g,
-				ai.WithModelName("xai/grok-4.5"),
-				ai.WithConfig(tc.config),
-				ai.WithPrompt("hi"),
+				genkit.WithModelName("xai/grok-4.5"),
+				genkit.WithConfig(tc.config),
+				genkit.WithPrompt("hi"),
 			)
 			if err == nil {
 				t.Fatal("Generate() error = nil, want the config rejected by schema validation")
@@ -525,13 +523,13 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(xai.ModelRef("grok-4.5", &xai.ChatConfig{
+		genkit.WithModel(xai.ModelRef("grok-4.5", &xai.ChatConfig{
 			RequestConfig:   compat_oai.RequestConfig{Version: "grok-4.5-latest"},
 			Temperature:     openai.Ptr(0.3),
 			MaxOutputTokens: 512,
 			ReasoningEffort: "high",
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -576,21 +574,21 @@ func TestRequestControlsReachTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
+		genkit.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
 			ReasoningEffort:   xai.ReasoningEffortXHigh,
 			ParallelToolCalls: openai.Ptr(false),
 			User:              "user-7",
 			ServiceTier:       xai.ServiceTierPriority,
 			PromptCacheKey:    "prefix-a",
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 	// end_turn is xAI's own finish reason for an answer the model chose to end.
-	if resp.FinishReason != ai.FinishReasonStop {
-		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonStop)
+	if resp.FinishReason != genkit.FinishReasonStop {
+		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonStop)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -630,8 +628,8 @@ func TestCitationsReachTheCaller(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("xai/grok-4.6"),
-		ai.WithPrompt("What did xAI announce?"),
+		genkit.WithModelName("xai/grok-4.6"),
+		genkit.WithPrompt("What did xAI announce?"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -681,8 +679,8 @@ func TestJSONConfigExtraRidesTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
 
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithPrompt("What is new?"),
-		ai.WithConfig(map[string]any{
+		genkit.WithPrompt("What is new?"),
+		genkit.WithConfig(map[string]any{
 			// deferred is a field the config does not declare, riding the
 			// inherited passthrough.
 			"extra": map[string]any{"deferred": true},
@@ -720,7 +718,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	var listed *core.ActionDesc
+	var listed *genkit.ActionDesc
 	gotDescs, err := plugin.ListActions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -745,8 +743,8 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("xai/grok-brand-new"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("xai/grok-brand-new"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() with an uncurated model error = %v", err)
@@ -769,20 +767,20 @@ func TestConstrainedSupport(t *testing.T) {
 	plugin := &xai.XAI{}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	constrained := func(a core.AnyAction) ai.ConstrainedSupport {
+	constrained := func(a genkit.AnyAction) genkit.ConstrainedSupport {
 		t.Helper()
 		supports := a.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
-		got, _ := supports["constrained"].(ai.ConstrainedSupport)
+		got, _ := supports["constrained"].(genkit.ConstrainedSupport)
 		return got
 	}
 
-	for id, want := range map[string]ai.ConstrainedSupport{
-		"grok-4.6":                     ai.ConstrainedSupportAll,
-		"grok-4.5":                     ai.ConstrainedSupportAll,
-		"grok-4.3":                     ai.ConstrainedSupportAll,
-		"grok-4.20-0309-reasoning":     ai.ConstrainedSupportAll,
-		"grok-4.20-0309-non-reasoning": ai.ConstrainedSupportAll,
-		"grok-build-0.1":               ai.ConstrainedSupportNoTools,
+	for id, want := range map[string]genkit.ConstrainedSupport{
+		"grok-4.6":                     genkit.ConstrainedSupportAll,
+		"grok-4.5":                     genkit.ConstrainedSupportAll,
+		"grok-4.3":                     genkit.ConstrainedSupportAll,
+		"grok-4.20-0309-reasoning":     genkit.ConstrainedSupportAll,
+		"grok-4.20-0309-non-reasoning": genkit.ConstrainedSupportAll,
+		"grok-build-0.1":               genkit.ConstrainedSupportNoTools,
 	} {
 		m := genkit.LookupModel(g, "xai/"+id)
 		if m == nil {
@@ -795,12 +793,12 @@ func TestConstrainedSupport(t *testing.T) {
 	}
 
 	// A model xAI adds later may sit outside the Grok 4 family.
-	resolved := plugin.ResolveAction(core.ActionTypeModel, "grok-not-yet-released")
+	resolved := plugin.ResolveAction(genkit.ActionTypeModel, "grok-not-yet-released")
 	if resolved == nil {
 		t.Fatal("ResolveAction returned nil for an unknown model")
 	}
-	if got := constrained(resolved); got != ai.ConstrainedSupportNoTools {
-		t.Errorf("dynamic constrained = %q, want %q", got, ai.ConstrainedSupportNoTools)
+	if got := constrained(resolved); got != genkit.ConstrainedSupportNoTools {
+		t.Errorf("dynamic constrained = %q, want %q", got, genkit.ConstrainedSupportNoTools)
 	}
 }
 
@@ -821,7 +819,7 @@ func TestRejectedKeyIsUnauthenticated(t *testing.T) {
 			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
 		}))
 		_, err := genkit.Generate(context.Background(), g,
-			ai.WithModelName("xai/no-such-model"), ai.WithPrompt("hi"))
+			genkit.WithModelName("xai/no-such-model"), genkit.WithPrompt("hi"))
 		server.Close()
 		if got := status.Of(err); got != want {
 			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)

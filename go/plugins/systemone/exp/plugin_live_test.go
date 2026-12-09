@@ -33,8 +33,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // The live checks run jev through OpenRouter, the gateway an ordinary key
@@ -49,8 +48,8 @@ func TestOpenRouterLive(t *testing.T) {
 	t.Run("decision", func(t *testing.T) {
 		// The documented call: the model, the state, and the type.
 		out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithPromptParts(ai.NewDataPart(map[string]any{
+			genkit.WithModelName(model),
+			genkit.WithPromptParts(genkit.NewDataPart(map[string]any{
 				"ticket":       "I was charged twice for one order and I need the duplicate refunded today.",
 				"account_tier": "business",
 			})))
@@ -95,9 +94,9 @@ func TestOpenRouterLive(t *testing.T) {
 
 	t.Run("decision with preamble", func(t *testing.T) {
 		out, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithSystem("The state is a support ticket from a business customer of an online store."),
-			ai.WithPromptParts(ai.NewDataPart(map[string]any{
+			genkit.WithModelName(model),
+			genkit.WithSystem("The state is a support ticket from a business customer of an online store."),
+			genkit.WithPromptParts(genkit.NewDataPart(map[string]any{
 				"ticket": "I was charged twice for one order and I need the duplicate refunded today.",
 			})))
 		if err != nil {
@@ -113,8 +112,8 @@ func TestOpenRouterLive(t *testing.T) {
 		// Object criteria on an option, a level, and a side: the gateway
 		// takes them, and the legend keeps the rubric's strings.
 		out, resp, err := genkit.GenerateData[guidedTriage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithPromptParts(ai.NewDataPart(map[string]any{
+			genkit.WithModelName(model),
+			genkit.WithPromptParts(genkit.NewDataPart(map[string]any{
 				"ticket": "THIS IS THE THIRD TIME. I was charged twice and I want my money back TODAY.",
 			})))
 		if err != nil {
@@ -132,10 +131,10 @@ func TestOpenRouterLive(t *testing.T) {
 
 	t.Run("enum", func(t *testing.T) {
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithSystem("Which team should handle this ticket?"),
-			ai.WithOutputEnums("billing", "technical", "sales"),
-			ai.WithPrompt("The API returns 500 errors since this morning's deploy."))
+			genkit.WithModelName(model),
+			genkit.WithSystem("Which team should handle this ticket?"),
+			genkit.WithOutputEnums("billing", "technical", "sales"),
+			genkit.WithPrompt("The API returns 500 errors since this morning's deploy."))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,11 +149,11 @@ func TestOpenRouterLive(t *testing.T) {
 			WantsHuman Noul `json:"wants_human" jsonschema_description:"Does the user ask to talk to a human?"`
 		}
 		out, _, err := genkit.GenerateData[handoff](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithMessages(
-				ai.NewUserMessage(ai.NewTextPart("Hi, I cannot log in.")),
-				ai.NewModelMessage(ai.NewTextPart("Let me help. Have you tried resetting your password?")),
-				ai.NewUserMessage(ai.NewTextPart("Yes, three times. Can I please just talk to a person?")),
+			genkit.WithModelName(model),
+			genkit.WithMessages(
+				genkit.NewUserMessage(genkit.NewTextPart("Hi, I cannot log in.")),
+				genkit.NewModelMessage(genkit.NewTextPart("Let me help. Have you tried resetting your password?")),
+				genkit.NewUserMessage(genkit.NewTextPart("Yes, three times. Can I please just talk to a person?")),
 			))
 		if err != nil {
 			t.Fatal(err)
@@ -167,8 +166,8 @@ func TestOpenRouterLive(t *testing.T) {
 
 	t.Run("pinned minor version", func(t *testing.T) {
 		_, resp, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("openrouter-decisions/typesafe/jev-1.13"),
-			ai.WithPrompt("I was charged twice for one order."))
+			genkit.WithModelName("openrouter-decisions/typesafe/jev-1.13"),
+			genkit.WithPrompt("I was charged twice for one order."))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,8 +178,8 @@ func TestOpenRouterLive(t *testing.T) {
 		// The alias is forwarded as it is, so the gateway says whether it
 		// has a preview channel.
 		_, resp, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("openrouter-decisions/~typesafe/jev-preview"),
-			ai.WithPrompt("I was charged twice for one order."))
+			genkit.WithModelName("openrouter-decisions/~typesafe/jev-preview"),
+			genkit.WithPrompt("I was charged twice for one order."))
 		if err != nil {
 			if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "jev-preview") {
 				t.Errorf("error = %v, want the gateway's refusal of jev-preview", err)
@@ -194,8 +193,8 @@ func TestOpenRouterLive(t *testing.T) {
 	t.Run("another vendor's model", func(t *testing.T) {
 		// The same decision type, through the same plugin, to Liquid AI's d1.
 		out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("openrouter-decisions/liquid/d1"),
-			ai.WithPrompt("I was charged twice for one order and I need the duplicate refunded today."))
+			genkit.WithModelName("openrouter-decisions/liquid/d1"),
+			genkit.WithPrompt("I was charged twice for one order and I need the duplicate refunded today."))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,9 +223,9 @@ func TestOpenRouterLive(t *testing.T) {
 		// Options from data, in the order given, with guidance on one;
 		// structured instructions beside a system message.
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithSystem("The state is a request a user made to an assistant."),
-			ai.WithOutputSchema(Schema(map[string]Question{
+			genkit.WithModelName(model),
+			genkit.WithSystem("The state is a request a user made to an assistant."),
+			genkit.WithOutputSchema(Schema(map[string]Question{
 				"tool": ChoiceQuestion{
 					Instructions: "Which tool serves the request?",
 					Options: []ChoiceOption{
@@ -250,7 +249,7 @@ func TestOpenRouterLive(t *testing.T) {
 					No:           "Asks about the world at large",
 				},
 			})),
-			ai.WithPromptParts(ai.NewDataPart(map[string]any{"request": "What is on my calendar tomorrow morning?"})))
+			genkit.WithPromptParts(genkit.NewDataPart(map[string]any{"request": "What is on my calendar tomorrow morning?"})))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,9 +271,9 @@ func TestOpenRouterLive(t *testing.T) {
 
 	t.Run("stateJSON with a large number", func(t *testing.T) {
 		out, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithConfig(&Config{StateJSON: true}),
-			ai.WithPrompt(`{"order_id": 9007199254740993, "ticket": "I was charged twice for this order."}`))
+			genkit.WithModelName(model),
+			genkit.WithConfig(&Config{StateJSON: true}),
+			genkit.WithPrompt(`{"order_id": 9007199254740993, "ticket": "I was charged twice for this order."}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -288,9 +287,9 @@ func TestOpenRouterLive(t *testing.T) {
 			InStock Noul `json:"in_stock" jsonschema_description:"Does the context show the item the user asks about as in stock?"`
 		}
 		out, _, err := genkit.GenerateData[stock](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithPrompt("Is the blue kettle available?"),
-			ai.WithDocs(&ai.Document{Content: []*ai.Part{ai.NewDataPart(map[string]any{"item": "blue kettle", "stock": 12})}}))
+			genkit.WithModelName(model),
+			genkit.WithPrompt("Is the blue kettle available?"),
+			genkit.WithDocs(&genkit.Document{Content: []*genkit.Part{genkit.NewDataPart(map[string]any{"item": "blue kettle", "stock": 12})}}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,8 +312,8 @@ func TestWorkersAILive(t *testing.T) {
 
 	t.Run("decision", func(t *testing.T) {
 		out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"),
-			ai.WithPrompt("I was charged twice for one order and I need the duplicate refunded today."))
+			genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"),
+			genkit.WithPrompt("I was charged twice for one order and I need the duplicate refunded today."))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,8 +333,8 @@ func TestWorkersAILive(t *testing.T) {
 				red   bool
 			}{{"red", color.RGBA{R: 255, A: 255}, true}, {"blue", color.RGBA{B: 255, A: 255}, false}} {
 				out, _, err := genkit.GenerateData[redCheck](t.Context(), g,
-					ai.WithModelName("cloudflare-decisions/"+model),
-					ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Photo from the customer."), ai.NewMediaPart("image/png", solidPNG(t, tt.color)))))
+					genkit.WithModelName("cloudflare-decisions/"+model),
+					genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Photo from the customer."), genkit.NewMediaPart("image/png", solidPNG(t, tt.color)))))
 				if err != nil {
 					t.Fatalf("%s: %v", model, err)
 				}
@@ -353,8 +352,8 @@ func TestWorkersAILive(t *testing.T) {
 			tone bool
 		}{{"tone", 880, true}, {"silence", 0, false}} {
 			out, _, err := genkit.GenerateData[toneCheck](t.Context(), g,
-				ai.WithModelName(omni),
-				ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("A recording from the device."), ai.NewMediaPart("audio/wav", sineWAV(tt.hz)))))
+				genkit.WithModelName(omni),
+				genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("A recording from the device."), genkit.NewMediaPart("audio/wav", sineWAV(tt.hz)))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -370,8 +369,8 @@ func TestWorkersAILive(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, _, err := genkit.GenerateData[redCheck](t.Context(), g,
-			ai.WithModelName(omni),
-			ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("A clip from the camera."), ai.NewMediaPart("video/mp4", "data:video/mp4;base64,"+base64.StdEncoding.EncodeToString(clip)))))
+			genkit.WithModelName(omni),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("A clip from the camera."), genkit.NewMediaPart("video/mp4", "data:video/mp4;base64,"+base64.StdEncoding.EncodeToString(clip)))))
 		if err != nil {
 			t.Fatal(err)
 		}

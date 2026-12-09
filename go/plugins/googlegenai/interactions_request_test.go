@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/genai"
 	gi "google.golang.org/genai/interactions/models/interactions"
@@ -32,7 +32,7 @@ import (
 
 // requestJSON builds the Interactions request for input and returns its wire
 // JSON, decoded for comparison.
-func requestJSON(t *testing.T, input *ai.ModelRequest, cfg *genai.GenerateContentConfig) map[string]any {
+func requestJSON(t *testing.T, input *genkit.ModelRequest, cfg *genai.GenerateContentConfig) map[string]any {
 	t.Helper()
 	if cfg == nil {
 		cfg = &genai.GenerateContentConfig{}
@@ -53,23 +53,23 @@ func requestJSON(t *testing.T, input *ai.ModelRequest, cfg *genai.GenerateConten
 }
 
 func TestToInteractionRequestConversation(t *testing.T) {
-	input := &ai.ModelRequest{
-		Messages: []*ai.Message{
-			ai.NewSystemTextMessage("Be brief."),
-			ai.NewUserTextMessage("Weather in Paris?"),
+	input := &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			genkit.NewSystemTextMessage("Be brief."),
+			genkit.NewUserTextMessage("Weather in Paris?"),
 			nil,
-			{Role: ai.RoleModel, Content: []*ai.Part{
-				{Kind: ai.PartReasoning}, // carries nothing, so it is dropped
+			{Role: genkit.RoleModel, Content: []*genkit.Part{
+				{Kind: genkit.PartReasoning}, // carries nothing, so it is dropped
 				nil,
-				{Kind: ai.PartReasoning, Text: "", Metadata: map[string]any{"signature": "c2ln"}},
-				ai.NewTextPart("Checking."),
-				ai.NewToolRequestPart(&ai.ToolRequest{Name: "weather", Ref: "call_1", Input: map[string]any{"city": "Paris"}}),
+				{Kind: genkit.PartReasoning, Text: "", Metadata: map[string]any{"signature": "c2ln"}},
+				genkit.NewTextPart("Checking."),
+				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "weather", Ref: "call_1", Input: map[string]any{"city": "Paris"}}),
 			}},
-			{Role: ai.RoleTool, Content: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{Name: "weather", Ref: "call_1", Output: map[string]any{"temp": 21.0}}),
+			{Role: genkit.RoleTool, Content: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "weather", Ref: "call_1", Output: map[string]any{"temp": 21.0}}),
 			}},
 		},
-		Tools: []*ai.ToolDefinition{{
+		Tools: []*genkit.ToolDefinition{{
 			Name:        "weather",
 			Description: "Gets the weather.",
 			InputSchema: map[string]any{
@@ -84,7 +84,7 @@ func TestToInteractionRequestConversation(t *testing.T) {
 				},
 			},
 		}},
-		ToolChoice: ai.ToolChoiceRequired,
+		ToolChoice: genkit.ToolChoiceRequired,
 	}
 
 	got := requestJSON(t, input, &genai.GenerateContentConfig{Temperature: genai.Ptr[float32](0.5)})
@@ -117,10 +117,10 @@ func TestToInteractionRequestConversation(t *testing.T) {
 }
 
 func TestToInteractionRequestStoreContinues(t *testing.T) {
-	input := &ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserTextMessage("first"),
-		{Role: ai.RoleModel, Content: []*ai.Part{ai.NewTextPart("one")}, Metadata: map[string]any{interactionIDKey: "int_1"}},
-		ai.NewUserTextMessage("second"),
+	input := &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("first"),
+		{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewTextPart("one")}, Metadata: map[string]any{interactionIDKey: "int_1"}},
+		genkit.NewUserTextMessage("second"),
 	}}
 	got := requestJSON(t, input, &genai.GenerateContentConfig{Store: genai.Ptr(true)})
 	if got["store"] != true || got["previous_interaction_id"] != "int_1" {
@@ -143,9 +143,9 @@ func TestToInteractionRequestStoreContinues(t *testing.T) {
 
 func TestToInteractionRequestOutputAndTools(t *testing.T) {
 	schema := map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}}
-	input := &ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewUserTextMessage("hi")},
-		Output:   &ai.ModelOutputConfig{Format: "json", Constrained: true, Schema: schema},
+	input := &genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")},
+		Output:   &genkit.ModelOutputConfig{Format: "json", Constrained: true, Schema: schema},
 	}
 	cfg := &genai.GenerateContentConfig{
 		Tools: []*genai.Tool{
@@ -184,15 +184,15 @@ func TestToInteractionRequestOutputAndTools(t *testing.T) {
 }
 
 func TestToInteractionRequestMultipartToolResponse(t *testing.T) {
-	input := &ai.ModelRequest{Messages: []*ai.Message{
-		ai.NewUserTextMessage("look"),
-		{Role: ai.RoleTool, Content: []*ai.Part{ai.NewToolResponsePart(&ai.ToolResponse{
+	input := &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("look"),
+		{Role: genkit.RoleTool, Content: []*genkit.Part{genkit.NewToolResponsePart(&genkit.ToolResponse{
 			Name:   "snap",
 			Ref:    "c1",
 			Output: map[string]any{"ok": true},
-			Content: []*ai.Part{
-				ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw=="),
-				ai.NewTextPart("a picture"),
+			Content: []*genkit.Part{
+				genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw=="),
+				genkit.NewTextPart("a picture"),
 			},
 		})}},
 	}}
@@ -208,11 +208,11 @@ func TestToInteractionRequestMultipartToolResponse(t *testing.T) {
 }
 
 func TestToInteractionRequestRejects(t *testing.T) {
-	user := []*ai.Message{ai.NewUserTextMessage("hi")}
+	user := []*genkit.Message{genkit.NewUserTextMessage("hi")}
 	tests := []struct {
 		name  string
 		cfg   *genai.GenerateContentConfig
-		input *ai.ModelRequest
+		input *genkit.ModelRequest
 		want  string
 	}{
 		{"top k", &genai.GenerateContentConfig{TopK: genai.Ptr[float32](3)}, nil, "TopK"},
@@ -224,18 +224,18 @@ func TestToInteractionRequestRejects(t *testing.T) {
 		{"request headers", &genai.GenerateContentConfig{HTTPOptions: &genai.HTTPOptions{Headers: map[string][]string{"X": {"y"}}}}, nil, "HTTPOptions.Headers"},
 		{"enterprise search", &genai.GenerateContentConfig{Tools: []*genai.Tool{{EnterpriseWebSearch: &genai.EnterpriseWebSearch{}}}}, nil, "Tools.EnterpriseWebSearch"},
 		{"search exclusions", &genai.GenerateContentConfig{Tools: []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{ExcludeDomains: []string{"a.com"}}}}}, nil, "Tools.GoogleSearch.ExcludeDomains"},
-		{"system instruction", &genai.GenerateContentConfig{SystemInstruction: genai.NewContentFromText("x", "")}, nil, "ai.WithSystem"},
+		{"system instruction", &genai.GenerateContentConfig{SystemInstruction: genai.NewContentFromText("x", "")}, nil, "genkit.WithSystem"},
 		{"lat lng without maps", &genai.GenerateContentConfig{ToolConfig: &genai.ToolConfig{RetrievalConfig: &genai.RetrievalConfig{LatLng: &genai.LatLng{}}}}, nil, "GoogleMaps"},
 		{"allowed names in auto mode", &genai.GenerateContentConfig{ToolConfig: &genai.ToolConfig{FunctionCallingConfig: &genai.FunctionCallingConfig{
 			Mode: genai.FunctionCallingConfigModeAuto, AllowedFunctionNames: []string{"f"},
 		}}}, nil, "AllowedFunctionNames"},
-		{"media system message", nil, &ai.ModelRequest{Messages: []*ai.Message{
-			{Role: ai.RoleSystem, Content: []*ai.Part{ai.NewMediaPart("image/png", "data:image/png;base64,AA==")}},
-			ai.NewUserTextMessage("hi"),
+		{"media system message", nil, &genkit.ModelRequest{Messages: []*genkit.Message{
+			{Role: genkit.RoleSystem, Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AA==")}},
+			genkit.NewUserTextMessage("hi"),
 		}}, "only text"},
-		{"unknown custom part", nil, &ai.ModelRequest{Messages: []*ai.Message{
-			ai.NewUserTextMessage("hi"),
-			{Role: ai.RoleModel, Content: []*ai.Part{ai.NewCustomPart(map[string]any{"other": true})}},
+		{"unknown custom part", nil, &genkit.ModelRequest{Messages: []*genkit.Message{
+			genkit.NewUserTextMessage("hi"),
+			{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewCustomPart(map[string]any{"other": true})}},
 		}}, "custom part"},
 	}
 	for _, tc := range tests {
@@ -245,7 +245,7 @@ func TestToInteractionRequestRejects(t *testing.T) {
 				cfg = &genai.GenerateContentConfig{}
 			}
 			if input == nil {
-				input = &ai.ModelRequest{Messages: user}
+				input = &genkit.ModelRequest{Messages: user}
 			}
 			_, _, err := toInteractionRequest("gemini-3.8-flash", input, cfg)
 			if err == nil {
@@ -264,7 +264,7 @@ func TestToInteractionRequestRejects(t *testing.T) {
 func TestToInteractionRequestTimeoutOption(t *testing.T) {
 	timeout := 5 * time.Second
 	_, opts, err := toInteractionRequest("gemini-3.8-flash",
-		&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}},
+		&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}},
 		&genai.GenerateContentConfig{HTTPOptions: &genai.HTTPOptions{Timeout: &timeout}})
 	if err != nil {
 		t.Fatalf("toInteractionRequest() error = %v", err)
@@ -277,9 +277,9 @@ func TestToInteractionRequestTimeoutOption(t *testing.T) {
 // Code execution from a generateContent model, which carries no IDs, goes out
 // as Interactions steps whose result answers the call before it.
 func TestToInteractionStepsRebuildsGenerateContentCodeExecution(t *testing.T) {
-	steps, err := toInteractionSteps([]*ai.Message{
-		ai.NewUserTextMessage("compute"),
-		{Role: ai.RoleModel, Content: []*ai.Part{
+	steps, err := toInteractionSteps([]*genkit.Message{
+		genkit.NewUserTextMessage("compute"),
+		{Role: genkit.RoleModel, Content: []*genkit.Part{
 			newExecutableCodePart("PYTHON", "print(1)"),
 			newCodeExecutionResultPart(string(genai.OutcomeOK), "1"),
 			newExecutableCodePart("PYTHON", "print(x)"),
@@ -307,9 +307,9 @@ func TestToInteractionStepsRebuildsGenerateContentCodeExecution(t *testing.T) {
 func TestToInteractionStepsResendsServerSteps(t *testing.T) {
 	// unmodeled_field stands for a field the SDK types do not model yet.
 	raw := map[string]any{"type": "google_search_call", "id": "s1", "arguments": map[string]any{"queries": []any{"q"}}, "signature": "sig", "unmodeled_field": "x"}
-	steps, err := toInteractionSteps([]*ai.Message{
-		ai.NewUserTextMessage("search"),
-		{Role: ai.RoleModel, Content: []*ai.Part{ai.NewCustomPart(map[string]any{interactionStepKey: raw}), ai.NewTextPart("found")}},
+	steps, err := toInteractionSteps([]*genkit.Message{
+		genkit.NewUserTextMessage("search"),
+		{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewCustomPart(map[string]any{interactionStepKey: raw}), genkit.NewTextPart("found")}},
 	})
 	if err != nil {
 		t.Fatalf("toInteractionSteps() error = %v", err)
@@ -326,7 +326,7 @@ func TestToInteractionStepsResendsServerSteps(t *testing.T) {
 }
 
 func TestToInteractionRequestImageModelModalities(t *testing.T) {
-	input := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("Draw a circle.")}}
+	input := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("Draw a circle.")}}
 	req, _, err := toInteractionRequest("gemini-nano-banana-2.1", input, &genai.GenerateContentConfig{})
 	if err != nil {
 		t.Fatalf("toInteractionRequest() error = %v", err)

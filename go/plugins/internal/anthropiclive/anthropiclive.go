@@ -26,7 +26,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // Run walks the plugin registered on g through the shared checklist and then
@@ -43,9 +42,9 @@ func Run(t *testing.T, g *genkit.Genkit, s livetest.Suite) {
 			Name: "large max_tokens without streaming",
 			Run: func(t *testing.T) {
 				resp, err := genkit.Generate(t.Context(), g,
-					ai.WithModel(s.Model),
-					ai.WithConfig(&anthropic.MessageNewParams{MaxTokens: 32000}),
-					ai.WithPrompt("What is the capital of France? Reply with just the city name."),
+					genkit.WithModel(s.Model),
+					genkit.WithConfig(&anthropic.MessageNewParams{MaxTokens: 32000}),
+					genkit.WithPrompt("What is the capital of France? Reply with just the city name."),
 				)
 				if err != nil {
 					t.Fatalf("Generate() error = %v", err)
@@ -53,8 +52,8 @@ func Run(t *testing.T, g *genkit.Genkit, s livetest.Suite) {
 				if !strings.Contains(strings.ToLower(resp.Text()), "paris") {
 					t.Errorf("Text() = %q, want it to contain %q", resp.Text(), "Paris")
 				}
-				if resp.FinishReason != ai.FinishReasonStop {
-					t.Errorf("FinishReason = %q, want %q", resp.FinishReason, ai.FinishReasonStop)
+				if resp.FinishReason != genkit.FinishReasonStop {
+					t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonStop)
 				}
 				if u := resp.Usage; u == nil || u.InputTokens == 0 || u.OutputTokens == 0 {
 					t.Errorf("Usage = %+v, want input and output tokens", u)

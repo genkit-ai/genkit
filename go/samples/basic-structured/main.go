@@ -51,10 +51,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -128,11 +126,11 @@ func main() {
 // the format stays "text", so nothing is parsed.
 func DefineSimpleJoke(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "simpleJokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a long joke about %s.", input.Topic),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a long joke about %s.", input.Topic),
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
 				}),
 			)
@@ -152,10 +150,10 @@ func DefineSimpleJoke(g *genkit.Genkit) {
 // as one whose fields have not arrived yet.
 func DefineStructuredJoke(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "structuredJokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk core.StreamCallback[Joke]) (Joke, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[Joke]) (Joke, error) {
 			for val, err := range genkit.GenerateDataStream[Joke](ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a long joke about %s.", input.Topic),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a long joke about %s.", input.Topic),
 			) {
 				if err != nil {
 					return Joke{}, fmt.Errorf("could not generate joke: %w", err)
@@ -174,7 +172,7 @@ func DefineStructuredJoke(g *genkit.Genkit) {
 // it a caller wants to watch fill in.
 func DefineRecipe(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "recipeFlow",
-		func(ctx context.Context, input RecipeRequest, sendChunk core.StreamCallback[[]Ingredient]) (Recipe, error) {
+		func(ctx context.Context, input RecipeRequest, sendChunk genkit.StreamCallback[[]Ingredient]) (Recipe, error) {
 			// Generate takes the request the caller already has in hand, so a
 			// prompt needing string manipulation is simply built first. See
 			// basic-prompt-content for the content functions registered prompts
@@ -188,9 +186,9 @@ func DefineRecipe(g *genkit.Genkit) {
 			}
 
 			for val, err := range genkit.GenerateDataStream[Recipe](ctx, g,
-				ai.WithModel(model),
-				ai.WithSystem("You are an experienced chef. Come up with easy, creative recipes."),
-				ai.WithPrompt(prompt),
+				genkit.WithModel(model),
+				genkit.WithSystem("You are an experienced chef. Come up with easy, creative recipes."),
+				genkit.WithPrompt(prompt),
 			) {
 				if err != nil {
 					return Recipe{}, fmt.Errorf("could not generate recipe: %w", err)

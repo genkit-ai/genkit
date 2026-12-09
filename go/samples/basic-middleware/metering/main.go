@@ -16,11 +16,11 @@
 //
 // A WrapModel hook sees only the model calls of the Generate it is attached
 // to. Here the answering model calls a tool that asks a second, cheaper model,
-// and that call happens in a Generate of its own. An aix.Observer added to the
+// and that call happens in a Generate of its own. An genkitx.Observer added to the
 // context with tracing.WithInstrumentation sees both, so the meter bills each
 // model at its own rate:
 //
-//	ctx = tracing.WithInstrumentation(ctx, aix.Observer{ModelDone: ...})
+//	ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{ModelDone: ...})
 //
 // Run it:
 //
@@ -51,10 +51,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // QuestionRequest is what answerFlow takes. The fields carry descriptions and
@@ -68,17 +67,17 @@ type QuestionRequest struct {
 // concurrently, so it is guarded.
 type Meter struct {
 	mu    sync.Mutex
-	usage map[string]map[string]*ai.GenerationUsage
+	usage map[string]map[string]*genkit.GenerationUsage
 }
 
 // Add records one model call's usage against tenant.
-func (m *Meter) Add(tenant, model string, u *ai.GenerationUsage) {
+func (m *Meter) Add(tenant, model string, u *genkit.GenerationUsage) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.usage[tenant] == nil {
-		m.usage[tenant] = map[string]*ai.GenerationUsage{}
+		m.usage[tenant] = map[string]*genkit.GenerationUsage{}
 	}
-	m.usage[tenant][model] = ai.SumUsage(m.usage[tenant][model], u)
+	m.usage[tenant][model] = genkit.SumUsage(m.usage[tenant][model], u)
 }
 
 // Tokens returns tenant's total tokens, by model.
@@ -98,7 +97,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	meter := &Meter{usage: map[string]map[string]*ai.GenerationUsage{}}
+	meter := &Meter{usage: map[string]map[string]*genkit.GenerationUsage{}}
 
 	// The tool's Generate is a separate call, which middleware on the outer
 	// Generate does not see.
@@ -107,25 +106,25 @@ func main() {
 			Claim string `json:"claim"`
 		}) (string, error) {
 			return genkit.GenerateText(ctx, g,
-				ai.WithModelName("googleai/gemini-flash-lite-latest"),
-				ai.WithPrompt("In one sentence, is this true? %s", in.Claim),
+				genkit.WithModelName("googleai/gemini-flash-lite-latest"),
+				genkit.WithPrompt("In one sentence, is this true? %s", in.Claim),
 			)
 		})
 
 	genkit.DefineFlow(g, "answerFlow", func(ctx context.Context, in QuestionRequest) (string, error) {
 		// Every model call under ctx reaches the observer, the tool's
 		// included, and failed calls too.
-		ctx = tracing.WithInstrumentation(ctx, aix.Observer{
-			ModelDone: func(_ context.Context, call *aix.ModelCall) {
+		ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{
+			ModelDone: func(_ context.Context, call *genkitx.ModelCall) {
 				if u := call.Response.Usage; u != nil {
 					meter.Add(in.Tenant, call.Model, u)
 				}
 			},
 		})
 		answer, err := genkit.GenerateText(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithPrompt("Answer in two sentences, fact-checking your main claim first: %s", in.Question),
-			ai.WithTools(factCheck),
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithPrompt("Answer in two sentences, fact-checking your main claim first: %s", in.Question),
+			genkit.WithTools(factCheck),
 		)
 		if err != nil {
 			return "", fmt.Errorf("could not answer: %w", err)

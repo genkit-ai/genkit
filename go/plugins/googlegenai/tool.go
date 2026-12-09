@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -18,8 +18,8 @@ const (
 	toolNameRegex = "^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$"
 )
 
-// toGeminiTools translates a slice of [ai.ToolDefinition] to a slice of [genai.Tool].
-func toGeminiTools(inTools []*ai.ToolDefinition) ([]*genai.Tool, error) {
+// toGeminiTools translates a slice of [genkit.ToolDefinition] to a slice of [genai.Tool].
+func toGeminiTools(inTools []*genkit.ToolDefinition) ([]*genai.Tool, error) {
 	var outTools []*genai.Tool
 	functions := []*genai.FunctionDeclaration{}
 
@@ -48,8 +48,8 @@ func toGeminiTools(inTools []*ai.ToolDefinition) ([]*genai.Tool, error) {
 	return outTools, nil
 }
 
-// toGeminiFunctionResponsePart translates a slice of [ai.Part] to a slice of [genai.FunctionResponsePart]
-func toGeminiFunctionResponsePart(parts []*ai.Part) ([]*genai.FunctionResponsePart, error) {
+// toGeminiFunctionResponsePart translates a slice of [genkit.Part] to a slice of [genai.FunctionResponsePart]
+func toGeminiFunctionResponsePart(parts []*genkit.Part) ([]*genai.FunctionResponsePart, error) {
 	frp := []*genai.FunctionResponsePart{}
 	for _, p := range parts {
 		switch {
@@ -112,7 +112,7 @@ func cloneToolWithoutFunctions(t *genai.Tool) *genai.Tool {
 }
 
 // toGeminiToolChoice translates tool choice settings to Gemini tool config.
-func toGeminiToolChoice(toolConfig *genai.ToolConfig, toolChoice ai.ToolChoice, tools []*ai.ToolDefinition) (*genai.ToolConfig, error) {
+func toGeminiToolChoice(toolConfig *genai.ToolConfig, toolChoice genkit.ToolChoice, tools []*genkit.ToolDefinition) (*genai.ToolConfig, error) {
 	var mode genai.FunctionCallingConfigMode
 	switch toolChoice {
 	case "":
@@ -120,11 +120,11 @@ func toGeminiToolChoice(toolConfig *genai.ToolConfig, toolChoice ai.ToolChoice, 
 		// via config alone so RetrievalConfig and IncludeServerSideToolInvocations
 		// survive instead of being clobbered to nil.
 		return toolConfig, nil
-	case ai.ToolChoiceAuto:
+	case genkit.ToolChoiceAuto:
 		mode = genai.FunctionCallingConfigModeAuto
-	case ai.ToolChoiceRequired:
+	case genkit.ToolChoiceRequired:
 		mode = genai.FunctionCallingConfigModeAny
-	case ai.ToolChoiceNone:
+	case genkit.ToolChoiceNone:
 		mode = genai.FunctionCallingConfigModeNone
 	default:
 		return nil, status.Errorf(status.ErrInvalidArgument, "tool choice mode %q not supported", toolChoice)

@@ -21,9 +21,9 @@
 // (https://a2ui.org/). An A2UI-enabled agent can stream not just prose, but
 // rich, interactive UI "surfaces" that a client renders incrementally.
 //
-// The whole server-side integration is the [ai.Middleware], added to a
-// [github.com/genkit-ai/genkit-go/v2/ai.Generate] call via
-// [github.com/genkit-ai/genkit-go/v2/ai.WithUse]. It injects the catalog's
+// The whole server-side integration is the [genkit.Middleware], added to a
+// [github.com/genkit-ai/genkit-go/v2/genkit.Generate] call via
+// [github.com/genkit-ai/genkit-go/v2/genkit.WithUse]. It injects the catalog's
 // capabilities into the system prompt, then intercepts model output (streamed
 // chunks and the final message), extracts a2ui fenced blocks, validates them
 // against the catalog, and rewrites them into a2ui data parts.

@@ -59,8 +59,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/middleware"
 	"google.golang.org/genai"
@@ -110,21 +108,21 @@ func main() {
 // answers "Arr, matey!" rather than with a plain paragraph.
 func DefineAskFlow(g *genkit.Genkit) {
 	genkit.DefineStreamingFlow(g, "askFlow",
-		func(ctx context.Context, input AskRequest, sendChunk core.StreamCallback[string]) (string, error) {
+		func(ctx context.Context, input AskRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			text, err := genkit.GenerateText(ctx, g,
-				ai.WithModel(model),
+				genkit.WithModel(model),
 				// The middleware's own instructions already list the skills and
 				// name the tool that loads one, so this only says what to do
 				// once a skill is loaded.
-				ai.WithSystem("Answer in the style of whichever skill you loaded."),
-				ai.WithPrompt(input.Question),
-				ai.WithUse(&middleware.Skills{
+				genkit.WithSystem("Answer in the style of whichever skill you loaded."),
+				genkit.WithPrompt(input.Question),
+				genkit.WithUse(&middleware.Skills{
 					SkillPaths: []string{skillsDir},
 					// Lets the model read the files a skill bundles, such as
 					// the limerick skill's references/form.md.
 					AllowResourceAccess: true,
 				}),
-				ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					// The use_skill turn streams too, and carries no text, so the
 					// answer looks like it starts late rather than arriving blank.
 					if text := chunk.Text(); text != "" {

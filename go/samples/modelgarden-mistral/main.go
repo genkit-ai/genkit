@@ -24,7 +24,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
@@ -49,8 +48,8 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("List three interesting facts about %s", input))
+			genkit.WithModel(m),
+			genkit.WithPrompt("List three interesting facts about %s", input))
 		if err != nil {
 			return "", err
 		}
@@ -65,8 +64,8 @@ func main() {
 		}
 
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModel(m),
-			ai.WithPrompt("Write a small Go function that does the following: %s", input))
+			genkit.WithModel(m),
+			genkit.WithPrompt("Write a small Go function that does the following: %s", input))
 		if err != nil {
 			return "", err
 		}

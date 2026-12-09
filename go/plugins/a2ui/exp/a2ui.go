@@ -26,8 +26,6 @@ import (
 	"sync"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/google/uuid"
 )
 
@@ -44,16 +42,16 @@ const (
 	InstructionsNone = "none"
 )
 
-// Surfaces is the A2UI [ai.Middleware]: it lets the model stream UI surfaces
+// Surfaces is the A2UI [genkit.Middleware]: it lets the model stream UI surfaces
 // drawn from a catalog. Add it to a generate call with
-// [github.com/genkit-ai/genkit-go/v2/ai.WithUse].
+// [github.com/genkit-ai/genkit-go/v2/genkit.WithUse].
 //
 // Example:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithModel(m),
-//	    ai.WithPrompt("show me the weather in Tokyo"),
-//	    ai.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
+//	    genkit.WithModel(m),
+//	    genkit.WithPrompt("show me the weather in Tokyo"),
+//	    genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
 //	)
 //
 // Middleware ordering: A2UI keeps per-turn streaming state (a stream parser and
@@ -108,9 +106,9 @@ type Surfaces struct {
 // Name returns the middleware's stable identifier.
 func (c *Surfaces) Name() string { return provider }
 
-// New produces the per-call [ai.Hooks] bundle that implements the A2UI
+// New produces the per-call [genkit.Hooks] bundle that implements the A2UI
 // integration.
-func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
+func (c *Surfaces) New(ctx context.Context) (*genkit.Hooks, error) {
 	explicitCatalog := c.Catalog
 	catalogID := c.CatalogID
 	validate := cmp.Or(c.Validate, ValidateWarn)
@@ -133,7 +131,7 @@ func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
 	}
 	nextSurfaceID := surfaceIDFactory(c.SurfaceID)
 
-	wrapModel := func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+	wrapModel := func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 		// Resolve the catalog for this turn: an explicit inline catalog wins,
 		// otherwise look CatalogID up from the registry (via the Genkit instance
 		// seeded into the context), falling back to the bundled basic catalog.
@@ -168,7 +166,7 @@ func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
 		})
 		origCallback := params.Callback
 		if origCallback != nil {
-			params.Callback = func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+			params.Callback = func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 				transformed, err := transformChunk(chunk, streamParser)
 				if err != nil {
 					return err
@@ -210,7 +208,7 @@ func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
 				return resp, err
 			}
 			if parts := partsFromSegments(tail); len(parts) > 0 {
-				if err := origCallback(ctx, &ai.ModelResponseChunk{Content: parts}); err != nil {
+				if err := origCallback(ctx, &genkit.ModelResponseChunk{Content: parts}); err != nil {
 					return resp, err
 				}
 			}
@@ -228,13 +226,13 @@ func (c *Surfaces) New(ctx context.Context) (*ai.Hooks, error) {
 		return out, nil
 	}
 
-	return &ai.Hooks{WrapModel: wrapModel}, nil
+	return &genkit.Hooks{WrapModel: wrapModel}, nil
 }
 
 // A2UI provides the [Surfaces] middleware as a Genkit plugin, so it appears in
 // the Dev UI and can be referenced by name (for example from a prompt file's
 // `use:` list). Registering the plugin is optional: the middleware works when
-// passed directly to [ai.WithUse]. Register it with
+// passed directly to [genkit.WithUse]. Register it with
 // [github.com/genkit-ai/genkit-go/v2.WithPlugins] during Init:
 //
 //	g, err := genkit.Init(ctx, genkit.WithPlugins(&a2uix.A2UI{}))
@@ -249,14 +247,14 @@ type A2UI struct{}
 // name of the [Surfaces] middleware.
 func (p *A2UI) Name() string { return provider }
 
-// Init implements [core.Plugin]. A2UI registers no actions.
-func (p *A2UI) Init(ctx context.Context) ([]core.AnyAction, error) { return nil, nil }
+// Init implements [genkit.Plugin]. A2UI registers no actions.
+func (p *A2UI) Init(ctx context.Context) ([]genkit.AnyAction, error) { return nil, nil }
 
-// Middlewares implements [ai.MiddlewarePlugin], exposing the [Surfaces]
+// Middlewares implements [genkit.MiddlewarePlugin], exposing the [Surfaces]
 // middleware descriptor to Genkit.
-func (p *A2UI) Middlewares(ctx context.Context) ([]*ai.MiddlewareDesc, error) {
-	return []*ai.MiddlewareDesc{
-		ai.NewMiddleware(
+func (p *A2UI) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc, error) {
+	return []*genkit.MiddlewareDesc{
+		genkit.NewMiddleware(
 			"Adds A2UI (Agent-to-UI) streaming UI support: injects catalog "+
 				"capabilities into the prompt and rewrites emitted UI blocks into "+
 				"a2ui data parts.",
@@ -333,9 +331,9 @@ func (r *surfaceIDReplay) reset() {
 // without a clean, complete answer (blocked, aborted, interrupted, other).
 // Mirrors ai's unexported FinishReason.isAbnormal so the middleware skips
 // parsing exactly the turns core skips output parsing for.
-func isAbnormalFinish(fr ai.FinishReason) bool {
+func isAbnormalFinish(fr genkit.FinishReason) bool {
 	switch fr {
-	case ai.FinishReasonBlocked, ai.FinishReasonAborted, ai.FinishReasonInterrupted, ai.FinishReasonOther:
+	case genkit.FinishReasonBlocked, genkit.FinishReasonAborted, genkit.FinishReasonInterrupted, genkit.FinishReasonOther:
 		return true
 	default:
 		return false
@@ -344,13 +342,13 @@ func isAbnormalFinish(fr ai.FinishReason) bool {
 
 // partsFromSegments turns parsed segments into ordered prose + a2ui parts,
 // preserving the exact source order.
-func partsFromSegments(segments []segment) []*ai.Part {
-	var out []*ai.Part
+func partsFromSegments(segments []segment) []*genkit.Part {
+	var out []*genkit.Part
 	for _, seg := range segments {
 		if seg.isEnvelope {
 			out = append(out, newPart(seg.envelopes))
 		} else if seg.prose != "" {
-			out = append(out, ai.NewTextPart(seg.prose))
+			out = append(out, genkit.NewTextPart(seg.prose))
 		}
 	}
 	return out
@@ -372,12 +370,12 @@ func partsFromSegments(segments []segment) []*ai.Part {
 // the same shape as the trailing signature part of a streamed Gemini reply,
 // which the googlegenai plugin round-trips, so a unary Gemini reply keeps its
 // thought signature (Metadata["signature"]) on the next request.
-func partsForTextPart(src *ai.Part, segments []segment) (parts []*ai.Part, carrier *ai.Part) {
+func partsForTextPart(src *genkit.Part, segments []segment) (parts []*genkit.Part, carrier *genkit.Part) {
 	if len(segments) == 1 && !segments[0].isEnvelope && segments[0].prose == src.Text {
-		return []*ai.Part{src}, nil
+		return []*genkit.Part{src}, nil
 	}
 	if len(src.Metadata) > 0 {
-		carrier = ai.NewTextPart("")
+		carrier = genkit.NewTextPart("")
 		carrier.Metadata = maps.Clone(src.Metadata)
 	}
 	return partsFromSegments(segments), carrier
@@ -385,23 +383,23 @@ func partsForTextPart(src *ai.Part, segments []segment) (parts []*ai.Part, carri
 
 // injectInstructions appends A2UI instructions to (or creates) the system
 // message.
-func injectInstructions(req *ai.ModelRequest, catalog *Catalog) *ai.ModelRequest {
+func injectInstructions(req *genkit.ModelRequest, catalog *Catalog) *genkit.ModelRequest {
 	text := RenderCatalogInstructions(catalog)
 	newReq := *req
-	newReq.Messages = append([]*ai.Message(nil), req.Messages...)
+	newReq.Messages = append([]*genkit.Message(nil), req.Messages...)
 
 	for i, msg := range newReq.Messages {
-		if msg == nil || msg.Role != ai.RoleSystem {
+		if msg == nil || msg.Role != genkit.RoleSystem {
 			continue
 		}
 		msgCopy := msg.Clone()
-		msgCopy.Content = append(msgCopy.Content, ai.NewTextPart("\n\n"+text))
+		msgCopy.Content = append(msgCopy.Content, genkit.NewTextPart("\n\n"+text))
 		newReq.Messages[i] = msgCopy
 		return &newReq
 	}
 
 	newReq.Messages = append(
-		[]*ai.Message{ai.NewSystemMessage(ai.NewTextPart(text))},
+		[]*genkit.Message{genkit.NewSystemMessage(genkit.NewTextPart(text))},
 		newReq.Messages...,
 	)
 	return &newReq
@@ -411,11 +409,11 @@ func injectInstructions(req *ai.ModelRequest, catalog *Catalog) *ai.ModelRequest
 // nothing to emit. The parser is shared across chunks (streaming state must
 // persist), so this does not flush; the middleware flushes once after the model
 // call to drain the final withheld tail.
-func transformChunk(chunk *ai.ModelResponseChunk, parser *streamParser) (*ai.ModelResponseChunk, error) {
+func transformChunk(chunk *genkit.ModelResponseChunk, parser *streamParser) (*genkit.ModelResponseChunk, error) {
 	if chunk == nil || len(chunk.Content) == 0 {
 		return chunk, nil
 	}
-	var newContent []*ai.Part
+	var newContent []*genkit.Part
 	for _, part := range chunk.Content {
 		if part.IsText() && part.Text != "" {
 			segments, err := parser.push(part.Text)
@@ -443,7 +441,7 @@ func transformChunk(chunk *ai.ModelResponseChunk, parser *streamParser) (*ai.Mod
 
 // transformResponse transforms the final response message: prose text + a2ui
 // parts.
-func transformResponse(resp *ai.ModelResponse, catalog *Catalog, validate ValidateMode, version string, surfaceID func() string) (*ai.ModelResponse, error) {
+func transformResponse(resp *genkit.ModelResponse, catalog *Catalog, validate ValidateMode, version string, surfaceID func() string) (*genkit.ModelResponse, error) {
 	if resp == nil || resp.Message == nil || resp.Message.Content == nil {
 		return resp, nil
 	}
@@ -453,10 +451,10 @@ func transformResponse(resp *ai.ModelResponse, catalog *Catalog, validate Valida
 		version:   version,
 		surfaceID: surfaceID,
 	})
-	var newContent []*ai.Part
+	var newContent []*genkit.Part
 	// carriers hold the metadata of rebuilt text parts until the next flush, so
 	// each lands after all of its source part's text, including a held tail.
-	var carriers []*ai.Part
+	var carriers []*genkit.Part
 
 	// flushHeld drains whatever the parser is still holding (a withheld prose
 	// tail, or an unterminated trailing block) and appends it, followed by any
@@ -526,22 +524,22 @@ func transformResponse(resp *ai.ModelResponse, catalog *Catalog, validate Valida
 // or when prior assistant turns containing surfaces are replayed as history —
 // we replace those parts with a compact text summary so the model can reason
 // about them.
-func sanitizeInboundA2UI(req *ai.ModelRequest) *ai.ModelRequest {
+func sanitizeInboundA2UI(req *genkit.ModelRequest) *genkit.ModelRequest {
 	changed := false
-	var messages []*ai.Message
+	var messages []*genkit.Message
 	for _, message := range req.Messages {
 		if message == nil || message.Content == nil {
 			messages = append(messages, message)
 			continue
 		}
 		msgChanged := false
-		var content []*ai.Part
+		var content []*genkit.Part
 		for _, part := range message.Content {
 			if IsPart(part) {
 				msgChanged = true
-				envelopes := EnvelopesFromParts([]*ai.Part{part})
+				envelopes := EnvelopesFromParts([]*genkit.Part{part})
 				if text := summarizeEnvelopes(envelopes); text != "" {
-					content = append(content, ai.NewTextPart(text))
+					content = append(content, genkit.NewTextPart(text))
 				}
 			} else {
 				content = append(content, part)

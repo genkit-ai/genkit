@@ -46,7 +46,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -88,11 +87,11 @@ func main() {
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
 	genkit.DefineStreamingFlow(g, "jokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk ai.ModelStreamCallback) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a joke about %s.", input.Topic),
-				ai.WithStreaming(sendChunk),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a joke about %s.", input.Topic),
+				genkit.WithStreaming(sendChunk),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not generate joke: %w", err)
@@ -105,8 +104,8 @@ func main() {
 	genkit.DefineFlow(g, "embedFlow",
 		func(ctx context.Context, input EmbedRequest) ([]float32, error) {
 			res, err := genkit.Embed(ctx, g,
-				ai.WithEmbedder(embedder),
-				ai.WithTextDocs(input.Text),
+				genkit.WithEmbedder(embedder),
+				genkit.WithTextDocs(input.Text),
 			)
 			if err != nil {
 				return nil, fmt.Errorf("could not embed text: %w", err)

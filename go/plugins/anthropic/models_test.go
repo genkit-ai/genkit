@@ -12,7 +12,6 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // TestConstrainedSupport pins which curated models advertise native structured
@@ -26,8 +25,8 @@ func TestConstrainedSupport(t *testing.T) {
 	// Every curated model is on the list, so a future entry that is not must
 	// come with its own capability set rather than reusing structuredModel.
 	for id, opts := range supportedModels {
-		if got := opts.Supports.Constrained; got != ai.ConstrainedSupportAll {
-			t.Errorf("%s constrained = %q, want %q", id, got, ai.ConstrainedSupportAll)
+		if got := opts.Supports.Constrained; got != genkit.ConstrainedSupportAll {
+			t.Errorf("%s constrained = %q, want %q", id, got, genkit.ConstrainedSupportAll)
 		}
 		if len(opts.Supports.Output) == 0 {
 			t.Errorf("%s declares no output formats", id)
@@ -90,18 +89,18 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModelName(provider+"/"+id),
+				genkit.WithModelName(provider+"/"+id),
 				// No temperature: it is deprecated on Claude 4.7 and later and
 				// returns 400 when set, so the request must not carry one.
 				// A model that thinks by default can use the whole budget
 				// before any text, so a stop at the output limit counts as
 				// servable.
-				ai.WithConfig(&anthropic.MessageNewParams{MaxTokens: 1024}),
-				ai.WithPrompt("Reply with the single word: ok"))
+				genkit.WithConfig(&anthropic.MessageNewParams{MaxTokens: 1024}),
+				genkit.WithPrompt("Reply with the single word: ok"))
 			if err != nil {
 				t.Fatalf("%s is curated but not servable: %v", id, err)
 			}
-			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != ai.FinishReasonLength {
+			if strings.TrimSpace(resp.Text()) == "" && resp.FinishReason != genkit.FinishReasonLength {
 				t.Errorf("%s returned an empty response (finish reason %q)", id, resp.FinishReason)
 			}
 		})

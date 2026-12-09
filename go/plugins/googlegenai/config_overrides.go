@@ -4,7 +4,7 @@
 package googlegenai
 
 import (
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 	"google.golang.org/genai"
 )
 
@@ -36,7 +36,7 @@ var gccOverrides = schema.Overrides{
 		"speechConfig":               "Voice and language settings used when the response includes an audio modality.",
 		"safetySettings":             "Per-category thresholds controlling how aggressively the model blocks responses that may be harmful.",
 		"toolConfig":                 "Shared configuration for the model's tool use — function calling mode, allowed function names, and retrieval settings.",
-		"tools":                      "Built-in API tools made available to the model (GoogleSearch, Retrieval, CodeExecution, URLContext, FileSearch). Custom function tools must be registered via ai.WithTools() so they are wired into the Genkit runtime.",
+		"tools":                      "Built-in API tools made available to the model (GoogleSearch, Retrieval, CodeExecution, URLContext, FileSearch). Custom function tools must be registered via genkit.WithTools() so they are wired into the Genkit runtime.",
 		"labels":                     "User-defined key/value metadata used to break down billed charges.",
 		"modelArmorConfig":           "Prompt and response sanitization via Google's Model Armor service. Mutually exclusive with safetySettings.",
 		"modelSelectionConfig":       "Hints for model auto-selection, such as feature priority. Used when the request targets a model family rather than a specific model.",
@@ -97,12 +97,12 @@ var gccOverrides = schema.Overrides{
 	},
 	Hidden: []string{
 		// Managed by Genkit primitives; the plugin rejects these when set.
-		"systemInstruction",            // ai.WithSystem
+		"systemInstruction",            // genkit.WithSystem
 		"cachedContent",                // unsupported; Gemini caches implicitly
-		"responseSchema",               // ai.WithOutputType / ai.WithOutputSchema
-		"responseMimeType",             // ai.WithOutputFormat / ai.WithOutputType / ai.WithOutputSchema / ai.WithOutputSchemaName
-		"responseJsonSchema",           // ai.WithOutputType / ai.WithOutputSchema
-		"tools[].functionDeclarations", // ai.WithTools (built-in API tools on Tool stay visible)
+		"responseSchema",               // genkit.WithOutputType / genkit.WithOutputSchema
+		"responseMimeType",             // genkit.WithOutputFormat / genkit.WithOutputType / genkit.WithOutputSchema / genkit.WithOutputSchemaName
+		"responseJsonSchema",           // genkit.WithOutputType / genkit.WithOutputSchema
+		"tools[].functionDeclarations", // genkit.WithTools (built-in API tools on Tool stay visible)
 		// Pinned to 1 by the plugin; the API only supports a single candidate.
 		"candidateCount",
 	},

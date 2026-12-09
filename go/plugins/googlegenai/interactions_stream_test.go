@@ -21,16 +21,16 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/go-cmp/cmp"
 )
 
 // applyEvents feeds stream events to an accumulator and returns the parts
 // each event streamed, flattened.
-func applyEvents(t *testing.T, acc *streamAccumulator, events ...string) []*ai.Part {
+func applyEvents(t *testing.T, acc *streamAccumulator, events ...string) []*genkit.Part {
 	t.Helper()
-	var streamed []*ai.Part
+	var streamed []*genkit.Part
 	for _, e := range events {
 		var event map[string]any
 		if err := json.Unmarshal([]byte(e), &event); err != nil {
@@ -142,7 +142,7 @@ func TestStreamAccumulatorErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("blocked stream: error = %v, want a blocked response", err)
 	}
-	if r.FinishReason != ai.FinishReasonBlocked || r.FinishMessage != "blocked for safety" {
+	if r.FinishReason != genkit.FinishReasonBlocked || r.FinishMessage != "blocked for safety" {
 		t.Errorf("blocked stream: finish = %q %q, want blocked with the server's message", r.FinishReason, r.FinishMessage)
 	}
 

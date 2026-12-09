@@ -24,7 +24,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
 	"github.com/genkit-ai/genkit-go/plugins/vertexai/modelgarden"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestMistralLive(t *testing.T) {
@@ -33,7 +32,7 @@ func TestMistralLive(t *testing.T) {
 
 	oailive.Run(t, g, oailive.Suite{
 		Suite: livetest.Suite{
-			Model: ai.NewModelRef("vertexai/mistral-small-2503", nil),
+			Model: genkit.NewModelRef("vertexai/mistral-small-2503", nil),
 		},
 	})
 
@@ -48,8 +47,8 @@ func TestMistralLive(t *testing.T) {
 				t.Fatalf("MistralModel(%q) = nil, want the registered model", id)
 			}
 			resp, err := genkit.Generate(t.Context(), g,
-				ai.WithModel(m),
-				ai.WithPrompt("Reply with the single word: ok."))
+				genkit.WithModel(m),
+				genkit.WithPrompt("Reply with the single word: ok."))
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}

@@ -23,7 +23,7 @@ import (
 	"strings"
 
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // WorkersAI is Cloudflare Workers AI for one account. It serves

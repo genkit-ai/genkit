@@ -23,7 +23,6 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // TestMCPConnectionAndTranslation tests the full integration between
@@ -120,17 +119,17 @@ func TestMCPAIIntegration(t *testing.T) {
 	g := genkit.MustInit(ctx)
 
 	// Define a mock model that echoes the input (like in resource_test.go)
-	genkit.DefineModel(g, "echo-model", &ai.ModelOptions{
+	genkit.DefineModel(g, "echo-model", &genkit.ModelOptions{
 		Label:    "Mock Echo Model for Testing",
-		Supports: &ai.ModelSupports{},
-	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+		Supports: &genkit.ModelSupports{},
+	}, func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		// Echo back all the content to verify resources were included
-		var parts []*ai.Part
+		var parts []*genkit.Part
 		for _, msg := range req.Messages {
 			parts = append(parts, msg.Content...)
 		}
-		return &ai.ModelResponse{
-			Message: &ai.Message{
+		return &genkit.ModelResponse{
+			Message: &genkit.Message{
 				Content: parts,
 				Role:    "model",
 			},
@@ -161,13 +160,13 @@ func TestMCPAIIntegration(t *testing.T) {
 
 	// TEST: AI generation with MCP resources (like resource_test.go)
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("echo-model"),
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Policy summary:"),
-			ai.NewResourcePart("docs://policy/vacation"), // Reference MCP resource
-			ai.NewTextPart("That's the policy."),
+		genkit.WithModelName("echo-model"),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Policy summary:"),
+			genkit.NewResourcePart("docs://policy/vacation"), // Reference MCP resource
+			genkit.NewTextPart("That's the policy."),
 		)),
-		ai.WithResources(hostResources...), // Pass MCP resources
+		genkit.WithResources(hostResources...), // Pass MCP resources
 	)
 
 	// ASSERT: Generation succeeds and includes resource content
@@ -313,7 +312,7 @@ func TestMCPContentFetch(t *testing.T) {
 
 	// Find resource that matches our test URI
 	testURI := "file://data/example.txt"
-	var matchingResource *ai.Resource
+	var matchingResource *genkit.Resource
 	for _, res := range resources {
 		if res.Matches(testURI) {
 			matchingResource = res
@@ -327,16 +326,16 @@ func TestMCPContentFetch(t *testing.T) {
 	}
 
 	// ASSERT 2: Content can be fetched via AI integration (end-to-end test)
-	genkit.DefineModel(g, "echo-model", &ai.ModelOptions{
-		Supports: &ai.ModelSupports{},
-	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(g, "echo-model", &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{},
+	}, func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		// Echo back all content to verify resources were included
-		var parts []*ai.Part
+		var parts []*genkit.Part
 		for _, msg := range req.Messages {
 			parts = append(parts, msg.Content...)
 		}
-		return &ai.ModelResponse{
-			Message: &ai.Message{
+		return &genkit.ModelResponse{
+			Message: &genkit.Message{
 				Content: parts,
 				Role:    "model",
 			},
@@ -345,13 +344,13 @@ func TestMCPContentFetch(t *testing.T) {
 
 	// TEST: AI generation with MCP resource to verify content fetch
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("echo-model"),
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Content:"),
-			ai.NewResourcePart(testURI), // This should fetch content from MCP
-			ai.NewTextPart("End."),
+		genkit.WithModelName("echo-model"),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Content:"),
+			genkit.NewResourcePart(testURI), // This should fetch content from MCP
+			genkit.NewTextPart("End."),
 		)),
-		ai.WithResources(resources...), // Pass all MCP resources
+		genkit.WithResources(resources...), // Pass all MCP resources
 	)
 
 	// ASSERT 3: Generation succeeds and includes resource content

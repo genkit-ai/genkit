@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package wire holds the HTTP wire format that the action handler (package
-// genkithttp) serves and the remote agent client (package ai/exp) speaks, so
+// genkithttp) serves and the remote agent client (package exp) speaks, so
 // the two sides share one definition and cannot drift apart.
 //
 // A request is a POST whose body is a [Request]. A non-streaming response is a
@@ -29,9 +29,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // Request is the body of a POST to an action.
@@ -126,7 +126,7 @@ const SSEDataPrefix = "data: "
 
 // RemoteAgentMetadataKey is the action descriptor metadata key that marks an
 // agent action as a proxy for an agent in another process (see
-// DefineRemoteAgent in ai/exp). Code that serves every registered agent
+// DefineRemoteAgent in exp). Code that serves every registered agent
 // skips such actions, so a server does not expose another service's agent
 // with its own credentials.
 const RemoteAgentMetadataKey = "remoteAgent"
@@ -154,9 +154,9 @@ func ServesAction(ctx context.Context, key string) bool {
 // action is not bidi, and nil otherwise. Transports call it before committing
 // to a response shape (e.g. before writing SSE headers) so the rejection
 // surfaces as a proper request error on every path.
-func CheckInitSupported(a core.AnyAction, init json.RawMessage) error {
+func CheckInitSupported(a genkit.AnyAction, init json.RawMessage) error {
 	if base.HasJSONValue(init) {
-		if _, ok := a.(core.AnyBidiAction); !ok {
+		if _, ok := a.(genkit.AnyBidiAction); !ok {
 			return status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
 		}
 	}
@@ -167,12 +167,12 @@ func CheckInitSupported(a core.AnyAction, init json.RawMessage) error {
 // dispatching to the bidi one-shot path when init carries a value. Init on a
 // non-bidi action is rejected with INVALID_ARGUMENT. Shared by the reflection
 // servers and genkithttp so the init-acceptance contract stays in one place.
-func RunActionWithOptionalInit(ctx context.Context, a core.AnyAction, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (core.RunResult, error) {
+func RunActionWithOptionalInit(ctx context.Context, a genkit.AnyAction, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (genkit.RunResult, error) {
 	if err := CheckInitSupported(a, init); err != nil {
-		return core.RunResult{}, err
+		return genkit.RunResult{}, err
 	}
-	if bidi, ok := a.(core.AnyBidiAction); ok && base.HasJSONValue(init) {
-		return bidi.RunBidiJSON(ctx, input, cb, &core.BidiJSONOptions{Init: init})
+	if bidi, ok := a.(genkit.AnyBidiAction); ok && base.HasJSONValue(init) {
+		return bidi.RunBidiJSON(ctx, input, cb, &genkit.BidiJSONOptions{Init: init})
 	}
 	return a.RunJSON(ctx, input, cb)
 }

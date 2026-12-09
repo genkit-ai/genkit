@@ -20,20 +20,19 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func main() {
 	g := genkit.MustInit(context.Background())
 
 	// Resource that provides different content based on filename
-	genkit.DefineResource(g, "content-provider", &ai.ResourceOptions{
+	genkit.DefineResource(g, "content-provider", &genkit.ResourceOptions{
 		Template: "file://data/{filename}",
-	}, func(ctx context.Context, input *ai.ResourceInput) (*ai.ResourceOutput, error) {
+	}, func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 		filename := input.Variables["filename"]
 		content := fmt.Sprintf("CONTENT_FROM_SERVER: This is %s with important data.", filename)
-		return &ai.ResourceOutput{
-			Content: []*ai.Part{ai.NewTextPart(content)},
+		return &genkit.ResourceOutput{
+			Content: []*genkit.Part{genkit.NewTextPart(content)},
 		}, nil
 	})
 

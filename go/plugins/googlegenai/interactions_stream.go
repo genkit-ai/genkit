@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	gi "google.golang.org/genai/interactions/models/interactions"
 	"google.golang.org/genai/interactions/types/stream"
 )
@@ -37,7 +37,7 @@ import (
 // The stream is read from each event's JSON rather than the SDK's typed
 // events, so a step the plugin sends back verbatim keeps every field the
 // server sent.
-func readInteractionStream(ctx context.Context, es *stream.EventStream[gi.InteractionSSEStreamEvent], cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+func readInteractionStream(ctx context.Context, es *stream.EventStream[gi.InteractionSSEStreamEvent], cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 	defer es.Close()
 	acc := newStreamAccumulator()
 	for es.Next() {
@@ -60,7 +60,7 @@ func readInteractionStream(ctx context.Context, es *stream.EventStream[gi.Intera
 			return nil, err
 		}
 		if len(parts) > 0 {
-			if err := cb(ctx, &ai.ModelResponseChunk{Role: ai.RoleModel, Content: parts}); err != nil {
+			if err := cb(ctx, &genkit.ModelResponseChunk{Role: genkit.RoleModel, Content: parts}); err != nil {
 				return nil, err
 			}
 		}
@@ -82,7 +82,7 @@ func readInteractionStream(ctx context.Context, es *stream.EventStream[gi.Intera
 		return nil, err
 	}
 	if len(functionParts) > 0 {
-		if err := cb(ctx, &ai.ModelResponseChunk{Role: ai.RoleModel, Content: functionParts}); err != nil {
+		if err := cb(ctx, &genkit.ModelResponseChunk{Role: genkit.RoleModel, Content: functionParts}); err != nil {
 			return nil, err
 		}
 	}
@@ -115,7 +115,7 @@ func newStreamAccumulator() *streamAccumulator {
 
 // apply folds one event into the accumulated state and returns the parts to
 // stream for it.
-func (a *streamAccumulator) apply(event map[string]any) ([]*ai.Part, error) {
+func (a *streamAccumulator) apply(event map[string]any) ([]*genkit.Part, error) {
 	switch event["event_type"] {
 	case "interaction.created":
 		a.open = map[int]*streamStep{}
@@ -229,7 +229,7 @@ func (a *streamAccumulator) addUsage(v any) error {
 
 // finish builds the final response, and returns separately the parts of the
 // function steps, which stream only now.
-func (a *streamAccumulator) finish() (*ai.ModelResponse, []*ai.Part, error) {
+func (a *streamAccumulator) finish() (*genkit.ModelResponse, []*genkit.Part, error) {
 	if a.final == nil {
 		if len(a.blocked) > 0 {
 			in := gi.Interaction{Status: gi.InteractionStatusFailed, Errors: a.blocked}
@@ -272,7 +272,7 @@ func (a *streamAccumulator) finish() (*ai.ModelResponse, []*ai.Part, error) {
 		return nil, nil, err
 	}
 	pending := pendingFunctionCalls(steps, in.Status)
-	var functionParts []*ai.Part
+	var functionParts []*genkit.Part
 	for _, s := range steps {
 		if s.typed.FunctionCallStep == nil && s.typed.FunctionResultStep == nil {
 			continue
@@ -310,7 +310,7 @@ func (s *streamStep) finishArgs() error {
 }
 
 // applyDelta folds a delta into the step and returns the parts to stream.
-func (s *streamStep) applyDelta(delta map[string]any) []*ai.Part {
+func (s *streamStep) applyDelta(delta map[string]any) []*genkit.Part {
 	kind, _ := delta["type"].(string)
 	switch kind {
 	case "text":
@@ -319,7 +319,7 @@ func (s *streamStep) applyDelta(delta map[string]any) []*ai.Part {
 		if text == "" {
 			return nil
 		}
-		return []*ai.Part{ai.NewTextPart(text)}
+		return []*genkit.Part{genkit.NewTextPart(text)}
 
 	case "image", "audio", "video", "document":
 		c := withoutType(delta)
@@ -330,7 +330,7 @@ func (s *streamStep) applyDelta(delta map[string]any) []*ai.Part {
 			return nil
 		}
 		if p := fromInteractionContent(content); p != nil {
-			return []*ai.Part{p}
+			return []*genkit.Part{p}
 		}
 
 	case "text_annotation_delta":
@@ -356,7 +356,7 @@ func (s *streamStep) applyDelta(delta map[string]any) []*ai.Part {
 		}
 		s.raw["summary"] = summary
 		if isText && text != "" {
-			return []*ai.Part{ai.NewReasoningPart(text, nil)}
+			return []*genkit.Part{genkit.NewReasoningPart(text, nil)}
 		}
 
 	case "thought_signature":
@@ -392,11 +392,11 @@ func (s *streamStep) appendText(text string) {
 }
 
 // startParts returns the parts to stream for content a step starts with.
-func startParts(raw map[string]any) []*ai.Part {
+func startParts(raw map[string]any) []*genkit.Part {
 	if raw["type"] != "model_output" {
 		return nil
 	}
-	var parts []*ai.Part
+	var parts []*genkit.Part
 	for _, c := range contentList(raw["content"]) {
 		var content gi.Content
 		if err := remarshal(c, &content); err != nil {

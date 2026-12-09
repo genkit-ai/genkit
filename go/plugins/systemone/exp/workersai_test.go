@@ -25,8 +25,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // newWorkersAI starts a fake endpoint that answers in the Workers AI
@@ -52,8 +51,8 @@ func TestWorkersAI(t *testing.T) {
 
 	t.Run("Cloudflare's own model", func(t *testing.T) {
 		out, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"),
-			ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Is the parcel damaged?"), ai.NewMediaPart("image/png", png))))
+			genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the parcel damaged?"), genkit.NewMediaPart("image/png", png))))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,8 +71,8 @@ func TestWorkersAI(t *testing.T) {
 
 	t.Run("Clef-omni hears and sees", func(t *testing.T) {
 		const wav, mp4 = "data:audio/wav;base64,UklGRg==", "data:video/mp4;base64,AAAAIGZ0eXA="
-		clip := ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Is the fan running?"), ai.NewMediaPart("audio/wav", wav), ai.NewMediaPart("video/mp4", mp4)))
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-omni"), clip); err != nil {
+		clip := genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the fan running?"), genkit.NewMediaPart("audio/wav", wav), genkit.NewMediaPart("video/mp4", mp4)))
+		if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-omni"), clip); err != nil {
 			t.Fatal(err)
 		}
 		if _, body := fake.Last(t); body["model"] != "clef-omni" || !reflect.DeepEqual(body["audio"], []any{wav}) || !reflect.DeepEqual(body["videos"], []any{mp4}) {
@@ -81,14 +80,14 @@ func TestWorkersAI(t *testing.T) {
 		}
 		// Clef reads images only, so it refuses the clip before sending.
 		calls := fake.Calls()
-		_, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"), clip)
+		_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"), clip)
 		if err == nil || !strings.Contains(err.Error(), "audio/wav media") || fake.Calls() != calls {
 			t.Errorf("error = %v, want the audio refused before sending", err)
 		}
 	})
 
 	t.Run("partner's model", func(t *testing.T) {
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/typesafe/jev"), ai.WithPrompt("hi")); err != nil {
+		if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/typesafe/jev"), genkit.WithPrompt("hi")); err != nil {
 			t.Fatal(err)
 		}
 		req, body := fake.Last(t)
@@ -103,22 +102,22 @@ func TestWorkersAI(t *testing.T) {
 
 	t.Run("text-only partner's model", func(t *testing.T) {
 		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("cloudflare-decisions/typesafe/jev"),
-			ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("hi"), ai.NewMediaPart("image/png", png))))
+			genkit.WithModelName("cloudflare-decisions/typesafe/jev"),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("hi"), genkit.NewMediaPart("image/png", png))))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("error = %v, want the image refused", err)
 		}
 	})
 
 	t.Run("model ID escaped into the path", func(t *testing.T) {
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/x?y"), ai.WithPrompt("hi")); err != nil {
+		if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/x?y"), genkit.WithPrompt("hi")); err != nil {
 			t.Fatal(err)
 		}
 		if req, _ := fake.Last(t); req.URL.EscapedPath() != "/client/v4/accounts/acct%2F1/ai/run/@cf/x%3Fy" || req.URL.RawQuery != "" {
 			t.Errorf("request = %s?%s, want the ID escaped in the path", req.URL.EscapedPath(), req.URL.RawQuery)
 		}
 		calls := fake.Calls()
-		_, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/../../tokens"), ai.WithPrompt("hi"))
+		_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/../../tokens"), genkit.WithPrompt("hi"))
 		if !errors.Is(err, status.ErrInvalidArgument) || fake.Calls() != calls {
 			t.Errorf("error = %v, want a dot segment refused before sending", err)
 		}
@@ -128,7 +127,7 @@ func TestWorkersAI(t *testing.T) {
 		wrap := fake.Wrap
 		fake.Wrap = nil
 		t.Cleanup(func() { fake.Wrap = wrap })
-		out, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"), ai.WithPrompt("hi"))
+		out, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"), genkit.WithPrompt("hi"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +140,7 @@ func TestWorkersAI(t *testing.T) {
 		fake.Wrap = func(map[string]any) any {
 			return map[string]any{"result": nil, "success": false, "errors": []any{map[string]any{"code": 7000, "message": "No route for that URI"}}}
 		}
-		_, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"), ai.WithPrompt("hi"))
+		_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"), genkit.WithPrompt("hi"))
 		if !errors.Is(err, status.ErrUnknown) || !strings.Contains(err.Error(), "cloudflare-decisions: No route") {
 			t.Errorf("error = %v, want UNKNOWN with Cloudflare's message under the plugin's name", err)
 		}
@@ -170,7 +169,7 @@ func TestWorkersAIBehindAProxy(t *testing.T) {
 	p.BaseURL = srv.URL + "/proxy"
 	g := genkit.MustInit(t.Context(), genkit.WithPlugins(p))
 
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"), ai.WithPrompt("hi")); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := fake.Last(t); req.URL.Path != "/proxy/ai/run/@cf/cloudflare/clef" {

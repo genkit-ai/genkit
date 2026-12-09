@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestOllamaChatRequest_MarshalJSON(t *testing.T) {
@@ -155,7 +155,7 @@ func TestOllamaChatRequest_ApplyOptions(t *testing.T) {
 		},
 		{
 			name: "GenerationCommonConfig pointer",
-			cfg: &ai.GenerationCommonConfig{
+			cfg: &genkit.GenerationCommonConfig{
 				Temperature: 0.7,
 				TopK:        1,
 				TopP:        2.0,

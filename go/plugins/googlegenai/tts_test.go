@@ -6,7 +6,7 @@ package googlegenai
 import (
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // ttsModels are the dedicated text-to-speech models the plugin registers.
@@ -73,7 +73,7 @@ func TestTTSModelOptions(t *testing.T) {
 			if opts.Supports.Media {
 				t.Error("Media = true, want false")
 			}
-			if opts.Stage != ai.ModelStageStable {
+			if opts.Stage != genkit.ModelStageStable {
 				t.Errorf("Stage = %v, want Stable", opts.Stage)
 			}
 			// ConfigSchema falls back to GenerateContentConfig, which carries the
@@ -117,7 +117,7 @@ func TestTTSModelsPerBackend(t *testing.T) {
 
 	// gemini-3.1-flash-tts-preview is the one TTS model both backends serve
 	// under the same ID.
-	for _, models := range []map[string]ai.ModelOptions{googleModels, vertexModels} {
+	for _, models := range []map[string]genkit.ModelOptions{googleModels, vertexModels} {
 		if _, ok := models[gemini31FlashTTSPreview]; !ok {
 			t.Errorf("model list is missing TTS model %q", gemini31FlashTTSPreview)
 		}

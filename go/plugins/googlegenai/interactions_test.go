@@ -24,8 +24,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/go-cmp/cmp"
 	"google.golang.org/genai"
 	"google.golang.org/genai/interactions/models/apierrors"
@@ -59,13 +59,13 @@ func TestFromInteractionToolCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fromInteraction() error = %v", err)
 	}
-	if r.FinishReason != ai.FinishReasonStop {
+	if r.FinishReason != genkit.FinishReasonStop {
 		t.Errorf("FinishReason = %q, want stop", r.FinishReason)
 	}
 	if got := r.Message.Metadata[interactionIDKey]; got != "int_1" {
 		t.Errorf("metadata[%s] = %v, want int_1", interactionIDKey, got)
 	}
-	wantUsage := &ai.GenerationUsage{InputTokens: 54, OutputTokens: 16, ThoughtsTokens: 51, CachedContentTokens: 4, TotalTokens: 121}
+	wantUsage := &genkit.GenerationUsage{InputTokens: 54, OutputTokens: 16, ThoughtsTokens: 51, CachedContentTokens: 4, TotalTokens: 121}
 	if diff := cmp.Diff(wantUsage, r.Usage); diff != "" {
 		t.Errorf("usage mismatch (-want +got):\n%s", diff)
 	}
@@ -87,7 +87,7 @@ func TestFromInteractionToolCall(t *testing.T) {
 	}
 
 	// The parts go back as the same steps on the next turn.
-	steps, err := toInteractionSteps([]*ai.Message{r.Message})
+	steps, err := toInteractionSteps([]*genkit.Message{r.Message})
 	if err != nil {
 		t.Fatalf("toInteractionSteps() error = %v", err)
 	}
@@ -141,12 +141,12 @@ func TestFromInteractionCodeExecution(t *testing.T) {
 func TestFromInteractionStatuses(t *testing.T) {
 	tests := []struct {
 		body       string
-		wantReason ai.FinishReason
+		wantReason genkit.FinishReason
 		wantErr    error
 	}{
-		{`{"status": "incomplete", "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Hal"}]}]}`, ai.FinishReasonLength, nil},
-		{`{"status": "cancelled"}`, ai.FinishReasonAborted, nil},
-		{`{"status": "failed", "errors": [{"code": "safety", "message": "blocked for safety"}]}`, ai.FinishReasonBlocked, nil},
+		{`{"status": "incomplete", "steps": [{"type": "model_output", "content": [{"type": "text", "text": "Hal"}]}]}`, genkit.FinishReasonLength, nil},
+		{`{"status": "cancelled"}`, genkit.FinishReasonAborted, nil},
+		{`{"status": "failed", "errors": [{"code": "safety", "message": "blocked for safety"}]}`, genkit.FinishReasonBlocked, nil},
 		{`{"status": "failed", "errors": [{"code": "malformed_function_call", "message": "bad call"}]}`, "", status.ErrAborted},
 		{`{"status": "failed", "errors": [{"code": "something_new"}]}`, "", status.ErrUnknown},
 	}
@@ -244,20 +244,20 @@ func TestUsesInteractions(t *testing.T) {
 func TestNewModelInteractionsConstrainedNoTools(t *testing.T) {
 	client := testClient(t)
 	opts := GetModelOptions("gemini-3.8-flash", googleAIProvider)
-	supports := func(interactions bool) ai.ConstrainedSupport {
+	supports := func(interactions bool) genkit.ConstrainedSupport {
 		desc := newModel(client, "gemini-3.8-flash", opts, interactions).Desc()
 		m, _ := desc.Metadata["model"].(map[string]any)
 		s, _ := m["supports"].(map[string]any)
-		c, _ := s["constrained"].(ai.ConstrainedSupport)
+		c, _ := s["constrained"].(genkit.ConstrainedSupport)
 		return c
 	}
-	if got := supports(true); got != ai.ConstrainedSupportNoTools {
+	if got := supports(true); got != genkit.ConstrainedSupportNoTools {
 		t.Errorf("Interactions model constrained = %q, want no-tools", got)
 	}
-	if got := supports(false); got != ai.ConstrainedSupportAll {
+	if got := supports(false); got != genkit.ConstrainedSupportAll {
 		t.Errorf("generateContent model constrained = %q, want all", got)
 	}
-	if opts.Supports.Constrained != ai.ConstrainedSupportAll {
+	if opts.Supports.Constrained != genkit.ConstrainedSupportAll {
 		t.Error("newModel changed the shared supports")
 	}
 }
@@ -265,12 +265,12 @@ func TestNewModelInteractionsConstrainedNoTools(t *testing.T) {
 // The Interactions API answers enum output as a JSON string; the reply reads
 // as the bare value, as it does on generateContent.
 func TestUnquoteEnumReply(t *testing.T) {
-	msg := &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{ai.NewTextPart(`"yellow"`)}}
+	msg := &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewTextPart(`"yellow"`)}}
 	unquoteEnumReply(msg)
 	if got := msg.Text(); got != "yellow" {
 		t.Errorf("Text() = %q, want yellow", got)
 	}
-	plain := &ai.Message{Role: ai.RoleModel, Content: []*ai.Part{ai.NewTextPart("yellow")}}
+	plain := &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewTextPart("yellow")}}
 	unquoteEnumReply(plain)
 	if got := plain.Text(); got != "yellow" {
 		t.Errorf("unquoted reply changed to %q", got)
@@ -285,7 +285,7 @@ func TestGenerateInteractionLabelsOnGoogleAI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("genai.NewClient() error = %v", err)
 	}
-	input := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}
+	input := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}
 	_, err = generateInteraction(ctx, client, "gemini-3.8-flash", input, &genai.GenerateContentConfig{Labels: map[string]string{"team": "a"}}, nil)
 	if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "Labels") {
 		t.Errorf("generateInteraction() error = %v, want INVALID_ARGUMENT naming Labels", err)

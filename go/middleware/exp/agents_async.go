@@ -18,7 +18,7 @@ package middlewarex
 
 // Background delegation for the [Agents] middleware ([Agents.Async]).
 //
-// A background delegation launches the sub-agent with [aix.AgentInput.Detach]:
+// A background delegation launches the sub-agent with [genkitx.AgentInput.Detach]:
 // the sub-agent's runtime persists a pending snapshot, returns its ID at once,
 // and keeps running the turn on a context decoupled from this tool call. The
 // pending snapshot is the durable record of the task: it is heartbeated while
@@ -32,7 +32,7 @@ package middlewarex
 // re-instantiated orchestrator resumes tracking from the IDs in its history,
 // and those IDs, with the ones this generate call minted, are the only ones
 // the background-task tools accept (see launchedHere).
-// Status goes through the sub-agent's [aix.AgentHandle] (resolved via
+// Status goes through the sub-agent's [genkitx.AgentHandle] (resolved via
 // resolveAgent, i.e. genkitx.LookupAgent, the sanctioned path for
 // third-party middleware): the check tool dispatches the agent's getSnapshot
 // companion action, the wait tool its waitForSnapshot counterpart, which
@@ -51,11 +51,10 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // Names of the shared background-task tools added when [Agents.Async] is set.
@@ -74,11 +73,11 @@ const taskStatusUnknown = "unknown"
 // reportSettled reports whether a task report's status can no longer change on
 // its own, which is the rule the wait tool counts by. Report statuses are the
 // runtime's snapshot statuses plus taskStatusUnknown, which is settled (see
-// above). The runtime's own rule ([aix.SnapshotStatus.Terminal]) decides for
+// above). The runtime's own rule ([genkitx.SnapshotStatus.Terminal]) decides for
 // the rest: a pending row, an aborting one (winding down toward its finalize),
 // and a status the runtime does not know are still in flight.
 func reportSettled(reportStatus string) bool {
-	return reportStatus == taskStatusUnknown || aix.SnapshotStatus(reportStatus).Terminal()
+	return reportStatus == taskStatusUnknown || genkitx.SnapshotStatus(reportStatus).Terminal()
 }
 
 // noTaskIDsNote is the guidance returned when a background-task tool is called
@@ -171,7 +170,7 @@ type backgroundTasksResult struct {
 // delegateAsync is the async-enabled delegation tool function: it behaves like
 // [Agents.delegate] unless the model sets background, in which case it launches
 // the task and returns its handle without waiting.
-func (a *Agents) delegateAsync(ref aix.AgentRef, st *agentsState) func(context.Context, asyncDelegateInput) (delegationResult, error) {
+func (a *Agents) delegateAsync(ref genkitx.AgentRef, st *agentsState) func(context.Context, asyncDelegateInput) (delegationResult, error) {
 	return func(ctx context.Context, in asyncDelegateInput) (delegationResult, error) {
 		if !in.Background {
 			return a.runDelegation(ctx, ref, st, in.Task, in.Name)
@@ -187,7 +186,7 @@ func (a *Agents) delegateAsync(ref aix.AgentRef, st *agentsState) func(context.C
 // slot, so the synchronous fallback it hints at is not refused by a cap the
 // refusal consumed. History is never forwarded: detach requires a
 // server-managed sub-agent, and server-managed init rejects seeded state.
-func (a *Agents) launchDelegation(ctx context.Context, ref aix.AgentRef, st *agentsState, task, name string) (delegationResult, error) {
+func (a *Agents) launchDelegation(ctx context.Context, ref genkitx.AgentRef, st *agentsState, task, name string) (delegationResult, error) {
 	invocationNum, _, agent, refusal := a.beginDelegation(ctx, ref, st)
 	if refusal != nil {
 		return *refusal, nil
@@ -203,7 +202,7 @@ func (a *Agents) launchDelegation(ctx context.Context, ref aix.AgentRef, st *age
 	if refusal := a.refuseUndetachable(ctx, ref, st, agent, words); refusal != nil {
 		return *refusal, nil
 	}
-	out, err := runSubAgent(ctx, agent, ai.NewUserTextMessage(task), true)
+	out, err := runSubAgent(ctx, agent, genkit.NewUserTextMessage(task), true)
 	if err != nil {
 		logger.Warn(ctx, "background launch failed", "agent", ref.Name, "error", err)
 		return delegationResult{Response: fmt.Sprintf("%s: %v", words.errPrefix, err)}, nil
@@ -238,7 +237,7 @@ type launchWords struct {
 // without the hedged post-hoc wording of foldDetachOutcome (which remains only
 // for metadata-less agents). The refusal names the synchronous retry, so it
 // returns its slot.
-func (a *Agents) refuseUndetachable(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, words launchWords) *delegationResult {
+func (a *Agents) refuseUndetachable(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, words launchWords) *delegationResult {
 	if meta := agent.Metadata(); meta == nil || meta.Abortable {
 		return nil
 	}
@@ -253,9 +252,9 @@ func (a *Agents) refuseUndetachable(ctx context.Context, ref aix.AgentRef, st *a
 // result: the pending handle when the detach landed, a hedged refusal when a
 // metadata-less agent may have rejected the detach, and the ordinary fold when
 // the run settled before detaching.
-func (a *Agents) foldDetachOutcome(ctx context.Context, ref aix.AgentRef, st *agentsState, agent *aix.AgentHandle, invocationNum int, out *aix.AgentOutput[json.RawMessage], words launchWords) delegationResult {
+func (a *Agents) foldDetachOutcome(ctx context.Context, ref genkitx.AgentRef, st *agentsState, agent *genkitx.AgentHandle, invocationNum int, out *genkitx.AgentOutput[json.RawMessage], words launchWords) delegationResult {
 	switch {
-	case out.FinishReason == aix.AgentFinishReasonDetached:
+	case out.FinishReason == genkitx.AgentFinishReasonDetached:
 		taskID := formatTaskID(ref.Name, out.SnapshotID)
 		names := a.backgroundToolNames()
 		attrs := []any{"agent", ref.Name, "taskId", taskID, "sessionId", out.SessionID}
@@ -265,13 +264,13 @@ func (a *Agents) foldDetachOutcome(ctx context.Context, ref aix.AgentRef, st *ag
 		logger.Debug(ctx, "background task started", attrs...)
 		result := delegationResult{
 			TaskID: taskID,
-			Status: string(aix.SnapshotStatusPending),
+			Status: string(genkitx.SnapshotStatusPending),
 			Response: fmt.Sprintf("%s Collect the result with %s or %s, or stop it with %s.",
 				words.started(taskID), names.check, names.wait, names.abort),
 		}
 		a.labelTask(st, &result, words.label)
 		return result
-	case out.FinishReason == aix.AgentFinishReasonFailed && maybeDetachRejection(agent, out):
+	case out.FinishReason == genkitx.AgentFinishReasonFailed && maybeDetachRejection(agent, out):
 		// FAILED_PRECONDITION is how the runtime rejects a detach-incapable
 		// agent (no session store, or one without subscriber support). The
 		// error was decoded from the wire, which keeps only the status name
@@ -307,7 +306,7 @@ func (a *Agents) foldDetachOutcome(ctx context.Context, ref aix.AgentRef, st *ag
 // leave the cap unable to bite). The rejection was decoded from the wire,
 // which keeps only the status name, so this is a category check and callers
 // phrase their hint conditionally rather than asserting the cause.
-func maybeDetachRejection(agent *aix.AgentHandle, out *aix.AgentOutput[json.RawMessage]) bool {
+func maybeDetachRejection(agent *genkitx.AgentHandle, out *genkitx.AgentOutput[json.RawMessage]) bool {
 	return agent.Metadata() == nil && out.Error != nil && out.Error.Status == status.FailedPrecondition
 }
 
@@ -315,16 +314,16 @@ func maybeDetachRejection(agent *aix.AgentHandle, out *aix.AgentOutput[json.RawM
 // [Agents.Async] is set, one per control the orchestrator has over a launched
 // task, named per this configuration (see [Agents.backgroundToolNames]). st
 // carries the per-call cache of terminal reports.
-func (a *Agents) backgroundTaskTools(st *agentsState) []ai.AnyTool {
+func (a *Agents) backgroundTaskTools(st *agentsState) []genkit.AnyTool {
 	names := a.backgroundToolNames()
-	return []ai.AnyTool{
-		ai.NewTool(names.check,
+	return []genkit.AnyTool{
+		genkit.NewTool(names.check,
 			"Returns the current status of background sub-agent tasks without waiting, including results for tasks that finished.",
 			a.taskReportTool(st, readSnapshotOnce)),
 		a.waitTool(names.wait,
 			"Waits until the given background sub-agent tasks finish and returns their results. Set timeoutSeconds to bound the wait; on timeout the current statuses are returned. Set waitFor to \"first\" to return as soon as any one task settles.",
 			a.waitForBackgroundTasks(st)),
-		ai.NewTool(names.abort,
+		genkit.NewTool(names.abort,
 			"Stops background sub-agent tasks whose results are no longer needed, and returns where that left each one. A live task reports \"aborting\" while it winds down and "+stoppedTaskSettles+"; a task that had already finished is unaffected and reports its result.",
 			a.taskReportTool(st, a.abortSnapshot())),
 	}
@@ -335,9 +334,9 @@ func (a *Agents) backgroundTaskTools(st *agentsState) []ai.AnyTool {
 // ask for. The bound is configuration and a tool's inferred schema is static,
 // so that variant carries a schema of its own, the inferred one with the
 // description extended, and decodes its input itself.
-func (a *Agents) waitTool(name, description string, wait func(context.Context, waitBackgroundTasksInput) (backgroundTasksResult, error)) ai.AnyTool {
+func (a *Agents) waitTool(name, description string, wait func(context.Context, waitBackgroundTasksInput) (backgroundTasksResult, error)) genkit.AnyTool {
 	if a.MaxWaitSeconds == 0 {
-		return ai.NewTool(name, description, wait)
+		return genkit.NewTool(name, description, wait)
 	}
 	// SchemaMapFor builds a fresh map on every call, so this instance owns it
 	// and edits it in place.
@@ -349,7 +348,7 @@ func (a *Agents) waitTool(name, description string, wait func(context.Context, w
 				fmt.Sprintf("until every task settles, for at most %d seconds", a.MaxWaitSeconds), 1)
 		}
 	}
-	return ai.NewTool(name, description, func(tc context.Context, raw any) (backgroundTasksResult, error) {
+	return genkit.NewTool(name, description, func(tc context.Context, raw any) (backgroundTasksResult, error) {
 		var in waitBackgroundTasksInput
 		b, err := json.Marshal(raw)
 		if err == nil {
@@ -359,7 +358,7 @@ func (a *Agents) waitTool(name, description string, wait func(context.Context, w
 			return backgroundTasksResult{}, status.Errorf(status.ErrInvalidArgument, "%s: decode input: %w", name, err)
 		}
 		return wait(tc, in)
-	}, ai.WithInputSchema(schema))
+	}, genkit.WithInputSchema(schema))
 }
 
 // stoppedTaskSettles is how a task settles once the stop signal reaches it,
@@ -367,7 +366,7 @@ func (a *Agents) waitTool(name, description string, wait func(context.Context, w
 // the abort is best effort, and the row records how the work actually ended.
 var stoppedTaskSettles = fmt.Sprintf(
 	"settles with how its work ended: %q when the stop ended it, %q if its turn still finished without an error, %q if it broke before the stop reached it",
-	aix.SnapshotStatusAborted, aix.SnapshotStatusCompleted, aix.SnapshotStatusFailed)
+	genkitx.SnapshotStatusAborted, genkitx.SnapshotStatusCompleted, genkitx.SnapshotStatusFailed)
 
 // taskReportTool builds a non-blocking background-task tool: one companion
 // dispatch per task, then a report of where that left it. The dispatch is the
@@ -388,7 +387,7 @@ func (a *Agents) taskReportTool(st *agentsState, fetch snapshotFetch) func(conte
 // Each task is followed by the sub-agent's waitForSnapshot companion action, so
 // the waiting happens next to the store that knows when the work finished
 // rather than as a snapshot read per tick here: one action dispatch per task
-// per the sub-agent's wait limit (see [aix.WithMaxSnapshotWait]; the handle
+// per the sub-agent's wait limit (see [genkitx.WithMaxSnapshotWait]; the handle
 // asks again until the task settles), which is a few spans in a trace instead
 // of a stream of them, and a settlement is observed as it happens rather than
 // on the next tick. The waits run concurrently, so the slowest task sets the wall clock.
@@ -505,7 +504,7 @@ func (a *Agents) waitForBackgroundTasks(st *agentsState) func(context.Context, w
 func (a *Agents) awaitTask(ctx context.Context, g *genkit.Genkit, st *agentsState, taskID string, start time.Time) backgroundTaskReport {
 	report, err := a.reportTask(ctx, g, st, taskID, awaitSnapshot)
 	if err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-		report.Status = string(aix.SnapshotStatusPending)
+		report.Status = string(genkitx.SnapshotStatusPending)
 		report.Error = ""
 		return report
 	}
@@ -604,13 +603,13 @@ func collectReports(taskIDs []string, report func(taskID string) backgroundTaskR
 // read shaping and all three keep the error chain live for classification.
 // Ending on the row, rather than on each tool's own idea of an outcome, is what
 // lets one report path serve every tool.
-type snapshotFetch func(context.Context, *aix.AgentHandle, string) (*aix.SessionSnapshot[json.RawMessage], error)
+type snapshotFetch func(context.Context, *genkitx.AgentHandle, string) (*genkitx.SessionSnapshot[json.RawMessage], error)
 
 var (
-	readSnapshotOnce snapshotFetch = func(ctx context.Context, agent *aix.AgentHandle, snapshotID string) (*aix.SessionSnapshot[json.RawMessage], error) {
+	readSnapshotOnce snapshotFetch = func(ctx context.Context, agent *genkitx.AgentHandle, snapshotID string) (*genkitx.SessionSnapshot[json.RawMessage], error) {
 		return agent.GetSnapshot(ctx, snapshotID)
 	}
-	awaitSnapshot snapshotFetch = func(ctx context.Context, agent *aix.AgentHandle, snapshotID string) (*aix.SessionSnapshot[json.RawMessage], error) {
+	awaitSnapshot snapshotFetch = func(ctx context.Context, agent *genkitx.AgentHandle, snapshotID string) (*genkitx.SessionSnapshot[json.RawMessage], error) {
 		return agent.WaitForSnapshot(ctx, snapshotID)
 	}
 )
@@ -631,14 +630,14 @@ var (
 // The abort never waits: it answers "did the stop land?", and the wait tool is
 // the one tool that waits. The answer comes from Abort's own return, not from
 // a re-read that could fail on its own and turn a delivered stop into
-// "unknown": [aix.SnapshotStatusAborting] means the flip is durable (or was
+// "unknown": [genkitx.SnapshotStatusAborting] means the flip is durable (or was
 // already), so the row read a moment ago is handed back restamped with it, and
 // the report path says the task is winding down toward the settled, resumable
 // row. Any other return means the task settled between the read and the
 // abort, and one full read fetches the answer it now carries.
 func (a *Agents) abortSnapshot() snapshotFetch {
-	return func(ctx context.Context, agent *aix.AgentHandle, snapshotID string) (*aix.SessionSnapshot[json.RawMessage], error) {
-		cur, err := agent.GetSnapshot(ctx, snapshotID, aix.WithMetadataOnly())
+	return func(ctx context.Context, agent *genkitx.AgentHandle, snapshotID string) (*genkitx.SessionSnapshot[json.RawMessage], error) {
+		cur, err := agent.GetSnapshot(ctx, snapshotID, genkitx.WithMetadataOnly())
 		if err != nil {
 			return nil, err
 		}
@@ -652,7 +651,7 @@ func (a *Agents) abortSnapshot() snapshotFetch {
 		if err != nil {
 			return nil, err
 		}
-		if flipped == aix.SnapshotStatusAborting {
+		if flipped == genkitx.SnapshotStatusAborting {
 			cur.Status = flipped
 			return cur, nil
 		}
@@ -715,13 +714,13 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 		// the companion action, so whatever surfaces here is worth reporting.
 		// The agent resolved above, so NOT_FOUND here is the snapshot and
 		// nothing else, and re-delegating is genuinely the way to get the
-		// work done; the other dead ends (see aix.IsRetryableReadError) are reported as
+		// work done; the other dead ends (see genkitx.IsRetryableReadError) are reported as
 		// they are, and anything else is presumed transient.
 		s, _ := status.Classified(err)
 		switch {
 		case s == status.NotFound:
 			report.Error = fmt.Sprintf("No record of this task exists (%v). Delegate the task again if the result is still needed.", err)
-		case !aix.IsRetryableReadError(err):
+		case !genkitx.IsRetryableReadError(err):
 			report.Error = err.Error()
 		default:
 			report.Error = fmt.Sprintf("Could not read the task's status: %v. Check again later.", err)
@@ -731,9 +730,9 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 	report.Status = string(snap.Status)
 
 	switch snap.Status {
-	case aix.SnapshotStatusPending:
+	case genkitx.SnapshotStatusPending:
 		// Still running; nothing to report yet.
-	case aix.SnapshotStatusCompleted:
+	case genkitx.SnapshotStatusCompleted:
 		// Fold the settled snapshot exactly as a synchronous delegation folds
 		// its output, so a delegation reports the same answer and the same
 		// artifacts whether it ran in the background or not, with one caveat:
@@ -745,7 +744,7 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 		// interrupt carries the same limitation as the synchronous path, since
 		// it cannot be resumed from here.
 		tip := lastModelMessage(snap)
-		var arts []*aix.Artifact
+		var arts []*genkitx.Artifact
 		if snap.State != nil {
 			arts = snap.State.Artifacts
 		}
@@ -755,7 +754,7 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 		// this call or after the orchestrator restarts, overwrites the same
 		// artifact names instead of duplicating them. The fold also stamps
 		// the handle and the outcome, which this report already carries.
-		folded := a.foldDelegationOutput(ctx, ref, &aix.AgentOutput[json.RawMessage]{
+		folded := a.foldDelegationOutput(ctx, ref, &genkitx.AgentOutput[json.RawMessage]{
 			SnapshotID:   snapshotID,
 			FinishReason: snap.FinishReason,
 			Message:      tip,
@@ -774,17 +773,17 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 			report.Status = settledStatus(snap.FinishReason)
 			report.Error = folded.Response
 		}
-	case aix.SnapshotStatusAborting:
+	case genkitx.SnapshotStatusAborting:
 		report.Error = fmt.Sprintf(
 			"The stop signal reached the task and it is winding down; its progress is being saved and it "+stoppedTaskSettles+". No further action is needed to stop it; collect the settled state with %s if you need it.",
 			a.backgroundToolNames().wait)
-	case aix.SnapshotStatusFailed:
+	case genkitx.SnapshotStatusFailed:
 		report.Error = subAgentFailureMessage(snap.FinishReason, snap.Error, lastModelMessage(snap)) +
 			" The task's progress up to the failure is saved; continue it with " + a.continueToolName() + " using this taskId."
-	case aix.SnapshotStatusAborted:
+	case genkitx.SnapshotStatusAborted:
 		report.Error = "The task was aborted before it finished. Continue it with " + a.continueToolName() +
 			" using this taskId to pick up from its last saved progress."
-	case aix.SnapshotStatusExpired:
+	case genkitx.SnapshotStatusExpired:
 		report.Error = "The background worker stopped reporting progress and is presumed dead. Attempt " + a.continueToolName() +
 			" with this taskId to recover saved progress, or delegate the task again."
 	}
@@ -792,7 +791,7 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 	// Expired is the one terminal read that can still change its mind: the
 	// worker may be alive and merely slow to beat, so a later read can find it
 	// settled properly. Everything else terminal is final and worth caching.
-	if snap.Status.Terminal() && snap.Status != aix.SnapshotStatusExpired {
+	if snap.Status.Terminal() && snap.Status != genkitx.SnapshotStatusExpired {
 		st.mu.Lock()
 		st.settledReports[taskID] = report
 		st.mu.Unlock()
@@ -810,13 +809,13 @@ func (a *Agents) reportTask(ctx context.Context, g *genkit.Genkit, st *agentsSta
 // It serves both the completed and failed arms. A failed detach-finalize
 // writes the full final state, so the message is there too, and for a row
 // whose Error is empty it is the only account of what the agent managed to do.
-func lastModelMessage(snap *aix.SessionSnapshot[json.RawMessage]) *ai.Message {
+func lastModelMessage(snap *genkitx.SessionSnapshot[json.RawMessage]) *genkit.Message {
 	if snap.State == nil {
 		return nil
 	}
 	msgs := snap.State.Messages
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i] != nil && msgs[i].Role == ai.RoleModel {
+		if msgs[i] != nil && msgs[i].Role == genkit.RoleModel {
 			return msgs[i]
 		}
 	}
@@ -840,9 +839,9 @@ func formatTaskID(agentName, snapshotID string) string {
 // of configured names, rather than on the ID's shape, is also what keeps it
 // robust and confines the background-task tools to the agents this middleware
 // was configured with.
-func (a *Agents) resolveTaskID(taskID string) (aix.AgentRef, string, error) {
+func (a *Agents) resolveTaskID(taskID string) (genkitx.AgentRef, string, error) {
 	var (
-		best    aix.AgentRef
+		best    genkitx.AgentRef
 		bestLen int
 	)
 	for _, ref := range a.Agents {
@@ -852,7 +851,7 @@ func (a *Agents) resolveTaskID(taskID string) (aix.AgentRef, string, error) {
 		}
 	}
 	if bestLen == 0 {
-		return aix.AgentRef{}, "", status.Errorf(status.ErrInvalidArgument,
+		return genkitx.AgentRef{}, "", status.Errorf(status.ErrInvalidArgument,
 			"task ID %q does not match any configured agent (expected \"<agent>:<snapshotId>\")", taskID)
 	}
 	return best, taskID[bestLen:], nil

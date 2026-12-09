@@ -20,8 +20,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -132,11 +131,11 @@ func TestMCPServerToolOutput(t *testing.T) {
 	})
 	genkit.DefineTool(g, "snapshot", "Snapshots", func(ctx context.Context, in struct{}) (map[string]any, error) {
 		tool.AttachParts(ctx,
-			ai.NewTextPart("caption"),
-			ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
-			ai.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="),
-			ai.NewMediaPart("image/png", "https://example.com/remote.png"),
-			ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="),
+			genkit.NewTextPart("caption"),
+			genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+			genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklGRg=="),
+			genkit.NewMediaPart("image/png", "https://example.com/remote.png"),
+			genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0="),
 		)
 		return map[string]any{"ok": true}, nil
 	})

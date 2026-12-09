@@ -24,7 +24,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -50,13 +49,13 @@ func TestVertexAILive(t *testing.T) {
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
 		},
-		ref: func(id string, c *genai.GenerateContentConfig) ai.ModelRef {
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
 			return googlegenai.ModelRef("vertexai/"+id, c)
 		},
 		flash:       flash,
 		speechModel: "gemini-2.5-flash-tts",
 		videoModel:  "veo-3.1-lite-generate-001",
-		videoRef:    func(id string) ai.ModelRef { return googlegenai.VideoModelRef("vertexai/"+id, nil) },
+		videoRef:    func(id string) genkit.ModelRef { return googlegenai.VideoModelRef("vertexai/"+id, nil) },
 	}
 	// Gemini image output is served only from the global location.
 	if location == "global" {
@@ -76,8 +75,8 @@ func TestVertexAILive(t *testing.T) {
 		t.Helper()
 		gAlt := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
 		resp, err := genkit.Generate(t.Context(), gAlt,
-			ai.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
-			ai.WithPrompt("Say hello in one short sentence."))
+			genkit.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
+			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -98,8 +97,8 @@ func TestVertexAILive(t *testing.T) {
 		// The plugin resolves a tuned endpoint from its name, in either form.
 		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.VertexAI{ProjectID: projectID, Location: location}))
 		resp, err := genkit.Generate(t.Context(), gTuned,
-			ai.WithModelName("vertexai/"+name),
-			ai.WithPrompt("Say hello in one short sentence."))
+			genkit.WithModelName("vertexai/"+name),
+			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -143,7 +142,7 @@ func TestVertexAIInteractionsLive(t *testing.T) {
 			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
 			ToolResponseMedia: true,
 		},
-		ref: func(id string, c *genai.GenerateContentConfig) ai.ModelRef {
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
 			return googlegenai.ModelRef("vertexai/"+id, c)
 		},
 		flash: flash,

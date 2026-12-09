@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 
 	"google.golang.org/genai"
 )
@@ -116,7 +116,7 @@ func TestGeminiHidesResponseSchemaFields(t *testing.T) {
 	s := configToMap(genai.GenerateContentConfig{})
 	for _, path := range []string{"responseSchema", "responseMimeType", "responseJsonSchema"} {
 		if got := schema.At(s, path); got != true {
-			t.Errorf("%s = %v, want true; ai.WithOutputType owns it", path, got)
+			t.Errorf("%s = %v, want true; genkit.WithOutputType owns it", path, got)
 		}
 	}
 	if !strings.Contains(strings.Join(gccOverrides.Hidden, ","), "candidateCount") {

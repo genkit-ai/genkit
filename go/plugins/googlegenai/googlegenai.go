@@ -5,7 +5,7 @@
 // models and embedders through the Gemini Developer API ([GoogleAI], provider
 // "googleai") and Google Cloud Vertex AI ([VertexAI], provider "vertexai").
 //
-// Both plugins implement [core.DynamicPlugin] and resolve Gemini, Imagen, and
+// Both plugins implement [genkit.DynamicPlugin] and resolve Gemini, Imagen, and
 // embedder IDs served by the backend on demand when referenced with their
 // required "<provider>/<model-id>" prefix (for example,
 // "googleai/gemini-flash-latest" or "vertexai/gemini-3.8-flash"), including
@@ -32,8 +32,8 @@
 //
 //	genkit.DefineFlow(g, "helloFlow", func(ctx context.Context, name string) (string, error) {
 //		return genkit.GenerateText(ctx, g,
-//			ai.WithModelName("googleai/gemini-flash-latest"),
-//			ai.WithPrompt("Say hello to %s", name),
+//			genkit.WithModelName("googleai/gemini-flash-latest"),
+//			genkit.WithPrompt("Say hello to %s", name),
 //		)
 //	})
 package googlegenai
@@ -50,10 +50,9 @@ import (
 	"cloud.google.com/go/auth"
 	"cloud.google.com/go/auth/credentials"
 	"cloud.google.com/go/auth/httptransport"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 
 	"google.golang.org/genai"
 )
@@ -77,9 +76,9 @@ func displayName(provider string) string {
 // GoogleAI is a Genkit plugin for the Google AI (Gemini Developer API) service
 // under the "googleai" provider prefix.
 //
-// It implements [core.DynamicPlugin] and resolves Gemini, Imagen, and embedder
+// It implements [genkit.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by the Gemini API on demand when referenced as "googleai/<id>"
-// (for example, ai.WithModelName("googleai/gemini-flash-latest")). Veo video
+// (for example, genkit.WithModelName("googleai/gemini-flash-latest")). Veo video
 // models resolve as background models via [VideoModelRef] and
 // [genkit.GenerateOperation].
 type GoogleAI struct {
@@ -121,8 +120,8 @@ type GoogleAI struct {
 	// correct or extend what the plugin resolves, most often to describe a
 	// model released after this version of the plugin.
 	//
-	//	&googlegenai.GoogleAI{Models: map[string]ai.ModelOptions{
-	//		"gemini-flash-latest": {Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
+	//	&googlegenai.GoogleAI{Models: map[string]genkit.ModelOptions{
+	//		"gemini-flash-latest": {Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -130,13 +129,13 @@ type GoogleAI struct {
 	// schema. Gemini, Imagen and Veo IDs are all keyed the same way, and
 	// entries apply to the actions [GoogleAI.ListActions] advertises as well
 	// as the ones [GoogleAI.ResolveAction] builds to serve a request.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	// Embedders overrides what the plugin knows about an embedder, keyed by
 	// bare embedder ID (without the "googleai/" prefix; callers still
 	// reference the embedder as "googleai/<embedder-id>"). It works exactly as
 	// Models does.
-	Embedders map[string]ai.EmbedderOptions
+	Embedders map[string]genkit.EmbedderOptions
 
 	gclient *genai.Client // Client for the Google AI service.
 	mu      sync.Mutex    // Mutex to control access.
@@ -146,9 +145,9 @@ type GoogleAI struct {
 // VertexAI is a Genkit plugin for Google Cloud Vertex AI under the "vertexai"
 // provider prefix.
 //
-// It implements [core.DynamicPlugin] and resolves Gemini, Imagen, and embedder
+// It implements [genkit.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by Vertex AI on demand when referenced as "vertexai/<id>"
-// (for example, ai.WithModelName("vertexai/gemini-3.8-flash")). Veo video
+// (for example, genkit.WithModelName("vertexai/gemini-3.8-flash")). Veo video
 // models resolve as background models via [VideoModelRef] and
 // [genkit.GenerateOperation].
 type VertexAI struct {
@@ -195,13 +194,13 @@ type VertexAI struct {
 	// endpoints are keyed in either the short form `endpoints/ID` or the full
 	// resource path `projects/PROJECT/locations/LOCATION/endpoints/ID`,
 	// whichever form the request names them by.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	// Embedders overrides what the plugin knows about an embedder, keyed by
 	// bare embedder ID (without the "vertexai/" prefix; callers still
 	// reference the embedder as "vertexai/<embedder-id>"); see
 	// [GoogleAI.Embedders].
-	Embedders map[string]ai.EmbedderOptions
+	Embedders map[string]genkit.EmbedderOptions
 
 	gclient *genai.Client // Client for the Vertex AI service.
 	mu      sync.Mutex    // Mutex to control access.
@@ -314,7 +313,7 @@ func (v *VertexAI) customEndpointOnly() bool {
 // models and embedders are resolved on demand via "googleai/<id>" (see
 // [GoogleAI]). Configure [GoogleAI.Models] or [GoogleAI.Embedders] only to
 // override capabilities for a specific ID.
-func (ga *GoogleAI) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (ga *GoogleAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if ga.initted {
@@ -360,7 +359,7 @@ func (ga *GoogleAI) Init(ctx context.Context) ([]core.AnyAction, error) {
 // models and embedders are resolved on demand via "vertexai/<id>" (see
 // [VertexAI]). Configure [VertexAI.Models] or [VertexAI.Embedders] only to
 // override capabilities for a specific ID.
-func (v *VertexAI) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (v *VertexAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.initted {

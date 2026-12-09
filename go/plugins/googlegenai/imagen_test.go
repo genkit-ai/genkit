@@ -19,7 +19,7 @@ package googlegenai
 import (
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"google.golang.org/genai"
 )
 
@@ -38,8 +38,8 @@ func TestTranslateImagenResponse(t *testing.T) {
 	}
 
 	res := translateImagenResponse(resp)
-	if res.FinishReason != ai.FinishReasonStop {
-		t.Errorf("expected finish reason %s, got %s", ai.FinishReasonStop, res.FinishReason)
+	if res.FinishReason != genkit.FinishReasonStop {
+		t.Errorf("expected finish reason %s, got %s", genkit.FinishReasonStop, res.FinishReason)
 	}
 	if len(res.Message.Content) != 1 {
 		t.Fatalf("expected 1 content part, got %d", len(res.Message.Content))

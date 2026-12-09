@@ -25,8 +25,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 	gi "google.golang.org/genai/interactions/models/interactions"
 	"google.golang.org/genai/interactions/models/operations"
@@ -147,7 +147,7 @@ func errUnsupportedInteractionsField(field string) error {
 // toInteractionRequest builds the Interactions API request body for a Genkit
 // model request, along with the per-request SDK options. cfg is the request's
 // own copy of its config and is read, never amended.
-func toInteractionRequest(model string, input *ai.ModelRequest, cfg *genai.GenerateContentConfig) (*gi.CreateModelInteraction, []operations.Option, error) {
+func toInteractionRequest(model string, input *genkit.ModelRequest, cfg *genai.GenerateContentConfig) (*gi.CreateModelInteraction, []operations.Option, error) {
 	if field := unsupportedInteractionsField(cfg); field != "" {
 		return nil, nil, errUnsupportedInteractionsField(field)
 	}
@@ -245,9 +245,9 @@ func enumValue(v, prefix string) string {
 // carries an interaction ID marks what the server already holds, so only the
 // messages after it are sent. With no such message, every message is sent and
 // a new interaction starts.
-func continuedMessages(msgs []*ai.Message) ([]*ai.Message, string) {
+func continuedMessages(msgs []*genkit.Message) ([]*genkit.Message, string) {
 	for i, m := range slices.Backward(msgs) {
-		if m == nil || m.Role != ai.RoleModel {
+		if m == nil || m.Role != genkit.RoleModel {
 			continue
 		}
 		if id, _ := m.Metadata[interactionIDKey].(string); id != "" {
@@ -259,10 +259,10 @@ func continuedMessages(msgs []*ai.Message) ([]*ai.Message, string) {
 
 // interactionSystemInstruction joins the text of the request's system
 // messages. The Interactions API takes the system instruction as plain text.
-func interactionSystemInstruction(msgs []*ai.Message) (string, error) {
+func interactionSystemInstruction(msgs []*genkit.Message) (string, error) {
 	var texts []string
 	for _, m := range msgs {
-		if m == nil || m.Role != ai.RoleSystem {
+		if m == nil || m.Role != genkit.RoleSystem {
 			continue
 		}
 		for _, p := range m.Content {
@@ -283,11 +283,11 @@ func interactionSystemInstruction(msgs []*ai.Message) (string, error) {
 // user_input or model_output step; tool calls, tool results, thoughts and
 // server-side tool steps each become a step of their own, at the position
 // they hold in the message.
-func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
+func toInteractionSteps(msgs []*genkit.Message) ([]gi.Step, error) {
 	var steps []gi.Step
 	var execIDs codeExecutionIDs
 	for _, m := range msgs {
-		if m == nil || m.Role == ai.RoleSystem {
+		if m == nil || m.Role == genkit.RoleSystem {
 			continue
 		}
 		var content []gi.Content
@@ -295,7 +295,7 @@ func toInteractionSteps(msgs []*ai.Message) ([]gi.Step, error) {
 			if len(content) == 0 {
 				return
 			}
-			if m.Role == ai.RoleModel {
+			if m.Role == genkit.RoleModel {
 				steps = append(steps, gi.NewStep(gi.ModelOutputStep{Content: content}))
 			} else {
 				steps = append(steps, gi.NewStep(gi.UserInputStep{Content: content}))
@@ -353,7 +353,7 @@ func (c *codeExecutionIDs) result() string {
 
 // toInteractionStep converts a part that stands as a step of its own. It
 // reports false for parts that are content within a user or model step.
-func toInteractionStep(p *ai.Part, execIDs *codeExecutionIDs) (gi.Step, bool, error) {
+func toInteractionStep(p *genkit.Part, execIDs *codeExecutionIDs) (gi.Step, bool, error) {
 	switch {
 	case p.IsReasoning():
 		ts := gi.ThoughtStep{}
@@ -426,7 +426,7 @@ func toInteractionStep(p *ai.Part, execIDs *codeExecutionIDs) (gi.Step, bool, er
 // Multipart output becomes a list of content blocks, its text joined into one
 // leading block: Vertex AI reads a JSON-shaped text block as the whole result
 // and drops the text blocks after it.
-func toInteractionFunctionResult(tr *ai.ToolResponse) (gi.FunctionResultStepResultUnion, error) {
+func toInteractionFunctionResult(tr *genkit.ToolResponse) (gi.FunctionResultStepResultUnion, error) {
 	if len(tr.Content) > 0 {
 		var texts []string
 		if tr.Output != nil {
@@ -509,7 +509,7 @@ func toFunctionResultSubcontent(c gi.Content) (gi.FunctionResultSubcontent, erro
 // toInteractionContent converts a text or media part into a content block. It
 // reports false for parts that carry nothing to send, such as the empty text
 // part that ends a streamed generateContent reply.
-func toInteractionContent(p *ai.Part) (gi.Content, bool, error) {
+func toInteractionContent(p *genkit.Part) (gi.Content, bool, error) {
 	switch {
 	case p.IsText():
 		if p.Text == "" {
@@ -531,7 +531,7 @@ var youTubeHosts = []string{"www.youtube.com", "youtube.com", "youtu.be"}
 
 // toInteractionMedia converts a media part into the content block for its
 // media type: inline data for a data URL, a URI otherwise.
-func toInteractionMedia(p *ai.Part) (gi.Content, error) {
+func toInteractionMedia(p *genkit.Part) (gi.Content, error) {
 	contentType := p.ContentType
 	var data, uri *string
 	if p.IsData() || strings.HasPrefix(p.Text, "data:") {
@@ -602,7 +602,7 @@ func interactionSignature(metadata map[string]any) string {
 
 // toInteractionGenerationConfig converts the sampling, thinking, speech and
 // tool-choice settings of a request.
-func toInteractionGenerationConfig(c *genai.GenerateContentConfig, input *ai.ModelRequest) (*gi.GenerationConfig, error) {
+func toInteractionGenerationConfig(c *genai.GenerateContentConfig, input *genkit.ModelRequest) (*gi.GenerationConfig, error) {
 	gc := gi.GenerationConfig{
 		Temperature:   c.Temperature,
 		TopP:          c.TopP,
@@ -685,7 +685,7 @@ func toInteractionSpeechConfig(sc *genai.SpeechConfig) *gi.SpeechConfigUnion {
 // toInteractionToolChoice converts the function-calling mode. The config's
 // FunctionCallingConfig wins over the request's tool choice, as it does on
 // the generateContent path.
-func toInteractionToolChoice(tc *genai.ToolConfig, input *ai.ModelRequest) (*gi.ToolChoice, error) {
+func toInteractionToolChoice(tc *genai.ToolConfig, input *genkit.ModelRequest) (*gi.ToolChoice, error) {
 	if tc != nil && tc.FunctionCallingConfig != nil {
 		fc := tc.FunctionCallingConfig
 		mode := enumValue(string(fc.Mode), "")
@@ -713,11 +713,11 @@ func toInteractionToolChoice(tc *genai.ToolConfig, input *ai.ModelRequest) (*gi.
 	switch input.ToolChoice {
 	case "":
 		return nil, nil
-	case ai.ToolChoiceAuto:
+	case genkit.ToolChoiceAuto:
 		t = gi.ToolChoiceTypeAuto
-	case ai.ToolChoiceRequired:
+	case genkit.ToolChoiceRequired:
 		t = gi.ToolChoiceTypeAny
-	case ai.ToolChoiceNone:
+	case genkit.ToolChoiceNone:
 		t = gi.ToolChoiceTypeNone
 	default:
 		return nil, status.Errorf(status.ErrInvalidArgument, "tool choice mode %q not supported", input.ToolChoice)
@@ -728,7 +728,7 @@ func toInteractionToolChoice(tc *genai.ToolConfig, input *ai.ModelRequest) (*gi.
 
 // toInteractionTools converts the request's function tools and the config's
 // built-in tools.
-func toInteractionTools(defs []*ai.ToolDefinition, c *genai.GenerateContentConfig) ([]gi.Tool, error) {
+func toInteractionTools(defs []*genkit.ToolDefinition, c *genai.GenerateContentConfig) ([]gi.Tool, error) {
 	var tools []gi.Tool
 	for _, d := range defs {
 		if !validToolName(d.Name) {
@@ -923,7 +923,7 @@ func cleanSchemaValue(v any) any {
 // output. Gemini image models default to text and image output, as on
 // generateContent. Enum output is asked for as a JSON string limited to the
 // enum's values; Genkit's enum parser strips the quotes.
-func toInteractionResponseFormat(model string, c *genai.GenerateContentConfig, out *ai.ModelOutputConfig) *gi.CreateModelInteractionResponseFormat {
+func toInteractionResponseFormat(model string, c *genai.GenerateContentConfig, out *genkit.ModelOutputConfig) *gi.CreateModelInteractionResponseFormat {
 	var formats []gi.ResponseFormat
 	seen := map[string]int{}
 	add := func(kind string, f gi.ResponseFormat) {
@@ -965,7 +965,7 @@ func toInteractionResponseFormat(model string, c *genai.GenerateContentConfig, o
 		add("image", gi.NewResponseFormat(f))
 	}
 	if out != nil && out.Constrained && out.Schema != nil &&
-		(out.Format == ai.OutputFormatJSON || out.ContentType == "application/json" || isEnumOutput(out)) {
+		(out.Format == genkit.OutputFormatJSON || out.ContentType == "application/json" || isEnumOutput(out)) {
 		mt := gi.TextResponseFormatMimeTypeApplicationJSON
 		add("text", gi.NewResponseFormat(gi.TextResponseFormat{MimeType: &mt, Schema: out.Schema}))
 	}

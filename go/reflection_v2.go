@@ -31,12 +31,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal"
-	"github.com/genkit-ai/genkit-go/v2/internal/actionctx"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // JSON-RPC 2.0 error codes.
@@ -478,7 +475,7 @@ func (s *reflectionServerV2) handleListValues(req *jsonRPCMessage) {
 			fmt.Sprintf("'type' %s is not supported. Only 'defaultModel' and 'middleware' are supported", params.Type), nil)
 		return
 	}
-	s.sendResponse(req.ID, &reflectionListValuesResponse{Values: s.g.reg.ListValues()})
+	s.sendResponse(req.ID, &reflectionListValuesResponse{Values: s.g.reg.listValues()})
 }
 
 // handleRunAction executes an action and sends the result (with optional streaming).
@@ -621,12 +618,12 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 		return
 	}
 
-	action := s.g.reg.ResolveAction(params.Key)
+	action := s.g.resolveAction(params.Key)
 	if action == nil {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, fmt.Sprintf("action not found: %s", params.Key), nil)
 		return
 	}
-	bidi, ok := action.(core.AnyBidiAction)
+	bidi, ok := action.(AnyBidiAction)
 	if !ok {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, fmt.Sprintf("action %s does not support bidirectional streaming", params.Key), nil)
 		return
@@ -644,10 +641,10 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 			s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid context: "+err.Error(), nil)
 			return
 		}
-		actionCtx = actionctx.With(actionCtx, contextMap)
+		actionCtx = withActionContext(actionCtx, contextMap)
 	}
 
-	conn, err := bidi.ConnectJSON(actionCtx, &core.BidiJSONOptions{Init: params.Init})
+	conn, err := bidi.ConnectJSON(actionCtx, &BidiJSONOptions{Init: params.Init})
 	if err != nil {
 		s.sendErrorResponse(req.ID, jsonRPCServerError, err.Error(), nil)
 		return
@@ -782,7 +779,7 @@ func (s *reflectionServerV2) lookupBidiSession(id string) *bidiSession {
 // All input events (chunks plus a terminating close) are queued in arrival
 // order from the read loop. The session is pre-registered before the action
 // starts initializing, so events that arrive early simply accumulate; once
-// the handler has created the underlying core.BidiJSONConnection it starts a
+// the handler has created the underlying BidiJSONConnection it starts a
 // run worker goroutine that drains the queue into the connection in order.
 //
 // The queue is unbounded so that enqueueing never blocks the WebSocket read
@@ -811,7 +808,7 @@ func newBidiSession() *bidiSession {
 
 // run forwards queued events to the connection in order. Returns after a
 // close event or when the session is stopped.
-func (s *bidiSession) run(conn core.BidiJSONConnection) {
+func (s *bidiSession) run(conn BidiJSONConnection) {
 	for {
 		ev, ok := s.next()
 		if !ok {

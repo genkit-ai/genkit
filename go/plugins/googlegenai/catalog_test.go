@@ -23,8 +23,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // useFakeADC points Application Default Credentials at a throwaway file.
@@ -57,7 +55,7 @@ func useFakeADC(t *testing.T) {
 
 // modelLabel reads the label an action advertises, which is where a caller's
 // entry shows up once the plugin has described the model.
-func modelLabel(t *testing.T, a core.AnyAction) string {
+func modelLabel(t *testing.T, a genkit.AnyAction) string {
 	t.Helper()
 	model, ok := a.Desc().Metadata["model"].(map[string]any)
 	if !ok {
@@ -77,8 +75,8 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	const id = "gemini-not-yet-released"
-	ga := &GoogleAI{Models: map[string]ai.ModelOptions{
-		id: {Label: "Custom Gemini", Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	ga := &GoogleAI{Models: map[string]genkit.ModelOptions{
+		id: {Label: "Custom Gemini", Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
@@ -96,7 +94,7 @@ func TestEmbeddersOverrideReachesResolution(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	const id = "text-embedding-not-yet-released"
-	ga := &GoogleAI{Embedders: map[string]ai.EmbedderOptions{
+	ga := &GoogleAI{Embedders: map[string]genkit.EmbedderOptions{
 		id: {Label: "Custom Embedder", Dimensions: 256},
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
@@ -124,7 +122,7 @@ func TestVeoOverrideReachesResolution(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	const id = "veo-not-yet-released"
-	ga := &GoogleAI{Models: map[string]ai.ModelOptions{
+	ga := &GoogleAI{Models: map[string]genkit.ModelOptions{
 		id: {Label: "Custom Veo"},
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
@@ -147,7 +145,7 @@ func TestVertexAIOverrideReachesResolution(t *testing.T) {
 	useFakeADC(t)
 
 	const id = "gemini-not-yet-released"
-	v := &VertexAI{Models: map[string]ai.ModelOptions{
+	v := &VertexAI{Models: map[string]genkit.ModelOptions{
 		id: {Label: "Custom Vertex Gemini"},
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(v))
@@ -168,7 +166,7 @@ func TestCatalogOverlaysRatherThanReplaces(t *testing.T) {
 	const id = "gemini-flash-latest"
 	base := GetModelOptions(id, googleAIProvider)
 
-	c := catalog{provider: googleAIProvider, models: map[string]ai.ModelOptions{
+	c := catalog{provider: googleAIProvider, models: map[string]genkit.ModelOptions{
 		id: {Label: "Custom Gemini"},
 	}}
 	got := c.modelOptions(id)
@@ -201,11 +199,11 @@ func TestCatalogWithoutOverridesMatchesPlugin(t *testing.T) {
 
 // TestOverrideKeysAcceptProviderPrefix pins that both spellings of a model ID
 // reach the same entry. Callers write the prefixed form everywhere else
-// (ai.WithModelName("googleai/...")), and an ignored key is a silent no-op,
+// (genkit.WithModelName("googleai/...")), and an ignored key is a silent no-op,
 // the worst way for a config map to fail.
 func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
 	for _, key := range []string{"gemini-flash-latest", "googleai/gemini-flash-latest"} {
-		ga := &GoogleAI{Models: map[string]ai.ModelOptions{key: {Label: "custom"}}}
+		ga := &GoogleAI{Models: map[string]genkit.ModelOptions{key: {Label: "custom"}}}
 		for _, id := range []string{"gemini-flash-latest", "googleai/gemini-flash-latest"} {
 			if got := ga.catalog().modelOptions(id).Label; got != "custom" {
 				t.Errorf("Models[%q] did not apply to %q: label = %q", key, id, got)
@@ -215,7 +213,7 @@ func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
 			}
 		}
 	}
-	v := &VertexAI{Embedders: map[string]ai.EmbedderOptions{"vertexai/text-embedding-005": {Label: "custom"}}}
+	v := &VertexAI{Embedders: map[string]genkit.EmbedderOptions{"vertexai/text-embedding-005": {Label: "custom"}}}
 	if got := v.catalog().embedderOptions("text-embedding-005").Label; got != "custom" {
 		t.Errorf("prefixed embedder key did not apply: label = %q", got)
 	}

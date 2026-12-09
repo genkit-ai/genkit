@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // hitUnknownModelFallback reports whether GetModelOptions fell through to the
@@ -16,7 +16,7 @@ import (
 // stable now, so the stage no longer distinguishes them; the label does. A
 // registered model carries its curated label ("Gemini 3.6 Flash") while the
 // fallback is labelled with the raw model ID.
-func hitUnknownModelFallback(opts ai.ModelOptions, name string) bool {
+func hitUnknownModelFallback(opts genkit.ModelOptions, name string) bool {
 	return strings.HasSuffix(opts.Label, name)
 }
 

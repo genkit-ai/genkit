@@ -16,7 +16,7 @@
 
 package middlewarex
 
-import "github.com/genkit-ai/genkit-go/v2/ai"
+import genkit "github.com/genkit-ai/genkit-go/v2"
 
 // injectSystemText returns a copy of req with text placed in a system-message
 // part tagged by marker. The marker lets a middleware find its own injected
@@ -30,9 +30,9 @@ import "github.com/genkit-ai/genkit-go/v2/ai"
 //   - Otherwise a new system message carrying the text is prepended.
 //
 // The request and its messages are copied before mutation, so req is unchanged.
-func injectSystemText(req *ai.ModelRequest, marker, text string) *ai.ModelRequest {
+func injectSystemText(req *genkit.ModelRequest, marker, text string) *genkit.ModelRequest {
 	newReq := *req
-	newReq.Messages = append([]*ai.Message(nil), req.Messages...)
+	newReq.Messages = append([]*genkit.Message(nil), req.Messages...)
 
 	// Refresh an existing tagged part in place.
 	for i, msg := range newReq.Messages {
@@ -55,7 +55,7 @@ func injectSystemText(req *ai.ModelRequest, marker, text string) *ai.ModelReques
 
 	// Append to an existing system message.
 	for i, msg := range newReq.Messages {
-		if msg == nil || msg.Role != ai.RoleSystem {
+		if msg == nil || msg.Role != genkit.RoleSystem {
 			continue
 		}
 		msgCopy := msg.Clone()
@@ -66,7 +66,7 @@ func injectSystemText(req *ai.ModelRequest, marker, text string) *ai.ModelReques
 
 	// Otherwise prepend a fresh system message.
 	newReq.Messages = append(
-		[]*ai.Message{ai.NewSystemMessage(systemTextPart(marker, text))},
+		[]*genkit.Message{genkit.NewSystemMessage(systemTextPart(marker, text))},
 		newReq.Messages...,
 	)
 	return &newReq
@@ -74,14 +74,14 @@ func injectSystemText(req *ai.ModelRequest, marker, text string) *ai.ModelReques
 
 // systemTextPart builds the text part that carries middleware-injected system
 // text, tagged with marker so later iterations can find and refresh it.
-func systemTextPart(marker, text string) *ai.Part {
-	p := ai.NewTextPart(text)
+func systemTextPart(marker, text string) *genkit.Part {
+	p := genkit.NewTextPart(text)
 	p.Metadata = map[string]any{marker: true}
 	return p
 }
 
 // hasMarker reports whether p is a text part tagged with marker.
-func hasMarker(p *ai.Part, marker string) bool {
+func hasMarker(p *genkit.Part, marker string) bool {
 	if p == nil || !p.IsText() || p.Metadata == nil {
 		return false
 	}

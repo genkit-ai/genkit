@@ -52,10 +52,8 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/localstore"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
 	middlewarex "github.com/genkit-ai/genkit-go/v2/middleware/exp"
 )
@@ -79,29 +77,29 @@ func main() {
 	// metadata declares what its server supports: it keeps the session and
 	// can stop background work. The middleware gates background tasks on it.
 	researcher := genkitx.DefineRemoteAgent(g, "researcher", "http://127.0.0.1:8081/agents/researcher",
-		aix.WithDescription[any]("Researches one question and answers in a few sentences."),
-		aix.WithAgentMetadata(&aix.AgentMetadata{
-			StateManagement: aix.AgentStateManagementServer,
+		genkitx.WithDescription[any]("Researches one question and answers in a few sentences."),
+		genkitx.WithAgentMetadata(&genkitx.AgentMetadata{
+			StateManagement: genkitx.AgentStateManagementServer,
 			Abortable:       true,
 		}),
 	)
 
 	orchestrator := genkitx.DefineAgent(g, "orchestrator",
-		aix.InlinePrompt{
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithSystem("You are a planning assistant. When a question has several parts, " +
+		genkitx.InlinePrompt{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithSystem("You are a planning assistant. When a question has several parts, " +
 				"give each part to the researcher as its own task, all of them in the background " +
 				"in one turn, then wait for every task and combine the answers into one reply. " +
 				"Answer a simple question yourself."),
 			// Nothing here says that the researcher is remote.
-			ai.WithUse(&middlewarex.Agents{
-				Agents: []aix.AgentRef{researcher.Ref()},
+			genkit.WithUse(&middlewarex.Agents{
+				Agents: []genkitx.AgentRef{researcher.Ref()},
 				Async:  true,
 			}),
 			// Launch, wait, and answer are three tool rounds at least.
-			ai.WithMaxTurns(10),
+			genkit.WithMaxTurns(10),
 		},
-		aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+		genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 	)
 
 	// Mount only the orchestrator; the researcher runs on its own service.

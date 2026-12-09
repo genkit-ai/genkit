@@ -29,7 +29,6 @@ import (
     "context"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
     "github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 )
 
@@ -43,7 +42,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain reinforcement learning."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain reinforcement learning."))
 ```
 
 Grok's `reasoning_content` output is returned as Genkit reasoning parts and is
@@ -57,7 +56,7 @@ resolves on demand, and the `Models` field describes or corrects any model,
 curated or not:
 
 ```go
-plugin := &xai.XAI{Models: map[string]ai.ModelOptions{
+plugin := &xai.XAI{Models: map[string]genkit.ModelOptions{
     "grok-5": {Label: "Grok 5", Supports: &compat_oai.Multimodal},
 }}
 ```
@@ -73,10 +72,10 @@ its own controls (`reasoningEffort`, `serviceTier`, `promptCacheKey`).
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
+    genkit.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
         ReasoningEffort: xai.ReasoningEffortHigh,
     })),
-    ai.WithPrompt("Work through this step by step."),
+    genkit.WithPrompt("Work through this step by step."),
 )
 ```
 

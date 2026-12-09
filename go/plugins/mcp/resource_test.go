@@ -18,16 +18,16 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // TestMCPTemplateTranslation tests the translation of MCP ResourceTemplate
-// objects to Genkit ai.Resource objects.
+// objects to Genkit genkit.Resource objects.
 //
 // This test validates:
 // 1. Template string extraction from MCP ResourceTemplate objects
-// 2. Working Genkit ai.Resource objects
+// 2. Working Genkit genkit.Resource objects
 // 3. URI pattern matching with extracted templates
 // 4. Variable extraction from matched URIs
 //
@@ -269,7 +269,7 @@ func TestMCPTemplateEdgeCases(t *testing.T) {
 			}
 
 			// Test the MCP → Genkit translation step
-			var resource *ai.Resource
+			var resource *genkit.Resource
 			var err error
 
 			if templateErr != nil {

@@ -22,7 +22,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/ollama"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // WeatherInput defines the input structure for the weather tool
@@ -69,22 +68,22 @@ func main() {
 	)
 
 	// Create system message
-	systemMsg := ai.NewSystemTextMessage(
+	systemMsg := genkit.NewSystemTextMessage(
 		"You are a helpful assistant that can look up weather. " +
 			"When providing weather information, use the appropriate tool.")
 
 	// Create user message
-	userMsg := ai.NewUserTextMessage("I'd like to know the weather in Tokyo.")
+	userMsg := genkit.NewUserTextMessage("I'd like to know the weather in Tokyo.")
 
 	// Generate response with tools
 	fmt.Println("Generating response with weather tool...")
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(model),
-		ai.WithMessages(systemMsg, userMsg),
-		ai.WithTools(weatherTool),
-		ai.WithToolChoice(ai.ToolChoiceAuto),
-		ai.WithConfig(&ollama.GenerateContentConfig{
+		genkit.WithModel(model),
+		genkit.WithMessages(systemMsg, userMsg),
+		genkit.WithTools(weatherTool),
+		genkit.WithToolChoice(genkit.ToolChoiceAuto),
+		genkit.WithConfig(&ollama.GenerateContentConfig{
 			Temperature: ollama.Ptr(0.5),
 		}),
 	)

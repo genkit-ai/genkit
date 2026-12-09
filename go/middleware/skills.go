@@ -32,9 +32,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/goccy/go-yaml"
 )
 
@@ -145,9 +145,9 @@ const skillAlreadyLoadedStub = "Skill %q is already loaded in this conversation;
 // Usage:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithModel(m),
-//	    ai.WithPrompt("use the python skill to compute ..."),
-//	    ai.WithUse(&middleware.Skills{SkillPaths: []string{"skills"}}),
+//	    genkit.WithModel(m),
+//	    genkit.WithPrompt("use the python skill to compute ..."),
+//	    genkit.WithUse(&middleware.Skills{SkillPaths: []string{"skills"}}),
 //	)
 type Skills struct {
 	// SkillPaths lists directories that are scanned for skills. Each direct
@@ -204,7 +204,7 @@ type Skills struct {
 	//	//go:embed skills
 	//	var skillsFS embed.FS
 	//
-	//	ai.WithUse(&middleware.Skills{SkillFS: skillsFS})
+	//	genkit.WithUse(&middleware.Skills{SkillFS: skillsFS})
 	//
 	// SkillPaths are then slash-separated paths inside SkillFS, and the
 	// defaults apply unchanged. A go:embed pattern that names a directory
@@ -255,21 +255,21 @@ type skillFrontmatter struct {
 	Description string `yaml:"description"`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (s Skills) Name() string { return provider + "/skills" }
 
-// New scans the configured skill paths and returns the [ai.Hooks] that inject
+// New scans the configured skill paths and returns the [genkit.Hooks] that inject
 // the skills catalog and expose the skill tools. Scanning happens once per
-// [ai.Generate] call, so WrapGenerate and the tools agree on one skill set and
+// [genkit.Generate] call, so WrapGenerate and the tools agree on one skill set and
 // an edited SKILL.md takes effect on the next call.
 //
 // A skill tool with nothing to load is not registered, as the specification
 // requires. Unreadable paths, malformed frontmatter, and oversized files are
 // logged and skipped rather than reported as errors.
-func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
+func (s Skills) New(ctx context.Context) (*genkit.Hooks, error) {
 	info := scanSkills(ctx, s.store(), s.paths(), len(s.SkillPaths) > 0, s.Preload)
 	if len(info) == 0 {
-		return &ai.Hooks{}, nil
+		return &genkit.Hooks{}, nil
 	}
 	logger.Debug(ctx, "skills middleware scanned", "skills", sortedNames(info))
 
@@ -284,7 +284,7 @@ func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
 	loadable := loadableNames(info, preload)
 	catalog := s.buildSkillsPrompt(info, loadable)
 
-	var tools []ai.AnyTool
+	var tools []genkit.AnyTool
 	if len(loadable) > 0 {
 		tools = append(tools, s.newUseSkillTool(info, act, available))
 	}
@@ -296,7 +296,7 @@ func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
 		toolSet[t.Name()] = true
 	}
 
-	wrapGenerate := func(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+	wrapGenerate := func(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 		// Inject first, then read the activation set back out of the result:
 		// a preloaded skill marks itself through the metadata on the part that
 		// carries it.
@@ -310,7 +310,7 @@ func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
 	// rather than in the handler: input decoding and schema validation run
 	// inside the tool action, which the hook chain wraps, so a malformed call
 	// never reaches a handler at all.
-	wrapTool := func(ctx context.Context, params *ai.ToolParams, next ai.ToolNext) (*ai.MultipartToolResponse, error) {
+	wrapTool := func(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
 		if !toolSet[params.Tool.Name()] {
 			return next(ctx, params)
 		}
@@ -318,7 +318,7 @@ func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
 		if err == nil {
 			return resp, nil
 		}
-		if isInterrupt, _ := ai.IsToolInterruptError(err); isInterrupt {
+		if isInterrupt, _ := genkit.IsToolInterruptError(err); isInterrupt {
 			return nil, err
 		}
 		logger.Debug(ctx, "skills tool failed, reporting to the model",
@@ -332,10 +332,10 @@ func (s Skills) New(ctx context.Context) (*ai.Hooks, error) {
 		if params.Tool.Name() == s.toolName(SkillToolName) {
 			msg += " " + available
 		}
-		return &ai.MultipartToolResponse{Output: msg}, nil
+		return &genkit.MultipartToolResponse{Output: msg}, nil
 	}
 
-	return &ai.Hooks{
+	return &genkit.Hooks{
 		Tools:        tools,
 		WrapGenerate: wrapGenerate,
 		WrapTool:     wrapTool,
@@ -392,8 +392,8 @@ func (s *Skills) resolvePreload(ctx context.Context, info map[string]skillInfo) 
 // A response that carries a skill's instructions is stamped with the
 // activation metadata; the stubs for an unknown or already loaded skill are
 // not.
-func (s *Skills) newUseSkillTool(info map[string]skillInfo, act *activationSet, available string) ai.AnyTool {
-	return ai.NewTool(
+func (s *Skills) newUseSkillTool(info map[string]skillInfo, act *activationSet, available string) genkit.AnyTool {
+	return genkit.NewTool(
 		s.toolName(SkillToolName),
 		"Load a skill's instructions by name.",
 		func(ctx context.Context, in useSkillInput) (string, error) {
@@ -475,7 +475,7 @@ func (a *activationSet) claim(name string) (bool, func()) {
 
 // reset rebuilds the set from a turn's messages, so it can never report a
 // skill as loaded after context management has dropped the part carrying it.
-func (a *activationSet) reset(msgs []*ai.Message) {
+func (a *activationSet) reset(msgs []*genkit.Message) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.loaded = activatedSkills(msgs, a.tool)
@@ -537,8 +537,8 @@ type readSkillFileInput struct {
 
 // newReadSkillFileTool builds the tier-3 resource reader. Each read is confined
 // to the one skill's directory; see [skillStore.readResource].
-func (s *Skills) newReadSkillFileTool(info map[string]skillInfo, available string) ai.AnyTool {
-	return ai.NewTool(
+func (s *Skills) newReadSkillFileTool(info map[string]skillInfo, available string) genkit.AnyTool {
+	return genkit.NewTool(
 		s.toolName(SkillResourceToolName),
 		"Read a file bundled inside a skill directory, such as a reference document or a script.",
 		func(_ context.Context, in readSkillFileInput) (string, error) {
@@ -1319,7 +1319,7 @@ func linksToRegularFile(root fs.FS, rel string, d fs.DirEntry) bool {
 // context management has dropped the part carrying it. Two instances can each
 // hold a skill of the same name from different directories, so a part loaded
 // by the other instance does not count.
-func activatedSkills(msgs []*ai.Message, tool string) map[string]bool {
+func activatedSkills(msgs []*genkit.Message, tool string) map[string]bool {
 	activated := map[string]bool{}
 	for _, msg := range msgs {
 		if msg == nil {
@@ -1344,9 +1344,9 @@ func activatedSkills(msgs []*ai.Message, tool string) map[string]bool {
 // second copy; preloaded parts are recognized by their activation metadata. A
 // preload is rendered only when its part is missing, which after the first
 // turn it rarely is, so its resource listing is not rebuilt on every turn.
-func (s *Skills) injectSkills(ctx context.Context, req *ai.ModelRequest, catalog string, preload map[string]skillInfo) *ai.ModelRequest {
+func (s *Skills) injectSkills(ctx context.Context, req *genkit.ModelRequest, catalog string, preload map[string]skillInfo) *genkit.ModelRequest {
 	newReq := *req
-	newReq.Messages = append([]*ai.Message(nil), req.Messages...)
+	newReq.Messages = append([]*genkit.Message(nil), req.Messages...)
 
 	if catalog != "" {
 		s.injectCatalogPart(&newReq, catalog)
@@ -1356,13 +1356,13 @@ func (s *Skills) injectSkills(ctx context.Context, req *ai.ModelRequest, catalog
 	}
 
 	present := activatedSkills(newReq.Messages, s.toolName(SkillToolName))
-	var parts []*ai.Part
+	var parts []*genkit.Part
 	for _, name := range slices.Sorted(maps.Keys(preload)) {
 		if present[name] {
 			continue
 		}
 		si := preload[name]
-		p := ai.NewTextPart(s.skillContent(ctx, si, si.body))
+		p := genkit.NewTextPart(s.skillContent(ctx, si, si.body))
 		p.Metadata = s.activationMetadata(name)
 		parts = append(parts, p)
 	}
@@ -1374,7 +1374,7 @@ func (s *Skills) injectSkills(ctx context.Context, req *ai.ModelRequest, catalog
 
 // injectCatalogPart places catalog in this middleware's marked part, replacing
 // an existing one in place, or adding a new part when there is none.
-func (s *Skills) injectCatalogPart(req *ai.ModelRequest, catalog string) {
+func (s *Skills) injectCatalogPart(req *genkit.ModelRequest, catalog string) {
 	tool := s.toolName(SkillToolName)
 	for i, msg := range req.Messages {
 		if msg == nil {
@@ -1398,9 +1398,9 @@ func (s *Skills) injectCatalogPart(req *ai.ModelRequest, catalog string) {
 
 // appendToSystemMessage adds parts to the request's system message, creating
 // one at the front of the conversation when there is none.
-func appendToSystemMessage(req *ai.ModelRequest, parts ...*ai.Part) {
+func appendToSystemMessage(req *genkit.ModelRequest, parts ...*genkit.Part) {
 	for i, msg := range req.Messages {
-		if msg == nil || msg.Role != ai.RoleSystem {
+		if msg == nil || msg.Role != genkit.RoleSystem {
 			continue
 		}
 		msgCopy := msg.Clone()
@@ -1408,12 +1408,12 @@ func appendToSystemMessage(req *ai.ModelRequest, parts ...*ai.Part) {
 		req.Messages[i] = msgCopy
 		return
 	}
-	req.Messages = append([]*ai.Message{ai.NewSystemMessage(parts...)}, req.Messages...)
+	req.Messages = append([]*genkit.Message{genkit.NewSystemMessage(parts...)}, req.Messages...)
 }
 
 // isCatalogPart reports whether part is the skills catalog of the instance
 // whose activation tool is named tool.
-func isCatalogPart(part *ai.Part, tool string) bool {
+func isCatalogPart(part *genkit.Part, tool string) bool {
 	marked, _ := part.Metadata[skillsMarker].(bool)
 	return marked && ownsPart(part.Metadata, tool)
 }
@@ -1434,8 +1434,8 @@ func ownsPart(meta map[string]any, tool string) bool {
 }
 
 // newSkillsPart builds the text part that carries the skills catalog.
-func (s *Skills) newSkillsPart(text string) *ai.Part {
-	p := ai.NewTextPart(text)
+func (s *Skills) newSkillsPart(text string) *genkit.Part {
+	p := genkit.NewTextPart(text)
 	p.Metadata = map[string]any{
 		skillsMarker:          true,
 		skillsToolMetadataKey: s.toolName(SkillToolName),
