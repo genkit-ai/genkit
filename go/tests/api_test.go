@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -75,40 +76,78 @@ func TestReflectionAPI(t *testing.T) {
 		}
 		t.Run(file.App, func(t *testing.T) {
 			binPath := buildGenkitApp(t, file.App)
-			port := freePort(t)
-			baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-			// Start the runtime timeout only after compilation succeeds so slow
-			// parallel -race builds in CI do not exhaust the app budget.
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			wait, err := startGenkitApp(ctx, binPath, port)
-			if err != nil {
-				cancel()
-				t.Fatal(err)
-			}
-			t.Log("started app")
-			defer func() {
-				cancel()
-				err := wait()
-				t.Logf("wait returned %v", err)
-			}()
-			for {
-				res, err := http.Get(baseURL + "/api/__health")
-				if err == nil {
-					_ = res.Body.Close()
-					break
-				}
-				select {
-				case <-ctx.Done():
-					t.Fatalf("app did not become ready on %s: %v", baseURL, ctx.Err())
-				case <-time.After(50 * time.Millisecond):
-				}
-			}
+			baseURL := startReadyApp(t, binPath)
 			t.Log("app ready")
 			for _, test := range file.Tests {
 				runTest(t, baseURL, test)
 			}
 		})
+	}
+}
+
+// startReadyApp runs the compiled app on a free port, waits for its health
+// endpoint, and stops it when t ends. freePort releases its listener before
+// the app binds, so another process can take the port first; the app then
+// fails to start and exits, and the start is retried on a new port.
+func startReadyApp(t *testing.T, binPath string) string {
+	t.Helper()
+	const attempts = 3
+	var lastErr error
+	for range attempts {
+		port := freePort(t)
+		baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+		// Start the runtime timeout only after compilation succeeds so slow
+		// parallel -race builds in CI do not exhaust the app budget.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		exited, err := startGenkitApp(ctx, binPath, port)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		err = waitReady(ctx, baseURL, exited)
+		if err == nil {
+			t.Cleanup(func() {
+				cancel()
+				t.Logf("app exited: %v", <-exited)
+			})
+			return baseURL
+		}
+		cancel()
+		if !errors.Is(err, errAppExited) {
+			t.Logf("app exited: %v", <-exited)
+			t.Fatalf("app did not become ready on %s: %v", baseURL, err)
+		}
+		lastErr = err
+		t.Logf("app on %s exited before becoming ready, retrying on a new port: %v", baseURL, err)
+	}
+	t.Fatalf("app did not start after %d attempts: %v", attempts, lastErr)
+	return ""
+}
+
+var errAppExited = errors.New("app exited")
+
+// waitReady polls the app's health endpoint until it answers 200, the app
+// exits, or ctx ends. Each probe is bound to ctx so a server that accepts
+// but never answers cannot outlast the startup budget.
+func waitReady(ctx context.Context, baseURL string, exited <-chan error) error {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/__health", nil)
+		if err != nil {
+			return err
+		}
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		select {
+		case err := <-exited:
+			return fmt.Errorf("%w: %v", errAppExited, err)
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
@@ -167,7 +206,9 @@ func buildGenkitApp(t *testing.T, dir string) string {
 	return binPath
 }
 
-func startGenkitApp(ctx context.Context, binPath string, port int) (func() error, error) {
+// startGenkitApp starts the app and returns a channel that receives its exit
+// error once the process ends.
+func startGenkitApp(ctx context.Context, binPath string, port int) (<-chan error, error) {
 	cmd := exec.CommandContext(ctx, binPath)
 	cmd.Dir = filepath.Dir(binPath)
 	cmd.Env = append(os.Environ(), "GENKIT_ENV=dev", fmt.Sprintf("GENKIT_REFLECTION_PORT=%d", port))
@@ -177,7 +218,9 @@ func startGenkitApp(ctx context.Context, binPath string, port int) (func() error
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return cmd.Wait, nil
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	return exited, nil
 }
 
 func compare(got, want any) []string {
