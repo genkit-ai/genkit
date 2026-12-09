@@ -21,12 +21,16 @@ import {
   ChatCompletionCommonConfigSchema,
   compatOaiModelRef,
 } from '../model.js';
-import { lookup, toModelName } from '../utils.js';
+import { toModelName } from '../utils.js';
+import { CHAT_NO_TOOLS_MODELS } from './transport-data.js';
+import { OPENAI_TRANSPORTS } from './transport.js';
 
 /** Config keys that OpenAI models declare on both APIs. */
 export const OPENAI_SHARED_CONFIG_SHAPE = {
   store: z.boolean().optional(),
   strict: z.boolean().optional(),
+  /** The API to send the request over; see the plugin README. */
+  transport: z.enum(OPENAI_TRANSPORTS).optional(),
 };
 
 /** OpenAI Custom configuration schema. */
@@ -58,7 +62,8 @@ type ToolsSupport = 'always' | 'effortNone' | 'never';
 interface GptModelSpec {
   /** Capabilities other than `tools` and `toolChoice`, which `gptModelInfo` sets. */
   supports: Omit<NonNullable<ModelInfo['supports']>, 'tools' | 'toolChoice'>;
-  tools: ToolsSupport;
+  /** Unset: `never` for the {@link CHAT_NO_TOOLS_MODELS}, else `always`. */
+  tools?: ToolsSupport;
   /**
    * Shutdown date (YYYY-MM-DD) of the model, or for an alias, of the snapshot
    * it resolves to. Sets stage 'deprecated'.
@@ -151,30 +156,36 @@ const GPT_MODEL_SPECS = {
   'gpt-5.6-luna': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
   'gpt-5.6-terra': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
   'gpt-5.6-sol': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-6-astra': { supports: CHAT_SUPPORTS, tools: 'never' },
+  'gpt-6-astra': { supports: CHAT_SUPPORTS },
   'gpt-6-sol': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
   'gpt-6-luna': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
-  'gpt-6.1-sol': { supports: CHAT_SUPPORTS, tools: 'never' },
+  'gpt-6.1-sol': { supports: CHAT_SUPPORTS },
   'gpt-6.1-terra': { supports: CHAT_SUPPORTS, tools: 'effortNone' },
 } as const satisfies Record<string, GptModelSpec>;
 
 type GptModelId = keyof typeof GPT_MODEL_SPECS;
 
-function gptModelInfo(spec: GptModelSpec): ModelInfo {
+function gptModelInfo(id: GptModelId): ModelInfo {
+  const spec: GptModelSpec = GPT_MODEL_SPECS[id];
+  const tools =
+    spec.tools ??
+    ((CHAT_NO_TOOLS_MODELS as readonly string[]).includes(id)
+      ? 'never'
+      : 'always');
   return {
     supports: {
       ...spec.supports,
-      tools: spec.tools !== 'never',
-      toolChoice: spec.tools !== 'never',
+      tools: tools !== 'never',
+      toolChoice: tools !== 'never',
     },
     ...(spec.shutdownDate ? { stage: 'deprecated' as const } : {}),
   };
 }
 
 export const SUPPORTED_GPT_MODELS = Object.fromEntries(
-  Object.entries(GPT_MODEL_SPECS).map(([id, spec]) => [
+  Object.keys(GPT_MODEL_SPECS).map((id) => [
     id,
-    openAIModelRef({ name: id, info: gptModelInfo(spec) }),
+    openAIModelRef({ name: id, info: gptModelInfo(id as GptModelId) }),
   ])
 ) as {
   [K in GptModelId]: ModelReference<typeof OpenAIChatCompletionConfigSchema>;
@@ -185,13 +196,14 @@ const SNAPSHOT_DATE_SUFFIX = /-\d{4}-\d{2}-\d{2}$/;
 /** Shut-down snapshots of catalogued aliases, which must not get live info. */
 const SHUT_DOWN_SNAPSHOTS: ReadonlySet<string> = new Set(['gpt-4o-2024-05-13']);
 
-function gptModelSpec(name: string): GptModelSpec | undefined {
+function gptModelId(name: string): GptModelId | undefined {
   const id = toModelName(name, 'openai');
-  const spec = lookup(GPT_MODEL_SPECS, id);
-  if (spec || SHUT_DOWN_SNAPSHOTS.has(id)) {
-    return spec;
-  }
-  return lookup(GPT_MODEL_SPECS, id.replace(SNAPSHOT_DATE_SUFFIX, ''));
+  const isId = (k: string): k is GptModelId =>
+    Object.hasOwn(GPT_MODEL_SPECS, k);
+  if (isId(id)) return id;
+  if (SHUT_DOWN_SNAPSHOTS.has(id)) return undefined;
+  const alias = id.replace(SNAPSHOT_DATE_SUFFIX, '');
+  return isId(alias) ? alias : undefined;
 }
 
 /**
@@ -203,6 +215,6 @@ export function gptModelRef(
   name: string,
   config?: z.infer<typeof OpenAIChatCompletionConfigSchema>
 ): ModelReference<typeof OpenAIChatCompletionConfigSchema> {
-  const spec = gptModelSpec(name);
-  return openAIModelRef({ name, info: spec && gptModelInfo(spec), config });
+  const id = gptModelId(name);
+  return openAIModelRef({ name, info: id && gptModelInfo(id), config });
 }

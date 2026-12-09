@@ -22,7 +22,7 @@ import {
   z,
   type ActionMetadata,
 } from 'genkit';
-import { modelRef, type GenerateRequest } from 'genkit/model';
+import { modelRef, type GenerateRequest, type ModelInfo } from 'genkit/model';
 import type OpenAI from 'openai';
 import type { Fetch } from 'openai/core';
 import 'openai/shims/web';
@@ -37,6 +37,10 @@ import {
   openAIImageModelRef,
 } from '../src/openai/dalle.js';
 import {
+  OpenAIDualTransportConfigSchema,
+  dualTransportInfo,
+} from '../src/openai/dual-transport.js';
+import {
   SUPPORTED_EMBEDDING_MODELS,
   TextEmbeddingConfigSchema,
 } from '../src/openai/embedder.js';
@@ -47,7 +51,7 @@ import {
   openAIModelRef,
 } from '../src/openai/gpt.js';
 import { openAI } from '../src/openai/index.js';
-import { openAIResponsesModelRef } from '../src/openai/responses.js';
+import { RESPONSES_MODEL_INFO } from '../src/openai/responses.js';
 import {
   SUPPORTED_STT_MODELS,
   openAITranscriptionModelRef,
@@ -430,30 +434,24 @@ describe('openAI listActions', () => {
     return actions.find((a) => a.name === id || a.name === `openai/${id}`);
   }
 
-  function chatMetadata(id: string) {
-    const ref = gptModelRef(id);
+  function textModelMetadata(id: string, catalogInfo: ModelInfo) {
     return modelActionMetadata({
-      name: ref.name,
-      info: ref.info,
-      configSchema: ref.configSchema,
+      name: `openai/${id}`,
+      info: dualTransportInfo(catalogInfo),
+      configSchema: OpenAIDualTransportConfigSchema,
     });
   }
 
   it.each(LISTING_FIXTURE.chat)('lists %s as a chat model', async (id) => {
     const action = findAction(await listActions(), id);
-    expect(action).toEqual(chatMetadata(id));
+    expect(action).toEqual(textModelMetadata(id, gptModelRef(id).info!));
   });
 
   it.each(LISTING_FIXTURE.responses)(
     'lists %s as a Responses model',
     async (id) => {
-      const ref = openAIResponsesModelRef({ name: id });
       expect(findAction(await listActions(), id)).toEqual(
-        modelActionMetadata({
-          name: ref.name,
-          info: ref.info,
-          configSchema: ref.configSchema,
-        })
+        textModelMetadata(id, RESPONSES_MODEL_INFO)
       );
     }
   );
@@ -529,15 +527,11 @@ describe('openAI listActions', () => {
     }
   );
 
-  it('advertises tools for every chat id except the never-tools models', async () => {
+  it('advertises tools for every chat id, as the Responses API takes them', async () => {
     const actions = await listActions();
-    const noTools: string[] = LISTING_FIXTURE.tools.never_on_chat_completions;
     for (const id of LISTING_FIXTURE.chat) {
       const supports = findAction(actions, id)?.metadata?.model?.supports;
-      expect({ id, tools: supports?.tools }).toEqual({
-        id,
-        tools: !noTools.includes(id),
-      });
+      expect({ id, tools: supports?.tools }).toEqual({ id, tools: true });
     }
   });
 
@@ -557,7 +551,7 @@ describe('openAI listActions', () => {
       }).toEqual({
         snapshot,
         stage: SUPPORTED_GPT_MODELS[alias].info?.stage,
-        supports: SUPPORTED_GPT_MODELS[alias].info?.supports,
+        supports: dualTransportInfo(SUPPORTED_GPT_MODELS[alias].info!).supports,
       });
     }
     expect(
@@ -573,7 +567,7 @@ describe('openAI resolve', () => {
       '/model/openai/gpt-4o-2024-08-06'
     );
     expect(action?.__action.metadata?.model?.supports).toEqual(
-      SUPPORTED_GPT_MODELS['gpt-4o'].info?.supports
+      dualTransportInfo(SUPPORTED_GPT_MODELS['gpt-4o'].info!).supports
     );
   });
 
@@ -586,7 +580,7 @@ describe('openAI resolve', () => {
     const ai = genkit({ plugins: [openAI({ apiKey: 'test-key' })] });
     const action = await ai.registry.lookupAction(`/model/openai/${id}`);
     expect(action?.__action.metadata?.model?.supports).toEqual(
-      gptModelRef(id).info?.supports
+      dualTransportInfo(gptModelRef(id).info!).supports
     );
   });
 });

@@ -51,3 +51,14 @@ export const RESPONSES_NON_STREAMING_MODELS = [
   'o1-pro',
   'o3-pro',
 ] as const satisfies readonly (typeof RESPONSES_ONLY_MODELS)[number][];
+
+/**
+ * Models served over both APIs that take function tools on the Responses API
+ * but not on Chat Completions. Exact ids only.
+ */
+export const CHAT_NO_TOOLS_MODELS = [
+  'gpt-6-astra',
+  'gpt-6.1-sol',
+  'gpt-6-astra-healthcare',
+  'gpt-6.1-sol-healthcare',
+] as const;
