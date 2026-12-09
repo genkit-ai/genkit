@@ -31,6 +31,7 @@ then
 fi
 
 # import bump_version script
+KEEP_PRE_V1=true
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 . $SCRIPT_DIR/bump_version.sh
 
@@ -39,7 +40,8 @@ COMMIT_MSG="chore: JS version bump$NEWLINE$NEWLINE"
 # core packages
 bump_version js/genkit genkit
 
-# plugins
+# plugins (0.x packages stay on 0.x during major/premajor bumps unless given
+# `--floor X.Y.Z`, e.g. `bump_version js/plugins/otel @genkit-ai/otel otel-v --floor 1.0.0`)
 bump_version js/plugins/firebase @genkit-ai/firebase firebase-v
 bump_version js/plugins/google-cloud @genkit-ai/google-cloud google-cloud-v
 bump_version js/plugins/ollama genkitx-ollama
