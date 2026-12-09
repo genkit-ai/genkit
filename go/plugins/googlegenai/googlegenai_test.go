@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -369,11 +370,12 @@ func TestClient_RequiresInit(t *testing.T) {
 	}
 }
 
-// TestGoogleAI_ConcurrentGenerate sends parallel Generate requests through one
-// shared GoogleAI plugin instance to verify thread safety and response isolation
-// across both Interactions and generateContent wire paths.
+// TestGoogleAI_ConcurrentGenerate sends parallel Generate requests through
+// shared GoogleAI plugin instances to verify thread safety and response
+// isolation across both the Interactions and generateContent wire paths.
 func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 	t.Parallel()
+	var interactionsHits, genContentHits atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -407,17 +409,24 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(r.URL.Path, "interactions") {
+			interactionsHits.Add(1)
 			resp, _ := json.Marshal(map[string]any{
 				"id":     "int-" + prompt,
 				"status": "completed",
-				"outputs": []map[string]any{
-					{"type": "text", "text": "echo:" + prompt},
+				"steps": []map[string]any{
+					{
+						"type": "model_output",
+						"content": []map[string]any{
+							{"type": "text", "text": "echo:" + prompt},
+						},
+					},
 				},
 				"usage": map[string]any{"total_input_tokens": 1, "total_output_tokens": 1, "total_tokens": 2},
 			})
 			_, _ = w.Write(resp)
 			return
 		}
+		genContentHits.Add(1)
 		resp, _ := json.Marshal(map[string]any{
 			"candidates": []map[string]any{{
 				"content":      map[string]any{"role": "model", "parts": []map[string]any{{"text": "echo:" + prompt}}},
@@ -428,14 +437,24 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	g := genkit.MustInit(t.Context(),
+	gInteractions := genkit.MustInit(t.Context(),
 		genkit.WithPlugins(&googlegenai.GoogleAI{
 			APIKey:     "test-key",
 			BaseURL:    srv.URL,
 			HTTPClient: srv.Client(),
 		}),
 	)
-	t.Cleanup(func() { _ = g.Close() })
+	t.Cleanup(func() { _ = gInteractions.Close() })
+
+	gGenContent := genkit.MustInit(t.Context(),
+		genkit.WithPlugins(&googlegenai.GoogleAI{
+			APIKey:             "test-key",
+			BaseURL:            srv.URL,
+			HTTPClient:         srv.Client(),
+			UseGenerateContent: true,
+		}),
+	)
+	t.Cleanup(func() { _ = gGenContent.Close() })
 
 	const workers = 16
 	start := make(chan struct{})
@@ -446,9 +465,13 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			<-start
+			g := gInteractions
+			if id%2 == 1 {
+				g = gGenContent
+			}
 			tag := fmt.Sprintf("g-%d", id)
 			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModelName("googleai/gemini-2.5-flash"),
+				genkit.WithModelName("googleai/gemini-flash-latest"),
 				genkit.WithPrompt(tag),
 			)
 			if err != nil {
@@ -465,5 +488,11 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Error(err)
+	}
+	if got := interactionsHits.Load(); got != workers/2 {
+		t.Errorf("interactions hits = %d, want %d", got, workers/2)
+	}
+	if got := genContentHits.Load(); got != workers/2 {
+		t.Errorf("generateContent hits = %d, want %d", got, workers/2)
 	}
 }
