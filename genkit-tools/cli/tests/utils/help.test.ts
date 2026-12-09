@@ -16,7 +16,7 @@
 
 import { Command, Option } from 'commander';
 import { stripVTControlCharacters } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   GenkitHelp,
   applyHelpConfig,
@@ -233,29 +233,43 @@ describe('GenkitHelp', () => {
     );
   });
 
-  it('suppresses (default: false) on boolean flags while keeping other defaults and env metadata', () => {
+  it.each([
+    {
+      name: 'suppresses (default: false) on boolean flags',
+      option: new Option('--json', 'Output as JSON').default(false),
+      expected: 'Output as JSON',
+    },
+    {
+      name: 'keeps (default: true) on boolean flags',
+      option: new Option('--enabled', 'Enabled by default').default(true),
+      expected: 'Enabled by default (default: true)',
+    },
+    {
+      name: 'keeps string defaults',
+      option: new Option('--limit <n>', 'Max items').default('15'),
+      expected: 'Max items (default: "15")',
+    },
+    {
+      name: 'preserves env metadata when (default: false) is suppressed',
+      option: new Option('--verbose', 'Verbose output')
+        .default(false)
+        .env('VERBOSE'),
+      expected: 'Verbose output (env: VERBOSE)',
+    },
+    {
+      name: 'keeps explicit custom default descriptions on false defaults',
+      option: new Option('--custom', 'Custom default desc').default(
+        false,
+        'off'
+      ),
+      expected: 'Custom default desc (default: off)',
+    },
+  ])('$name', ({ option, expected }) => {
     const root = createConfiguredProgram();
-    const sub = root
-      .command('list')
-      .option('--json', 'Output as JSON', false)
-      .option('--enabled', 'Enabled by default', true)
-      .option('--limit <n>', 'Max items', '15')
-      .addOption(
-        new Option('--verbose', 'Verbose output').default(false).env('VERBOSE')
-      )
-      .addOption(
-        new Option('--custom', 'Custom default desc').default(false, 'off')
-      );
+    const sub = root.command('list').addOption(option);
     applyHelpConfig(root);
 
-    const output = sub.helpInformation();
-
-    expect(output).toMatch(/--json\s+Output as JSON\n/);
-    expect(output).toContain('Enabled by default (default: true)');
-    expect(output).toContain('Max items (default: "15")');
-    expect(output).toContain('Verbose output (env: VERBOSE)');
-    expect(output).not.toContain('(default: false)');
-    expect(output).toContain('Custom default desc (default: off)');
+    expect(sub.createHelp().optionDescription(option)).toBe(expected);
   });
 
   it('renders capitalized Show help for command in FLAGS even after optionsGroup', () => {
@@ -273,8 +287,7 @@ describe('GenkitHelp', () => {
       output.indexOf('\nEXPERIMENTAL FLAGS\n')
     );
 
-    expect(flagsSection).toContain('-h, --help');
-    expect(flagsSection).toContain('Show help for command');
+    expect(flagsSection).toMatch(/-h, --help\s+Show help for command/);
   });
 });
 
@@ -309,11 +322,17 @@ describe('formatUnknownCommand', () => {
 
     const output = formatUnknownCommand(trace, 'bogus');
 
-    expect(output).toContain("unknown command 'bogus' for 'genkit trace'");
-    expect(output).toContain('USAGE\n  genkit trace <subcommand> [flags]');
-    expect(output).toContain('AVAILABLE COMMANDS\n  help\n  list\n  view');
-    expect(output).not.toContain('secret');
-    expect(output).not.toContain('FLAGS');
+    expect(output).toBe(
+      "unknown command 'bogus' for 'genkit trace'\n" +
+        '\n' +
+        'USAGE\n' +
+        '  genkit trace <subcommand> [flags]\n' +
+        '\n' +
+        'AVAILABLE COMMANDS\n' +
+        '  help\n' +
+        '  list\n' +
+        '  view\n'
+    );
   });
 
   it('bolds headings when stderr color is enabled', () => {
@@ -321,10 +340,14 @@ describe('formatUnknownCommand', () => {
     root.command('start').description('Start dev mode');
     applyHelpConfig(root);
 
-    const output = formatUnknownCommand(root, 'bogus');
+    const boldHeadings = formatUnknownCommand(root, 'bogus')
+      .split('\n')
+      .filter((line) => line.startsWith('\x1b[1m'));
 
-    expect(output).toContain('\x1b[1mUSAGE\x1b[22m');
-    expect(output).toContain('\x1b[1mAVAILABLE COMMANDS\x1b[22m');
+    expect(boldHeadings).toEqual([
+      '\x1b[1mUSAGE\x1b[22m',
+      '\x1b[1mAVAILABLE COMMANDS\x1b[22m',
+    ]);
   });
 
   it.each([
@@ -342,6 +365,18 @@ describe('formatUnknownCommand', () => {
     expect(output).toContain(`Did you mean this?\n  ${expected}`);
   });
 
+  it('renders multiple tied suggestions in alphabetical order', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.command('docs:read').description('Read a doc');
+    root.command('docs:list').description('List docs');
+    root.command('start').description('Start dev mode');
+    applyHelpConfig(root);
+
+    expect(formatUnknownCommand(root, 'doc')).toContain(
+      'Did you mean this?\n  docs:list\n  docs:read\n'
+    );
+  });
+
   it('omits suggestions when no visible command is close', () => {
     const root = createConfiguredProgram({ hasColors: false });
     const trace = root.command('trace').description('Inspect traces');
@@ -351,5 +386,30 @@ describe('formatUnknownCommand', () => {
     expect(formatUnknownCommand(trace, 'zzzzz')).not.toContain(
       'Did you mean this?'
     );
+  });
+});
+
+describe('applyHelpConfig', () => {
+  it('deduplicates command:* listeners and routes unknown-command output through configureOutput.writeErr', () => {
+    const writeErr = vi.fn();
+    const exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation(() => undefined as never);
+    try {
+      const root = createConfiguredProgram({ hasColors: false });
+      root.configureOutput({ writeErr });
+      root.command('start').description('Start dev mode');
+
+      applyHelpConfig(root);
+      applyHelpConfig(root);
+      root.parse(['node', 'genkit', 'bogus']);
+
+      expect(writeErr).toHaveBeenCalledExactlyOnceWith(
+        formatUnknownCommand(root, 'bogus')
+      );
+      expect(exitSpy).toHaveBeenCalledExactlyOnceWith(1);
+    } finally {
+      exitSpy.mockRestore();
+    }
   });
 });
