@@ -25,6 +25,7 @@ import {
   z,
   type GenkitSchema,
 } from 'genkit';
+import type { ModelInfo } from 'genkit/model';
 import {
   type GenkitPluginInstance,
   type ResolvableAction,
@@ -43,17 +44,18 @@ import {
   ImageGenerationCommonConfigSchema,
 } from '../image.js';
 import { openAICompatible, PluginOptions } from '../index.js';
-import {
-  defineCompatOpenAIModel,
-  type InternalModelOptions,
-} from '../model.js';
+import { type InternalModelOptions } from '../model.js';
 import { lookup, toModelName } from '../utils.js';
 import {
   gptImage1RequestBuilder,
   openAIImageModelRef,
   SUPPORTED_IMAGE_MODELS,
 } from './dalle.js';
-import { defineOpenAIModel } from './dual-transport.js';
+import {
+  defineOpenAIModel,
+  dualTransportInfo,
+  OpenAIDualTransportConfigSchema,
+} from './dual-transport.js';
 import {
   SUPPORTED_EMBEDDING_MODELS,
   TextEmbeddingConfigSchema,
@@ -66,11 +68,14 @@ import {
 import {
   OpenAIResponsesConfigSchema,
   openAIResponsesModelRef,
+  RESPONSES_MODEL_INFO,
   SUPPORTED_RESPONSES_MODELS,
 } from './responses.js';
 import { openAITranscriptionModelRef, SUPPORTED_STT_MODELS } from './stt.js';
 import {
   isResponsesOnlyModelName,
+  parseTransport,
+  type OpenAITransport,
   type ResponsesOnlyModelName,
 } from './transport.js';
 import { openAISpeechModelRef, SUPPORTED_TTS_MODELS } from './tts.js';
@@ -81,10 +86,18 @@ import {
   WhisperConfigSchema,
 } from './whisper.js';
 
+/** Options of the OpenAI plugin. */
 export type OpenAIPluginOptions = Omit<
   PluginOptions,
   'name' | 'tokenCapField' | 'baseURL'
->;
+> & {
+  /**
+   * The API every text model of this plugin uses when the request config sets
+   * no `transport`. Unset: Responses-only models use `responses`, others
+   * `chat_completions`.
+   */
+  transport?: OpenAITransport;
+};
 
 const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /moderation/,
@@ -118,7 +131,35 @@ function isImageModelId(id: string): boolean {
   return id.includes('gpt-image-1') || id.includes('dall-e');
 }
 
-function createResolver(pluginOptions: PluginOptions & InternalModelOptions) {
+/**
+ * Catalog info of an OpenAI text model: its Chat Completions info, or the
+ * Responses API info for a Responses-only model.
+ */
+function catalogModelInfo(name: string): ModelInfo {
+  return isResponsesOnlyModelName(baseId(toModelName(name, 'openai')))
+    ? RESPONSES_MODEL_INFO
+    : (gptModelRef(name).info ?? {});
+}
+
+function defineTextModel(
+  name: string,
+  client: OpenAI,
+  pluginOptions: PluginOptions & InternalModelOptions,
+  pluginTransport: OpenAITransport | undefined
+) {
+  return defineOpenAIModel({
+    name,
+    client,
+    catalogInfo: catalogModelInfo,
+    pluginOptions,
+    pluginTransport,
+  });
+}
+
+function createResolver(
+  pluginOptions: PluginOptions & InternalModelOptions,
+  pluginTransport: OpenAITransport | undefined
+) {
   return async (client: OpenAI, actionType: ActionType, actionName: string) => {
     const base = baseId(actionName);
     if (actionType === 'embedder') {
@@ -161,23 +202,13 @@ function createResolver(pluginOptions: PluginOptions & InternalModelOptions) {
         pluginOptions,
         modelRef,
       });
-    } else if (
-      isResponsesOnlyModelName(baseId(toModelName(actionName, 'openai')))
-    ) {
-      return defineOpenAIModel({
-        name: actionName,
-        client,
-        pluginOptions,
-        modelRef: openAIResponsesModelRef({ name: actionName }),
-      });
     } else {
-      const modelRef = gptModelRef(actionName);
-      return defineCompatOpenAIModel({
-        name: modelRef.name,
+      return defineTextModel(
+        actionName,
         client,
         pluginOptions,
-        modelRef,
-      });
+        pluginTransport
+      );
     }
   };
 }
@@ -244,19 +275,11 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           info: modelRef.info,
           configSchema: modelRef.configSchema,
         });
-      } else if (isResponsesOnlyModelName(base)) {
-        const modelRef = openAIResponsesModelRef({ name: model.id });
-        return modelActionMetadata({
-          name: modelRef.name,
-          info: modelRef.info,
-          configSchema: modelRef.configSchema,
-        });
       } else {
-        const modelRef = gptModelRef(model.id);
         return modelActionMetadata({
-          name: modelRef.name,
-          info: modelRef.info,
-          configSchema: modelRef.configSchema,
+          name: `openai/${model.id}`,
+          info: dualTransportInfo(catalogModelInfo(model.id)),
+          configSchema: OpenAIDualTransportConfigSchema,
         });
       }
     })
@@ -266,13 +289,14 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
 export function openAIPlugin(
   options?: OpenAIPluginOptions
 ): GenkitPluginInstance {
-  // objectSchemaRoot and transportConfig are internal: they reach the models
-  // below through pluginOptions but are not public options.
+  const { transport, ...clientOptions } = options ?? {};
+  const pluginTransport = parseTransport(transport, 'plugin option');
+  // objectSchemaRoot is internal: it reaches the models below through
+  // pluginOptions but is not a public option.
   const pluginOptions = {
     name: 'openai',
-    ...options,
+    ...clientOptions,
     objectSchemaRoot: true,
-    transportConfig: true,
     tokenCapField: 'max_completion_tokens' as const,
   };
   return openAICompatible({
@@ -280,23 +304,11 @@ export function openAIPlugin(
     initializer: async (client) => {
       const models = [] as ResolvableAction[];
       models.push(
-        ...Object.values(SUPPORTED_GPT_MODELS).map((modelRef) =>
-          defineCompatOpenAIModel({
-            name: modelRef.name,
-            client,
-            pluginOptions,
-            modelRef,
-          })
-        )
-      );
-      models.push(
-        ...Object.values(SUPPORTED_RESPONSES_MODELS).map((modelRef) =>
-          defineOpenAIModel({
-            name: modelRef.name,
-            client,
-            pluginOptions,
-            modelRef,
-          })
+        ...[
+          ...Object.values(SUPPORTED_GPT_MODELS),
+          ...Object.values(SUPPORTED_RESPONSES_MODELS),
+        ].map((modelRef) =>
+          defineTextModel(modelRef.name, client, pluginOptions, pluginTransport)
         )
       );
       models.push(
@@ -354,7 +366,7 @@ export function openAIPlugin(
       );
       return models;
     },
-    resolver: createResolver(pluginOptions),
+    resolver: createResolver(pluginOptions, pluginTransport),
     listActions,
   });
 }
@@ -395,6 +407,14 @@ export type OpenAIPlugin = {
     config?: z.infer<typeof OpenAIChatCompletionConfigSchema>
   ): ModelReference<typeof OpenAIChatCompletionConfigSchema>;
   model(name: string, config?: any): ModelReference<GenkitSchema>;
+  /**
+   * A reference to an OpenAI text model that always uses the Responses API.
+   * It names the same action as `model(name)`.
+   */
+  responsesModel(
+    name: string,
+    config?: z.infer<typeof OpenAIResponsesConfigSchema>
+  ): ModelReference<typeof OpenAIResponsesConfigSchema>;
   embedder(
     name:
       | keyof typeof SUPPORTED_EMBEDDING_MODELS
@@ -435,6 +455,25 @@ const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
   }
   return gptModelRef(name, config);
 }) as OpenAIPlugin['model'];
+
+/** Keeps `transport: 'responses'` on refs that `withConfig` and `withVersion` build. */
+function pinResponsesTransport(
+  ref: ModelReference<typeof OpenAIResponsesConfigSchema>
+): ModelReference<typeof OpenAIResponsesConfigSchema> {
+  const { withConfig, withVersion } = ref;
+  ref.withConfig = (cfg) =>
+    pinResponsesTransport(withConfig({ ...cfg, transport: 'responses' }));
+  ref.withVersion = (version) => pinResponsesTransport(withVersion(version));
+  return ref;
+}
+
+const responsesModel: OpenAIPlugin['responsesModel'] = (name, config) =>
+  pinResponsesTransport(
+    openAIResponsesModelRef({
+      name,
+      config: { ...config, transport: 'responses' },
+    })
+  );
 
 const embedder = ((
   name: string,
@@ -479,6 +518,7 @@ const embedder = ((
  */
 export const openAI: OpenAIPlugin = Object.assign(openAIPlugin, {
   model,
+  responsesModel,
   embedder,
 });
 

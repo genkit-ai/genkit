@@ -28,6 +28,7 @@ import {
   isResponsesOnlyModelName,
   parseTransport,
   resolveTransport,
+  type OpenAITransport,
 } from '../src/openai/transport.js';
 
 const OPENAI = 'https://api.openai.com/v1';
@@ -73,10 +74,10 @@ describe('parseTransport', () => {
   });
 
   it.each(['Responses', 'auto', 'chat', '', 1])('rejects %p', (v) => {
-    expect(() => parseTransport(v, 'config')).toThrow(
+    expect(() => parseTransport(v, 'plugin option')).toThrow(
       expect.objectContaining({
         status: 'INVALID_ARGUMENT',
-        message: expect.stringContaining('(config)'),
+        message: expect.stringContaining('(plugin option)'),
       })
     );
   });
@@ -114,18 +115,36 @@ describe('defaultTransport', () => {
 });
 
 describe('resolveTransport', () => {
-  it.each([
-    [undefined, 'o3-pro', OPENAI, 'responses'],
-    ['chat_completions', 'o3-pro', OPENAI, 'chat_completions'],
-    ['responses', 'o3-pro', PROXY, 'responses'],
-    [undefined, 'o3-pro', PROXY, 'chat_completions'],
-    ['responses', 'gpt-5', OPENAI, 'responses'],
-    [null, 'gpt-5', OPENAI, 'chat_completions'],
+  it.each<
+    [
+      string | null | undefined,
+      OpenAITransport | undefined,
+      string,
+      string,
+      OpenAITransport,
+    ]
+  >([
+    [undefined, undefined, 'o3-pro', OPENAI, 'responses'],
+    ['chat_completions', undefined, 'o3-pro', OPENAI, 'chat_completions'],
+    ['responses', undefined, 'o3-pro', PROXY, 'responses'],
+    [undefined, undefined, 'o3-pro', PROXY, 'chat_completions'],
+    ['responses', undefined, 'gpt-5', OPENAI, 'responses'],
+    [null, undefined, 'gpt-5', OPENAI, 'chat_completions'],
+    [undefined, 'responses', 'gpt-5', OPENAI, 'responses'],
+    [undefined, 'responses', 'gpt-5', PROXY, 'responses'],
+    [undefined, 'chat_completions', 'o3-pro', OPENAI, 'chat_completions'],
+    ['chat_completions', 'responses', 'gpt-5', OPENAI, 'chat_completions'],
+    ['responses', 'chat_completions', 'gpt-5', OPENAI, 'responses'],
   ])(
-    'config %p on %s at %s -> %s',
-    (transport, modelName, baseURL, expected) => {
+    'config %p, plugin option %p, on %s at %s -> %s',
+    (transport, pluginTransport, modelName, baseURL, expected) => {
       expect(
-        resolveTransport({ config: { transport }, modelName, baseURL })
+        resolveTransport({
+          config: { transport },
+          pluginTransport,
+          modelName,
+          baseURL,
+        })
       ).toBe(expected);
     }
   );
@@ -134,6 +153,7 @@ describe('resolveTransport', () => {
     expect(() =>
       resolveTransport({
         config: { transport: 'Responses' },
+        pluginTransport: undefined,
         modelName: 'o3-pro',
         baseURL: OPENAI,
       })
