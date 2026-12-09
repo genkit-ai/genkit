@@ -14,16 +14,9 @@
  * limitations under the License.
  */
 
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelRun } from '../../../src/commands/model/run.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
@@ -42,7 +35,7 @@ describe('model run command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
     modelRun.args = [];
     modelRun.setOptionValue('stream', false);
     modelRun.setOptionValue('batch', undefined);
@@ -67,13 +60,13 @@ describe('model run command', () => {
       telemetry: { traceId: 'trace-model-1' },
     });
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action({ runAction } as any);
+      await action({ runAction } as unknown as BaseRuntimeManager);
     });
 
     await modelRun.parseAsync([
       'node',
       'run',
-      'googleai/gemini-2.5-flash',
+      'googleai/gemini-4-hydrogen',
       '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}',
       '--json',
       '--fields',
@@ -82,7 +75,7 @@ describe('model run command', () => {
 
     expect(runAction).toHaveBeenCalledWith(
       {
-        key: '/model/googleai/gemini-2.5-flash',
+        key: '/model/googleai/gemini-4-hydrogen',
         input: {
           messages: [{ role: 'user', content: [{ text: 'Hello' }] }],
         },
@@ -95,7 +88,7 @@ describe('model run command', () => {
       '/mock/project/root',
       expect.any(Function),
       expect.objectContaining({
-        waitForActionKeys: ['/model/googleai/gemini-2.5-flash'],
+        waitForActionKeys: ['/model/googleai/gemini-4-hydrogen'],
       })
     );
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(

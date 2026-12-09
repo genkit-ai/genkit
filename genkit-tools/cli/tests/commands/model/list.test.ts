@@ -14,16 +14,9 @@
  * limitations under the License.
  */
 
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelList } from '../../../src/commands/model/list.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
@@ -49,9 +42,9 @@ describe('model list command', () => {
     modelList.setOptionValue('fields', undefined);
 
     mockManager = { listActions: vi.fn() };
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as any);
+      await action(mockManager as unknown as BaseRuntimeManager);
     });
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
@@ -64,12 +57,12 @@ describe('model list command', () => {
 
   it('lists registered models and their capabilities in a table', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-2.5-flash': makeAction({
-        key: '/model/googleai/gemini-2.5-flash',
-        name: 'googleai/gemini-2.5-flash',
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
         metadata: {
           model: {
-            label: 'Gemini 2.5 Flash',
+            label: 'Gemini 4 Hydrogen',
             supports: { multiturn: true, tools: true, media: true },
           },
         },
@@ -80,8 +73,8 @@ describe('model list command', () => {
     await modelList.parseAsync(['node', 'list']);
 
     const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
-    expect(tableOutput).toContain('googleai/gemini-2.5-flash');
-    expect(tableOutput).toContain('Gemini 2.5 Flash');
+    expect(tableOutput).toContain('googleai/gemini-4-hydrogen');
+    expect(tableOutput).toContain('Gemini 4 Hydrogen');
     expect(tableOutput).toContain('multiturn, tools, media');
     expect(tableOutput).not.toContain('myFlow');
     expect(output.writeStderr).toHaveBeenCalledWith(
@@ -91,12 +84,12 @@ describe('model list command', () => {
 
   it('supports --json with --fields projection', async () => {
     mockManager.listActions.mockResolvedValue({
-      '/model/googleai/gemini-2.5-flash': makeAction({
-        key: '/model/googleai/gemini-2.5-flash',
-        name: 'googleai/gemini-2.5-flash',
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
         metadata: {
           model: {
-            label: 'Gemini 2.5 Flash',
+            label: 'Gemini 4 Hydrogen',
             supports: { multiturn: true },
           },
         },
@@ -115,8 +108,8 @@ describe('model list command', () => {
       JSON.stringify(
         [
           {
-            name: 'googleai/gemini-2.5-flash',
-            label: 'Gemini 2.5 Flash',
+            name: 'googleai/gemini-4-hydrogen',
+            label: 'Gemini 4 Hydrogen',
             supports: { multiturn: true },
           },
         ],
@@ -127,15 +120,20 @@ describe('model list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
-  it('handles empty model lists for both human and --json output', async () => {
+  it('writes an empty-state message to stderr when no models exist', async () => {
     mockManager.listActions.mockResolvedValue({});
 
     await modelList.parseAsync(['node', 'list']);
+
     expect(output.writeStderr).toHaveBeenCalledWith('No models found.');
     expect(output.writeStdout).not.toHaveBeenCalled();
+  });
 
-    vi.clearAllMocks();
+  it('writes an empty JSON array when --json is set and no models exist', async () => {
+    mockManager.listActions.mockResolvedValue({});
+
     await modelList.parseAsync(['node', 'list', '--json']);
+
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
     expect(output.writeStderr).not.toHaveBeenCalled();
   });

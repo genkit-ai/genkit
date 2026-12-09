@@ -59,11 +59,10 @@ export function extractModelMetadata(action: Action): ExtractedModelMetadata {
   ) {
     extracted.supports = modelMeta['supports'];
   }
-  if (
-    isRecord(modelMeta['customOptions']) &&
-    Object.keys(modelMeta['customOptions']).length > 0
-  ) {
-    extracted.configSchema = modelMeta['customOptions'];
+  const rawConfigSchema =
+    modelMeta['customOptions'] ?? modelMeta['configSchema'];
+  if (isRecord(rawConfigSchema) && Object.keys(rawConfigSchema).length > 0) {
+    extracted.configSchema = rawConfigSchema;
   }
   return extracted;
 }
