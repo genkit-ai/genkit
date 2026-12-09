@@ -20,93 +20,156 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 )
 
 // NormalizeInput recursively traverses a data structure and performs normalization:
-// 1. Removes any fields with null values
-// 2. Converts instances of float64 into int64 or float64 based on the schema's "type" property
+//  1. Removes fields whose value is null, unless the schema says the field
+//     may be null, as a "null" type, a branch of anyOf or oneOf, or an enum or
+//     const of null does
+//  2. Converts instances of float64 into int64 or float64 based on the schema's "type" property
+//
+// References to the schema's own $defs or definitions are followed, and the
+// properties of every anyOf, oneOf and allOf branch are read, so a value is
+// normalized against whichever of them describe it.
 func NormalizeInput(data any, schema map[string]any) (any, error) {
+	n := normalizer{root: schema}
+	return n.normalize(data, n.expand(schema))
+}
+
+// normalizer carries the root schema, which references resolve against.
+type normalizer struct {
+	root map[string]any
+}
+
+func (n normalizer) normalize(data any, schemas []map[string]any) (any, error) {
 	if data == nil {
 		return data, nil
 	}
 
 	switch d := data.(type) {
 	case float64:
-		return convertFloat64(d, schema)
+		return convertFloat64(d, schemas)
 	case map[string]any:
-		return normalizeObjectInput(d, schema)
+		return n.normalizeObject(d, schemas)
 	case []any:
-		return normalizeArrayInput(d, schema)
+		return n.normalizeArray(d, schemas)
 	default:
 		return data, nil
 	}
 }
 
-// convertFloat64 converts a float64 to an int64 or float64 based on the schema's "type" property.
-func convertFloat64(f float64, schema map[string]any) (any, error) {
-	if schema == nil {
-		return f, nil // No schema specified, leave as float64
-	}
-	schemaType, ok := schema["type"].(string)
-	if !ok {
-		return f, nil // No type specified, leave as float64
-	}
-
-	switch schemaType {
-	case "integer":
-		// Convert float64 to int64 if it represents a whole number
-		if f == float64(int64(f)) {
-			return int64(f), nil
+// expand is schema with each reference resolved and each anyOf, oneOf and
+// allOf branch listed beside it, every one of them a schema the value may be
+// read against.
+func (n normalizer) expand(schema map[string]any) []map[string]any {
+	var out []map[string]any
+	seen := map[string]bool{}
+	var walk func(map[string]any)
+	walk = func(s map[string]any) {
+		if s == nil {
+			return
 		}
-		return nil, fmt.Errorf("cannot convert %f to integer: not a whole number", f)
-	case "number":
-		return f, nil // Already a float64
-	default:
-		return f, nil // Not a numeric type, leave as is
+		if ref, ok := s["$ref"].(string); ok {
+			if seen[ref] {
+				return
+			}
+			seen[ref] = true
+			walk(n.resolve(ref))
+		}
+		out = append(out, s)
+		for _, key := range []string{"anyOf", "oneOf", "allOf"} {
+			branches, _ := s[key].([]any)
+			for _, branch := range branches {
+				if b, ok := branch.(map[string]any); ok {
+					walk(b)
+				}
+			}
+		}
 	}
+	walk(schema)
+	return out
 }
 
-// normalizeObjectInput normalizes map values by removing null fields and converting JSON numbers.
-func normalizeObjectInput(obj map[string]any, schema map[string]any) (map[string]any, error) {
-	var props map[string]any
-	if schema != nil {
-		props, _ = schema["properties"].(map[string]any)
+// resolve is the definition a local reference names, or nil for any other.
+func (n normalizer) resolve(ref string) map[string]any {
+	for _, prefix := range []string{"#/$defs/", "#/definitions/"} {
+		if name, ok := strings.CutPrefix(ref, prefix); ok {
+			defs, _ := n.root[strings.Trim(prefix[1:], "/")].(map[string]any)
+			def, _ := defs[name].(map[string]any)
+			return def
+		}
 	}
+	return nil
+}
 
-	// If no schema or no properties, just remove null fields and normalize recursively
-	if schema == nil || props == nil {
-		newObj := make(map[string]any)
-		for k, v := range obj {
-			if v != nil {
-				normalized, err := NormalizeInput(v, nil)
-				if err != nil {
-					return nil, err
+// allowsNull reports whether any of schemas accepts null.
+func allowsNull(schemas []map[string]any) bool {
+	for _, s := range schemas {
+		switch t := s["type"].(type) {
+		case string:
+			if t == "null" {
+				return true
+			}
+		case []any:
+			for _, name := range t {
+				if name == "null" {
+					return true
 				}
-				newObj[k] = normalized
 			}
 		}
-		return newObj, nil
+		if enum, ok := s["enum"].([]any); ok && slices.Contains(enum, nil) {
+			return true
+		}
+		if c, ok := s["const"]; ok && c == nil {
+			return true
+		}
 	}
+	return false
+}
 
+// convertFloat64 converts a float64 to an int64 when the schemas describe an
+// integer and not a number.
+func convertFloat64(f float64, schemas []map[string]any) (any, error) {
+	integer := false
+	for _, s := range schemas {
+		switch s["type"] {
+		case "integer":
+			integer = true
+		case "number":
+			return f, nil
+		}
+	}
+	if !integer {
+		return f, nil
+	}
+	// Convert float64 to int64 if it represents a whole number
+	if f == float64(int64(f)) {
+		return int64(f), nil
+	}
+	return nil, fmt.Errorf("cannot convert %f to integer: not a whole number", f)
+}
+
+// normalizeObject normalizes map values by removing null fields the schemas
+// do not allow and converting JSON numbers.
+func (n normalizer) normalizeObject(obj map[string]any, schemas []map[string]any) (map[string]any, error) {
 	newObj := make(map[string]any)
 	for k, v := range obj {
-		// Skip null values - this removes the field entirely
-		if v == nil {
-			continue
-		}
-
-		propSchema, ok := props[k].(map[string]any)
-		if !ok {
-			// No schema for this property, just keep it if not null
-			normalized, err := NormalizeInput(v, nil)
-			if err != nil {
-				return nil, err
+		var props []map[string]any
+		for _, s := range schemas {
+			properties, _ := s["properties"].(map[string]any)
+			if prop, ok := properties[k].(map[string]any); ok {
+				props = append(props, n.expand(prop)...)
 			}
-			newObj[k] = normalized
+		}
+		if v == nil {
+			if allowsNull(props) {
+				newObj[k] = nil
+			}
 			continue
 		}
-
-		normalized, err := NormalizeInput(v, propSchema)
+		normalized, err := n.normalize(v, props)
 		if err != nil {
 			return nil, err
 		}
@@ -115,25 +178,17 @@ func normalizeObjectInput(obj map[string]any, schema map[string]any) (map[string
 	return newObj, nil
 }
 
-// normalizeArrayInput normalizes array values by converting JSON numbers and handling null elements.
-func normalizeArrayInput(arr []any, schema map[string]any) ([]any, error) {
-	items, ok := schema["items"].(map[string]any)
-	if !ok {
-		// No items schema, just normalize each element
-		newArr := make([]any, len(arr))
-		for i, v := range arr {
-			normalized, err := NormalizeInput(v, nil)
-			if err != nil {
-				return nil, err
-			}
-			newArr[i] = normalized
+// normalizeArray normalizes array values by converting JSON numbers and handling null elements.
+func (n normalizer) normalizeArray(arr []any, schemas []map[string]any) ([]any, error) {
+	var items []map[string]any
+	for _, s := range schemas {
+		if item, ok := s["items"].(map[string]any); ok {
+			items = append(items, n.expand(item)...)
 		}
-		return newArr, nil
 	}
-
 	newArr := make([]any, len(arr))
 	for i, v := range arr {
-		normalized, err := NormalizeInput(v, items)
+		normalized, err := n.normalize(v, items)
 		if err != nil {
 			return nil, err
 		}

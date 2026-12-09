@@ -247,3 +247,102 @@ func TestUnmarshalAndNormalize(t *testing.T) {
 		}
 	})
 }
+
+func TestNormalizeInputKeepsTheNullsTheSchemaAllows(t *testing.T) {
+	// A filter as a tool takes it: the operations are a union, the filter
+	// is shared through $defs, and a condition's value may be null.
+	schema := map[string]any{
+		"type": "object",
+		"$defs": map[string]any{
+			"Condition": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"comparison": map[string]any{"type": "string"},
+					"value": map[string]any{"anyOf": []any{
+						map[string]any{"type": "null"},
+						map[string]any{"type": "string"},
+					}},
+					"limit": map[string]any{"type": []any{"null", "integer"}},
+					"mode":  map[string]any{"enum": []any{"a", nil}},
+					"note":  map[string]any{"type": "string"},
+				},
+				"required": []any{"comparison", "value"},
+			},
+		},
+		"properties": map[string]any{
+			"operations": map[string]any{
+				"type": "array",
+				"items": map[string]any{"anyOf": []any{
+					map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"op": map[string]any{"const": "create"},
+							"conditions": map[string]any{
+								"type":  "array",
+								"items": map[string]any{"$ref": "#/$defs/Condition"},
+							},
+						},
+					},
+					map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"op": map[string]any{"const": "delete"},
+						},
+					},
+				}},
+			},
+		},
+	}
+	data := map[string]any{"operations": []any{map[string]any{
+		"op": "create",
+		"conditions": []any{map[string]any{
+			"comparison": "is_empty",
+			"value":      nil,
+			"limit":      nil,
+			"mode":       nil,
+			"note":       nil,
+		}},
+	}}}
+	want := map[string]any{"operations": []any{map[string]any{
+		"op": "create",
+		"conditions": []any{map[string]any{
+			"comparison": "is_empty",
+			"value":      nil,
+			"limit":      nil,
+			"mode":       nil,
+		}},
+	}}}
+
+	got, err := NormalizeInput(data, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("NormalizeInput() = %#v, want %#v", got, want)
+	}
+
+	input, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnmarshalAndNormalize[any](input, schema); err != nil {
+		t.Errorf("a required value that may be null was refused: %v", err)
+	}
+}
+
+func TestNormalizeInputConvertsAnIntegerReachedByReference(t *testing.T) {
+	schema := map[string]any{
+		"type":  "object",
+		"$defs": map[string]any{"Count": map[string]any{"type": "integer"}},
+		"properties": map[string]any{
+			"count": map[string]any{"$ref": "#/$defs/Count"},
+		},
+	}
+	got, err := NormalizeInput(map[string]any{"count": 3.0}, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"count": int64(3)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("NormalizeInput() = %#v, want %#v", got, want)
+	}
+}
