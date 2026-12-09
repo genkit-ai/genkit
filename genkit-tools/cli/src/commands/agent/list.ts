@@ -1,0 +1,110 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
+import { findProjectRoot } from '@genkit-ai/tools-common/utils';
+import { Command } from 'commander';
+import {
+  filterActions,
+  formatTable,
+  toActionSummary,
+} from '../../utils/action-utils.js';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
+import { writeStderr, writeStdout } from '../../utils/output.js';
+import { extractAgentMetadata } from './agent-metadata.js';
+
+export const AGENT_LIST_JSON_FIELDS = [
+  'key',
+  'name',
+  'description',
+  'stateManagement',
+  'abortable',
+] as const;
+
+export type AgentListOptions = JsonOutputOptions;
+
+/** Command to list registered Genkit agents. */
+export const agentList = addJsonOutputOption(
+  new Command('list').description('List registered agents'),
+  AGENT_LIST_JSON_FIELDS
+)
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit agent list',
+      '$ genkit agent list --json --fields name,stateManagement,description',
+    ])
+  )
+  .action(async (options: AgentListOptions) => {
+    const projectRoot = await findProjectRoot();
+
+    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
+      const actionsMap = await manager.listActions();
+      const agents = filterActions(actionsMap, { type: 'agent' }).map(
+        (action) => {
+          const summary = toActionSummary(action);
+          const meta = extractAgentMetadata(action);
+          return {
+            key: summary.key,
+            name: summary.name,
+            ...(summary.description
+              ? { description: summary.description }
+              : {}),
+            ...(meta.stateManagement
+              ? { stateManagement: meta.stateManagement }
+              : {}),
+            ...(meta.abortable !== undefined
+              ? { abortable: meta.abortable }
+              : {}),
+          };
+        }
+      );
+
+      if (agents.length === 0) {
+        if (options.json) {
+          writeJsonOutput([], options);
+        } else {
+          writeStderr('No agents found.');
+        }
+        return;
+      }
+
+      if (options.json) {
+        writeJsonOutput(agents, options);
+        return;
+      }
+
+      const table = formatTable(
+        ['NAME', 'STATE', 'ABORTABLE', 'DESCRIPTION'],
+        agents.map((a) => [
+          a.name,
+          a.stateManagement ?? '',
+          a.abortable === undefined ? '' : a.abortable ? 'yes' : 'no',
+          a.description ?? '',
+        ])
+      );
+      writeStdout(table);
+      writeStderr(
+        `\nTip: Use "genkit agent view <name>" to inspect an agent's metadata and state schema.`
+      );
+    });
+  });
