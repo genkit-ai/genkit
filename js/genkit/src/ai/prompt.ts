@@ -125,6 +125,7 @@ export interface PromptConfig<
   output?: OutputOptions<O>;
   maxTurns?: number;
   returnToolRequests?: boolean;
+  failOnToolError?: boolean;
   metadata?: Record<string, any>;
   tools?: ToolArgument[];
   toolChoice?: ToolChoice;
@@ -314,6 +315,7 @@ function definePromptAsync<
           messages,
           tools: resolvedOptions.tools,
           returnToolRequests: resolvedOptions.returnToolRequests,
+          failOnToolError: resolvedOptions.failOnToolError,
           toolChoice: resolvedOptions.toolChoice,
           context: resolvedOptions.context,
           output: resolvedOptions.output,
@@ -951,6 +953,7 @@ function loadPrompt(
         maxTurns: promptMetadata.raw?.['maxTurns'],
         toolChoice: promptMetadata.raw?.['toolChoice'],
         returnToolRequests: promptMetadata.raw?.['returnToolRequests'],
+        failOnToolError: promptMetadata.raw?.['failOnToolError'],
         use: promptMetadata.raw?.['use'],
         messages: parsedPrompt.template,
       };

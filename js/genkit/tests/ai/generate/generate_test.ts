@@ -42,7 +42,12 @@ import {
   type ModelAction,
 } from '../../../src/ai/model.js';
 import { defineResource } from '../../../src/ai/resource.js';
-import { ToolInterruptError, defineTool, tool } from '../../../src/ai/tool.js';
+import {
+  ToolInterruptError,
+  defineTool,
+  isToolError,
+  tool,
+} from '../../../src/ai/tool.js';
 import {
   GenkitError,
   defineDynamicActionProvider,
@@ -1203,7 +1208,7 @@ describe('generate failures', () => {
       assert.strictEqual(modelCalls, 2);
     });
 
-    it('drops the round a failed tool opened and reports the tool failure as INTERNAL', async () => {
+    it('drops the round a failed tool opened when failOnToolError is true and reports INTERNAL', async () => {
       defineTool(
         registry,
         { name: 'badTool', description: 'bad' },
@@ -1220,6 +1225,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['badTool'],
+        failOnToolError: true,
       });
       assert.strictEqual(res.finishReason, 'failed');
       assert.deepStrictEqual(res.error, {
@@ -1254,6 +1260,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['flaky'],
+        failOnToolError: true,
       });
       assert.deepStrictEqual(res.error, {
         status: 'INTERNAL',
@@ -1291,6 +1298,7 @@ describe('generate failures', () => {
         model: 'twoTools',
         prompt: 'go',
         tools: ['fast', 'slow'],
+        failOnToolError: true,
       });
       assert.strictEqual(res.error?.message, 'tool "fast" failed: fast failed');
       assert.strictEqual(siblingDone, false);
@@ -1773,6 +1781,7 @@ describe('generate failures', () => {
         model: 'askAndFail',
         prompt: 'go',
         tools: ['ask', 'badTool'],
+        failOnToolError: true,
       });
       assert.strictEqual(res.error?.status, 'INTERNAL');
       assert.ok(res.error?.message.startsWith('tool "badTool" failed'));
@@ -1809,6 +1818,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'outer',
         tools: ['nested'],
+        failOnToolError: true,
       });
       // The inner generate threw its model's own error, which the outer tool
       // failure reports; no conversation but the outer one is on the data.
@@ -1857,6 +1867,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'outer',
         tools: ['badTool'],
+        failOnToolError: true,
         use: [fallback()],
       });
       // The outer loop's own partial, with the hook's error: the inner
@@ -1949,6 +1960,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['badTool'],
+        failOnToolError: true,
         use: [watching()],
       });
       assert.ok(
@@ -1980,6 +1992,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['badTool'],
+        failOnToolError: true,
       });
       const toolErr = catchError(() => toolFailed.throwIfError());
       // In-process, the full text and the tool's own error on the cause chain.
@@ -2088,7 +2101,7 @@ describe('generate failures', () => {
       );
     });
 
-    it('reports NOT_FOUND when the model requests an unknown tool', async () => {
+    it('reports NOT_FOUND when the model requests an unknown tool with failOnToolError', async () => {
       defineOkTool();
       defineToolLoopModel('ghost', () => ({
         message: { role: 'model', content: [{ text: 'unreachable' }] },
@@ -2099,6 +2112,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['okTool'],
+        failOnToolError: true,
       });
       assert.strictEqual(res.finishReason, 'failed');
       assert.strictEqual(res.error?.status, 'NOT_FOUND');
@@ -2131,7 +2145,7 @@ describe('generate failures', () => {
       );
     });
 
-    it('returns the partial response when a tool fails', async () => {
+    it('returns the partial response when a tool fails with failOnToolError', async () => {
       defineTool(
         registry,
         { name: 'badTool', description: 'bad' },
@@ -2148,6 +2162,7 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['badTool'],
+        failOnToolError: true,
       });
       assert.strictEqual(res.finishReason, 'failed');
       assert.deepStrictEqual(res.error, {
@@ -2189,6 +2204,469 @@ describe('generate failures', () => {
       } finally {
         resetInstrumentation();
       }
+    });
+  });
+
+  describe('soft tool errors (default)', () => {
+    it('returns a tool error to the model and lets it recover', async () => {
+      defineTool(
+        registry,
+        { name: 'badTool', description: 'fails' },
+        async () => {
+          throw new Error('city not found');
+        }
+      );
+      const seenRequests: any[] = [];
+      defineModel(
+        registry,
+        { name: 'recoverModel', supports: { tools: true } },
+        async (req) => {
+          seenRequests.push(req);
+          if (seenRequests.length === 1) {
+            return {
+              message: {
+                role: 'model',
+                content: [
+                  { toolRequest: { name: 'badTool', input: {}, ref: 'r1' } },
+                ],
+              },
+              finishReason: 'stop',
+            };
+          }
+          return {
+            message: {
+              role: 'model',
+              content: [{ text: 'Could not look that up.' }],
+            },
+            finishReason: 'stop',
+          };
+        }
+      );
+
+      const res = await generate(registry, {
+        model: 'recoverModel',
+        prompt: 'weather?',
+        tools: ['badTool'],
+      });
+      assert.strictEqual(res.finishReason, 'stop');
+      assert.strictEqual(res.error, undefined);
+      assert.strictEqual(res.text, 'Could not look that up.');
+      assert.deepStrictEqual(roles(res), ['user', 'model', 'tool', 'model']);
+      const toolPart = res.messages[2].content[0];
+      assert.strictEqual(isToolError(toolPart), true);
+      assert.deepStrictEqual(toolPart, {
+        toolResponse: {
+          name: 'badTool',
+          ref: 'r1',
+          output: { error: 'city not found' },
+        },
+        metadata: { isError: true },
+      });
+    });
+
+    it('uses originalMessage for a tool GenkitError', async () => {
+      defineTool(
+        registry,
+        { name: 'flaky', description: 'flaky' },
+        async () => {
+          throw new GenkitError({
+            status: 'UNAVAILABLE',
+            message: 'upstream busy',
+          });
+        }
+      );
+      defineToolLoopModel('flaky', () => ({
+        message: { role: 'model', content: [{ text: 'try later' }] },
+        finishReason: 'stop',
+      }));
+
+      const res = await generate(registry, {
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['flaky'],
+      });
+      assert.strictEqual(res.finishReason, 'stop');
+      const toolPart = res.messages[2].content[0];
+      assert.strictEqual(isToolError(toolPart), true);
+      assert.deepStrictEqual(toolPart.toolResponse?.output, {
+        error: 'upstream busy',
+      });
+    });
+
+    it('returns an error response when the model calls an unknown tool', async () => {
+      defineOkTool();
+      defineToolLoopModel('ghost', () => ({
+        message: { role: 'model', content: [{ text: 'recovered' }] },
+        finishReason: 'stop',
+      }));
+
+      const res = await generate(registry, {
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['okTool'],
+      });
+      assert.strictEqual(res.finishReason, 'stop');
+      assert.strictEqual(res.text, 'recovered');
+      const toolPart = res.messages[2].content[0];
+      assert.strictEqual(isToolError(toolPart), true);
+      assert.deepStrictEqual(toolPart, {
+        toolResponse: {
+          name: 'ghost',
+          ref: 'r1',
+          output: { error: 'Tool ghost not found' },
+        },
+        metadata: { isError: true },
+      });
+    });
+
+    it('returns an error response when tool input fails schema validation', async () => {
+      defineTool(
+        registry,
+        {
+          name: 'strictTool',
+          description: 'needs a number',
+          inputSchema: z.object({ count: z.number() }),
+        },
+        async ({ count }) => `count=${count}`
+      );
+      let calls = 0;
+      defineModel(
+        registry,
+        { name: 'badArgsModel', supports: { tools: true } },
+        async () => {
+          calls++;
+          if (calls === 1) {
+            return {
+              message: {
+                role: 'model',
+                content: [
+                  {
+                    toolRequest: {
+                      name: 'strictTool',
+                      input: { count: 'not-a-number' },
+                      ref: 'r1',
+                    },
+                  },
+                ],
+              },
+              finishReason: 'stop',
+            };
+          }
+          if (calls === 2) {
+            return {
+              message: {
+                role: 'model',
+                content: [
+                  {
+                    toolRequest: {
+                      name: 'strictTool',
+                      input: { count: 3 },
+                      ref: 'r2',
+                    },
+                  },
+                ],
+              },
+              finishReason: 'stop',
+            };
+          }
+          return {
+            message: { role: 'model', content: [{ text: 'count is 3' }] },
+            finishReason: 'stop',
+          };
+        }
+      );
+
+      const res = await generate(registry, {
+        model: 'badArgsModel',
+        prompt: 'go',
+        tools: ['strictTool'],
+      });
+      assert.strictEqual(res.finishReason, 'stop');
+      assert.strictEqual(res.text, 'count is 3');
+      const errPart = res.messages[2].content[0];
+      assert.strictEqual(isToolError(errPart), true);
+      assert.ok(
+        typeof (errPart.toolResponse?.output as any)?.error === 'string'
+      );
+      const okPart = res.messages[4].content[0];
+      assert.strictEqual(isToolError(okPart), false);
+      assert.strictEqual(okPart.toolResponse?.output, 'count=3');
+    });
+
+    it('records error status on tool spans while the generate span succeeds', async () => {
+      defineTool(
+        registry,
+        {
+          name: 'boomTool',
+          description: 'throws',
+          inputSchema: z.object({ x: z.number() }),
+        },
+        async () => {
+          throw new Error('boom');
+        }
+      );
+      let turn = 0;
+      defineModel(
+        registry,
+        { name: 'multiErrModel', supports: { tools: true } },
+        async () => {
+          turn++;
+          if (turn === 1) {
+            return {
+              message: {
+                role: 'model',
+                content: [
+                  // Runtime error inside tool span
+                  {
+                    toolRequest: {
+                      name: 'boomTool',
+                      input: { x: 1 },
+                      ref: 'r1',
+                    },
+                  },
+                  // Schema validation error before tool span opens
+                  {
+                    toolRequest: {
+                      name: 'boomTool',
+                      input: { x: 'bad' },
+                      ref: 'r2',
+                    },
+                  },
+                  // Nonexistent tool
+                  { toolRequest: { name: 'missing', input: {}, ref: 'r3' } },
+                ],
+              },
+              finishReason: 'stop',
+            };
+          }
+          return {
+            message: { role: 'model', content: [{ text: 'handled' }] },
+            finishReason: 'stop',
+          };
+        }
+      );
+
+      const recorder = new TestInstrumentation();
+      configureInstrumentation(recorder);
+      try {
+        const res = await defineGenerateAction(registry)(
+          await toGenerateActionOptions(registry, {
+            model: 'multiErrModel',
+            prompt: 'go',
+            tools: ['boomTool'],
+          })
+        );
+        assert.strictEqual(res.finishReason, 'stop');
+        const generateSpan = recorder.exportedSpans.find(
+          (s) => s.attributes['genkit:key'] === '/util/generate'
+        );
+        assert.ok(generateSpan, 'expected /util/generate span');
+        assert.strictEqual(generateSpan.status, 'ok');
+
+        const toolSpans = recorder.exportedSpans.filter(
+          (s) => s.attributes['genkit:metadata:subtype'] === 'tool.v2'
+        );
+        assert.strictEqual(toolSpans.length, 3);
+        for (const span of toolSpans) {
+          assert.strictEqual(span.status, 'error');
+          assert.strictEqual(span.attributes['genkit:state'], 'error');
+        }
+      } finally {
+        resetInstrumentation();
+      }
+    });
+
+    it('lets parallel siblings complete and preserves soft errors across sibling interrupts', async () => {
+      defineTool(
+        registry,
+        { name: 'badTool', description: 'bad' },
+        async () => {
+          throw new Error('boom');
+        }
+      );
+      defineTool(registry, { name: 'ask', description: 'asks' }, async () => {
+        throw new ToolInterruptError({ question: 'ok?' });
+      });
+      let turn = 0;
+      defineModel(
+        registry,
+        { name: 'siblingModel', supports: { tools: true } },
+        async () => {
+          turn++;
+          if (turn === 1) {
+            return {
+              message: {
+                role: 'model',
+                content: [
+                  { toolRequest: { name: 'badTool', input: {}, ref: 'a' } },
+                  { toolRequest: { name: 'ask', input: {}, ref: 'b' } },
+                ],
+              },
+              finishReason: 'stop',
+            };
+          }
+          return {
+            message: { role: 'model', content: [{ text: 'resumed ok' }] },
+            finishReason: 'stop',
+          };
+        }
+      );
+
+      const paused = await generate(registry, {
+        model: 'siblingModel',
+        prompt: 'go',
+        tools: ['badTool', 'ask'],
+      });
+      assert.strictEqual(paused.finishReason, 'interrupted');
+      assert.strictEqual(paused.interrupts.length, 1);
+      assert.deepStrictEqual(paused.message?.content[0].metadata, {
+        pendingOutput: { error: 'boom' },
+        pendingMetadata: { isError: true },
+      });
+
+      const resumed = await generate(registry, {
+        model: 'siblingModel',
+        messages: paused.messages,
+        tools: ['badTool', 'ask'],
+        resume: {
+          respond: [{ toolResponse: { name: 'ask', ref: 'b', output: 'yes' } }],
+        },
+      });
+      assert.strictEqual(resumed.finishReason, 'stop');
+      assert.strictEqual(resumed.text, 'resumed ok');
+      const toolMsg = resumed.messages[2];
+      assert.strictEqual(isToolError(toolMsg.content[0]), true);
+      assert.deepStrictEqual(toolMsg.content[0].toolResponse?.output, {
+        error: 'boom',
+      });
+      assert.strictEqual(isToolError(toolMsg.content[1]), false);
+      assert.strictEqual(toolMsg.content[1].toolResponse?.output, 'yes');
+    });
+
+    it('lets tool middleware observe and recover from tool errors before converting them', async () => {
+      let attempts = 0;
+      defineTool(
+        registry,
+        { name: 'flaky', description: 'fails once' },
+        async () => {
+          attempts++;
+          if (attempts === 1) throw new Error('transient');
+          return 'recovered';
+        }
+      );
+      defineToolLoopModel('flaky', () => ({
+        message: { role: 'model', content: [{ text: 'all good' }] },
+        finishReason: 'stop',
+      }));
+      const retryOnce = generateMiddleware({ name: 'retryOnce' }, () => ({
+        tool: async (req, ctx, next) => {
+          try {
+            return await next(req, ctx);
+          } catch {
+            return await next(req, ctx);
+          }
+        },
+      }));
+
+      const res = await generate(registry, {
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['flaky'],
+        use: [retryOnce()],
+      });
+      assert.strictEqual(attempts, 2);
+      assert.strictEqual(res.finishReason, 'stop');
+      const toolPart = res.messages[2].content[0];
+      assert.strictEqual(isToolError(toolPart), false);
+      assert.strictEqual(toolPart.toolResponse?.output, 'recovered');
+    });
+
+    it('streams soft tool error responses with metadata.isError', async () => {
+      defineTool(
+        registry,
+        { name: 'badTool', description: 'bad' },
+        async () => {
+          throw new Error('stream boom');
+        }
+      );
+      defineToolLoopModel('badTool', () => ({
+        message: { role: 'model', content: [{ text: 'done' }] },
+        finishReason: 'stop',
+      }));
+
+      const { stream, response } = generateStream(registry, {
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['badTool'],
+      });
+      const toolChunks: any[] = [];
+      for await (const chunk of stream) {
+        if (chunk.role === 'tool') toolChunks.push(chunk);
+      }
+      const res = await response;
+      assert.strictEqual(res.finishReason, 'stop');
+      assert.strictEqual(toolChunks.length, 1);
+      assert.strictEqual(isToolError(toolChunks[0].content[0]), true);
+      assert.deepStrictEqual(toolChunks[0].content[0].toolResponse?.output, {
+        error: 'stream boom',
+      });
+    });
+
+    it('applies soft errors and failOnToolError on resume.restart', async () => {
+      defineTool(
+        registry,
+        { name: 'badTool', description: 'bad' },
+        async () => {
+          throw new Error('restart boom');
+        }
+      );
+      defineModel(
+        registry,
+        { name: 'afterRestart', supports: { tools: true } },
+        async () => ({
+          message: { role: 'model', content: [{ text: 'handled restart' }] },
+          finishReason: 'stop',
+        })
+      );
+
+      const baseOpts: GenerateOptions = {
+        model: 'afterRestart',
+        tools: ['badTool'],
+        messages: [
+          { role: 'user', content: [{ text: 'hi' }] },
+          {
+            role: 'model',
+            content: [
+              {
+                toolRequest: { name: 'badTool', input: {}, ref: 'r1' },
+                metadata: { interrupt: true },
+              },
+            ],
+          },
+        ],
+        resume: {
+          restart: [{ toolRequest: { name: 'badTool', input: {}, ref: 'r1' } }],
+        },
+      };
+
+      const softRes = await generate(registry, baseOpts);
+      assert.strictEqual(softRes.finishReason, 'stop');
+      assert.strictEqual(softRes.text, 'handled restart');
+      assert.strictEqual(isToolError(softRes.messages[2].content[0]), true);
+      assert.deepStrictEqual(
+        softRes.messages[2].content[0].toolResponse?.output,
+        { error: 'restart boom' }
+      );
+
+      const strictRes = await generate(registry, {
+        ...baseOpts,
+        failOnToolError: true,
+      });
+      assert.strictEqual(strictRes.finishReason, 'failed');
+      assert.deepStrictEqual(strictRes.error, {
+        status: 'INTERNAL',
+        message: 'tool "badTool" failed: restart boom',
+      });
     });
   });
 });

@@ -394,6 +394,8 @@ export const GenerateActionOptionsSchema = wireObject({
   }).optional(),
   /** When true, return tool calls for manual processing instead of automatically resolving them. */
   returnToolRequests: z.boolean().optional(),
+  /** When true, a tool execution error fails the generation instead of returning the error to the model. Defaults to false. */
+  failOnToolError: z.boolean().optional(),
   /** Maximum number of tool call iterations that can be performed in a single generate call (default 5). */
   maxTurns: z.number().optional(),
   /** Custom step name for this generate call to display in trace views. Defaults to "generate". */

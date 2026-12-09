@@ -17,7 +17,14 @@
 import { googleAI, type UrlCitation } from '@genkit-ai/google-genai';
 import { fallback, retry } from '@genkit-ai/middleware';
 import * as fs from 'fs';
-import { Document, OperationSchema, genkit, z, type MediaPart } from 'genkit';
+import {
+  Document,
+  OperationSchema,
+  genkit,
+  isToolError,
+  z,
+  type MediaPart,
+} from 'genkit';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import {
@@ -325,10 +332,11 @@ ai.defineFlow('streaming-google-search', async (_, { sendChunk }) => {
   };
 });
 
-// A tool that fails: generate() reports the failure on `res.error` instead of
-// throwing, and `res.messages` is the conversation up to the last finished
-// tool round, so it can be sent again once the service is back. Call
-// `res.throwIfError()` if you want failures to throw instead.
+// A tool that fails: by default, generate() catches tool errors and feeds
+// them back to the model as a tool response (`{ error: message }` with
+// `metadata: { isError: true }`) so the model can recover or adapt. Pass
+// `failOnToolError: true` to fail the turn on `res.error` instead (and call
+// `res.throwIfError()` if you want failures to throw).
 const flakyLookup = ai.defineTool(
   {
     name: 'flakyLookup',
@@ -341,11 +349,26 @@ const flakyLookup = ai.defineTool(
   }
 );
 
+ai.defineFlow('tool-error-recovery', async () => {
+  const res = await ai.generate({
+    model: googleAI.model('gemini-flash-latest'),
+    prompt:
+      'What time is it in Tokyo? Try flakyLookup first; if it fails, explain why to the user.',
+    tools: [flakyLookup],
+  });
+  const toolErrors = res.messages
+    .flatMap((m) => m.content)
+    .filter(isToolError)
+    .map((p) => p.toolResponse);
+  return { text: res.text, toolErrors };
+});
+
 ai.defineFlow('tool-failure-on-response', async () => {
   const res = await ai.generate({
     model: googleAI.model('gemini-flash-latest'),
     prompt: 'What time is it in Tokyo? Use the flakyLookup tool.',
     tools: [flakyLookup],
+    failOnToolError: true,
   });
   if (res.error) {
     return {
@@ -363,6 +386,7 @@ ai.defineFlow('tool-failure-throw', async () => {
       model: googleAI.model('gemini-flash-latest'),
       prompt: 'What time is it in Tokyo? Use the flakyLookup tool.',
       tools: [flakyLookup],
+      failOnToolError: true,
     })
   ).throwIfError();
   return text;

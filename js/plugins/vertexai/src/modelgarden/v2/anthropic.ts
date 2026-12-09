@@ -603,5 +603,6 @@ function toAnthropicToolResponse(part: Part): ToolResultBlockParam {
     type: 'tool_result',
     tool_use_id: part.toolResponse.ref,
     content: JSON.stringify(part.toolResponse.output),
+    ...(part.metadata?.isError === true ? { is_error: true } : {}),
   };
 }
