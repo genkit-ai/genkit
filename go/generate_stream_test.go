@@ -14,12 +14,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package genkit
+package genkit_test
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
 	"runtime"
 	"strings"
@@ -30,10 +33,10 @@ import (
 func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 	t.Parallel()
 
-	r := childRegistry(t)
+	r := genkittest.MustInit(t)
 	ctx := context.Background()
 
-	convertTempTool := defineTool(r, "convertTemp", "converts temperature",
+	convertTempTool := genkit.DefineTool(r, "convertTemp", "converts temperature",
 		func(ctx context.Context, input struct {
 			From        string
 			To          string
@@ -47,10 +50,13 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 		},
 	)
 
-	toolModel := defineModel(r, "test/toolModel", &metadata, func(ctx context.Context, gr *ModelRequest, msc ModelStreamCallback) (*ModelResponse, error) {
+	toolModel := genkittest.DefineModelWithOptions(r, "test/toolModel", &genkit.ModelOptions{
+		Label:    "echo",
+		Supports: genkittest.DefaultSupports(),
+	}, func(ctx context.Context, gr *genkit.ModelRequest, msc genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		hasToolResponse := false
 		for _, msg := range gr.Messages {
-			if msg.Role == RoleTool {
+			if msg.Role == genkit.RoleTool {
 				hasToolResponse = true
 				break
 			}
@@ -58,19 +64,19 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 
 		if hasToolResponse {
 			if msc != nil {
-				msc(ctx, &ModelResponseChunk{
-					Content: []*Part{NewTextPart("20 degrees Celsius is 68 degrees Fahrenheit.")},
+				msc(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewTextPart("20 degrees Celsius is 68 degrees Fahrenheit.")},
 				})
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: gr,
-				Message: NewModelTextMessage("20 degrees Celsius is 68 degrees Fahrenheit."),
+				Message: genkit.NewModelTextMessage("20 degrees Celsius is 68 degrees Fahrenheit."),
 			}, nil
 		}
 
 		if msc != nil {
-			msc(ctx, &ModelResponseChunk{
-				Content: []*Part{NewToolRequestPart(&ToolRequest{
+			msc(ctx, &genkit.ModelResponseChunk{
+				Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
 					Name: "convertTemp",
 					Input: map[string]any{
 						"From":        "celsius",
@@ -81,11 +87,11 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 				})},
 			})
 		}
-		return &ModelResponse{
+		return &genkit.ModelResponse{
 			Request: gr,
-			Message: &Message{
-				Role: RoleModel,
-				Content: []*Part{NewToolRequestPart(&ToolRequest{
+			Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
 					Name: "convertTemp",
 					Input: map[string]any{
 						"From":        "celsius",
@@ -98,12 +104,12 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 		}, nil
 	})
 
-	var chunks []*ModelResponseChunk
-	_, err := Generate(ctx, r,
-		WithModel(toolModel),
-		WithMessages(NewUserTextMessage("convert 20 c to f")),
-		WithTools(convertTempTool),
-		WithStreaming(func(ctx context.Context, chunk *ModelResponseChunk) error {
+	var chunks []*genkit.ModelResponseChunk
+	_, err := genkit.Generate(ctx, r,
+		genkit.WithModel(toolModel),
+		genkit.WithMessages(genkit.NewUserTextMessage("convert 20 c to f")),
+		genkit.WithTools(convertTempTool),
+		genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 			chunks = append(chunks, chunk)
 			return nil
 		}),
@@ -123,7 +129,7 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 		t.Logf("Chunk %d: Role=%s, Index=%d", i, chunk.Role, chunk.Index)
 	}
 
-	if chunks[0].Role != RoleModel {
+	if chunks[0].Role != genkit.RoleModel {
 		t.Errorf("Expected first chunk to have role 'model', got %s", chunks[0].Role)
 	}
 	if chunks[0].Index != 0 {
@@ -132,7 +138,7 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 
 	toolChunkFound := false
 	for _, chunk := range chunks {
-		if chunk.Role == RoleTool {
+		if chunk.Role == genkit.RoleTool {
 			toolChunkFound = true
 			if chunk.Index != 1 {
 				t.Errorf("Expected tool chunk to have index 1, got %d", chunk.Index)
@@ -151,36 +157,34 @@ type streamingTestData struct {
 }
 
 func TestGenerateStream(t *testing.T) {
-	r := &Genkit{reg: newRegistry()}
-	configureFormats(r)
-	defineGenerateAction(r)
+	r := genkittest.MustInit(t)
 
 	t.Run("yields chunks then final response", func(t *testing.T) {
 		chunkTexts := []string{"Hello", " ", "World"}
 		chunkIndex := 0
 
-		streamModel := defineModel(r, "test/streamModel", &ModelOptions{
-			Supports: &ModelSupports{Multiturn: true},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		streamModel := genkittest.DefineModelWithOptions(r, "test/streamModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
 				for _, text := range chunkTexts {
-					cb(ctx, &ModelResponseChunk{
-						Content: []*Part{NewTextPart(text)},
+					cb(ctx, &genkit.ModelResponseChunk{
+						Content: []*genkit.Part{genkit.NewTextPart(text)},
 					})
 				}
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("Hello World"),
+				Message: genkit.NewModelTextMessage("Hello World"),
 			}, nil
 		})
 
-		var receivedChunks []*ModelResponseChunk
-		var finalResponse *ModelResponse
+		var receivedChunks []*genkit.ModelResponseChunk
+		var finalResponse *genkit.ModelResponse
 
-		for val, err := range GenerateStream(context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("test streaming"),
+		for val, err := range genkit.GenerateStream(context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("test streaming"),
 		) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -212,21 +216,21 @@ func TestGenerateStream(t *testing.T) {
 	})
 
 	t.Run("handles no streaming callback gracefully", func(t *testing.T) {
-		noStreamModel := defineModel(r, "test/noStreamModel", &ModelOptions{
-			Supports: &ModelSupports{Multiturn: true},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			return &ModelResponse{
+		noStreamModel := genkittest.DefineModelWithOptions(r, "test/noStreamModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("response without streaming"),
+				Message: genkit.NewModelTextMessage("response without streaming"),
 			}, nil
 		})
 
-		var finalResponse *ModelResponse
+		var finalResponse *genkit.ModelResponse
 		chunkCount := 0
 
-		for val, err := range GenerateStream(context.Background(), r,
-			WithModel(noStreamModel),
-			WithPrompt("test no stream"),
+		for val, err := range genkit.GenerateStream(context.Background(), r,
+			genkit.WithModel(noStreamModel),
+			genkit.WithPrompt("test no stream"),
 		) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -252,16 +256,16 @@ func TestGenerateStream(t *testing.T) {
 	t.Run("propagates generation errors", func(t *testing.T) {
 		expectedErr := errors.New("generation failed")
 
-		errorModel := defineModel(r, "test/errorModel", &ModelOptions{
-			Supports: &ModelSupports{Multiturn: true},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		errorModel := genkittest.DefineModelWithOptions(r, "test/errorModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return nil, expectedErr
 		})
 
 		var receivedErr error
-		for _, err := range GenerateStream(context.Background(), r,
-			WithModel(errorModel),
-			WithPrompt("test error"),
+		for _, err := range genkit.GenerateStream(context.Background(), r,
+			genkit.WithModel(errorModel),
+			genkit.WithPrompt("test error"),
 		) {
 			if err != nil {
 				receivedErr = err
@@ -281,30 +285,30 @@ func TestGenerateStream(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
-		streamModel := defineModel(r, "test/cancelModel", &ModelOptions{
-			Supports: &ModelSupports{Multiturn: true},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		streamModel := genkittest.DefineModelWithOptions(r, "test/cancelModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
 				for i := 0; i < 100; i++ {
-					err := cb(ctx, &ModelResponseChunk{
-						Content: []*Part{NewTextPart("chunk")},
+					err := cb(ctx, &genkit.ModelResponseChunk{
+						Content: []*genkit.Part{genkit.NewTextPart("chunk")},
 					})
 					if err != nil {
 						return nil, err
 					}
 				}
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("done"),
+				Message: genkit.NewModelTextMessage("done"),
 			}, nil
 		})
 
 		chunksReceived := 0
 		var receivedErr error
-		for val, err := range GenerateStream(ctx, r,
-			WithModel(streamModel),
-			WithPrompt("test cancel"),
+		for val, err := range genkit.GenerateStream(ctx, r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("test cancel"),
 		) {
 			if err != nil {
 				receivedErr = err
@@ -327,23 +331,23 @@ func TestGenerateStream(t *testing.T) {
 	})
 
 	t.Run("should not yield after stop", func(t *testing.T) {
-		streamModel := defineModel(r, "test/breakStreamModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/breakStreamModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn: true,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			for range 3 {
-				if err := cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart("chunk")}}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("chunk")}}); err != nil {
 					return nil, err
 				}
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("done"),
+				Message: genkit.NewModelTextMessage("done"),
 			}, nil
 		})
 
-		for _, err := range GenerateStream(t.Context(), r, WithModel(streamModel)) {
+		for _, err := range genkit.GenerateStream(t.Context(), r, genkit.WithModel(streamModel)) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -353,41 +357,39 @@ func TestGenerateStream(t *testing.T) {
 }
 
 func TestGenerateDataStream(t *testing.T) {
-	r := &Genkit{reg: newRegistry()}
-	configureFormats(r)
-	defineGenerateAction(r)
+	r := genkittest.MustInit(t)
 
 	t.Run("yields typed chunks and final output", func(t *testing.T) {
-		streamModel := defineModel(r, "test/typedStreamModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/typedStreamModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
-				cb(ctx, &ModelResponseChunk{
-					Content: []*Part{NewJSONPart(`{"name":"partial","value":1}`)},
+				cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"partial","value":1}`)},
 				})
-				cb(ctx, &ModelResponseChunk{
-					Content: []*Part{NewJSONPart(`{"name":"complete","value":42}`)},
+				cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"complete","value":42}`)},
 				})
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: &Message{
-					Role:    RoleModel,
-					Content: []*Part{NewJSONPart(`{"name":"final","value":42}`)},
+				Message: &genkit.Message{
+					Role:    genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"final","value":42}`)},
 				},
 			}, nil
 		})
 
 		var chunks []streamingTestData
 		var finalOutput streamingTestData
-		var finalResponse *ModelResponse
+		var finalResponse *genkit.ModelResponse
 
-		for val, err := range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("test typed streaming"),
+		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("test typed streaming"),
 		) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -415,20 +417,20 @@ func TestGenerateDataStream(t *testing.T) {
 	// A struct output type has no nil value, so a chunk with nothing to parse
 	// yet must be skipped by what the parser reports, not by the value.
 	t.Run("skips chunks with no output yet for a struct type", func(t *testing.T) {
-		streamModel := defineModel(r, "test/fencedStreamModel", &ModelOptions{
-			Supports: &ModelSupports{Multiturn: true, Constrained: ConstrainedSupportAll},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart("```json\n")}})
-			cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart(`{"name":"a","value":1}`)}})
-			return &ModelResponse{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/fencedStreamModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true, Constrained: genkit.ConstrainedSupportAll},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("```json\n")}})
+			cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(`{"name":"a","value":1}`)}})
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("```json\n" + `{"name":"a","value":1}` + "\n```"),
+				Message: genkit.NewModelTextMessage("```json\n" + `{"name":"a","value":1}` + "\n```"),
 			}, nil
 		})
 
 		var chunks []streamingTestData
-		for val, err := range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel), WithPrompt("go"),
+		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel), genkit.WithPrompt("go"),
 		) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -444,17 +446,17 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("final output is correctly typed", func(t *testing.T) {
-		streamModel := defineModel(r, "test/finalTypedModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/finalTypedModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			return &ModelResponse{
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: &Message{
-					Role:    RoleModel,
-					Content: []*Part{NewJSONPart(`{"name":"result","value":123}`)},
+				Message: &genkit.Message{
+					Role:    genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"result","value":123}`)},
 				},
 			}, nil
 		})
@@ -462,9 +464,9 @@ func TestGenerateDataStream(t *testing.T) {
 		var finalOutput streamingTestData
 		var gotFinal bool
 
-		for val, err := range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("test final typed"),
+		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("test final typed"),
 		) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -484,27 +486,27 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("automatically sets output type", func(t *testing.T) {
-		var capturedRequest *ModelRequest
+		var capturedRequest *genkit.ModelRequest
 
-		streamModel := defineModel(r, "test/autoOutputModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/autoOutputModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			capturedRequest = req
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: &Message{
-					Role:    RoleModel,
-					Content: []*Part{NewJSONPart(`{"name":"test","value":1}`)},
+				Message: &genkit.Message{
+					Role:    genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"test","value":1}`)},
 				},
 			}, nil
 		})
 
-		for range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("test auto output type"),
+		for range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("test auto output type"),
 		) {
 		}
 
@@ -517,32 +519,32 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("handles tool interrupts", func(t *testing.T) {
-		interruptTool := defineTool(r, "streamInterruptor", "always interrupts",
+		interruptTool := genkit.DefineTool(r, "streamInterruptor", "always interrupts",
 			func(ctx context.Context, input any) (any, error) {
-				return nil, interruptErr(map[string]any{
+				return nil, tool.Interrupt(ctx, map[string]any{
 					"reason": "needs confirmation",
 				})
 			},
 		)
 
-		streamModel := defineModel(r, "test/streamInterruptModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/streamInterruptModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
 				Tools:       true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
-				cb(ctx, &ModelResponseChunk{
-					Content: []*Part{NewTextPart("thinking...")},
+				cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewTextPart("thinking...")},
 				})
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: &Message{
-					Role: RoleModel,
-					Content: []*Part{
-						NewToolRequestPart(&ToolRequest{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewToolRequestPart(&genkit.ToolRequest{
 							Name:  "streamInterruptor",
 							Input: nil,
 						}),
@@ -551,13 +553,13 @@ func TestGenerateDataStream(t *testing.T) {
 			}, nil
 		})
 
-		var finalResponse *ModelResponse
+		var finalResponse *genkit.ModelResponse
 		var gotError error
 
-		for val, err := range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("trigger interrupt"),
-			WithTools(interruptTool),
+		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("trigger interrupt"),
+			genkit.WithTools(interruptTool),
 		) {
 			if err != nil {
 				gotError = err
@@ -583,25 +585,25 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("handles returnToolRequests", func(t *testing.T) {
-		greetTool := defineTool(r, "streamGreeter", "greets",
+		greetTool := genkit.DefineTool(r, "streamGreeter", "greets",
 			func(ctx context.Context, input any) (any, error) {
 				return "hello", nil
 			},
 		)
 
-		streamModel := defineModel(r, "test/streamReturnToolModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/streamReturnToolModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
 				Tools:       true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-			return &ModelResponse{
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: &Message{
-					Role: RoleModel,
-					Content: []*Part{
-						NewToolRequestPart(&ToolRequest{
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{
+						genkit.NewToolRequestPart(&genkit.ToolRequest{
 							Name:  "streamGreeter",
 							Input: map[string]any{"name": "world"},
 						}),
@@ -610,14 +612,14 @@ func TestGenerateDataStream(t *testing.T) {
 			}, nil
 		})
 
-		var finalResponse *ModelResponse
+		var finalResponse *genkit.ModelResponse
 		var gotError error
 
-		for val, err := range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("greet"),
-			WithTools(greetTool),
-			WithReturnToolRequests(true),
+		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("greet"),
+			genkit.WithTools(greetTool),
+			genkit.WithReturnToolRequests(true),
 		) {
 			if err != nil {
 				gotError = err
@@ -640,27 +642,27 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("propagates chunk parsing errors", func(t *testing.T) {
-		streamModel := defineModel(r, "test/parseErrorModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/parseErrorModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
-				cb(ctx, &ModelResponseChunk{
-					Content: []*Part{NewTextPart("not valid json")},
+				cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewTextPart("not valid json")},
 				})
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("done"),
+				Message: genkit.NewModelTextMessage("done"),
 			}, nil
 		})
 
 		var receivedErr error
-		for _, err := range GenerateDataStream[streamingTestData](context.Background(), r,
-			WithModel(streamModel),
-			WithPrompt("test parse error"),
+		for _, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
+			genkit.WithModel(streamModel),
+			genkit.WithPrompt("test parse error"),
 		) {
 			if err != nil {
 				receivedErr = err
@@ -674,27 +676,27 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("should not yield after stop", func(t *testing.T) {
-		streamModel := defineModel(r, "test/breakDataStreamModel", &ModelOptions{
-			Supports: &ModelSupports{
+		streamModel := genkittest.DefineModelWithOptions(r, "test/breakDataStreamModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
 				Multiturn:   true,
-				Constrained: ConstrainedSupportAll,
+				Constrained: genkit.ConstrainedSupportAll,
 			},
-		}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			for i := range 3 {
-				if err := cb(ctx, &ModelResponseChunk{Content: []*Part{NewJSONPart(fmt.Sprintf(`{"name":"chunk","value":%d}`, i))}}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewJSONPart(fmt.Sprintf(`{"name":"chunk","value":%d}`, i))}}); err != nil {
 					return nil, err
 				}
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: &Message{
-					Role:    RoleModel,
-					Content: []*Part{NewJSONPart(`{"name":"done","value":4}`)},
+				Message: &genkit.Message{
+					Role:    genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"done","value":4}`)},
 				},
 			}, nil
 		})
 
-		for _, err := range GenerateDataStream[streamingTestData](t.Context(), r, WithModel(streamModel)) {
+		for _, err := range genkit.GenerateDataStream[streamingTestData](t.Context(), r, genkit.WithModel(streamModel)) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -711,33 +713,33 @@ func TestGenerateStreamChainsUserCallback(t *testing.T) {
 
 	model := defineFakeModel(t, r, fakeModelConfig{
 		name: "test/chunkedModel",
-		handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+		handler: func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
-				if err := cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart("one")}}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("one")}}); err != nil {
 					return nil, err
 				}
-				if err := cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart("two")}}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("two")}}); err != nil {
 					return nil, err
 				}
 			}
-			return &ModelResponse{
+			return &genkit.ModelResponse{
 				Request: req,
-				Message: NewModelTextMessage("onetwo"),
+				Message: genkit.NewModelTextMessage("onetwo"),
 			}, nil
 		},
 	})
 
 	var userChunks []string
-	userCB := func(ctx context.Context, chunk *ModelResponseChunk) error {
+	userCB := func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 		userChunks = append(userChunks, chunk.Text())
 		return nil
 	}
 
 	var iterChunks []string
-	for v, err := range GenerateStream(context.Background(), r,
-		WithModel(model),
-		WithPrompt("count"),
-		WithStreaming(userCB),
+	for v, err := range genkit.GenerateStream(context.Background(), r,
+		genkit.WithModel(model),
+		genkit.WithPrompt("count"),
+		genkit.WithStreaming(userCB),
 	) {
 		if err != nil {
 			t.Fatalf("GenerateStream error: %v", err)
@@ -761,7 +763,7 @@ func TestGenerateStreamChainsUserCallback(t *testing.T) {
 // surfaces as an error rather than as a zeroed Output the caller reads as an
 // empty answer.
 func TestGenerateDataStreamBlockedAfterChunks(t *testing.T) {
-	r := childRegistry(t)
+	r := genkittest.MustInit(t)
 
 	type Report struct {
 		Title string `json:"title"`
@@ -789,18 +791,18 @@ func TestGenerateDataStreamBlockedAfterChunks(t *testing.T) {
 
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			model := defineModel(r, fmt.Sprintf("test/streamBlocked-%d", i), &ModelOptions{Supports: defaultModelSupports()},
-				func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			model := genkittest.DefineModelWithOptions(r, fmt.Sprintf("test/streamBlocked-%d", i), &genkit.ModelOptions{Supports: genkittest.DefaultSupports()},
+				func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 					if cb != nil {
-						if err := cb(ctx, &ModelResponseChunk{Content: []*Part{NewTextPart(tt.streamed)}}); err != nil {
+						if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(tt.streamed)}}); err != nil {
 							return nil, err
 						}
 					}
-					return &ModelResponse{
+					return &genkit.ModelResponse{
 						Request:       req,
-						FinishReason:  FinishReasonBlocked,
+						FinishReason:  genkit.FinishReasonBlocked,
 						FinishMessage: "blocked by safety settings",
-						Message:       NewModelTextMessage(tt.streamed),
+						Message:       genkit.NewModelTextMessage(tt.streamed),
 					}, nil
 				})
 
@@ -809,8 +811,8 @@ func TestGenerateDataStreamBlockedAfterChunks(t *testing.T) {
 				gotErr error
 				done   bool
 			)
-			for v, err := range GenerateDataStream[Report](context.Background(), r,
-				WithModel(model), WithPrompt("please respond")) {
+			for v, err := range genkit.GenerateDataStream[Report](context.Background(), r,
+				genkit.WithModel(model), genkit.WithPrompt("please respond")) {
 				if err != nil {
 					gotErr = err
 					break
@@ -822,8 +824,8 @@ func TestGenerateDataStreamBlockedAfterChunks(t *testing.T) {
 				chunks = append(chunks, v.Chunk)
 			}
 
-			if !errors.Is(gotErr, ErrGenerationBlocked) {
-				t.Fatalf("stream err = %v, want %v", gotErr, ErrGenerationBlocked)
+			if !errors.Is(gotErr, genkit.ErrGenerationBlocked) {
+				t.Fatalf("stream err = %v, want %v", gotErr, genkit.ErrGenerationBlocked)
 			}
 			if !strings.Contains(gotErr.Error(), "blocked by safety settings") {
 				t.Errorf("stream err = %v, want it to carry the finish message", gotErr)
@@ -843,40 +845,38 @@ func TestGenerateDataStreamBlockedAfterChunks(t *testing.T) {
 }
 
 func TestGenerateNoGoroutineLeak(t *testing.T) {
-	r := &Genkit{reg: newRegistry()}
-	configureFormats(r)
-	defineGenerateAction(r)
+	r := genkittest.MustInit(t)
 
 	done := make(chan struct{})
 
-	slowTool := defineTool(r, "slow", "slow",
+	slowTool := genkit.DefineTool(r, "slow", "slow",
 		func(context.Context, any) (any, error) {
 			<-done
 			return nil, nil
 		},
 	)
 
-	failTool := defineTool(r, "fail", "fail",
+	failTool := genkit.DefineTool(r, "fail", "fail",
 		func(context.Context, any) (any, error) {
 			return nil, errors.New("boom")
 		},
 	)
 
-	testModel := defineModel(r, "test/testModel", &ModelOptions{
-		Supports: &ModelSupports{
+	testModel := genkittest.DefineModelWithOptions(r, "test/testModel", &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{
 			Multiturn: true,
 			Tools:     true,
 		},
-	}, func(_ context.Context, req *ModelRequest, _ ModelStreamCallback) (*ModelResponse, error) {
-		return &ModelResponse{
+	}, func(_ context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		return &genkit.ModelResponse{
 			Request: req,
-			Message: &Message{
-				Role: RoleModel,
-				Content: []*Part{
-					NewToolRequestPart(&ToolRequest{Name: "slow", Input: map[string]any{}, Ref: "a"}),
-					NewToolRequestPart(&ToolRequest{Name: "slow", Input: map[string]any{}, Ref: "b"}),
-					NewToolRequestPart(&ToolRequest{Name: "slow", Input: map[string]any{}, Ref: "c"}),
-					NewToolRequestPart(&ToolRequest{Name: "fail", Input: map[string]any{}, Ref: "d"}),
+			Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "slow", Input: map[string]any{}, Ref: "a"}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "slow", Input: map[string]any{}, Ref: "b"}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "slow", Input: map[string]any{}, Ref: "c"}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fail", Input: map[string]any{}, Ref: "d"}),
 				},
 			},
 		}, nil
@@ -884,9 +884,9 @@ func TestGenerateNoGoroutineLeak(t *testing.T) {
 
 	before := runtime.NumGoroutine()
 
-	if _, err := Generate(t.Context(), r,
-		WithModel(testModel),
-		WithTools(slowTool, failTool),
+	if _, err := genkit.Generate(t.Context(), r,
+		genkit.WithModel(testModel),
+		genkit.WithTools(slowTool, failTool),
 	); err == nil {
 		t.Fatal("expected tool error")
 	}
@@ -904,28 +904,28 @@ func TestGenerateNoGoroutineLeak(t *testing.T) {
 }
 
 func TestNewPartialToolResponsePart(t *testing.T) {
-	p := NewPartialToolResponsePart(&ToolResponse{Name: "t", Output: map[string]any{"progress": 50}})
+	p := genkit.NewPartialToolResponsePart(&genkit.ToolResponse{Name: "t", Output: map[string]any{"progress": 50}})
 	if !p.IsToolResponse() {
 		t.Fatal("partial part must be a tool response")
 	}
 	if !p.IsPartial() {
 		t.Error("NewPartialToolResponsePart must be marked partial")
 	}
-	if NewToolResponsePart(&ToolResponse{Name: "t"}).IsPartial() {
+	if genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t"}).IsPartial() {
 		t.Error("a plain tool response must not be partial")
 	}
-	if NewToolRequestPart(&ToolRequest{Name: "t"}).IsPartial() {
+	if genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t"}).IsPartial() {
 		t.Error("a tool request must not be partial")
 	}
-	if (*Part)(nil).IsPartial() {
+	if (*genkit.Part)(nil).IsPartial() {
 		t.Error("nil part must not be partial")
 	}
 }
 
 func TestModelResponseChunk_ToolResponses(t *testing.T) {
-	partial := NewPartialToolResponsePart(&ToolResponse{Name: "t", Output: "progress"})
-	final := NewToolResponsePart(&ToolResponse{Name: "t", Output: "done"})
-	chunk := &ModelResponseChunk{Content: []*Part{NewTextPart("hi"), partial, final}}
+	partial := genkit.NewPartialToolResponsePart(&genkit.ToolResponse{Name: "t", Output: "progress"})
+	final := genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t", Output: "done"})
+	chunk := &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart("hi"), partial, final}}
 
 	got := chunk.ToolResponses()
 	if len(got) != 2 {
@@ -938,7 +938,7 @@ func TestModelResponseChunk_ToolResponses(t *testing.T) {
 		t.Error("second tool response should be the final (non-partial) result")
 	}
 
-	if got := (*ModelResponseChunk)(nil).ToolResponses(); len(got) != 0 {
+	if got := (*genkit.ModelResponseChunk)(nil).ToolResponses(); len(got) != 0 {
 		t.Errorf("nil chunk ToolResponses() = %v, want empty", got)
 	}
 }
@@ -946,19 +946,19 @@ func TestModelResponseChunk_ToolResponses(t *testing.T) {
 func TestModelResponseChunk_TextIgnoresNonTextParts(t *testing.T) {
 	// A lone non-text part (here reasoning) must not leak into Text(); the old
 	// single-part fast path returned Content[0].Text regardless of kind.
-	if got := (&ModelResponseChunk{Content: []*Part{NewReasoningPart("thinking", nil)}}).Text(); got != "" {
+	if got := (&genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)}}).Text(); got != "" {
 		t.Errorf("Text() with a single reasoning part = %q, want empty", got)
 	}
 	// Text and data parts concatenate; other kinds are skipped.
-	mixed := &ModelResponseChunk{Content: []*Part{
-		NewTextPart("a"),
-		NewReasoningPart("ignore", nil),
-		NewTextPart("b"),
+	mixed := &genkit.ModelResponseChunk{Content: []*genkit.Part{
+		genkit.NewTextPart("a"),
+		genkit.NewReasoningPart("ignore", nil),
+		genkit.NewTextPart("b"),
 	}}
 	if got := mixed.Text(); got != "ab" {
 		t.Errorf("Text() = %q, want %q", got, "ab")
 	}
-	if got := (*ModelResponseChunk)(nil).Text(); got != "" {
+	if got := (*genkit.ModelResponseChunk)(nil).Text(); got != "" {
 		t.Errorf("nil chunk Text() = %q, want empty", got)
 	}
 }

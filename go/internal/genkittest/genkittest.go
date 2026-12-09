@@ -180,7 +180,17 @@ func DefineModelFunc(
 	fn func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error),
 ) *genkit.Model {
 	t.Helper()
-	return genkit.DefineModel(g, name, &genkit.ModelOptions{Supports: DefaultSupports()},
+	return DefineModelWithOptions(g, name, &genkit.ModelOptions{Supports: DefaultSupports()}, fn)
+}
+
+// DefineModelWithOptions defines and registers a model backed by fn with explicit options.
+func DefineModelWithOptions(
+	g *genkit.Genkit,
+	name string,
+	opts *genkit.ModelOptions,
+	fn func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error),
+) *genkit.Model {
+	return genkit.DefineModel(g, name, opts,
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return fn(ctx, req, cb)
 		},
