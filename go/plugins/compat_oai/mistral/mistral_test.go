@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/mistral"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -107,66 +108,21 @@ func newPlugin(server *httptest.Server) *mistral.Mistral {
 	return &mistral.Mistral{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 }
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("MISTRAL_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// Mistral would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&mistral.Mistral{}).Init(context.Background())
-	if err == nil || err.Error() != "mistral plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"mistral-small-latest",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("MISTRAL_API_KEY", "env-key")
-	t.Setenv("MISTRAL_BASE_URL", wrong.URL)
-
-	ctx := context.Background()
-	plugin := &mistral.Mistral{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("mistral/mistral-small-latest"))
-
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want struct fields to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "mistral",
+		APIKeyEnv:    "MISTRAL_API_KEY",
+		BaseURLEnv:   "MISTRAL_BASE_URL",
+		DefaultModel: "mistral-small-latest",
+		NewEmpty:     func() genkit.Plugin { return &mistral.Mistral{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &mistral.Mistral{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"object":"error","message":"Invalid model: no-such-model","type":"invalid_model","param":null,"code":"1500","raw_status_code":400}`: status.NotFound,
+			`{"object":"error","message":"Invalid max_tokens value","type":"invalid_request_error","param":null,"code":"3000"}`:                   status.InvalidArgument,
+		},
+	})
 }
 
 func TestPluginRegistersModelsAndEmbedders(t *testing.T) {
@@ -1053,33 +1009,5 @@ func TestOpenAIIdentityIsNotSent(t *testing.T) {
 	}
 	for _, leak := range leaks {
 		t.Error(leak)
-	}
-}
-
-// Mistral answers an unknown or retired model with 400 and an invalid_model
-// error at the top level of the body. The plugin reports NOT_FOUND for it,
-// streamed or not, and leaves any other 400 as INVALID_ARGUMENT.
-func TestUnknownModelIsNotFound(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"object":"error","message":"Invalid model: no-such-model","type":"invalid_model","param":null,"code":"1500","raw_status_code":400}`: status.NotFound,
-		`{"object":"error","message":"Invalid max_tokens value","type":"invalid_request_error","param":null,"code":"3000"}`:                   status.InvalidArgument,
-	} {
-		for _, stream := range []bool{false, true} {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, body)
-			}))
-			g := genkit.MustInit(context.Background(), genkit.WithPlugins(newPlugin(server)))
-			opts := []genkit.GenerateOption{genkit.WithModelName("mistral/no-such-model"), genkit.WithPrompt("hi")}
-			if stream {
-				opts = append(opts, genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }))
-			}
-			_, err := genkit.Generate(context.Background(), g, opts...)
-			server.Close()
-			if got := status.Of(err); got != want {
-				t.Errorf("stream %v, body %s: status = %q, want %q: %v", stream, body, got, want, err)
-			}
-		}
 	}
 }

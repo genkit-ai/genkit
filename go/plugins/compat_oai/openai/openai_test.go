@@ -29,12 +29,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
 )
+
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:        "openai",
+		APIKeyEnv:       "OPENAI_API_KEY",
+		DefaultModel:    "gpt-4o",
+		SkipAPIKeyCheck: true,
+		SkipPrecedence:  true,
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &OpenAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+	})
+}
 
 func initPlugin(t *testing.T) (*OpenAI, *genkit.Genkit) {
 	t.Helper()

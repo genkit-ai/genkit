@@ -28,72 +28,30 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/deepseek"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("DEEPSEEK_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// DeepSeek would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&deepseek.DeepSeek{}).Init(context.Background())
-	if err == nil || err.Error() != "deepseek plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"deepseek-v4-pro",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("DEEPSEEK_API_KEY", "env-key")
-	t.Setenv("DEEPSEEK_BASE_URL", wrong.URL)
-
-	ctx := context.Background()
-	plugin := &deepseek.DeepSeek{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
-
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want struct fields to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:         "deepseek",
+		APIKeyEnv:        "DEEPSEEK_API_KEY",
+		BaseURLEnv:       "DEEPSEEK_BASE_URL",
+		DefaultModel:     "deepseek-v4-pro",
+		DynamicModel:     "deepseek-brand-new",
+		DynamicSchemaKey: "thinking",
+		NewEmpty:         func() genkit.Plugin { return &deepseek.DeepSeek{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &deepseek.DeepSeek{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"error":{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed no-such-model.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`: status.NotFound,
+			`{"error":{"message":"Invalid max_tokens value.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`:                                                                        status.InvalidArgument,
+		},
+	})
 }
 
 func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
@@ -487,88 +445,5 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	}
 	if got := resp.Text(); got != "typed config works" {
 		t.Fatalf("Text() = %q, want %q", got, "typed config works")
-	}
-}
-
-// TestDynamicListingAndResolution pins the on-demand surface: models the
-// endpoint reports are listed with the plugin's config schema, and generating
-// with an uncurated name resolves it instead of failing with model-not-found.
-func TestDynamicListingAndResolution(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/models" {
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"deepseek-brand-new","object":"model","owned_by":"deepseek"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"deepseek-brand-new",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"resolved"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-
-	var listed *genkit.ActionDesc
-	gotDescs, err := plugin.ListActions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, desc := range gotDescs {
-		if desc.Name == "deepseek/deepseek-brand-new" {
-			listed = &desc
-			break
-		}
-	}
-	if listed == nil {
-		t.Fatal("ListActions() does not include the endpoint's model")
-	}
-	model := listed.Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("listed model has no customOptions: %v", model)
-	}
-	props, _ := schema["properties"].(map[string]any)
-	if props["thinking"] == nil {
-		t.Error("listed model schema is missing the plugin's thinking property")
-	}
-
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("deepseek/deepseek-brand-new"),
-		genkit.WithPrompt("hi"),
-	)
-	if err != nil {
-		t.Fatalf("Generate() with an uncurated model error = %v", err)
-	}
-	if got := resp.Text(); got != "resolved" {
-		t.Fatalf("Text() = %q, want %q", got, "resolved")
-	}
-}
-
-// DeepSeek answers an unknown model with 400 and a generic code; its message names the cause. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestUnknownModelIsNotFound(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"error":{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed no-such-model.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`: status.NotFound,
-		`{"error":{"message":"Invalid max_tokens value.","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`:                                                                        status.InvalidArgument,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&deepseek.DeepSeek{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			genkit.WithModelName("deepseek/no-such-model"), genkit.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
-		}
 	}
 }

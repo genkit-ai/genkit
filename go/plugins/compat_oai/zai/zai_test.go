@@ -26,12 +26,30 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "zai",
+		APIKeyEnv:    "ZAI_API_KEY",
+		BasePath:     "/api/paas/v4",
+		DefaultModel: "glm-5",
+		NewEmpty:     func() genkit.Plugin { return &zai.ZAI{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &zai.ZAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"error":{"code":"1211","message":"Unknown Model, please check the model code."}}`: status.NotFound,
+			`{"error":{"code":"1214","message":"Invalid parameter."}}`:                          status.InvalidArgument,
+		},
+	})
+}
 
 func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 	var mu sync.Mutex
@@ -542,15 +560,6 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 	}
 }
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("ZAI_API_KEY", "")
-
-	_, err := (&zai.ZAI{}).Init(context.Background())
-	if err == nil || err.Error() != "zai plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
 // TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
 // prefixed name and the typed config, and the registered models advertise the
 // camelCase config contract including the Z.ai-specific fields.
@@ -732,30 +741,5 @@ func TestPerRequestAPIKey(t *testing.T) {
 	defer mu.Unlock()
 	if len(auths) != 2 || auths[0] != want[0] || auths[1] != want[1] {
 		t.Fatalf("Authorization headers = %v, want %v", auths, want)
-	}
-}
-
-// Z.ai answers an unknown model with 400 and its own code 1211. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestUnknownModelIsNotFound(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"error":{"code":"1211","message":"Unknown Model, please check the model code."}}`: status.NotFound,
-		`{"error":{"code":"1214","message":"Invalid parameter."}}`:                          status.InvalidArgument,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&zai.ZAI{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			genkit.WithModelName("zai/no-such-model"), genkit.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
-		}
 	}
 }

@@ -20,81 +20,42 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/dashscope"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("DASHSCOPE_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// DashScope would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&dashscope.DashScope{}).Init(context.Background())
-	if err == nil || err.Error() != "dashscope plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"qwen-plus",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("DASHSCOPE_API_KEY", "env-key")
-	t.Setenv("DASHSCOPE_BASE_URL", wrong.URL+"/compatible-mode/v1")
-
-	ctx := context.Background()
-	plugin := &dashscope.DashScope{
-		APIKey: "struct-key",
-		Opts:   []option.RequestOption{option.WithBaseURL(right.URL + "/compatible-mode/v1")},
-	}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("dashscope/qwen-plus"))
-
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want explicit configuration to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	cfg := &dashscope.ChatConfig{EnableThinking: openai.Ptr(true)}
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:         "dashscope",
+		APIKeyEnv:        "DASHSCOPE_API_KEY",
+		BaseURLEnv:       "DASHSCOPE_BASE_URL",
+		BasePath:         "/compatible-mode/v1",
+		DefaultModel:     "qwen-plus",
+		DynamicModel:     "qwen-brand-new",
+		DynamicSchemaKey: "enableThinking",
+		NewEmpty:         func() genkit.Plugin { return &dashscope.DashScope{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &dashscope.DashScope{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		ModelRef:    func(name string) genkit.ModelRef { return dashscope.ModelRef(name, cfg) },
+		ConfigProps: []string{"temperature", "maxOutputTokens", "stopSequences", "seed", "enableThinking", "thinkingBudget", "enableSearch", "version", "extra"},
+		ConfigBounds: map[string]map[string]any{
+			"temperature":     {"minimum": 0.0, "exclusiveMaximum": 2.0},
+			"topP":            {"exclusiveMinimum": 0.0, "maximum": 1.0},
+			"presencePenalty": {"minimum": -2.0, "maximum": 2.0},
+			"seed":            {"minimum": 0.0, "maximum": 2147483647.0},
+			"maxOutputTokens": {"minimum": 1.0},
+		},
+	})
 }
 
 func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
@@ -605,118 +566,4 @@ func TestPluginValidatesModelVersions(t *testing.T) {
 			t.Errorf("requests = %d, want no additional request for rejected version", requests)
 		}
 	})
-}
-
-// TestModelRefAndConfigSchema pins the call-site surface: the ref carries the
-// prefixed name and the typed config, and the registered models advertise the
-// camelCase config contract including the DashScope-specific fields.
-func TestModelRefAndConfigSchema(t *testing.T) {
-	cfg := &dashscope.ChatConfig{EnableThinking: openai.Ptr(true)}
-	for _, name := range []string{"qwen-plus", "dashscope/qwen-plus"} {
-		ref := dashscope.ModelRef(name, cfg)
-		if want := "dashscope/qwen-plus"; ref.Name() != want {
-			t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), want)
-		}
-		if ref.Config() != cfg {
-			t.Errorf("ModelRef(%q).Config() = %v, want the config it was built with", name, ref.Config())
-		}
-	}
-
-	plugin := &dashscope.DashScope{APIKey: "test-key"}
-	g := genkit.MustInit(context.Background(), genkit.WithPlugins(plugin))
-
-	m := genkit.LookupModel(g, "dashscope/qwen-plus")
-	if m == nil {
-		t.Fatal("qwen-plus not registered by Init")
-	}
-	model := m.Desc().Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions missing, got %v", model["customOptions"])
-	}
-	props, ok := schema["properties"].(map[string]any)
-	if !ok {
-		t.Fatalf("customOptions has no properties: %v", schema)
-	}
-	for _, key := range []string{"temperature", "maxOutputTokens", "stopSequences", "seed", "enableThinking", "thinkingBudget", "enableSearch", "version", "extra"} {
-		if props[key] == nil {
-			t.Errorf("config schema is missing the %q property", key)
-		}
-	}
-
-	// The constraints DashScope documents ride on the schema, where the
-	// framework enforces them, exclusive ends included: temperature is [0, 2)
-	// and topP is (0, 1].
-	for field, want := range map[string]map[string]any{
-		"temperature":     {"minimum": 0.0, "exclusiveMaximum": 2.0},
-		"topP":            {"exclusiveMinimum": 0.0, "maximum": 1.0},
-		"presencePenalty": {"minimum": -2.0, "maximum": 2.0},
-		"seed":            {"minimum": 0.0, "maximum": 2147483647.0},
-		"maxOutputTokens": {"minimum": 1.0},
-	} {
-		prop, _ := props[field].(map[string]any)
-		for key, value := range want {
-			if got := prop[key]; !reflect.DeepEqual(got, value) {
-				t.Errorf("%s %s = %#v, want %#v", field, key, got, value)
-			}
-		}
-	}
-}
-
-// TestDynamicListingAndResolution pins the on-demand surface: models the
-// endpoint reports are listed with the plugin's config schema, and generating
-// with an uncurated name resolves it instead of failing with model-not-found.
-func TestDynamicListingAndResolution(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/compatible-mode/v1/models" {
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"qwen-brand-new","object":"model"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"qwen-brand-new",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"resolved"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	plugin := &dashscope.DashScope{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/compatible-mode/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-
-	var listed *genkit.ActionDesc
-	gotDescs, err := plugin.ListActions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, desc := range gotDescs {
-		if desc.Name == "dashscope/qwen-brand-new" {
-			listed = &desc
-			break
-		}
-	}
-	if listed == nil {
-		t.Fatal("ListActions() does not include the endpoint's model")
-	}
-	model := listed.Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("listed model has no customOptions: %v", model)
-	}
-	props, _ := schema["properties"].(map[string]any)
-	if props["enableThinking"] == nil {
-		t.Error("listed model schema is missing the plugin's enableThinking property")
-	}
-
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("dashscope/qwen-brand-new"),
-		genkit.WithPrompt("hi"),
-	)
-	if err != nil {
-		t.Fatalf("Generate() with an uncurated model error = %v", err)
-	}
-	if got := resp.Text(); got != "resolved" {
-		t.Fatalf("Text() = %q, want %q", got, "resolved")
-	}
 }

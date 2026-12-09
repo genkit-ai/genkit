@@ -25,10 +25,25 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/openai/openai-go/option"
 )
+
+func TestContract(t *testing.T) {
+	t.Setenv("MOONSHOT_API_KEY", "")
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:     "kimi",
+		APIKeyEnv:    "KIMI_API_KEY",
+		BasePath:     "/v1",
+		DefaultModel: "kimi-k3",
+		NewEmpty:     func() genkit.Plugin { return &kimi.Kimi{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &kimi.Kimi{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+	})
+}
 
 func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 	var mu sync.Mutex
@@ -392,16 +407,6 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	thinking, _ := body["thinking"].(map[string]any)
 	if got := thinking["type"]; got != "enabled" {
 		t.Errorf("thinking.type = %v, want the caller's extra winning over the config's own thinking", got)
-	}
-}
-
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("KIMI_API_KEY", "")
-	t.Setenv("MOONSHOT_API_KEY", "")
-
-	_, err := (&kimi.Kimi{}).Init(context.Background())
-	if err == nil || err.Error() != "kimi plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
 	}
 }
 

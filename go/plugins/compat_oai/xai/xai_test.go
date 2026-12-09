@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -34,66 +35,24 @@ import (
 	"github.com/openai/openai-go/option"
 )
 
-func TestPluginRequiresAPIKey(t *testing.T) {
-	t.Setenv("XAI_API_KEY", "")
-	// An OPENAI_API_KEY must never be picked up as a fallback: sending it to
-	// xAI would silently authenticate with the wrong provider's key.
-	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
-
-	_, err := (&xai.XAI{}).Init(context.Background())
-	if err == nil || err.Error() != "xai plugin initialization failed: apiKey is required" {
-		t.Fatalf("Init() error = %v, want missing API key error", err)
-	}
-}
-
-func TestPluginConfigPrecedence(t *testing.T) {
-	var mu sync.Mutex
-	var rightHit, wrongHit bool
-	var gotAuth string
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		rightHit = true
-		gotAuth = r.Header.Get("Authorization")
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-4.5",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer right.Close()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		wrongHit = true
-		mu.Unlock()
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer wrong.Close()
-
-	// Explicit configuration must win over env vars: the struct field for the
-	// key, and an Opts [option.WithBaseURL] for the endpoint, which the
-	// plugin applies after its own defaults.
-	t.Setenv("XAI_API_KEY", "env-key")
-	t.Setenv("XAI_BASE_URL", wrong.URL+"/v1")
-
-	ctx := context.Background()
-	plugin := &xai.XAI{APIKey: "struct-key", Opts: []option.RequestOption{option.WithBaseURL(right.URL + "/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("xai/grok-4.5"))
-
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
-		t.Fatalf("Generate() error = %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !rightHit || wrongHit {
-		t.Fatalf("rightHit = %v, wrongHit = %v, want struct fields to take precedence over env vars", rightHit, wrongHit)
-	}
-	if gotAuth != "Bearer struct-key" {
-		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer struct-key")
-	}
+func TestContract(t *testing.T) {
+	oaitest.RunContract(t, oaitest.Contract{
+		Provider:         "xai",
+		APIKeyEnv:        "XAI_API_KEY",
+		BaseURLEnv:       "XAI_BASE_URL",
+		BasePath:         "/v1",
+		DefaultModel:     "grok-4.5",
+		DynamicModel:     "grok-brand-new",
+		DynamicSchemaKey: "reasoningEffort",
+		NewEmpty:         func() genkit.Plugin { return &xai.XAI{} },
+		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
+			return &xai.XAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
+		},
+		UnknownModelCases: map[string]status.Name{
+			`{"code":"Client specified an invalid argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}`: status.Unauthenticated,
+			`{"code":"Client specified an invalid argument","error":"Invalid request content."}`:                                                         status.InvalidArgument,
+		},
+	})
 }
 
 // TestPluginCountsReasoningApart pins that the plugin declares xAI's usage
@@ -696,64 +655,6 @@ func TestJSONConfigExtraRidesTheWire(t *testing.T) {
 	}
 }
 
-// TestDynamicListingAndResolution pins the on-demand surface: models the
-// endpoint reports are listed with the plugin's config schema, and generating
-// with an uncurated name resolves it instead of failing with model-not-found.
-func TestDynamicListingAndResolution(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/models" {
-			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"grok-brand-new","object":"model"}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{
-			"id":"c1","object":"chat.completion","created":1,"model":"grok-brand-new",
-			"choices":[{"index":0,"message":{"role":"assistant","content":"resolved"},"finish_reason":"stop"}],
-			"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
-		}`)
-	}))
-	defer server.Close()
-
-	ctx := context.Background()
-	plugin := &xai.XAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
-	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-
-	var listed *genkit.ActionDesc
-	gotDescs, err := plugin.ListActions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, desc := range gotDescs {
-		if desc.Name == "xai/grok-brand-new" {
-			listed = &desc
-			break
-		}
-	}
-	if listed == nil {
-		t.Fatal("ListActions() does not include the endpoint's model")
-	}
-	model := listed.Metadata["model"].(map[string]any)
-	schema, ok := model["customOptions"].(map[string]any)
-	if !ok {
-		t.Fatalf("listed model has no customOptions: %v", model)
-	}
-	props, _ := schema["properties"].(map[string]any)
-	if props["reasoningEffort"] == nil {
-		t.Error("listed model schema is missing the plugin's reasoningEffort property")
-	}
-
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("xai/grok-brand-new"),
-		genkit.WithPrompt("hi"),
-	)
-	if err != nil {
-		t.Fatalf("Generate() with an uncurated model error = %v", err)
-	}
-	if got := resp.Text(); got != "resolved" {
-		t.Fatalf("Text() = %q, want %q", got, "resolved")
-	}
-}
-
 // TestConstrainedSupport pins the Grok 4 family carve-out. xAI documents that
 // structured outputs combined with tools is only available on Grok 4 family
 // models, so anything else must advertise no-tools rather than all, and a
@@ -799,30 +700,5 @@ func TestConstrainedSupport(t *testing.T) {
 	}
 	if got := constrained(resolved); got != genkit.ConstrainedSupportNoTools {
 		t.Errorf("dynamic constrained = %q, want %q", got, genkit.ConstrainedSupportNoTools)
-	}
-}
-
-// xAI answers a rejected key with 400 and a bare string in place of an error object. The plugin reports the status the cause calls for, and leaves any
-// other 400 as INVALID_ARGUMENT.
-func TestRejectedKeyIsUnauthenticated(t *testing.T) {
-	for body, want := range map[string]status.Name{
-		`{"code":"Client specified an invalid argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}`: status.Unauthenticated,
-		`{"code":"Client specified an invalid argument","error":"Invalid request content."}`:                                                         status.InvalidArgument,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, body)
-		}))
-		g := genkit.MustInit(context.Background(), genkit.WithPlugins(&xai.XAI{
-			APIKey: "test-key",
-			Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		}))
-		_, err := genkit.Generate(context.Background(), g,
-			genkit.WithModelName("xai/no-such-model"), genkit.WithPrompt("hi"))
-		server.Close()
-		if got := status.Of(err); got != want {
-			t.Errorf("body %s: status = %q, want %q: %v", body, got, want, err)
-		}
 	}
 }
