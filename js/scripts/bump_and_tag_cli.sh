@@ -16,10 +16,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # this script lets you bump and tag all CLI packages
-# js/scripts/bump_and_tag_cli.sh prerelease rc
+# js/scripts/bump_and_tag_cli.sh prerelease rc [--dry-run]
 
 set -e
 set -x
+
+DRY_RUN="${DRY_RUN:-false}"
+ARGS=()
+for arg in "$@"; do
+  if [[ "$arg" == "--dry-run" ]]; then
+    DRY_RUN="true"
+  else
+    ARGS+=("$arg")
+  fi
+done
+if [[ ${#ARGS[@]} -gt 0 ]]; then
+  set -- "${ARGS[@]}"
+else
+  set --
+fi
 
 RELEASE_TYPE=$1
 PREID="${2:-rc}"

@@ -17,8 +17,11 @@
 
 set -e
 
+DRY_RUN="${DRY_RUN:-false}"
+
 echo RELEASE_TYPE=$RELEASE_TYPE
 echo PREID=$PREID
+echo DRY_RUN=$DRY_RUN
 
 ROOT=`pwd`
 echo ROOT=$ROOT
@@ -26,6 +29,10 @@ echo ROOT=$ROOT
 TAGS=()
 NEWLINE=$'\n'
 COMMIT_MSG="chore: version bump$NEWLINE$NEWLINE"
+
+is_dry_run() {
+    [[ "$DRY_RUN" == "true" || "$DRY_RUN" == "1" ]]
+}
 
 bump_version() {
     PACKAGE_PATH=$1
@@ -41,13 +48,24 @@ bump_version() {
     fi
     TAG_PREFIXES+=("$PACKAGE_NAME@")
 
-    cd $PACKAGE_PATH
+    cd "$PACKAGE_PATH"
     OLD_VERSION=`node -p "require('./package.json').version"`
 
-    npm version $RELEASE_TYPE --preid $PREID
-
-
-    NEW_VERSION=`node -p "require('./package.json').version"`
+    if is_dry_run; then
+        # Run npm version in a temp dir so package.json stays untouched while
+        # computing the exact next semver version.
+        TMP_DIR=$(mktemp -d)
+        cp package.json "$TMP_DIR/package.json"
+        if ! (cd "$TMP_DIR" && npm version "$RELEASE_TYPE" --preid "$PREID"); then
+            rm -rf "$TMP_DIR"
+            return 1
+        fi
+        NEW_VERSION=$(node -p "require(process.argv[1]).version" "$TMP_DIR/package.json")
+        rm -rf "$TMP_DIR"
+    else
+        npm version "$RELEASE_TYPE" --preid "$PREID"
+        NEW_VERSION=`node -p "require('./package.json').version"`
+    fi
 
     COMMIT_MSG="$COMMIT_MSG$PACKAGE_NAME version from $OLD_VERSION to $NEW_VERSION$NEWLINE"
 
@@ -59,19 +77,34 @@ bump_version() {
         TAGS+=("$TAG")
     done
 
+    if is_dry_run; then
+        echo " - [dry-run] would bump $PACKAGE_PATH $PACKAGE_NAME $OLD_VERSION -> $NEW_VERSION tag $TAG"
+    else
+        echo " - bumped $PACKAGE_PATH $PACKAGE_NAME $OLD_VERSION -> $NEW_VERSION tag $TAG"
+    fi
 
-    echo " - bumped $PACKAGE_PATH $PACKAGE_NAME $OLD_VERSION -> $NEW_VERSION tag $TAG"
-
-    cd $ROOT
+    cd "$ROOT"
 }
 
 commit_and_tag() {
+    if is_dry_run; then
+        echo "[dry-run] Skipping git commit and git tag"
+        echo "[dry-run] Commit message:"
+        echo "$COMMIT_MSG"
+        echo "[dry-run] Tags:"
+        for TAG in "${TAGS[@]}"
+        do
+            echo "  $TAG"
+        done
+        return
+    fi
+
     git status
     git commit -a -m "$COMMIT_MSG"
 
     for TAG in "${TAGS[@]}"
     do
         echo "tag with $TAG"
-        git tag $TAG
+        git tag "$TAG"
     done
 }
