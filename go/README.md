@@ -64,7 +64,6 @@ import (
     "log"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
     "github.com/genkit-ai/genkit-go/plugins/googlegenai"
 )
 
@@ -77,8 +76,8 @@ func main() {
     defer g.Close()
 
     answer, err := genkit.GenerateText(ctx, g,
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithPrompt("Why is Go a great language for AI applications?"),
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithPrompt("Why is Go a great language for AI applications?"),
     )
     if err != nil {
         log.Fatal(err)
@@ -180,7 +179,7 @@ Agents run multi-turn conversations. Each one owns its turn loop and session sta
 > [!WARNING]
 > This API is in preview and may experience breaking changes in minor releases.
 
-Constructors live in `exp` (`genkitx`) and types and options in `ai/exp` (`aix`). Enable them with `genkit.WithExperimental()`.
+Constructors live in `exp` (`genkitx`) and types and options in `exp` (`aix`). Enable them with `genkit.WithExperimental()`.
 
 [Docs](https://genkit.dev/docs/go/agents/overview/)
 
@@ -189,16 +188,16 @@ Constructors live in `exp` (`genkitx`) and types and options in `ai/exp` (`aix`)
 A prompt-backed agent with an inline prompt and a session store:
 
 ```go
-// *aix.Agent[ChatState]: the State type comes from the session store.
+// *genkitx.Agent[ChatState]: the State type comes from the session store.
 chatAgent := genkitx.DefineAgent(g, "chat",
-    aix.InlinePrompt{
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithSystem("You are a sarcastic pirate. Keep responses concise."),
+    genkitx.InlinePrompt{
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithSystem("You are a sarcastic pirate. Keep responses concise."),
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[ChatState]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[ChatState]()),
 )
 
-// *aix.AgentOutput[ChatState]
+// *genkitx.AgentOutput[ChatState]
 out, err := chatAgent.RunText(ctx, "What's the best way to learn Go?")
 fmt.Println(out.Message.Text())
 ```
@@ -241,11 +240,11 @@ plan, err := chatAgent.RunText(ctx, "Plan a day in Kyoto.")
 // Continue the session, in this process or another. Options are typed to the
 // agent's State, so an option for a different State type does not compile.
 next, err := chatAgent.RunText(ctx, "Add a tea ceremony.",
-    aix.WithSessionID[ChatState](plan.SessionID))
+    genkitx.WithSessionID[ChatState](plan.SessionID))
 
 // Branch from the first plan. The tea ceremony is not in this timeline.
 rainy, err := chatAgent.RunText(ctx, "Assume it rains.",
-    aix.WithSnapshotID[ChatState](plan.SnapshotID))
+    genkitx.WithSnapshotID[ChatState](plan.SnapshotID))
 fmt.Println(rainy.Message.Text())
 ```
 
@@ -263,7 +262,7 @@ conn.SendText("Draft a detailed two-week Japan itinerary.")
 conn.Detach()
 out, err := conn.Output()
 
-// Later, from anywhere. snap is *aix.SessionSnapshot[ChatState].
+// Later, from anywhere. snap is *genkitx.SessionSnapshot[ChatState].
 snap, err := chatAgent.WaitForSnapshot(ctx, out.SnapshotID)
 ```
 
@@ -275,20 +274,20 @@ The `Agents` middleware (`middleware/exp`) gives an agent one `delegate_to_<name
 
 ```go
 researcher := genkitx.DefineAgent(g, "researcher",
-    aix.InlinePrompt{
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithSystem("Research the topic and summarize well-sourced findings."),
+    genkitx.InlinePrompt{
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithSystem("Research the topic and summarize well-sourced findings."),
     },
-    aix.WithDescription[any]("Researches a topic."),
+    genkitx.WithDescription[any]("Researches a topic."),
 )
 
 orchestrator := genkitx.DefineAgent(g, "orchestrator",
-    aix.InlinePrompt{
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithSystem("Delegate research, then write the final answer."),
-        ai.WithUse(&middlewarex.Agents{Agents: []aix.AgentRef{researcher.Ref()}}),
+    genkitx.InlinePrompt{
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithSystem("Delegate research, then write the final answer."),
+        genkit.WithUse(&middlewarex.Agents{Agents: []genkitx.AgentRef{researcher.Ref()}}),
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
@@ -310,11 +309,11 @@ You are a Michelin-starred chef. Keep responses concise.
 
 ```go
 chatAgent := genkitx.DefinePromptAgent(g, "chat",
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
-`aix.WithNamedPrompt` points several agents at one shared prompt, each with its own input.
+`genkitx.WithNamedPrompt` points several agents at one shared prompt, each with its own input.
 
 [Docs](https://genkit.dev/docs/go/agents/define/#wrap-an-existing-prompt) &middot; [Example](samples/basic-agents/chef.go)
 
@@ -323,13 +322,13 @@ chatAgent := genkitx.DefinePromptAgent(g, "chat",
 `DefineCustomAgent` hands you the turn body. Session state, snapshots, and background runs still come for free:
 
 ```go
-// *aix.Agent[any]: the State type comes from the SessionRunner in the signature.
+// *genkitx.Agent[any]: the State type comes from the SessionRunner in the signature.
 chatAgent := genkitx.DefineCustomAgent(g, "chat",
-    func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-        err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
+    func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+        err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
             for chunk, err := range genkit.GenerateStream(ctx, g,
-                ai.WithModelName("googleai/gemini-flash-latest"),
-                ai.WithMessages(sess.Messages()...),
+                genkit.WithModelName("googleai/gemini-flash-latest"),
+                genkit.WithMessages(sess.Messages()...),
             ) {
                 if err != nil {
                     return nil, err
@@ -347,7 +346,7 @@ chatAgent := genkitx.DefineCustomAgent(g, "chat",
         }
         return sess.Result(), nil
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
@@ -363,9 +362,9 @@ With a typed `State`, `sess.UpdateCustom` changes your own state and streams the
 // The store and the transform both set State to ChatState.
 // If they disagree, the code does not compile.
 chatAgent := genkitx.DefineAgent(g, "chat",
-    aix.InlinePrompt{ai.WithModelName("googleai/gemini-flash-latest")},
-    aix.WithSessionStore(store),
-    aix.WithStateTransform(func(ctx context.Context, s *aix.SessionState[ChatState]) (*aix.SessionState[ChatState], error) {
+    genkitx.InlinePrompt{genkit.WithModelName("googleai/gemini-flash-latest")},
+    genkitx.WithSessionStore(store),
+    genkitx.WithStateTransform(func(ctx context.Context, s *genkitx.SessionState[ChatState]) (*genkitx.SessionState[ChatState], error) {
         return redactPII(ctx, s) // ctx carries the caller's identity
     }),
 )
@@ -398,22 +397,22 @@ log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
 `DefineRemoteAgent` registers an agent that another Genkit app serves, in Go, JS, or Dart, so it delegates, runs in the background, and reads snapshots like a local one:
 
 ```go
-// *aix.AgentHandle
+// *genkitx.AgentHandle
 researcher := genkitx.DefineRemoteAgent(g, "researcher", "https://research.internal/agents/researcher",
-    aix.WithHTTPClient(idTokenClient),
-    aix.WithAgentMetadata(&aix.AgentMetadata{StateManagement: aix.AgentStateManagementServer, Abortable: true}),
+    genkitx.WithHTTPClient(idTokenClient),
+    genkitx.WithAgentMetadata(&genkitx.AgentMetadata{StateManagement: genkitx.AgentStateManagementServer, Abortable: true}),
 )
 
 orchestrator := genkitx.DefineAgent(g, "orchestrator",
-    aix.InlinePrompt{
-        ai.WithModelName("googleai/gemini-flash-latest"),
-        ai.WithUse(&middlewarex.Agents{Agents: []aix.AgentRef{researcher.Ref()}, Async: true}),
+    genkitx.InlinePrompt{
+        genkit.WithModelName("googleai/gemini-flash-latest"),
+        genkit.WithUse(&middlewarex.Agents{Agents: []genkitx.AgentRef{researcher.Ref()}, Async: true}),
     },
-    aix.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
+    genkitx.WithSessionStore(localstore.NewInMemorySessionStore[any]()),
 )
 ```
 
-Call it directly with `researcher.RunText`, `RunDetached`, and `Task`, or build an unregistered handle with `aix.NewRemoteAgent`.
+Call it directly with `researcher.RunText`, `RunDetached`, and `Task`, or build an unregistered handle with `genkitx.NewRemoteAgent`.
 
 [Docs](https://genkit.dev/docs/go/agents/http/#connect-a-client) &middot; [Example](samples/basic-agents-remote/main.go)
 
@@ -429,20 +428,20 @@ Genkit Go gives you everything you need to build AI applications with confidence
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Write a short story about a robot learning to paint."),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Write a short story about a robot learning to paint."),
 )
 fmt.Println(resp.Text())
 
 for result, err := range genkit.GenerateStream(ctx, g, /* same options */) {
     if result.Done {
-        break // result.Response holds the same *ai.ModelResponse as Generate
+        break // result.Response holds the same *genkit.ModelResponse as Generate
     }
     fmt.Print(result.Chunk.Text())
 }
 ```
 
-`genkit.GenerateText` returns only the string, as in the [Quick Start](#quick-start). To stream to a callback instead of a loop, pass `ai.WithStreaming(cb)` to any of them.
+`genkit.GenerateText` returns only the string, as in the [Quick Start](#quick-start). To stream to a callback instead of a loop, pass `genkit.WithStreaming(cb)` to any of them.
 
 [Docs](https://genkit.dev/docs/go/models/#streaming) &middot; [Example](samples/basic-tools/main.go)
 
@@ -458,8 +457,8 @@ type Recipe struct {
 
 // The output schema is inferred from Recipe, and the reply is decoded into a *Recipe.
 recipe, resp, err := genkit.GenerateData[Recipe](ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Create a recipe for chocolate chip cookies."),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Create a recipe for chocolate chip cookies."),
 )
 fmt.Println(recipe.Title)
 
@@ -479,9 +478,9 @@ A format decides how the model's text is parsed and what each streamed chunk hol
 
 ```go
 for result, err := range genkit.GenerateDataStream[[]Character](ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Invent four characters for a heist movie."),
-    ai.WithOutputFormat(ai.OutputFormatJSONL),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Invent four characters for a heist movie."),
+    genkit.WithOutputFormat(genkit.OutputFormatJSONL),
 ) {
     for _, c := range result.Chunk { // only the characters finished since the last chunk
         fmt.Println(c.Name)
@@ -490,21 +489,21 @@ for result, err := range genkit.GenerateDataStream[[]Character](ctx, g,
 
 // WithOutputEnums selects the enum format and limits the answer to these labels.
 rating, resp, err := genkit.GenerateData[Rating](ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Which audience is this story for? %s", story),
-    ai.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Which audience is this story for? %s", story),
+    genkit.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
 )
 ```
 
-Built in: `json` (the default for typed output, where each chunk is the whole value so far), `jsonl` and `array` for lists, `enum`, and `text`. To add your own, implement `ai.Formatter`, which gives each request an `ai.FormatHandler` that writes the model instructions and parses the output:
+Built in: `json` (the default for typed output, where each chunk is the whole value so far), `jsonl` and `array` for lists, `enum`, and `text`. To add your own, implement `genkit.Formatter`, which gives each request an `genkit.FormatHandler` that writes the model instructions and parses the output:
 
 ```go
 genkit.DefineFormats(g, csvFormatter{})
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("List three colors."),
-    ai.WithOutputFormat("csv"), // the name that csvFormatter.Name returns
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("List three colors."),
+    genkit.WithOutputFormat("csv"), // the name that csvFormatter.Name returns
 )
 ```
 
@@ -519,7 +518,7 @@ type WeatherInput struct {
     Location string `json:"location"`
 }
 
-// *ai.Tool[WeatherInput, string].
+// *genkit.Tool[WeatherInput, string].
 // The model sees a JSON schema inferred from WeatherInput.
 weatherTool := genkit.DefineTool(g, "getWeather",
     "Gets the current weather for a location",
@@ -529,14 +528,14 @@ weatherTool := genkit.DefineTool(g, "getWeather",
 )
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("What's the weather like in San Francisco?"),
-    ai.WithTools(weatherTool),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("What's the weather like in San Francisco?"),
+    genkit.WithTools(weatherTool),
 )
 fmt.Println(resp.Text())
 ```
 
-Return `tool.Fail` (package `ai/tool`) to send an error back to the model so it can try again:
+Return `tool.Fail` (package `tool`) to send an error back to the model so it can try again:
 
 ```go
 pop, err := db.Population(ctx, input.City)
@@ -555,7 +554,7 @@ return pop, err // any other error stops the generation
 Pause a tool for a person's approval, then resume with their answer:
 
 ```go
-// *ai.ResumableTool[TransferInput, string, Approval].
+// *genkit.ResumableTool[TransferInput, string, Approval].
 // The third type is the answer that the tool resumes with.
 transfer := genkit.DefineResumableTool(g, "transfer", "Transfers money.",
     func(ctx context.Context, input TransferInput, approval *Approval) (string, error) {
@@ -570,12 +569,12 @@ transfer := genkit.DefineResumableTool(g, "transfer", "Transfers money.",
 )
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Transfer $5000 to account ABC123"),
-    ai.WithTools(transfer),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Transfer $5000 to account ABC123"),
+    genkit.WithTools(transfer),
 )
 
-var answers []*ai.Part
+var answers []*genkit.Part
 for _, part := range resp.Interrupts() {
     if call, ok := transfer.Interrupted(part); ok {
         // call.Input is a TransferInput, and Restart accepts only an Approval.
@@ -585,9 +584,9 @@ for _, part := range resp.Interrupts() {
 }
 
 resp, err = genkit.Generate(ctx, g,
-    ai.WithMessages(resp.History()...),
-    ai.WithTools(transfer),
-    ai.WithResume(answers...),
+    genkit.WithMessages(resp.History()...),
+    genkit.WithTools(transfer),
+    genkit.WithResume(answers...),
 )
 ```
 
@@ -597,7 +596,7 @@ resp, err = genkit.Generate(ctx, g,
 
 ### Middleware
 
-Middleware wraps generation, model calls, and tool execution. Register the `middleware` plugin to see the built-ins in the Dev UI, then attach them per call with `ai.WithUse`:
+Middleware wraps generation, model calls, and tool execution. Register the `middleware` plugin to see the built-ins in the Dev UI, then attach them per call with `genkit.WithUse`:
 
 ```go
 g, err := genkit.Init(ctx, genkit.WithPlugins(
@@ -609,11 +608,11 @@ if err != nil {
 }
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Explain quantum computing."),
-    ai.WithUse(
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Explain quantum computing."),
+    genkit.WithUse(
         &middleware.Retry{MaxRetries: 3},
-        &middleware.Fallback{Models: []ai.ModelRef{
+        &middleware.Fallback{Models: []genkit.ModelRef{
             googlegenai.ModelRef("googleai/gemini-3.5-flash", nil),
         }},
     ),
@@ -629,13 +628,13 @@ Also built in:
 
 Experimental, in `middleware/exp`: [`ContextCompression`](samples/basic-middleware/context-compression/main.go) keeps long conversations and tool loops inside a context budget, and [`Budget`](samples/basic-middleware/budget/main.go) caps what a run or an agent session spends, then stops it or pauses it for approval.
 
-To build your own, implement [`ai.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `ai.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `aix.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
+To build your own, implement [`genkit.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `genkit.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `genkitx.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
 
 [Docs](https://genkit.dev/docs/go/middleware/) &middot; [Example](samples/basic-middleware/retry-fallback/main.go)
 
 ### MCP
 
-Give models the tools of any [Model Context Protocol](https://modelcontextprotocol.io) server. A client is a toolset, so it goes straight into `ai.WithTools`:
+Give models the tools of any [Model Context Protocol](https://modelcontextprotocol.io) server. A client is a toolset, so it goes straight into `genkit.WithTools`:
 
 ```go
 fs, err := mcp.Connect(ctx, "fs",
@@ -644,9 +643,9 @@ fs, err := mcp.Connect(ctx, "fs",
 defer fs.Close()
 
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("What is in notes.txt?"),
-    ai.WithTools(fs),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("What is in notes.txt?"),
+    genkit.WithTools(fs),
 )
 fmt.Println(resp.Text())
 ```
@@ -668,8 +667,8 @@ Create reusable prompts with Handlebars templates and typed input and output:
 
 ```go
 jokePrompt := genkit.DefineDataPrompt[JokeRequest, Joke](g, "joke",
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Tell a joke about {{topic}}."),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Tell a joke about {{topic}}."),
 )
 
 joke, resp, err := jokePrompt.Execute(ctx, JokeRequest{Topic: "cats"})
@@ -686,11 +685,11 @@ Fill any part of a prompt with a Go function instead of a template. What it retu
 
 ```go
 supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*ai.Part, error) {
-        return []*ai.Part{
-            ai.NewTextPart(t.Question),
-            ai.NewMediaPart("image/png", t.Screenshot),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*genkit.Part, error) {
+        return []*genkit.Part{
+            genkit.NewTextPart(t.Question),
+            genkit.NewMediaPart("image/png", t.Screenshot),
         }, nil
     }),
 )
@@ -752,14 +751,14 @@ Without `genkit.WithPromptFS`, prompts load from the `prompts` directory on disk
 A flow is a typed, traced function that you can test in the Dev UI and serve as an HTTP endpoint with one line:
 
 ```go
-// *core.Flow[string, string, string].
+// *genkit.Flow[string, string, string].
 // The input, output, and stream types come from the function.
 storyFlow := genkit.DefineStreamingFlow(g, "story",
-    func(ctx context.Context, topic string, send core.StreamCallback[string]) (string, error) {
+    func(ctx context.Context, topic string, send genkit.StreamCallback[string]) (string, error) {
         return genkit.GenerateText(ctx, g,
-            ai.WithModelName("googleai/gemini-flash-latest"),
-            ai.WithPrompt("Write a story about %s", topic),
-            ai.WithStreaming(func(ctx context.Context, chunk *ai.ModelResponseChunk) error {
+            genkit.WithModelName("googleai/gemini-flash-latest"),
+            genkit.WithPrompt("Write a story about %s", topic),
+            genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
                 return send(ctx, chunk.Text())
             }),
         )
@@ -781,7 +780,7 @@ curl -N "http://localhost:8080/story?stream=true" -H "Content-Type: application/
 
 ### Traces and Logs
 
-Every flow, model call, and tool call is traced. `genkit.Run` adds your own steps, and `core/logger` attaches logs to the span that wrote them:
+Every flow, model call, and tool call is traced. `genkit.Run` adds your own steps, and `logger` attaches logs to the span that wrote them:
 
 ```go
 genkit.DefineFlow(g, "summarize",
@@ -793,8 +792,8 @@ genkit.DefineFlow(g, "summarize",
             return strings.TrimSpace(doc), nil
         })
         return genkit.GenerateText(ctx, g,
-            ai.WithModelName("googleai/gemini-flash-latest"),
-            ai.WithPrompt("Summarize: %s", clean),
+            genkit.WithModelName("googleai/gemini-flash-latest"),
+            genkit.WithPrompt("Summarize: %s", clean),
         )
     },
 )
@@ -810,13 +809,13 @@ Genkit classifies its failures with sentinels, so you branch with `errors.Is` in
 
 ```go
 text, err := genkit.GenerateText(ctx, g,
-    ai.WithModelName("googleai/gemini-flash-latest"),
-    ai.WithPrompt("Summarize this."),
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("Summarize this."),
 )
 switch {
-case errors.Is(err, ai.ErrModelNotFound):
+case errors.Is(err, genkit.ErrModelNotFound):
     // The plugin providing this model isn't registered in genkit.Init.
-case errors.Is(err, ai.ErrToolFailed):
+case errors.Is(err, genkit.ErrToolFailed):
     // A tool returned an error. It's wrapped, so errors.As reaches yours.
 case errors.Is(err, status.ErrResourceExhausted):
     // Rate limited or out of quota: back off and retry.
@@ -882,15 +881,15 @@ if err != nil {
 }
 ```
 
-Use `ai.WithModelName` for simple cases, or pair a model with provider-specific config using `ModelRef`:
+Use `genkit.WithModelName` for simple cases, or pair a model with provider-specific config using `ModelRef`:
 
 ```go
 resp, err := genkit.Generate(ctx, g,
-    ai.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
+    genkit.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
         Temperature:     genai.Ptr(float32(0.7)),
         MaxOutputTokens: 1000,
     })),
-    ai.WithPrompt("Hello!"),
+    genkit.WithPrompt("Hello!"),
 )
 ```
 

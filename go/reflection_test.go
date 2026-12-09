@@ -29,19 +29,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
-
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
-
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/schema"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace/noop"
 )
@@ -322,8 +319,8 @@ func TestGenkitLifecycle(t *testing.T) {
 func TestServeMux(t *testing.T) {
 	g := MustInit(context.Background())
 
-	defineTestAction(g.reg, "test/inc", core.ActionTypeCustom, nil, nil, inc)
-	defineTestAction(g.reg, "test/dec", core.ActionTypeCustom, nil, nil, dec)
+	defineTestAction(g, "test/inc", ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g, "test/dec", ActionTypeCustom, nil, nil, dec)
 
 	s := &reflectionServer{
 		Server:        &http.Server{},
@@ -373,7 +370,7 @@ func TestServeMux(t *testing.T) {
 		}
 		defer res.Body.Close()
 
-		var actions map[string]core.ActionDesc
+		var actions map[string]ActionDesc
 		if err := json.NewDecoder(res.Body).Decode(&actions); err != nil {
 			t.Fatal(err)
 		}
@@ -387,13 +384,13 @@ func TestServeMux(t *testing.T) {
 	})
 
 	t.Run("list actions resolves schema references", func(t *testing.T) {
-		g.reg.RegisterSchema("AgentRequest", map[string]any{
+		g.reg.registerSchema("AgentRequest", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"query": map[string]any{"type": "string"},
 			},
 		})
-		defineTestAction(g.reg, "test/withRef", core.ActionTypeCustom, nil,
+		defineTestAction(g, "test/withRef", ActionTypeCustom, nil,
 			schema.Ref("AgentRequest"),
 			func(ctx context.Context, in any) (any, error) { return nil, nil })
 
@@ -403,7 +400,7 @@ func TestServeMux(t *testing.T) {
 		}
 		defer res.Body.Close()
 
-		var actions map[string]core.ActionDesc
+		var actions map[string]ActionDesc
 		if err := json.NewDecoder(res.Body).Decode(&actions); err != nil {
 			t.Fatal(err)
 		}
@@ -421,7 +418,7 @@ func TestServeMux(t *testing.T) {
 	})
 
 	t.Run("run action", func(t *testing.T) {
-		defineTestAction(g.reg, "test/checkLabels", core.ActionTypeCustom, nil,
+		defineTestAction(g, "test/checkLabels", ActionTypeCustom, nil,
 			nil,
 			func(ctx context.Context, in any) (any, error) {
 				labels := tracing.TelemetryLabelsFromContext(ctx)
@@ -509,7 +506,7 @@ func TestServeMux(t *testing.T) {
 			}
 			return x, nil
 		}
-		defineTestStreamingAction(g.reg, "test/streaming", core.ActionTypeCustom, nil, nil, streamingInc)
+		defineTestStreamingAction(g, "test/streaming", ActionTypeCustom, nil, nil, streamingInc)
 
 		body := `{"key": "/custom/test/streaming", "input": 3}`
 		req, err := http.NewRequest("POST", ts.URL+"/api/runAction?stream=true", strings.NewReader(body))
@@ -593,7 +590,7 @@ func TestEarlyTraceIDTransmission(t *testing.T) {
 		// goroutine, not with the httptest server's request goroutine.
 		actionStarted := make(chan struct{})
 		actionCanProceed := make(chan struct{})
-		defineTestAction(g.reg, "test/slow", core.ActionTypeCustom, nil, nil,
+		defineTestAction(g, "test/slow", ActionTypeCustom, nil, nil,
 			func(ctx context.Context, input any) (any, error) {
 				close(actionStarted)
 				<-actionCanProceed
@@ -660,7 +657,7 @@ func TestEarlyTraceIDTransmission(t *testing.T) {
 		// previous subtest.
 		actionStarted := make(chan struct{})
 		actionCanProceed := make(chan struct{})
-		defineTestAction(g.reg, "test/slow2", core.ActionTypeCustom, nil, nil,
+		defineTestAction(g, "test/slow2", ActionTypeCustom, nil, nil,
 			func(ctx context.Context, input any) (any, error) {
 				close(actionStarted)
 				<-actionCanProceed
@@ -725,7 +722,7 @@ func TestActionCancellation(t *testing.T) {
 	gotCancelled := make(chan struct{})
 
 	// Long-running action that respects cancellation
-	defineTestStreamingAction(g.reg, "test/cancellable", core.ActionTypeCustom, nil, nil,
+	defineTestStreamingAction(g, "test/cancellable", ActionTypeCustom, nil, nil,
 		func(ctx context.Context, input any, cb func(context.Context, any) error) (any, error) {
 			// Send trace ID so test can cancel us
 			gotTraceID <- tracing.SpanTraceInfo(ctx).TraceID
@@ -813,7 +810,7 @@ func TestRunActionWithoutProviderIDs(t *testing.T) {
 
 	g := MustInit(context.Background())
 	gotTraceID := make(chan string, 1)
-	defineTestAction(g.reg, "test/blocking", core.ActionTypeCustom, nil, nil,
+	defineTestAction(g, "test/blocking", ActionTypeCustom, nil, nil,
 		func(ctx context.Context, _ any) (any, error) {
 			gotTraceID <- tracing.SpanTraceInfo(ctx).TraceID
 			<-ctx.Done()
@@ -977,7 +974,7 @@ func TestRunActionWithInit(t *testing.T) {
 	type initConfig struct {
 		Prefix string `json:"prefix"`
 	}
-	defineTestBidiAction(g.reg, core.ActionTypeCustom, "test/bidi-prefix", nil,
+	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-prefix", nil,
 		func(ctx context.Context, cfg initConfig, inCh <-chan string, outCh chan<- string) (string, error) {
 			var out string
 			for chunk := range inCh {
@@ -985,7 +982,7 @@ func TestRunActionWithInit(t *testing.T) {
 			}
 			return out, nil
 		})
-	defineTestAction(g.reg, "test/no-init", core.ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g, "test/no-init", ActionTypeCustom, nil, nil, inc)
 
 	s := &reflectionServer{
 		Server:        &http.Server{},
@@ -1179,7 +1176,7 @@ func TestReflectionErrorCodeYieldsValidHTTPStatus(t *testing.T) {
 func TestRunActionPlainErrorResponse(t *testing.T) {
 
 	g := MustInit(context.Background())
-	defineTestAction(g.reg, "test/boom", core.ActionTypeCustom, nil, nil,
+	defineTestAction(g, "test/boom", ActionTypeCustom, nil, nil,
 		func(_ context.Context, x int) (int, error) {
 			// Deliberately unclassified, as a provider SDK's error would be.
 			return 0, errors.New("provider rejected the request")
@@ -1238,24 +1235,24 @@ func TestRunActionPlainErrorResponse(t *testing.T) {
 
 // defineTestBidiAction creates and registers a bidi action in one call for
 // the reflection and server tests in this package.
-func defineTestBidiAction[In, Out, Stream, Init any](r core.Registry, atype core.ActionType, name string, opts *core.BidiActionOptions, fn core.BidiFunc[In, Out, Stream, Init]) *core.BidiAction[In, Out, Stream, Init] {
-	b := core.NewBidiAction(atype, name, opts, fn)
-	registry.Register(r, b)
+func defineTestBidiAction[In, Out, Stream, Init any](r *Genkit, atype ActionType, name string, opts *BidiActionOptions, fn BidiFunc[In, Out, Stream, Init]) *BidiAction[In, Out, Stream, Init] {
+	b := NewBidiAction(atype, name, opts, fn)
+	registerAction(r, b)
 	return b
 }
 
 // defineTestAction and defineTestStreamingAction register actions in one
 // call for the tests in this package, mirroring the removed registry-taking
-// core.Define* helpers.
-func defineTestAction[In, Out any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.Func[In, Out]) *core.Action[In, Out, struct{}] {
-	a := core.NewAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-	registry.Register(r, a)
+// Define* helpers.
+func defineTestAction[In, Out any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn ActionFunc[In, Out]) *Action[In, Out, struct{}] {
+	a := NewAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registerAction(r, a)
 	return a
 }
 
-func defineTestStreamingAction[In, Out, Stream any](r core.Registry, name string, atype core.ActionType, metadata map[string]any, inputSchema map[string]any, fn core.StreamingFunc[In, Out, Stream]) *core.Action[In, Out, Stream] {
-	a := core.NewStreamingAction(atype, name, &core.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-	registry.Register(r, a)
+func defineTestStreamingAction[In, Out, Stream any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn StreamingActionFunc[In, Out, Stream]) *Action[In, Out, Stream] {
+	a := NewStreamingAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+	registerAction(r, a)
 	return a
 }
 
@@ -1294,4 +1291,239 @@ func TestLogListFailure(t *testing.T) {
 	defer cancelExpired()
 	check("success before a deadline", ctx, nil, 0, 0)
 	check("past its deadline", expired, context.DeadlineExceeded, 1, 0)
+}
+
+// ptr returns a pointer to v, for optional option values.
+func ptr[T any](v T) *T { return &v }
+
+// envFunc turns a map into the getenv signature resolveReflectionConfig takes.
+func envFunc(env map[string]string) func(string) string {
+	return func(key string) string { return env[key] }
+}
+
+func TestResolveReflectionConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		optPort *int
+		want    reflectionConfig
+	}{
+		{
+			name: "off when nothing is set",
+			env:  map[string]string{},
+			want: reflectionConfig{mode: reflectionOff},
+		},
+		{
+			name: "enabled=false beats everything, even dev",
+			env: map[string]string{
+				"GENKIT_REFLECTION_ENABLED":   "false",
+				"GENKIT_ENV":                  "dev",
+				"GENKIT_REFLECTION_PORT":      "3100",
+				"GENKIT_REFLECTION_V2_SERVER": "ws://127.0.0.1:3200",
+			},
+			want: reflectionConfig{mode: reflectionOff},
+		},
+		{
+			name: "enabled=true turns it on outside dev",
+			env:  map[string]string{"GENKIT_REFLECTION_ENABLED": "true"},
+			want: reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: defaultReflectionPort},
+		},
+		{
+			name: "host alone does not turn it on",
+			env:  map[string]string{"GENKIT_REFLECTION_HOST": "0.0.0.0"},
+			want: reflectionConfig{mode: reflectionOff},
+		},
+		{
+			name: "port alone does not turn it on, and is not parsed",
+			env:  map[string]string{"GENKIT_REFLECTION_PORT": "abc"},
+			want: reflectionConfig{mode: reflectionOff},
+		},
+		{
+			name: "v2 URL alone does not turn it on",
+			env:  map[string]string{"GENKIT_REFLECTION_V2_SERVER": "ws://127.0.0.1:3200"},
+			want: reflectionConfig{mode: reflectionOff},
+		},
+		{
+			name: "v2 beats a configured v1 port",
+			env: map[string]string{
+				"GENKIT_REFLECTION_ENABLED":      "true",
+				"GENKIT_REFLECTION_V2_SERVER":    "ws://127.0.0.1:3200",
+				"GENKIT_REFLECTION_PORT":         "3100",
+				"GENKIT_REFLECTION_SECRET_TOKEN": "s3cret",
+			},
+			want: reflectionConfig{mode: reflectionV2, v2URL: "ws://127.0.0.1:3200", secret: "s3cret"},
+		},
+		{
+			name: "uses the configured host",
+			env:  map[string]string{"GENKIT_REFLECTION_ENABLED": "true", "GENKIT_REFLECTION_HOST": "0.0.0.0"},
+			want: reflectionConfig{mode: reflectionV1, host: "0.0.0.0", port: defaultReflectionPort},
+		},
+		{
+			name: "pins the configured port",
+			env:  map[string]string{"GENKIT_ENV": "dev", "GENKIT_REFLECTION_PORT": "4200"},
+			want: reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: 4200, pinned: true},
+		},
+		{
+			name: "dev probes from 3100",
+			env:  map[string]string{"GENKIT_ENV": "dev"},
+			want: reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: defaultReflectionPort},
+		},
+		{
+			name:    "env port beats the option",
+			env:     map[string]string{"GENKIT_ENV": "dev", "GENKIT_REFLECTION_PORT": "4200"},
+			optPort: ptr(9999),
+			want:    reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: 4200, pinned: true},
+		},
+		{
+			name:    "option is pinned when the env has no port",
+			env:     map[string]string{"GENKIT_ENV": "dev"},
+			optPort: ptr(9999),
+			want:    reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: 9999, pinned: true},
+		},
+		{
+			name:    "option 0 is OS-assigned, same as env port 0",
+			env:     map[string]string{"GENKIT_ENV": "dev"},
+			optPort: ptr(0),
+			want:    reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: 0, pinned: true},
+		},
+		{
+			name:    "option alone does not turn the server on",
+			env:     map[string]string{},
+			optPort: ptr(9999),
+			want:    reflectionConfig{mode: reflectionOff},
+		},
+		{
+			name: "port 0 is valid and pinned",
+			env:  map[string]string{"GENKIT_ENV": "dev", "GENKIT_REFLECTION_PORT": "0"},
+			want: reflectionConfig{mode: reflectionV1, host: defaultReflectionHost, port: 0, pinned: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := resolveReflectionConfig(envFunc(tt.env), tt.optPort)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveReflectionConfigInvalidPort(t *testing.T) {
+	// An invalid port must fail startup rather than quietly fall back to
+	// probing, which would hide a typo in a deployment config.
+	for _, port := range []string{"abc", "-1", "70000", "3100.5", " ", "+7", "0x10", "1e3", " 7", "1_000"} {
+		t.Run(port, func(t *testing.T) {
+			_, err := resolveReflectionConfig(
+				envFunc(map[string]string{"GENKIT_ENV": "dev", "GENKIT_REFLECTION_PORT": port}), nil)
+			if err == nil {
+				t.Fatalf("expected an error for %q", port)
+			}
+		})
+	}
+}
+
+func TestResolveReflectionConfigInvalidEnabled(t *testing.T) {
+	for _, v := range []string{"1", "0", "yes", "on", "TRUE", "False"} {
+		t.Run(v, func(t *testing.T) {
+			_, err := resolveReflectionConfig(
+				envFunc(map[string]string{"GENKIT_REFLECTION_ENABLED": v}), nil)
+			if err == nil {
+				t.Fatalf("expected an error for %q", v)
+			}
+		})
+	}
+}
+
+func TestResolveReflectionConfigInvalidOptionPort(t *testing.T) {
+	// Validated even when the environment leaves the server off, so a bad
+	// value fails at Init rather than when someone later sets GENKIT_ENV.
+	for _, port := range []int{-1, 70000} {
+		t.Run(strconv.Itoa(port), func(t *testing.T) {
+			if _, err := resolveReflectionConfig(envFunc(map[string]string{}), &port); err == nil {
+				t.Fatalf("expected an error for %d", port)
+			}
+		})
+	}
+}
+
+func TestAdvertisedReflectionAddr(t *testing.T) {
+	tests := map[string]string{
+		"0.0.0.0:3100":     "127.0.0.1:3100",
+		"[::]:3100":        "127.0.0.1:3100",
+		"127.0.0.1:3100":   "127.0.0.1:3100",
+		"192.168.1.5:3100": "192.168.1.5:3100",
+		"[::1]:3100":       "[::1]:3100",
+	}
+	for in, want := range tests {
+		if got := advertisedReflectionAddr(in); got != want {
+			t.Errorf("advertisedReflectionAddr(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestIsLoopbackHost(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "127.1.2.3", "localhost", "::1", "[::1]", "0:0:0:0:0:0:0:1"} {
+		if !isLoopbackHost(host) {
+			t.Errorf("%q should be loopback", host)
+		}
+	}
+	// A hostname that merely starts with "127." may resolve anywhere.
+	for _, host := range []string{"0.0.0.0", "::", "192.168.1.5", "10.0.0.1", "example.com", "127.internal.example", "127.0.0.1.nip.io"} {
+		if isLoopbackHost(host) {
+			t.Errorf("%q should not be loopback", host)
+		}
+	}
+}
+
+func TestSecretsEqual(t *testing.T) {
+	if !secretsEqual("abc", "abc") {
+		t.Error("equal secrets should compare equal")
+	}
+	if secretsEqual("abc", "abd") {
+		t.Error("different secrets should not compare equal")
+	}
+	if secretsEqual("abc", "much-longer-secret") {
+		t.Error("different-length secrets should not compare equal")
+	}
+}
+
+func TestRequireReflectionSecret(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	tests := []struct {
+		name     string
+		secret   string
+		path     string
+		provided string
+		want     int
+	}{
+		{name: "no secret configured", secret: "", path: "/api/actions", want: http.StatusOK},
+		{name: "missing header", secret: "s3cret", path: "/api/actions", want: http.StatusUnauthorized},
+		{name: "wrong secret", secret: "s3cret", path: "/api/actions", provided: "nope", want: http.StatusUnauthorized},
+		{name: "right secret", secret: "s3cret", path: "/api/actions", provided: "s3cret", want: http.StatusOK},
+		{name: "health is exempt", secret: "s3cret", path: "/api/__health", want: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			if tt.provided != "" {
+				req.Header.Set(reflectionSecretHeader, tt.provided)
+			}
+			rec := httptest.NewRecorder()
+			requireReflectionSecret(tt.secret, ok).ServeHTTP(rec, req)
+			if rec.Code != tt.want {
+				t.Errorf("got %d, want %d", rec.Code, tt.want)
+			}
+			if tt.want == http.StatusUnauthorized && rec.Body.Len() != 0 {
+				t.Errorf("401 body should be empty, got %q", rec.Body.String())
+			}
+		})
+	}
 }

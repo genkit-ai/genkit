@@ -25,13 +25,12 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/google/go-cmp/cmp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // clientTool returns the tool of a fixture client named name on the server.
-func clientTool(t *testing.T, c *Client, name string) ai.AnyTool {
+func clientTool(t *testing.T, c *Client, name string) genkit.AnyTool {
 	t.Helper()
 	tools, err := c.Tools(context.Background())
 	if err != nil {
@@ -116,14 +115,14 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 	ctx := context.Background()
 	c := connect(t)
 	_, err := clientTool(t, c, "fail").RunRaw(ctx, map[string]any{})
-	if !ai.IsToolFailError(err) || !strings.Contains(err.Error(), "no such city") {
+	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "no such city") {
 		t.Fatalf("RunRaw error = %v, want a tool failure with the server's message", err)
 	}
 
 	// In a generation, the failure answers the call for the model.
 	g := genkit.MustInit(ctx)
 	scriptedModel(t, g, "fx_fail", map[string]any{})
-	got, err := genkit.GenerateText(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("go"), ai.WithTools(c))
+	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +132,7 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 }
 
 func TestToolHintsNeedTrust(t *testing.T) {
-	if h := hintsFromDefinition(clientTool(t, connect(t), "weather").Definition()); h != (ai.ToolHints{}) {
+	if h := hintsFromDefinition(clientTool(t, connect(t), "weather").Definition()); h != (genkit.ToolHints{}) {
 		t.Errorf("hints without WithTrustedHints = %+v, want none", h)
 	}
 	if h := hintsFromDefinition(clientTool(t, connect(t, WithTrustedHints()), "weather").Definition()); !h.ReadOnly {
@@ -171,11 +170,11 @@ func TestToolProgressStreams(t *testing.T) {
 	c := connect(t)
 
 	var progress []string
-	for v, err := range genkit.GenerateStream(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("go"), ai.WithTools(c)) {
+	for v, err := range genkit.GenerateStream(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c)) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v.Done || v.Chunk.Role != ai.RoleTool {
+		if v.Done || v.Chunk.Role != genkit.RoleTool {
 			continue
 		}
 		for _, p := range v.Chunk.Content {

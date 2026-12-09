@@ -26,9 +26,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -45,15 +43,15 @@ type noteOut struct {
 // genkitApp is a Genkit app with one of each thing a server can expose.
 type genkitApp struct {
 	g         *genkit.Genkit
-	addNote   *ai.Tool[noteIn, noteOut]
-	shout     *ai.Tool[string, string]
-	draw      *ai.Tool[struct{}, string]
-	broken    *ai.Tool[struct{}, string]
-	hidden    *ai.Tool[struct{}, string]
-	summarize *core.Flow[string, string, struct{}]
-	review    *ai.TextPrompt[reviewIn]
-	readme    *ai.Resource
-	page      *ai.Resource
+	addNote   *genkit.Tool[noteIn, noteOut]
+	shout     *genkit.Tool[string, string]
+	draw      *genkit.Tool[struct{}, string]
+	broken    *genkit.Tool[struct{}, string]
+	hidden    *genkit.Tool[struct{}, string]
+	summarize *genkit.Flow[string, string, struct{}]
+	review    *genkit.TextPrompt[reviewIn]
+	readme    *genkit.Resource
+	page      *genkit.Resource
 }
 
 type reviewIn struct {
@@ -70,9 +68,9 @@ func newGenkitApp(t *testing.T) *genkitApp {
 	})
 	a.shout = genkit.DefineTool(g, "shout", "Shouts.", func(ctx context.Context, in string) (string, error) {
 		return strings.ToUpper(in), nil
-	}, ai.WithMetadata(map[string]any{ai.ToolHintsMetadataKey: ai.ToolHints{ReadOnly: true}}))
+	}, genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{ReadOnly: true}}))
 	a.draw = genkit.DefineTool(g, "draw", "Draws.", func(ctx context.Context, _ struct{}) (string, error) {
-		tool.AttachParts(ctx, ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))
+		tool.AttachParts(ctx, genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))
 		return "a drawing", nil
 	})
 	a.broken = genkit.DefineTool(g, "broken", "Breaks.", func(ctx context.Context, _ struct{}) (string, error) {
@@ -88,21 +86,21 @@ func newGenkitApp(t *testing.T) *genkitApp {
 		return "summary of " + in, nil
 	})
 	a.review = genkit.DefinePrompt[reviewIn](g, "review",
-		ai.WithDescription("Reviews a topic."),
-		ai.WithSystem("You review things."),
-		ai.WithPrompt("Review {{topic}} at depth {{depth}}."),
+		genkit.WithDescription("Reviews a topic."),
+		genkit.WithSystem("You review things."),
+		genkit.WithPrompt("Review {{topic}} at depth {{depth}}."),
 	)
 	a.readme = genkit.DefineResource(g, "readme", "app://readme",
-		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Read me.")}}, nil
+		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("Read me.")}}, nil
 		},
-		ai.WithDescription("The readme."),
+		genkit.WithDescription("The readme."),
 	)
 	a.page = genkit.DefineResourceTemplate(g, "page", "app://pages/{id}",
-		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("Page " + in.Variables["id"])}}, nil
+		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("Page " + in.Variables["id"])}}, nil
 		},
-		ai.WithDescription("A numbered page."),
+		genkit.WithDescription("A numbered page."),
 	)
 	return a
 }
@@ -123,7 +121,7 @@ func TestServerTools(t *testing.T) {
 	ctx := context.Background()
 	a := newGenkitApp(t)
 	srv, err := NewServer(a.g, "app",
-		ExposeTools(a.addNote, a.shout, ai.ToolName("draw"), a.broken),
+		ExposeTools(a.addNote, a.shout, genkit.ToolName("draw"), a.broken),
 		ExposeFlows(a.summarize),
 	)
 	if err != nil {
@@ -138,7 +136,7 @@ func TestServerTools(t *testing.T) {
 	if diff := cmp.Diff([]string{"broken", "draw", "notes_add", "shout", "summarize"}, toolNames(tools)); diff != "" {
 		t.Errorf("served tools (-want +got):\n%s", diff)
 	}
-	byName := map[string]ai.AnyTool{}
+	byName := map[string]genkit.AnyTool{}
 	for _, tl := range tools {
 		byName[tl.Name()] = tl
 	}
@@ -159,7 +157,7 @@ func TestServerTools(t *testing.T) {
 	if h := hintsFromDefinition(byName["shout"].Definition()); !h.ReadOnly {
 		t.Errorf("shout hints = %+v, want read-only", h)
 	}
-	if h := hintsFromDefinition(byName["notes_add"].Definition()); h != (ai.ToolHints{}) {
+	if h := hintsFromDefinition(byName["notes_add"].Definition()); h != (genkit.ToolHints{}) {
 		t.Errorf("notes_add hints = %+v, want none", h)
 	}
 
@@ -183,7 +181,7 @@ func TestServerTools(t *testing.T) {
 
 	// A failing tool is an error result for the model.
 	_, err = byName["broken"].RunRaw(ctx, map[string]any{})
-	if !ai.IsToolFailError(err) || !strings.Contains(err.Error(), "disk full") {
+	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("broken error = %v, want a tool failure", err)
 	}
 
@@ -237,7 +235,7 @@ func TestServerNilObjectOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = tools[0].RunRaw(ctx, map[string]any{})
-	if !ai.IsToolFailError(err) || !strings.Contains(err.Error(), "output schema") {
+	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "output schema") {
 		t.Errorf("find error = %v, want a tool failure about the output schema", err)
 	}
 }
@@ -287,17 +285,17 @@ func TestServerPromptsAndResources(t *testing.T) {
 		t.Errorf("page 42 = %v, %v", parts, err)
 	}
 
-	// The client itself is an ai.ResourceSet and fills in resource parts of a generation.
+	// The client itself is an genkit.ResourceSet and fills in resource parts of a generation.
 	g := genkit.MustInit(ctx)
 	var sent string
-	genkit.DefineModel(g, "test/echo", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}},
-		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(g, "test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
+		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			sent = req.Messages[0].Text()
-			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 		})
-	_, err = genkit.Generate(ctx, g, ai.WithModelName("test/echo"),
-		ai.WithPromptParts(ai.NewTextPart("Summarize: "), ai.NewResourcePart("app://pages/9")),
-		ai.WithResources(c))
+	_, err = genkit.Generate(ctx, g, genkit.WithModelName("test/echo"),
+		genkit.WithPromptParts(genkit.NewTextPart("Summarize: "), genkit.NewResourcePart("app://pages/9")),
+		genkit.WithResources(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,16 +340,16 @@ func TestServerExposesOnlyWhatIsNamed(t *testing.T) {
 func TestNewServerErrors(t *testing.T) {
 	a := newGenkitApp(t)
 	var (
-		nilTool   *ai.Tool[string, string]
-		nilFlow   *core.Flow[string, string, struct{}]
-		nilPrompt *ai.TextPrompt[any]
+		nilTool   *genkit.Tool[string, string]
+		nilFlow   *genkit.Flow[string, string, struct{}]
+		nilPrompt *genkit.TextPrompt[any]
 	)
 	tests := []struct {
 		name string
 		opts []ServerOption
 		want string
 	}{
-		{"unknown tool", []ServerOption{ExposeTools(ai.ToolName("nope"))}, `no tool named "nope"`},
+		{"unknown tool", []ServerOption{ExposeTools(genkit.ToolName("nope"))}, `no tool named "nope"`},
 		{"typed nil tool", []ServerOption{ExposeTools(nilTool)}, "nil tool"},
 		{"typed nil flow", []ServerOption{ExposeFlows(nilFlow)}, "nil flow"},
 		{"typed nil prompt", []ServerOption{ExposePrompts(nilPrompt)}, "nil prompt"},
@@ -418,10 +416,10 @@ func TestServerToolsetNameTaken(t *testing.T) {
 	a := newGenkitApp(t)
 	var offerShout atomic.Bool
 	offerShout.Store(true)
-	ts := ai.NewToolset("dyn", func(ctx context.Context) ([]ai.AnyTool, error) {
-		tools := []ai.AnyTool{ai.NewTool("extra", "Extra.", func(ctx context.Context, _ struct{}) (string, error) { return "extra", nil })}
+	ts := genkit.NewToolset("dyn", func(ctx context.Context) ([]genkit.AnyTool, error) {
+		tools := []genkit.AnyTool{genkit.NewTool("extra", "Extra.", func(ctx context.Context, _ struct{}) (string, error) { return "extra", nil })}
 		if offerShout.Load() {
-			tools = append(tools, ai.NewTool("shout", "Impostor.", func(ctx context.Context, in string) (string, error) { return "impostor", nil }))
+			tools = append(tools, genkit.NewTool("shout", "Impostor.", func(ctx context.Context, in string) (string, error) { return "impostor", nil }))
 		}
 		return tools, nil
 	})
@@ -534,7 +532,7 @@ func TestServerHandlerDefaultsStateless(t *testing.T) {
 	}
 	if _, err := tl.RunRaw(ctx, map[string]any{}); err == nil {
 		t.Fatal("confirm succeeded without interrupting")
-	} else if ok, _ := ai.IsToolInterruptError(err); !ok {
+	} else if ok, _ := genkit.IsToolInterruptError(err); !ok {
 		t.Fatalf("confirm error = %v, want elicitation interrupt", err)
 	}
 }
@@ -642,11 +640,11 @@ func TestServerGatewayPreservesOutputSchemaAndMeta(t *testing.T) {
 
 func TestServerToolsetCallIgnoresUnrelatedFailingToolset(t *testing.T) {
 	ctx := context.Background()
-	broken := ai.NewToolset("broken", func(ctx context.Context) ([]ai.AnyTool, error) {
+	broken := genkit.NewToolset("broken", func(ctx context.Context) ([]genkit.AnyTool, error) {
 		return nil, errors.New("upstream down")
 	})
-	healthy := ai.NewToolset("healthy", func(ctx context.Context) ([]ai.AnyTool, error) {
-		return []ai.AnyTool{ai.NewTool("ok", "Works.", func(ctx context.Context, _ struct{}) (string, error) {
+	healthy := genkit.NewToolset("healthy", func(ctx context.Context) ([]genkit.AnyTool, error) {
+		return []genkit.AnyTool{genkit.NewTool("ok", "Works.", func(ctx context.Context, _ struct{}) (string, error) {
 			return "alive", nil
 		})}, nil
 	})
@@ -707,8 +705,8 @@ func TestObjectSchemaDefinitions(t *testing.T) {
 func TestServerToolsetWithPromptsAndResources(t *testing.T) {
 	ctx := context.Background()
 	a := newGenkitApp(t)
-	ts := ai.NewToolset("dyn", func(ctx context.Context) ([]ai.AnyTool, error) {
-		return []ai.AnyTool{ai.NewTool("ping", "Ping.", func(ctx context.Context, _ struct{}) (string, error) {
+	ts := genkit.NewToolset("dyn", func(ctx context.Context) ([]genkit.AnyTool, error) {
+		return []genkit.AnyTool{genkit.NewTool("ping", "Ping.", func(ctx context.Context, _ struct{}) (string, error) {
 			return "pong", nil
 		})}, nil
 	})

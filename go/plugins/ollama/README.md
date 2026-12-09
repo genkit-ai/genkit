@@ -94,7 +94,6 @@ import (
  "log"
 
  genkit "github.com/genkit-ai/genkit-go/v2"
- "github.com/genkit-ai/genkit-go/v2/ai"
  "github.com/genkit-ai/genkit-go/plugins/ollama"
 )
 
@@ -103,8 +102,8 @@ func main() {
 
  m := ollama.Model(g, "tinyllama")
  resp, err := genkit.Generate(ctx, g,
-  ai.WithModel(m),
-  ai.WithPrompt("Explain how neural networks learn in simple terms."),
+  genkit.WithModel(m),
+  genkit.WithPrompt("Explain how neural networks learn in simple terms."),
  )
  if err != nil {
   log.Fatal(err)
@@ -126,9 +125,9 @@ The plugin provides an `ollama.Ptr` helper function to easily initialize optiona
 import "github.com/genkit-ai/genkit-go/plugins/ollama"
 
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithPrompt("Write a poem about the sea."),
- ai.WithConfig(&ollama.GenerateContentConfig{
+ genkit.WithModel(m),
+ genkit.WithPrompt("Write a poem about the sea."),
+ genkit.WithConfig(&ollama.GenerateContentConfig{
   Temperature: ollama.Ptr(0.8),
   TopK:        ollama.Ptr(40),
   TopP:        ollama.Ptr(0.9),
@@ -160,9 +159,9 @@ weatherTool := genkit.DefineTool(g, "getWeather", "gets the weather",
 )
 
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithPrompt("What is the weather in New York?"),
- ai.WithTools(weatherTool),
+ genkit.WithModel(m),
+ genkit.WithPrompt("What is the weather in New York?"),
+ genkit.WithTools(weatherTool),
 )
 ```
 
@@ -182,9 +181,9 @@ The plugin supports models with reasoning capabilities (like `deepseek-r1`).
 
 ```go
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithPrompt("What is heavier, one kilo of steel or one kilo of feathers?"),
- ai.WithConfig(&ollama.GenerateContentConfig{
+ genkit.WithModel(m),
+ genkit.WithPrompt("What is heavier, one kilo of steel or one kilo of feathers?"),
+ genkit.WithConfig(&ollama.GenerateContentConfig{
   Think: ollama.ThinkEnabled(true), // Enable thinking mode for supported models
  }),
 )
@@ -214,13 +213,13 @@ o.DefineModel(g, ollama.ModelDefinition{
 m := ollama.Model(g, "llava")
 
 // Using inline data (base64)
-imagePart := ai.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
+imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
 resp, err := genkit.Generate(ctx, g,
- ai.WithModel(m),
- ai.WithMessages(
-  ai.NewUserMessage(
-   ai.NewTextPart("Describe this image"),
+ genkit.WithModel(m),
+ genkit.WithMessages(
+  genkit.NewUserMessage(
+   genkit.NewTextPart("Describe this image"),
    imagePart,
   ),
  ),
@@ -248,8 +247,8 @@ embedder := ollama.Embedder(g, "nomic-embed-text")
 
 ```go
 res, err := genkit.Embed(ctx, g,
- ai.WithEmbedder(embedder),
- ai.WithTextDocs("Machine learning models process data to make predictions."),
+ genkit.WithEmbedder(embedder),
+ genkit.WithTextDocs("Machine learning models process data to make predictions."),
 )
 if err != nil {
  log.Fatal(err)

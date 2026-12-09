@@ -23,8 +23,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // SystemPreamble gathers the system messages into the text that goes in
@@ -32,10 +32,10 @@ import (
 // state is what it evaluates and the questions are what it is told, so a
 // system message belongs with the questions, never in the state. Only text
 // can be instructions; loop plumbing left in a history is skipped.
-func SystemPreamble(messages []*ai.Message) (string, error) {
+func SystemPreamble(messages []*genkit.Message) (string, error) {
 	var texts []string
 	for _, msg := range messages {
-		if msg.Role != ai.RoleSystem {
+		if msg.Role != genkit.RoleSystem {
 			continue
 		}
 		var sb strings.Builder
@@ -81,11 +81,11 @@ func (m Media) len() int { return len(m.Images) + len(m.Audio) + len(m.Videos) }
 // refused. A message of media alone is still a turn, with the empty string
 // as its content, so the turns around it keep their roles and a request of
 // that one message sends the empty string as its state.
-func BuildState(req *ai.ModelRequest, stateJSON bool, reads Reads) (any, Media, error) {
+func BuildState(req *genkit.ModelRequest, stateJSON bool, reads Reads) (any, Media, error) {
 	b := &stateBuilder{reads: reads}
 	records := make([]map[string]any, 0, len(req.Messages))
 	for _, msg := range req.Messages {
-		if msg.Role == ai.RoleSystem {
+		if msg.Role == genkit.RoleSystem {
 			continue
 		}
 		collected := b.media.len()
@@ -134,7 +134,7 @@ type stateBuilder struct {
 // messageValue is a message's contribution to the state: the value of its
 // one part, or the values of all of them. A message with nothing to
 // contribute yields nil.
-func (b *stateBuilder) messageValue(msg *ai.Message, stateJSON bool) (any, error) {
+func (b *stateBuilder) messageValue(msg *genkit.Message, stateJSON bool) (any, error) {
 	values := make([]any, 0, len(msg.Content))
 	for _, part := range msg.Content {
 		value, err := b.partValue(part, stateJSON)
@@ -161,7 +161,7 @@ func (b *stateBuilder) messageValue(msg *ai.Message, stateJSON bool) (any, error
 // its value; media is collected and contributes nothing. Loop plumbing
 // left in a history is skipped rather than sent as state, and any other
 // kind of part is refused rather than stringified.
-func (b *stateBuilder) partValue(part *ai.Part, stateJSON bool) (any, error) {
+func (b *stateBuilder) partValue(part *genkit.Part, stateJSON bool) (any, error) {
 	if isFormatInstructions(part) {
 		return nil, nil
 	}
@@ -186,7 +186,7 @@ func (b *stateBuilder) partValue(part *ai.Part, stateJSON bool) (any, error) {
 
 // collect adds a media part to the request's media, or refuses it when the
 // model does not read its kind.
-func (b *stateBuilder) collect(part *ai.Part) error {
+func (b *stateBuilder) collect(part *genkit.Part) error {
 	dataURL, contentType, err := mediaURL(part)
 	if err != nil {
 		return err
@@ -194,11 +194,11 @@ func (b *stateBuilder) collect(part *ai.Part) error {
 	var reads bool
 	var media *[]string
 	switch {
-	case ai.IsImageContentType(contentType):
+	case genkit.IsImageContentType(contentType):
 		reads, media = b.reads.Images, &b.media.Images
-	case ai.IsAudioContentType(contentType):
+	case genkit.IsAudioContentType(contentType):
 		reads, media = b.reads.Audio, &b.media.Audio
-	case ai.IsVideoContentType(contentType):
+	case genkit.IsVideoContentType(contentType):
 		reads, media = b.reads.Video, &b.media.Videos
 	default:
 		return status.Errorf(status.ErrInvalidArgument, "systemone: a %s part is not an image, audio, or video; the models take no other media", cmp.Or(contentType, "media"))
@@ -216,8 +216,8 @@ func (b *stateBuilder) collect(part *ai.Part) error {
 // to. Text stays text whatever the config says, since a retrieved passage
 // is prose, not a rendered template. A document of media alone with no
 // metadata contributes nothing beside its media.
-func (b *stateBuilder) documentValue(doc *ai.Document) (any, error) {
-	content, err := b.messageValue(&ai.Message{Content: doc.Content}, false)
+func (b *stateBuilder) documentValue(doc *genkit.Document) (any, error) {
+	content, err := b.messageValue(&genkit.Message{Content: doc.Content}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (b *stateBuilder) documentValue(doc *ai.Document) (any, error) {
 // refused: the servers take inline media only, and fetching it here would
 // hide a network call, so the caller downloads it, as
 // the DownloadRequestMedia middleware does.
-func mediaURL(part *ai.Part) (dataURL, contentType string, err error) {
+func mediaURL(part *genkit.Part) (dataURL, contentType string, err error) {
 	scheme, rest, _ := strings.Cut(part.Text, ":")
 	switch strings.ToLower(scheme) {
 	case "http", "https", "gs":
@@ -266,13 +266,13 @@ func mediaURL(part *ai.Part) (dataURL, contentType string, err error) {
 // loop never injects one for this model, but a history recorded from
 // another model's turn keeps it in that turn's messages, and when such a
 // history is the state the part is plumbing, not something anyone said.
-func isFormatInstructions(part *ai.Part) bool {
+func isFormatInstructions(part *genkit.Part) bool {
 	purpose, _ := part.Metadata["purpose"].(string)
 	return purpose == "output"
 }
 
 // partKindName names a part's kind for an error message.
-func partKindName(part *ai.Part) string {
+func partKindName(part *genkit.Part) string {
 	switch {
 	case part.IsMedia():
 		return "media"

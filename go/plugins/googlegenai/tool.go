@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -21,8 +21,8 @@ const (
 	toolNameRegex = "^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$"
 )
 
-// toGeminiTools translates a slice of [ai.ToolDefinition] to a slice of [genai.Tool].
-func toGeminiTools(inTools []*ai.ToolDefinition) ([]*genai.Tool, error) {
+// toGeminiTools translates a slice of [genkit.ToolDefinition] to a slice of [genai.Tool].
+func toGeminiTools(inTools []*genkit.ToolDefinition) ([]*genai.Tool, error) {
 	var outTools []*genai.Tool
 	functions := []*genai.FunctionDeclaration{}
 
@@ -56,7 +56,7 @@ func toGeminiTools(inTools []*ai.ToolDefinition) ([]*genai.Tool, error) {
 // media Gemini accepts there goes as parts and the rest of the content (text,
 // text/* data URLs, resources, unsupported media) is folded into the JSON
 // response as text. No content fails the request or is dropped silently.
-func toGeminiFunctionResponse(tr *ai.ToolResponse) (*genai.Part, error) {
+func toGeminiFunctionResponse(tr *genkit.ToolResponse) (*genai.Part, error) {
 	if tr == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "tool response part has no tool response")
 	}
@@ -76,7 +76,7 @@ func toGeminiFunctionResponse(tr *ai.ToolResponse) (*genai.Part, error) {
 // as {"name", "content"}. Folded content text goes under "text": next to the
 // keys of a map output, or in the wrapper when the map already has a "text"
 // key.
-func toGeminiFunctionResponseObject(tr *ai.ToolResponse, text []string) map[string]any {
+func toGeminiFunctionResponseObject(tr *genkit.ToolResponse, text []string) map[string]any {
 	m, isMap := tr.Output.(map[string]any)
 	if isMap && len(text) == 0 {
 		return m
@@ -100,7 +100,7 @@ func toGeminiFunctionResponseObject(tr *ai.ToolResponse, text []string) map[stri
 // toGeminiToolResponseContent splits a tool response's content into the
 // parts Gemini takes in function_response.parts and the text to fold into the
 // JSON response, in content order.
-func toGeminiToolResponseContent(content []*ai.Part) ([]*genai.FunctionResponsePart, []string, error) {
+func toGeminiToolResponseContent(content []*genkit.Part) ([]*genai.FunctionResponsePart, []string, error) {
 	var parts []*genai.FunctionResponsePart
 	var text []string
 	for _, p := range content {
@@ -194,7 +194,7 @@ func isGeminiDocumentMIMEType(mimeType string) bool {
 // decodeDataURLText returns the text of a data URL. A malformed URL yields its
 // raw payload rather than failing the request.
 func decodeDataURLText(url string) string {
-	_, data, err := ai.ParseDataURL(url)
+	_, data, err := genkit.ParseDataURL(url)
 	if err != nil {
 		_, payload, _ := strings.Cut(url, ",")
 		return payload
@@ -238,7 +238,7 @@ func cloneToolWithoutFunctions(t *genai.Tool) *genai.Tool {
 }
 
 // toGeminiToolChoice translates tool choice settings to Gemini tool config.
-func toGeminiToolChoice(toolConfig *genai.ToolConfig, toolChoice ai.ToolChoice, tools []*ai.ToolDefinition) (*genai.ToolConfig, error) {
+func toGeminiToolChoice(toolConfig *genai.ToolConfig, toolChoice genkit.ToolChoice, tools []*genkit.ToolDefinition) (*genai.ToolConfig, error) {
 	var mode genai.FunctionCallingConfigMode
 	switch toolChoice {
 	case "":
@@ -246,11 +246,11 @@ func toGeminiToolChoice(toolConfig *genai.ToolConfig, toolChoice ai.ToolChoice, 
 		// via config alone so RetrievalConfig and IncludeServerSideToolInvocations
 		// survive instead of being clobbered to nil.
 		return toolConfig, nil
-	case ai.ToolChoiceAuto:
+	case genkit.ToolChoiceAuto:
 		mode = genai.FunctionCallingConfigModeAuto
-	case ai.ToolChoiceRequired:
+	case genkit.ToolChoiceRequired:
 		mode = genai.FunctionCallingConfigModeAny
-	case ai.ToolChoiceNone:
+	case genkit.ToolChoiceNone:
 		mode = genai.FunctionCallingConfigModeNone
 	default:
 		return nil, status.Errorf(status.ErrInvalidArgument, "tool choice mode %q not supported", toolChoice)

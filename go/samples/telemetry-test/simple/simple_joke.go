@@ -23,7 +23,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/firebase"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"google.golang.org/genai"
 )
@@ -48,11 +47,11 @@ func main() {
 	genkit.DefineFlow(g, "jokeFlow", func(ctx context.Context, topic string) (string, error) {
 		// Generate a joke using Gemini
 		resp, err := genkit.Generate(ctx, g,
-			ai.WithModelName("googleai/gemini-flash-latest"),
-			ai.WithConfig(&genai.GenerateContentConfig{
+			genkit.WithModelName("googleai/gemini-flash-latest"),
+			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](1.0),
 			}),
-			ai.WithPrompt("Tell me a clean, family-friendly joke about %s. Just return the joke, nothing else.", topic))
+			genkit.WithPrompt("Tell me a clean, family-friendly joke about %s. Just return the joke, nothing else.", topic))
 		if err != nil {
 			return "", fmt.Errorf("failed to generate joke: %w", err)
 		}

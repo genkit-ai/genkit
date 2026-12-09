@@ -26,7 +26,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -36,11 +35,11 @@ func TestElicitationInterrupts(t *testing.T) {
 	scriptedModel(t, g, "fx_ask", map[string]any{})
 	c := connect(t, WithElicitationInterrupts())
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("greet me"), ai.WithTools(c))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("greet me"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.FinishReason != ai.FinishReasonInterrupted {
+	if resp.FinishReason != genkit.FinishReasonInterrupted {
 		t.Fatalf("finish reason = %q, want interrupted", resp.FinishReason)
 	}
 	interrupts := resp.Interrupts()
@@ -61,12 +60,12 @@ func TestElicitationInterrupts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var history []*ai.Message
+	var history []*genkit.Message
 	if err := json.Unmarshal(b, &history); err != nil {
 		t.Fatal(err)
 	}
 	last := history[len(history)-1]
-	var part *ai.Part
+	var part *genkit.Part
 	for _, p := range last.Content {
 		if p.IsInterrupt() {
 			part = p
@@ -78,10 +77,10 @@ func TestElicitationInterrupts(t *testing.T) {
 	}
 
 	got, err := genkit.GenerateText(ctx, g,
-		ai.WithModelName("test/scripted"),
-		ai.WithMessages(history...),
-		ai.WithTools(c),
-		ai.WithResume(el.Accept(map[string]any{"name": "Ada"})),
+		genkit.WithModelName("test/scripted"),
+		genkit.WithMessages(history...),
+		genkit.WithTools(c),
+		genkit.WithResume(el.Accept(map[string]any{"name": "Ada"})),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -105,13 +104,13 @@ func TestElicitationInterruptsOverHTTP(t *testing.T) {
 	defer c.Close()
 
 	_, err = clientTool(t, c, "ask").RunRaw(ctx, map[string]any{})
-	if ok, data := ai.IsToolInterruptError(err); !ok || data["mcpElicitation"] == nil {
+	if ok, data := genkit.IsToolInterruptError(err); !ok || data["mcpElicitation"] == nil {
 		t.Fatalf("RunRaw error = %v, want an elicitation interrupt", err)
 	}
 }
 
 func TestElicitationFromOtherInterrupt(t *testing.T) {
-	p := ai.NewToolRequestPart(&ai.ToolRequest{Name: "x"})
+	p := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "x"})
 	if _, ok := ElicitationFrom(p); ok {
 		t.Error("ElicitationFrom of a plain tool request = true")
 	}
@@ -187,11 +186,11 @@ func TestURLElicitationInterrupts(t *testing.T) {
 	g := genkit.MustInit(ctx)
 	scriptedModel(t, g, "shop_pay", map[string]any{})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("pay"), ai.WithTools(c))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("pay"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.FinishReason != ai.FinishReasonInterrupted {
+	if resp.FinishReason != genkit.FinishReasonInterrupted {
 		t.Fatalf("finish reason = %q, want interrupted", resp.FinishReason)
 	}
 	el, ok := ElicitationFrom(resp.Interrupts()[0])
@@ -205,10 +204,10 @@ func TestURLElicitationInterrupts(t *testing.T) {
 
 	// Decline sends a tool failure back to the model.
 	declined, err := genkit.GenerateText(ctx, g,
-		ai.WithModelName("test/scripted"),
-		ai.WithMessages(resp.History()...),
-		ai.WithTools(c),
-		ai.WithResume(el.Decline()),
+		genkit.WithModelName("test/scripted"),
+		genkit.WithMessages(resp.History()...),
+		genkit.WithTools(c),
+		genkit.WithResume(el.Decline()),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -220,10 +219,10 @@ func TestURLElicitationInterrupts(t *testing.T) {
 	// Accept after completing out-of-band auth retries the tool call cleanly.
 	authorized.Store(true)
 	got, err := genkit.GenerateText(ctx, g,
-		ai.WithModelName("test/scripted"),
-		ai.WithMessages(resp.History()...),
-		ai.WithTools(c),
-		ai.WithResume(el.Accept(nil)),
+		genkit.WithModelName("test/scripted"),
+		genkit.WithMessages(resp.History()...),
+		genkit.WithTools(c),
+		genkit.WithResume(el.Accept(nil)),
 	)
 	if err != nil {
 		t.Fatal(err)

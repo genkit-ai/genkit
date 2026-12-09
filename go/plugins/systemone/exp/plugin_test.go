@@ -31,8 +31,6 @@ import (
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
 	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 )
 
 // newGenkit starts a fake endpoint and a Genkit with the TypeSafe plugin
@@ -58,8 +56,8 @@ func TestGenerateData(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGenkit(t, fake)
 	out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-		ai.WithModelName("typesafe/jev-1.13.0"),
-		ai.WithPrompt("I was charged twice and need the duplicate refunded today."))
+		genkit.WithModelName("typesafe/jev-1.13.0"),
+		genkit.WithPrompt("I was charged twice and need the duplicate refunded today."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,20 +97,20 @@ func TestGenerateData(t *testing.T) {
 	if info := ResponseInfo(resp); info.Model != "jev-1.13.0" || info.Answers["department"]["choice"] != "billing" {
 		t.Errorf("info = %+v", info)
 	}
-	if resp.FinishReason != ai.FinishReasonStop {
+	if resp.FinishReason != genkit.FinishReasonStop {
 		t.Errorf("finish reason = %v", resp.FinishReason)
 	}
 
 	// A response that travelled as JSON, as a flow's output or a trace
 	// does, keeps the same info.
-	var decoded ai.ModelResponse
+	var decoded genkit.ModelResponse
 	if err := json.Unmarshal([]byte(plugintest.JSONString(resp)), &decoded); err != nil {
 		t.Fatal(err)
 	}
 	if info := ResponseInfo(&decoded); info.Model != "jev-1.13.0" || info.Answers["department"]["choice"] != "billing" {
 		t.Errorf("info after a JSON round trip = %+v", info)
 	}
-	if info := ResponseInfo(&ai.ModelResponse{Raw: "another model's"}); info.Model != "" {
+	if info := ResponseInfo(&genkit.ModelResponse{Raw: "another model's"}); info.Model != "" {
 		t.Errorf("info of another model's response = %+v, want zero", info)
 	}
 }
@@ -121,9 +119,9 @@ func TestStateShapes(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGenkit(t, fake)
 	const model = "typesafe/jev-latest"
-	decide := func(t *testing.T, opts ...ai.GenerateOption) any {
+	decide := func(t *testing.T, opts ...genkit.GenerateOption) any {
 		t.Helper()
-		opts = append(opts, ai.WithModelName(model), ai.WithOutputType(triage{}))
+		opts = append(opts, genkit.WithModelName(model), genkit.WithOutputType(triage{}))
 		if _, err := genkit.Generate(t.Context(), g, opts...); err != nil {
 			t.Fatal(err)
 		}
@@ -132,17 +130,17 @@ func TestStateShapes(t *testing.T) {
 	}
 
 	t.Run("object", func(t *testing.T) {
-		state := decide(t, ai.WithPromptParts(ai.NewDataPart(map[string]any{"ticket": "hi", "tier": "business"})))
+		state := decide(t, genkit.WithPromptParts(genkit.NewDataPart(map[string]any{"ticket": "hi", "tier": "business"})))
 		if want := map[string]any{"ticket": "hi", "tier": "business"}; !reflect.DeepEqual(state, want) {
 			t.Errorf("state = %v, want the object itself", state)
 		}
 	})
 	t.Run("history", func(t *testing.T) {
-		state := decide(t, ai.WithMessages(
-			ai.NewSystemMessage(ai.NewTextPart("Be terse.")),
-			ai.NewUserMessage(ai.NewTextPart("Hi")),
-			ai.NewModelMessage(ai.NewTextPart("Hello. How can I help?")),
-			ai.NewUserMessage(ai.NewTextPart("My card was charged twice.")),
+		state := decide(t, genkit.WithMessages(
+			genkit.NewSystemMessage(genkit.NewTextPart("Be terse.")),
+			genkit.NewUserMessage(genkit.NewTextPart("Hi")),
+			genkit.NewModelMessage(genkit.NewTextPart("Hello. How can I help?")),
+			genkit.NewUserMessage(genkit.NewTextPart("My card was charged twice.")),
 		))
 		// The system message is instructions, not a record of the state.
 		want := []any{
@@ -159,12 +157,12 @@ func TestStateShapes(t *testing.T) {
 		// instructions the loop injected for that model. They are plumbing,
 		// not something anyone said, so they reach neither the state nor
 		// the questions.
-		plumbing := ai.NewTextPart("Output should be in JSON format.")
+		plumbing := genkit.NewTextPart("Output should be in JSON format.")
 		plumbing.Metadata = map[string]any{"purpose": "output"}
-		state := decide(t, ai.WithMessages(
-			ai.NewSystemMessage(plumbing),
-			ai.NewUserMessage(ai.NewTextPart("My card was charged twice."), plumbing),
-			ai.NewModelMessage(ai.NewTextPart(`{"refund": true}`)),
+		state := decide(t, genkit.WithMessages(
+			genkit.NewSystemMessage(plumbing),
+			genkit.NewUserMessage(genkit.NewTextPart("My card was charged twice."), plumbing),
+			genkit.NewModelMessage(genkit.NewTextPart(`{"refund": true}`)),
 		))
 		want := []any{
 			map[string]any{"role": "user", "content": "My card was charged twice."},
@@ -180,11 +178,11 @@ func TestStateShapes(t *testing.T) {
 	})
 	t.Run("documents", func(t *testing.T) {
 		state := decide(t,
-			ai.WithPrompt("Is the refund policy 30 days?"),
-			ai.WithDocs(
-				ai.DocumentFromText("Refunds within 30 days.", map[string]any{"id": "policy-1"}),
-				ai.DocumentFromText("Shipping takes a week.", nil),
-				&ai.Document{Content: []*ai.Part{ai.NewDataPart(map[string]any{"sku": "A-1", "stock": 3})}},
+			genkit.WithPrompt("Is the refund policy 30 days?"),
+			genkit.WithDocs(
+				genkit.DocumentFromText("Refunds within 30 days.", map[string]any{"id": "policy-1"}),
+				genkit.DocumentFromText("Shipping takes a week.", nil),
+				&genkit.Document{Content: []*genkit.Part{genkit.NewDataPart(map[string]any{"sku": "A-1", "stock": 3})}},
 			))
 		want := map[string]any{
 			"messages": []any{map[string]any{"role": "user", "content": "Is the refund policy 30 days?"}},
@@ -199,22 +197,22 @@ func TestStateShapes(t *testing.T) {
 		}
 	})
 	t.Run("document with media", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, ai.WithModelName(model), ai.WithOutputType(triage{}),
-			ai.WithPrompt("Is this the product?"),
-			ai.WithDocs(&ai.Document{Content: []*ai.Part{ai.NewMediaPart("image/png", "data:image/png;base64,AAAA")}}))
+		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
+			genkit.WithPrompt("Is this the product?"),
+			genkit.WithDocs(&genkit.Document{Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA")}}))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("error = %v, want the media part refused", err)
 		}
 	})
 	t.Run("stateJSON", func(t *testing.T) {
-		state := decide(t, ai.WithPrompt(`{"ticket": "hi"}`), ai.WithConfig(&Config{StateJSON: true}))
+		state := decide(t, genkit.WithPrompt(`{"ticket": "hi"}`), genkit.WithConfig(&Config{StateJSON: true}))
 		if want := map[string]any{"ticket": "hi"}; !reflect.DeepEqual(state, want) {
 			t.Errorf("state = %v, want the parsed object", state)
 		}
 
 	})
 	t.Run("extra", func(t *testing.T) {
-		decide(t, ai.WithPrompt("hi"), ai.WithConfig(&Config{Extra: map[string]any{"session_id": "s-1"}}))
+		decide(t, genkit.WithPrompt("hi"), genkit.WithConfig(&Config{Extra: map[string]any{"session_id": "s-1"}}))
 		_, body := fake.Last(t)
 		if body["session_id"] != "s-1" {
 			t.Errorf("session_id = %v", body["session_id"])
@@ -228,7 +226,7 @@ func TestRefusals(t *testing.T) {
 	const model = "typesafe/jev-latest"
 
 	t.Run("no output type", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, ai.WithModelName(model), ai.WithPrompt("hi"))
+		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithPrompt("hi"))
 		if err == nil || !strings.Contains(err.Error(), "output type") {
 			t.Errorf("error = %v", err)
 		}
@@ -237,7 +235,7 @@ func TestRefusals(t *testing.T) {
 		type mood struct {
 			Mood string `json:"mood" jsonschema_description:"How does the customer feel?"`
 		}
-		_, _, err := genkit.GenerateData[mood](t.Context(), g, ai.WithModelName(model), ai.WithPrompt("hi"))
+		_, _, err := genkit.GenerateData[mood](t.Context(), g, genkit.WithModelName(model), genkit.WithPrompt("hi"))
 		if err == nil || !strings.Contains(err.Error(), "not a question") {
 			t.Errorf("error = %v", err)
 		}
@@ -246,15 +244,15 @@ func TestRefusals(t *testing.T) {
 		}
 	})
 	t.Run("media", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, ai.WithModelName(model), ai.WithOutputType(triage{}),
-			ai.WithMessages(ai.NewUserMessage(ai.NewMediaPart("image/png", "data:image/png;base64,AAAA"))))
+		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA"))))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("error = %v", err)
 		}
 	})
 	t.Run("stateJSON on prose", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, ai.WithModelName(model), ai.WithOutputType(triage{}),
-			ai.WithPrompt("not json"), ai.WithConfig(&Config{StateJSON: true}))
+		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
+			genkit.WithPrompt("not json"), genkit.WithConfig(&Config{StateJSON: true}))
 		if err == nil || !strings.Contains(err.Error(), "not JSON") {
 			t.Errorf("error = %v", err)
 		}
@@ -268,9 +266,9 @@ func TestEnumFormat(t *testing.T) {
 	// The enum option carries no description, so the question gets the
 	// default instructions.
 	resp, err := genkit.Generate(t.Context(), g,
-		ai.WithModelName("typesafe/jev-latest"),
-		ai.WithOutputEnums("technical", "billing"),
-		ai.WithPrompt("My card was charged twice."))
+		genkit.WithModelName("typesafe/jev-latest"),
+		genkit.WithOutputEnums("technical", "billing"),
+		genkit.WithPrompt("My card was charged twice."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,10 +283,10 @@ func TestEnumFormat(t *testing.T) {
 
 	// A schema with a description names the instructions.
 	if _, err := genkit.Generate(t.Context(), g,
-		ai.WithModelName("typesafe/jev-latest"),
-		ai.WithOutputSchema(map[string]any{"description": "Which team should handle this?", "enum": []string{"technical", "billing"}}),
-		ai.WithOutputFormat(ai.OutputFormatEnum),
-		ai.WithPrompt("My card was charged twice.")); err != nil {
+		genkit.WithModelName("typesafe/jev-latest"),
+		genkit.WithOutputSchema(map[string]any{"description": "Which team should handle this?", "enum": []string{"technical", "billing"}}),
+		genkit.WithOutputFormat(genkit.OutputFormatEnum),
+		genkit.WithPrompt("My card was charged twice.")); err != nil {
 		t.Fatal(err)
 	}
 	_, body = fake.Last(t)
@@ -299,10 +297,10 @@ func TestEnumFormat(t *testing.T) {
 
 	// The system message is the question, and it leaves the state alone.
 	if _, err := genkit.Generate(t.Context(), g,
-		ai.WithModelName("typesafe/jev-latest"),
-		ai.WithSystem("Which team should handle this?"),
-		ai.WithOutputEnums("technical", "billing"),
-		ai.WithPrompt("My card was charged twice.")); err != nil {
+		genkit.WithModelName("typesafe/jev-latest"),
+		genkit.WithSystem("Which team should handle this?"),
+		genkit.WithOutputEnums("technical", "billing"),
+		genkit.WithPrompt("My card was charged twice.")); err != nil {
 		t.Fatal(err)
 	}
 	_, body = fake.Last(t)
@@ -322,9 +320,9 @@ func TestSystemMessageIsInstructions(t *testing.T) {
 
 	t.Run("preamble on every question", func(t *testing.T) {
 		if _, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithSystem("The state is a support ticket."),
-			ai.WithPrompt("My card was charged twice.")); err != nil {
+			genkit.WithModelName(model),
+			genkit.WithSystem("The state is a support ticket."),
+			genkit.WithPrompt("My card was charged twice.")); err != nil {
 			t.Fatal(err)
 		}
 		_, body := fake.Last(t)
@@ -340,18 +338,18 @@ func TestSystemMessageIsInstructions(t *testing.T) {
 	})
 	t.Run("system alone is not state", func(t *testing.T) {
 		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithMessages(ai.NewSystemMessage(ai.NewTextPart("The state is a support ticket."))))
+			genkit.WithModelName(model),
+			genkit.WithMessages(genkit.NewSystemMessage(genkit.NewTextPart("The state is a support ticket."))))
 		if err == nil || !strings.Contains(err.Error(), "no state") {
 			t.Errorf("error = %v", err)
 		}
 	})
 	t.Run("system is text only", func(t *testing.T) {
 		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName(model),
-			ai.WithMessages(
-				ai.NewSystemMessage(ai.NewDataPart(map[string]any{"tier": "business"})),
-				ai.NewUserMessage(ai.NewTextPart("hi"))))
+			genkit.WithModelName(model),
+			genkit.WithMessages(
+				genkit.NewSystemMessage(genkit.NewDataPart(map[string]any{"tier": "business"})),
+				genkit.NewUserMessage(genkit.NewTextPart("hi"))))
 		if err == nil || !strings.Contains(err.Error(), "text only") {
 			t.Errorf("error = %v", err)
 		}
@@ -372,12 +370,12 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 		options = append(options, ChoiceOption{Name: tool.name, Criteria: tool.description})
 	}
 	answers, _, err := genkit.GenerateData[map[string]Answer](t.Context(), g,
-		ai.WithModelName("typesafe/jev-latest"),
-		ai.WithOutputSchema(Schema(map[string]Question{
+		genkit.WithModelName("typesafe/jev-latest"),
+		genkit.WithOutputSchema(Schema(map[string]Question{
 			"tool":     ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},
 			"personal": NoulQuestion{Instructions: "Does the request involve the user's own data?"},
 		})),
-		ai.WithPrompt("What is on my calendar tomorrow?"))
+		genkit.WithPrompt("What is on my calendar tomorrow?"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +399,7 @@ func TestListActions(t *testing.T) {
 		// A failed listing still returns the configured models.
 		gotDescs, _ := genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context())
 		for _, desc := range gotDescs {
-			if desc.Type != core.ActionTypeModel {
+			if desc.Type != genkit.ActionTypeModel {
 				t.Errorf("listed a %s action", desc.Type)
 			}
 			names = append(names, desc.Name)
@@ -506,7 +504,7 @@ func TestGenericServer(t *testing.T) {
 		&SystemOne{Provider: "whole", BaseURL: srv.URL + "/endpoint", Path: "/"},
 	))
 
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("local/vendor/d1"), ai.WithPrompt("hi")); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/vendor/d1"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	req, body := fake.Last(t)
@@ -521,7 +519,7 @@ func TestGenericServer(t *testing.T) {
 	}
 
 	// A server's ID is kept whole, even one that starts with the provider.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("local/local/clef"), ai.WithPrompt("hi")); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/local/clef"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := fake.Last(t); body["model"] != "local/clef" {
@@ -529,7 +527,7 @@ func TestGenericServer(t *testing.T) {
 	}
 
 	// A path without a leading slash still joins the base URL.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("custom/d1"), ai.WithPrompt("hi")); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("custom/d1"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := fake.Last(t); req.URL.Path != "/decide" {
@@ -537,7 +535,7 @@ func TestGenericServer(t *testing.T) {
 	}
 
 	// A path of "/" posts to the base URL itself.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("whole/d1"), ai.WithPrompt("hi")); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("whole/d1"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := fake.Last(t); req.URL.Path != "/endpoint" {
@@ -569,7 +567,7 @@ func TestWireHooks(t *testing.T) {
 		},
 	}))
 
-	out, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("wrapped/d1"), ai.WithPrompt("hi"))
+	out, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("wrapped/d1"), genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,9 +588,9 @@ func TestExtraCannotReplaceTheRequest(t *testing.T) {
 	g := newGenkit(t, fake)
 	for _, field := range []string{"model", "state", "questions", "images", "audio", "videos"} {
 		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			ai.WithModelName("typesafe/jev-latest"),
-			ai.WithPrompt("hi"),
-			ai.WithConfig(&Config{Extra: map[string]any{field: "x"}}))
+			genkit.WithModelName("typesafe/jev-latest"),
+			genkit.WithPrompt("hi"),
+			genkit.WithConfig(&Config{Extra: map[string]any{field: "x"}}))
 		if err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("extra %s: error = %v, want it refused", field, err)
 		}
@@ -677,7 +675,7 @@ func TestOpenRouter(t *testing.T) {
 
 	// Any ID OpenRouter serves goes out as it is, alias marks included.
 	for _, id := range []string{"liquid/d1", "~typesafe/jev-latest"} {
-		_, resp, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("openrouter-decisions/"+id), ai.WithPrompt("hi"))
+		_, resp, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("openrouter-decisions/"+id), genkit.WithPrompt("hi"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -693,8 +691,8 @@ func TestOpenRouter(t *testing.T) {
 	// Its models are text only, so an image is refused before sending.
 	calls := fake.Calls()
 	for _, id := range []string{"cloudflare/clef-flash", "liquid/d1"} {
-		_, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("openrouter-decisions/"+id),
-			ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("hi"), ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))))
+		_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("openrouter-decisions/"+id),
+			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("hi"), genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("%s: error = %v, want the image refused", id, err)
 		}
@@ -765,11 +763,11 @@ func TestMedia(t *testing.T) {
 		Models:   map[string]ModelSpec{"vision-model": {Images: MediaSupported}, "labeled": {Label: "Labeled"}},
 	}))
 	const png = "data:image/png;base64,iVBORw0KGgo="
-	photo := ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Is the parcel damaged?"), ai.NewMediaPart("image/png", png)))
+	photo := genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the parcel damaged?"), genkit.NewMediaPart("image/png", png)))
 
 	// A model with no description on a plugin that takes images is sent
 	// the image, ahead of the state.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("local/vision-model"), photo); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/vision-model"), photo); err != nil {
 		t.Fatal(err)
 	}
 	_, body := fake.Last(t)
@@ -779,7 +777,7 @@ func TestMedia(t *testing.T) {
 
 	// A model described as text only refuses it before sending.
 	calls := fake.Calls()
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("local/text-model"), photo); err == nil || !strings.Contains(err.Error(), "media") {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/text-model"), photo); err == nil || !strings.Contains(err.Error(), "media") {
 		t.Errorf("text-only model: error = %v, want the image refused", err)
 	}
 	if fake.Calls() != calls {
@@ -789,11 +787,11 @@ func TestMedia(t *testing.T) {
 	// By default a plugin refuses images, for every model but the ones
 	// that opt in; an entry that only sets a label keeps the default.
 	for _, model := range []string{"proxy/new-model", "proxy/labeled"} {
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName(model), photo); err == nil || !strings.Contains(err.Error(), "media") {
+		if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName(model), photo); err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("%s: error = %v, want the image refused", model, err)
 		}
 	}
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("proxy/vision-model"), photo); err != nil {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("proxy/vision-model"), photo); err != nil {
 		t.Errorf("model that opts in: %v", err)
 	}
 
@@ -801,14 +799,14 @@ func TestMedia(t *testing.T) {
 	// them, in their own fields, and a model that reads images only
 	// refuses them.
 	const wav, mp4 = "data:audio/wav;base64,UklGRg==", "data:video/mp4;base64,AAAAIGZ0eXA="
-	clip := ai.WithMessages(ai.NewUserMessage(ai.NewTextPart("Is the fan running?"), ai.NewMediaPart("audio/wav", wav), ai.NewMediaPart("video/mp4", mp4)))
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("local/omni-model"), clip); err != nil {
+	clip := genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the fan running?"), genkit.NewMediaPart("audio/wav", wav), genkit.NewMediaPart("video/mp4", mp4)))
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/omni-model"), clip); err != nil {
 		t.Fatal(err)
 	}
 	if _, body = fake.Last(t); !reflect.DeepEqual(body["audio"], []any{wav}) || !reflect.DeepEqual(body["videos"], []any{mp4}) || body["images"] != nil {
 		t.Errorf("body = %v, want the audio and the video in their own fields", body)
 	}
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, ai.WithModelName("local/vision-model"), clip); err == nil || !strings.Contains(err.Error(), "audio/wav media") {
+	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/vision-model"), clip); err == nil || !strings.Contains(err.Error(), "audio/wav media") {
 		t.Errorf("audio to a vision model: error = %v, want it refused", err)
 	}
 }

@@ -31,10 +31,9 @@ import (
 	"unicode/utf8"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // CompressionDedupeMatch selects how [CompressionDedupe] identifies duplicate
@@ -84,7 +83,7 @@ type CompressionSummarizer struct {
 	// Model writes the summaries, typically a smaller and faster model than
 	// the one being compressed. Its config is used as is, so set the
 	// summary's output limit there. Required.
-	Model ai.ModelRef `json:"model" jsonschema_description:"Model that writes the summaries, typically a smaller and faster model than the one being compressed. Its config is used as is."`
+	Model genkit.ModelRef `json:"model" jsonschema_description:"Model that writes the summaries, typically a smaller and faster model than the one being compressed. Its config is used as is."`
 	// PreserveRecent is how many of the newest non-system messages stay out
 	// of the summary. Defaults to ContextCompression.PreserveRecent when that
 	// is set, and to 6 otherwise.
@@ -131,7 +130,7 @@ type CompressionSummarizer struct {
 //
 // # History
 //
-// The history the caller gets back ([ai.ModelResponse.History]) keeps every
+// The history the caller gets back ([genkit.ModelResponse.History]) keeps every
 // original message, and the model receives a compressed view of it. The
 // compression is recorded in metadata under the "contextCompression" key:
 //
@@ -168,9 +167,9 @@ type CompressionSummarizer struct {
 // the compressed view:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithPrompt("Research this topic thoroughly."),
-//	    ai.WithTools(searchTool),
-//	    ai.WithUse(
+//	    genkit.WithPrompt("Research this topic thoroughly."),
+//	    genkit.WithTools(searchTool),
+//	    genkit.WithUse(
 //	        &middlewarex.ContextCompression{
 //	            MaxInputTokens:        80_000,
 //	            DedupeToolResponses:   &middlewarex.CompressionDedupe{},
@@ -227,23 +226,23 @@ type ContextCompression struct {
 	ReplaceHistory bool `json:"replaceHistory,omitzero" jsonschema_description:"Replace the returned history with the compressed messages, instead of keeping the original messages and recording the compression in their metadata. Defaults to false."`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (c ContextCompression) Name() string { return provider + "/contextCompression" }
 
-// New implements [ai.Middleware], hooking each tool-loop iteration and each
+// New implements [genkit.Middleware], hooking each tool-loop iteration and each
 // model call.
-func (c ContextCompression) New(ctx context.Context) (*ai.Hooks, error) {
+func (c ContextCompression) New(ctx context.Context) (*genkit.Hooks, error) {
 	cfg, err := c.newCompressor(ctx)
 	if err != nil {
 		return nil, err
 	}
 	run := &compressionRun{
 		compressor:   cfg,
-		trusted:      map[*ai.Message]bool{},
-		sizes:        map[*ai.Part]partSize{},
-		materialized: map[*ai.Part]*ai.Part{},
+		trusted:      map[*genkit.Message]bool{},
+		sizes:        map[*genkit.Part]partSize{},
+		materialized: map[*genkit.Part]*genkit.Part{},
 	}
-	return &ai.Hooks{WrapGenerate: run.wrapGenerate, WrapModel: run.wrapModel}, nil
+	return &genkit.Hooks{WrapGenerate: run.wrapGenerate, WrapModel: run.wrapModel}, nil
 }
 
 // ResolveCompressedHistory returns the messages a model receives for a
@@ -253,7 +252,7 @@ func (c ContextCompression) New(ctx context.Context) (*ai.Hooks, error) {
 // applied. A boundary on a user message after the last model or tool message
 // is ignored, since it may come from a client. A history without compression
 // metadata is returned as is.
-func ResolveCompressedHistory(msgs []*ai.Message) []*ai.Message {
+func ResolveCompressedHistory(msgs []*genkit.Message) []*genkit.Message {
 	return resolveWithIndices(msgs, nil, nil).messages
 }
 
@@ -355,7 +354,7 @@ type compressor struct {
 	toolPreserveRecent int
 
 	summarize                  bool
-	summaryModel               ai.ModelRef
+	summaryModel               genkit.ModelRef
 	summaryPreserveRecent      int
 	summaryPrompt              string
 	skipSummarizationThreshold float64
@@ -433,7 +432,7 @@ func (c ContextCompression) newCompressor(ctx context.Context) (*compressor, err
 		// call before the first model turn rather than at the first
 		// compaction. Without an instance, the lookup happens then instead.
 		if g := genkit.FromContext(ctx); g != nil && genkit.LookupModel(g, name) == nil {
-			return nil, status.Errorf(ai.ErrModelNotFound, "contextCompression: summarize.model %q not found", name)
+			return nil, status.Errorf(genkit.ErrModelNotFound, "contextCompression: summarize.model %q not found", name)
 		}
 		cfg.summarize = true
 		cfg.summaryModel = s.Model
@@ -468,14 +467,14 @@ type compressionRun struct {
 	// trusted holds the boundary messages this call stamped. A boundary on a
 	// user message after the last model or tool message is otherwise taken
 	// for client input and ignored.
-	trusted map[*ai.Message]bool
+	trusted map[*genkit.Message]bool
 
 	// sizes and materialized cache, by part, the measurements and the
 	// recorded edits that every iteration would otherwise repeat over the
 	// whole history. A part is not modified once it is in a request, so an
 	// entry holds for the whole call.
-	sizes        map[*ai.Part]partSize
-	materialized map[*ai.Part]*ai.Part
+	sizes        map[*genkit.Part]partSize
+	materialized map[*genkit.Part]*genkit.Part
 }
 
 // partSize is what [compressionRun.sizeOf] measures of a part.
@@ -487,7 +486,7 @@ type partSize struct {
 }
 
 // sizeOf measures p once per call.
-func (r *compressionRun) sizeOf(p *ai.Part) partSize {
+func (r *compressionRun) sizeOf(p *genkit.Part) partSize {
 	if size, ok := r.sizes[p]; ok {
 		return size
 	}
@@ -500,7 +499,7 @@ func (r *compressionRun) sizeOf(p *ai.Part) partSize {
 }
 
 // messageChars estimates the characters of all the content of msgs.
-func (r *compressionRun) messageChars(msgs []*ai.Message) int {
+func (r *compressionRun) messageChars(msgs []*genkit.Message) int {
 	total := 0
 	for _, m := range msgs {
 		if m == nil {
@@ -517,7 +516,7 @@ func (r *compressionRun) messageChars(msgs []*ai.Message) int {
 // iteration. Unless ReplaceHistory is set, the iteration still receives every
 // original message, with the compression recorded in their metadata, and
 // [compressionRun.wrapModel] derives the model's view from it.
-func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+func (r *compressionRun) wrapGenerate(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 	isTopLevel := params.Iteration == 0
 
 	sanitizedMsgs, sanitized := sanitizeUntrustedUserMessages(params.Request.Messages, r.trusted)
@@ -551,8 +550,8 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 	overBudget := r.maxInputTokens > 0 && effectiveTokens > r.maxInputTokens
 
 	shouldCompress := overBudget || (r.maxMessages > 0 && len(active) > r.maxMessages)
-	hasOversizedToolResponse := !shouldCompress && r.maxToolResponseChars != noLimit && slices.ContainsFunc(active, func(m *ai.Message) bool {
-		return roleOf(m) == ai.RoleTool && slices.ContainsFunc(m.Content, func(p *ai.Part) bool {
+	hasOversizedToolResponse := !shouldCompress && r.maxToolResponseChars != noLimit && slices.ContainsFunc(active, func(m *genkit.Message) bool {
+		return roleOf(m) == genkit.RoleTool && slices.ContainsFunc(m.Content, func(p *genkit.Part) bool {
 			return p.IsToolResponse() && p.ToolResponse != nil &&
 				!hasCompressionFlag(p.Metadata, ccCapped) &&
 				!hasCompressionFlag(p.Metadata, ccTruncated) &&
@@ -604,7 +603,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 
 	// Both steps keep every message in place, so the edited messages map
 	// back to the raw ones by position.
-	updatedToolMessagesByRawIdx := map[int]*ai.Message{}
+	updatedToolMessagesByRawIdx := map[int]*genkit.Message{}
 	for k, m := range messages {
 		if origIdx, ok := origIndex[active[k]]; ok {
 			origIndex[m] = origIdx
@@ -616,7 +615,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 
 	// boundaryFor returns the raw index of the last message a compaction
 	// covers, given the messages it keeps after its boundary.
-	boundaryFor := func(tail []*ai.Message) int {
+	boundaryFor := func(tail []*genkit.Message) int {
 		for _, m := range tail {
 			if idx, ok := origIndex[m]; ok && idx > prevBoundary {
 				return idx - 1
@@ -627,7 +626,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 	// keepsPrevAnchor reports whether a compaction keeps the anchor user
 	// message of the previous boundary. Its boundary then lands on the
 	// previous one, which must go on recording the anchor.
-	keepsPrevAnchor := func(tail []*ai.Message) bool {
+	keepsPrevAnchor := func(tail []*genkit.Message) bool {
 		return prevAnchor != nil && slices.Contains(tail, prevAnchor)
 	}
 
@@ -756,7 +755,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 			"messagesTruncated", msgTruncated)
 	}
 
-	var outgoing []*ai.Message
+	var outgoing []*genkit.Message
 	switch {
 	case r.replaceHistory:
 		outgoing = raw
@@ -770,7 +769,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 			cutIndex = max(prevBoundary, sumBoundary, truncBoundary)
 		}
 		activeSummary := ""
-		if slices.ContainsFunc(messages, func(m *ai.Message) bool { return hasMessageFlag(m, ccSummaryMessage) }) {
+		if slices.ContainsFunc(messages, func(m *genkit.Message) bool { return hasMessageFlag(m, ccSummaryMessage) }) {
 			if summarized {
 				activeSummary = summaryText
 			} else if prevBoundary >= 0 {
@@ -778,7 +777,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 			}
 		}
 
-		outgoing = make([]*ai.Message, len(raw))
+		outgoing = make([]*genkit.Message, len(raw))
 		for idx, m := range raw {
 			updated := m
 			if edited := updatedToolMessagesByRawIdx[idx]; edited != nil {
@@ -822,7 +821,7 @@ func (r *compressionRun) wrapGenerate(ctx context.Context, params *ai.GeneratePa
 // wrapModel sends the model the compressed view of the request's messages,
 // restores the full messages on the response so they stay the history, and
 // records the input tokens the model reported.
-func (r *compressionRun) wrapModel(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+func (r *compressionRun) wrapModel(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 	orig := params.Request
 	view, _ := reconcileStandaloneNotices(resolveWithIndices(orig.Messages, r.trusted, r.materialized).messages, r.noticeText)
 	changed := !slices.Equal(view, orig.Messages)
@@ -857,7 +856,7 @@ func (r *compressionRun) wrapModel(ctx context.Context, params *ai.ModelParams, 
 }
 
 // requestWith returns a copy of req carrying msgs.
-func requestWith(req *ai.ModelRequest, msgs []*ai.Message) *ai.ModelRequest {
+func requestWith(req *genkit.ModelRequest, msgs []*genkit.Message) *genkit.ModelRequest {
 	updated := *req
 	updated.Messages = msgs
 	return &updated
@@ -865,7 +864,7 @@ func requestWith(req *ai.ModelRequest, msgs []*ai.Message) *ai.ModelRequest {
 
 // attachStats records stats under Custom["contextCompression"] on resp. A
 // Custom value that is not a map is left alone.
-func attachStats(resp *ai.ModelResponse, stats map[string]any) {
+func attachStats(resp *genkit.ModelResponse, stats map[string]any) {
 	if resp == nil || stats == nil {
 		return
 	}
@@ -884,8 +883,8 @@ func attachStats(resp *ai.ModelResponse, stats map[string]any) {
 // recordToolEdits returns raw with the compression metadata of each part
 // edited records, flagged rawOutput: the raw part keeps its original output,
 // and the view applies the edit again from the metadata.
-func recordToolEdits(raw, edited *ai.Message) *ai.Message {
-	var content []*ai.Part
+func recordToolEdits(raw, edited *genkit.Message) *genkit.Message {
+	var content []*genkit.Part
 	for i, rawPart := range raw.Content {
 		if i >= len(edited.Content) {
 			break
@@ -917,11 +916,11 @@ func recordToolEdits(raw, edited *ai.Message) *ai.Message {
 
 // summarization is the result of [compressionRun.summarizeMessages].
 type summarization struct {
-	messages   []*ai.Message
+	messages   []*genkit.Message
 	summarized bool
 	text       string
 	// tail is the messages kept after the summary.
-	tail []*ai.Message
+	tail []*genkit.Message
 }
 
 // summarizeMessages replaces the messages before the newest
@@ -931,7 +930,7 @@ type summarization struct {
 // a conversation the window already covers, so an over-budget conversation is
 // summarized rather than left whole. The only error it returns is the
 // caller's cancellation; a failed summary leaves the messages as they are.
-func (r *compressionRun) summarizeMessages(ctx context.Context, msgs []*ai.Message, effectivePreserveRecent, maxMessagesCap, fallbackPreserveRecent int) (summarization, error) {
+func (r *compressionRun) summarizeMessages(ctx context.Context, msgs []*genkit.Message, effectivePreserveRecent, maxMessagesCap, fallbackPreserveRecent int) (summarization, error) {
 	unchanged := summarization{messages: msgs}
 	system, rest := partitionMessages(msgs)
 
@@ -952,7 +951,7 @@ func (r *compressionRun) summarizeMessages(ctx context.Context, msgs []*ai.Messa
 		return unchanged, nil
 	}
 
-	var toSummarize, lifted, toKeep []*ai.Message
+	var toSummarize, lifted, toKeep []*genkit.Message
 	for {
 		split, ok := summarySplit(rest, targetKeep)
 		if !ok {
@@ -996,7 +995,7 @@ func (r *compressionRun) summarizeMessages(ctx context.Context, msgs []*ai.Messa
 		return unchanged, nil
 	}
 
-	out := make([]*ai.Message, 0, len(system)+len(lifted)+1+len(toKeep))
+	out := make([]*genkit.Message, 0, len(system)+len(lifted)+1+len(toKeep))
 	out = append(out, system...)
 	out = append(out, lifted...)
 	out = append(out, summaryMessage(text))
@@ -1008,12 +1007,12 @@ func (r *compressionRun) summarizeMessages(ctx context.Context, msgs []*ai.Messa
 // start, for a window of targetKeep. The split moves back past tool messages,
 // so a tool response is never kept without the request before it, and past
 // the pinned messages just before it, which stay in place after the summary.
-func summarySplit(rest []*ai.Message, targetKeep int) (int, bool) {
+func summarySplit(rest []*genkit.Message, targetKeep int) (int, bool) {
 	split := len(rest) - targetKeep
-	for split > 0 && roleOf(rest[split]) == ai.RoleTool {
+	for split > 0 && roleOf(rest[split]) == genkit.RoleTool {
 		split--
 	}
-	if split <= 0 || roleOf(rest[split]) == ai.RoleTool {
+	if split <= 0 || roleOf(rest[split]) == genkit.RoleTool {
 		return 0, false
 	}
 	for split > 0 && isPinned(rest[split-1]) {
@@ -1023,7 +1022,7 @@ func summarySplit(rest []*ai.Message, targetKeep int) (int, bool) {
 }
 
 // writeSummary asks the summarizer model for a summary of msgs.
-func (r *compressionRun) writeSummary(ctx context.Context, msgs []*ai.Message) (string, error) {
+func (r *compressionRun) writeSummary(ctx context.Context, msgs []*genkit.Message) (string, error) {
 	g := genkit.FromContext(ctx)
 	if g == nil {
 		return "", errors.New("no Genkit instance on the context to resolve the summarizer model")
@@ -1037,16 +1036,16 @@ func (r *compressionRun) writeSummary(ctx context.Context, msgs []*ai.Message) (
 	}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(r.summaryModel),
-		ai.WithPromptParts(ai.NewTextPart(prompt)),
+		genkit.WithModel(r.summaryModel),
+		genkit.WithPromptParts(genkit.NewTextPart(prompt)),
 	)
 	if err != nil {
 		return "", err
 	}
 	// A summary cut off at the output limit, or blocked, would stand in for
 	// the covered messages from then on.
-	if resp.FinishReason != "" && resp.FinishReason != ai.FinishReasonStop {
-		return "", fmt.Errorf("summarizer finished with reason %q instead of %q", resp.FinishReason, ai.FinishReasonStop)
+	if resp.FinishReason != "" && resp.FinishReason != genkit.FinishReasonStop {
+		return "", fmt.Errorf("summarizer finished with reason %q instead of %q", resp.FinishReason, genkit.FinishReasonStop)
 	}
 	text := strings.TrimSpace(resp.Text())
 	if text == "" {
@@ -1057,12 +1056,12 @@ func (r *compressionRun) writeSummary(ctx context.Context, msgs []*ai.Message) (
 
 // truncation is the result of [compressor.truncateMessages].
 type truncation struct {
-	messages       []*ai.Message
+	messages       []*genkit.Message
 	dropped        int
 	noticeInserted bool
 	// tail is the messages kept after the boundary, without the anchor user
 	// message.
-	tail           []*ai.Message
+	tail           []*genkit.Message
 	usedAnchorUser bool
 }
 
@@ -1071,7 +1070,7 @@ type truncation struct {
 // start with a user message: a later one when they hold one, and otherwise
 // the user message that started the tool loop they belong to (the anchor).
 // Pinned messages are never dropped and count toward maxMessages.
-func (c *compressor) truncateMessages(msgs []*ai.Message, maxMessages int) truncation {
+func (c *compressor) truncateMessages(msgs []*genkit.Message, maxMessages int) truncation {
 	if maxMessages <= 0 || len(msgs) <= maxMessages {
 		return truncation{messages: msgs}
 	}
@@ -1099,28 +1098,28 @@ func (c *compressor) truncateMessages(msgs []*ai.Message, maxMessages int) trunc
 	start := keepStart(rest, pinned, keepCount)
 
 	// Never separate a tool response from the request before it.
-	for start < len(rest) && roleOf(rest[start]) == ai.RoleTool {
+	for start < len(rest) && roleOf(rest[start]) == genkit.RoleTool {
 		start++
 	}
 
 	// When keepCount was too small to reach the model message of a trailing
 	// tool turn, keep the final [model, tool...] group.
-	if start == len(rest) && keepCount > 0 && len(rest) > 0 && roleOf(rest[len(rest)-1]) == ai.RoleTool {
+	if start == len(rest) && keepCount > 0 && len(rest) > 0 && roleOf(rest[len(rest)-1]) == genkit.RoleTool {
 		idx := len(rest) - 1
-		for idx >= 0 && roleOf(rest[idx]) == ai.RoleTool {
+		for idx >= 0 && roleOf(rest[idx]) == genkit.RoleTool {
 			idx--
 		}
-		if idx >= 0 && roleOf(rest[idx]) == ai.RoleModel {
+		if idx >= 0 && roleOf(rest[idx]) == genkit.RoleModel {
 			start = idx
 		}
 	}
 
 	// Start the kept messages with a user message: a later one they hold,
 	// or else the latest dropped one, such as the prompt of a tool loop.
-	var anchor *ai.Message
+	var anchor *genkit.Message
 	usedAnchorUser := false
-	if start < len(rest) && roleOf(rest[start]) == ai.RoleModel {
-		if u := slices.IndexFunc(rest[start:], func(m *ai.Message) bool { return roleOf(m) == ai.RoleUser }); u >= 0 {
+	if start < len(rest) && roleOf(rest[start]) == genkit.RoleModel {
+		if u := slices.IndexFunc(rest[start:], func(m *genkit.Message) bool { return roleOf(m) == genkit.RoleUser }); u >= 0 {
 			start += u
 		} else if keepCount > 0 {
 			anchorIdx := latestUserIndex(rest[:start], true)
@@ -1138,7 +1137,7 @@ func (c *compressor) truncateMessages(msgs []*ai.Message, maxMessages int) trunc
 				if keepCount > 1 {
 					tailStart = keepStart(rest, pinned, keepCount-1)
 				}
-				for tailStart < len(rest) && roleOf(rest[tailStart]) == ai.RoleTool {
+				for tailStart < len(rest) && roleOf(rest[tailStart]) == genkit.RoleTool {
 					tailStart++
 				}
 				// When one slot fewer cannot hold a [model, tool] pair, keep the
@@ -1158,13 +1157,13 @@ func (c *compressor) truncateMessages(msgs []*ai.Message, maxMessages int) trunc
 		start--
 	}
 	tail := rest[start:]
-	var lifted []*ai.Message
+	var lifted []*genkit.Message
 	for i, m := range rest[:start] {
 		if pinned[i] {
 			lifted = append(lifted, m)
 		}
 	}
-	kept := make([]*ai.Message, 0, len(lifted)+1+len(tail))
+	kept := make([]*genkit.Message, 0, len(lifted)+1+len(tail))
 	kept = append(kept, lifted...)
 	if anchor != nil {
 		kept = append(kept, anchor)
@@ -1173,7 +1172,7 @@ func (c *compressor) truncateMessages(msgs []*ai.Message, maxMessages int) trunc
 	dropped := len(rest) - len(kept)
 
 	result := truncation{dropped: dropped, tail: tail, usedAnchorUser: usedAnchorUser}
-	out := make([]*ai.Message, 0, len(system)+1+len(kept))
+	out := make([]*genkit.Message, 0, len(system)+1+len(kept))
 	if dropped > 0 && c.insertNotice {
 		result.noticeInserted = true
 		if len(system) > 0 {
@@ -1190,7 +1189,7 @@ func (c *compressor) truncateMessages(msgs []*ai.Message, maxMessages int) trunc
 
 // keepStart returns the index in rest after which keepCount unpinned
 // messages remain, or len(rest) when keepCount is zero.
-func keepStart(rest []*ai.Message, pinned []bool, keepCount int) int {
+func keepStart(rest []*genkit.Message, pinned []bool, keepCount int) int {
 	if keepCount <= 0 {
 		return len(rest)
 	}
@@ -1209,9 +1208,9 @@ func keepStart(rest []*ai.Message, pinned []bool, keepCount int) int {
 
 // latestUserIndex returns the index of the latest user message in msgs, or
 // -1. With skipSummaries, summary messages are passed over.
-func latestUserIndex(msgs []*ai.Message, skipSummaries bool) int {
+func latestUserIndex(msgs []*genkit.Message, skipSummaries bool) int {
 	for i, m := range slices.Backward(msgs) {
-		if roleOf(m) == ai.RoleUser && (!skipSummaries || !hasMessageFlag(m, ccSummaryMessage)) {
+		if roleOf(m) == genkit.RoleUser && (!skipSummaries || !hasMessageFlag(m, ccSummaryMessage)) {
 			return i
 		}
 	}
@@ -1220,8 +1219,8 @@ func latestUserIndex(msgs []*ai.Message, skipSummaries bool) int {
 
 // withNotice returns system with the truncation notice appended to its first
 // message, unless one of them already carries it.
-func withNotice(system []*ai.Message, text string) []*ai.Message {
-	if slices.ContainsFunc(system, func(m *ai.Message) bool { return hasMessageFlag(m, ccNotice) }) {
+func withNotice(system []*genkit.Message, text string) []*genkit.Message {
+	if slices.ContainsFunc(system, func(m *genkit.Message) bool { return hasMessageFlag(m, ccNotice) }) {
 		return system
 	}
 	out := slices.Clone(system)
@@ -1231,27 +1230,27 @@ func withNotice(system []*ai.Message, text string) []*ai.Message {
 
 // appendNotice returns a copy of m with the truncation notice appended and
 // flagged.
-func appendNotice(m *ai.Message, text string) *ai.Message {
+func appendNotice(m *genkit.Message, text string) *genkit.Message {
 	updated := *m
 	updated.Metadata = withCompressionMetadata(m.Metadata, map[string]any{ccNotice: true})
-	updated.Content = append(slices.Clone(m.Content), ai.NewTextPart("\n\n"+text))
+	updated.Content = append(slices.Clone(m.Content), genkit.NewTextPart("\n\n"+text))
 	return &updated
 }
 
 // standaloneNotice returns a system message carrying the truncation notice,
 // for a conversation without a system message.
-func standaloneNotice(text string) *ai.Message {
-	return ai.NewMessage(ai.RoleSystem,
+func standaloneNotice(text string) *genkit.Message {
+	return genkit.NewMessage(genkit.RoleSystem,
 		withCompressionMetadata(nil, map[string]any{ccNotice: true, ccStandaloneNotice: true}),
-		ai.NewTextPart(text))
+		genkit.NewTextPart(text))
 }
 
 // summaryMessage returns the user message that carries a summary into the
 // model's view.
-func summaryMessage(text string) *ai.Message {
-	return ai.NewMessage(ai.RoleUser,
+func summaryMessage(text string) *genkit.Message {
+	return genkit.NewMessage(genkit.RoleUser,
 		withCompressionMetadata(nil, map[string]any{ccSummaryMessage: true}),
-		ai.NewTextPart(summaryPrefix+"\n"+text))
+		genkit.NewTextPart(summaryPrefix+"\n"+text))
 }
 
 // dedupeToolResponses replaces all but the newest dedupeKeepRecent responses
@@ -1263,18 +1262,18 @@ func summaryMessage(text string) *ai.Message {
 // any earlier request with its ref, then the request in the same position or
 // the first unclaimed one with the same name. A response that matches no
 // request joins no group.
-func (c *compressor) dedupeToolResponses(msgs []*ai.Message) ([]*ai.Message, int) {
+func (c *compressor) dedupeToolResponses(msgs []*genkit.Message) ([]*genkit.Message, int) {
 	type partPos struct{ msg, part int }
 	toolInputByRef := map[string]any{}
 	groups := map[string][]partPos{}
-	var prevRequests []*ai.ToolRequest
+	var prevRequests []*genkit.ToolRequest
 	consumed := map[int]bool{}
-	matchedByPart := map[partPos]*ai.ToolRequest{}
+	matchedByPart := map[partPos]*genkit.ToolRequest{}
 	ordinal := 0
 
 	for i, m := range msgs {
 		switch roleOf(m) {
-		case ai.RoleModel:
+		case genkit.RoleModel:
 			if !c.dedupeMatchByInput {
 				continue
 			}
@@ -1291,7 +1290,7 @@ func (c *compressor) dedupeToolResponses(msgs []*ai.Message) ([]*ai.Message, int
 			ordinal = 0
 			// Claim the ref matches across the turn's tool messages first, so
 			// the positional fallback never takes a request a ref names.
-			for k := i + 1; k < len(msgs) && roleOf(msgs[k]) == ai.RoleTool; k++ {
+			for k := i + 1; k < len(msgs) && roleOf(msgs[k]) == genkit.RoleTool; k++ {
 				for j, p := range msgs[k].Content {
 					if !p.IsToolResponse() || p.ToolResponse == nil || p.ToolResponse.Ref == "" {
 						continue
@@ -1306,7 +1305,7 @@ func (c *compressor) dedupeToolResponses(msgs []*ai.Message) ([]*ai.Message, int
 				}
 			}
 			continue
-		case ai.RoleTool:
+		case genkit.RoleTool:
 		default:
 			// A response after another message answers no request of the
 			// turn before it.
@@ -1376,10 +1375,10 @@ func (c *compressor) dedupeToolResponses(msgs []*ai.Message) ([]*ai.Message, int
 	deduplicated := 0
 	out := slices.Clone(msgs)
 	for i, m := range msgs {
-		if roleOf(m) != ai.RoleTool {
+		if roleOf(m) != genkit.RoleTool {
 			continue
 		}
-		var content []*ai.Part
+		var content []*genkit.Part
 		for j, p := range m.Content {
 			if !p.IsToolResponse() || p.ToolResponse == nil || !replace[partPos{i, j}] || hasCompressionFlag(p.Metadata, ccDeduplicated) {
 				continue
@@ -1407,21 +1406,21 @@ func (c *compressor) dedupeToolResponses(msgs []*ai.Message) ([]*ai.Message, int
 // toolPreserveRecent tool messages to toolMaxChars. Parts already truncated
 // or deduplicated are left alone, and so are capped parts still under the
 // cap alone. It returns the number of parts capped and truncated.
-func (c *compressor) applyToolLimits(msgs []*ai.Message, includeTruncation bool) ([]*ai.Message, int, int) {
+func (c *compressor) applyToolLimits(msgs []*genkit.Message, includeTruncation bool) ([]*genkit.Message, int, int) {
 	var toolMsgIndices []int
 	for i, m := range msgs {
-		if roleOf(m) == ai.RoleTool {
+		if roleOf(m) == genkit.RoleTool {
 			toolMsgIndices = append(toolMsgIndices, i)
 		}
 	}
 	numTruncatable := len(toolMsgIndices) - min(c.toolPreserveRecent, len(toolMsgIndices))
 
 	capped, truncated := 0, 0
-	var out []*ai.Message
+	var out []*genkit.Message
 	for n, i := range toolMsgIndices {
 		m := msgs[i]
 		isTruncatable := includeTruncation && c.truncate && n < numTruncatable
-		var content []*ai.Part
+		var content []*genkit.Part
 		for j, p := range m.Content {
 			if !p.IsToolResponse() || p.ToolResponse == nil ||
 				hasCompressionFlag(p.Metadata, ccTruncated) || hasCompressionFlag(p.Metadata, ccDeduplicated) {
@@ -1479,7 +1478,7 @@ func (c *compressor) applyToolLimits(msgs []*ai.Message, includeTruncation bool)
 // Otherwise the content fills the remaining budget in order: text folds into
 // the output, other parts are kept whole while they fit, and the first part
 // that does not fit is cut (or, for media, described) and ends the response.
-func truncateToolResponse(tr *ai.ToolResponse, limit int, mode string) *ai.ToolResponse {
+func truncateToolResponse(tr *genkit.ToolResponse, limit int, mode string) *genkit.ToolResponse {
 	if len(tr.Content) == 0 {
 		output := stringifyOutput(tr.Output)
 		total := charLen(output)
@@ -1531,7 +1530,7 @@ func truncateToolResponse(tr *ai.ToolResponse, limit int, mode string) *ai.ToolR
 	if output != "" {
 		segments = append(segments, output)
 	}
-	var keptContent []*ai.Part
+	var keptContent []*genkit.Part
 	for i, p := range tr.Content {
 		partLen := contentLengths[i]
 		isText := p.IsText() || p.IsReasoning()
@@ -1589,15 +1588,15 @@ func truncationMarker(mode string, totalChars, keptChars, limit int) string {
 
 // resolution is the result of [resolveWithIndices].
 type resolution struct {
-	messages []*ai.Message
+	messages []*genkit.Message
 	// origIndex maps each message of messages, and each raw message it was
 	// derived from, to the raw index; synthetic messages map to -1.
-	origIndex map[*ai.Message]int
+	origIndex map[*genkit.Message]int
 	// boundary is the raw index of the newest boundary, or -1.
 	boundary int
 	// anchor is the anchor user message the boundary records, or nil when
 	// it records none or the anchor is pinned.
-	anchor *ai.Message
+	anchor *genkit.Message
 }
 
 // resolveWithIndices derives the model's view of msgs. Without a boundary it
@@ -1610,8 +1609,8 @@ type resolution struct {
 //
 // materialized, when not nil, caches the recorded edits applied to tool
 // response parts.
-func resolveWithIndices(msgs []*ai.Message, trusted map[*ai.Message]bool, materialized map[*ai.Part]*ai.Part) resolution {
-	origIndex := map[*ai.Message]int{}
+func resolveWithIndices(msgs []*genkit.Message, trusted map[*genkit.Message]bool, materialized map[*genkit.Part]*genkit.Part) resolution {
+	origIndex := map[*genkit.Message]int{}
 	lastModelOrTool := lastModelOrToolIndex(msgs)
 	boundary := -1
 	for i, m := range slices.Backward(msgs) {
@@ -1625,7 +1624,7 @@ func resolveWithIndices(msgs []*ai.Message, trusted map[*ai.Message]bool, materi
 	}
 
 	if boundary < 0 {
-		var out []*ai.Message
+		var out []*genkit.Message
 		for i, m := range msgs {
 			updated := materializeToolMessage(m, materialized)
 			origIndex[updated] = i
@@ -1644,7 +1643,7 @@ func resolveWithIndices(msgs []*ai.Message, trusted map[*ai.Message]bool, materi
 	}
 
 	cc := compressionMeta(msgs[boundary].Metadata)
-	var anchor *ai.Message
+	var anchor *genkit.Message
 	preserveSystem := cc[ccPreserveSystem] != false
 	stats, _ := cc[ccStats].(map[string]any)
 	insertNotice := truthy(cc[ccTruncationNotice]) || truthy(stats["truncationNoticeInserted"])
@@ -1653,7 +1652,7 @@ func resolveWithIndices(msgs []*ai.Message, trusted map[*ai.Message]bool, materi
 		noticeText = defaultTruncationNotice
 	}
 
-	var out []*ai.Message
+	var out []*genkit.Message
 	leadingSystemEnd := 0
 	if preserveSystem {
 		leading, _ := partitionMessages(msgs)
@@ -1689,7 +1688,7 @@ func resolveWithIndices(msgs []*ai.Message, trusted map[*ai.Message]bool, materi
 
 	if cc[ccAnchorUser] == true {
 		for i := boundary; i >= leadingSystemEnd; i-- {
-			if roleOf(msgs[i]) == ai.RoleUser {
+			if roleOf(msgs[i]) == genkit.RoleUser {
 				// A pinned anchor is already in the view.
 				if !isPinned(msgs[i]) {
 					origIndex[msgs[i]] = i
@@ -1716,11 +1715,11 @@ func resolveWithIndices(msgs []*ai.Message, trusted map[*ai.Message]bool, materi
 // materializeToolMessage returns m with the recorded edits of its tool
 // response parts applied, or m itself when there are none. cache, when not
 // nil, holds the parts already materialized.
-func materializeToolMessage(m *ai.Message, cache map[*ai.Part]*ai.Part) *ai.Message {
-	if roleOf(m) != ai.RoleTool {
+func materializeToolMessage(m *genkit.Message, cache map[*genkit.Part]*genkit.Part) *genkit.Message {
+	if roleOf(m) != genkit.RoleTool {
 		return m
 	}
-	var content []*ai.Part
+	var content []*genkit.Part
 	for i, p := range m.Content {
 		updated, ok := cache[p]
 		if !ok {
@@ -1747,7 +1746,7 @@ func materializeToolMessage(m *ai.Message, cache map[*ai.Part]*ai.Part) *ai.Mess
 
 // materializeToolPart returns p with its recorded edit applied, or p itself
 // when it has no raw output to edit.
-func materializeToolPart(p *ai.Part) *ai.Part {
+func materializeToolPart(p *genkit.Part) *genkit.Part {
 	if !p.IsToolResponse() || p.ToolResponse == nil {
 		return p
 	}
@@ -1784,7 +1783,7 @@ func materializeToolPart(p *ai.Part) *ai.Part {
 
 // dedupedResponse returns a copy of tr with the notice as its output and no
 // content.
-func dedupedResponse(tr *ai.ToolResponse, notice string) *ai.ToolResponse {
+func dedupedResponse(tr *genkit.ToolResponse, notice string) *genkit.ToolResponse {
 	resp := *tr
 	resp.Content = nil
 	resp.Output = notice
@@ -1795,9 +1794,9 @@ func dedupedResponse(tr *ai.ToolResponse, notice string) *ai.ToolResponse {
 // compressed history, from user messages after the last model or tool
 // message that trusted does not hold. Those messages are new client input,
 // and a forged boundary would replace the conversation the model sees.
-func sanitizeUntrustedUserMessages(msgs []*ai.Message, trusted map[*ai.Message]bool) ([]*ai.Message, bool) {
+func sanitizeUntrustedUserMessages(msgs []*genkit.Message, trusted map[*genkit.Message]bool) ([]*genkit.Message, bool) {
 	lastModelOrTool := lastModelOrToolIndex(msgs)
-	var out []*ai.Message
+	var out []*genkit.Message
 	for i, m := range msgs {
 		if !isUntrustedTrailingUser(msgs, i, lastModelOrTool, trusted) || m.Metadata == nil {
 			continue
@@ -1843,37 +1842,37 @@ func sanitizeUntrustedUserMessages(msgs []*ai.Message, trusted map[*ai.Message]b
 
 // isUntrustedTrailingUser reports whether msgs[i] is a user message after
 // the last model or tool message that trusted does not hold.
-func isUntrustedTrailingUser(msgs []*ai.Message, i, lastModelOrTool int, trusted map[*ai.Message]bool) bool {
+func isUntrustedTrailingUser(msgs []*genkit.Message, i, lastModelOrTool int, trusted map[*genkit.Message]bool) bool {
 	m := msgs[i]
-	return roleOf(m) == ai.RoleUser && i > lastModelOrTool && !trusted[m]
+	return roleOf(m) == genkit.RoleUser && i > lastModelOrTool && !trusted[m]
 }
 
 // reconcileStandaloneNotices folds the standalone notices a saved view
 // carries into the conversation's real system message, so a request never
 // holds two system messages. A single standalone notice at the start of a
 // conversation without a system message stays as is.
-func reconcileStandaloneNotices(msgs []*ai.Message, noticeText string) ([]*ai.Message, bool) {
-	isStandalone := func(m *ai.Message) bool { return hasMessageFlag(m, ccStandaloneNotice) }
+func reconcileStandaloneNotices(msgs []*genkit.Message, noticeText string) ([]*genkit.Message, bool) {
+	isStandalone := func(m *genkit.Message) bool { return hasMessageFlag(m, ccStandaloneNotice) }
 	standaloneCount := 0
 	hasRealSystem := false
 	for _, m := range msgs {
 		if isStandalone(m) {
 			standaloneCount++
-		} else if roleOf(m) == ai.RoleSystem {
+		} else if roleOf(m) == genkit.RoleSystem {
 			hasRealSystem = true
 		}
 	}
 	if standaloneCount == 0 {
 		return msgs, false
 	}
-	if !hasRealSystem && standaloneCount == 1 && roleOf(msgs[0]) == ai.RoleSystem {
+	if !hasRealSystem && standaloneCount == 1 && roleOf(msgs[0]) == genkit.RoleSystem {
 		return msgs, false
 	}
 
 	without := slices.DeleteFunc(slices.Clone(msgs), isStandalone)
 	if hasRealSystem {
 		for i, m := range without {
-			if roleOf(m) == ai.RoleSystem {
+			if roleOf(m) == genkit.RoleSystem {
 				if !hasMessageFlag(m, ccNotice) {
 					without[i] = appendNotice(m, noticeText)
 				}
@@ -1884,14 +1883,14 @@ func reconcileStandaloneNotices(msgs []*ai.Message, noticeText string) ([]*ai.Me
 	}
 	// Only standalone notices: keep the first one, at the start.
 	first := msgs[slices.IndexFunc(msgs, isStandalone)]
-	return append([]*ai.Message{first}, without...), true
+	return append([]*genkit.Message{first}, without...), true
 }
 
 // partitionMessages splits msgs into its leading system messages and the
 // rest. System messages later in the conversation keep their place.
-func partitionMessages(msgs []*ai.Message) (system, rest []*ai.Message) {
+func partitionMessages(msgs []*genkit.Message) (system, rest []*genkit.Message) {
 	n := 0
-	for n < len(msgs) && roleOf(msgs[n]) == ai.RoleSystem {
+	for n < len(msgs) && roleOf(msgs[n]) == genkit.RoleSystem {
 		n++
 	}
 	return msgs[:n:n], msgs[n:]
@@ -1900,9 +1899,9 @@ func partitionMessages(msgs []*ai.Message) (system, rest []*ai.Message) {
 // lastReportedInputTokens returns the input token count recorded on the
 // newest model message. A newest model message without one reports none, even
 // when older ones have one: they measured an older context.
-func lastReportedInputTokens(msgs []*ai.Message) (int, bool) {
+func lastReportedInputTokens(msgs []*genkit.Message) (int, bool) {
 	for _, m := range slices.Backward(msgs) {
-		if roleOf(m) != ai.RoleModel {
+		if roleOf(m) != genkit.RoleModel {
 			continue
 		}
 		if n, ok := numberOf(compressionMeta(m.Metadata)[ccInputTokens]); ok && n > 0 {
@@ -1930,15 +1929,15 @@ func shrinkForOvershoot(overshootRatio float64, n int) int {
 // isPinned reports whether a compaction must keep m: scaffolding an agent's
 // prompt renders on every turn, or the message that carries injected
 // output-format instructions.
-func isPinned(m *ai.Message) bool {
+func isPinned(m *genkit.Message) bool {
 	if m == nil {
 		return false
 	}
-	return aix.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*ai.Part).IsOutputInstructions)
+	return genkitx.IsPromptMessage(m) || slices.ContainsFunc(m.Content, (*genkit.Part).IsOutputInstructions)
 }
 
 // renderMessages renders msgs as text for the summarizer.
-func renderMessages(msgs []*ai.Message) string {
+func renderMessages(msgs []*genkit.Message) string {
 	var sb strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
@@ -1960,7 +1959,7 @@ func renderMessages(msgs []*ai.Message) string {
 }
 
 // renderPart renders one part for the summarizer.
-func renderPart(p *ai.Part) string {
+func renderPart(p *genkit.Part) string {
 	switch {
 	case p == nil:
 		return "[other content]"
@@ -2012,7 +2011,7 @@ func capSummarizerConversation(conversation string) string {
 // mediaDescriptor describes a media part: its content type, inferred from a
 // data URI when missing, and its URL unless it is a data URI or compact is
 // set.
-func mediaDescriptor(p *ai.Part, compact bool) string {
+func mediaDescriptor(p *genkit.Part, compact bool) string {
 	url := p.Text
 	isDataURI := strings.HasPrefix(url, "data:")
 	contentType := p.ContentType
@@ -2039,7 +2038,7 @@ func mediaDescriptor(p *ai.Part, compact bool) string {
 
 // toolContentPartText renders a tool response content part as text, for
 // folding it into a truncated output.
-func toolContentPartText(p *ai.Part) string {
+func toolContentPartText(p *genkit.Part) string {
 	switch {
 	case p == nil:
 		return ""
@@ -2060,7 +2059,7 @@ func toolContentPartText(p *ai.Part) string {
 
 // estimatePartChars estimates the characters of a part as a model counts
 // them, with inline media at a flat [dataURIApproxChars].
-func estimatePartChars(p *ai.Part) int {
+func estimatePartChars(p *genkit.Part) int {
 	switch {
 	case p == nil:
 		return 0
@@ -2090,7 +2089,7 @@ func estimatePartChars(p *ai.Part) int {
 
 // toolResponseCharLength returns the characters of a tool response's output
 // and content together.
-func toolResponseCharLength(tr *ai.ToolResponse) int {
+func toolResponseCharLength(tr *genkit.ToolResponse) int {
 	if len(tr.Content) == 0 {
 		return charLen(stringifyOutput(tr.Output))
 	}
@@ -2161,9 +2160,9 @@ func cutChars(s string, n int) string {
 
 // lastModelOrToolIndex returns the index of the last model or tool message,
 // or -1.
-func lastModelOrToolIndex(msgs []*ai.Message) int {
+func lastModelOrToolIndex(msgs []*genkit.Message) int {
 	for i, m := range slices.Backward(msgs) {
-		if r := roleOf(m); r == ai.RoleModel || r == ai.RoleTool {
+		if r := roleOf(m); r == genkit.RoleModel || r == genkit.RoleTool {
 			return i
 		}
 	}
@@ -2172,9 +2171,9 @@ func lastModelOrToolIndex(msgs []*ai.Message) int {
 
 // lastNonSystemIndex returns the index of the last non-system message, or
 // the last index when every message is a system message.
-func lastNonSystemIndex(msgs []*ai.Message) int {
+func lastNonSystemIndex(msgs []*genkit.Message) int {
 	for i, m := range slices.Backward(msgs) {
-		if roleOf(m) != ai.RoleSystem {
+		if roleOf(m) != genkit.RoleSystem {
 			return i
 		}
 	}
@@ -2182,7 +2181,7 @@ func lastNonSystemIndex(msgs []*ai.Message) int {
 }
 
 // roleOf returns the role of m, or "" for a nil message.
-func roleOf(m *ai.Message) ai.Role {
+func roleOf(m *genkit.Message) genkit.Role {
 	if m == nil {
 		return ""
 	}
@@ -2190,7 +2189,7 @@ func roleOf(m *ai.Message) ai.Role {
 }
 
 // metadataOf returns the metadata of m, or nil for a nil message.
-func metadataOf(m *ai.Message) map[string]any {
+func metadataOf(m *genkit.Message) map[string]any {
 	if m == nil {
 		return nil
 	}
@@ -2210,7 +2209,7 @@ func hasCompressionFlag(md map[string]any, flag string) bool {
 }
 
 // hasMessageFlag is [hasCompressionFlag] on a message's metadata.
-func hasMessageFlag(m *ai.Message, flag string) bool {
+func hasMessageFlag(m *genkit.Message, flag string) bool {
 	return hasCompressionFlag(metadataOf(m), flag)
 }
 

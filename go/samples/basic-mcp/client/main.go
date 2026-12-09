@@ -20,15 +20,15 @@
 //
 // Two flows show the main ways a Genkit app uses an MCP server:
 //
-//   - askLibraryFlow passes the mcp.MCP plugin directly to ai.WithTools and
-//     ai.WithResources. The plugin implements both ai.Toolset and
-//     ai.ResourceSet, so the model gets the server's tools and Genkit resolves
+//   - askLibraryFlow passes the mcp.MCP plugin directly to genkit.WithTools and
+//     genkit.WithResources. The plugin implements both genkit.Toolset and
+//     genkit.ResourceSet, so the model gets the server's tools and Genkit resolves
 //     resource parts (library://hours and library://books/{id}) from the server
 //     before calling the model.
 //   - recommendFlow uses mcp.LookupClient to render a server-hosted prompt via
 //     PromptMessages, and narrows the model to one registered tool with
-//     ai.ToolName("mcp/library_searchBooks"). The plugin registers every server
-//     tool under "mcp/", so .prompt files, ai.ToolName, and the Dev UI can name
+//     genkit.ToolName("mcp/library_searchBooks"). The plugin registers every server
+//     tool under "mcp/", so .prompt files, genkit.ToolName, and the Dev UI can name
 //     them, while the model sees each tool without the "mcp/" prefix.
 //
 // Run it (the Google AI plugin reads GEMINI_API_KEY):
@@ -64,7 +64,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -110,22 +109,22 @@ func main() {
 	// askLibraryFlow gives the model every tool and resource on mcpPlugin.
 	// Resource parts are expanded against the MCP server before generation.
 	genkit.DefineFlow(g, "askLibraryFlow", func(ctx context.Context, in AskRequest) (string, error) {
-		parts := []*ai.Part{
-			ai.NewTextPart(in.Question),
-			ai.NewTextPart("\nLibrary hours:\n"),
-			ai.NewResourcePart("library://hours"),
+		parts := []*genkit.Part{
+			genkit.NewTextPart(in.Question),
+			genkit.NewTextPart("\nLibrary hours:\n"),
+			genkit.NewResourcePart("library://hours"),
 		}
 		if in.BookID != "" {
 			parts = append(parts,
-				ai.NewTextPart("\nFeatured book:\n"),
-				ai.NewResourcePart("library://books/"+in.BookID),
+				genkit.NewTextPart("\nFeatured book:\n"),
+				genkit.NewResourcePart("library://books/"+in.BookID),
 			)
 		}
 		return genkit.GenerateText(ctx, g,
-			ai.WithSystem("You are a helpful librarian. Use the library tools and attached resources to answer concisely."),
-			ai.WithPromptParts(parts...),
-			ai.WithTools(mcpPlugin),
-			ai.WithResources(mcpPlugin),
+			genkit.WithSystem("You are a helpful librarian. Use the library tools and attached resources to answer concisely."),
+			genkit.WithPromptParts(parts...),
+			genkit.WithTools(mcpPlugin),
+			genkit.WithResources(mcpPlugin),
 		)
 	})
 
@@ -133,8 +132,8 @@ func main() {
 	// model only the read-only search tool by its registered name.
 	library := mcp.LookupClient(g, "library")
 	recommendPrompt := genkit.DefinePrompt[map[string]any](g, "recommend",
-		ai.WithMessagesFn(library.PromptMessages("recommendReading")),
-		ai.WithTools(ai.ToolName("mcp/library_searchBooks")),
+		genkit.WithMessagesFn(library.PromptMessages("recommendReading")),
+		genkit.WithTools(genkit.ToolName("mcp/library_searchBooks")),
 	)
 
 	genkit.DefineFlow(g, "recommendFlow", func(ctx context.Context, in RecommendRequest) (string, error) {

@@ -25,8 +25,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -36,7 +34,7 @@ func TestStreamFlow(t *testing.T) {
 	f := DefineStreamingFlow(g, "count", count)
 	iter := f.Stream(context.Background(), 2)
 	want := 0
-	iter(func(val *core.FlowStreamValue[int, int], err error) bool {
+	iter(func(val *FlowStreamValue[int, int], err error) bool {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,7 +56,7 @@ type csvTestFormatter struct{}
 
 func (csvTestFormatter) Name() string { return "csv" }
 
-func (csvTestFormatter) Handler(schema map[string]any) (ai.FormatHandler, error) {
+func (csvTestFormatter) Handler(schema map[string]any) (FormatHandler, error) {
 	return csvTestHandler{}, nil
 }
 
@@ -69,24 +67,24 @@ func (jsonNameFormatter) Name() string { return "json" }
 
 type csvTestHandler struct{}
 
-func (csvTestHandler) ParseMessage(m *ai.Message) (any, error) { return m.Text(), nil }
+func (csvTestHandler) ParseMessage(m *Message) (any, error) { return m.Text(), nil }
 
-func (csvTestHandler) ParseChunk(*ai.ModelResponseChunk) (any, error) { return nil, nil }
+func (csvTestHandler) ParseChunk(*ModelResponseChunk) (any, error) { return nil, nil }
 
 func (csvTestHandler) Instructions() string { return "Respond with CSV." }
 
-func (csvTestHandler) Config() ai.ModelOutputConfig {
-	return ai.ModelOutputConfig{Format: "csv", ContentType: "text/csv"}
+func (csvTestHandler) Config() ModelOutputConfig {
+	return ModelOutputConfig{Format: "csv", ContentType: "text/csv"}
 }
 
 func TestDefineFormats(t *testing.T) {
 	ctx := context.Background()
 	g := MustInit(ctx)
 
-	echo := DefineModel(g, "test/echo", &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("a,b,c")}, nil
+	echo := DefineModel(g, "test/echo", &ModelOptions{
+		Supports: &ModelSupports{Multiturn: true},
+	}, func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+		return &ModelResponse{Request: req, Message: NewModelTextMessage("a,b,c")}, nil
 	})
 
 	DefineFormats(g, csvTestFormatter{})
@@ -96,9 +94,9 @@ func TestDefineFormats(t *testing.T) {
 	}
 
 	res, err := Generate(ctx, g,
-		ai.WithModel(echo),
-		ai.WithPrompt("list some letters"),
-		ai.WithOutputFormat("csv"),
+		WithModel(echo),
+		WithPrompt("list some letters"),
+		WithOutputFormat("csv"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -142,7 +140,7 @@ func TestDefineSchemaWithType(t *testing.T) {
 
 	DefineSchemasFor(g, UserInfo{})
 
-	schema := g.reg.LookupSchema("UserInfo")
+	schema := g.reg.lookupSchema("UserInfo")
 	if schema == nil {
 		t.Fatal("Schema UserInfo not found")
 	}
@@ -211,7 +209,7 @@ func TestDefineSchemasFor(t *testing.T) {
 		DefineSchemasFor(g, User{}, &Order{})
 
 		for _, name := range []string{"User", "Order"} {
-			if g.reg.LookupSchema(name) == nil {
+			if g.reg.lookupSchema(name) == nil {
 				t.Errorf("Schema %s not found", name)
 			}
 		}
@@ -268,7 +266,7 @@ func TestDefineSchemaFor(t *testing.T) {
 	DefineSchemaFor[*LegacyPtr](g)
 
 	for _, name := range []string{"Legacy", "LegacyPtr"} {
-		if g.reg.LookupSchema(name) == nil {
+		if g.reg.lookupSchema(name) == nil {
 			t.Errorf("Schema %s not found", name)
 		}
 	}
@@ -332,7 +330,7 @@ input:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
-			var opts []GenkitOption
+			var opts []InitOption
 			opts = append(opts, WithPromptFS(tt.fsys))
 			if tt.promptDir != "" {
 				opts = append(opts, WithPromptDir(tt.promptDir))
@@ -355,21 +353,21 @@ type pluginWithTool struct{}
 
 func (p *pluginWithTool) Name() string { return "toolplugin" }
 
-func (p *pluginWithTool) Init(ctx context.Context) ([]core.AnyAction, error) {
-	model := ai.NewModel("toolplugin/model", nil,
-		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
-			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+func (p *pluginWithTool) Init(ctx context.Context) ([]AnyAction, error) {
+	model := NewModel("toolplugin/model", nil,
+		func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
+			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
 		})
-	tool := ai.NewTool("toolplugin/tool", "a tool shipped by a plugin",
+	tool := NewTool("toolplugin/tool", "a tool shipped by a plugin",
 		func(ctx context.Context, in string) (string, error) {
 			return in + "!", nil
 		})
-	return []core.AnyAction{model, tool}, nil
+	return []AnyAction{model, tool}, nil
 }
 
 // A plugin ships tools the same way it ships models: by returning them in its
 // action slice. This is the shape the core package documentation prescribes,
-// and it only compiles because *ai.Tool satisfies core.AnyAction.
+// and it only compiles because *Tool satisfies AnyAction.
 func TestListTools(t *testing.T) {
 	g := MustInit(context.Background())
 	echo := func(ctx context.Context, in string) (string, error) { return in, nil }
@@ -392,8 +390,8 @@ func TestListPrompts(t *testing.T) {
 	g := MustInit(context.Background(), WithPromptFS(fstest.MapFS{
 		"prompts/loaded.prompt": {Data: []byte("hi")},
 	}))
-	DefinePrompt[any](g, "zeta", ai.WithPrompt("z"))
-	DefinePrompt[any](g, "alpha", ai.WithPrompt("a"))
+	DefinePrompt[any](g, "zeta", WithPrompt("z"))
+	DefinePrompt[any](g, "alpha", WithPrompt("a"))
 	DefineFlow(g, "beta", func(ctx context.Context, in string) (string, error) { return in, nil })
 
 	var got []string
@@ -427,17 +425,17 @@ func TestPluginCanReturnTools(t *testing.T) {
 
 // authedFlow embeds a flow to override how it runs.
 type authedFlow struct {
-	*core.Flow[string, string, struct{}]
+	*Flow[string, string, struct{}]
 }
 
-func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context, json.RawMessage) error) (core.RunResult, error) {
-	return core.RunResult{}, errors.New("unauthorized")
+func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context, json.RawMessage) error) (RunResult, error) {
+	return RunResult{}, errors.New("unauthorized")
 }
 
 func TestRegisterAction(t *testing.T) {
 	t.Run("a prompt registers its action in another instance", func(t *testing.T) {
 		g1 := MustInit(context.Background())
-		p := DefinePrompt[any](g1, "greet", ai.WithPrompt("hello"))
+		p := DefinePrompt[any](g1, "greet", WithPrompt("hello"))
 		g2 := MustInit(context.Background())
 		RegisterAction(g2, p)
 		if LookupPrompt(g2, "greet") == nil {
@@ -447,7 +445,7 @@ func TestRegisterAction(t *testing.T) {
 
 	t.Run("a type that embeds a primitive panics", func(t *testing.T) {
 		g := MustInit(context.Background())
-		w := authedFlow{core.NewFlow("authed", func(_ context.Context, s string) (string, error) { return s, nil })}
+		w := authedFlow{NewFlow("authed", func(_ context.Context, s string) (string, error) { return s, nil })}
 		defer func() {
 			msg, _ := recover().(string)
 			if !strings.Contains(msg, "embeds a Genkit primitive") {
@@ -463,8 +461,8 @@ func TestRegisterAction(t *testing.T) {
 
 type namedPlugin string
 
-func (p namedPlugin) Name() string                                 { return string(p) }
-func (namedPlugin) Init(context.Context) ([]core.AnyAction, error) { return nil, nil }
+func (p namedPlugin) Name() string                            { return string(p) }
+func (namedPlugin) Init(context.Context) ([]AnyAction, error) { return nil, nil }
 
 // Repeated WithPlugins options add up, so a helper can extend a base list.
 func TestWithPluginsAccumulates(t *testing.T) {
@@ -483,7 +481,7 @@ type failingPlugin struct{}
 
 func (failingPlugin) Name() string { return "failing" }
 
-func (failingPlugin) Init(context.Context) ([]core.AnyAction, error) {
+func (failingPlugin) Init(context.Context) ([]AnyAction, error) {
 	return nil, errors.New("no credentials")
 }
 
@@ -491,20 +489,20 @@ type panickingPlugin struct{}
 
 func (panickingPlugin) Name() string { return "panicky" }
 
-func (panickingPlugin) Init(context.Context) ([]core.AnyAction, error) { panic("plugin bug") }
+func (panickingPlugin) Init(context.Context) ([]AnyAction, error) { panic("plugin bug") }
 
 func TestInitReturnsErrors(t *testing.T) {
 	ctx := context.Background()
 	for _, tt := range []struct {
 		name string
-		opts []GenkitOption
+		opts []InitOption
 		want string
 	}{
-		{"repeated option", []GenkitOption{WithDefaultModel("a/b"), WithDefaultModel("c/d")}, "default model more than once"},
-		{"plugin error", []GenkitOption{WithPlugins(failingPlugin{})}, `plugin "failing": no credentials`},
-		{"plugin panic", []GenkitOption{WithPlugins(panickingPlugin{})}, "plugin bug"},
-		{"missing prompt dir", []GenkitOption{WithPromptDir(t.TempDir() + "/missing")}, "prompt directory"},
-		{"bad prompt file", []GenkitOption{WithPromptFS(fstest.MapFS{
+		{"repeated option", []InitOption{WithDefaultModel("a/b"), WithDefaultModel("c/d")}, "default model more than once"},
+		{"plugin error", []InitOption{WithPlugins(failingPlugin{})}, `plugin "failing": no credentials`},
+		{"plugin panic", []InitOption{WithPlugins(panickingPlugin{})}, "plugin bug"},
+		{"missing prompt dir", []InitOption{WithPromptDir(t.TempDir() + "/missing")}, "prompt directory"},
+		{"bad prompt file", []InitOption{WithPromptFS(fstest.MapFS{
 			"prompts/bad.prompt": {Data: []byte("---\nuse: [42]\n---\nhi")},
 		})}, "bad.prompt"},
 	} {
@@ -528,7 +526,7 @@ type closingPlugin struct {
 
 func (p *closingPlugin) Name() string { return p.name }
 
-func (p *closingPlugin) Init(context.Context) ([]core.AnyAction, error) { return nil, nil }
+func (p *closingPlugin) Init(context.Context) ([]AnyAction, error) { return nil, nil }
 
 func (p *closingPlugin) Close() error {
 	*p.log = append(*p.log, "close "+p.name)
@@ -547,7 +545,7 @@ func TestShutdownStopsPlugins(t *testing.T) {
 	var log []string
 	g, err := Init(context.Background(), WithPlugins(
 		&closingPlugin{name: "a", log: &log},
-		core.Plugin(&pluginWithTool{}),
+		Plugin(&pluginWithTool{}),
 		&deadlinePlugin{closingPlugin{name: "b", log: &log}},
 	))
 	if err != nil {
@@ -589,16 +587,16 @@ func TestGenkitResources(t *testing.T) {
 	defer g.Close()
 
 	DefineResource(g, "z-doc", "docs://z",
-		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("z")}}, nil
+		func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+			return &ResourceOutput{Content: []*Part{NewTextPart("z")}}, nil
 		},
-		ai.WithDescription("Z doc"),
+		WithDescription("Z doc"),
 	)
 	DefineResourceTemplate(g, "a-page", "docs://pages/{id}",
-		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-			return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart("page " + in.Variables["id"])}}, nil
+		func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+			return &ResourceOutput{Content: []*Part{NewTextPart("page " + in.Variables["id"])}}, nil
 		},
-		ai.WithDescription("A page"),
+		WithDescription("A page"),
 	)
 
 	if r := LookupResource(g, "z-doc"); r == nil || r.URI() != "docs://z" || r.Description() != "Z doc" {

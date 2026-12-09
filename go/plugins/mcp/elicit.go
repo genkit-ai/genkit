@@ -19,8 +19,8 @@ package mcp
 import (
 	"context"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 // ElicitationHandler answers an MCP server's request for input from the
@@ -47,7 +47,7 @@ func WithElicitation(handler ElicitationHandler) ClientOption {
 //			restarts = append(restarts, el.Accept(answer))
 //		}
 //	}
-//	resp, err = genkit.Generate(ctx, g, ai.WithMessages(resp.History()...), ai.WithTools(srv), ai.WithResume(restarts...))
+//	resp, err = genkit.Generate(ctx, g, genkit.WithMessages(resp.History()...), genkit.WithTools(srv), genkit.WithResume(restarts...))
 //
 // Nothing waits meanwhile, so the answer can come from another process,
 // hours later: the interrupt carries all the server needs to continue.
@@ -104,7 +104,7 @@ type elicitationResume struct {
 // Elicitation is an MCP server's request for input from the user that
 // interrupted a tool call (see [WithElicitationInterrupts]). Answer it with
 // one of its methods, each of which returns the restart to resume the
-// generation with through [ai.WithResume].
+// generation with through [genkit.WithResume].
 type Elicitation struct {
 	// Server is the name of the server that asks.
 	Server string
@@ -114,19 +114,19 @@ type Elicitation struct {
 	// There is usually one; use [Elicitation.Request] to read it directly.
 	Requests map[string]*ElicitParams
 
-	part        *ai.Part
+	part        *genkit.Part
 	state       string
 	urlRequired bool
 }
 
 // ElicitationFrom returns the elicitation that interrupted the tool call of
-// part, a part of [ai.ModelResponse.Interrupts], or false if the call was
+// part, a part of [genkit.ModelResponse.Interrupts], or false if the call was
 // interrupted by something else.
-func ElicitationFrom(part *ai.Part) (*Elicitation, bool) {
+func ElicitationFrom(part *genkit.Part) (*Elicitation, bool) {
 	if part == nil || !part.IsInterrupt() {
 		return nil, false
 	}
-	data, ok := ai.InterruptAs[elicitationInterrupt](part)
+	data, ok := genkit.InterruptAs[elicitationInterrupt](part)
 	if !ok || data.MCPElicitation == nil || len(data.MCPElicitation.Requests) == 0 {
 		return nil, false
 	}
@@ -155,7 +155,7 @@ func (e *Elicitation) Request() (key string, req *ElicitParams, ok bool) {
 }
 
 // Respond answers each request by its key and returns the restart.
-func (e *Elicitation) Respond(results map[string]*ElicitResult) *ai.Part {
+func (e *Elicitation) Respond(results map[string]*ElicitResult) *genkit.Part {
 	p, err := e.part.ToToolRestart(elicitationResume{
 		RequestState: e.state,
 		URLRequired:  e.urlRequired,
@@ -172,23 +172,23 @@ func (e *Elicitation) Respond(results map[string]*ElicitResult) *ai.Part {
 // Accept answers every request with content, the user's input, and returns
 // the restart. When there is more than one request in [Elicitation.Requests],
 // use [Elicitation.Respond] to supply a separate result per key.
-func (e *Elicitation) Accept(content map[string]any) *ai.Part {
+func (e *Elicitation) Accept(content map[string]any) *genkit.Part {
 	return e.answerAll(&ElicitResult{Action: "accept", Content: content})
 }
 
 // Decline answers every request with the user's refusal and returns the
 // restart.
-func (e *Elicitation) Decline() *ai.Part {
+func (e *Elicitation) Decline() *genkit.Part {
 	return e.answerAll(&ElicitResult{Action: "decline"})
 }
 
 // Cancel answers every request with the user's dismissal, without a choice,
 // and returns the restart.
-func (e *Elicitation) Cancel() *ai.Part {
+func (e *Elicitation) Cancel() *genkit.Part {
 	return e.answerAll(&ElicitResult{Action: "cancel"})
 }
 
-func (e *Elicitation) answerAll(res *ElicitResult) *ai.Part {
+func (e *Elicitation) answerAll(res *ElicitResult) *genkit.Part {
 	results := make(map[string]*ElicitResult, len(e.Requests))
 	for k := range e.Requests {
 		results[k] = res

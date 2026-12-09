@@ -21,7 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -49,8 +49,8 @@ func (c *Client) ListPrompts(ctx context.Context) ([]*Prompt, error) {
 }
 
 // GetPrompt renders the server's prompt named name with args and returns its
-// messages, to pass to [ai.WithMessages].
-func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]string) ([]*ai.Message, error) {
+// messages, to pass to [genkit.WithMessages].
+func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]string) ([]*genkit.Message, error) {
 	s, err := c.connectedSession(ctx)
 	if err != nil {
 		return nil, err
@@ -75,15 +75,15 @@ func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]str
 		}
 		params = &sdk.GetPromptParams{Name: name, Arguments: args, Meta: params.Meta, InputResponses: responses, RequestState: res.RequestState}
 	}
-	msgs := make([]*ai.Message, 0, len(res.Messages))
+	msgs := make([]*genkit.Message, 0, len(res.Messages))
 	for _, m := range res.Messages {
 		p, err := partFromContent(m.Content)
 		if err != nil {
 			return nil, fmt.Errorf("mcp: prompt %q of server %q: %w", name, c.name, err)
 		}
-		role := ai.RoleUser
+		role := genkit.RoleUser
 		if m.Role == "assistant" {
-			role = ai.RoleModel
+			role = genkit.RoleModel
 		}
 		// MCP gives each message one block; consecutive blocks of a role
 		// are one Genkit message.
@@ -91,22 +91,22 @@ func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]str
 			msgs[n-1].Content = append(msgs[n-1].Content, p)
 			continue
 		}
-		msgs = append(msgs, ai.NewMessage(role, nil, p))
+		msgs = append(msgs, genkit.NewMessage(role, nil, p))
 	}
 	return msgs, nil
 }
 
 // PromptMessages returns a function that renders the server's prompt named
-// name, for [ai.WithMessagesFn]: a Genkit prompt defined with it fetches the
+// name, for [genkit.WithMessagesFn]: a Genkit prompt defined with it fetches the
 // server's prompt each time it renders, with its input as the arguments.
 // Arguments that are not strings are passed as their JSON encoding.
 //
 //	genkit.DefinePrompt[map[string]any](g, "review",
-//		ai.WithModelName("googleai/gemini-flash-latest"),
-//		ai.WithMessagesFn(github.PromptMessages("code_review")),
+//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithMessagesFn(github.PromptMessages("code_review")),
 //	)
-func (c *Client) PromptMessages(name string) func(context.Context, map[string]any) ([]*ai.Message, error) {
-	return func(ctx context.Context, input map[string]any) ([]*ai.Message, error) {
+func (c *Client) PromptMessages(name string) func(context.Context, map[string]any) ([]*genkit.Message, error) {
+	return func(ctx context.Context, input map[string]any) ([]*genkit.Message, error) {
 		args := make(map[string]string, len(input))
 		for k, v := range input {
 			if v == nil {

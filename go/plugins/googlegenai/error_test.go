@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -287,7 +287,7 @@ func TestRequestShapingErrorsAreNotRetryable(t *testing.T) {
 		{
 			name: "invalid tool name",
 			call: func() error {
-				_, err := toGeminiTools([]*ai.ToolDefinition{{Name: "not a valid name!"}})
+				_, err := toGeminiTools([]*genkit.ToolDefinition{{Name: "not a valid name!"}})
 				return err
 			},
 		},

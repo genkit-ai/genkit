@@ -21,7 +21,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // NormalizedMessages is a message list split into system instructions and the
@@ -33,8 +33,8 @@ type NormalizedMessages struct {
 
 // MapRole maps a Genkit role to the GenAI role name: Genkit "model" becomes
 // "assistant"; other roles pass through.
-func MapRole(role ai.Role) string {
-	if role == ai.RoleModel {
+func MapRole(role genkit.Role) string {
+	if role == genkit.RoleModel {
 		return "assistant"
 	}
 	return string(role)
@@ -45,7 +45,7 @@ func MapRole(role ai.Role) string {
 // It discriminates on the part kind. Unknown/opaque kinds fall back to a
 // generic text part carrying the JSON encoding, so nothing is silently dropped
 // from captured content.
-func MapPart(part *ai.Part) map[string]any {
+func MapPart(part *genkit.Part) map[string]any {
 	if part == nil {
 		return map[string]any{"type": "text", "content": ""}
 	}
@@ -95,7 +95,7 @@ func MapPart(part *ai.Part) map[string]any {
 // push an OTLP export past the receiver's message size cap, failing the whole
 // batch. The blob part carries the decoded size instead of "content", which
 // keeps it a valid spec GenericPart.
-func mapMediaPart(part *ai.Part) map[string]any {
+func mapMediaPart(part *genkit.Part) map[string]any {
 	url := part.Text
 	mimeType := part.ContentType
 	if rest, ok := strings.CutPrefix(url, "data:"); ok {
@@ -161,12 +161,12 @@ func RedactDataURI(url string) (string, bool) {
 // markers (see RedactDataURI), and whether anything was replaced. Messages and
 // parts are copied only when they hold such media; the input is never
 // modified.
-func RedactMessages(messages []*ai.Message) ([]*ai.Message, bool) {
-	var out []*ai.Message
+func RedactMessages(messages []*genkit.Message) ([]*genkit.Message, bool) {
+	var out []*genkit.Message
 	for i, m := range messages {
 		rm, changed := RedactMessage(m)
 		if changed && out == nil {
-			out = append(make([]*ai.Message, 0, len(messages)), messages[:i]...)
+			out = append(make([]*genkit.Message, 0, len(messages)), messages[:i]...)
 		}
 		if out != nil {
 			out = append(out, rm)
@@ -179,11 +179,11 @@ func RedactMessages(messages []*ai.Message) ([]*ai.Message, bool) {
 }
 
 // RedactMessage is RedactMessages for a single message.
-func RedactMessage(m *ai.Message) (*ai.Message, bool) {
+func RedactMessage(m *genkit.Message) (*genkit.Message, bool) {
 	if m == nil {
 		return nil, false
 	}
-	var parts []*ai.Part
+	var parts []*genkit.Part
 	for i, p := range m.Content {
 		var redacted string
 		ok := false
@@ -191,7 +191,7 @@ func RedactMessage(m *ai.Message) (*ai.Message, bool) {
 			redacted, ok = RedactDataURI(p.Text)
 		}
 		if ok && parts == nil {
-			parts = append(make([]*ai.Part, 0, len(m.Content)), m.Content[:i]...)
+			parts = append(make([]*genkit.Part, 0, len(m.Content)), m.Content[:i]...)
 		}
 		if ok {
 			cp := *p
@@ -210,7 +210,7 @@ func RedactMessage(m *ai.Message) (*ai.Message, bool) {
 }
 
 // mapParts maps a slice of Genkit parts to GenAI content parts.
-func mapParts(parts []*ai.Part) []map[string]any {
+func mapParts(parts []*genkit.Part) []map[string]any {
 	out := make([]map[string]any, 0, len(parts))
 	for _, p := range parts {
 		out = append(out, MapPart(p))
@@ -219,7 +219,7 @@ func mapParts(parts []*ai.Part) []map[string]any {
 }
 
 // MapMessage converts a single Genkit message to a GenAI message.
-func MapMessage(message *ai.Message) map[string]any {
+func MapMessage(message *genkit.Message) map[string]any {
 	return map[string]any{
 		"role":  MapRole(message.Role),
 		"parts": mapParts(message.Content),
@@ -229,13 +229,13 @@ func MapMessage(message *ai.Message) map[string]any {
 // NormalizeMessages splits messages into system_instructions (role system) and
 // the remaining conversation messages, each normalized to the GenAI content
 // schema.
-func NormalizeMessages(messages []*ai.Message) NormalizedMessages {
+func NormalizeMessages(messages []*genkit.Message) NormalizedMessages {
 	var system, rest []map[string]any
 	for _, message := range messages {
 		if message == nil {
 			continue
 		}
-		if message.Role == ai.RoleSystem {
+		if message.Role == genkit.RoleSystem {
 			// System instructions are represented by their parts directly.
 			system = append(system, mapParts(message.Content)...)
 		} else {
@@ -247,14 +247,14 @@ func NormalizeMessages(messages []*ai.Message) NormalizedMessages {
 
 // MapOutputMessage maps a response message to a GenAI output message, attaching
 // the mapped finishReason.
-func MapOutputMessage(message *ai.Message, finishReason string) map[string]any {
+func MapOutputMessage(message *genkit.Message, finishReason string) map[string]any {
 	m := MapMessage(message)
 	m["finish_reason"] = finishReason
 	return m
 }
 
 // HasToolRequestPart reports whether any part in content is a tool request.
-func HasToolRequestPart(content []*ai.Part) bool {
+func HasToolRequestPart(content []*genkit.Part) bool {
 	for _, p := range content {
 		if p.IsToolRequest() {
 			return true

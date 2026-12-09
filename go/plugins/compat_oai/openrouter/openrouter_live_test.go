@@ -23,8 +23,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 )
 
@@ -74,8 +73,8 @@ func TestPluginLive(t *testing.T) {
 	// still arrives is against the real API.
 	t.Run("cost reported", func(t *testing.T) {
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(openrouter.ModelRef(chatModel, nil)),
-			ai.WithPrompt("Name one primary color. Answer with the word alone."),
+			genkit.WithModel(openrouter.ModelRef(chatModel, nil)),
+			genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -94,13 +93,13 @@ func TestPluginLive(t *testing.T) {
 			Provider: &openrouter.ProviderRouting{Only: []string{"not-a-provider"}},
 		})
 		for _, streaming := range []bool{false, true} {
-			opts := []ai.GenerateOption{
-				ai.WithModel(model),
-				ai.WithPrompt("Name one primary color. Answer with the word alone."),
+			opts := []genkit.GenerateOption{
+				genkit.WithModel(model),
+				genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 			}
 			if streaming {
-				opts = append(opts, ai.WithStreaming(
-					func(context.Context, *ai.ModelResponseChunk) error { return nil }))
+				opts = append(opts, genkit.WithStreaming(
+					func(context.Context, *genkit.ModelResponseChunk) error { return nil }))
 			}
 			resp, err := genkit.Generate(t.Context(), g, opts...)
 			if err == nil {
@@ -146,8 +145,8 @@ func TestPluginLive(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				resp, err := genkit.Generate(t.Context(), g,
-					ai.WithModel(openrouter.ModelRef(chatModel, config)),
-					ai.WithPrompt("Name one primary color. Answer with the word alone."),
+					genkit.WithModel(openrouter.ModelRef(chatModel, config)),
+					genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 				)
 				if err != nil {
 					t.Fatalf("Generate() error = %v", err)

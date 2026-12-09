@@ -27,8 +27,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -154,10 +153,10 @@ func TestThinkingBudgetFloorRejected(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
+		genkit.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
 			Thinking: &ThinkingConfig{Type: "enabled", BudgetTokens: 512},
 		})),
-		ai.WithPrompt("hi"),
+		genkit.WithPrompt("hi"),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the 512-token budget rejected")
@@ -181,10 +180,10 @@ func TestDocumentRejected(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModel(ModelRef("claude-sonnet-4-6", nil)),
-		ai.WithMessages(ai.NewUserMessage(
-			ai.NewTextPart("Summarize this."),
-			ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQ="),
+		genkit.WithModel(ModelRef("claude-sonnet-4-6", nil)),
+		genkit.WithMessages(genkit.NewUserMessage(
+			genkit.NewTextPart("Summarize this."),
+			genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQ="),
 		)),
 	)
 	if got := status.Of(err); got != status.InvalidArgument {
@@ -212,7 +211,7 @@ func TestModelRef(t *testing.T) {
 // resolves on demand under either name form, and a [Anthropic.Models] entry
 // describes it without anything having to register it first.
 func TestUncuratedModelResolves(t *testing.T) {
-	a := &Anthropic{Models: map[string]ai.ModelOptions{
+	a := &Anthropic{Models: map[string]genkit.ModelOptions{
 		"claude-something-new": {Label: "Something New"},
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
@@ -303,8 +302,8 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	mu.Unlock()
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("anthropic/claude-brand-new"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("anthropic/claude-brand-new"),
+		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
 		t.Fatalf("Generate() with an uncurated model error = %v", err)
@@ -351,8 +350,8 @@ func TestPluginConfigPrecedence(t *testing.T) {
 
 	plugin.ListActions(ctx)
 	if _, err := genkit.Generate(ctx, g,
-		ai.WithModelName("anthropic/claude-haiku-4-5-20251001"),
-		ai.WithPrompt("hi"),
+		genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
+		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -396,9 +395,9 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("anthropic/claude-haiku-4-5-20251001"),
-		ai.WithPrompt("hi"),
-		ai.WithConfig(map[string]any{
+		genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
+		genkit.WithPrompt("hi"),
+		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{"type": "enabled", "budgetTokens": 2048},
 			"extra": map[string]any{
 				"thinking":       map[string]any{"type": "disabled"},

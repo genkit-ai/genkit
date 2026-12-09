@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestGetPrompt(t *testing.T) {
@@ -36,7 +35,7 @@ func TestGetPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The two user blocks are one user message.
-	if len(msgs) != 2 || msgs[0].Role != ai.RoleUser || len(msgs[0].Content) != 2 || msgs[1].Role != ai.RoleModel {
+	if len(msgs) != 2 || msgs[0].Role != genkit.RoleUser || len(msgs[0].Content) != 2 || msgs[1].Role != genkit.RoleModel {
 		t.Fatalf("messages = %v, want a user message with text and an image, then a model message", msgs)
 	}
 	if msgs[0].Content[0].Text != "Greet Ada" || !msgs[0].Content[1].IsMedia() {
@@ -77,13 +76,13 @@ func TestPromptMessages(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 	var got []string
-	genkit.DefineModel(g, "test/record", &ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Media: true}},
-		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(g, "test/record", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Media: true}},
+		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			got = append(got, req.Messages[0].Content[0].Text)
-			return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 		})
 	c := connect(t)
-	p := genkit.DefinePrompt[map[string]any](g, "greet", ai.WithModelName("test/record"), ai.WithMessagesFn(c.PromptMessages("greet")))
+	p := genkit.DefinePrompt[map[string]any](g, "greet", genkit.WithModelName("test/record"), genkit.WithMessagesFn(c.PromptMessages("greet")))
 	for _, name := range []string{"Ada", "Grace"} {
 		if _, _, err := p.Execute(ctx, map[string]any{"name": name}); err != nil {
 			t.Fatal(err)

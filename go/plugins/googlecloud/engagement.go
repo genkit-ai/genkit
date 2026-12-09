@@ -22,7 +22,7 @@ import (
 	"log/slog"
 	"regexp"
 
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -81,7 +81,7 @@ func (e *EngagementTelemetry) writeUserFeedback(span sdktrace.ReadOnlySpan, proj
 		"value":         feedbackValue,
 		"hasText":       hasText,
 		"source":        "go",
-		"sourceVersion": core.Version(),
+		"sourceVersion": genkit.Version(),
 	}
 	e.feedbackCounter.Add(1, dimensions)
 
@@ -113,7 +113,7 @@ func (e *EngagementTelemetry) writeUserAcceptance(span sdktrace.ReadOnlySpan, pr
 		"name":          name,
 		"value":         acceptanceValue,
 		"source":        "go",
-		"sourceVersion": core.Version(),
+		"sourceVersion": genkit.Version(),
 	}
 	e.acceptanceCounter.Add(1, dimensions)
 

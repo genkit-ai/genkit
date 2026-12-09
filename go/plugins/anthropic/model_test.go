@@ -29,11 +29,11 @@ import (
 	"time"
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
@@ -41,14 +41,14 @@ import (
 func TestAnthropic(t *testing.T) {
 	t.Run("to anthropic role", func(t *testing.T) {
 		tests := []struct {
-			role        ai.Role
+			role        genkit.Role
 			want        anthropic.MessageParamRole
 			expectedErr string
 		}{
-			{ai.RoleModel, anthropic.MessageParamRoleAssistant, ""},
-			{ai.RoleUser, anthropic.MessageParamRoleUser, ""},
-			{ai.RoleSystem, "", "unknown role given"},
-			{ai.RoleTool, anthropic.MessageParamRoleAssistant, ""},
+			{genkit.RoleModel, anthropic.MessageParamRoleAssistant, ""},
+			{genkit.RoleUser, anthropic.MessageParamRoleUser, ""},
+			{genkit.RoleSystem, "", "unknown role given"},
+			{genkit.RoleTool, anthropic.MessageParamRoleAssistant, ""},
 			{"unknown", "", "unknown role given"},
 		}
 
@@ -72,7 +72,7 @@ func TestAnthropic(t *testing.T) {
 
 type modelRequestTestCase struct {
 	name        string
-	req         *ai.ModelRequest
+	req         *genkit.ModelRequest
 	config      anthropic.MessageNewParams
 	expected    *anthropic.MessageNewParams
 	expectedErr string
@@ -82,8 +82,8 @@ type modelRequestTestCase struct {
 // performs: the config schema the model advertises is enforced on every call.
 func validateConfig(t *testing.T, inputSchema map[string]any, config any) error {
 	t.Helper()
-	return plugintest.ValidateValue(&ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hello"))},
+	return plugintest.ValidateValue(&genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hello"))},
 		Config:   config,
 	}, inputSchema)
 }
@@ -95,7 +95,7 @@ func validateConfig(t *testing.T, inputSchema map[string]any, config any) error 
 // The schema is enforced on every request, so a form that the two disagree on
 // is either a request rejected for no reason or a value silently dropped.
 func TestModelConfig(t *testing.T) {
-	desc := NewModel(anthropic.Client{}, "anthropic", "claude-opus-4-5", ai.ModelOptions{}).Desc()
+	desc := NewModel(anthropic.Client{}, "anthropic", "claude-opus-4-5", genkit.ModelOptions{}).Desc()
 
 	sampled := anthropic.MessageNewParams{
 		Temperature: anthropic.Float(1.0),
@@ -179,13 +179,13 @@ func TestModelLabel(t *testing.T) {
 	tests := []struct {
 		provider string
 		name     string
-		opts     ai.ModelOptions
+		opts     genkit.ModelOptions
 		want     string
 	}{
-		{"anthropic", "claude-opus-4-5", ai.ModelOptions{Label: "Anthropic - Claude Opus 4.5"}, "Anthropic - Claude Opus 4.5"},
-		{"anthropic", "claude-something-new", ai.ModelOptions{}, "Anthropic - claude-something-new"},
-		{"vertexai", "claude-opus-4-5", ai.ModelOptions{Label: "Claude Opus 4.5"}, "Claude Opus 4.5"},
-		{"vertexai", "claude-something-new", ai.ModelOptions{}, "Vertex AI - claude-something-new"},
+		{"anthropic", "claude-opus-4-5", genkit.ModelOptions{Label: "Anthropic - Claude Opus 4.5"}, "Anthropic - Claude Opus 4.5"},
+		{"anthropic", "claude-something-new", genkit.ModelOptions{}, "Anthropic - claude-something-new"},
+		{"vertexai", "claude-opus-4-5", genkit.ModelOptions{Label: "Claude Opus 4.5"}, "Claude Opus 4.5"},
+		{"vertexai", "claude-something-new", genkit.ModelOptions{}, "Vertex AI - claude-something-new"},
 	}
 
 	for _, tt := range tests {
@@ -202,13 +202,13 @@ func TestModelLabel(t *testing.T) {
 func TestToAnthropicTools(t *testing.T) {
 	tests := []struct {
 		name        string
-		tools       []*ai.ToolDefinition
+		tools       []*genkit.ToolDefinition
 		check       func(t *testing.T, got []anthropic.ToolUnionParam)
 		expectedErr string
 	}{
 		{
 			name: "valid tool",
-			tools: []*ai.ToolDefinition{
+			tools: []*genkit.ToolDefinition{
 				{
 					Name:        "my-tool",
 					Description: "my tool description",
@@ -235,7 +235,7 @@ func TestToAnthropicTools(t *testing.T) {
 		},
 		{
 			name: "valid tool with schema",
-			tools: []*ai.ToolDefinition{
+			tools: []*genkit.ToolDefinition{
 				{
 					Name:        "weather",
 					Description: "get weather",
@@ -265,7 +265,7 @@ func TestToAnthropicTools(t *testing.T) {
 		},
 		{
 			name: "tool with strict opt-out omits the strict field",
-			tools: []*ai.ToolDefinition{
+			tools: []*genkit.ToolDefinition{
 				{
 					Name:        "loose-tool",
 					Description: "tool that opts out of strict",
@@ -301,7 +301,7 @@ func TestToAnthropicTools(t *testing.T) {
 		},
 		{
 			name: "tool with explicit strict=true still enforces additionalProperties",
-			tools: []*ai.ToolDefinition{
+			tools: []*genkit.ToolDefinition{
 				{
 					Name:        "explicit-strict",
 					Description: "tool that opts in to strict explicitly",
@@ -340,7 +340,7 @@ func TestToAnthropicTools(t *testing.T) {
 		},
 		{
 			name: "empty tool name",
-			tools: []*ai.ToolDefinition{
+			tools: []*genkit.ToolDefinition{
 				{
 					Name:        "",
 					Description: "my tool description",
@@ -350,7 +350,7 @@ func TestToAnthropicTools(t *testing.T) {
 		},
 		{
 			name: "invalid tool name",
-			tools: []*ai.ToolDefinition{
+			tools: []*genkit.ToolDefinition{
 				{
 					Name:        "invalid tool name",
 					Description: "my tool description",
@@ -378,11 +378,11 @@ func TestToAnthropicTools(t *testing.T) {
 func TestToAnthropicToolsVertex(t *testing.T) {
 	tests := []struct {
 		name string
-		tool *ai.ToolDefinition
+		tool *genkit.ToolDefinition
 	}{
 		{
 			name: "default strict is downgraded on vertex",
-			tool: &ai.ToolDefinition{
+			tool: &genkit.ToolDefinition{
 				Name:        "default-tool",
 				Description: "default strict behavior",
 				InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -390,7 +390,7 @@ func TestToAnthropicToolsVertex(t *testing.T) {
 		},
 		{
 			name: "explicit strict=true is downgraded on vertex",
-			tool: &ai.ToolDefinition{
+			tool: &genkit.ToolDefinition{
 				Name:        "explicit-strict-vertex",
 				Description: "user explicitly opted into strict but vertex does not support it",
 				InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -399,7 +399,7 @@ func TestToAnthropicToolsVertex(t *testing.T) {
 		},
 		{
 			name: "explicit strict=false is also downgraded on vertex",
-			tool: &ai.ToolDefinition{
+			tool: &genkit.ToolDefinition{
 				Name:        "explicit-loose-vertex",
 				Description: "user opted out and vertex doesn't support strict anyway",
 				InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -410,7 +410,7 @@ func TestToAnthropicToolsVertex(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := toAnthropicTools("vertexai", []*ai.ToolDefinition{tt.tool})
+			got, err := toAnthropicTools("vertexai", []*genkit.ToolDefinition{tt.tool})
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -431,14 +431,14 @@ func TestToAnthropicToolsVertex(t *testing.T) {
 func TestToAnthropicParts(t *testing.T) {
 	tests := []struct {
 		name        string
-		parts       []*ai.Part
+		parts       []*genkit.Part
 		expected    []anthropic.ContentBlockParamUnion
 		expectedErr string
 	}{
 		{
 			name: "text part",
-			parts: []*ai.Part{
-				ai.NewTextPart("hello"),
+			parts: []*genkit.Part{
+				genkit.NewTextPart("hello"),
 			},
 			expected: []anthropic.ContentBlockParamUnion{
 				anthropic.NewTextBlock("hello"),
@@ -446,8 +446,8 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "tool request part",
-			parts: []*ai.Part{
-				ai.NewToolRequestPart(&ai.ToolRequest{
+			parts: []*genkit.Part{
+				genkit.NewToolRequestPart(&genkit.ToolRequest{
 					Ref:   "ref1",
 					Input: map[string]any{"arg": "value"},
 					Name:  "tool1",
@@ -459,8 +459,8 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "tool response part",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref:    "ref1",
 					Output: map[string]any{"result": "ok"},
 				}),
@@ -471,10 +471,10 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "tool error response sets is_error",
-			parts: []*ai.Part{
+			parts: []*genkit.Part{
 				{
-					Kind: ai.PartToolResponse,
-					ToolResponse: &ai.ToolResponse{
+					Kind: genkit.PartToolResponse,
+					ToolResponse: &genkit.ToolResponse{
 						Ref:    "ref1",
 						Output: map[string]any{"error": "no such city"},
 					},
@@ -487,13 +487,13 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "multipart tool response keeps output and content parts",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref:    "ref1",
 					Output: map[string]any{"result": "ok"},
-					Content: []*ai.Part{
-						ai.NewTextPart("here is the chart"),
-						ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+					Content: []*genkit.Part{
+						genkit.NewTextPart("here is the chart"),
+						genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
 					},
 				}),
 			},
@@ -511,11 +511,11 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "multipart tool response without output omits the null text block",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref: "ref1",
-					Content: []*ai.Part{
-						ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQK"),
+					Content: []*genkit.Part{
+						genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQK"),
 					},
 				}),
 			},
@@ -531,22 +531,22 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "tool response content of every kind is delivered",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref:    "ref1",
 					Output: map[string]any{"status": "ok"},
-					Content: []*ai.Part{
-						ai.NewTextPart("caption"),
-						ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
-						ai.NewMediaPart("", "data:application/pdf;base64,JVBERi0="),
-						ai.NewMediaPart("text/plain", "data:text/plain;base64,aGVsbG8="),
-						ai.NewMediaPart("text/csv", "data:text/csv,a%2Cb"),
-						ai.NewMediaPart("audio/wav", "data:audio/wav;base64,UklG"),
-						ai.NewMediaPart("video/mp4", "https://example.com/clip.mp4"),
-						ai.NewMediaPart("image/svg+xml", "data:image/svg+xml;base64,PHN2Zz4="),
-						ai.NewResourcePart("demo://resource/1"),
-						ai.NewDataPart(map[string]any{"rows": 2}),
-						ai.NewCustomPart(map[string]any{"k": "v"}),
+					Content: []*genkit.Part{
+						genkit.NewTextPart("caption"),
+						genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+						genkit.NewMediaPart("", "data:application/pdf;base64,JVBERi0="),
+						genkit.NewMediaPart("text/plain", "data:text/plain;base64,aGVsbG8="),
+						genkit.NewMediaPart("text/csv", "data:text/csv,a%2Cb"),
+						genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklG"),
+						genkit.NewMediaPart("video/mp4", "https://example.com/clip.mp4"),
+						genkit.NewMediaPart("image/svg+xml", "data:image/svg+xml;base64,PHN2Zz4="),
+						genkit.NewResourcePart("demo://resource/1"),
+						genkit.NewDataPart(map[string]any{"rows": 2}),
+						genkit.NewCustomPart(map[string]any{"k": "v"}),
 					},
 				}),
 			},
@@ -567,10 +567,10 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "content-only tool response with a remote image sends no output block",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref:     "ref1",
-					Content: []*ai.Part{ai.NewMediaPart("image/png", "https://example.com/a.png")},
+					Content: []*genkit.Part{genkit.NewMediaPart("image/png", "https://example.com/a.png")},
 				}),
 			},
 			expected: toolResult("ref1",
@@ -579,16 +579,16 @@ func TestToAnthropicParts(t *testing.T) {
 		},
 		{
 			name: "tool response content at remote URLs and in malformed data URLs",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref: "ref1",
-					Content: []*ai.Part{
-						ai.NewMediaPart("", "https://example.com/photo.jpg"),
-						ai.NewMediaPart("application/pdf", "https://example.com/doc.pdf"),
-						ai.NewMediaPart("text/plain", "https://example.com/notes.txt"),
-						ai.NewMediaPart("application/pdf", "data:application/pdf;base64,not base64!"),
-						ai.NewMediaPart("image/png", "data:image/png;base64,%%%"),
-						{Kind: ai.PartData, Data: "data:image/jpeg;base64,/9j/"},
+					Content: []*genkit.Part{
+						genkit.NewMediaPart("", "https://example.com/photo.jpg"),
+						genkit.NewMediaPart("application/pdf", "https://example.com/doc.pdf"),
+						genkit.NewMediaPart("text/plain", "https://example.com/notes.txt"),
+						genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,not base64!"),
+						genkit.NewMediaPart("image/png", "data:image/png;base64,%%%"),
+						{Kind: genkit.PartData, Data: "data:image/jpeg;base64,/9j/"},
 					},
 				}),
 			},
@@ -605,15 +605,15 @@ func TestToAnthropicParts(t *testing.T) {
 			// Only reachable by hand-constructing the part: unmarshaling never
 			// sets the kind without the payload.
 			name:        "tool response part without a tool response is rejected",
-			parts:       []*ai.Part{{Kind: ai.PartToolResponse}},
+			parts:       []*genkit.Part{{Kind: genkit.PartToolResponse}},
 			expectedErr: "tool response part carries no tool response",
 		},
 		{
 			name: "nil part in tool response content is rejected",
-			parts: []*ai.Part{
-				ai.NewToolResponsePart(&ai.ToolResponse{
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref:     "ref1",
-					Content: []*ai.Part{nil},
+					Content: []*genkit.Part{nil},
 				}),
 			},
 			expectedErr: "nil part in tool response content",
@@ -647,11 +647,11 @@ func TestToAnthropicRequest(t *testing.T) {
 	tests := []modelRequestTestCase{
 		{
 			name: "simple request",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role:    ai.RoleUser,
-						Content: []*ai.Part{ai.NewTextPart("hello")},
+						Role:    genkit.RoleUser,
+						Content: []*genkit.Part{genkit.NewTextPart("hello")},
 					},
 				},
 			},
@@ -666,15 +666,15 @@ func TestToAnthropicRequest(t *testing.T) {
 		},
 		{
 			name: "with system prompt",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role:    ai.RoleSystem,
-						Content: []*ai.Part{ai.NewTextPart("system prompt")},
+						Role:    genkit.RoleSystem,
+						Content: []*genkit.Part{genkit.NewTextPart("system prompt")},
 					},
 					{
-						Role:    ai.RoleUser,
-						Content: []*ai.Part{ai.NewTextPart("hello")},
+						Role:    genkit.RoleUser,
+						Content: []*genkit.Part{genkit.NewTextPart("hello")},
 					},
 				},
 			},
@@ -693,11 +693,11 @@ func TestToAnthropicRequest(t *testing.T) {
 			// max_tokens is required by the API, so an unset value falls back to
 			// DefaultMaxOutputTokens rather than failing the request.
 			name: "no max tokens falls back to the default",
-			req: &ai.ModelRequest{
-				Messages: []*ai.Message{
+			req: &genkit.ModelRequest{
+				Messages: []*genkit.Message{
 					{
-						Role:    ai.RoleUser,
-						Content: []*ai.Part{ai.NewTextPart("hello")},
+						Role:    genkit.RoleUser,
+						Content: []*genkit.Part{genkit.NewTextPart("hello")},
 					},
 				},
 			},
@@ -738,14 +738,14 @@ func TestToAnthropicRequest_StructuredOutput(t *testing.T) {
 		"required": []string{"answer"},
 	}
 
-	req := &ai.ModelRequest{
-		Messages: []*ai.Message{
+	req := &genkit.ModelRequest{
+		Messages: []*genkit.Message{
 			{
-				Role:    ai.RoleUser,
-				Content: []*ai.Part{ai.NewTextPart("hello")},
+				Role:    genkit.RoleUser,
+				Content: []*genkit.Part{genkit.NewTextPart("hello")},
 			},
 		},
-		Output: &ai.ModelOutputConfig{
+		Output: &genkit.ModelOutputConfig{
 			Format:      "json",
 			Schema:      schema,
 			Constrained: true,
@@ -785,7 +785,7 @@ func TestToAnthropicRequest_StructuredOutputNonObjectRoot(t *testing.T) {
 		"enum":  {"type": "string", "enum": []any{"red", "green"}},
 	} {
 		req := userRequest()
-		req.Output = &ai.ModelOutputConfig{Format: format, Schema: schema, Constrained: true}
+		req.Output = &genkit.ModelOutputConfig{Format: format, Schema: schema, Constrained: true}
 		got, err := toAnthropicRequest("anthropic", req, anthropic.MessageNewParams{MaxTokens: 100})
 		if err != nil {
 			t.Fatalf("%s: unexpected error: %v", format, err)
@@ -798,9 +798,9 @@ func TestToAnthropicRequest_StructuredOutputNonObjectRoot(t *testing.T) {
 
 // userRequest builds a minimal request carrying a single user message. The
 // config travels beside the request now, so it is not part of it.
-func userRequest() *ai.ModelRequest {
-	return &ai.ModelRequest{
-		Messages: []*ai.Message{ai.NewUserMessage(ai.NewTextPart("hi"))},
+func userRequest() *genkit.ModelRequest {
+	return &genkit.ModelRequest{
+		Messages: []*genkit.Message{genkit.NewUserMessage(genkit.NewTextPart("hi"))},
 	}
 }
 
@@ -817,37 +817,37 @@ func wireJSON(t *testing.T, v any) string {
 func TestToAnthropicPartsMediaTypes(t *testing.T) {
 	tests := []struct {
 		name        string
-		part        *ai.Part
+		part        *genkit.Part
 		want        string
 		expectedErr string
 	}{
 		{
 			name: "png stays an image block",
-			part: ai.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+			part: genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
 			want: `"type":"image"`,
 		},
 		{
 			// Anthropic only accepts images in an image block; a PDF sent as one
 			// is rejected by the API.
 			name: "pdf becomes a document block",
-			part: ai.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQK"),
+			part: genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQK"),
 			want: `"type":"document"`,
 		},
 		{
 			name: "plain text becomes a document block",
-			part: ai.NewMediaPart("text/plain", "data:text/plain;base64,aGVsbG8="),
+			part: genkit.NewMediaPart("text/plain", "data:text/plain;base64,aGVsbG8="),
 			want: `"type":"document"`,
 		},
 		{
 			name:        "unsupported type is rejected",
-			part:        ai.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQzAw=="),
+			part:        genkit.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQzAw=="),
 			expectedErr: `unsupported media content type "audio/mpeg"`,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := toAnthropicParts([]*ai.Part{tt.part})
+			got, err := toAnthropicParts([]*genkit.Part{tt.part})
 			if checkError(t, err, tt.expectedErr) {
 				return
 			}
@@ -859,10 +859,10 @@ func TestToAnthropicPartsMediaTypes(t *testing.T) {
 }
 
 func TestToAnthropicPartsReasoningSignature(t *testing.T) {
-	part := ai.NewReasoningPart("thinking...", []byte("sig-abc"))
+	part := genkit.NewReasoningPart("thinking...", []byte("sig-abc"))
 
 	t.Run("in process", func(t *testing.T) {
-		got, err := toAnthropicParts([]*ai.Part{part})
+		got, err := toAnthropicParts([]*genkit.Part{part})
 		if err != nil {
 			t.Fatalf("toAnthropicParts: %v", err)
 		}
@@ -879,11 +879,11 @@ func TestToAnthropicPartsReasoningSignature(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
 		}
-		var restored ai.Part
+		var restored genkit.Part
 		if err := json.Unmarshal(raw, &restored); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		got, err := toAnthropicParts([]*ai.Part{&restored})
+		got, err := toAnthropicParts([]*genkit.Part{&restored})
 		if err != nil {
 			t.Fatalf("toAnthropicParts: %v", err)
 		}
@@ -914,7 +914,7 @@ func TestToAnthropicRequestPreservesConfig(t *testing.T) {
 		}
 
 		req := userRequest()
-		req.Tools = []*ai.ToolDefinition{{
+		req.Tools = []*genkit.ToolDefinition{{
 			Name:        "my_tool",
 			Description: "d",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -940,7 +940,7 @@ func TestToAnthropicRequestPreservesConfig(t *testing.T) {
 		config := anthropic.MessageNewParams{MaxTokens: 100, Tools: configTools}
 
 		req := userRequest()
-		req.Tools = []*ai.ToolDefinition{{
+		req.Tools = []*genkit.ToolDefinition{{
 			Name:        "my_tool",
 			Description: "d",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -973,7 +973,7 @@ func TestToAnthropicRequestPreservesConfig(t *testing.T) {
 			OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffort("high")},
 		}
 		req := userRequest()
-		req.Output = &ai.ModelOutputConfig{
+		req.Output = &genkit.ModelOutputConfig{
 			Format:      "json",
 			Constrained: true,
 			Schema: map[string]any{
@@ -1023,12 +1023,12 @@ func TestToAnthropicRequestPreservesConfig(t *testing.T) {
 
 func TestToAnthropicRequestToolChoice(t *testing.T) {
 	tests := []struct {
-		choice ai.ToolChoice
+		choice genkit.ToolChoice
 		want   string
 	}{
-		{ai.ToolChoiceAuto, `"type":"auto"`},
-		{ai.ToolChoiceRequired, `"type":"any"`},
-		{ai.ToolChoiceNone, `"type":"none"`},
+		{genkit.ToolChoiceAuto, `"type":"auto"`},
+		{genkit.ToolChoiceRequired, `"type":"any"`},
+		{genkit.ToolChoiceNone, `"type":"none"`},
 	}
 
 	for _, tt := range tests {
@@ -1048,10 +1048,10 @@ func TestToAnthropicRequestToolChoice(t *testing.T) {
 
 // A message whose content is empty must be skipped rather than indexed into.
 func TestToAnthropicRequestSkipsEmptyMessages(t *testing.T) {
-	got, err := toAnthropicRequest("anthropic", &ai.ModelRequest{
-		Messages: []*ai.Message{
-			{Role: ai.RoleModel, Content: nil},
-			ai.NewUserMessage(ai.NewTextPart("hi")),
+	got, err := toAnthropicRequest("anthropic", &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			{Role: genkit.RoleModel, Content: nil},
+			genkit.NewUserMessage(genkit.NewTextPart("hi")),
 		},
 	}, anthropic.MessageNewParams{MaxTokens: 100})
 	if err != nil {
@@ -1080,7 +1080,7 @@ func checkError(t *testing.T, err error, expectedErr string) bool {
 }
 
 // TestGenerateReportsUsage pins how Anthropic's usage maps onto the
-// [ai.GenerationUsage] convention, from usage the API returned live.
+// [genkit.GenerationUsage] convention, from usage the API returned live.
 // Anthropic's input_tokens leaves out cache reads and writes, and its
 // output_tokens includes thinking, which it also reports apart. A stream's
 // final counts arrive on message_delta, of which the SDK's accumulator keeps
@@ -1090,12 +1090,12 @@ func TestGenerateReportsUsage(t *testing.T) {
 		name   string
 		stream bool
 		body   string
-		want   *ai.GenerationUsage
+		want   *genkit.GenerationUsage
 	}{
 		{
 			name: "cache write",
 			body: `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-4-5","content":[{"type":"text","text":"0.05"}],"stop_reason":"end_turn","usage":{"input_tokens":75,"cache_creation_input_tokens":12608,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":12608,"ephemeral_1h_input_tokens":0},"output_tokens":214,"output_tokens_details":{"thinking_tokens":206},"service_tier":"standard"}}`,
-			want: &ai.GenerationUsage{
+			want: &genkit.GenerationUsage{
 				InputTokens:      12683,
 				CacheWriteTokens: 12608,
 				OutputTokens:     8,
@@ -1119,7 +1119,7 @@ func TestGenerateReportsUsage(t *testing.T) {
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":75,"cache_creation_input_tokens":0,"cache_read_input_tokens":12608,"output_tokens":256,"output_tokens_details":{"thinking_tokens":248},"server_tool_use":{"web_search_requests":1}}}` + "\n\n" +
 				"event: message_stop\n" +
 				`data: {"type":"message_stop"}` + "\n\n",
-			want: &ai.GenerationUsage{
+			want: &genkit.GenerationUsage{
 				InputTokens:         12683,
 				CachedContentTokens: 12608,
 				OutputTokens:        8,
@@ -1141,7 +1141,7 @@ func TestGenerateReportsUsage(t *testing.T) {
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":256}}` + "\n\n" +
 				"event: message_stop\n" +
 				`data: {"type":"message_stop"}` + "\n\n",
-			want: &ai.GenerationUsage{
+			want: &genkit.GenerationUsage{
 				InputTokens:    75,
 				OutputTokens:   8,
 				ThoughtsTokens: 248,
@@ -1160,7 +1160,7 @@ func TestGenerateReportsUsage(t *testing.T) {
 				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":0,"cache_creation_input_tokens":300,"output_tokens":50,"server_tool_use":{"web_search_requests":1}}}` + "\n\n" +
 				"event: message_stop\n" +
 				`data: {"type":"message_stop"}` + "\n\n",
-			want: &ai.GenerationUsage{
+			want: &genkit.GenerationUsage{
 				InputTokens:      375,
 				CacheWriteTokens: 300,
 				OutputTokens:     50,
@@ -1181,12 +1181,12 @@ func TestGenerateReportsUsage(t *testing.T) {
 			defer server.Close()
 
 			client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("stub"))
-			var cb func(context.Context, *ai.ModelResponseChunk) error
+			var cb func(context.Context, *genkit.ModelResponseChunk) error
 			if tc.stream {
-				cb = func(context.Context, *ai.ModelResponseChunk) error { return nil }
+				cb = func(context.Context, *genkit.ModelResponseChunk) error { return nil }
 			}
 			resp, err := generate(t.Context(), client, "anthropic", "claude-haiku-4-5",
-				&ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}},
+				&genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}},
 				anthropic.MessageNewParams{}, cb)
 			if err != nil {
 				t.Fatalf("generate() error = %v", err)
@@ -1259,7 +1259,7 @@ func TestGenerateStreamsWhenSDKRefuses(t *testing.T) {
 
 			opts := append([]option.RequestOption{option.WithBaseURL(server.URL), option.WithAPIKey("stub")}, tc.opts...)
 			client := anthropic.NewClient(opts...)
-			input := &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}
+			input := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}
 			resp, err := generate(t.Context(), client, "anthropic", tc.model, input,
 				anthropic.MessageNewParams{MaxTokens: tc.maxTokens}, nil)
 			if err != nil {
@@ -1268,11 +1268,11 @@ func TestGenerateStreamsWhenSDKRefuses(t *testing.T) {
 			if gotStream != tc.wantStream {
 				t.Errorf("request stream = %v, want %v", gotStream, tc.wantStream)
 			}
-			want := &ai.ModelResponse{
-				Message:      ai.NewModelTextMessage("Paris"),
-				FinishReason: ai.FinishReasonStop,
+			want := &genkit.ModelResponse{
+				Message:      genkit.NewModelTextMessage("Paris"),
+				FinishReason: genkit.FinishReasonStop,
 				Request:      input,
-				Usage: &ai.GenerationUsage{
+				Usage: &genkit.GenerationUsage{
 					InputTokens:         14,
 					CachedContentTokens: 4,
 					OutputTokens:        5,
@@ -1280,7 +1280,7 @@ func TestGenerateStreamsWhenSDKRefuses(t *testing.T) {
 					TotalTokens:         34,
 				},
 			}
-			if diff := cmp.Diff(want, resp, cmpopts.IgnoreUnexported(ai.ModelResponse{}), cmpopts.IgnoreFields(ai.ModelResponse{}, "Raw")); diff != "" {
+			if diff := cmp.Diff(want, resp, cmpopts.IgnoreUnexported(genkit.ModelResponse{}), cmpopts.IgnoreFields(genkit.ModelResponse{}, "Raw")); diff != "" {
 				t.Errorf("generate() mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -1312,7 +1312,7 @@ func TestRedactedThinkingRoundTrip(t *testing.T) {
 		t.Errorf("Reasoning() = %q, want only the readable thinking", got)
 	}
 
-	var stored ai.Message
+	var stored genkit.Message
 	b, err := json.Marshal(resp.Message)
 	if err != nil {
 		t.Fatalf("marshal message: %v", err)

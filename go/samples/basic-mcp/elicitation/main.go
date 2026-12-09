@@ -21,7 +21,7 @@
 // mcp.WithElicitationInterrupts. When the model calls the server's book tool,
 // the server asks the user to confirm in the tool reply (MCP spec 2026-07-28):
 //
-//   - The generation stops with ai.FinishReasonInterrupted instead of blocking
+//   - The generation stops with genkit.FinishReasonInterrupted instead of blocking
 //     the tool call.
 //   - The flow claims the interrupt with mcp.ElicitationFrom, reads the prompt
 //     with el.Request, and builds a restart part with el.Accept or el.Decline.
@@ -66,10 +66,9 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -121,19 +120,19 @@ func main() {
 	defer restaurant.Close()
 
 	genkit.DefineFlow(g, "bookTableFlow", func(ctx context.Context, in BookRequest) (*BookResponse, error) {
-		opts := []ai.GenerateOption{
-			ai.WithSystem("You book restaurants for people. Check the menu, then book: the booking tool asks the user to confirm, so do not ask them yourself."),
-			ai.WithTools(restaurant),
+		opts := []genkit.GenerateOption{
+			genkit.WithSystem("You book restaurants for people. Check the menu, then book: the booking tool asks the user to confirm, so do not ask them yourself."),
+			genkit.WithTools(restaurant),
 		}
 
-		resp, err := genkit.Generate(ctx, g, append(opts, ai.WithPrompt(in.Request))...)
+		resp, err := genkit.Generate(ctx, g, append(opts, genkit.WithPrompt(in.Request))...)
 		if err != nil {
 			return nil, fmt.Errorf("could not start booking: %w", err)
 		}
 
 		var prompted string
-		for resp.FinishReason == ai.FinishReasonInterrupted {
-			var restarts []*ai.Part
+		for resp.FinishReason == genkit.FinishReasonInterrupted {
+			var restarts []*genkit.Part
 			for _, part := range resp.Interrupts() {
 				el, ok := mcp.ElicitationFrom(part)
 				if !ok {
@@ -152,8 +151,8 @@ func main() {
 			}
 
 			resp, err = genkit.Generate(ctx, g, append(opts,
-				ai.WithMessages(resp.History()...),
-				ai.WithResume(restarts...),
+				genkit.WithMessages(resp.History()...),
+				genkit.WithResume(restarts...),
 			)...)
 			if err != nil {
 				return nil, fmt.Errorf("could not resume booking: %w", err)

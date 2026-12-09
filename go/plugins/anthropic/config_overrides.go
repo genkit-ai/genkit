@@ -4,7 +4,7 @@
 package anthropic
 
 import (
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 )
 
 // The presentation layered onto the reflected [anthropic.MessageNewParams]
@@ -30,9 +30,9 @@ var mncOverrides = schema.Overrides{
 		"thinking":               "Extended thinking controls. When enabled the response carries thinking blocks showing the model's reasoning before its answer. Requires a budget of at least 1024 tokens, which counts against max_tokens.",
 		"thinking.budget_tokens": "Tokens the model may spend on internal reasoning. Must be at least 1024 and less than max_tokens. Larger budgets allow more thorough analysis at higher cost.",
 		"tool_choice":            "How the model should use the tools available to it: a specific tool, any tool, its own choice, or none.",
-		// Custom tools are appended by the plugin from ai.WithTools, so this
+		// Custom tools are appended by the plugin from genkit.WithTools, so this
 		// field is only useful for the server-side ones.
-		"tools":                "Server-side tools to make available to the model: web search, web fetch, code execution, text editor, memory, and so on. Custom function tools must be registered with ai.WithTools() so the Genkit runtime can execute them and feed the results back.",
+		"tools":                "Server-side tools to make available to the model: web search, web fetch, code execution, text editor, memory, and so on. Custom function tools must be registered with genkit.WithTools() so the Genkit runtime can execute them and feed the results back.",
 		"metadata":             "Metadata describing the request.",
 		"metadata.user_id":     "Opaque identifier for the end user, which Anthropic may use to detect abuse. Use a UUID or hash, never identifying information such as a name, email address, or phone number.",
 		"output_config":        "Controls the shape of the model's output.",
@@ -41,10 +41,10 @@ var mncOverrides = schema.Overrides{
 	Hidden: []string{
 		// Owned by Genkit primitives; the plugin rejects each of these when
 		// set, pointing at the option to use instead.
-		"messages",             // ai.WithMessages / ai.WithPrompt
-		"system",               // ai.WithSystem
-		"model",                // ai.WithModel / ai.WithModelName
-		"output_config.format", // ai.WithOutputType / ai.WithOutputSchema
+		"messages",             // genkit.WithMessages / genkit.WithPrompt
+		"system",               // genkit.WithSystem
+		"model",                // genkit.WithModel / genkit.WithModelName
+		"output_config.format", // genkit.WithOutputType / genkit.WithOutputSchema
 	},
 }
 

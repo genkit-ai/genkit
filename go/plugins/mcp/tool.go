@@ -31,8 +31,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -46,9 +46,9 @@ const maxInputRounds = 10
 // otherwise.
 //
 // For a standalone client, the tools are not registered: pass them, or the
-// client itself, to [ai.WithTools]. For a client managed by the [MCP] plugin,
+// client itself, to [genkit.WithTools]. For a client managed by the [MCP] plugin,
 // the tools share the plugin's "mcp/" registry names.
-func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
+func (c *Client) Tools(ctx context.Context) ([]genkit.AnyTool, error) {
 	if c.plugin != nil {
 		return c.plugin.clientTools(ctx, c, nil)
 	}
@@ -56,7 +56,7 @@ func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
 	if err != nil {
 		return nil, err
 	}
-	tools := make([]ai.AnyTool, len(named))
+	tools := make([]genkit.AnyTool, len(named))
 	for i, t := range named {
 		tools[i] = c.newTool(t.name, t.tool)
 	}
@@ -65,9 +65,9 @@ func (c *Client) Tools(ctx context.Context) ([]ai.AnyTool, error) {
 
 // Tool returns a single tool of the server as a Genkit tool, looked up by its
 // name on the server, for direct invocation in Go code or passing to
-// [ai.WithTools]. It fails if the tool does not exist on the server or is
+// [genkit.WithTools]. It fails if the tool does not exist on the server or is
 // excluded by [WithToolFilter].
-func (c *Client) Tool(ctx context.Context, name string) (ai.AnyTool, error) {
+func (c *Client) Tool(ctx context.Context, name string) (genkit.AnyTool, error) {
 	tools, err := c.selectTools(ctx, []string{name})
 	if err != nil {
 		return nil, err
@@ -80,18 +80,18 @@ func (c *Client) Tool(ctx context.Context, name string) (ai.AnyTool, error) {
 // [WithToolFilter] still apply. Resolving the toolset fails if any named tool
 // does not exist on the server or is filtered out.
 //
-//	ai.WithTools(github.Select("get_issue", "list_issues"))
-func (c *Client) Select(names ...string) ai.Toolset {
+//	genkit.WithTools(github.Select("get_issue", "list_issues"))
+func (c *Client) Select(names ...string) genkit.Toolset {
 	wanted := slices.Clone(names)
-	return ai.NewToolset(c.name, func(ctx context.Context) ([]ai.AnyTool, error) {
+	return genkit.NewToolset(c.name, func(ctx context.Context) ([]genkit.AnyTool, error) {
 		return c.selectTools(ctx, wanted)
 	})
 }
 
-func (c *Client) selectTools(ctx context.Context, names []string) ([]ai.AnyTool, error) {
+func (c *Client) selectTools(ctx context.Context, names []string) ([]genkit.AnyTool, error) {
 	allow := AllowTools(names...)
 	var (
-		tools []ai.AnyTool
+		tools []genkit.AnyTool
 		found map[string]bool
 		err   error
 	)
@@ -101,7 +101,7 @@ func (c *Client) selectTools(ctx context.Context, names []string) ([]ai.AnyTool,
 		var named []namedTool
 		named, err = c.namedTools(ctx, allow)
 		if err == nil {
-			tools = make([]ai.AnyTool, len(named))
+			tools = make([]genkit.AnyTool, len(named))
 			found = make(map[string]bool, len(named))
 			for i, t := range named {
 				tools[i] = c.newTool(t.name, t.tool)
@@ -305,28 +305,28 @@ func outputSchema(t *sdk.Tool) map[string]any {
 }
 
 // toolOptions builds the Genkit tool options for an MCP tool t.
-func (c *Client) toolOptions(t *sdk.Tool) []ai.ToolOption {
+func (c *Client) toolOptions(t *sdk.Tool) []genkit.ToolOption {
 	md := map[string]any{metadataKey: toolMetadata(c.name, t)}
 	if c.opts.trustHints && t.Annotations != nil {
-		md[ai.ToolHintsMetadataKey] = hintsFromAnnotations(t.Annotations)
+		md[genkit.ToolHintsMetadataKey] = hintsFromAnnotations(t.Annotations)
 	}
-	opts := []ai.ToolOption{
-		ai.WithInputSchema(inputSchema(t)),
-		ai.WithMetadata(md),
+	opts := []genkit.ToolOption{
+		genkit.WithInputSchema(inputSchema(t)),
+		genkit.WithMetadata(md),
 	}
 	if out := outputSchema(t); out != nil {
-		opts = append(opts, ai.WithOutputSchema(out))
+		opts = append(opts, genkit.WithOutputSchema(out))
 	}
 	return opts
 }
 
 // newTool returns the Genkit tool named name that calls the server's tool t.
-func (c *Client) newTool(name string, t *sdk.Tool) ai.AnyTool {
+func (c *Client) newTool(name string, t *sdk.Tool) genkit.AnyTool {
 	desc := t.Description
 	if desc == "" {
 		desc = t.Title
 	}
-	return ai.NewResumableTool(name, desc,
+	return genkit.NewResumableTool(name, desc,
 		func(ctx context.Context, in any, resume *elicitationResume) (any, error) {
 			return c.callTool(ctx, t, in, resume)
 		},
@@ -335,8 +335,8 @@ func (c *Client) newTool(name string, t *sdk.Tool) ai.AnyTool {
 }
 
 // hintsFromAnnotations returns the Genkit hints of MCP tool annotations.
-func hintsFromAnnotations(a *sdk.ToolAnnotations) ai.ToolHints {
-	return ai.ToolHints{
+func hintsFromAnnotations(a *sdk.ToolAnnotations) genkit.ToolHints {
+	return genkit.ToolHints{
 		ReadOnly:    a.ReadOnlyHint,
 		Idempotent:  a.IdempotentHint,
 		Destructive: a.DestructiveHint,
@@ -344,40 +344,40 @@ func hintsFromAnnotations(a *sdk.ToolAnnotations) ai.ToolHints {
 	}
 }
 
-// hintsFromDefinition reads [ai.ToolHints] from def.Metadata[ai.ToolHintsMetadataKey],
+// hintsFromDefinition reads [genkit.ToolHints] from def.Metadata[genkit.ToolHintsMetadataKey],
 // handling both in-process Go values and JSON-decoded maps.
-func hintsFromDefinition(def *ai.ToolDefinition) ai.ToolHints {
+func hintsFromDefinition(def *genkit.ToolDefinition) genkit.ToolHints {
 	if def == nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
-	raw, ok := def.Metadata[ai.ToolHintsMetadataKey]
+	raw, ok := def.Metadata[genkit.ToolHintsMetadataKey]
 	if !ok || raw == nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
 	switch h := raw.(type) {
-	case ai.ToolHints:
+	case genkit.ToolHints:
 		return h
-	case *ai.ToolHints:
+	case *genkit.ToolHints:
 		if h != nil {
 			return *h
 		}
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
-	var h ai.ToolHints
+	var h genkit.ToolHints
 	if err := json.Unmarshal(b, &h); err != nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
 	return h
 }
 
 // annotationsFromHints returns the MCP tool annotations of Genkit hints, nil
 // for none.
-func annotationsFromHints(h ai.ToolHints) *sdk.ToolAnnotations {
-	if h == (ai.ToolHints{}) {
+func annotationsFromHints(h genkit.ToolHints) *sdk.ToolAnnotations {
+	if h == (genkit.ToolHints{}) {
 		return nil
 	}
 	return &sdk.ToolAnnotations{
@@ -561,7 +561,7 @@ func (c *Client) answerInput(ctx context.Context, reqs sdk.InputRequestMap) (sdk
 // the Genkit tool. ctx is that of the call. Return an error made with
 // [tool.Fail] to report a failure to the model, or any other error to fail
 // the generation.
-type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error)
+type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error)
 
 // ContentResult is the [ToolResultFunc] that clients use by default. It
 // gives the model the content of the result, the representation that MCP
@@ -577,7 +577,7 @@ type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*ai.Multipar
 //
 // A result that is an error is reported to the model with [tool.Fail], with
 // the text of its content, so the model can correct the call.
-func ContentResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error) {
+func ContentResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
 	resp, err := contentResponse(res, res.Content)
 	if err != nil {
 		return nil, err
@@ -587,7 +587,7 @@ func ContentResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolR
 	}
 	if len(resp.Content) == 0 && res.StructuredContent != nil {
 		if b, err := json.Marshal(res.StructuredContent); err == nil {
-			resp.Content = []*ai.Part{ai.NewTextPart(string(b))}
+			resp.Content = []*genkit.Part{genkit.NewTextPart(string(b))}
 		}
 	}
 	return resp, nil
@@ -598,7 +598,7 @@ func ContentResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolR
 // output schema. The content is kept as with [ContentResult], except text
 // blocks that only repeat the structured content as JSON. A result with no
 // structured content is handled as by [ContentResult].
-func StructuredResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error) {
+func StructuredResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
 	if res.StructuredContent == nil || res.IsError {
 		return ContentResult(ctx, res)
 	}
@@ -619,14 +619,14 @@ func StructuredResult(ctx context.Context, res *CallToolResult) (*ai.MultipartTo
 
 // RawResult is a [ToolResultFunc] that gives the model the whole result,
 // errors included, as the output.
-func RawResult(ctx context.Context, res *CallToolResult) (*ai.MultipartToolResponse, error) {
-	return &ai.MultipartToolResponse{Output: res}, nil
+func RawResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
+	return &genkit.MultipartToolResponse{Output: res}, nil
 }
 
 // contentResponse returns a response with blocks, content of res, as parts
 // and the details of res as metadata.
-func contentResponse(res *CallToolResult, blocks []sdk.Content) (*ai.MultipartToolResponse, error) {
-	resp := &ai.MultipartToolResponse{}
+func contentResponse(res *CallToolResult, blocks []sdk.Content) (*genkit.MultipartToolResponse, error) {
+	resp := &genkit.MultipartToolResponse{}
 	for _, c := range blocks {
 		p, err := toolPartFromContent(c)
 		if err != nil {
@@ -652,7 +652,7 @@ func contentResponse(res *CallToolResult, blocks []sdk.Content) (*ai.MultipartTo
 
 // toolError reports a tool's error result, with content parts, to the
 // model.
-func toolError(ctx context.Context, parts []*ai.Part) error {
+func toolError(ctx context.Context, parts []*genkit.Part) error {
 	var texts []string
 	for _, p := range parts {
 		if p.IsText() {
@@ -732,12 +732,12 @@ func (r *progressRoutes) notify(p *sdk.ProgressNotificationParams) {
 			text = fmt.Sprintf("%g", p.Progress)
 		}
 	}
-	part := withMCPMetadata(ai.NewTextPart(text), map[string]any{
+	part := withMCPMetadata(genkit.NewTextPart(text), map[string]any{
 		"progress": map[string]any{"progress": p.Progress, "total": p.Total, "message": p.Message},
 	})
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if !rt.done {
-		tool.SendChunk(rt.ctx, &ai.ModelResponseChunk{Role: ai.RoleTool, Content: []*ai.Part{part}})
+		tool.SendChunk(rt.ctx, &genkit.ModelResponseChunk{Role: genkit.RoleTool, Content: []*genkit.Part{part}})
 	}
 }

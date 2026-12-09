@@ -23,7 +23,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"google.golang.org/genai"
 )
 
@@ -33,22 +32,22 @@ import (
 type genaiSuite struct {
 	livetest.Suite
 	// ref builds a model reference on the backend under test.
-	ref func(id string, config *genai.GenerateContentConfig) ai.ModelRef
+	ref func(id string, config *genai.GenerateContentConfig) genkit.ModelRef
 	// flash is the Gemini model the family cases spend on.
 	flash string
 	// imageModel, speechModel and videoModel serve the expensive media
 	// output cases. An empty one skips its case.
 	imageModel, speechModel, videoModel string
 	// videoRef builds references to the Veo models.
-	videoRef func(id string) ai.ModelRef
+	videoRef func(id string) genkit.ModelRef
 }
 
 // runGenAI walks the backend registered on g through the shared checklist and
 // then the Google GenAI one, under a "googlegenai" subtest.
 func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 	t.Helper()
-	flash := func(config *genai.GenerateContentConfig) ai.ModelRef { return s.ref(s.flash, config) }
-	gen := func(t *testing.T, opts ...ai.GenerateOption) *ai.ModelResponse {
+	flash := func(config *genai.GenerateContentConfig) genkit.ModelRef { return s.ref(s.flash, config) }
+	gen := func(t *testing.T, opts ...genkit.GenerateOption) *genkit.ModelResponse {
 		t.Helper()
 		resp, err := genkit.Generate(t.Context(), g, opts...)
 		if err != nil {
@@ -69,10 +68,10 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 	livetest.Run(t, g, s.Suite, livetest.Group{Name: "googlegenai", Cases: []livetest.Case{
 		{Name: "google search grounding", Run: func(t *testing.T) {
 			resp := gen(t,
-				ai.WithModel(flash(&genai.GenerateContentConfig{
+				genkit.WithModel(flash(&genai.GenerateContentConfig{
 					Tools: []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}},
 				})),
-				ai.WithPrompt("Search the web: who won the most recent Nobel Prize in Physics?"))
+				genkit.WithPrompt("Search the web: who won the most recent Nobel Prize in Physics?"))
 			if resp.Text() == "" {
 				t.Error("Text() is empty")
 			}
@@ -88,8 +87,8 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 				Tools: []*genai.Tool{{CodeExecution: &genai.ToolCodeExecution{}}},
 			})
 			first := gen(t,
-				ai.WithModel(model),
-				ai.WithPrompt("Run code to compute the sum of the first 50 prime numbers. Reply with just the number."))
+				genkit.WithModel(model),
+				genkit.WithPrompt("Run code to compute the sum of the first 50 prime numbers. Reply with just the number."))
 			if !googlegenai.HasCodeExecution(first.Message) {
 				t.Fatalf("the response carries no code execution parts (text %q)", first.Text())
 			}
@@ -97,9 +96,9 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 				t.Errorf("Text() = %q, want it to contain 5117", first.Text())
 			}
 			second := gen(t,
-				ai.WithModel(model),
-				ai.WithMessages(first.History()...),
-				ai.WithPrompt("Now run code to compute the sum of the first 10 prime numbers. Reply with just the number."))
+				genkit.WithModel(model),
+				genkit.WithMessages(first.History()...),
+				genkit.WithPrompt("Now run code to compute the sum of the first 10 prime numbers. Reply with just the number."))
 			if !strings.Contains(second.Text(), "129") {
 				t.Errorf("Text() = %q, want it to contain 129", second.Text())
 			}
@@ -107,10 +106,10 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 
 		{Name: "video url input", Run: func(t *testing.T) {
 			resp := gen(t,
-				ai.WithModel(flash(nil)),
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewMediaPart("video/mp4", "https://www.youtube.com/watch?v=_6FYhqGgel8"),
-					ai.NewTextPart("Which video game is this video about?"))))
+				genkit.WithModel(flash(nil)),
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewMediaPart("video/mp4", "https://www.youtube.com/watch?v=_6FYhqGgel8"),
+					genkit.NewTextPart("Which video game is this video about?"))))
 			if !strings.Contains(strings.ToLower(resp.Text()), "mario kart") {
 				t.Errorf("Text() = %q, want it to name Mario Kart", resp.Text())
 			}
@@ -120,10 +119,10 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 		// part with a data URL.
 		{Name: "data part input", Run: func(t *testing.T) {
 			resp := gen(t,
-				ai.WithModel(flash(nil)),
-				ai.WithMessages(ai.NewUserMessage(
-					ai.NewDataPart(livetest.RedImage),
-					ai.NewTextPart("What is the dominant color of this image? Reply with one word."))))
+				genkit.WithModel(flash(nil)),
+				genkit.WithMessages(genkit.NewUserMessage(
+					genkit.NewDataPart(livetest.RedImage),
+					genkit.NewTextPart("What is the dominant color of this image? Reply with one word."))))
 			if !strings.Contains(strings.ToLower(resp.Text()), "red") {
 				t.Errorf("Text() = %q, want it to name the color red", resp.Text())
 			}
@@ -139,8 +138,8 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 			},
 			Run: func(t *testing.T) {
 				resp := gen(t,
-					ai.WithModel(s.ReasoningModel),
-					ai.WithPrompt("Is 91 a prime number? Answer yes or no."))
+					genkit.WithModel(s.ReasoningModel),
+					genkit.WithPrompt("Is 91 a prime number? Answer yes or no."))
 				if resp.Usage == nil || resp.Usage.ThoughtsTokens == 0 {
 					t.Errorf("Usage = %+v, want the thinking tokens counted", resp.Usage)
 				}
@@ -150,18 +149,18 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 		{Name: "image output", Needs: needModel(s.imageModel, "image"), Run: func(t *testing.T) {
 			livetest.Expensive(t)
 			resp := gen(t,
-				ai.WithModel(s.ref(s.imageModel, &genai.GenerateContentConfig{
+				genkit.WithModel(s.ref(s.imageModel, &genai.GenerateContentConfig{
 					ResponseModalities: []string{"IMAGE", "TEXT"},
 				})),
-				ai.WithPrompt("Draw a red circle on a white background."))
+				genkit.WithPrompt("Draw a red circle on a white background."))
 			wantMedia(t, resp, "image/")
 		}},
 
 		{Name: "speech output", Needs: needModel(s.speechModel, "speech"), Run: func(t *testing.T) {
 			livetest.Expensive(t)
 			resp := gen(t,
-				ai.WithModel(s.ref(s.speechModel, nil)),
-				ai.WithPrompt("Say: the quick brown fox jumps over the lazy dog."))
+				genkit.WithModel(s.ref(s.speechModel, nil)),
+				genkit.WithPrompt("Say: the quick brown fox jumps over the lazy dog."))
 			wantMedia(t, resp, "audio/")
 		}},
 
@@ -170,8 +169,8 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 			defer cancel()
 			op, err := genkit.GenerateOperation(ctx, g,
-				ai.WithModel(s.videoRef(s.videoModel)),
-				ai.WithPrompt("A red ball bouncing on a white floor."))
+				genkit.WithModel(s.videoRef(s.videoModel)),
+				genkit.WithPrompt("A red ball bouncing on a white floor."))
 			if err != nil {
 				t.Fatalf("GenerateOperation() error = %v", err)
 			}
@@ -195,7 +194,7 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 
 // firstCandidate returns the first raw candidate the plugin keeps on the
 // response, or nil.
-func firstCandidate(resp *ai.ModelResponse) *genai.Candidate {
+func firstCandidate(resp *genkit.ModelResponse) *genai.Candidate {
 	custom, _ := resp.Custom.(map[string]any)
 	candidates, _ := custom["candidates"].([]*genai.Candidate)
 	if len(candidates) == 0 {
@@ -206,7 +205,7 @@ func firstCandidate(resp *ai.ModelResponse) *genai.Candidate {
 
 // wantMedia fails t unless resp carries a media part whose content type
 // starts with prefix.
-func wantMedia(t *testing.T, resp *ai.ModelResponse, prefix string) {
+func wantMedia(t *testing.T, resp *genkit.ModelResponse, prefix string) {
 	t.Helper()
 	if resp == nil || resp.Message == nil {
 		t.Fatal("the response carries no message")

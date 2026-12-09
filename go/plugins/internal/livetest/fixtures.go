@@ -30,8 +30,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 )
 
 // The tools carry made-up names and made-up results, so a correct answer can
@@ -79,22 +78,22 @@ const orderCarrier = "Quokka Express"
 // fixtures holds the tools the cases share and the switches that steer the
 // stateful ones.
 type fixtures struct {
-	gablorken *ai.Tool[gablorkenInput, float64]
+	gablorken *genkit.Tool[gablorkenInput, float64]
 	// transfer interrupts for approval. Restarted with "approved" set in its
 	// resumed metadata, it completes with [transferCode].
-	transfer *ai.Tool[transferInput, transferResult]
+	transfer *genkit.Tool[transferInput, transferResult]
 	// lookupOrder fails while failLookups is above zero, decrementing it on
 	// each failure.
-	lookupOrder *ai.Tool[orderInput, orderResult]
+	lookupOrder *genkit.Tool[orderInput, orderResult]
 	failLookups atomic.Int32
 	// diagnostics blocks until its context ends, after signaling started,
 	// while holdDiagnostics is set, and reports at once otherwise: a model
 	// may run it again on a later turn, which must not stall.
-	diagnostics     *ai.Tool[diagnosticsInput, string]
+	diagnostics     *genkit.Tool[diagnosticsInput, string]
 	started         chan struct{}
 	holdDiagnostics atomic.Bool
 	// swatch returns a red image inside its tool response.
-	swatch *ai.Tool[swatchInput, map[string]any]
+	swatch *genkit.Tool[swatchInput, map[string]any]
 }
 
 // errLookupDown is the failure lookupOrder reports while failing.
@@ -158,7 +157,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 	f.swatch = genkit.DefineTool(g, "fetchSwatch",
 		"Fetches the color swatch with the given name as an image.",
 		func(ctx context.Context, _ swatchInput) (map[string]any, error) {
-			tool.AttachParts(ctx, ai.NewMediaPart("image/png", RedImage))
+			tool.AttachParts(ctx, genkit.NewMediaPart("image/png", RedImage))
 			return map[string]any{"attached": true}, nil
 		})
 

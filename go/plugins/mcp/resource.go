@@ -25,8 +25,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yosida95/uritemplate/v3"
@@ -82,7 +82,7 @@ func (c *Client) ListResourceTemplates(ctx context.Context) ([]*ResourceTemplate
 
 // ReadResource reads the server's resource at uri and returns its contents as
 // parts: text as text parts and binary data as media parts.
-func (c *Client) ReadResource(ctx context.Context, uri string) ([]*ai.Part, error) {
+func (c *Client) ReadResource(ctx context.Context, uri string) ([]*genkit.Part, error) {
 	s, err := c.connectedSession(ctx)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (c *Client) ReadResource(ctx context.Context, uri string) ([]*ai.Part, erro
 		}
 		params = &sdk.ReadResourceParams{URI: uri, Meta: params.Meta, InputResponses: responses, RequestState: res.RequestState}
 	}
-	parts := make([]*ai.Part, 0, len(res.Contents))
+	parts := make([]*genkit.Part, 0, len(res.Contents))
 	for _, rc := range res.Contents {
 		parts = append(parts, partFromResourceContents(rc))
 	}
@@ -120,16 +120,16 @@ func isMethodNotFound(err error) bool {
 	return errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeMethodNotFound
 }
 
-// Resources implements [ai.ResourceSet], returning the server's resources and
+// Resources implements [genkit.ResourceSet], returning the server's resources and
 // resource templates as Genkit resources, named "<server>/<resource name>",
-// which read through the client. Pass the client itself to [ai.WithResources]
+// which read through the client. Pass the client itself to [genkit.WithResources]
 // so that resource parts in a prompt are filled in with their contents:
 //
 //	genkit.Generate(ctx, g,
-//		ai.WithPromptParts(ai.NewTextPart("Summarize:"), ai.NewResourcePart("docs://readme")),
-//		ai.WithResources(docs),
+//		genkit.WithPromptParts(genkit.NewTextPart("Summarize:"), genkit.NewResourcePart("docs://readme")),
+//		genkit.WithResources(docs),
 //	)
-func (c *Client) Resources(ctx context.Context) ([]*ai.Resource, error) {
+func (c *Client) Resources(ctx context.Context) ([]*genkit.Resource, error) {
 	static, err := c.ListResources(ctx)
 	if err != nil {
 		return nil, err
@@ -138,12 +138,12 @@ func (c *Client) Resources(ctx context.Context) ([]*ai.Resource, error) {
 	if err != nil && !isMethodNotFound(err) {
 		return nil, err
 	}
-	read := func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+	read := func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 		parts, err := c.ReadResource(ctx, in.URI)
 		if err != nil {
 			return nil, err
 		}
-		return &ai.ResourceOutput{Content: parts}, nil
+		return &genkit.ResourceOutput{Content: parts}, nil
 	}
 	seen := map[string]int{}
 	uniqueName := func(raw, fallback string) string {
@@ -158,15 +158,15 @@ func (c *Client) Resources(ctx context.Context) ([]*ai.Resource, error) {
 		}
 		return base + "#" + strconv.Itoa(n+1)
 	}
-	var out []*ai.Resource
+	var out []*genkit.Resource
 	for _, r := range static {
 		if r == nil || r.URI == "" {
 			logger.Warn(ctx, "skipping MCP resource with empty URI", "server", c.name)
 			continue
 		}
-		out = append(out, ai.NewResource(uniqueName(r.Name, r.URI), r.URI, read,
-			ai.WithDescription(r.Description),
-			ai.WithMetadata(map[string]any{metadataKey: resourceMetadata(c.name, r.Name, r.Title, r.MIMEType, r.Size, r.Annotations, r.Meta)}),
+		out = append(out, genkit.NewResource(uniqueName(r.Name, r.URI), r.URI, read,
+			genkit.WithDescription(r.Description),
+			genkit.WithMetadata(map[string]any{metadataKey: resourceMetadata(c.name, r.Name, r.Title, r.MIMEType, r.Size, r.Annotations, r.Meta)}),
 		))
 	}
 	for _, t := range templates {
@@ -178,9 +178,9 @@ func (c *Client) Resources(ctx context.Context) ([]*ai.Resource, error) {
 			logger.Warn(ctx, "skipping MCP resource template with invalid URI template", "server", c.name, "template", t.URITemplate, "error", err)
 			continue
 		}
-		out = append(out, ai.NewResourceTemplate(uniqueName(t.Name, t.URITemplate), t.URITemplate, read,
-			ai.WithDescription(t.Description),
-			ai.WithMetadata(map[string]any{metadataKey: resourceMetadata(c.name, t.Name, t.Title, t.MIMEType, 0, t.Annotations, t.Meta)}),
+		out = append(out, genkit.NewResourceTemplate(uniqueName(t.Name, t.URITemplate), t.URITemplate, read,
+			genkit.WithDescription(t.Description),
+			genkit.WithMetadata(map[string]any{metadataKey: resourceMetadata(c.name, t.Name, t.Title, t.MIMEType, 0, t.Annotations, t.Meta)}),
 		))
 	}
 	return out, nil

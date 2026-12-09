@@ -21,8 +21,7 @@ import (
 	"os"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -144,14 +143,14 @@ func (c ChatConfig) ApplyToChatCompletion(params *openai.ChatCompletionNewParams
 // so the constraint is claimed only for requests without tools.
 var (
 	// multimodal is the Kimi K3 set, with free tool choice.
-	multimodal = ai.ModelSupports{
+	multimodal = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       true,
 		ToolChoice:  true,
 		Output:      []string{"text", "json", "array", "enum"},
-		Constrained: ai.ConstrainedSupportNoTools,
+		Constrained: genkit.ConstrainedSupportNoTools,
 	}
 	// multimodalNoToolChoice is multimodal minus tool-choice steering: the K2
 	// generation rejects tool_choice required as incompatible with thinking,
@@ -159,14 +158,14 @@ var (
 	// auto default is dependable and the framework waves auto through while
 	// rejecting the rest. A caller who always disables thinking can restore
 	// the claim through [Kimi.Models].
-	multimodalNoToolChoice = ai.ModelSupports{
+	multimodalNoToolChoice = genkit.ModelSupports{
 		Multiturn:   true,
 		Tools:       true,
 		SystemRole:  true,
 		Media:       true,
 		ToolChoice:  false,
 		Output:      []string{"text", "json", "array", "enum"},
-		Constrained: ai.ConstrainedSupportNoTools,
+		Constrained: genkit.ConstrainedSupportNoTools,
 	}
 )
 
@@ -182,9 +181,9 @@ var mediaTypes = []string{"image/*"}
 // unconstrained.
 //
 // Catalog: https://platform.kimi.ai/docs/api/chat
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
 	"kimi-k3":                  {Label: "Kimi K3", Supports: &multimodal},
-	"kimi-k2.5":                {Label: "Kimi K2.5 (Deprecated)", Supports: &multimodalNoToolChoice, Stage: ai.ModelStageDeprecated},
+	"kimi-k2.5":                {Label: "Kimi K2.5 (Deprecated)", Supports: &multimodalNoToolChoice, Stage: genkit.ModelStageDeprecated},
 	"kimi-k2.6":                {Label: "Kimi K2.6", Supports: &multimodalNoToolChoice},
 	"kimi-k2.7-code":           {Label: "Kimi K2.7 Code", Supports: &multimodalNoToolChoice},
 	"kimi-k2.7-code-highspeed": {Label: "Kimi K2.7 Code Highspeed", Supports: &multimodalNoToolChoice},
@@ -193,10 +192,10 @@ var supportedModels = map[string]ai.ModelOptions{
 // dynamicModelOptions is advertised for Kimi models that resolve dynamically
 // rather than appearing in supportedModels. A model Moonshot adds later is
 // assumed K3-shaped, with free tool choice.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
 	Supports: &multimodal,
 	Versions: []string{},
-	Stage:    ai.ModelStageStable,
+	Stage:    genkit.ModelStageStable,
 }
 
 // Kimi configures the Moonshot AI Kimi plugin.
@@ -217,8 +216,8 @@ type Kimi struct {
 	// plugin resolves, most often for a model released after this version of
 	// the plugin.
 	//
-	//	&kimi.Kimi{Models: map[string]ai.ModelOptions{
-	//		"kimi-k3": {Supports: &ai.ModelSupports{Multiturn: true, Tools: true}},
+	//	&kimi.Kimi{Models: map[string]genkit.ModelOptions{
+	//		"kimi-k3": {Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 	//	}}
 	//
 	// Fields left at their zero value keep what the plugin resolves, so an
@@ -227,7 +226,7 @@ type Kimi struct {
 	// ones [Kimi.ListActions] advertises and [Kimi.ResolveAction] builds,
 	// which is the way to describe a curated model differently: Init has
 	// already registered those and nothing can re-register them.
-	Models map[string]ai.ModelOptions
+	Models map[string]genkit.ModelOptions
 
 	openAICompatible compat_oai.OpenAICompatible
 }
@@ -238,7 +237,7 @@ func (k *Kimi) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (k *Kimi) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (k *Kimi) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	baseURL := os.Getenv("KIMI_BASE_URL")
 	if baseURL == "" {
 		baseURL = os.Getenv("MOONSHOT_BASE_URL")
@@ -279,7 +278,7 @@ func (k *Kimi) Init(ctx context.Context) ([]core.AnyAction, error) {
 }
 
 // newModel creates a Kimi model without registering it.
-func (k *Kimi) newModel(id string, opts ai.ModelOptions) *ai.Model {
+func (k *Kimi) newModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	return compat_oai.NewChatModel[ChatConfig](&k.openAICompatible, id, opts)
 }
 
@@ -290,7 +289,7 @@ func (k *Kimi) newModel(id string, opts ai.ModelOptions) *ai.Model {
 // Every path that describes a model goes through this one, which is what
 // makes a caller's entry authoritative whether Init, ListActions or
 // ResolveAction gets there first.
-func (k *Kimi) modelOptions(id string) ai.ModelOptions {
+func (k *Kimi) modelOptions(id string) genkit.ModelOptions {
 	return compat_oai.ModelOptionsFor(provider, id, supportedModels, dynamicModelOptions, k.Models)
 }
 
@@ -298,23 +297,23 @@ func (k *Kimi) modelOptions(id string) ai.ModelOptions {
 // config is typed at the call site instead of an any the model checks at
 // runtime. A nil config leaves the request's config unset.
 //
-//	ai.WithModel(kimi.ModelRef("kimi-k3", &kimi.ChatConfig{
+//	genkit.WithModel(kimi.ModelRef("kimi-k3", &kimi.ChatConfig{
 //		ReasoningEffort: "high",
 //	}))
 //
 // id is the model ID, with or without the provider prefix.
-func ModelRef(id string, config *ChatConfig) ai.ModelRef {
-	return ai.NewModelRef(compat_oai.ActionName(provider, id), config)
+func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
+	return genkit.NewModelRef(compat_oai.ActionName(provider, id), config)
 }
 
 // ListActions lists the models the configured Kimi endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (k *Kimi) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+func (k *Kimi) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &k.openAICompatible, k.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the Kimi endpoint,
 // described by the plugin's config schema and capabilities.
-func (k *Kimi) ResolveAction(atype core.ActionType, id string) core.AnyAction {
+func (k *Kimi) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
 	return compat_oai.ResolveChatAction[ChatConfig](&k.openAICompatible, atype, id, k.modelOptions)
 }

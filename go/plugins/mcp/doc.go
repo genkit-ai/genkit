@@ -24,9 +24,9 @@
 // # Using MCP servers
 //
 // [Connect] connects to a server and returns a [Client] (use [NewClient] to
-// defer connecting until first use). A client is both an [ai.Toolset] and an
-// [ai.ResourceSet]: pass it to [ai.WithTools] to offer the model the server's
-// tools, or to [ai.WithResources] to resolve resource parts in a prompt:
+// defer connecting until first use). A client is both an [genkit.Toolset] and an
+// [genkit.ResourceSet]: pass it to [genkit.WithTools] to offer the model the server's
+// tools, or to [genkit.WithResources] to resolve resource parts in a prompt:
 //
 //	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
 //	if err != nil {
@@ -34,7 +34,7 @@
 //	}
 //	defer fs.Close()
 //
-//	text, err := genkit.GenerateText(ctx, g, ai.WithPrompt("What is in notes.txt?"), ai.WithTools(fs))
+//	text, err := genkit.GenerateText(ctx, g, genkit.WithPrompt("What is in notes.txt?"), genkit.WithTools(fs))
 //
 // [Stdio] (with [StdioTransport.WithEnv], [StdioTransport.WithDir], and
 // [StdioTransport.WithStderr]) and [Command] start a server as a local
@@ -53,8 +53,8 @@
 // not, use the FoldToolResponseContent middleware. An error result is
 // returned to the model, which can correct the call, as with tool.Fail. A
 // tool's MCP annotations, title, and _meta are in its metadata, under "mcp",
-// and annotations are copied into [ai.ToolHints] under
-// [ai.ToolHintsMetadataKey] with [WithTrustedHints]. Use
+// and annotations are copied into [genkit.ToolHints] under
+// [genkit.ToolHintsMetadataKey] with [WithTrustedHints]. Use
 // [WithToolCache] and [Client.InvalidateTools] to control tool list caching,
 // [WithToolTimeout] to bound individual calls, and [WithSDKClientOptions] to
 // configure any underlying SDK option (such as protocol extensions).
@@ -79,9 +79,9 @@
 // # The plugin
 //
 // The [MCP] plugin connects to servers when Genkit starts and registers their
-// tools under "mcp/", so that a .prompt file, [ai.ToolName], and the
-// Developer UI can name them. The plugin itself is also an [ai.Toolset] and an
-// [ai.ResourceSet], so passing it to [ai.WithTools] or [ai.WithResources]
+// tools under "mcp/", so that a .prompt file, [genkit.ToolName], and the
+// Developer UI can name them. The plugin itself is also an [genkit.Toolset] and an
+// [genkit.ResourceSet], so passing it to [genkit.WithTools] or [genkit.WithResources]
 // offers all servers' tools or resources at once. Set [ServerConfig.Optional]
 // or [ServerConfig.Lazy] for servers that should not block startup. Genkit's
 // Close stops the servers.

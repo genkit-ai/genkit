@@ -50,7 +50,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/openai/openai-go"
 )
@@ -65,13 +64,13 @@ type JokeRequest struct {
 
 // model pins the model and its config in one place, so switching either is a
 // one-line change. The base plugin ships no typed ModelRef helper, since it
-// knows nothing about the provider it is pointed at, so ai.NewModelRef pins any
+// knows nothing about the provider it is pointed at, so genkit.NewModelRef pins any
 // model the provider serves by name under the plugin's provider prefix.
 //
 // The name after the prefix is OpenRouter's, not Genkit's, and OpenRouter
 // retires models on its own schedule; a 404 saying "no endpoints found" means
 // this one is gone. The current catalog is at https://openrouter.ai/models.
-var model = ai.NewModelRef("openrouter/deepseek/deepseek-chat", &openai.ChatCompletionNewParams{
+var model = genkit.NewModelRef("openrouter/deepseek/deepseek-chat", &openai.ChatCompletionNewParams{
 	Temperature: openai.Float(0.7),
 	MaxTokens:   openai.Int(1024),
 })
@@ -98,11 +97,11 @@ func main() {
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
 	genkit.DefineStreamingFlow(g, "jokesFlow",
-		func(ctx context.Context, input JokeRequest, sendChunk ai.ModelStreamCallback) (string, error) {
+		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
 			resp, err := genkit.Generate(ctx, g,
-				ai.WithModel(model),
-				ai.WithPrompt("Share a joke about %s.", input.Topic),
-				ai.WithStreaming(sendChunk),
+				genkit.WithModel(model),
+				genkit.WithPrompt("Share a joke about %s.", input.Topic),
+				genkit.WithStreaming(sendChunk),
 			)
 			if err != nil {
 				return "", fmt.Errorf("could not generate joke: %w", err)

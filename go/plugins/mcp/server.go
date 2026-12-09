@@ -31,10 +31,8 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -63,7 +61,7 @@ type Server struct {
 	// toolsets are the exposed toolsets. Their tools are listed with the
 	// context of each request that lists or calls tools, so that they can
 	// depend on the caller, and are never added to srv.
-	toolsets []ai.Toolset
+	toolsets []genkit.Toolset
 	// static are the MCP names of the tools added to srv, which win over a
 	// toolset's tool of the same name.
 	static map[string]bool
@@ -78,10 +76,10 @@ type serverOptions struct {
 	impl         *Implementation
 	instructions string
 	all          bool
-	tools        []ai.ToolArg
-	flows        []core.AnyFlow
-	prompts      []ai.AnyPrompt
-	resources    []*ai.Resource
+	tools        []genkit.ToolArg
+	flows        []genkit.AnyFlow
+	prompts      []genkit.AnyPrompt
+	resources    []*genkit.Resource
 	sdkOpts      []func(*sdk.ServerOptions)
 }
 
@@ -92,13 +90,13 @@ func (f serverOptionFunc) applyServer(o *serverOptions) { f(o) }
 // ExposeTools serves tools as MCP tools: tools, names of registered tools,
 // and toolsets, whose tools are listed again each time a client lists tools,
 // so that a Genkit app can serve the tools of another MCP server.
-func ExposeTools(tools ...ai.ToolArg) ServerOption {
+func ExposeTools(tools ...genkit.ToolArg) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.tools = append(o.tools, tools...) })
 }
 
 // ExposeFlows serves flows as MCP tools, named and described as the flows
 // are. A flow without a description is described by its name.
-func ExposeFlows(flows ...core.AnyFlow) ServerOption {
+func ExposeFlows(flows ...genkit.AnyFlow) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.flows = append(o.flows, flows...) })
 }
 
@@ -106,13 +104,13 @@ func ExposeFlows(flows ...core.AnyFlow) ServerOption {
 // [genkit.DefineDataPrompt], or [genkit.LookupPrompt] return them, as MCP
 // prompts. Their input fields become the prompt's arguments, which MCP
 // clients send as strings: they are converted to the field's type.
-func ExposePrompts(prompts ...ai.AnyPrompt) ServerOption {
+func ExposePrompts(prompts ...genkit.AnyPrompt) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.prompts = append(o.prompts, prompts...) })
 }
 
 // ExposeResources serves resources as MCP resources, and resources with URI
 // templates as MCP resource templates.
-func ExposeResources(resources ...*ai.Resource) ServerOption {
+func ExposeResources(resources ...*genkit.Resource) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.resources = append(o.resources, resources...) })
 }
 
@@ -201,7 +199,7 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 	// are of interest to the app.
 	sdkLogger := slog.New(minLevelHandler{min: slog.LevelWarn, Handler: slog.Default().Handler()})
 	sopts := &sdk.ServerOptions{Instructions: o.instructions, Logger: sdkLogger}
-	if slices.ContainsFunc(o.tools, func(t ai.ToolArg) bool { _, ok := t.(ai.Toolset); return ok && !isNil(t) }) {
+	if slices.ContainsFunc(o.tools, func(t genkit.ToolArg) bool { _, ok := t.(genkit.Toolset); return ok && !isNil(t) }) {
 		// The SDK declares tools only once one is added, and the tools of
 		// toolsets are never added: they are listed for each request. The
 		// server learns of a change to a toolset only when a client lists
@@ -238,9 +236,9 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 			continue
 		}
 		switch arg := arg.(type) {
-		case ai.Toolset:
+		case genkit.Toolset:
 			s.toolsets = append(s.toolsets, arg)
-		case ai.AnyTool:
+		case genkit.AnyTool:
 			mt, h := toolHandler(arg)
 			addTool("tool", arg.Name(), mt, h)
 		default:
@@ -536,7 +534,7 @@ func decodeArguments(raw json.RawMessage, wrapped bool) (any, error) {
 }
 
 // toolHandler returns the MCP tool and handler that serve t.
-func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
+func toolHandler(t genkit.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 	def := t.Definition()
 	in, wrapped := objectSchema(def.InputSchema)
 	mt := &sdk.Tool{
@@ -563,10 +561,10 @@ func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 		}
 		resp, err := t.RunRawMultipart(withRequest(ctx, req.Session, req.Params.GetProgressToken()), input)
 		if err != nil {
-			switch ok, _ := ai.IsToolInterruptError(err); {
+			switch ok, _ := genkit.IsToolInterruptError(err); {
 			case ok:
 				err = errors.New("the tool needs input that MCP clients cannot give it yet")
-			case ai.IsToolFailError(err):
+			case genkit.IsToolFailError(err):
 				// The message the tool wrote for the model, without the
 				// wrapping that names the tool.
 				if inner := errors.Unwrap(err); inner != nil {
@@ -586,7 +584,7 @@ func toolHandler(t ai.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 }
 
 // flowHandler returns the MCP tool and handler that serve the flow f.
-func flowHandler(f core.AnyFlow) (*sdk.Tool, sdk.ToolHandler) {
+func flowHandler(f genkit.AnyFlow) (*sdk.Tool, sdk.ToolHandler) {
 	desc := f.Desc()
 	in, wrapped := objectSchema(desc.InputSchema)
 	description := desc.Description
@@ -632,7 +630,7 @@ func errorResult(err error) *sdk.CallToolResult {
 // tool in ContentResult mode), passthroughStruct becomes StructuredContent. A
 // tool that declares an output schema must return structured content, so an
 // output that is not an object is reported as an error.
-func toolResult(ctx context.Context, mt *sdk.Tool, output, passthroughStruct any, content []*ai.Part) *sdk.CallToolResult {
+func toolResult(ctx context.Context, mt *sdk.Tool, output, passthroughStruct any, content []*genkit.Part) *sdk.CallToolResult {
 	res := &sdk.CallToolResult{Content: []sdk.Content{}}
 	switch v := output.(type) {
 	case nil:
@@ -672,7 +670,7 @@ func toolResult(ctx context.Context, mt *sdk.Tool, output, passthroughStruct any
 
 // promptHandler returns the MCP prompt and handler that serve the Genkit
 // prompt p.
-func promptHandler(p ai.AnyPrompt) (*sdk.Prompt, sdk.PromptHandler) {
+func promptHandler(p genkit.AnyPrompt) (*sdk.Prompt, sdk.PromptHandler) {
 	desc := p.Desc()
 	props, _ := desc.InputSchema["properties"].(map[string]any)
 	required := map[string]bool{}
@@ -710,7 +708,7 @@ func promptHandler(p ai.AnyPrompt) (*sdk.Prompt, sdk.PromptHandler) {
 		if err != nil {
 			return nil, fmt.Errorf("rendering prompt %q: %w", p.Name(), err)
 		}
-		var rendered ai.GenerateActionOptions
+		var rendered genkit.GenerateActionOptions
 		if err := json.Unmarshal(res.Output, &rendered); err != nil {
 			return nil, fmt.Errorf("rendering prompt %q: %w", p.Name(), err)
 		}
@@ -719,7 +717,7 @@ func promptHandler(p ai.AnyPrompt) (*sdk.Prompt, sdk.PromptHandler) {
 			// MCP prompts have user and assistant messages only; a system
 			// message is given as the user's.
 			role := sdk.Role("user")
-			if m.Role == ai.RoleModel {
+			if m.Role == genkit.RoleModel {
 				role = "assistant"
 			}
 			for i, part := range m.Content {
@@ -783,7 +781,7 @@ func argumentValue(v string, field map[string]any) any {
 }
 
 // addResource serves the Genkit resource r.
-func (s *Server) addResource(r *ai.Resource) error {
+func (s *Server) addResource(r *genkit.Resource) error {
 	if r == nil {
 		return errors.New("mcp: ExposeResources: nil resource")
 	}
@@ -805,7 +803,7 @@ func (s *Server) addResource(r *ai.Resource) error {
 		if !r.Matches(reqURI) {
 			return nil, sdk.ResourceNotFoundError(reqURI)
 		}
-		out, err := r.Execute(withRequest(ctx, req.Session, nil), &ai.ResourceInput{URI: reqURI})
+		out, err := r.Execute(withRequest(ctx, req.Session, nil), &genkit.ResourceInput{URI: reqURI})
 		if err != nil {
 			return nil, err
 		}
@@ -850,7 +848,7 @@ func (s *Server) addResource(r *ai.Resource) error {
 
 // resourceContents converts a part of a Genkit resource's content to MCP
 // resource contents.
-func resourceContents(uri string, p *ai.Part) (*sdk.ResourceContents, error) {
+func resourceContents(uri string, p *genkit.Part) (*sdk.ResourceContents, error) {
 	switch {
 	case p.IsText():
 		mimeType := p.ContentType

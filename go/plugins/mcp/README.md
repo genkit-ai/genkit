@@ -21,7 +21,7 @@ go get github.com/genkit-ai/genkit-go/plugins/mcp
 
 ## Use an MCP server's tools
 
-A client is a toolset: pass it to `ai.WithTools`.
+A client is a toolset: pass it to `genkit.WithTools`.
 
 ```go
 fs, err := mcp.Connect(ctx, "fs",
@@ -34,8 +34,8 @@ if err != nil {
 defer fs.Close()
 
 text, err := genkit.GenerateText(ctx, g,
-	ai.WithPrompt("What is in notes.txt?"),
-	ai.WithTools(fs),
+	genkit.WithPrompt("What is in notes.txt?"),
+	genkit.WithTools(fs),
 )
 ```
 
@@ -63,19 +63,19 @@ result, with no output. `WithToolResult` picks another mapping:
 `StructuredResult` gives the structured content as the output, and `RawResult`
 gives the whole result. The structured content is also in the response
 metadata, under `mcp`. The model plugins of this repository deliver content
-parts; for another plugin, add `ai.WithUse(&middleware.FoldToolResponseContent{})`.
+parts; for another plugin, add `genkit.WithUse(&middleware.FoldToolResponseContent{})`.
 
 A server's annotations, such as `readOnlyHint`, are in each tool's metadata
 under `mcp`. They are what the server says about its tools, so they are copied
-into `ai.ToolHints` under `ai.ToolHintsMetadataKey` only for a server you trust:
+into `genkit.ToolHints` under `genkit.ToolHintsMetadataKey` only for a server you trust:
 
 ```go
 fs, err := mcp.Connect(ctx, "fs", transport, mcp.WithTrustedHints())
 
 resp, err := genkit.Generate(ctx, g,
-	ai.WithPrompt("Tidy up the notes folder."),
-	ai.WithTools(fs),
-	ai.WithUse(&middleware.ToolApproval{AllowReadOnly: true}), // read-only tools run; others wait for approval
+	genkit.WithPrompt("Tidy up the notes folder."),
+	genkit.WithTools(fs),
+	genkit.WithUse(&middleware.ToolApproval{AllowReadOnly: true}), // read-only tools run; others wait for approval
 )
 ```
 
@@ -102,8 +102,8 @@ Summarize notes.txt.
 ```
 
 `mcp.LookupClient(g, "fs")` returns a server's client, and `*mcp.MCP` itself
-is both an `ai.Toolset` and an `ai.ResourceSet` (pass it to `ai.WithTools` or
-`ai.WithResources` for all servers at once). Set `Optional: true` or
+is both an `genkit.Toolset` and an `genkit.ResourceSet` (pass it to `genkit.WithTools` or
+`genkit.WithResources` for all servers at once). Set `Optional: true` or
 `Lazy: true` on `ServerConfig` for servers that should not block startup.
 
 ## Ask the user for input
@@ -114,7 +114,7 @@ resumes with the answer, from any process:
 
 ```go
 srv, _ := mcp.Connect(ctx, "shop", mcp.HTTP(url), mcp.WithElicitationInterrupts())
-resp, _ := genkit.Generate(ctx, g, ai.WithPrompt("Order more coffee."), ai.WithTools(srv))
+resp, _ := genkit.Generate(ctx, g, genkit.WithPrompt("Order more coffee."), genkit.WithTools(srv))
 
 for _, p := range resp.Interrupts() {
 	if el, ok := mcp.ElicitationFrom(p); ok {
@@ -122,9 +122,9 @@ for _, p := range resp.Interrupts() {
 	}
 }
 resp, _ = genkit.Generate(ctx, g,
-	ai.WithMessages(resp.History()...),
-	ai.WithTools(srv),
-	ai.WithResume(restarts...),
+	genkit.WithMessages(resp.History()...),
+	genkit.WithTools(srv),
+	genkit.WithResume(restarts...),
 )
 ```
 
@@ -149,7 +149,7 @@ srv.ServeStdio(ctx)                   // a process a client starts
 http.Handle("/mcp", srv.Handler(nil)) // or over Streamable HTTP (stateless by default)
 ```
 
-A tool's hints, attached with `ai.WithMetadata(map[string]any{ai.ToolHintsMetadataKey: ai.ToolHints{...}})`,
+A tool's hints, attached with `genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{...}})`,
 reach clients as its MCP annotations.
 
 ## Samples

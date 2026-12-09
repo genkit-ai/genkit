@@ -34,9 +34,9 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/postgresql"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/ai/exp/sessionstoretest"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/exp/sessionstoretest"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // The tests below that touch a database need a PostgreSQL server: set
@@ -120,15 +120,15 @@ func runSuite(t *testing.T, configure func(*pgxpool.Config), opts ...SessionStor
 	storeOpts := func(prefixFn func(context.Context) string) []SessionStoreOption {
 		return append([]SessionStoreOption{WithSnapshotPathPrefix(prefixFn)}, opts...)
 	}
-	sessionstoretest.Run(t, func(t *testing.T) aix.SessionStore[testState] {
+	sessionstoretest.Run(t, func(t *testing.T) genkitx.SessionStore[testState] {
 		return newTestStore(t, pool, table, storeOpts(fixedPrefix(uuid.NewString()))...)
 	}, &sessionstoretest.Options[testState]{
 		// A store on a pool of its own over the same rows stands in for
 		// another process.
-		Reopen: func(t *testing.T, store aix.SessionStore[testState]) aix.SessionStore[testState] {
+		Reopen: func(t *testing.T, store genkitx.SessionStore[testState]) genkitx.SessionStore[testState] {
 			return newTestStore(t, testPool(t, configure), table, storeOpts(store.(*PostgresSessionStore[testState]).prefixFn)...)
 		},
-		Scoped: func(t *testing.T) (aix.SessionStore[testState], context.Context, context.Context) {
+		Scoped: func(t *testing.T) (genkitx.SessionStore[testState], context.Context, context.Context) {
 			tenant := uuid.NewString()
 			ctx := context.Background()
 			return newTestStore(t, pool, table, storeOpts(tenantFromContext)...),
@@ -248,8 +248,8 @@ func TestEmptyPrefixRejected(t *testing.T) {
 	if _, err := store.GetSnapshotMetadata(ctx, "snap"); err == nil {
 		t.Error("GetSnapshotMetadata: expected an error for an empty prefix")
 	}
-	if _, err := store.SaveSnapshot(ctx, "snap", func(*aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
-		return &aix.SessionSnapshot[testState]{SessionID: "s"}, nil
+	if _, err := store.SaveSnapshot(ctx, "snap", func(*genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
+		return &genkitx.SessionSnapshot[testState]{SessionID: "s"}, nil
 	}); err == nil {
 		t.Error("SaveSnapshot: expected an error for an empty prefix")
 	}
@@ -388,12 +388,12 @@ func largeTopics() []string {
 func save(t *testing.T, store *PostgresSessionStore[testState], id, parentID string, at time.Time, texts ...string) {
 	t.Helper()
 	topics := append([]string(nil), texts...)
-	if _, err := store.SaveSnapshot(context.Background(), id, func(*aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
-		return &aix.SessionSnapshot[testState]{
+	if _, err := store.SaveSnapshot(context.Background(), id, func(*genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
+		return &genkitx.SessionSnapshot[testState]{
 			SessionID: "sess",
 			ParentID:  parentID,
-			Status:    aix.SnapshotStatusCompleted,
-			State:     &aix.SessionState[testState]{Custom: testState{Counter: len(topics), Topics: topics}},
+			Status:    genkitx.SnapshotStatusCompleted,
+			State:     &genkitx.SessionState[testState]{Custom: testState{Counter: len(topics), Topics: topics}},
 			CreatedAt: at,
 			UpdatedAt: at,
 		}, nil
@@ -471,17 +471,17 @@ func TestRejectsStateChangeUnderADiff(t *testing.T) {
 	save(t, store, "parent", "", at, topics...)
 	save(t, store, "child", "parent", at.Add(time.Millisecond), append(topics, "one more")...)
 
-	rewrite := func(edit func(*aix.SessionSnapshot[testState])) error {
-		_, err := store.SaveSnapshot(ctx, "parent", func(existing *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+	rewrite := func(edit func(*genkitx.SessionSnapshot[testState])) error {
+		_, err := store.SaveSnapshot(ctx, "parent", func(existing *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
 			edit(existing)
 			return existing, nil
 		})
 		return err
 	}
-	if err := rewrite(func(s *aix.SessionSnapshot[testState]) { s.State.Custom.Counter = 99 }); !errors.Is(err, status.ErrFailedPrecondition) {
+	if err := rewrite(func(s *genkitx.SessionSnapshot[testState]) { s.State.Custom.Counter = 99 }); !errors.Is(err, status.ErrFailedPrecondition) {
 		t.Errorf("changing the state of a diff's parent: err = %v, want FAILED_PRECONDITION", err)
 	}
-	if err := rewrite(func(s *aix.SessionSnapshot[testState]) { s.FinishReason = aix.AgentFinishReasonStop }); err != nil {
+	if err := rewrite(func(s *genkitx.SessionSnapshot[testState]) { s.FinishReason = genkitx.AgentFinishReasonStop }); err != nil {
 		t.Errorf("changing the parent's metadata: %v", err)
 	}
 	child, err := store.GetSnapshot(ctx, "child")
@@ -522,13 +522,13 @@ func TestMetadataRewriteComparesStateByValue(t *testing.T) {
 	}
 	at := time.Now()
 	for i, row := range []struct{ id, parentID string }{{"parent", ""}, {"child", "parent"}} {
-		if _, err := store.SaveSnapshot(ctx, row.id, func(*aix.SessionSnapshot[shuffledState]) (*aix.SessionSnapshot[shuffledState], error) {
+		if _, err := store.SaveSnapshot(ctx, row.id, func(*genkitx.SessionSnapshot[shuffledState]) (*genkitx.SessionSnapshot[shuffledState], error) {
 			created := at.Add(time.Duration(i) * time.Millisecond)
-			return &aix.SessionSnapshot[shuffledState]{
+			return &genkitx.SessionSnapshot[shuffledState]{
 				SessionID: "sess",
 				ParentID:  row.parentID,
-				Status:    aix.SnapshotStatusCompleted,
-				State:     &aix.SessionState[shuffledState]{Custom: shuffledState{Topics: append(largeTopics(), strings.Repeat("x", i))}},
+				Status:    genkitx.SnapshotStatusCompleted,
+				State:     &genkitx.SessionState[shuffledState]{Custom: shuffledState{Topics: append(largeTopics(), strings.Repeat("x", i))}},
 				CreatedAt: created,
 				UpdatedAt: created,
 			}, nil
@@ -541,7 +541,7 @@ func TestMetadataRewriteComparesStateByValue(t *testing.T) {
 		t.Fatalf("child stored as (%q, %v), want a diff", kind, err)
 	}
 
-	if _, err := store.SaveSnapshot(ctx, "parent", func(existing *aix.SessionSnapshot[shuffledState]) (*aix.SessionSnapshot[shuffledState], error) {
+	if _, err := store.SaveSnapshot(ctx, "parent", func(existing *genkitx.SessionSnapshot[shuffledState]) (*genkitx.SessionSnapshot[shuffledState], error) {
 		beat := at.Add(time.Second)
 		existing.HeartbeatAt = &beat
 		return existing, nil
@@ -560,9 +560,11 @@ func TestLatestBreaksTiesInByteOrder(t *testing.T) {
 	at := time.Now()
 	save(t, store, "a", "", at, "lower")
 	save(t, store, "B", "", at, "upper")
-	for name, read := range map[string]func() (*aix.SessionSnapshot[testState], error){
-		"GetLatestSnapshot":         func() (*aix.SessionSnapshot[testState], error) { return store.GetLatestSnapshot(ctx, "sess") },
-		"GetLatestSnapshotMetadata": func() (*aix.SessionSnapshot[testState], error) { return store.GetLatestSnapshotMetadata(ctx, "sess") },
+	for name, read := range map[string]func() (*genkitx.SessionSnapshot[testState], error){
+		"GetLatestSnapshot": func() (*genkitx.SessionSnapshot[testState], error) { return store.GetLatestSnapshot(ctx, "sess") },
+		"GetLatestSnapshotMetadata": func() (*genkitx.SessionSnapshot[testState], error) {
+			return store.GetLatestSnapshotMetadata(ctx, "sess")
+		},
 	} {
 		if got, err := read(); err != nil || got == nil || got.SnapshotID != "a" {
 			t.Errorf("%s = (%v, %v), want a (\"a\" > \"B\" in byte order)", name, got, err)
@@ -587,7 +589,7 @@ func TestSavesUnderSerializableDefault(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range writers {
 		wg.Go(func() {
-			if _, err := store.SaveSnapshot(ctx, "row", func(s *aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
+			if _, err := store.SaveSnapshot(ctx, "row", func(s *genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
 				s.State.Custom.Topics = append(s.State.Custom.Topics, fmt.Sprintf("writer %d", i))
 				return s, nil
 			}); err != nil {
@@ -636,10 +638,10 @@ func TestDiffWaitsForItsParentsChange(t *testing.T) {
 	child := append(append([]string(nil), changed...), "child")
 	done := make(chan error, 1)
 	go func() {
-		_, err := store.SaveSnapshot(ctx, "child", func(*aix.SessionSnapshot[testState]) (*aix.SessionSnapshot[testState], error) {
-			return &aix.SessionSnapshot[testState]{
-				SessionID: "sess", ParentID: "parent", Status: aix.SnapshotStatusCompleted,
-				State:     &aix.SessionState[testState]{Custom: testState{Counter: len(child), Topics: child}},
+		_, err := store.SaveSnapshot(ctx, "child", func(*genkitx.SessionSnapshot[testState]) (*genkitx.SessionSnapshot[testState], error) {
+			return &genkitx.SessionSnapshot[testState]{
+				SessionID: "sess", ParentID: "parent", Status: genkitx.SnapshotStatusCompleted,
+				State:     &genkitx.SessionState[testState]{Custom: testState{Counter: len(child), Topics: child}},
 				CreatedAt: at.Add(time.Millisecond), UpdatedAt: at.Add(time.Millisecond),
 			}, nil
 		})

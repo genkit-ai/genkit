@@ -22,7 +22,6 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	"github.com/genkit-ai/genkit-go/plugins/internal/oailive"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 func TestPluginLive(t *testing.T) {
@@ -50,11 +49,11 @@ func TestPluginLive(t *testing.T) {
 	// grok-4.6 is the one model xAI documents the extra-high level for.
 	t.Run("reasoning effort xhigh", func(t *testing.T) {
 		resp, err := genkit.Generate(t.Context(), g,
-			ai.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
+			genkit.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
 				MaxOutputTokens: 2048,
 				ReasoningEffort: xai.ReasoningEffortXHigh,
 			})),
-			ai.WithPrompt("What is 27 * 43? Answer with just the number."),
+			genkit.WithPrompt("What is 27 * 43? Answer with just the number."),
 		)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)

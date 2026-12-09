@@ -26,11 +26,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/core/schema"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/invopop/jsonschema"
 
 	"github.com/anthropics/anthropic-sdk-go"
@@ -52,7 +51,7 @@ const (
 var defaultConfigSchema = reflectConfigSchema(anthropic.MessageNewParams{})
 
 // metadataSignature extracts a reasoning signature from part metadata. It
-// handles both []byte (the value [ai.NewReasoningPart] stores) and string
+// handles both []byte (the value [genkit.NewReasoningPart] stores) and string
 // (base64-encoded, after the part has been through a JSON roundtrip such as
 // persisted session history). Without the string case the signature is dropped
 // and Anthropic rejects the replayed thinking block.
@@ -70,13 +69,13 @@ func metadataSignature(metadata map[string]any) []byte {
 	return nil
 }
 
-// toAnthropicMediaBlock converts a media or data [ai.Part] to the content block
+// toAnthropicMediaBlock converts a media or data [genkit.Part] to the content block
 // its media type calls for. Anthropic only accepts images in an image block;
 // PDFs and plain text must be sent as document blocks.
-func toAnthropicMediaBlock(p *ai.Part, kind string) (anthropic.ContentBlockParamUnion, error) {
+func toAnthropicMediaBlock(p *genkit.Part, kind string) (anthropic.ContentBlockParamUnion, error) {
 	contentType, data, err := p.InlineData()
 	if err != nil {
-		return anthropic.ContentBlockParamUnion{}, status.Errorf(ai.ErrInvalidPart, "unable to parse %s part: %w", kind, err)
+		return anthropic.ContentBlockParamUnion{}, status.Errorf(genkit.ErrInvalidPart, "unable to parse %s part: %w", kind, err)
 	}
 
 	switch {
@@ -87,7 +86,7 @@ func toAnthropicMediaBlock(p *ai.Part, kind string) (anthropic.ContentBlockParam
 	case contentType == "text/plain":
 		return anthropic.NewDocumentBlock(anthropic.PlainTextSourceParam{Data: string(data)}), nil
 	default:
-		return anthropic.ContentBlockParamUnion{}, status.Errorf(ai.ErrUnsupportedByModel,
+		return anthropic.ContentBlockParamUnion{}, status.Errorf(genkit.ErrUnsupportedByModel,
 			"unsupported %s content type %q: Anthropic accepts image/*, application/pdf, and text/plain", kind, contentType)
 	}
 }
@@ -101,7 +100,7 @@ func toAnthropicMediaBlock(p *ai.Part, kind string) (anthropic.ContentBlockParam
 // from the provider and the name. The framework validates the request's config
 // against that schema and deserializes it into [anthropic.MessageNewParams]
 // before the model function runs.
-func NewModel(client anthropic.Client, provider, name string, opts ai.ModelOptions) *ai.Model {
+func NewModel(client anthropic.Client, provider, name string, opts genkit.ModelOptions) *genkit.Model {
 	if opts.ConfigSchema == nil {
 		opts.ConfigSchema = defaultConfigSchema
 	}
@@ -109,12 +108,12 @@ func NewModel(client anthropic.Client, provider, name string, opts ai.ModelOptio
 		opts.Label = providerLabel(displayName(provider), name)
 	}
 
-	return ai.NewModel(core.NewName(provider, name), &opts, func(
+	return genkit.NewModel(genkit.NewName(provider, name), &opts, func(
 		ctx context.Context,
-		input *ai.ModelRequest,
+		input *genkit.ModelRequest,
 		config anthropic.MessageNewParams,
-		cb ai.ModelStreamCallback,
-	) (*ai.ModelResponse, error) {
+		cb genkit.ModelStreamCallback,
+	) (*genkit.ModelResponse, error) {
 		return generate(ctx, client, provider, name, input, config, cb)
 	})
 }
@@ -203,17 +202,17 @@ func schemaAsMap(s *jsonschema.Schema) map[string]any {
 func rejectManagedConfig(config *anthropic.MessageNewParams) error {
 	switch {
 	case len(config.Messages) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "messages must be set using Genkit feature: ai.WithMessages() or ai.WithPrompt()")
+		return status.Errorf(status.ErrInvalidArgument, "messages must be set using Genkit feature: genkit.WithMessages() or genkit.WithPrompt()")
 	case len(config.System) > 0:
-		return status.Errorf(status.ErrInvalidArgument, "system prompt must be set using Genkit feature: ai.WithSystem()")
+		return status.Errorf(status.ErrInvalidArgument, "system prompt must be set using Genkit feature: genkit.WithSystem()")
 	case config.Model != "":
-		return status.Errorf(status.ErrInvalidArgument, "the model is chosen by the action; set it using Genkit feature: ai.WithModel() or ai.WithModelName()")
+		return status.Errorf(status.ErrInvalidArgument, "the model is chosen by the action; set it using Genkit feature: genkit.WithModel() or genkit.WithModelName()")
 	case config.OutputConfig.Format.Schema != nil || config.OutputConfig.Format.Type != "":
-		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: ai.WithOutputType() or ai.WithOutputSchema(); the config-level output_config.effort field is unaffected")
+		return status.Errorf(status.ErrInvalidArgument, "output format must be set using Genkit feature: genkit.WithOutputType() or genkit.WithOutputSchema(); the config-level output_config.effort field is unaffected")
 	}
 	for _, t := range config.Tools {
 		if t.OfTool != nil {
-			return status.Errorf(status.ErrInvalidArgument, "custom function tools must be set using Genkit feature: ai.WithTools(); the config-level tools field is reserved for server-side tools (web search, code execution, etc.)")
+			return status.Errorf(status.ErrInvalidArgument, "custom function tools must be set using Genkit feature: genkit.WithTools(); the config-level tools field is reserved for server-side tools (web search, code execution, etc.)")
 		}
 	}
 	return nil
@@ -227,10 +226,10 @@ func generate(
 	client anthropic.Client,
 	provider string,
 	model string,
-	input *ai.ModelRequest,
+	input *genkit.ModelRequest,
 	config anthropic.MessageNewParams,
-	cb func(context.Context, *ai.ModelResponseChunk) error,
-) (*ai.ModelResponse, error) {
+	cb func(context.Context, *genkit.ModelResponseChunk) error,
+) (*genkit.ModelResponse, error) {
 	req, err := toAnthropicRequest(provider, input, config)
 	if err != nil {
 		return nil, fmt.Errorf("unable to generate anthropic request: %w", err)
@@ -273,10 +272,10 @@ func mustStream(client anthropic.Client, req *anthropic.MessageNewParams) bool {
 func generateStream(
 	ctx context.Context,
 	client anthropic.Client,
-	input *ai.ModelRequest,
+	input *genkit.ModelRequest,
 	req *anthropic.MessageNewParams,
-	cb func(context.Context, *ai.ModelResponseChunk) error,
-) (*ai.ModelResponse, error) {
+	cb func(context.Context, *genkit.ModelResponseChunk) error,
+) (*genkit.ModelResponse, error) {
 	stream := client.Messages.NewStreaming(ctx, *req)
 	message := anthropic.Message{}
 	var thinking int64
@@ -292,13 +291,13 @@ func generateStream(
 			if cb == nil {
 				continue
 			}
-			var content []*ai.Part
+			var content []*genkit.Part
 			if event.Delta.Type == "thinking_delta" {
-				content = append(content, ai.NewReasoningPart(event.Delta.Thinking, []byte(event.Delta.Signature)))
+				content = append(content, genkit.NewReasoningPart(event.Delta.Thinking, []byte(event.Delta.Signature)))
 			} else {
-				content = append(content, ai.NewTextPart(event.Delta.Text))
+				content = append(content, genkit.NewTextPart(event.Delta.Text))
 			}
-			err := cb(ctx, &ai.ModelResponseChunk{
+			err := cb(ctx, &genkit.ModelResponseChunk{
 				Content: content,
 			})
 			if err != nil {
@@ -310,13 +309,13 @@ func generateStream(
 			}
 			block := message.Content[event.Index]
 			if toolBlock, ok := block.AsAny().(anthropic.ToolUseBlock); ok {
-				p := ai.NewToolRequestPart(&ai.ToolRequest{
+				p := genkit.NewToolRequestPart(&genkit.ToolRequest{
 					Ref:   toolBlock.ID,
 					Input: toolBlock.Input,
 					Name:  toolBlock.Name,
 				})
-				err := cb(ctx, &ai.ModelResponseChunk{
-					Content: []*ai.Part{p},
+				err := cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{p},
 				})
 				if err != nil {
 					return nil, err
@@ -347,24 +346,24 @@ func generateStream(
 	return nil, status.Errorf(status.ErrInternal, "anthropic stream ended without a message_stop event")
 }
 
-func toAnthropicRole(role ai.Role) (anthropic.MessageParamRole, error) {
+func toAnthropicRole(role genkit.Role) (anthropic.MessageParamRole, error) {
 	switch role {
-	case ai.RoleUser:
+	case genkit.RoleUser:
 		return anthropic.MessageParamRoleUser, nil
-	case ai.RoleModel:
+	case genkit.RoleModel:
 		return anthropic.MessageParamRoleAssistant, nil
-	case ai.RoleTool:
+	case genkit.RoleTool:
 		return anthropic.MessageParamRoleAssistant, nil
 	default:
 		return "", status.Errorf(status.ErrInvalidArgument, "unknown role given: %q", role)
 	}
 }
 
-// toAnthropicRequest folds an [ai.ModelRequest] into the config the framework
+// toAnthropicRequest folds an [genkit.ModelRequest] into the config the framework
 // deserialized for the request, and returns the result to send to the API.
 // config is taken by value: the request's own copy is what gets amended, never
 // the caller's.
-func toAnthropicRequest(provider string, i *ai.ModelRequest, config anthropic.MessageNewParams) (*anthropic.MessageNewParams, error) {
+func toAnthropicRequest(provider string, i *genkit.ModelRequest, config anthropic.MessageNewParams) (*anthropic.MessageNewParams, error) {
 	messages := make([]anthropic.MessageParam, 0)
 
 	req := &config
@@ -382,7 +381,7 @@ func toAnthropicRequest(provider string, i *ai.ModelRequest, config anthropic.Me
 	// configure system prompt (if given)
 	sysBlocks := []anthropic.TextBlockParam{}
 	for _, message := range i.Messages {
-		if message.Role == ai.RoleSystem {
+		if message.Role == genkit.RoleSystem {
 			// only text is supported for system messages
 			sysBlocks = append(sysBlocks, anthropic.TextBlockParam{Text: message.Text()})
 			continue
@@ -456,24 +455,24 @@ func toAnthropicRequest(provider string, i *ai.ModelRequest, config anthropic.Me
 	return req, nil
 }
 
-// toAnthropicToolChoice translates [ai.ToolChoice] to the Anthropic tool_choice
+// toAnthropicToolChoice translates [genkit.ToolChoice] to the Anthropic tool_choice
 // union. The second return value reports whether a choice was set; when false
 // the caller leaves any config-provided tool_choice untouched.
-func toAnthropicToolChoice(choice ai.ToolChoice) (anthropic.ToolChoiceUnionParam, bool) {
+func toAnthropicToolChoice(choice genkit.ToolChoice) (anthropic.ToolChoiceUnionParam, bool) {
 	switch choice {
-	case ai.ToolChoiceAuto:
+	case genkit.ToolChoiceAuto:
 		return anthropic.ToolChoiceUnionParam{OfAuto: &anthropic.ToolChoiceAutoParam{}}, true
-	case ai.ToolChoiceRequired:
+	case genkit.ToolChoiceRequired:
 		return anthropic.ToolChoiceUnionParam{OfAny: &anthropic.ToolChoiceAnyParam{}}, true
-	case ai.ToolChoiceNone:
+	case genkit.ToolChoiceNone:
 		return anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}}, true
 	default:
 		return anthropic.ToolChoiceUnionParam{}, false
 	}
 }
 
-// toAnthropicTools translates [ai.ToolDefinition] to an anthropic.ToolParam type
-func toAnthropicTools(provider string, tools []*ai.ToolDefinition) ([]anthropic.ToolUnionParam, error) {
+// toAnthropicTools translates [genkit.ToolDefinition] to an anthropic.ToolParam type
+func toAnthropicTools(provider string, tools []*genkit.ToolDefinition) ([]anthropic.ToolUnionParam, error) {
 	if len(tools) == 0 {
 		return nil, nil
 	}
@@ -543,8 +542,8 @@ func toAnthropicTools(provider string, tools []*ai.ToolDefinition) ([]anthropic.
 	return resp, nil
 }
 
-// toAnthropicParts translates [ai.Part] to an anthropic.ContentBlockParamUnion type
-func toAnthropicParts(parts []*ai.Part) ([]anthropic.ContentBlockParamUnion, error) {
+// toAnthropicParts translates [genkit.Part] to an anthropic.ContentBlockParamUnion type
+func toAnthropicParts(parts []*genkit.Part) ([]anthropic.ContentBlockParamUnion, error) {
 	blocks := []anthropic.ContentBlockParamUnion{}
 
 	for _, p := range parts {
@@ -579,28 +578,28 @@ func toAnthropicParts(parts []*ai.Part) ([]anthropic.ContentBlockParamUnion, err
 			// requires.
 			data, ok := p.Custom[redactedThinkingKey].(string)
 			if !ok {
-				return nil, status.Errorf(ai.ErrInvalidPart, "unknown custom part in the request: %v", p.Custom)
+				return nil, status.Errorf(genkit.ErrInvalidPart, "unknown custom part in the request: %v", p.Custom)
 			}
 			blocks = append(blocks, anthropic.NewRedactedThinkingBlock(data))
 		default:
-			return nil, status.Errorf(ai.ErrInvalidPart, "unknown part type in the request")
+			return nil, status.Errorf(genkit.ErrInvalidPart, "unknown part type in the request")
 		}
 	}
 
 	return blocks, nil
 }
 
-// toAnthropicToolResultBlock translates an [ai.ToolResponse] to an Anthropic
+// toAnthropicToolResultBlock translates an [genkit.ToolResponse] to an Anthropic
 // tool_result block. isError marks a response that answers the call with an
-// error (see [ai.Part.IsToolError]).
+// error (see [genkit.Part.IsToolError]).
 //
 // Multipart tools return rich content parts alongside their structured output.
 // Anthropic exposes a single content array per tool_result rather than separate
 // fields, so the structured output is emitted as a leading text block and the
 // content parts follow (see [toAnthropicToolResultContent]).
-func toAnthropicToolResultBlock(toolResp *ai.ToolResponse, isError bool) (anthropic.ContentBlockParamUnion, error) {
+func toAnthropicToolResultBlock(toolResp *genkit.ToolResponse, isError bool) (anthropic.ContentBlockParamUnion, error) {
 	if toolResp == nil {
-		return anthropic.ContentBlockParamUnion{}, status.Errorf(ai.ErrInvalidPart, "tool response part carries no tool response")
+		return anthropic.ContentBlockParamUnion{}, status.Errorf(genkit.ErrInvalidPart, "tool response part carries no tool response")
 	}
 
 	content := make([]anthropic.ToolResultBlockParamContentUnion, 0, len(toolResp.Content)+1)
@@ -642,10 +641,10 @@ func toAnthropicToolResultBlock(toolResp *ai.ToolResponse, isError bool) (anthro
 // document. Parts a tool_result cannot carry (audio, video, other files,
 // resources) become a short text note instead of failing the request, so the
 // model still learns what the tool returned.
-func toAnthropicToolResultContent(p *ai.Part) (anthropic.ToolResultBlockParamContentUnion, error) {
+func toAnthropicToolResultContent(p *genkit.Part) (anthropic.ToolResultBlockParamContentUnion, error) {
 	switch {
 	case p == nil:
-		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(ai.ErrInvalidPart, "nil part in tool response content")
+		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(genkit.ErrInvalidPart, "nil part in tool response content")
 	case p.IsText():
 		return toolResultText(p.Text), nil
 	case p.IsResource() && p.Resource != nil:
@@ -663,7 +662,7 @@ func toAnthropicToolResultContent(p *ai.Part) (anthropic.ToolResultBlockParamCon
 	// Any other kind goes as its JSON encoding, as in the JS plugin.
 	b, err := json.Marshal(p)
 	if err != nil {
-		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(ai.ErrInvalidPart, "unable to encode tool response content part: %w", err)
+		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(genkit.ErrInvalidPart, "unable to encode tool response content part: %w", err)
 	}
 	return toolResultText(string(b)), nil
 }
@@ -676,7 +675,7 @@ func toolResultMedia(contentType, url string) anthropic.ToolResultBlockParamCont
 	inline := strings.HasPrefix(url, "data:")
 	var data []byte
 	if inline {
-		urlType, d, err := ai.ParseDataURL(url)
+		urlType, d, err := genkit.ParseDataURL(url)
 		if err != nil {
 			return toolResultNote(contentType)
 		}
@@ -739,42 +738,42 @@ func toolResultText(text string) anthropic.ToolResultBlockParamContentUnion {
 const redactedThinkingKey = "redactedThinking"
 
 // toGenkitResponse translates an Anthropic Message, and the thinking token
-// count reported beside it, to [ai.ModelResponse].
-func toGenkitResponse(m *anthropic.Message, thinking int64) (*ai.ModelResponse, error) {
-	r := ai.ModelResponse{}
+// count reported beside it, to [genkit.ModelResponse].
+func toGenkitResponse(m *anthropic.Message, thinking int64) (*genkit.ModelResponse, error) {
+	r := genkit.ModelResponse{}
 
 	switch m.StopReason {
 	case anthropic.StopReasonMaxTokens:
-		r.FinishReason = ai.FinishReasonLength
+		r.FinishReason = genkit.FinishReasonLength
 	case anthropic.StopReasonStopSequence:
-		r.FinishReason = ai.FinishReasonStop
+		r.FinishReason = genkit.FinishReasonStop
 	case anthropic.StopReasonEndTurn:
-		r.FinishReason = ai.FinishReasonStop
+		r.FinishReason = genkit.FinishReasonStop
 	case anthropic.StopReasonToolUse:
-		r.FinishReason = ai.FinishReasonStop
+		r.FinishReason = genkit.FinishReasonStop
 	default:
-		r.FinishReason = ai.FinishReasonUnknown
+		r.FinishReason = genkit.FinishReasonUnknown
 	}
 
-	msg := &ai.Message{}
-	msg.Role = ai.RoleModel
+	msg := &genkit.Message{}
+	msg.Role = genkit.RoleModel
 	for _, part := range m.Content {
-		var p *ai.Part
+		var p *genkit.Part
 		switch part.AsAny().(type) {
 		case anthropic.ThinkingBlock:
-			p = ai.NewReasoningPart(part.Thinking, []byte(part.Signature))
+			p = genkit.NewReasoningPart(part.Thinking, []byte(part.Signature))
 		case anthropic.RedactedThinkingBlock:
-			p = ai.NewCustomPart(map[string]any{redactedThinkingKey: part.Data})
+			p = genkit.NewCustomPart(map[string]any{redactedThinkingKey: part.Data})
 		case anthropic.TextBlock:
-			p = ai.NewTextPart(string(part.Text))
+			p = genkit.NewTextPart(string(part.Text))
 		case anthropic.ToolUseBlock:
-			p = ai.NewToolRequestPart(&ai.ToolRequest{
+			p = genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Ref:   part.ID,
 				Input: part.Input,
 				Name:  part.Name,
 			})
 		default:
-			return nil, status.Errorf(ai.ErrInvalidPart, "unknown part: %#v", part)
+			return nil, status.Errorf(genkit.ErrInvalidPart, "unknown part: %#v", part)
 		}
 		msg.Content = append(msg.Content, p)
 	}
@@ -786,16 +785,16 @@ func toGenkitResponse(m *anthropic.Message, thinking int64) (*ai.ModelResponse, 
 }
 
 // toGenkitUsage maps a message's usage and its thinking token count onto
-// [ai.GenerationUsage]'s convention. Anthropic's input_tokens leaves out the
+// [genkit.GenerationUsage]'s convention. Anthropic's input_tokens leaves out the
 // tokens read from and written to the cache, so they are added back to make
 // InputTokens the whole prompt. Its output_tokens includes thinking, so the
 // thinking count is taken out of it. A response with no thinking count, as
 // from an API that does not report one, leaves all of it in OutputTokens.
-func toGenkitUsage(u anthropic.Usage, thinking int64) *ai.GenerationUsage {
+func toGenkitUsage(u anthropic.Usage, thinking int64) *genkit.GenerationUsage {
 	if thinking > u.OutputTokens {
 		thinking = 0
 	}
-	usage := &ai.GenerationUsage{
+	usage := &genkit.GenerationUsage{
 		InputTokens:         int(u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens),
 		OutputTokens:        int(u.OutputTokens - thinking),
 		ThoughtsTokens:      int(thinking),

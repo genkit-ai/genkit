@@ -24,7 +24,6 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/livetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
 // Suite describes how to drive one OpenAI-compatible provider.
@@ -53,9 +52,9 @@ func Run(t *testing.T, g *genkit.Genkit, s Suite) {
 			},
 			Run: func(t *testing.T) {
 				resp, err := genkit.Generate(t.Context(), g,
-					ai.WithModel(s.Model),
-					ai.WithConfig(s.ExtraConfig),
-					ai.WithPrompt("What is the capital of France? Reply with just the city name."),
+					genkit.WithModel(s.Model),
+					genkit.WithConfig(s.ExtraConfig),
+					genkit.WithPrompt("What is the capital of France? Reply with just the city name."),
 				)
 				if err != nil {
 					t.Fatalf("Generate() error = %v", err)

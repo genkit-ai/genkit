@@ -7,27 +7,25 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 * **Registry-First Thinking**: Genkit is built around a central registry. Always use `genkit.DefineX` (e.g., `DefineFlow`, `DefineTool`) for any component that should be discoverable by tools or the Dev UI.
 * **Context is Mandatory**: Every Genkit function and tool execution requires a `context.Context`. Pass it through faithfully; never use `context.Background()` inside an implementation unless it is the entry point.
 * **Schema Strictness**: When defining input/output types for Flows or Tools, use clear, JSON-tagged Go structs. The model uses these tags and types to understand the interface.
-* **Search Before Implementing**: Many common utilities exist in `internal/base` or `ai/`. Check there before implementing new JSON parsing or string manipulation logic.
+* **Search Before Implementing**: Many common utilities exist in `internal/base` or the root `genkit` package. Check there before implementing new JSON parsing or string manipulation logic.
 * **Idiomatic Concurrency**: Prefer Go's native concurrency (goroutines/channels) but be mindful of the `context` lifecycle within long-running background tasks.
 
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The main entry point for application developers. Contains high-level functions for defining flows, prompts, and tools. Its experimental constructors live in `exp` (package `genkitx`).
-  * `ai`: Contains the core AI types and interfaces (Model, Prompt, Tool, Embedder, etc.).
-  * `core`: Contains the underlying framework primitives (actions, flows, plugins, action keys, tracing, and the sealed `Registry` interface). Mostly for internal use or plugin development.
-  * `plugins`: Contains implementations for specific providers (Google AI, Vertex AI, Ollama, etc.).
-  * `internal`: Contains private implementations, shared utilities, and development tools.
-    * `base`: Low-level utilities for JSON (extraction, normalization, validation) and context handling.
-    * `cmd`: Internal command-line tools for code generation (`jsonschemagen`), file synchronization (`copy`), and documentation (`weave`).
-    * `registry`: Implementation of the Genkit action and schema registry.
-    * `metrics`: OpenTelemetry instrumentation for framework metrics.
-    * `fakeembedder`: Testing utilities for simulating embedding providers.
+  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The single entry point for application and plugin developers. Contains `Genkit`, actions, flows, plugins, models, prompts, tools, embedders, resources, middleware interfaces, and functional options.
+  * `status`, `logger`, `schema`, `tracing`: Focused leaf subpackages for canonical error statuses, context-scoped `slog` logging, JSON schema helpers, and pluggable tracing.
+  * `tool`: In-tool runtime verbs (`tool.Interrupt`, `tool.Fail`, `tool.AttachParts`, `tool.SendChunk`, etc.).
+  * `exp` (package `genkitx`): Experimental APIs (agents, durable streaming) with `exp/localstore` and `exp/sessionstoretest`.
+  * `genkithttp` and `genkithttp/exp`: `net/http` handlers for serving actions and agents over HTTP.
+  * `middleware` and `middleware/exp`: Reusable generation middleware implementations.
+  * `plugins`: Independent Go modules for providers (Google AI, Vertex AI, Anthropic, Ollama, etc.).
+  * `internal`: Private implementations, shared utilities, and development tools (`base`, `cmd`, `metrics`, `wire`, `fakeembedder`).
 * **Constructors**:
-  * **`DefineX`** (e.g., `DefineFlow`, `DefineTool`): Creates **and registers** a component with the registry. Use this for components that should be discoverable by the reflection API (and thus the Dev UI).
-  * **`NewX`** (e.g., `NewTool`): Creates a component **without registering it**. Use this for internal components, dynamic creation, or testing.
+  * **`DefineX`** (e.g., `DefineFlow`, `DefineTool`): Creates **and registers** a component with a `*Genkit` instance. Use this for components that should be discoverable by the reflection API (and thus the Dev UI).
+  * **`NewX`** (e.g., `NewTool`): Creates a component **without registering it**. Use this for plugins, dynamic creation, or testing.
 * **Options Pattern**:
-  * Use functional options (e.g., `ai.WithModel`, `genkit.WithPlugins`) for optional configuration parameters in constructors and method calls. This maintains API stability while allowing for expansion.
+  * Use functional options (e.g., `genkit.WithModel`, `genkit.WithPlugins`) for optional configuration parameters in constructors and method calls. This maintains API stability while allowing for expansion.
 
 ## Canonical Coding Patterns
 
@@ -84,8 +82,8 @@ type Recipe struct {
 }
 
 recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
-	ai.WithModelName("googleai/gemini-flash-latest"),
-	ai.WithPrompt("Suggest a pancake recipe"),
+	genkit.WithModelName("googleai/gemini-flash-latest"),
+	genkit.WithPrompt("Suggest a pancake recipe"),
 )
 ```
 
@@ -106,10 +104,10 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
 ## Generated Files & Data Model
 
 * **Do Not Edit Generated Files**: Files generated by tools (like protobufs or strict-type generators) should not be modified directly.
-* **Do Not Edit gen.go**: `go/ai/gen.go` is an auto-generated file. **DO NOT MODIFY IT DIRECTLY.**
+* **Do Not Edit gen.go**: `go/gen.go`, `go/exp/gen.go`, and `go/status/gen.go` are auto-generated files. **DO NOT MODIFY THEM DIRECTLY.**
 * **Generator/Sanitizer**: Any necessary transformations to the core types must be applied to the generator script or the schema sanitizer.
 * **Canonical Parity**: The data model MUST be identical to the JSON schema defined in the JavaScript (canonical) implementation.
-* **Regenerating gen.go**: If updates to types in `go/ai/gen.go` are needed:
+* **Regenerating gen.go**: If updates to generated types are needed:
   1. Modify the Zod schemas in `genkit-tools/common/src/types/` (e.g., `model.ts` for `ToolDefinition`).
   2. Regenerate the JSON schema:
 
@@ -120,7 +118,7 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
   3. Regenerate the Go code:
 
      ```bash
-     cd go/core && go run ../internal/cmd/jsonschemagen -outdir .. -config schemas.config ../../genkit-tools/genkit-schema.json ai
+     cd go && go run ./internal/cmd/jsonschemagen -outdir . -config schemas.config ../genkit-tools/genkit-schema.json .
      ```
 
   * **Overwrite Risk**: Do not edit `genkit-tools/genkit-schema.json` directly. It is a generated file and will be overwritten by the `export:schemas` script.
@@ -220,7 +218,7 @@ functions instead of mocking types.
 
 ### Logging
 
-* **Library**: Use the `core/logger` package-level functions (`logger.Debug(ctx, ...)`, `logger.Info`, `logger.Warn`, `logger.Error`) whenever a `context.Context` is available; they use the context's logger and let handlers correlate records with the active trace span (Dev UI, Cloud Logging). Fall back to `log/slog` only where there is no context (package init, load-time code).
+* **Library**: Use the `logger` package-level functions (`logger.Debug(ctx, ...)`, `logger.Info`, `logger.Warn`, `logger.Error`) whenever a `context.Context` is available; they use the context's logger and let handlers correlate records with the active trace span (Dev UI, Cloud Logging). Fall back to `log/slog` only where there is no context (package init, load-time code).
 * **Format**: Use structured logging keys and values. Messages are lowercase, stable phrases with no trailing punctuation; put variable data in attributes, never `fmt.Sprintf` into the message. Use `"error"` (not `"err"`) as the key for errors.
 * **Levels**: `Debug` for per-request detail (spans, model turns, tool runs, middleware hooks); `Info` sparingly for one-time lifecycle events (init complete, server listening); `Warn` for misconfiguration, fallbacks, and skipped work; `Error` only where the error is not also returned to the caller (background goroutines, server handlers writing 500s). Never log-and-return the same error.
 

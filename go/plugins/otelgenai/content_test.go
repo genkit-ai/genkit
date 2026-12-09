@@ -27,7 +27,7 @@ import (
 	"go.opentelemetry.io/otel/log/embedded"
 
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	"github.com/genkit-ai/genkit-go/v2/core/tracing"
+	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
 // recordingLoggerProvider keeps emitted log records in memory. A fake rather

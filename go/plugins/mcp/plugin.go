@@ -25,9 +25,7 @@ import (
 	"sync"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -37,7 +35,7 @@ const provider = "mcp"
 
 // MCP is a Genkit plugin that connects to MCP servers when Genkit starts and
 // makes their tools Genkit tools that can be named anywhere a registered tool
-// can: in a .prompt file, with [ai.ToolName], and in the Developer UI, which
+// can: in a .prompt file, with [genkit.ToolName], and in the Developer UI, which
 // lists them. A tool's name is "mcp/" followed by its name for the model:
 //
 //	mcpPlugin := &mcp.MCP{
@@ -48,10 +46,10 @@ const provider = "mcp"
 //	g := genkit.MustInit(ctx, genkit.WithPlugins(mcpPlugin))
 //	defer g.Close() // stops the servers
 //
-//	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("..."), ai.WithTools(ai.ToolName("mcp/fs_read_text_file")))
+//	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("..."), genkit.WithTools(genkit.ToolName("mcp/fs_read_text_file")))
 //
-// MCP is also an [ai.Toolset] and an [ai.ResourceSet]: pass the plugin itself
-// to [ai.WithTools] or [ai.WithResources] to offer models all tools or
+// MCP is also an [genkit.Toolset] and an [genkit.ResourceSet]: pass the plugin itself
+// to [genkit.WithTools] or [genkit.WithResources] to offer models all tools or
 // resources of all connected servers, or pass one server's client from
 // [LookupClient]. The model sees each tool without the "mcp/" prefix
 // ("fs_read_text_file").
@@ -65,7 +63,7 @@ const provider = "mcp"
 // to defer connecting until first use. Genkit's Shutdown and Close stop all
 // servers.
 type MCP struct {
-	// toolset and resourceSet make MCP an [ai.ToolArg] and [ai.ResourceArg].
+	// toolset and resourceSet make MCP an [genkit.ToolArg] and [genkit.ResourceArg].
 	// Their exported methods are shadowed by MCP's own.
 	toolset
 	resourceSet
@@ -83,12 +81,12 @@ type MCP struct {
 	// resolved caches the action handle returned to Genkit's registry for a
 	// given tool ID, so that Disconnect + Connect keeps the same action
 	// identity and routes calls to the active client.
-	resolved map[string]ai.AnyTool
+	resolved map[string]genkit.AnyTool
 }
 
 var (
-	_ ai.Toolset     = (*MCP)(nil)
-	_ ai.ResourceSet = (*MCP)(nil)
+	_ genkit.Toolset     = (*MCP)(nil)
+	_ genkit.ResourceSet = (*MCP)(nil)
 )
 
 // ServerConfig configures the connection of the [MCP] plugin to a server.
@@ -99,7 +97,7 @@ type ServerConfig struct {
 	Options []ClientOption
 	// Lazy defers connecting to the server until first use (such as
 	// ListActions, MCP.Tools, or LookupClient(g, name).Tools). Tools of a
-	// lazy server cannot be resolved by ai.ToolName before the server's tools
+	// lazy server cannot be resolved by genkit.ToolName before the server's tools
 	// have been listed.
 	Lazy bool
 	// Optional allows Init to succeed if connecting to or listing this server
@@ -111,7 +109,7 @@ type ServerConfig struct {
 type pluginTool struct {
 	client *Client
 	tool   *sdk.Tool
-	action ai.AnyTool
+	action genkit.AnyTool
 }
 
 // Name returns "mcp".
@@ -119,11 +117,11 @@ func (m *MCP) Name() string { return provider }
 
 // Init connects to the configured servers and lists their tools (except those
 // marked [ServerConfig.Lazy]).
-func (m *MCP) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (m *MCP) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	m.mu.Lock()
 	m.clients = map[string]*Client{}
 	m.tools = map[string]pluginTool{}
-	m.resolved = map[string]ai.AnyTool{}
+	m.resolved = map[string]genkit.AnyTool{}
 	m.mu.Unlock()
 
 	var (
@@ -267,10 +265,10 @@ func (m *MCP) Clients() []*Client {
 	return out
 }
 
-// Tools implements [ai.Toolset], returning the tools of all servers in the
+// Tools implements [genkit.Toolset], returning the tools of all servers in the
 // plugin, ordered by server name.
-func (m *MCP) Tools(ctx context.Context) ([]ai.AnyTool, error) {
-	var out []ai.AnyTool
+func (m *MCP) Tools(ctx context.Context) ([]genkit.AnyTool, error) {
+	var out []genkit.AnyTool
 	for _, c := range m.Clients() {
 		tools, err := m.clientTools(ctx, c, nil)
 		if err != nil {
@@ -281,10 +279,10 @@ func (m *MCP) Tools(ctx context.Context) ([]ai.AnyTool, error) {
 	return out, nil
 }
 
-// Resources implements [ai.ResourceSet], returning the resources of all
+// Resources implements [genkit.ResourceSet], returning the resources of all
 // servers in the plugin, ordered by server name.
-func (m *MCP) Resources(ctx context.Context) ([]*ai.Resource, error) {
-	var out []*ai.Resource
+func (m *MCP) Resources(ctx context.Context) ([]*genkit.Resource, error) {
+	var out []*genkit.Resource
 	for _, c := range m.Clients() {
 		resources, err := c.Resources(ctx)
 		if err != nil {
@@ -310,9 +308,9 @@ func (m *MCP) Close() error {
 }
 
 // ListActions lists the tools of the connected servers.
-func (m *MCP) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
+func (m *MCP) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 	var (
-		descs []core.ActionDesc
+		descs []genkit.ActionDesc
 		errs  []error
 	)
 	for _, c := range m.Clients() {
@@ -322,7 +320,7 @@ func (m *MCP) ListActions(ctx context.Context) ([]core.ActionDesc, error) {
 			continue
 		}
 		for _, pt := range tools {
-			descs = append(descs, pt.action.(core.AnyAction).Desc())
+			descs = append(descs, pt.action.(genkit.AnyAction).Desc())
 		}
 	}
 	return descs, errors.Join(errs...)
@@ -337,17 +335,17 @@ func (m *MCP) refreshClient(ctx context.Context, c *Client) {
 }
 
 // clientTools returns the plugin-managed tools of c accepting keep.
-func (m *MCP) clientTools(ctx context.Context, c *Client, keep ToolFilter) ([]ai.AnyTool, error) {
+func (m *MCP) clientTools(ctx context.Context, c *Client, keep ToolFilter) ([]genkit.AnyTool, error) {
 	tools, _, err := m.selectClientTools(ctx, c, keep)
 	return tools, err
 }
 
-func (m *MCP) selectClientTools(ctx context.Context, c *Client, keep ToolFilter) ([]ai.AnyTool, map[string]bool, error) {
+func (m *MCP) selectClientTools(ctx context.Context, c *Client, keep ToolFilter) ([]genkit.AnyTool, map[string]bool, error) {
 	listed, err := m.listClientTools(ctx, c)
 	if err != nil {
 		return nil, nil, err
 	}
-	out := make([]ai.AnyTool, 0, len(listed))
+	out := make([]genkit.AnyTool, 0, len(listed))
 	found := make(map[string]bool, len(listed))
 	for _, pt := range listed {
 		if keep != nil && !keep(ctx, pt.tool) {
@@ -374,13 +372,13 @@ func (m *MCP) listClientTools(ctx context.Context, c *Client) ([]pluginTool, err
 		m.tools = map[string]pluginTool{}
 	}
 	if m.resolved == nil {
-		m.resolved = map[string]ai.AnyTool{}
+		m.resolved = map[string]genkit.AnyTool{}
 	}
 	if m.clients[c.name] != c {
 		// Client was disconnected while listing; return detached tools.
 		out := make([]pluginTool, len(named))
 		for i, nt := range named {
-			out[i] = pluginTool{client: c, tool: nt.tool, action: c.newTool(core.NewName(provider, nt.name), nt.tool)}
+			out[i] = pluginTool{client: c, tool: nt.tool, action: c.newTool(genkit.NewName(provider, nt.name), nt.tool)}
 		}
 		return out, nil
 	}
@@ -398,7 +396,7 @@ func (m *MCP) listClientTools(ctx context.Context, c *Client) ([]pluginTool, err
 	maps.DeleteFunc(m.tools, func(_ string, t pluginTool) bool { return t.client == c })
 	out := make([]pluginTool, len(named))
 	for i, nt := range named {
-		var action ai.AnyTool
+		var action genkit.AnyTool
 		if a, ok := m.resolved[nt.name]; ok {
 			action = a
 		} else if p, ok := prev[nt.name]; ok && p.action != nil && p.tool == nt.tool {
@@ -416,12 +414,12 @@ func (m *MCP) listClientTools(ctx context.Context, c *Client) ([]pluginTool, err
 // newPluginTool builds a Genkit tool registered under "mcp/<id>" whose handler
 // dispatches through m.tools[id] so Disconnect and reconnect update live
 // registered tools.
-func (m *MCP) newPluginTool(id string, c *Client, t *sdk.Tool) ai.AnyTool {
+func (m *MCP) newPluginTool(id string, c *Client, t *sdk.Tool) genkit.AnyTool {
 	desc := t.Description
 	if desc == "" {
 		desc = t.Title
 	}
-	return ai.NewResumableTool(core.NewName(provider, id), desc,
+	return genkit.NewResumableTool(genkit.NewName(provider, id), desc,
 		func(ctx context.Context, in any, resume *elicitationResume) (any, error) {
 			return m.callPluginTool(ctx, id, in, resume)
 		},
@@ -440,8 +438,8 @@ func (m *MCP) callPluginTool(ctx context.Context, id string, in any, resume *eli
 }
 
 // ResolveAction builds the tool named id from the last listing.
-func (m *MCP) ResolveAction(atype core.ActionType, id string) core.AnyAction {
-	if atype != core.ActionTypeToolV2 && atype != core.ActionTypeTool {
+func (m *MCP) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+	if atype != genkit.ActionTypeToolV2 && atype != genkit.ActionTypeTool {
 		return nil
 	}
 	m.mu.Lock()
@@ -451,10 +449,10 @@ func (m *MCP) ResolveAction(atype core.ActionType, id string) core.AnyAction {
 		return nil
 	}
 	if m.resolved == nil {
-		m.resolved = map[string]ai.AnyTool{}
+		m.resolved = map[string]genkit.AnyTool{}
 	}
 	m.resolved[id] = t.action
-	return t.action.(core.AnyAction)
+	return t.action.(genkit.AnyAction)
 }
 
 // LookupClient returns the client of the server named name that the [MCP]

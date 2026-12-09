@@ -26,7 +26,6 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/google/go-cmp/cmp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -207,7 +206,7 @@ func TestPluginToolInGenerateByName(t *testing.T) {
 	tr, _ := serving(t, newFixtureServer())
 	g, _ := initWithPlugin(t, map[string]ServerConfig{"fx": {Transport: tr}})
 	scriptedModel(t, g, "fx_echo", map[string]any{"text": "by name"})
-	got, err := genkit.GenerateText(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("go"), ai.WithTools(ai.ToolName("mcp/fx_echo")))
+	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(genkit.ToolName("mcp/fx_echo")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +229,7 @@ func TestPluginAsToolset(t *testing.T) {
 		t.Fatal("LookupTool(mcp/a_echo) = nil")
 	}
 	scriptedModel(t, g, "a_echo", map[string]any{"text": "via toolset"})
-	got, err := genkit.GenerateText(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("go"), ai.WithTools(m))
+	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(m))
 	if err != nil {
 		t.Fatal(err)
 	}

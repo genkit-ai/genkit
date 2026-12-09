@@ -26,7 +26,6 @@ import (
 	"net/http"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -43,7 +42,7 @@ func main() {
 	}
 	model := genkit.DefineModel(g, "customReflector", nil, echo)
 	genkit.DefineFlow(g, "testFlow", func(ctx context.Context, in string) (string, error) {
-		res, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt(in))
+		res, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt(in))
 		if err != nil {
 			return "", err
 		}
@@ -70,16 +69,16 @@ func main() {
 	log.Fatal(http.ListenAndServe("127.0.0.1:3400", mux))
 }
 
-func echo(ctx context.Context, req *ai.ModelRequest, _ any, cb func(context.Context, *ai.ModelResponseChunk) error) (*ai.ModelResponse, error) {
+func echo(ctx context.Context, req *genkit.ModelRequest, _ any, cb func(context.Context, *genkit.ModelResponseChunk) error) (*genkit.ModelResponse, error) {
 	jsonBytes, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	return &ai.ModelResponse{
+	return &genkit.ModelResponse{
 		FinishReason: "stop",
-		Message: &ai.Message{
+		Message: &genkit.Message{
 			Role:    "model",
-			Content: []*ai.Part{ai.NewTextPart(string(jsonBytes))},
+			Content: []*genkit.Part{genkit.NewTextPart(string(jsonBytes))},
 		},
 	}, nil
 }

@@ -24,8 +24,6 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 )
 
@@ -93,7 +91,7 @@ func ExampleDefineStreamingFlow() {
 
 	// Stream results using the iterator
 	iter := countdownFlow.Stream(ctx, 3)
-	iter(func(val *core.FlowStreamValue[string, int], err error) bool {
+	iter(func(val *genkit.FlowStreamValue[string, int], err error) bool {
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -160,7 +158,7 @@ func ExampleDefineTool() {
 		},
 	)
 
-	// The tool is now registered and can be used with ai.WithTools()
+	// The tool is now registered and can be used with genkit.WithTools()
 	// when calling genkit.Generate()
 	fmt.Println("Tool registered: add")
 	// Output: Tool registered: add
@@ -179,7 +177,7 @@ func ExampleDefinePrompt() {
 	// Define a prompt with Handlebars template syntax. The type parameter is
 	// the input type, from which the input schema comes.
 	prompt := genkit.DefinePrompt[Greeting](g, "greeting",
-		ai.WithPrompt("Say hello to {{name}} in a {{style}} way."),
+		genkit.WithPrompt("Say hello to {{name}} in a {{style}} way."),
 	)
 
 	// Render the prompt (without executing - useful for inspection)
@@ -281,9 +279,9 @@ func ExampleDefineDataPrompt() {
 	}
 
 	// Define a type-safe prompt
-	// Note: In production, you'd also set ai.WithModel(...)
+	// Note: In production, you'd also set genkit.WithModel(...)
 	_ = genkit.DefineDataPrompt[JokeRequest, *Joke](g, "joke",
-		ai.WithPrompt("Tell a joke about {{topic}}. Return JSON with setup and punchline."),
+		genkit.WithPrompt("Tell a joke about {{topic}}. Return JSON with setup and punchline."),
 	)
 
 	// The prompt can now be executed with:
@@ -310,7 +308,7 @@ func ExampleLookupPrompt() {
 
 	// Define a prompt programmatically (simulating a loaded prompt)
 	genkit.DefinePrompt[any](g, "greeting",
-		ai.WithPrompt("Hello {{name}}!"),
+		genkit.WithPrompt("Hello {{name}}!"),
 	)
 
 	// Look up the prompt by name
@@ -321,4 +319,188 @@ func ExampleLookupPrompt() {
 
 	fmt.Println("Found prompt:", prompt.Name())
 	// Output: Found prompt: greeting
+}
+
+// This example demonstrates creating different types of message parts.
+func ExampleNewTextPart() {
+	// Create a text part
+	part := genkit.NewTextPart("Hello, world!")
+	fmt.Println(part.Text)
+	// Output: Hello, world!
+}
+
+// This example demonstrates creating a message with text content.
+func ExampleNewUserTextMessage() {
+	// Create a user message with text
+	msg := genkit.NewUserTextMessage("What is the capital of France?")
+	fmt.Println("Role:", msg.Role)
+	fmt.Println("Text:", msg.Content[0].Text)
+	// Output:
+	// Role: user
+	// Text: What is the capital of France?
+}
+
+// This example demonstrates creating system and model messages.
+func ExampleNewSystemTextMessage() {
+	// Create a system message
+	sysMsg := genkit.NewSystemTextMessage("You are a helpful assistant.")
+	fmt.Println("System role:", sysMsg.Role)
+
+	// Create a model response message
+	modelMsg := genkit.NewModelTextMessage("I'm here to help!")
+	fmt.Println("Model role:", modelMsg.Role)
+	// Output:
+	// System role: system
+	// Model role: model
+}
+
+// This example demonstrates creating a data part for structured content.
+func ExampleNewDataPart() {
+	// Create a data part with structured data
+	part := genkit.NewDataPart(map[string]any{"name": "Alice", "age": 30})
+	fmt.Println("Is data part:", part.IsData())
+	fmt.Println("Data:", part.Data)
+	// Output:
+	// Is data part: true
+	// Data: map[age:30 name:Alice]
+}
+
+// This example demonstrates accessing text from a Part.
+func ExamplePart_Text() {
+	// Create a part with text
+	part := genkit.NewTextPart("Sample text content")
+
+	// Access the text field directly
+	fmt.Println(part.Text)
+	// Output: Sample text content
+}
+
+// This example demonstrates the Document type used in RAG applications.
+func ExampleDocument() {
+	// Create a document with text content
+	doc := &genkit.Document{
+		Content: []*genkit.Part{
+			genkit.NewTextPart("This is the document content."),
+		},
+		Metadata: map[string]any{
+			"source": "knowledge-base",
+			"page":   42,
+		},
+	}
+
+	fmt.Println("Content:", doc.Content[0].Text)
+	fmt.Println("Source:", doc.Metadata["source"])
+	// Output:
+	// Content: This is the document content.
+	// Source: knowledge-base
+}
+
+// This example demonstrates creating an Embedding for vector search.
+func ExampleEmbedding() {
+	// Create an embedding (typically returned by an embedder)
+	embedding := &genkit.Embedding{
+		Embedding: []float32{0.1, 0.2, 0.3, 0.4, 0.5},
+		Metadata: map[string]any{
+			"source": "document-1",
+		},
+	}
+
+	fmt.Printf("Embedding dimensions: %d\n", len(embedding.Embedding))
+	fmt.Printf("First value: %.1f\n", embedding.Embedding[0])
+	// Output:
+	// Embedding dimensions: 5
+	// First value: 0.1
+}
+
+// This example demonstrates creating a media part for images or other media.
+func ExampleNewMediaPart() {
+	// Create a media part with base64-encoded image data
+	// In practice, you would encode actual image bytes
+	imageData := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ..."
+	part := genkit.NewMediaPart("image/png", imageData)
+
+	fmt.Println("Is media:", part.IsMedia())
+	fmt.Println("Content type:", part.ContentType)
+	// Output:
+	// Is media: true
+	// Content type: image/png
+}
+
+// This example demonstrates creating a model reference with configuration.
+func ExampleNewModelRef() {
+	// Create a reference to a model with custom configuration
+	// The config type depends on the model provider
+	modelRef := genkit.NewModelRef("googleai/gemini-flash-latest", map[string]any{
+		"temperature": 0.7,
+	})
+
+	fmt.Println("Model name:", modelRef.Name())
+	// Output: Model name: googleai/gemini-flash-latest
+}
+
+// This example demonstrates building a multi-turn conversation.
+func ExampleNewUserMessage() {
+	// Build a conversation with multiple parts
+	userMsg := genkit.NewUserMessage(
+		genkit.NewTextPart("What's in this image?"),
+		genkit.NewMediaPart("image/jpeg", "base64data..."),
+	)
+
+	fmt.Println("Role:", userMsg.Role)
+	fmt.Println("Parts:", len(userMsg.Content))
+	// Output:
+	// Role: user
+	// Parts: 2
+}
+
+// This example demonstrates defining a simple flow.
+func ExampleNewFlow() {
+	flow := genkit.NewFlow("uppercase",
+		func(ctx context.Context, input string) (string, error) {
+			return strings.ToUpper(input), nil
+		},
+	)
+
+	result, err := flow.Run(context.Background(), "hello")
+	if err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
+	fmt.Println(result)
+	// Output: HELLO
+}
+
+// This example demonstrates defining a streaming flow.
+func ExampleNewStreamingFlow() {
+	flow := genkit.NewStreamingFlow("countdown",
+		func(ctx context.Context, start int, cb genkit.StreamCallback[int]) (string, error) {
+			for i := start; i > 0; i-- {
+				if cb != nil {
+					if err := cb(ctx, i); err != nil {
+						return "", err
+					}
+				}
+			}
+			return "Done!", nil
+		},
+	)
+
+	iter := flow.Stream(context.Background(), 3)
+	iter(func(val *genkit.FlowStreamValue[string, int], err error) bool {
+		if err != nil {
+			fmt.Println("Error:", err)
+			return false
+		}
+		if val.Done {
+			fmt.Println("Result:", val.Output)
+		} else {
+			fmt.Println("Count:", val.Chunk)
+		}
+		return true
+	})
+	// Output:
+	// Count: 3
+	// Count: 2
+	// Count: 1
+	// Result: Done!
 }

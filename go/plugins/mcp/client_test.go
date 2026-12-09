@@ -32,7 +32,6 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/google/go-cmp/cmp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -236,7 +235,7 @@ func connect(t *testing.T, opts ...ClientOption) *Client {
 	return c
 }
 
-func toolNames(tools []ai.AnyTool) []string {
+func toolNames(tools []genkit.AnyTool) []string {
 	var names []string
 	for _, t := range tools {
 		names = append(names, t.Name())
@@ -470,20 +469,20 @@ func TestRequestMeta(t *testing.T) {
 // turn and, once the tool answered, replies with the tool's output.
 func scriptedModel(t *testing.T, g *genkit.Genkit, toolName string, input map[string]any) {
 	t.Helper()
-	genkit.DefineModel(g, "test/scripted", &ai.ModelOptions{Supports: &ai.ModelSupports{Tools: true, Multiturn: true}},
-		func(ctx context.Context, req *ai.ModelRequest, _ any, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(g, "test/scripted", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
+		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
-			if last.Role == ai.RoleTool {
+			if last.Role == genkit.RoleTool {
 				tr := last.Content[0].ToolResponse
 				if tr.Output == nil {
-					return &ai.ModelResponse{Message: ai.NewModelTextMessage(contentText(tr.Content))}, nil
+					return &genkit.ModelResponse{Message: genkit.NewModelTextMessage(contentText(tr.Content))}, nil
 				}
 				out := tr.Output
 				b, _ := json.Marshal(out)
 				if s, ok := out.(string); ok {
-					return &ai.ModelResponse{Message: ai.NewModelTextMessage(s)}, nil
+					return &genkit.ModelResponse{Message: genkit.NewModelTextMessage(s)}, nil
 				}
-				return &ai.ModelResponse{Message: ai.NewModelTextMessage(string(b))}, nil
+				return &genkit.ModelResponse{Message: genkit.NewModelTextMessage(string(b))}, nil
 			}
 			var offered []string
 			for _, d := range req.Tools {
@@ -492,7 +491,7 @@ func scriptedModel(t *testing.T, g *genkit.Genkit, toolName string, input map[st
 			if !slices.Contains(offered, toolName) {
 				return nil, fmt.Errorf("tool %q not offered to the model, got %v", toolName, offered)
 			}
-			return &ai.ModelResponse{Message: ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Name: toolName, Ref: "r1", Input: input}))}, nil
+			return &genkit.ModelResponse{Message: genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Name: toolName, Ref: "r1", Input: input}))}, nil
 		})
 }
 
@@ -502,7 +501,7 @@ func TestGenerateWithClient(t *testing.T) {
 	scriptedModel(t, g, "fx_echo", map[string]any{"text": "hi"})
 	c := connect(t)
 
-	got, err := genkit.GenerateText(ctx, g, ai.WithModelName("test/scripted"), ai.WithPrompt("say hi"), ai.WithTools(c))
+	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("say hi"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +512,7 @@ func TestGenerateWithClient(t *testing.T) {
 
 // contentText returns the text of the text parts of a tool response's
 // content.
-func contentText(parts []*ai.Part) string {
+func contentText(parts []*genkit.Part) string {
 	var texts []string
 	for _, p := range parts {
 		if p.IsText() {
@@ -525,7 +524,7 @@ func contentText(parts []*ai.Part) string {
 
 // runText runs tool with input and returns the text of the content of its
 // response.
-func runText(ctx context.Context, tool ai.AnyTool, input any) (string, error) {
+func runText(ctx context.Context, tool genkit.AnyTool, input any) (string, error) {
 	resp, err := tool.RunRawMultipart(ctx, input)
 	if err != nil {
 		return "", err

@@ -22,7 +22,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -224,14 +223,14 @@ func TestPluginAsResourceSet(t *testing.T) {
 	defer g.Close()
 
 	var sent string
-	genkit.DefineModel(g, "test/echo", nil, func(ctx context.Context, req *ai.ModelRequest, _ any, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	genkit.DefineModel(g, "test/echo", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		sent = req.Messages[0].Text()
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 	})
 	_, err := genkit.Generate(ctx, g,
-		ai.WithModelName("test/echo"),
-		ai.WithPromptParts(ai.NewTextPart("Doc: "), ai.NewResourcePart("docs://readme")),
-		ai.WithResources(plugin),
+		genkit.WithModelName("test/echo"),
+		genkit.WithPromptParts(genkit.NewTextPart("Doc: "), genkit.NewResourcePart("docs://readme")),
+		genkit.WithResources(plugin),
 	)
 	if err != nil {
 		t.Fatalf("Generate with MCP plugin as ResourceSet failed: %v", err)

@@ -26,8 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // makeFS creates a temp directory populated with a small fixture and returns
@@ -63,32 +62,32 @@ func makeFS(t *testing.T) string {
 // LLM while exercising the middleware's full lifecycle.
 type modelTurn struct {
 	// If Tools is non-empty, the model issues these tool requests.
-	Tools []*ai.ToolRequest
+	Tools []*genkit.ToolRequest
 	// Otherwise, the model returns this text as the final response.
 	Text string
 }
 
-func scriptedModel(t *testing.T, r *registry.Registry, name string, script []modelTurn) (*ai.Model, *[]*ai.ModelRequest) {
+func scriptedModel(t *testing.T, r *genkit.Genkit, name string, script []modelTurn) (*genkit.Model, *[]*genkit.ModelRequest) {
 	t.Helper()
-	var seen []*ai.ModelRequest
+	var seen []*genkit.ModelRequest
 	idx := 0
-	m := registerTestModel(r, name, &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := registerTestModel(r, name, &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},
+	}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		seen = append(seen, req)
 		if idx >= len(script) {
-			return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage("unexpected extra turn")}, nil
+			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("unexpected extra turn")}, nil
 		}
 		turn := script[idx]
 		idx++
 		if len(turn.Tools) > 0 {
-			content := make([]*ai.Part, 0, len(turn.Tools))
+			content := make([]*genkit.Part, 0, len(turn.Tools))
 			for _, tr := range turn.Tools {
-				content = append(content, ai.NewToolRequestPart(tr))
+				content = append(content, genkit.NewToolRequestPart(tr))
 			}
-			return &ai.ModelResponse{Request: req, Message: &ai.Message{Role: ai.RoleModel, Content: content}}, nil
+			return &genkit.ModelResponse{Request: req, Message: &genkit.Message{Role: genkit.RoleModel, Content: content}}, nil
 		}
-		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage(turn.Text)}, nil
+		return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage(turn.Text)}, nil
 	})
 	return m, &seen
 }
@@ -98,7 +97,7 @@ func TestFilesystemListFilesNonRecursive(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-list", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "list_files",
 			Input: map[string]any{"dirPath": ""},
 		}}},
@@ -108,7 +107,7 @@ func TestFilesystemListFilesNonRecursive(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +153,7 @@ func TestFilesystemListFilesRecursive(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-list-r", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "list_files",
 			Input: map[string]any{"dirPath": "docs", "recursive": true},
 		}}},
@@ -164,7 +163,7 @@ func TestFilesystemListFilesRecursive(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +194,7 @@ func TestFilesystemReadFileInjectsUserMessage(t *testing.T) {
 	root := makeFS(t)
 
 	m, seen := scriptedModel(t, r, "test/fs-read", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "hello.txt"},
 		}}},
@@ -205,7 +204,7 @@ func TestFilesystemReadFileInjectsUserMessage(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -217,7 +216,7 @@ func TestFilesystemReadFileInjectsUserMessage(t *testing.T) {
 	// The injected user message must carry the file contents.
 	var found bool
 	for _, msg := range second.Messages {
-		if msg.Role != ai.RoleUser {
+		if msg.Role != genkit.RoleUser {
 			continue
 		}
 		for _, p := range msg.Content {
@@ -250,7 +249,7 @@ func TestFilesystemReadFileInjectsImageAsMedia(t *testing.T) {
 	}
 
 	m, seen := scriptedModel(t, r, "test/fs-img", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "pixel.png"},
 		}}},
@@ -260,7 +259,7 @@ func TestFilesystemReadFileInjectsImageAsMedia(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 	if len(*seen) < 2 {
@@ -269,7 +268,7 @@ func TestFilesystemReadFileInjectsImageAsMedia(t *testing.T) {
 
 	foundMedia := false
 	for _, msg := range (*seen)[1].Messages {
-		if msg.Role != ai.RoleUser {
+		if msg.Role != genkit.RoleUser {
 			continue
 		}
 		for _, p := range msg.Content {
@@ -294,40 +293,40 @@ func TestFilesystemStreamsInjectedFileContents(t *testing.T) {
 	// Streaming model that emits the same payload it returns, so each turn
 	// produces at least one chunk.
 	turn := 0
-	m := registerTestModel(r, "test/fs-stream", &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := registerTestModel(r, "test/fs-stream", &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},
+	}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		turn++
 		if turn == 1 {
-			content := []*ai.Part{ai.NewToolRequestPart(&ai.ToolRequest{
+			content := []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Name:  "read_file",
 				Input: map[string]any{"filePath": "hello.txt"},
 			})}
 			if cb != nil {
-				if err := cb(ctx, &ai.ModelResponseChunk{Content: content}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: content}); err != nil {
 					return nil, err
 				}
 			}
-			return &ai.ModelResponse{Request: req, Message: &ai.Message{Role: ai.RoleModel, Content: content}}, nil
+			return &genkit.ModelResponse{Request: req, Message: &genkit.Message{Role: genkit.RoleModel, Content: content}}, nil
 		}
-		content := []*ai.Part{ai.NewTextPart("done")}
+		content := []*genkit.Part{genkit.NewTextPart("done")}
 		if cb != nil {
-			if err := cb(ctx, &ai.ModelResponseChunk{Content: content}); err != nil {
+			if err := cb(ctx, &genkit.ModelResponseChunk{Content: content}); err != nil {
 				return nil, err
 			}
 		}
-		return &ai.ModelResponse{Request: req, Message: &ai.Message{Role: ai.RoleModel, Content: content}}, nil
+		return &genkit.ModelResponse{Request: req, Message: &genkit.Message{Role: genkit.RoleModel, Content: content}}, nil
 	})
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	var chunks []*ai.ModelResponseChunk
-	if _, err := ai.Generate(ctx, r,
-		ai.WithModel(m),
-		ai.WithPrompt("go"),
-		ai.WithUse(fs),
-		ai.WithStreaming(func(_ context.Context, c *ai.ModelResponseChunk) error {
+	var chunks []*genkit.ModelResponseChunk
+	if _, err := genkit.Generate(ctx, r,
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithUse(fs),
+		genkit.WithStreaming(func(_ context.Context, c *genkit.ModelResponseChunk) error {
 			chunks = append(chunks, c)
 			return nil
 		}),
@@ -356,7 +355,7 @@ func TestFilesystemStreamsInjectedFileContents(t *testing.T) {
 
 	// The injected file-content chunk must be at index 2 with RoleUser and
 	// carry the file body.
-	var injected *ai.ModelResponseChunk
+	var injected *genkit.ModelResponseChunk
 	for _, c := range chunks {
 		if c.Index == 2 {
 			injected = c
@@ -366,8 +365,8 @@ func TestFilesystemStreamsInjectedFileContents(t *testing.T) {
 	if injected == nil {
 		t.Fatal("no chunk at index 2 for injected file content")
 	}
-	if injected.Role != ai.RoleUser {
-		t.Errorf("injected chunk role = %q, want %q", injected.Role, ai.RoleUser)
+	if injected.Role != genkit.RoleUser {
+		t.Errorf("injected chunk role = %q, want %q", injected.Role, genkit.RoleUser)
 	}
 	var hasFileBody bool
 	for _, p := range injected.Content {
@@ -409,7 +408,7 @@ func TestFilesystemWriteFileCreatesAndOverwrites(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-write", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name: "write_file",
 			Input: map[string]any{
 				"filePath": "sub/new.txt",
@@ -422,7 +421,7 @@ func TestFilesystemWriteFileCreatesAndOverwrites(t *testing.T) {
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -440,11 +439,11 @@ func TestFilesystemEditFile(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-edit", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "hello.txt"},
 		}}},
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name: "edit_file",
 			Input: map[string]any{
 				"filePath": "hello.txt",
@@ -462,7 +461,7 @@ func TestFilesystemEditFile(t *testing.T) {
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -483,11 +482,11 @@ func TestFilesystemEditFileNotFound(t *testing.T) {
 	root := makeFS(t)
 
 	m, seen := scriptedModel(t, r, "test/fs-edit-miss", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "hello.txt"},
 		}}},
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name: "edit_file",
 			Input: map[string]any{
 				"filePath": "hello.txt",
@@ -505,7 +504,7 @@ func TestFilesystemEditFileNotFound(t *testing.T) {
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,11 +535,11 @@ func TestFilesystemEditFileNotFound(t *testing.T) {
 // toolErrorIn returns the error that answers the named tool's call in msgs,
 // and fails the lookup when a user message repeats a tool failure: the error
 // belongs on the call, not in speech the user never wrote.
-func toolErrorIn(t *testing.T, msgs []*ai.Message, tool string) (string, bool) {
+func toolErrorIn(t *testing.T, msgs []*genkit.Message, tool string) (string, bool) {
 	t.Helper()
 	for _, msg := range msgs {
 		for _, p := range msg.Content {
-			if msg.Role == ai.RoleUser && p.IsText() && strings.Contains(p.Text, "failed") {
+			if msg.Role == genkit.RoleUser && p.IsText() && strings.Contains(p.Text, "failed") {
 				return "", false
 			}
 			if p.IsToolError() && p.ToolResponse.Name == tool {
@@ -567,7 +566,7 @@ func TestFilesystemRejectsTraversal(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(sibling) })
 
 	m, seen := scriptedModel(t, r, "test/fs-trav", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "../sibling-secret/secret.txt"},
 		}}},
@@ -577,7 +576,7 @@ func TestFilesystemRejectsTraversal(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -637,22 +636,22 @@ func TestFilesystemRespectsConfigOverride(t *testing.T) {
 	registerTestMiddleware(r, "filesystem", &Filesystem{RootDir: protoRoot})
 
 	m, seen := scriptedModel(t, r, "test/fs-devui", []modelTurn{
-		{Tools: []*ai.ToolRequest{{Name: "read_file", Input: map[string]any{"filePath": "marker.txt"}}}},
+		{Tools: []*genkit.ToolRequest{{Name: "read_file", Input: map[string]any{"filePath": "marker.txt"}}}},
 		{Text: "done"},
 	})
 
 	// Invoke GenerateWithRequest with a config override — simulating the Dev
 	// UI sending different config JSON.
-	actionOpts := &ai.GenerateActionOptions{
+	actionOpts := &genkit.GenerateActionOptions{
 		Model:    m.Name(),
-		Messages: []*ai.Message{ai.NewUserTextMessage("go")},
-		Use: []*ai.MiddlewareRef{{
+		Messages: []*genkit.Message{genkit.NewUserTextMessage("go")},
+		Use: []*genkit.MiddlewareRef{{
 			Name:   (&Filesystem{}).Name(),
 			Config: map[string]any{"rootDirectory": overrideRoot},
 		}},
 	}
 
-	if _, err := ai.GenerateWithRequest(ctx, r, actionOpts, nil); err != nil {
+	if _, err := genkit.GenerateWithRequest(ctx, r, actionOpts, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(*seen) < 2 {
@@ -685,7 +684,7 @@ func TestFilesystemMissingRootDirIsAnError(t *testing.T) {
 	fs := &Filesystem{}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	_, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs))
+	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err == nil {
 		t.Fatal("expected an error when RootDir is unset")
 	}
@@ -701,7 +700,7 @@ func TestFilesystemListFilesIncludesSize(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-list-size", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "list_files",
 			Input: map[string]any{"dirPath": ""},
 		}}},
@@ -710,7 +709,7 @@ func TestFilesystemListFilesIncludesSize(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -758,11 +757,11 @@ func TestFilesystemReadFileIncludesLineMetadata(t *testing.T) {
 	}
 
 	m, seen := scriptedModel(t, r, "test/fs-read-meta", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "lines.txt"},
 		}}},
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "lines.txt", "offset": 2, "limit": 2},
 		}}},
@@ -771,7 +770,7 @@ func TestFilesystemReadFileIncludesLineMetadata(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -813,7 +812,7 @@ func TestFilesystemEditFileRequiresPriorRead(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-edit-noread", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name: "edit_file",
 			Input: map[string]any{
 				"filePath": "hello.txt",
@@ -830,7 +829,7 @@ func TestFilesystemEditFileRequiresPriorRead(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -852,11 +851,11 @@ func TestFilesystemEditFileDetectsExternalModification(t *testing.T) {
 
 	helloPath := filepath.Join(root, "hello.txt")
 	scripted := []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "hello.txt"},
 		}}},
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name: "edit_file",
 			Input: map[string]any{
 				"filePath": "hello.txt",
@@ -872,9 +871,9 @@ func TestFilesystemEditFileDetectsExternalModification(t *testing.T) {
 	}
 
 	turn := 0
-	m := registerTestModel(r, "test/fs-edit-stale", &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
-	}, func(ctx context.Context, req *ai.ModelRequest, _ ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := registerTestModel(r, "test/fs-edit-stale", &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
+	}, func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		// Between the read and the edit, simulate the user editing the file.
 		if turn == 1 {
 			// Make sure the new mtime is strictly after the cached one.
@@ -886,18 +885,18 @@ func TestFilesystemEditFileDetectsExternalModification(t *testing.T) {
 		t := scripted[turn]
 		turn++
 		if len(t.Tools) > 0 {
-			content := make([]*ai.Part, 0, len(t.Tools))
+			content := make([]*genkit.Part, 0, len(t.Tools))
 			for _, tr := range t.Tools {
-				content = append(content, ai.NewToolRequestPart(tr))
+				content = append(content, genkit.NewToolRequestPart(tr))
 			}
-			return &ai.ModelResponse{Request: req, Message: &ai.Message{Role: ai.RoleModel, Content: content}}, nil
+			return &genkit.ModelResponse{Request: req, Message: &genkit.Message{Role: genkit.RoleModel, Content: content}}, nil
 		}
-		return &ai.ModelResponse{Request: req, Message: ai.NewModelTextMessage(t.Text)}, nil
+		return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage(t.Text)}, nil
 	})
 
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -918,11 +917,11 @@ func TestFilesystemReadFileDedupsUnchanged(t *testing.T) {
 	root := makeFS(t)
 
 	m, seen := scriptedModel(t, r, "test/fs-read-dedup", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "hello.txt"},
 		}}},
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "hello.txt"},
 		}}},
@@ -931,7 +930,7 @@ func TestFilesystemReadFileDedupsUnchanged(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -957,7 +956,7 @@ func TestFilesystemReadFileDedupsUnchanged(t *testing.T) {
 
 	bodyCount := 0
 	for _, msg := range (*seen)[2].Messages {
-		if msg.Role != ai.RoleUser {
+		if msg.Role != genkit.RoleUser {
 			continue
 		}
 		for _, p := range msg.Content {
@@ -979,7 +978,7 @@ func TestFilesystemWriteFileRequiresReadOnOverwrite(t *testing.T) {
 	root := makeFS(t)
 
 	m, _ := scriptedModel(t, r, "test/fs-write-noread", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name: "write_file",
 			Input: map[string]any{
 				"filePath": "hello.txt",
@@ -991,7 +990,7 @@ func TestFilesystemWriteFileRequiresReadOnOverwrite(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1015,7 +1014,7 @@ func TestFilesystemReadFileOffsetLimit(t *testing.T) {
 	}
 
 	m, seen := scriptedModel(t, r, "test/fs-offset", []modelTurn{
-		{Tools: []*ai.ToolRequest{{
+		{Tools: []*genkit.ToolRequest{{
 			Name:  "read_file",
 			Input: map[string]any{"filePath": "lines.txt", "offset": 2, "limit": 2},
 		}}},
@@ -1024,7 +1023,7 @@ func TestFilesystemReadFileOffsetLimit(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("go"), ai.WithUse(fs)); err != nil {
+	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 

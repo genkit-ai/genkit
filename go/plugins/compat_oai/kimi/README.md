@@ -31,7 +31,6 @@ import (
     "context"
 
     genkit "github.com/genkit-ai/genkit-go/v2"
-    "github.com/genkit-ai/genkit-go/v2/ai"
     "github.com/genkit-ai/genkit-go/plugins/compat_oai/kimi"
 )
 
@@ -45,7 +44,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, ai.WithPrompt("Explain mixture-of-experts models."))
+response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 Kimi's `reasoning_content` output is returned as Genkit reasoning parts and is
@@ -56,14 +55,14 @@ as `reasoning_content` during multi-turn and tool-call requests.
 
 `kimi-k3`, `kimi-k2.6`, `kimi-k2.7-code`, and `kimi-k2.7-code-highspeed` are
 registered, with `kimi-k2.5` kept as deprecated for existing users during its
-platform sunset period. Tool-choice steering (`ai.WithToolChoice`) is
+platform sunset period. Tool-choice steering (`genkit.WithToolChoice`) is
 advertised for `kimi-k3` only: the K2 generation rejects a forced tool call
 as incompatible with thinking, which is on by default. The catalog is not a
 ceiling: any model ID Moonshot serves resolves on demand, and the `Models`
 field describes or corrects any model, curated or not:
 
 ```go
-plugin := &kimi.Kimi{Models: map[string]ai.ModelOptions{
+plugin := &kimi.Kimi{Models: map[string]genkit.ModelOptions{
     "kimi-k4": {Label: "Kimi K4", Supports: &compat_oai.Multimodal},
 }}
 ```
@@ -80,10 +79,10 @@ thinking can be disabled per request:
 
 ```go
 response, err := genkit.Generate(ctx, g,
-    ai.WithModel(kimi.ModelRef("kimi-k2.6", &kimi.ChatConfig{
+    genkit.WithModel(kimi.ModelRef("kimi-k2.6", &kimi.ChatConfig{
         Thinking: &kimi.ThinkingConfig{Type: kimi.ThinkingTypeDisabled},
     })),
-    ai.WithPrompt("Answer concisely."),
+    genkit.WithPrompt("Answer concisely."),
 )
 ```
 

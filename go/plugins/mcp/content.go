@@ -23,7 +23,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -33,15 +33,15 @@ const metadataKey = "mcp"
 
 // mediaPart returns a media part with data inlined as a data: URI. A missing
 // MIME type is sniffed from the data, since models reject media without one.
-func mediaPart(mimeType string, data []byte) *ai.Part {
+func mediaPart(mimeType string, data []byte) *genkit.Part {
 	if mimeType == "" {
 		mimeType = http.DetectContentType(data)
 	}
-	return ai.NewMediaPart(mimeType, "data:"+mimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
+	return genkit.NewMediaPart(mimeType, "data:"+mimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
 }
 
 // withMCPMetadata sets the MCP details of p, if there are any, and returns p.
-func withMCPMetadata(p *ai.Part, details map[string]any) *ai.Part {
+func withMCPMetadata(p *genkit.Part, details map[string]any) *genkit.Part {
 	for k, v := range details {
 		if isEmpty(v) {
 			delete(details, k)
@@ -74,10 +74,10 @@ func isEmpty(v any) bool {
 }
 
 // partFromContent converts a block of MCP content to a Genkit part.
-func partFromContent(c sdk.Content) (*ai.Part, error) {
+func partFromContent(c sdk.Content) (*genkit.Part, error) {
 	switch c := c.(type) {
 	case *sdk.TextContent:
-		return withMCPMetadata(ai.NewTextPart(c.Text), map[string]any{"_meta": c.Meta, "annotations": c.Annotations}), nil
+		return withMCPMetadata(genkit.NewTextPart(c.Text), map[string]any{"_meta": c.Meta, "annotations": c.Annotations}), nil
 	case *sdk.ImageContent:
 		return withMCPMetadata(mediaPart(c.MIMEType, c.Data), map[string]any{"_meta": c.Meta, "annotations": c.Annotations}), nil
 	case *sdk.AudioContent:
@@ -93,7 +93,7 @@ func partFromContent(c sdk.Content) (*ai.Part, error) {
 		}
 		return p, nil
 	case *sdk.ResourceLink:
-		return withMCPMetadata(ai.NewTextPart(resourceLinkText(c)), map[string]any{
+		return withMCPMetadata(genkit.NewTextPart(resourceLinkText(c)), map[string]any{
 			"resourceLink": map[string]any{"uri": c.URI, "name": c.Name, "title": c.Title, "mimeType": c.MIMEType, "size": c.Size},
 			"annotations":  c.Annotations,
 			"_meta":        c.Meta,
@@ -109,16 +109,16 @@ func partFromContent(c sdk.Content) (*ai.Part, error) {
 // with neither text nor a blob, become a resource part, which each model
 // plugin delivers in its own way; other blocks convert as in
 // [partFromContent].
-func toolPartFromContent(c sdk.Content) (*ai.Part, error) {
+func toolPartFromContent(c sdk.Content) (*genkit.Part, error) {
 	switch c := c.(type) {
 	case *sdk.ResourceLink:
-		return withMCPMetadata(ai.NewResourcePart(c.URI), map[string]any{
+		return withMCPMetadata(genkit.NewResourcePart(c.URI), map[string]any{
 			"name": c.Name, "title": c.Title, "description": c.Description, "mimeType": c.MIMEType, "size": c.Size,
 			"annotations": c.Annotations, "_meta": c.Meta,
 		}), nil
 	case *sdk.EmbeddedResource:
 		if rc := c.Resource; rc != nil && rc.Blob == nil && rc.Text == "" {
-			return withMCPMetadata(ai.NewResourcePart(rc.URI), map[string]any{
+			return withMCPMetadata(genkit.NewResourcePart(rc.URI), map[string]any{
 				"mimeType": rc.MIMEType, "annotations": c.Annotations, "_meta": rc.Meta,
 			}), nil
 		}
@@ -149,12 +149,12 @@ func resourceLinkText(l *sdk.ResourceLink) string {
 
 // partFromResourceContents converts the contents of a resource to a Genkit
 // part: text as text, and a blob as media.
-func partFromResourceContents(rc *sdk.ResourceContents) *ai.Part {
+func partFromResourceContents(rc *sdk.ResourceContents) *genkit.Part {
 	details := map[string]any{"uri": rc.URI, "mimeType": rc.MIMEType, "_meta": rc.Meta}
 	if rc.Blob != nil {
 		return withMCPMetadata(mediaPart(rc.MIMEType, rc.Blob), details)
 	}
-	return withMCPMetadata(ai.NewTextPart(rc.Text), details)
+	return withMCPMetadata(genkit.NewTextPart(rc.Text), details)
 }
 
 // contentFromPart converts a Genkit part to a block of MCP content. Text and
@@ -162,7 +162,7 @@ func partFromResourceContents(rc *sdk.ResourceContents) *ai.Part {
 // embedded resource for other media types; media given by URL and resource
 // parts become resource links. uri names the resource that embeds inline
 // media that is neither an image nor audio.
-func contentFromPart(p *ai.Part, uri string) (sdk.Content, error) {
+func contentFromPart(p *genkit.Part, uri string) (sdk.Content, error) {
 	switch {
 	case p.IsText(), p.IsReasoning():
 		return &sdk.TextContent{Text: p.Text}, nil
@@ -194,7 +194,7 @@ func contentFromPart(p *ai.Part, uri string) (sdk.Content, error) {
 }
 
 // partKindName names the kind of p for errors.
-func partKindName(p *ai.Part) string {
+func partKindName(p *genkit.Part) string {
 	switch {
 	case p.IsToolRequest():
 		return "tool request"

@@ -45,6 +45,11 @@ func (k ContextKey[T]) FromContext(ctx context.Context) T {
 	return t
 }
 
+// GenkitCtxKey is the context key holding the active *genkit.Genkit instance,
+// typed as any to avoid a circular import. Set by genkit and exp when running
+// generations or agent turns; read by genkit.FromContext.
+var GenkitCtxKey = NewContextKey[any]()
+
 // ToolChunkSenderKey is the context key for streaming raw model response chunks
 // from within a tool. Set by ai/generate.go (handleToolRequests), read by
 // ai/tool (SendChunk). The any value is *ai.ModelResponseChunk (typed as any

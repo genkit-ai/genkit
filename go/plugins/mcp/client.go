@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -51,9 +51,9 @@ type (
 var ErrClosed = errors.New("mcp: client is closed")
 
 // Client is a connection to one MCP server. It turns the server's tools,
-// prompts, and resources into Genkit ones. It is both an [ai.Toolset] and an
-// [ai.ResourceSet], so it can be passed directly to [ai.WithTools] and
-// [ai.WithResources]:
+// prompts, and resources into Genkit ones. It is both an [genkit.Toolset] and an
+// [genkit.ResourceSet], so it can be passed directly to [genkit.WithTools] and
+// [genkit.WithResources]:
 //
 //	fs, err := mcp.Connect(ctx, "fs", mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir))
 //	if err != nil {
@@ -61,13 +61,13 @@ var ErrClosed = errors.New("mcp: client is closed")
 //	}
 //	defer fs.Close()
 //
-//	resp, err := genkit.Generate(ctx, g, ai.WithPrompt("What is in notes.txt?"), ai.WithTools(fs))
+//	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("What is in notes.txt?"), genkit.WithTools(fs))
 //
 // A Client is safe for concurrent use. When its connection is lost, for
 // example because a server process exited, the next call connects again; the
 // call that found the connection lost fails.
 type Client struct {
-	// toolset and resourceSet make Client an [ai.ToolArg] and [ai.ResourceArg].
+	// toolset and resourceSet make Client an [genkit.ToolArg] and [genkit.ResourceArg].
 	// Their exported methods are shadowed by Client's own.
 	toolset
 	resourceSet
@@ -100,13 +100,13 @@ type Client struct {
 }
 
 type (
-	toolset     = ai.Toolset
-	resourceSet = ai.ResourceSet
+	toolset     = genkit.Toolset
+	resourceSet = genkit.ResourceSet
 )
 
 var (
-	_ ai.Toolset     = (*Client)(nil)
-	_ ai.ResourceSet = (*Client)(nil)
+	_ genkit.Toolset     = (*Client)(nil)
+	_ genkit.ResourceSet = (*Client)(nil)
 )
 
 // NewClient constructs a [Client] for the MCP server that transport reaches
@@ -476,7 +476,7 @@ func WithToolPrefix(prefix string) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.prefix = &prefix })
 }
 
-// WithTrustedHints records [ai.ToolHints] under [ai.ToolHintsMetadataKey] on
+// WithTrustedHints records [genkit.ToolHints] under [genkit.ToolHintsMetadataKey] on
 // each server tool's metadata from its MCP annotations, such as readOnlyHint,
 // so that middleware that reads hints, like ToolApproval with AllowReadOnly,
 // acts on them. Use it only for a server you trust: annotations are what the

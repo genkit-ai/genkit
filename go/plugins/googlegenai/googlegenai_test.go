@@ -15,7 +15,7 @@ import (
 
 	"cloud.google.com/go/auth"
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"google.golang.org/genai"
 )
 
@@ -50,7 +50,7 @@ func TestGoogleAIInit_InvalidAPIVersion(t *testing.T) {
 
 // initErr runs the Init of p and returns its error, failing the test if Init
 // succeeds.
-func initErr(t *testing.T, p core.Plugin) error {
+func initErr(t *testing.T, p genkit.Plugin) error {
 	t.Helper()
 	_, err := p.Init(context.Background())
 	if err == nil {

@@ -29,8 +29,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 )
 
 const (
@@ -55,7 +55,7 @@ type watcher struct {
 	pool    *pgxpool.Pool
 	channel string
 	poll    time.Duration
-	read    func(context.Context, []watchKey) (map[watchKey]aix.SnapshotStatus, error)
+	read    func(context.Context, []watchKey) (map[watchKey]genkitx.SnapshotStatus, error)
 
 	// reading holds a token while a read and its delivery run.
 	reading chan struct{}
@@ -75,8 +75,8 @@ type watchKey struct{ prefix, id string }
 
 // subscriber is one subscription's channel and the status it last received.
 type subscriber struct {
-	ch   chan aix.SnapshotStatus
-	last aix.SnapshotStatus
+	ch   chan genkitx.SnapshotStatus
+	last genkitx.SnapshotStatus
 	seen bool
 	// since is the number of reads started when the subscription started. A
 	// read in progress then may be older than the row's status at that time,
@@ -94,7 +94,7 @@ type notification struct {
 	ID     string `json:"id"`
 }
 
-func newWatcher(pool *pgxpool.Pool, channel string, poll time.Duration, read func(context.Context, []watchKey) (map[watchKey]aix.SnapshotStatus, error)) *watcher {
+func newWatcher(pool *pgxpool.Pool, channel string, poll time.Duration, read func(context.Context, []watchKey) (map[watchKey]genkitx.SnapshotStatus, error)) *watcher {
 	return &watcher{
 		pool:    pool,
 		channel: channel,
@@ -109,9 +109,9 @@ func newWatcher(pool *pgxpool.Pool, channel string, poll time.Duration, read fun
 // which yields the row's status now and on every change until ctx is
 // cancelled. If the row does not exist, the channel is closed at once, or, if
 // the first read fails, by the first read that works.
-func (w *watcher) subscribe(ctx context.Context, key watchKey) <-chan aix.SnapshotStatus {
+func (w *watcher) subscribe(ctx context.Context, key watchKey) <-chan genkitx.SnapshotStatus {
 	w.mu.Lock()
-	sub := &subscriber{ch: make(chan aix.SnapshotStatus, 1), since: w.reads}
+	sub := &subscriber{ch: make(chan genkitx.SnapshotStatus, 1), since: w.reads}
 	w.watches[key] = append(w.watches[key], sub)
 	sub.stop = context.AfterFunc(ctx, func() { w.remove(key, sub) })
 	ready := w.startLocked()
@@ -330,7 +330,7 @@ func (w *watcher) refresh(ctx context.Context, keys []watchKey) {
 // stays observable even if an earlier one is still unread: it drops any unread
 // value first, then sends. Only the watcher sends, under its lock, so after the
 // drain the send always has room.
-func coalesceSend(ch chan aix.SnapshotStatus, st aix.SnapshotStatus) {
+func coalesceSend(ch chan genkitx.SnapshotStatus, st genkitx.SnapshotStatus) {
 	select {
 	case <-ch:
 	default:

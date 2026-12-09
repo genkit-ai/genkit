@@ -22,11 +22,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 // FoldToolResponseContent is a middleware for models whose plugin does not
-// deliver the content parts of tool responses ([ai.ToolResponse.Content]).
+// deliver the content parts of tool responses ([genkit.ToolResponse.Content]).
 // Each model plugin of this repository delivers them itself; use this one
 // for other plugins. Before each model call it changes the request:
 //
@@ -40,9 +40,9 @@ import (
 // Usage:
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithModel(thirdPartyModel),
-//	    ai.WithTools(screenshotTool),
-//	    ai.WithUse(&middleware.FoldToolResponseContent{}),
+//	    genkit.WithModel(thirdPartyModel),
+//	    genkit.WithTools(screenshotTool),
+//	    genkit.WithUse(&middleware.FoldToolResponseContent{}),
 //	)
 type FoldToolResponseContent struct {
 	// NoMedia replaces media parts with a text note, for models that do not
@@ -50,13 +50,13 @@ type FoldToolResponseContent struct {
 	NoMedia bool `json:"noMedia,omitempty" jsonschema_description:"Replace media parts of tool responses with a text note, for models that do not accept media. Otherwise media goes in a user message right after the tool message."`
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (f FoldToolResponseContent) Name() string { return provider + "/foldToolResponseContent" }
 
-// New implements [ai.Middleware], changing the request of each model call.
-func (f FoldToolResponseContent) New(ctx context.Context) (*ai.Hooks, error) {
-	return &ai.Hooks{
-		WrapModel: func(ctx context.Context, params *ai.ModelParams, next ai.ModelNext) (*ai.ModelResponse, error) {
+// New implements [genkit.Middleware], changing the request of each model call.
+func (f FoldToolResponseContent) New(ctx context.Context) (*genkit.Hooks, error) {
+	return &genkit.Hooks{
+		WrapModel: func(ctx context.Context, params *genkit.ModelParams, next genkit.ModelNext) (*genkit.ModelResponse, error) {
 			if params.Request == nil || !hasToolContent(params.Request.Messages) {
 				return next(ctx, params)
 			}
@@ -70,7 +70,7 @@ func (f FoldToolResponseContent) New(ctx context.Context) (*ai.Hooks, error) {
 }
 
 // hasToolContent reports whether a tool response in msgs has content.
-func hasToolContent(msgs []*ai.Message) bool {
+func hasToolContent(msgs []*genkit.Message) bool {
 	for _, m := range msgs {
 		if m == nil {
 			continue
@@ -86,15 +86,15 @@ func hasToolContent(msgs []*ai.Message) bool {
 
 // foldToolContent returns msgs with the content of tool responses folded as
 // [FoldToolResponseContent] describes. It copies what it changes.
-func foldToolContent(msgs []*ai.Message, media bool) []*ai.Message {
-	out := make([]*ai.Message, 0, len(msgs))
+func foldToolContent(msgs []*genkit.Message, media bool) []*genkit.Message {
+	out := make([]*genkit.Message, 0, len(msgs))
 	for _, m := range msgs {
-		if m == nil || !hasToolContent([]*ai.Message{m}) {
+		if m == nil || !hasToolContent([]*genkit.Message{m}) {
 			out = append(out, m)
 			continue
 		}
-		var mediaParts []*ai.Part
-		content := make([]*ai.Part, len(m.Content))
+		var mediaParts []*genkit.Part
+		content := make([]*genkit.Part, len(m.Content))
 		for i, p := range m.Content {
 			if p == nil || !p.IsToolResponse() || p.ToolResponse == nil || p.ToolResponse.Content == nil {
 				content[i] = p
@@ -102,7 +102,7 @@ func foldToolContent(msgs []*ai.Message, media bool) []*ai.Message {
 			}
 			tr := p.ToolResponse
 			var notes []string
-			var toolMediaParts []*ai.Part
+			var toolMediaParts []*genkit.Part
 			for _, c := range tr.Content {
 				switch {
 				case c == nil:
@@ -125,12 +125,12 @@ func foldToolContent(msgs []*ai.Message, media bool) []*ai.Message {
 				}
 			}
 			if len(toolMediaParts) > 0 {
-				mediaParts = append(mediaParts, ai.NewTextPart(fmt.Sprintf("Media returned by tool %q:", tr.Name)))
+				mediaParts = append(mediaParts, genkit.NewTextPart(fmt.Sprintf("Media returned by tool %q:", tr.Name)))
 				mediaParts = append(mediaParts, toolMediaParts...)
 				notes = append(notes, fmt.Sprintf("[%d media part(s) follow in the next message]", len(toolMediaParts)))
 			}
 			folded := *p
-			folded.ToolResponse = &ai.ToolResponse{
+			folded.ToolResponse = &genkit.ToolResponse{
 				Name:   tr.Name,
 				Ref:    tr.Ref,
 				Output: foldText(tr.Output, strings.Join(notes, "\n")),
@@ -141,7 +141,7 @@ func foldToolContent(msgs []*ai.Message, media bool) []*ai.Message {
 		folded.Content = content
 		out = append(out, &folded)
 		if len(mediaParts) > 0 {
-			out = append(out, ai.NewUserMessage(mediaParts...))
+			out = append(out, genkit.NewUserMessage(mediaParts...))
 		}
 	}
 	return out

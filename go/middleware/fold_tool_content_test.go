@@ -20,61 +20,61 @@ import (
 	"context"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/google/go-cmp/cmp"
 )
 
 const foldPNG = "data:image/png;base64,iVBORw0KGgo="
 
-func toolMessage(responses ...*ai.ToolResponse) *ai.Message {
-	parts := make([]*ai.Part, len(responses))
+func toolMessage(responses ...*genkit.ToolResponse) *genkit.Message {
+	parts := make([]*genkit.Part, len(responses))
 	for i, r := range responses {
-		parts[i] = ai.NewToolResponsePart(r)
+		parts[i] = genkit.NewToolResponsePart(r)
 	}
-	return ai.NewMessage(ai.RoleTool, nil, parts...)
+	return genkit.NewMessage(genkit.RoleTool, nil, parts...)
 }
 
 func TestFoldToolResponseContent(t *testing.T) {
 	tests := []struct {
 		name    string
 		noMedia bool
-		in      *ai.Message
-		want    []*ai.Message
+		in      *genkit.Message
+		want    []*genkit.Message
 	}{
 		{
 			name: "text and resources go to the output, media to a user message",
-			in: toolMessage(&ai.ToolResponse{Name: "shot", Ref: "1", Output: "ok", Content: []*ai.Part{
-				ai.NewTextPart("caption"),
-				ai.NewResourcePart("my://res"),
-				ai.NewMediaPart("image/png", foldPNG),
+			in: toolMessage(&genkit.ToolResponse{Name: "shot", Ref: "1", Output: "ok", Content: []*genkit.Part{
+				genkit.NewTextPart("caption"),
+				genkit.NewResourcePart("my://res"),
+				genkit.NewMediaPart("image/png", foldPNG),
 			}}),
-			want: []*ai.Message{
-				toolMessage(&ai.ToolResponse{Name: "shot", Ref: "1",
+			want: []*genkit.Message{
+				toolMessage(&genkit.ToolResponse{Name: "shot", Ref: "1",
 					Output: "ok\n\ncaption\nResource: my://res\n[1 media part(s) follow in the next message]"}),
-				ai.NewUserMessage(ai.NewTextPart(`Media returned by tool "shot":`), ai.NewMediaPart("image/png", foldPNG)),
+				genkit.NewUserMessage(genkit.NewTextPart(`Media returned by tool "shot":`), genkit.NewMediaPart("image/png", foldPNG)),
 			},
 		},
 		{
 			name: "empty content is dropped and an empty output replaced",
 			in: toolMessage(
-				&ai.ToolResponse{Name: "a", Output: "ok", Content: []*ai.Part{}},
-				&ai.ToolResponse{Name: "b", Output: "", Content: []*ai.Part{ai.NewTextPart("hi")}},
+				&genkit.ToolResponse{Name: "a", Output: "ok", Content: []*genkit.Part{}},
+				&genkit.ToolResponse{Name: "b", Output: "", Content: []*genkit.Part{genkit.NewTextPart("hi")}},
 			),
-			want: []*ai.Message{toolMessage(
-				&ai.ToolResponse{Name: "a", Output: "ok"},
-				&ai.ToolResponse{Name: "b", Output: "hi"},
+			want: []*genkit.Message{toolMessage(
+				&genkit.ToolResponse{Name: "a", Output: "ok"},
+				&genkit.ToolResponse{Name: "b", Output: "hi"},
 			)},
 		},
 		{
 			name: "structured output is kept next to the text",
-			in:   toolMessage(&ai.ToolResponse{Name: "t", Output: map[string]any{"title": "x"}, Content: []*ai.Part{ai.NewTextPart("caption")}}),
-			want: []*ai.Message{toolMessage(&ai.ToolResponse{Name: "t", Output: map[string]any{"output": map[string]any{"title": "x"}, "text": "caption"}})},
+			in:   toolMessage(&genkit.ToolResponse{Name: "t", Output: map[string]any{"title": "x"}, Content: []*genkit.Part{genkit.NewTextPart("caption")}}),
+			want: []*genkit.Message{toolMessage(&genkit.ToolResponse{Name: "t", Output: map[string]any{"output": map[string]any{"title": "x"}, "text": "caption"}})},
 		},
 		{
 			name:    "media becomes a note without media support",
 			noMedia: true,
-			in:      toolMessage(&ai.ToolResponse{Name: "shot", Content: []*ai.Part{ai.NewMediaPart("image/png", foldPNG)}}),
-			want:    []*ai.Message{toolMessage(&ai.ToolResponse{Name: "shot", Output: "[image/png omitted: the model does not accept media]"})},
+			in:      toolMessage(&genkit.ToolResponse{Name: "shot", Content: []*genkit.Part{genkit.NewMediaPart("image/png", foldPNG)}}),
+			want:    []*genkit.Message{toolMessage(&genkit.ToolResponse{Name: "shot", Output: "[image/png omitted: the model does not accept media]"})},
 		},
 	}
 	for _, tc := range tests {
@@ -83,20 +83,20 @@ func TestFoldToolResponseContent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			user := ai.NewUserTextMessage("hi")
-			req := &ai.ModelRequest{Messages: []*ai.Message{user, tc.in}}
-			before := ai.NewMessage(tc.in.Role, nil, tc.in.Content...)
+			user := genkit.NewUserTextMessage("hi")
+			req := &genkit.ModelRequest{Messages: []*genkit.Message{user, tc.in}}
+			before := genkit.NewMessage(tc.in.Role, nil, tc.in.Content...)
 			beforeResp := *tc.in.Content[0].ToolResponse
-			var seen *ai.ModelRequest
-			_, err = hooks.WrapModel(context.Background(), &ai.ModelParams{Request: req},
-				func(_ context.Context, p *ai.ModelParams) (*ai.ModelResponse, error) {
+			var seen *genkit.ModelRequest
+			_, err = hooks.WrapModel(context.Background(), &genkit.ModelParams{Request: req},
+				func(_ context.Context, p *genkit.ModelParams) (*genkit.ModelResponse, error) {
 					seen = p.Request
-					return &ai.ModelResponse{}, nil
+					return &genkit.ModelResponse{}, nil
 				})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(append([]*ai.Message{user}, tc.want...), seen.Messages); diff != "" {
+			if diff := cmp.Diff(append([]*genkit.Message{user}, tc.want...), seen.Messages); diff != "" {
 				t.Errorf("messages (-want +got):\n%s", diff)
 			}
 			// The history the request came from keeps its content.
@@ -111,12 +111,12 @@ func TestFoldToolResponseContent(t *testing.T) {
 
 	t.Run("requests without content pass through", func(t *testing.T) {
 		hooks, _ := FoldToolResponseContent{}.New(context.Background())
-		params := &ai.ModelParams{Request: &ai.ModelRequest{Messages: []*ai.Message{toolMessage(&ai.ToolResponse{Name: "t", Output: "ok"})}}}
-		hooks.WrapModel(context.Background(), params, func(_ context.Context, p *ai.ModelParams) (*ai.ModelResponse, error) {
+		params := &genkit.ModelParams{Request: &genkit.ModelRequest{Messages: []*genkit.Message{toolMessage(&genkit.ToolResponse{Name: "t", Output: "ok"})}}}
+		hooks.WrapModel(context.Background(), params, func(_ context.Context, p *genkit.ModelParams) (*genkit.ModelResponse, error) {
 			if p != params {
 				t.Error("params were copied for a request with nothing to fold")
 			}
-			return &ai.ModelResponse{}, nil
+			return &genkit.ModelResponse{}, nil
 		})
 	})
 }

@@ -58,8 +58,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/mcp"
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 )
 
 type (
@@ -163,8 +162,8 @@ func main() {
 			}
 			return SearchOutput{Books: matches}, nil
 		},
-		ai.WithMetadata(map[string]any{
-			ai.ToolHintsMetadataKey: ai.ToolHints{ReadOnly: true, Idempotent: true},
+		genkit.WithMetadata(map[string]any{
+			genkit.ToolHintsMetadataKey: genkit.ToolHints{ReadOnly: true, Idempotent: true},
 		}),
 	)
 
@@ -207,22 +206,22 @@ func main() {
 
 	// Prompts exposed over MCP let clients reuse server-authored templates.
 	recommendReading := genkit.DefinePrompt[RecommendInput](g, "recommendReading",
-		ai.WithDescription("Recommends books from the library catalog for a topic."),
-		ai.WithPrompt("Recommend books from the library catalog about {{topic}}{{#if level}} for a {{level}} reader{{/if}}. "+
+		genkit.WithDescription("Recommends books from the library catalog for a topic."),
+		genkit.WithPrompt("Recommend books from the library catalog about {{topic}}{{#if level}} for a {{level}} reader{{/if}}. "+
 			"Search the catalog first and mention which titles are currently available."),
 	)
 
 	hours := genkit.DefineResource(g, "hours", "library://hours",
-		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
-			return &ai.ResourceOutput{
-				Content: []*ai.Part{ai.NewTextPart("Open Monday to Saturday, 09:00 to 18:00. Closed Sunday.")},
+		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+			return &genkit.ResourceOutput{
+				Content: []*genkit.Part{genkit.NewTextPart("Open Monday to Saturday, 09:00 to 18:00. Closed Sunday.")},
 			}, nil
 		},
-		ai.WithDescription("Library opening hours."),
+		genkit.WithDescription("Library opening hours."),
 	)
 
 	book := genkit.DefineResourceTemplate(g, "book", "library://books/{id}",
-		func(ctx context.Context, in *ai.ResourceInput) (*ai.ResourceOutput, error) {
+		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			catalogMu.Lock()
 			defer catalogMu.Unlock()
 
@@ -231,12 +230,12 @@ func main() {
 				if b.ID == id {
 					text := fmt.Sprintf("%s by %s (%s, %d available)\n%s",
 						b.Title, b.Author, b.Topic, b.Available, b.Synopsis)
-					return &ai.ResourceOutput{Content: []*ai.Part{ai.NewTextPart(text)}}, nil
+					return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart(text)}}, nil
 				}
 			}
 			return nil, fmt.Errorf("no book with id %q", id)
 		},
-		ai.WithDescription("Full details and synopsis for a book by ID."),
+		genkit.WithDescription("Full details and synopsis for a book by ID."),
 	)
 
 	srv, err := mcp.NewServer(g, "library",

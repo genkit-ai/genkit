@@ -20,7 +20,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 func TestNewPartAndIsPart(t *testing.T) {
@@ -36,7 +36,7 @@ func TestNewPartAndIsPart(t *testing.T) {
 	if !IsPart(p) {
 		t.Error("IsPart(newPart(...)) = false")
 	}
-	if IsPart(ai.NewTextPart("hello")) {
+	if IsPart(genkit.NewTextPart("hello")) {
 		t.Error("IsPart(text part) = true, want false")
 	}
 }
@@ -59,7 +59,7 @@ func TestEnvelopesFromParts(t *testing.T) {
 		{"createSurface": map[string]any{"surfaceId": "s1"}},
 		{"deleteSurface": map[string]any{"surfaceId": "s1"}},
 	})
-	parts := []*ai.Part{ai.NewTextPart("prose"), p}
+	parts := []*genkit.Part{genkit.NewTextPart("prose"), p}
 
 	envs := EnvelopesFromParts(parts)
 	if len(envs) != 2 {
@@ -81,14 +81,14 @@ func TestEnvelopesFromPartsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded ai.Part
+	var decoded genkit.Part
 	if err := json.Unmarshal(b, &decoded); err != nil {
 		t.Fatal(err)
 	}
 	if !IsPart(&decoded) {
 		t.Fatal("round-tripped part not recognized by IsPart")
 	}
-	envs := EnvelopesFromParts([]*ai.Part{&decoded})
+	envs := EnvelopesFromParts([]*genkit.Part{&decoded})
 	if len(envs) != 1 {
 		t.Fatalf("got %d envelopes, want 1", len(envs))
 	}
@@ -100,14 +100,14 @@ func TestEnvelopesFromPartsRoundTrip(t *testing.T) {
 
 func TestEnvelopesFromPartsLegacyKey(t *testing.T) {
 	// Parts written before the rename to "messages" must keep replaying.
-	p := ai.NewDataPart(map[string]any{
+	p := genkit.NewDataPart(map[string]any{
 		"envelopes": []any{map[string]any{"deleteSurface": map[string]any{"surfaceId": "s1"}}},
 	})
 	p.Metadata = map[string]any{"mimeType": A2UIMimeType}
 	if !IsPart(p) {
 		t.Fatal("legacy part not recognized by IsPart")
 	}
-	if envs := EnvelopesFromParts([]*ai.Part{p}); len(envs) != 1 {
+	if envs := EnvelopesFromParts([]*genkit.Part{p}); len(envs) != 1 {
 		t.Fatalf("got %d envelopes, want 1", len(envs))
 	}
 }
@@ -133,15 +133,15 @@ func TestIsPartAndMessagesPrecedence(t *testing.T) {
 	var typedNilAny []any
 	var typedNilEnv []Envelope
 
-	makePart := func(data map[string]any) *ai.Part {
-		p := ai.NewDataPart(data)
+	makePart := func(data map[string]any) *genkit.Part {
+		p := genkit.NewDataPart(data)
 		p.Metadata = map[string]any{"mimeType": A2UIMimeType}
 		return p
 	}
 
 	tests := []struct {
 		name      string
-		part      *ai.Part
+		part      *genkit.Part
 		wantValid bool
 		wantCount int
 		wantFirst string
@@ -214,7 +214,7 @@ func TestIsPartAndMessagesPrecedence(t *testing.T) {
 			if got := IsPart(tc.part); got != tc.wantValid {
 				t.Fatalf("IsPart = %v, want %v", got, tc.wantValid)
 			}
-			envs := EnvelopesFromParts([]*ai.Part{tc.part})
+			envs := EnvelopesFromParts([]*genkit.Part{tc.part})
 			if len(envs) != tc.wantCount {
 				t.Fatalf("len(EnvelopesFromParts) = %d, want %d", len(envs), tc.wantCount)
 			}
@@ -227,7 +227,7 @@ func TestIsPartAndMessagesPrecedence(t *testing.T) {
 	}
 
 	// JSON wire payload with explicit `"messages": null` alongside `"envelopes"`.
-	var fromJSON ai.Part
+	var fromJSON genkit.Part
 	rawJSON := `{"data":{"messages":null,"envelopes":[{"deleteSurface":{"surfaceId":"s1"}}]},"metadata":{"mimeType":"application/a2ui+json"}}`
 	if err := json.Unmarshal([]byte(rawJSON), &fromJSON); err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestIsPartAndMessagesPrecedence(t *testing.T) {
 	if !IsPart(&fromJSON) {
 		t.Fatal("JSON messages:null + envelopes should pass IsPart")
 	}
-	if envs := EnvelopesFromParts([]*ai.Part{&fromJSON}); len(envs) != 1 {
+	if envs := EnvelopesFromParts([]*genkit.Part{&fromJSON}); len(envs) != 1 {
 		t.Fatalf("got %d envelopes from JSON fallback, want 1", len(envs))
 	}
 }

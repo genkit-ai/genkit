@@ -6,8 +6,7 @@ package googlegenai
 import (
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"google.golang.org/genai"
 )
 
@@ -63,19 +62,19 @@ func isTunedGeminiName(name string) bool {
 }
 
 // ActionType returns the appropriate API action type for this model type.
-func (mt ModelType) ActionType() core.ActionType {
+func (mt ModelType) ActionType() genkit.ActionType {
 	switch mt {
 	case ModelTypeVeo:
-		return core.ActionTypeBackgroundModel
+		return genkit.ActionTypeBackgroundModel
 	case ModelTypeEmbedder:
-		return core.ActionTypeEmbedder
+		return genkit.ActionTypeEmbedder
 	default:
-		return core.ActionTypeModel
+		return genkit.ActionTypeModel
 	}
 }
 
 // DefaultSupports returns the default ModelSupports for this model type.
-func (mt ModelType) DefaultSupports() *ai.ModelSupports {
+func (mt ModelType) DefaultSupports() *genkit.ModelSupports {
 	switch mt {
 	case ModelTypeGemini:
 		return &Multimodal

@@ -47,8 +47,8 @@
 //	}
 //
 //	out, resp, err := genkit.GenerateData[Triage](ctx, g,
-//		ai.WithModelName("typesafe/jev-1.13.0"),
-//		ai.WithPrompt(ticket))
+//		genkit.WithModelName("typesafe/jev-1.13.0"),
+//		genkit.WithPrompt(ticket))
 //	if out.Department.Confidence < 0.6 {
 //		// route to a human
 //	}
@@ -78,7 +78,7 @@ import (
 	"strconv"
 
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
-	"github.com/genkit-ai/genkit-go/v2/ai"
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/invopop/jsonschema"
 )
 
@@ -413,7 +413,7 @@ func withInstructions(s *jsonschema.Schema, instructions any) *jsonschema.Schema
 }
 
 // Schema is the output schema that asks the given questions, each answered
-// under its key. Pass it with [ai.WithOutputSchema] and read the answers as
+// under its key. Pass it with [genkit.WithOutputSchema] and read the answers as
 // a map of [Answer]:
 //
 //	options := make([]systemonex.ChoiceOption, 0, len(tools))
@@ -421,11 +421,11 @@ func withInstructions(s *jsonschema.Schema, instructions any) *jsonschema.Schema
 //		options = append(options, systemonex.ChoiceOption{Name: tool.Name, Criteria: tool.Description})
 //	}
 //	answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
-//		ai.WithModelName("typesafe/jev-1.13.0"),
-//		ai.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
+//		genkit.WithModelName("typesafe/jev-1.13.0"),
+//		genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 //			"tool": systemonex.ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},
 //		})),
-//		ai.WithPrompt(request))
+//		genkit.WithPrompt(request))
 //	if err != nil {
 //		return err
 //	}
@@ -564,7 +564,7 @@ type Info = systemone.Info
 // ResponseInfo reads the [Info] of a decision model's response, from the
 // model or from JSON that carried one, such as a flow's output or a stored
 // trace. It is the zero Info for a response from any other model.
-func ResponseInfo(resp *ai.ModelResponse) Info {
+func ResponseInfo(resp *genkit.ModelResponse) Info {
 	if resp == nil {
 		return Info{}
 	}

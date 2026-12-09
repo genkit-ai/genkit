@@ -22,22 +22,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core/status"
-	"github.com/genkit-ai/genkit-go/v2/internal/registry"
+	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
-func newTestRegistry(t *testing.T) *registry.Registry {
+func newTestRegistry(t *testing.T) *genkit.Genkit {
 	t.Helper()
-	r := registry.New()
-	ai.ConfigureFormats(r)
+	r := genkit.MustInit(context.Background())
 	return r
 }
 
-func defineModel(t *testing.T, r *registry.Registry, name string, fn untypedModelFunc) *ai.Model {
+func defineModel(t *testing.T, r *genkit.Genkit, name string, fn untypedModelFunc) *genkit.Model {
 	t.Helper()
-	return registerTestModel(r, name, &ai.ModelOptions{
-		Supports: &ai.ModelSupports{Multiturn: true, SystemRole: true},
+	return registerTestModel(r, name, &genkit.ModelOptions{
+		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true},
 	}, fn)
 }
 
@@ -49,15 +47,15 @@ func init() {
 func TestRetrySucceedsOnFirstAttempt(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/ok", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/ok", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 	})
 
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,18 +70,18 @@ func TestRetrySucceedsOnFirstAttempt(t *testing.T) {
 func TestRetryRecoversAfterTransientError(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/transient", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/transient", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		if calls <= 2 {
 			return nil, status.Errorf(status.ErrUnavailable, "service down")
 		}
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("recovered")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("recovered")}, nil
 	})
 
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +96,7 @@ func TestRetryRecoversAfterTransientError(t *testing.T) {
 func TestRetryExhaustsMaxRetries(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/alwaysfail", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/alwaysfail", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		return nil, status.Errorf(status.ErrUnavailable, "always failing")
 	})
@@ -106,7 +104,7 @@ func TestRetryExhaustsMaxRetries(t *testing.T) {
 	retry := &Retry{MaxRetries: 2}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -119,7 +117,7 @@ func TestRetryExhaustsMaxRetries(t *testing.T) {
 func TestRetryDoesNotRetryNonMatchingStatus(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/badarg", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/badarg", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		return nil, status.Errorf(status.ErrInvalidArgument, "bad input")
 	})
@@ -127,7 +125,7 @@ func TestRetryDoesNotRetryNonMatchingStatus(t *testing.T) {
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -139,18 +137,18 @@ func TestRetryDoesNotRetryNonMatchingStatus(t *testing.T) {
 func TestRetryRetriesUnclassifiedErrors(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/plainerr", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/plainerr", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		if calls == 1 {
 			return nil, fmt.Errorf("network timeout")
 		}
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 	})
 
 	retry := &Retry{}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,18 +165,18 @@ func TestRetryRetriesUnclassifiedErrors(t *testing.T) {
 func TestRetryRetriesUnclassifiedErrorWithNarrowedStatuses(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/narrowed", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/narrowed", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		if calls == 1 {
 			return nil, fmt.Errorf("connection reset")
 		}
-		return &ai.ModelResponse{Message: ai.NewModelTextMessage("ok")}, nil
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 	})
 
 	retry := &Retry{Statuses: []status.Name{status.Unavailable}}
 	registerTestMiddleware(r, "retry", retry)
 
-	resp, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +191,7 @@ func TestRetryRetriesUnclassifiedErrorWithNarrowedStatuses(t *testing.T) {
 func TestRetryCustomStatuses(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/forbidden", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/forbidden", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		return nil, status.Errorf(status.ErrPermissionDenied, "forbidden")
 	})
@@ -204,7 +202,7 @@ func TestRetryCustomStatuses(t *testing.T) {
 	}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -216,7 +214,7 @@ func TestRetryCustomStatuses(t *testing.T) {
 
 func TestRetryBackoffDelays(t *testing.T) {
 	r := newTestRegistry(t)
-	m := defineModel(t, r, "test/delays", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/delays", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "down")
 	})
 
@@ -233,7 +231,7 @@ func TestRetryBackoffDelays(t *testing.T) {
 	}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, _ = ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	_, _ = genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 
 	if len(delays) != 3 {
 		t.Fatalf("got %d delays, want 3", len(delays))
@@ -249,7 +247,7 @@ func TestRetryBackoffDelays(t *testing.T) {
 
 func TestRetryMaxDelayClamp(t *testing.T) {
 	r := newTestRegistry(t)
-	m := defineModel(t, r, "test/clamp", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/clamp", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		return nil, status.Errorf(status.ErrUnavailable, "down")
 	})
 
@@ -267,7 +265,7 @@ func TestRetryMaxDelayClamp(t *testing.T) {
 	}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, _ = ai.Generate(ctx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	_, _ = genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 
 	if len(delays) != 3 {
 		t.Fatalf("got %d delays, want 3", len(delays))
@@ -286,7 +284,7 @@ func TestRetryMaxDelayClamp(t *testing.T) {
 func TestRetryStopsWhenContextCanceledDuringBackoff(t *testing.T) {
 	r := newTestRegistry(t)
 	calls := 0
-	m := defineModel(t, r, "test/ctxcancel", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	m := defineModel(t, r, "test/ctxcancel", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		calls++
 		return nil, status.Errorf(status.ErrUnavailable, "down")
 	})
@@ -302,7 +300,7 @@ func TestRetryStopsWhenContextCanceledDuringBackoff(t *testing.T) {
 	retry := &Retry{MaxRetries: 5}
 	registerTestMiddleware(r, "retry", retry)
 
-	_, err := ai.Generate(reqCtx, r, ai.WithModel(m), ai.WithPrompt("hello"), ai.WithUse(retry))
+	_, err := genkit.Generate(reqCtx, r, genkit.WithModel(m), genkit.WithPrompt("hello"), genkit.WithUse(retry))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

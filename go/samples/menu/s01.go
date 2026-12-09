@@ -18,21 +18,20 @@ package main
 
 import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 )
 
-func setup01(g *genkit.Genkit, m *ai.Model) error {
+func setup01(g *genkit.Genkit, m *genkit.Model) error {
 	genkit.DefinePrompt[any](g, "s01_vanillaPrompt",
-		ai.WithPrompt(`
+		genkit.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer
 questions about the food available on the menu at Walt's Burgers.
 Customer says: {{question}}`),
-		ai.WithModel(m),
-		ai.WithInputType(menuQuestionInput{Question: "What's on the menu?"}),
+		genkit.WithModel(m),
+		genkit.WithInputType(menuQuestionInput{Question: "What's on the menu?"}),
 	)
 
 	genkit.DefinePrompt[any](g, "s01_staticMenuDotPrompt",
-		ai.WithPrompt(`
+		genkit.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer
 questions about the food available on the menu at Walt's Burgers.
 Here is today's menu:
@@ -63,9 +62,9 @@ as long as it is about food.
 
 Question:
 {{question}} ?`),
-		ai.WithModel(m),
-		ai.WithInputType(menuQuestionInput{Question: "What's on the menu?"}),
-		ai.WithOutputFormat(ai.OutputFormatText),
+		genkit.WithModel(m),
+		genkit.WithInputType(menuQuestionInput{Question: "What's on the menu?"}),
+		genkit.WithOutputFormat(genkit.OutputFormatText),
 	)
 
 	return nil

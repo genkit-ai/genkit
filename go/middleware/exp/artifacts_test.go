@@ -22,8 +22,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	aix "github.com/genkit-ai/genkit-go/v2/ai/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 )
 
@@ -50,7 +48,7 @@ func TestArtifactsWriteThenRead(t *testing.T) {
 	g := newTestGenkit(t)
 
 	// The model writes an artifact, reads it back, then finishes.
-	model := toolModel(t, g, "test/artifact-model", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	model := toolModel(t, g, "test/artifact-model", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		var wrote, read bool
 		for _, m := range req.Messages {
 			for _, p := range m.Content {
@@ -68,14 +66,14 @@ func TestArtifactsWriteThenRead(t *testing.T) {
 		case read:
 			return textResp(req, "done"), nil
 		case wrote:
-			return toolReqResp(req, &ai.ToolRequest{Name: "read_artifact", Input: map[string]any{"name": "report.md"}}), nil
+			return toolReqResp(req, &genkit.ToolRequest{Name: "read_artifact", Input: map[string]any{"name": "report.md"}}), nil
 		default:
-			return toolReqResp(req, &ai.ToolRequest{Name: "write_artifact", Input: map[string]any{"name": "report.md", "content": "hello world"}}), nil
+			return toolReqResp(req, &genkit.ToolRequest{Name: "write_artifact", Input: map[string]any{"name": "report.md", "content": "hello world"}}), nil
 		}
 	})
 
 	builder := genkitx.DefineAgent[any](g, "builder",
-		aix.InlinePrompt{ai.WithModel(model), ai.WithSystem("be a builder"), ai.WithUse(&Artifacts{})},
+		genkitx.InlinePrompt{genkit.WithModel(model), genkit.WithSystem("be a builder"), genkit.WithUse(&Artifacts{})},
 	)
 
 	out, err := builder.RunText(ctx, "make a report")
@@ -102,8 +100,8 @@ func TestArtifactsWriteThenRead(t *testing.T) {
 func TestArtifactsSystemPromptListing(t *testing.T) {
 	g := newTestGenkit(t)
 
-	var captured []*ai.Message
-	capture := toolModel(t, g, "test/capture", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	var captured []*genkit.Message
+	capture := toolModel(t, g, "test/capture", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		captured = req.Messages
 		return textResp(req, "ok"), nil
 	})
@@ -111,25 +109,25 @@ func TestArtifactsSystemPromptListing(t *testing.T) {
 	// A custom agent seeds an artifact, then generates with the Artifacts
 	// middleware so the listing reflects the seeded artifact.
 	lister := genkitx.DefineCustomAgent[any](g, "lister",
-		func(ctx context.Context, resp aix.Responder, sess *aix.SessionRunner[any]) (*aix.AgentResult, error) {
-			err := sess.Run(ctx, func(ctx context.Context, input *aix.AgentInput) (*aix.TurnResult, error) {
-				resp.SendArtifact(&aix.Artifact{
+		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
+			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
+				resp.SendArtifact(&genkitx.Artifact{
 					Name:  "notes.md",
-					Parts: []*ai.Part{ai.NewTextPart("some notes here")},
+					Parts: []*genkit.Part{genkit.NewTextPart("some notes here")},
 				})
 				if _, err := genkit.Generate(ctx, g,
-					ai.WithModel(capture),
-					ai.WithMessages(input.Message),
-					ai.WithUse(&Artifacts{}),
+					genkit.WithModel(capture),
+					genkit.WithMessages(input.Message),
+					genkit.WithUse(&Artifacts{}),
 				); err != nil {
 					return nil, err
 				}
-				return &aix.TurnResult{FinishReason: aix.AgentFinishReasonStop}, nil
+				return &genkitx.TurnResult{FinishReason: genkitx.AgentFinishReasonStop}, nil
 			})
 			if err != nil {
 				return nil, err
 			}
-			return &aix.AgentResult{Message: ai.NewModelTextMessage("listed")}, nil
+			return &genkitx.AgentResult{Message: genkit.NewModelTextMessage("listed")}, nil
 		},
 	)
 
@@ -151,7 +149,7 @@ func TestArtifactsNoSession(t *testing.T) {
 	g := newTestGenkit(t)
 
 	// With a plain Generate call there is no agent session.
-	model := toolModel(t, g, "test/no-session", func(ctx context.Context, req *ai.ModelRequest, cb ai.ModelStreamCallback) (*ai.ModelResponse, error) {
+	model := toolModel(t, g, "test/no-session", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		for _, m := range req.Messages {
 			for _, p := range m.Content {
 				if p.IsToolResponse() {
@@ -159,10 +157,10 @@ func TestArtifactsNoSession(t *testing.T) {
 				}
 			}
 		}
-		return toolReqResp(req, &ai.ToolRequest{Name: "read_artifact", Input: map[string]any{"name": "x"}}), nil
+		return toolReqResp(req, &genkit.ToolRequest{Name: "read_artifact", Input: map[string]any{"name": "x"}}), nil
 	})
 
-	resp, err := genkit.Generate(ctx, g, ai.WithModel(model), ai.WithPrompt("read x"), ai.WithUse(&Artifacts{}))
+	resp, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("read x"), genkit.WithUse(&Artifacts{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +174,7 @@ func TestArtifactsNoSession(t *testing.T) {
 	}
 }
 
-func toolNames(tools []ai.AnyTool) []string {
+func toolNames(tools []genkit.AnyTool) []string {
 	names := make([]string, 0, len(tools))
 	for _, tl := range tools {
 		names = append(names, tl.Name())

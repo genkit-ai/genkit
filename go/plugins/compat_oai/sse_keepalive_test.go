@@ -27,7 +27,6 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
 	"github.com/openai/openai-go/option"
 )
 
@@ -69,11 +68,11 @@ func streamTextAs(t *testing.T, contentType, body string, opts ...option.Request
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL, Opts: opts}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}}))
+	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/m"),
-		ai.WithPrompt("hi"),
-		ai.WithStreaming(func(context.Context, *ai.ModelResponseChunk) error { return nil }),
+		genkit.WithModelName("testprovider/m"),
+		genkit.WithPrompt("hi"),
+		genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }),
 	)
 	if err != nil {
 		return "", err
@@ -279,12 +278,12 @@ func TestStreamingStaysIncremental(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}}))
+	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
 	chunks := 0
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/m"),
-		ai.WithPrompt("hi"),
-		ai.WithStreaming(func(context.Context, *ai.ModelResponseChunk) error {
+		genkit.WithModelName("testprovider/m"),
+		genkit.WithPrompt("hi"),
+		genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
 			if chunks++; chunks == 1 {
 				close(firstSeen)
 			}
@@ -429,11 +428,11 @@ func TestStreamingUnlabelledStreamAfterRetry(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL, Opts: []option.RequestOption{option.WithMaxRetries(1)}}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true}}))
+	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModelName("testprovider/m"),
-		ai.WithPrompt("hi"),
-		ai.WithStreaming(func(context.Context, *ai.ModelResponseChunk) error { return nil }),
+		genkit.WithModelName("testprovider/m"),
+		genkit.WithPrompt("hi"),
+		genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }),
 	)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)

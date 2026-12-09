@@ -25,9 +25,8 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/ai/tool"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 )
 
 // ToolApproval is a middleware that interrupts tool execution unless the tool
@@ -46,12 +45,12 @@ import (
 //		}
 //	}
 //
-// Answer a hold with a restart: a response from [ai.InterruptedCall.Respond]
+// Answer a hold with a restart: a response from [genkit.InterruptedCall.Respond]
 // does not refuse the call but stands in for the tool's output, which must
 // match the tool's output schema.
 //
 // The hold is the middleware's own interrupt, so a tool's
-// [ai.ResumableTool.Interrupted] declines it and the approval is
+// [genkit.ResumableTool.Interrupted] declines it and the approval is
 // read here, never by the tool: once approved, the tool runs as a fresh call
 // and may interrupt with a question of its own, which the caller answers
 // through the tool as usual. That restart passes the gate, since the call
@@ -63,14 +62,14 @@ import (
 //
 // Usage:
 //
-//	resp, err := ai.Generate(ctx, r,
-//	    ai.WithModel(m),
-//	    ai.WithPrompt("do something"),
-//	    ai.WithTools(toolA, toolB),
-//	    ai.WithUse(&middleware.ToolApproval{AllowedTools: []string{"toolA"}}),
+//	resp, err := genkit.Generate(ctx, r,
+//	    genkit.WithModel(m),
+//	    genkit.WithPrompt("do something"),
+//	    genkit.WithTools(toolA, toolB),
+//	    genkit.WithUse(&middleware.ToolApproval{AllowedTools: []string{"toolA"}}),
 //	)
 //	// toolA runs; toolB triggers an interrupt.
-//	// Resume with ai.WithResume(call.Restart(middleware.ToolCallDecision{Approved: true})).
+//	// Resume with genkit.WithResume(call.Restart(middleware.ToolCallDecision{Approved: true})).
 //
 // # Judge
 //
@@ -102,9 +101,9 @@ import (
 // the added latency low; each judged call costs one model call.
 //
 //	resp, err := genkit.Generate(ctx, g,
-//	    ai.WithPrompt("clean up the build directory"),
-//	    ai.WithTools(listFiles, deleteFile),
-//	    ai.WithUse(&middleware.ToolApproval{
+//	    genkit.WithPrompt("clean up the build directory"),
+//	    genkit.WithTools(listFiles, deleteFile),
+//	    genkit.WithUse(&middleware.ToolApproval{
 //	        AllowedTools: []string{"listFiles"},
 //	        Judge:        googlegenai.ModelRef("googleai/gemini-3.5-flash-lite", nil),
 //	        JudgePolicy:  "Never allow deleting files outside the build directory.",
@@ -122,14 +121,14 @@ type ToolApproval struct {
 	AllowReadOnly bool `json:"allowReadOnly,omitempty" jsonschema_description:"Pre-approve tools whose hints say they are read-only."`
 	// Judge is the model that decides the calls AllowedTools does not
 	// approve. The zero value interrupts those calls.
-	Judge ai.ModelRef `json:"judge,omitzero" jsonschema_description:"Model that decides each call that allowedTools does not approve: it allows the call, denies it (the model sees the denial), or asks for approval (an interrupt). Unset interrupts those calls."`
+	Judge genkit.ModelRef `json:"judge,omitzero" jsonschema_description:"Model that decides each call that allowedTools does not approve: it allows the call, denies it (the model sees the denial), or asks for approval (an interrupt). Unset interrupts those calls."`
 	// JudgePolicy is extra rules for the Judge, in natural language, added
 	// to its default instructions.
 	JudgePolicy string `json:"judgePolicy,omitempty" jsonschema_description:"Extra rules for the judge, in natural language, added to its default instructions."`
 }
 
 // ToolCallDecision is the answer to a [ToolApproval] hold, sent with
-// [ai.InterruptedCall.Restart] on the call [ToolApprovalInterrupted] claims.
+// [genkit.InterruptedCall.Restart] on the call [ToolApprovalInterrupted] claims.
 type ToolCallDecision struct {
 	// Approved decides the held call: true runs it, and false, the zero
 	// value, answers it with an error the model sees instead, so the
@@ -143,25 +142,25 @@ type ToolCallDecision struct {
 // ToolApprovalInterrupted claims part for [ToolApproval]: it reports whether
 // part is a call the middleware held and, when it is, returns the call, to be
 // answered with a [ToolCallDecision]. Every ToolApproval in a chain
-// claims the same holds. See [ai.MiddlewareInterrupted].
-func ToolApprovalInterrupted(part *ai.Part) (*ai.InterruptedCall[any, any, ToolCallDecision], bool) {
-	return ai.MiddlewareInterrupted[ToolCallDecision](ToolApproval{}.Name(), part)
+// claims the same holds. See [genkit.MiddlewareInterrupted].
+func ToolApprovalInterrupted(part *genkit.Part) (*genkit.InterruptedCall[any, any, ToolCallDecision], bool) {
+	return genkit.MiddlewareInterrupted[ToolCallDecision](ToolApproval{}.Name(), part)
 }
 
-// Name implements [ai.Middleware].
+// Name implements [genkit.Middleware].
 func (t ToolApproval) Name() string { return provider + "/toolApproval" }
 
-// New implements [ai.Middleware], hooking tool execution, and with a Judge,
+// New implements [genkit.Middleware], hooking tool execution, and with a Judge,
 // each tool-loop iteration.
-func (t ToolApproval) New(ctx context.Context) (*ai.Hooks, error) {
-	hooks := &ai.Hooks{WrapTool: t.wrapTool}
+func (t ToolApproval) New(ctx context.Context) (*genkit.Hooks, error) {
+	hooks := &genkit.Hooks{WrapTool: t.wrapTool}
 	if t.Judge.Name() != "" {
 		hooks.WrapGenerate = recordJudgeMessages
 	}
 	return hooks, nil
 }
 
-func (t *ToolApproval) wrapTool(ctx context.Context, params *ai.ToolParams, next ai.ToolNext) (*ai.MultipartToolResponse, error) {
+func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
 	name := params.Tool.Name()
 	if slices.Contains(t.AllowedTools, name) || t.AllowReadOnly && toolHints(params.Tool.Definition()).ReadOnly {
 		return next(ctx, params)
@@ -208,32 +207,32 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *ai.ToolParams, next
 	return nil, tool.Interrupt(ctx, interrupt)
 }
 
-// toolHints reads [ai.ToolHints] from def.Metadata[ai.ToolHintsMetadataKey],
+// toolHints reads [genkit.ToolHints] from def.Metadata[genkit.ToolHintsMetadataKey],
 // handling both in-process Go values and JSON-decoded maps.
-func toolHints(def *ai.ToolDefinition) ai.ToolHints {
+func toolHints(def *genkit.ToolDefinition) genkit.ToolHints {
 	if def == nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
-	raw, ok := def.Metadata[ai.ToolHintsMetadataKey]
+	raw, ok := def.Metadata[genkit.ToolHintsMetadataKey]
 	if !ok || raw == nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
 	switch h := raw.(type) {
-	case ai.ToolHints:
+	case genkit.ToolHints:
 		return h
-	case *ai.ToolHints:
+	case *genkit.ToolHints:
 		if h != nil {
 			return *h
 		}
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
-	var h ai.ToolHints
+	var h genkit.ToolHints
 	if err := json.Unmarshal(b, &h); err != nil {
-		return ai.ToolHints{}
+		return genkit.ToolHints{}
 	}
 	return h
 }
@@ -284,7 +283,7 @@ type judgeMessagesKey struct{}
 // recordJudgeMessages is a WrapGenerate hook that puts the turn's messages on
 // the context. A turn's tools run inside it, restarted tools included, and
 // each later turn runs inside the one before it and replaces the value.
-func recordJudgeMessages(ctx context.Context, params *ai.GenerateParams, next ai.GenerateNext) (*ai.ModelResponse, error) {
+func recordJudgeMessages(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 	return next(context.WithValue(ctx, judgeMessagesKey{}, params.Request.Messages), params)
 }
 
@@ -303,7 +302,7 @@ type judgeToolCall struct {
 // userText returns the text the user wrote in m. The framework marks the text
 // it adds to a user message with a "purpose" (retrieved documents are
 // "context", output instructions "output"), so those parts are left out.
-func userText(m *ai.Message) string {
+func userText(m *genkit.Message) string {
 	var sb strings.Builder
 	for _, p := range m.Content {
 		if p.IsText() && p.Metadata["purpose"] == nil {
@@ -315,7 +314,7 @@ func userText(m *ai.Message) string {
 
 // judge asks t.Judge for a verdict on the call in params. It returns an error
 // for any answer other than a verdict.
-func (t *ToolApproval) judge(ctx context.Context, params *ai.ToolParams) (string, error) {
+func (t *ToolApproval) judge(ctx context.Context, params *genkit.ToolParams) (string, error) {
 	g := genkit.FromContext(ctx)
 	if g == nil {
 		return "", errors.New("no Genkit instance on the context to resolve the judge model")
@@ -331,9 +330,9 @@ func (t *ToolApproval) judge(ctx context.Context, params *ai.ToolParams) (string
 	if def := params.Tool.Definition(); def != nil {
 		in.ToolCall.Description = def.Description
 	}
-	msgs, _ := ctx.Value(judgeMessagesKey{}).([]*ai.Message)
+	msgs, _ := ctx.Value(judgeMessagesKey{}).([]*genkit.Message)
 	for _, m := range msgs {
-		if m == nil || m.Role != ai.RoleUser || m.Metadata[filesystemToolKey] != nil {
+		if m == nil || m.Role != genkit.RoleUser || m.Metadata[filesystemToolKey] != nil {
 			continue
 		}
 		if text := userText(m); text != "" {
@@ -351,10 +350,10 @@ func (t *ToolApproval) judge(ctx context.Context, params *ai.ToolParams) (string
 	}
 
 	resp, err := genkit.Generate(ctx, g,
-		ai.WithModel(t.Judge),
-		ai.WithSystem(instructions),
-		ai.WithPromptParts(ai.NewTextPart(string(state))),
-		ai.WithOutputEnums(verdictAllow, verdictDeny, verdictAsk),
+		genkit.WithModel(t.Judge),
+		genkit.WithSystem(instructions),
+		genkit.WithPromptParts(genkit.NewTextPart(string(state))),
+		genkit.WithOutputEnums(verdictAllow, verdictDeny, verdictAsk),
 	)
 	if err != nil {
 		return "", err

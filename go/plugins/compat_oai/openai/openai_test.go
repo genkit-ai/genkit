@@ -30,9 +30,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
-	"github.com/genkit-ai/genkit-go/v2/core/logger"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -81,7 +79,7 @@ func TestInitAdvertisesSDKConfigSchema(t *testing.T) {
 func TestUncuratedModelDefaults(t *testing.T) {
 	o, _ := initPlugin(t)
 
-	m := o.ResolveAction(core.ActionTypeModel, "brand-new-model")
+	m := o.ResolveAction(genkit.ActionTypeModel, "brand-new-model")
 	if m == nil {
 		t.Fatal("ResolveAction(brand-new-model) = nil")
 	}
@@ -108,7 +106,7 @@ func TestUncuratedModelDefaults(t *testing.T) {
 func TestPrefixedNamesAreEquivalent(t *testing.T) {
 	for _, key := range []string{"custom-model", "openai/custom-model"} {
 		t.Setenv("OPENAI_API_KEY", "test-key")
-		o := &OpenAI{Models: map[string]ai.ModelOptions{key: {Label: "Custom"}}}
+		o := &OpenAI{Models: map[string]genkit.ModelOptions{key: {Label: "Custom"}}}
 		g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 		m := genkit.LookupModel(g, "openai/custom-model")
@@ -210,11 +208,11 @@ func TestEmbedderPerRequestAPIKey(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	resp, err := genkit.Embed(context.Background(), g,
-		ai.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
+		genkit.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
 			APIKey:     "override-key",
 			Dimensions: 256,
 		})),
-		ai.WithTextDocs("hello"),
+		genkit.WithTextDocs("hello"),
 	)
 	if err != nil {
 		t.Fatalf("Embed() error = %v", err)
@@ -276,7 +274,7 @@ func TestInitSendsOpenAIEnvIdentity(t *testing.T) {
 			opts := append([]option.RequestOption{option.WithBaseURL(server.URL)}, tt.opts...)
 			g := genkit.MustInit(context.Background(), genkit.WithPlugins(&OpenAI{Opts: opts}))
 			if _, err := genkit.Generate(context.Background(), g,
-				ai.WithModelName("openai/gpt-4o"), ai.WithPrompt("hi")); err != nil {
+				genkit.WithModelName("openai/gpt-4o"), genkit.WithPrompt("hi")); err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
 
@@ -317,10 +315,10 @@ func TestEmbedderBase64EncodingFormat(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	resp, err := genkit.Embed(context.Background(), g,
-		ai.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
+		genkit.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
 			EncodingFormat: openaiGo.EmbeddingNewParamsEncodingFormatBase64,
 		})),
-		ai.WithTextDocs("hello"),
+		genkit.WithTextDocs("hello"),
 	)
 	if err != nil {
 		t.Fatalf("Embed() error = %v", err)
@@ -381,12 +379,12 @@ func TestSupportedModelCatalog(t *testing.T) {
 // gpt-4o-2024-08-06 snapshot that introduced response_format json_schema.
 func TestConstrainedSupport(t *testing.T) {
 	for id, opts := range supportedModels {
-		if got := opts.Supports.Constrained; got != ai.ConstrainedSupportAll {
-			t.Errorf("%s constrained = %q, want %q", id, got, ai.ConstrainedSupportAll)
+		if got := opts.Supports.Constrained; got != genkit.ConstrainedSupportAll {
+			t.Errorf("%s constrained = %q, want %q", id, got, genkit.ConstrainedSupportAll)
 		}
 	}
-	if got := dynamicModelOptions.Supports.Constrained; got != ai.ConstrainedSupportAll {
-		t.Errorf("dynamic constrained = %q, want %q", got, ai.ConstrainedSupportAll)
+	if got := dynamicModelOptions.Supports.Constrained; got != genkit.ConstrainedSupportAll {
+		t.Errorf("dynamic constrained = %q, want %q", got, genkit.ConstrainedSupportAll)
 	}
 }
 
@@ -441,9 +439,9 @@ func TestModelStagesAndTools(t *testing.T) {
 		}
 	}
 	for id, opts := range supportedModels {
-		want := ai.ModelStageStable
+		want := genkit.ModelStageStable
 		if deprecated[id] {
-			want = ai.ModelStageDeprecated
+			want = genkit.ModelStageDeprecated
 		}
 		if opts.Stage != want {
 			t.Errorf("%s stage = %q, want %q", id, opts.Stage, want)
@@ -491,8 +489,8 @@ func TestSnapshotsTakeTheirModelsOptions(t *testing.T) {
 	if m == nil {
 		t.Fatal("gpt-5-2025-08-07 did not resolve")
 	}
-	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageDeprecated {
-		t.Errorf("resolved snapshot stage = %v, want %q", got, ai.ModelStageDeprecated)
+	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != genkit.ModelStageDeprecated {
+		t.Errorf("resolved snapshot stage = %v, want %q", got, genkit.ModelStageDeprecated)
 	}
 }
 
@@ -518,8 +516,8 @@ func TestFineTunesTakeDynamicDefaults(t *testing.T) {
 	if m == nil {
 		t.Fatal("fine-tune did not resolve")
 	}
-	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != ai.ModelStageStable {
-		t.Errorf("resolved fine-tune stage = %v, want %q", got, ai.ModelStageStable)
+	if got := m.Desc().Metadata["model"].(map[string]any)["stage"]; got != genkit.ModelStageStable {
+		t.Errorf("resolved fine-tune stage = %v, want %q", got, genkit.ModelStageStable)
 	}
 }
 
@@ -744,26 +742,26 @@ func TestManagedConfigFieldsRejected(t *testing.T) {
 	_, g := initPlugin(t)
 
 	_, err := genkit.Generate(context.Background(), g,
-		ai.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
+		genkit.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
 			Tools: []openaiGo.ChatCompletionToolParam{{
 				Function: shared.FunctionDefinitionParam{Name: "smuggled_tool"},
 			}},
 		})),
-		ai.WithPrompt("hello"),
+		genkit.WithPrompt("hello"),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the config rejected for naming a Genkit-managed field")
 	}
-	if !strings.Contains(err.Error(), "ai.WithTools()") {
+	if !strings.Contains(err.Error(), "genkit.WithTools()") {
 		t.Errorf("error = %v, want the rejection to name the Genkit option to use", err)
 	}
 
 	// The rest of the SDK config is untouched by the pruning.
 	if _, err := genkit.Generate(context.Background(), g,
-		ai.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
+		genkit.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
 			Temperature: openaiGo.Float(0.5),
 		})),
-		ai.WithPrompt("hello"),
+		genkit.WithPrompt("hello"),
 	); err != nil && strings.Contains(err.Error(), "did not match expected schema") {
 		t.Errorf("a plain config was rejected: %v", err)
 	}
@@ -776,9 +774,9 @@ func TestInvalidConfigTypeRejected(t *testing.T) {
 	_, g := initPlugin(t)
 
 	_, err := genkit.Generate(context.Background(), g,
-		ai.WithModelName("openai/gpt-4o-mini"),
-		ai.WithPrompt("hello"),
-		ai.WithConfig("not a config"),
+		genkit.WithModelName("openai/gpt-4o-mini"),
+		genkit.WithPrompt("hello"),
+		genkit.WithConfig("not a config"),
 	)
 	if err == nil {
 		t.Fatal("Generate() error = nil, want the boundary schema rejection")
@@ -795,13 +793,13 @@ func TestInvalidConfigTypeRejected(t *testing.T) {
 func TestModelsOverride(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{
-		Models: map[string]ai.ModelOptions{
+		Models: map[string]genkit.ModelOptions{
 			// A curated model, described differently.
-			"gpt-4o": {Supports: &ai.ModelSupports{Multiturn: true, Media: false}},
+			"gpt-4o": {Supports: &genkit.ModelSupports{Multiturn: true, Media: false}},
 			// One the plugin does not curate, keyed provider-prefixed.
-			"openai/proxy-model": {Label: "Proxy", Supports: &ai.ModelSupports{Multiturn: true}},
+			"openai/proxy-model": {Label: "Proxy", Supports: &genkit.ModelSupports{Multiturn: true}},
 		},
-		Embedders: map[string]ai.EmbedderOptions{
+		Embedders: map[string]genkit.EmbedderOptions{
 			"text-embedding-3-small": {Dimensions: 64},
 		},
 	}
@@ -823,7 +821,7 @@ func TestModelsOverride(t *testing.T) {
 	}
 
 	// Resolved on demand, and carrying the override.
-	resolved := o.ResolveAction(core.ActionTypeModel, "proxy-model")
+	resolved := o.ResolveAction(genkit.ActionTypeModel, "proxy-model")
 	if resolved == nil {
 		t.Fatal("ResolveAction(proxy-model) = nil")
 	}
@@ -859,7 +857,7 @@ func TestModelsEntrySilencesDeprecationWarning(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	o := &OpenAI{
 		Opts:   []option.RequestOption{option.WithBaseURL(server.URL)},
-		Models: map[string]ai.ModelOptions{"gpt-4o": {Stage: ai.ModelStageStable}},
+		Models: map[string]genkit.ModelOptions{"gpt-4o": {Stage: genkit.ModelStageStable}},
 	}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
@@ -873,7 +871,7 @@ func TestModelsEntrySilencesDeprecationWarning(t *testing.T) {
 	} {
 		var logged bytes.Buffer
 		ctx := logger.WithContext(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
-		if _, err := genkit.Generate(ctx, g, ai.WithModelName(tc.model), ai.WithPrompt("hi")); err != nil {
+		if _, err := genkit.Generate(ctx, g, genkit.WithModelName(tc.model), genkit.WithPrompt("hi")); err != nil {
 			t.Fatalf("Generate(%s) error = %v", tc.model, err)
 		}
 		if got := strings.Contains(logged.String(), "model is deprecated"); got != tc.warns {

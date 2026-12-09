@@ -25,8 +25,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/ai"
-	"github.com/genkit-ai/genkit-go/v2/core"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -72,8 +70,8 @@ func generateOnce(t *testing.T, o *OpenAICompatible) {
 	t.Helper()
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", ai.ModelOptions{}))
-	if _, err := genkit.Generate(ctx, g, ai.WithModelName(o.Provider+"/m"), ai.WithPrompt("hi")); err != nil {
+	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{}))
+	if _, err := genkit.Generate(ctx, g, genkit.WithModelName(o.Provider+"/m"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 }
@@ -207,13 +205,13 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL, SeparateReasoningTokens: true}
 	o.Init(context.Background())
 
-	for name, m := range map[string]core.AnyAction{
-		"NewModel":           o.NewModel("m", ai.ModelOptions{}),
-		"ResolveAction":      o.ResolveAction(core.ActionTypeModel, "m"),
-		"ResolveModelAction": ResolveModelAction(o, core.ActionTypeModel, "m", func(string) ai.ModelOptions { return ai.ModelOptions{} }),
+	for name, m := range map[string]genkit.AnyAction{
+		"NewModel":           o.NewModel("m", genkit.ModelOptions{}),
+		"ResolveAction":      o.ResolveAction(genkit.ActionTypeModel, "m"),
+		"ResolveModelAction": ResolveModelAction(o, genkit.ActionTypeModel, "m", func(string) genkit.ModelOptions { return genkit.ModelOptions{} }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp, err := m.(*ai.Model).Generate(context.Background(), &ai.ModelRequest{Messages: []*ai.Message{ai.NewUserTextMessage("hi")}}, nil)
+			resp, err := m.(*genkit.Model).Generate(context.Background(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}, nil)
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
@@ -250,22 +248,22 @@ func TestModelsSendToolMediaByMediaSupport(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL}
 	o.Init(context.Background())
 
-	messages := []*ai.Message{
-		ai.NewUserTextMessage("look"),
-		ai.NewModelMessage(ai.NewToolRequestPart(&ai.ToolRequest{Ref: "call_1", Name: "shot", Input: map[string]any{}})),
-		ai.NewMessage(ai.RoleTool, nil, ai.NewToolResponsePart(&ai.ToolResponse{
+	messages := []*genkit.Message{
+		genkit.NewUserTextMessage("look"),
+		genkit.NewModelMessage(genkit.NewToolRequestPart(&genkit.ToolRequest{Ref: "call_1", Name: "shot", Input: map[string]any{}})),
+		genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(&genkit.ToolResponse{
 			Ref: "call_1", Name: "shot",
-			Content: []*ai.Part{ai.NewMediaPart("image/png", "data:image/png;base64,AAA")},
+			Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AAA")},
 		})),
 	}
 	for _, media := range []bool{true, false} {
-		opts := ai.ModelOptions{Supports: &ai.ModelSupports{Multiturn: true, Tools: true, Media: media}}
-		for name, m := range map[string]*ai.Model{
+		opts := genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Tools: true, Media: media}}
+		for name, m := range map[string]*genkit.Model{
 			"NewModel":     o.NewModel("m", opts),
 			"NewChatModel": NewChatModel[testChatConfig](o, "m", opts),
 		} {
 			t.Run(fmt.Sprintf("%s/media=%v", name, media), func(t *testing.T) {
-				if _, err := m.Generate(context.Background(), &ai.ModelRequest{Messages: messages}, nil); err != nil {
+				if _, err := m.Generate(context.Background(), &genkit.ModelRequest{Messages: messages}, nil); err != nil {
 					t.Fatalf("Generate() error = %v", err)
 				}
 				mu.Lock()

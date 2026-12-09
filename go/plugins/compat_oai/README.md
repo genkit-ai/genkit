@@ -65,7 +65,7 @@ type MyPlugin struct {
     // Models overrides what the plugin knows about a model, keyed by model ID,
     // bare or provider-prefixed. Fields left at their zero value keep what the
     // plugin resolves.
-    Models map[string]ai.ModelOptions
+    Models map[string]genkit.ModelOptions
 
     openAICompatible compat_oai.OpenAICompatible
     // define other plugin-specific fields
@@ -73,17 +73,17 @@ type MyPlugin struct {
 
 // Capability sets shared by the entries below.
 var (
-    textOnly = ai.ModelSupports{
+    textOnly = genkit.ModelSupports{
         Multiturn: true, Tools: true, SystemRole: true,
         Media: false, ToolChoice: true,
         Output: []string{"text", "json"},
-        Constrained: ai.ConstrainedSupportAll,
+        Constrained: genkit.ConstrainedSupportAll,
     }
-    multimodal = ai.ModelSupports{
+    multimodal = genkit.ModelSupports{
         Multiturn: true, Tools: true, SystemRole: true,
         Media: true, ToolChoice: true,
         Output: []string{"text", "json"},
-        Constrained: ai.ConstrainedSupportAll,
+        Constrained: genkit.ConstrainedSupportAll,
     }
 )
 
@@ -92,23 +92,23 @@ var (
 // [dynamicModelOptions], so an ID absent here still works.
 //
 // Catalog: https://myprovider.example/docs/models
-var supportedModels = map[string]ai.ModelOptions{
+var supportedModels = map[string]genkit.ModelOptions{
     "my-model":       {Label: "My Model", Supports: &textOnly},
     "my-model-vision": {Label: "My Model Vision", Supports: &multimodal},
 }
 
 // dynamicModelOptions is advertised for models that resolve dynamically rather
 // than appearing in supportedModels.
-var dynamicModelOptions = ai.ModelOptions{
+var dynamicModelOptions = genkit.ModelOptions{
     Supports: &multimodal,
     Versions: []string{},
-    Stage:    ai.ModelStageStable,
+    Stage:    genkit.ModelStageStable,
 }
 
 // modelOptions is the one source of model capabilities, shared by Init,
 // ListActions and ResolveAction, which is what makes a caller's Models entry
 // authoritative no matter which path describes the model first.
-func (p *MyPlugin) modelOptions(id string) ai.ModelOptions {
+func (p *MyPlugin) modelOptions(id string) genkit.ModelOptions {
     return compat_oai.ModelOptionsFor("myprovider", id, supportedModels, dynamicModelOptions, p.Models)
 }
 
@@ -116,7 +116,7 @@ func (p *MyPlugin) Name() string {
     return "myprovider"
 }
 
-func (p *MyPlugin) Init(ctx context.Context) ([]core.AnyAction, error) {
+func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) {
     // initialize the plugin with the common compatible package
     p.openAICompatible.Provider = p.Name()
     actions, err := p.openAICompatible.Init(ctx)
@@ -177,8 +177,8 @@ Fields Genkit owns are not part of a model's config. `messages`, `tools`,
 `tool_choice`, `response_format`, and the deprecated
 `functions`/`function_call` pair are built from the Genkit request, so the
 SDK-typed models hide them from the advertised schema and reject a config
-that sets one, naming the Genkit option to use instead (`ai.WithTools()`,
-`ai.WithOutputType()`, and so on); `n` is rejected the same way because the
+that sets one, naming the Genkit option to use instead (`genkit.WithTools()`,
+`genkit.WithOutputType()`, and so on); `n` is rejected the same way because the
 response carries the first candidate only. A curated config type simply omits
 them. The rest of the SDK schema carries descriptions from OpenAI's API
 reference, so the Dev UI's config sidebar documents each field.
@@ -258,7 +258,7 @@ Model IDs are string literals rather than exported constants. An exported
 `ModelMyModel` outlives the model it names: the ID churns every few months,
 but the constant cannot be removed without a breaking change. The map key is
 already the single source of truth that `modelOptions` looks up, and a model on
-its way out is marked with `Stage: ai.ModelStageDeprecated`, which is data
+its way out is marked with `Stage: genkit.ModelStageDeprecated`, which is data
 rather than API surface.
 
 Plugins declare their generation fields rather than inheriting them because

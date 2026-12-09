@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/genkit-ai/genkit-go/v2/core/status"
+	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
 // Ollama is a local Ollama server, which serves the decision models it has
