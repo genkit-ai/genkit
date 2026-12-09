@@ -421,13 +421,13 @@ func TestPromptOptions(t *testing.T) {
 
 		p := genkit.DefinePrompt[map[string]any](g, "overridable",
 			genkit.WithModel(defined.Model),
-			genkit.WithConfig(&genkit.GenerationCommonConfig{Temperature: 0.1}),
+			genkit.WithConfig(&testGenConfig{Temperature: 0.1}),
 			genkit.WithPrompt("hi"),
 		)
 		var chunks int
 		_, resp, err := p.Execute(t.Context(), map[string]any{},
 			genkit.WithModel(override.Model),
-			genkit.WithConfig(&genkit.GenerationCommonConfig{Temperature: 0.7}),
+			genkit.WithConfig(&testGenConfig{Temperature: 0.7}),
 			genkit.WithTools(tl),
 			genkit.WithToolChoice(genkit.ToolChoiceNone),
 			genkit.WithDocs(genkit.DocumentFromText("doc", nil)),
@@ -443,7 +443,7 @@ func TestPromptOptions(t *testing.T) {
 			t.Fatalf("text=%q defined calls=%d chunks=%d, want from-override, 0, 1", resp.Text(), defined.Calls(), chunks)
 		}
 		req := override.Requests()[0]
-		if cfg, ok := req.Config.(*genkit.GenerationCommonConfig); !ok || cfg.Temperature != 0.7 {
+		if cfg, ok := req.Config.(*testGenConfig); !ok || cfg.Temperature != 0.7 {
 			t.Errorf("Config = %#v, want Temperature 0.7", req.Config)
 		}
 		if len(req.Tools) != 1 || req.Tools[0].Name != "noop" || req.ToolChoice != genkit.ToolChoiceNone {

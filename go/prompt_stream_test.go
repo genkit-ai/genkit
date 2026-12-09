@@ -150,7 +150,7 @@ func TestDataPromptExecute(t *testing.T) {
 
 		config, ok := capturedConfig.(*testGenConfig)
 		if !ok {
-			t.Fatalf("expected *GenerationCommonConfig, got %T", capturedConfig)
+			t.Fatalf("expected *testGenConfig, got %T", capturedConfig)
 		}
 		if config.Temperature != 0.5 {
 			t.Errorf("expected temperature 0.5, got %v", config.Temperature)
@@ -656,7 +656,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 
 		config, ok := capturedConfig.(*testGenConfig)
 		if !ok {
-			t.Fatalf("expected *GenerationCommonConfig, got %T", capturedConfig)
+			t.Fatalf("expected *testGenConfig, got %T", capturedConfig)
 		}
 		if config.Temperature != 0.7 {
 			t.Errorf("expected temperature 0.7, got %v", config.Temperature)
@@ -832,7 +832,7 @@ func TestPromptExecuteStream(t *testing.T) {
 
 		config, ok := capturedConfig.(*testGenConfig)
 		if !ok {
-			t.Fatalf("expected *GenerationCommonConfig, got %T", capturedConfig)
+			t.Fatalf("expected *testGenConfig, got %T", capturedConfig)
 		}
 		if config.Temperature != 0.9 {
 			t.Errorf("expected temperature 0.9, got %v", config.Temperature)
