@@ -27,6 +27,8 @@ describe('docs list command', () => {
   beforeEach(() => {
     stdoutLines = [];
     stderrLines = [];
+    docsList.setOptionValue('json', undefined);
+    docsList.setOptionValue('fields', undefined);
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
     vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
       stdoutLines.push(text);
@@ -63,5 +65,37 @@ describe('docs list command', () => {
       'Genkit Documentation Index (dart):\n',
       "Use 'genkit docs view <path>' to read a document.",
     ]);
+  });
+
+  it('outputs structured JSON with optional field selection to stdout', async () => {
+    await docsList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      'python',
+      '--fields',
+      'path,title',
+    ]);
+
+    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+      { path: 'python/flows.md', title: 'Defining Flows (Python)' },
+    ]);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('outputs an empty JSON array when no docs match under --json', async () => {
+    await docsList.parseAsync(['node', 'list', '--json', 'rust']);
+
+    expect(stdoutLines).toEqual(['[]']);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('rejects invalid --fields with the valid field schema', async () => {
+    const cmd = docsList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
+    await expect(
+      cmd.parseAsync(['node', 'list', '--json', '--fields', 'invalid'])
+    ).rejects.toThrow(/Unknown JSON field: invalid/);
   });
 });

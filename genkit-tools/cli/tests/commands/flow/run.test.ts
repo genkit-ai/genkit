@@ -60,6 +60,8 @@ describe('flow run command', () => {
     flowRun.setOptionValue('stream', false);
     flowRun.setOptionValue('output', undefined);
     flowRun.setOptionValue('context', undefined);
+    flowRun.setOptionValue('json', undefined);
+    flowRun.setOptionValue('fields', undefined);
     flowRun.setOptionValue('experimentalAuth', undefined);
   });
 
@@ -185,5 +187,101 @@ describe('flow run command', () => {
     );
     expect(process.exitCode).toBe(1);
     expect(runWithManager).not.toHaveBeenCalled();
+  });
+
+  describe('--json', () => {
+    it('outputs full flow run payload when --json is specified without --fields', async () => {
+      vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+      vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+      vi.mocked(runWithManager).mockImplementationOnce(
+        async (_root, action) => {
+          const mockManager = {
+            runAction: vi.fn().mockResolvedValue({
+              result: { greeting: 'hi' },
+              telemetry: { traceId: 'trace-full' },
+            }),
+          };
+          await action(mockManager as any);
+        }
+      );
+
+      await flowRun.parseAsync([
+        'node',
+        'run',
+        '--json',
+        'myFlow',
+        '{"name":"Ada"}',
+      ]);
+
+      expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify(
+          {
+            result: { greeting: 'hi' },
+            traceId: 'trace-full',
+          },
+          undefined,
+          2
+        )
+      );
+      expect(output.writeStderr).not.toHaveBeenCalled();
+    });
+
+    it('outputs flow run result with optional field selection and telemetry traceId fallback', async () => {
+      vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+      vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+      vi.mocked(runWithManager).mockImplementationOnce(
+        async (_root, action) => {
+          const mockManager = {
+            runAction: vi.fn().mockResolvedValue({
+              result: { greeting: 'hi' },
+              telemetry: { traceId: 'trace-fallback' },
+            }),
+          };
+          await action(mockManager as any);
+        }
+      );
+
+      await flowRun.parseAsync([
+        'node',
+        'run',
+        '--json',
+        'myFlow',
+        '{"name":"Ada"}',
+        '--fields',
+        'result',
+      ]);
+
+      expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({ result: { greeting: 'hi' } }, undefined, 2)
+      );
+      expect(output.writeStderr).not.toHaveBeenCalled();
+    });
+
+    it('rejects --stream combined with --json before starting manager', async () => {
+      await flowRun.parseAsync(['node', 'run', 'myFlow', '--stream', '--json']);
+
+      expect(logger.error).toHaveBeenCalledWith(
+        '--stream is not supported with --json.'
+      );
+      expect(process.exitCode).toBe(1);
+      expect(runWithManager).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid --fields before starting manager', async () => {
+      const cmd = flowRun
+        .exitOverride()
+        .configureOutput({ writeOut: () => {}, writeErr: () => {} });
+      await expect(
+        cmd.parseAsync([
+          'node',
+          'run',
+          'myFlow',
+          '--json',
+          '--fields',
+          'badField',
+        ])
+      ).rejects.toThrow(/Unknown JSON field: badField/);
+      expect(runWithManager).not.toHaveBeenCalled();
+    });
   });
 });

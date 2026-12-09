@@ -19,6 +19,7 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import {
   findProjectRoot,
   logger,
+  parseSpanJson,
   stackTraceSpans,
 } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
@@ -28,7 +29,24 @@ import {
   parsePositiveInt,
   parseTraceStatus,
 } from '../../utils/option-parsers.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
+
+export const TRACE_LIST_JSON_FIELDS = [
+  'traceId',
+  'displayName',
+  'type',
+  'status',
+  'startTime',
+  'endTime',
+  'durationMs',
+  'input',
+  'output',
+] as const;
 
 function formatTruncated(val: unknown, maxLen = 100): string {
   if (val === undefined) return '';
@@ -38,7 +56,7 @@ function formatTruncated(val: unknown, maxLen = 100): string {
     : parsed;
 }
 
-export interface TraceListOptions {
+export interface TraceListOptions extends JsonOutputOptions {
   limit: number;
   status?: number;
   type?: string;
@@ -51,24 +69,31 @@ export interface TraceListOptions {
  * Command to list traces. By default, traces are returned in reverse
  * chronological order.
  */
-export const traceList = new Command('list')
-  .description('List recorded traces')
-  .option(
-    '-l, --limit <number>',
-    'Limit the number of returned traces',
-    parsePositiveInt,
-    15
-  )
-  .option('--status <status>', 'Filter by root span status', parseTraceStatus)
-  .option('--type <type>', 'Filter by root span type')
-  .option('--name <name>', 'Filter by root span name')
-  .option('--session-id <sessionId>', 'Filter by agent session ID')
-  .option('--continuation-token <token>', 'Continuation token for pagination')
+export const traceList = addJsonOutputOption(
+  new Command('list')
+    .description('List recorded traces')
+    .option(
+      '-l, --limit <number>',
+      'Limit the number of returned traces',
+      parsePositiveInt,
+      15
+    )
+    .option('--status <status>', 'Filter by root span status', parseTraceStatus)
+    .option('--type <type>', 'Filter by root span type')
+    .option('--name <name>', 'Filter by root span name')
+    .option('--session-id <sessionId>', 'Filter by agent session ID')
+    .option(
+      '--continuation-token <token>',
+      'Continuation token for pagination'
+    ),
+  TRACE_LIST_JSON_FIELDS
+)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit trace list --limit 10',
       '$ genkit trace list --status error --name myFlow',
+      '$ genkit trace list --json --fields traceId,displayName,status',
     ])
   )
   .action(async (options: TraceListOptions) => {
@@ -104,7 +129,52 @@ export const traceList = new Command('list')
         const response = await manager.listTraces(listRequest);
 
         if (!response || !response.traces || response.traces.length === 0) {
-          writeStderr('No traces found.');
+          if (options.json) {
+            writeJsonOutput([], options);
+          } else {
+            writeStderr('No traces found.');
+          }
+          return;
+        }
+
+        if (options.json) {
+          const summaries = response.traces.map((trace) => {
+            const rootSpan = stackTraceSpans(trace);
+            const attrs = rootSpan?.attributes || {};
+            const status =
+              (attrs['genkit:state'] as string | undefined) ||
+              (rootSpan?.status?.code !== undefined
+                ? String(rootSpan.status.code)
+                : undefined);
+            const type =
+              (attrs['genkit:metadata:subtype'] as string | undefined) ||
+              (attrs['genkit:type'] as string | undefined);
+            const durationMs =
+              typeof trace.startTime === 'number' &&
+              typeof trace.endTime === 'number' &&
+              trace.startTime > 0 &&
+              trace.endTime >= trace.startTime
+                ? trace.endTime - trace.startTime
+                : undefined;
+
+            return {
+              traceId: trace.traceId,
+              displayName: trace.displayName,
+              type,
+              status,
+              startTime: trace.startTime,
+              endTime: trace.endTime,
+              durationMs,
+              input: parseSpanJson(attrs['genkit:input']),
+              output: parseSpanJson(attrs['genkit:output']),
+            };
+          });
+          writeJsonOutput(summaries, options);
+          if (response.continuationToken) {
+            writeStderr(
+              `To get the next page, use: --continuation-token ${response.continuationToken}`
+            );
+          }
           return;
         }
 

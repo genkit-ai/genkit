@@ -42,7 +42,8 @@ describe('log list command', () => {
     logList.setOptionValue('spanId', undefined);
     logList.setOptionValue('severity', undefined);
     logList.setOptionValue('continuationToken', undefined);
-    logList.setOptionValue('json', false);
+    logList.setOptionValue('json', undefined);
+    logList.setOptionValue('fields', undefined);
 
     mockManager = {
       listLogs: vi.fn(),
@@ -261,4 +262,40 @@ describe('log list command', () => {
       expect(runWithManager).not.toHaveBeenCalled();
     }
   );
+
+  it('should project requested fields when --json --fields <fields> is specified', async () => {
+    mockManager.listLogs.mockResolvedValue({
+      logs: [
+        {
+          logId: 'log-1',
+          timestamp: 1718302195000,
+          severityText: 'INFO',
+          body: 'Hello',
+        },
+      ],
+    });
+
+    await logList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      '--fields',
+      'logId,severityText',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify([{ logId: 'log-1', severityText: 'INFO' }], undefined, 2)
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('should reject invalid --fields before starting manager', async () => {
+    const cmd = logList
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
+    await expect(
+      cmd.parseAsync(['node', 'list', '--json', '--fields', 'badField'])
+    ).rejects.toThrow(/Unknown JSON field: badField/);
+    expect(runWithManager).not.toHaveBeenCalled();
+  });
 });
