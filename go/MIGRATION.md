@@ -1260,6 +1260,11 @@ the interaction and continue it on the next turn.
   `Out`. `RunRaw` stays for a tool looked up by name.
 - **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
   always returned false.
+- **`genkit.ListFlows` returns `[]genkit.AnyFlow`.** `genkit.ListFlows(g)`
+  returns `[]genkit.AnyFlow` instead of `[]api.Action`. `AnyFlow` embeds
+  `AnyAction`, so range loops over the slice need no change, while explicit
+  `[]api.Action` or `[]genkit.AnyAction` slice types must change to
+  `[]genkit.AnyFlow`.
 
 ## Experimental packages are named after their import aliases
 
