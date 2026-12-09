@@ -18,9 +18,12 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
+  addRuntimeCommandOptions,
   filterActions,
   formatTable,
+  parseRuntimeCommandArgs,
   toActionSummary,
+  type RuntimeCommandOptions,
 } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -33,55 +36,67 @@ import { writeStderr, writeStdout } from '../../utils/output.js';
 
 export const FLOW_LIST_JSON_FIELDS = ['key', 'name', 'description'] as const;
 
-export type FlowListOptions = JsonOutputOptions;
+export type FlowListOptions = JsonOutputOptions & RuntimeCommandOptions;
 
 /** Command to list registered Genkit flows. */
-export const flowList = addJsonOutputOption(
-  new Command('list').description('List registered flows'),
-  FLOW_LIST_JSON_FIELDS
+export const flowList = addRuntimeCommandOptions(
+  addJsonOutputOption(
+    new Command('list')
+      .usage('[flags] [-- <command...>]')
+      .description('List registered flows'),
+    FLOW_LIST_JSON_FIELDS
+  )
 )
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit flow list',
       '$ genkit flow list --json --fields name,description',
+      '$ genkit flow list -- go run .',
     ])
   )
-  .action(async (options: FlowListOptions) => {
+  .action(async (options: FlowListOptions, cmd: Command) => {
+    const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
 
-    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
-      const actionsMap = await manager.listActions();
-      const flows = filterActions(actionsMap, { type: 'flow' }).map((a) => {
-        const summary = toActionSummary(a);
-        return {
-          key: summary.key,
-          name: summary.name,
-          ...(summary.description ? { description: summary.description } : {}),
-        };
-      });
+    await runWithManager(
+      projectRoot,
+      async (manager: BaseRuntimeManager) => {
+        const actionsMap = await manager.listActions();
+        const flows = filterActions(actionsMap, { type: 'flow' }).map((a) => {
+          const summary = toActionSummary(a);
+          return {
+            key: summary.key,
+            name: summary.name,
+            ...(summary.description
+              ? { description: summary.description }
+              : {}),
+          };
+        });
 
-      if (flows.length === 0) {
-        if (options.json) {
-          writeJsonOutput([], options);
-        } else {
-          writeStderr('No flows found.');
+        if (flows.length === 0) {
+          if (options.json) {
+            writeJsonOutput([], options);
+          } else {
+            writeStderr('No flows found.');
+          }
+          return;
         }
-        return;
-      }
 
-      if (options.json) {
-        writeJsonOutput(flows, options);
-        return;
-      }
+        if (options.json) {
+          writeJsonOutput(flows, options);
+          return;
+        }
 
-      const table = formatTable(
-        ['NAME', 'DESCRIPTION'],
-        flows.map((f) => [f.name, f.description ?? ''])
-      );
-      writeStdout(table);
-      writeStderr(
-        `\nTip: Use "genkit flow view <name>" to inspect a flow's schemas.`
-      );
-    });
+        const table = formatTable(
+          ['NAME', 'DESCRIPTION'],
+          flows.map((f) => [f.name, f.description ?? ''])
+        );
+        writeStdout(table);
+        writeStderr(
+          `\nTip: Use "genkit flow view <name>" to inspect a flow's schemas.`
+        );
+      },
+      { runtimeCommand, auth: options.experimentalAuth }
+    );
   });

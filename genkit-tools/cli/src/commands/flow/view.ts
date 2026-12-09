@@ -19,10 +19,13 @@ import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
   ACTION_VIEW_JSON_FIELDS,
+  addRuntimeCommandOptions,
   findActionByKey,
   formatActionDetail,
+  parseRuntimeCommandArgs,
   resolveActionKey,
   toActionDetail,
+  type RuntimeCommandOptions,
 } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -35,14 +38,17 @@ import { writeStdout } from '../../utils/output.js';
 
 export const FLOW_VIEW_JSON_FIELDS = ACTION_VIEW_JSON_FIELDS;
 
-export type FlowViewOptions = JsonOutputOptions;
+export type FlowViewOptions = JsonOutputOptions & RuntimeCommandOptions;
 
 /** Command to inspect a registered flow's metadata and input/output schemas. */
-export const flowView = addJsonOutputOption(
-  new Command('view')
-    .description('View metadata and schemas for a registered flow')
-    .argument('<name>', 'Name of the flow to inspect'),
-  FLOW_VIEW_JSON_FIELDS
+export const flowView = addRuntimeCommandOptions(
+  addJsonOutputOption(
+    new Command('view')
+      .usage('[flags] <name> [-- <command...>]')
+      .description('View metadata and schemas for a registered flow')
+      .argument('<name>', 'Name of the flow to inspect'),
+    FLOW_VIEW_JSON_FIELDS
+  )
 )
   .addHelpText(
     'after',
@@ -50,28 +56,38 @@ export const flowView = addJsonOutputOption(
       '$ genkit flow view myFlow',
       '$ genkit flow view myFlow --json',
       '$ genkit flow view myFlow --json --fields name,inputSchema,outputSchema',
+      '$ genkit flow view myFlow -- npm start',
     ])
   )
-  .action(async (name: string, options: FlowViewOptions) => {
+  .action(async (name: string, options: FlowViewOptions, cmd: Command) => {
+    const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
     const actionKey = resolveActionKey(name, 'flow');
 
-    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
-      const actionsMap = await manager.listActions();
-      const action = findActionByKey(actionsMap, actionKey);
+    await runWithManager(
+      projectRoot,
+      async (manager: BaseRuntimeManager) => {
+        const actionsMap = await manager.listActions();
+        const action = findActionByKey(actionsMap, actionKey);
 
-      if (!action) {
-        logger.error(`Flow '${name}' not found.`);
-        process.exitCode = 1;
-        return;
+        if (!action) {
+          logger.error(`Flow '${name}' not found.`);
+          process.exitCode = 1;
+          return;
+        }
+
+        const detail = toActionDetail(action);
+        if (options.json) {
+          writeJsonOutput(detail, options);
+          return;
+        }
+
+        writeStdout(formatActionDetail(detail));
+      },
+      {
+        runtimeCommand,
+        waitForActionKeys: [actionKey],
+        auth: options.experimentalAuth,
       }
-
-      const detail = toActionDetail(action);
-      if (options.json) {
-        writeJsonOutput(detail, options);
-        return;
-      }
-
-      writeStdout(formatActionDetail(detail));
-    });
+    );
   });
