@@ -37,6 +37,10 @@ on:
         type: string
         default: rc
         required: true
+      dryRun:
+        description: Dry run (preview version bumps and tags without committing or pushing)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,8 +73,10 @@ jobs:
           js/scripts/bump_and_tag_js.sh ${{ inputs.releaseType }} ${INPUTS_PREID}
         env:
           INPUTS_PREID: ${{ inputs.preid }}
+          DRY_RUN: ${{ inputs.dryRun }}
 
       - name: Push
+        if: ${{ !inputs.dryRun }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GENKIT_RELEASER_GITHUB_TOKEN }}
