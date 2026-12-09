@@ -274,6 +274,11 @@ func TestConcurrentDynamicRegistryAndFlows(t *testing.T) {
 		}
 		return nil
 	})
+
+	// Four distinct dynamic models were used; each resolves once and is cached.
+	if got := plug.resolved.Load(); got != 4 {
+		t.Errorf("ResolveAction calls = %d, want 4 (one per distinct model)", got)
+	}
 }
 
 // TestGeneratePipeline_EndToEnd exercises a realistic multi-feature flow in one

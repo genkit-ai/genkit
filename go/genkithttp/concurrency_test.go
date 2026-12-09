@@ -20,12 +20,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
@@ -39,6 +41,14 @@ func TestHandlerConcurrentUnaryStreamingAndCancel(t *testing.T) {
 	t.Parallel()
 	g := genkittest.MustInit(t)
 
+	const workers = 24
+	// Cancel workers' flows report how their run ended. The map is filled
+	// before any request starts and only read afterwards.
+	canceled := map[string]chan error{}
+	for id := 2; id < workers; id += 3 {
+		canceled[fmt.Sprintf("req-%d", id)] = make(chan error, 1)
+	}
+
 	flow := genkit.DefineStreamingFlow(g, "concurrentHTTP",
 		func(ctx context.Context, in string, cb genkit.StreamCallback[string]) (string, error) {
 			if cb != nil {
@@ -48,6 +58,17 @@ func TestHandlerConcurrentUnaryStreamingAndCancel(t *testing.T) {
 					}
 				}
 			}
+			if done, ok := canceled[in]; ok {
+				// Hold the stream open until the client hangs up.
+				select {
+				case <-ctx.Done():
+					done <- ctx.Err()
+					return "", ctx.Err()
+				case <-time.After(10 * time.Second):
+					done <- errors.New("flow context never canceled")
+					return "", errors.New("timed out waiting for cancel")
+				}
+			}
 			return "done:" + in, nil
 		},
 	)
@@ -55,7 +76,6 @@ func TestHandlerConcurrentUnaryStreamingAndCancel(t *testing.T) {
 	srv := httptest.NewServer(genkithttp.NewHandler(flow))
 	t.Cleanup(srv.Close)
 
-	const workers = 24
 	genkittest.Parallel(t, workers, func(id int) error {
 		tag := fmt.Sprintf("req-%d", id)
 		body := fmt.Sprintf(`{"data":%q}`, tag)
@@ -135,19 +155,30 @@ func TestHandlerConcurrentUnaryStreamingAndCancel(t *testing.T) {
 
 		case 2: // Client cancels mid-stream
 			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"?stream=true", strings.NewReader(body))
 			if err != nil {
-				cancel()
 				return err
 			}
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "text/event-stream")
 			resp, err := srv.Client().Do(req)
-			if err == nil {
-				_, _ = io.ReadAll(io.LimitReader(resp.Body, 16))
-				cancel()
-				_ = resp.Body.Close()
-			} else {
-				cancel()
+			if err != nil {
+				return err
+			}
+			// Wait for the first chunk so the flow is running, then hang up.
+			scanner := bufio.NewScanner(resp.Body)
+			for scanner.Scan() && !strings.HasPrefix(scanner.Text(), "data: ") {
+			}
+			cancel()
+			_ = resp.Body.Close()
+			select {
+			case err := <-canceled[tag]:
+				if !errors.Is(err, context.Canceled) {
+					return fmt.Errorf("flow ended with %v, want context.Canceled", err)
+				}
+			case <-time.After(15 * time.Second):
+				return errors.New("flow did not observe the client hang-up")
 			}
 		}
 		return nil

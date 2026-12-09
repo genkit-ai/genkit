@@ -18,9 +18,11 @@ package middlewarex_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -105,8 +107,17 @@ func TestBudgetAndCompressionConcurrentIsolation(t *testing.T) {
 		t.Parallel()
 		g := genkittest.MustInit(t)
 
+		// The uncompressed request holds the 7 history messages plus the prompt.
+		const uncompressed = 8
+		var largest atomic.Int64
 		model := genkittest.DefineModelFunc(t, g, "test/compress-model",
 			func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+				for n := int64(len(req.Messages)); ; {
+					cur := largest.Load()
+					if n <= cur || largest.CompareAndSwap(cur, n) {
+						break
+					}
+				}
 				last := req.Messages[len(req.Messages)-1].Text()
 				return &genkit.ModelResponse{
 					Request: req,
@@ -126,6 +137,10 @@ func TestBudgetAndCompressionConcurrentIsolation(t *testing.T) {
 			genkit.NewModelTextMessage("answer 2 " + strings.Repeat("w", 400)),
 			genkit.NewUserTextMessage("turn 3"),
 			genkit.NewModelTextMessage("answer 3"),
+		}
+		before, err := json.Marshal(sharedHistory)
+		if err != nil {
+			t.Fatal(err)
 		}
 		sharedCompression := &middlewarex.ContextCompression{
 			MaxMessages:    4,
@@ -148,5 +163,16 @@ func TestBudgetAndCompressionConcurrentIsolation(t *testing.T) {
 			}
 			return nil
 		})
+
+		if got := largest.Load(); got >= uncompressed {
+			t.Errorf("largest model request held %d messages, want fewer than %d (compression never ran)", got, uncompressed)
+		}
+		after, err := json.Marshal(sharedHistory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(before) != string(after) {
+			t.Errorf("shared history mutated:\nbefore %s\nafter  %s", before, after)
+		}
 	})
 }
