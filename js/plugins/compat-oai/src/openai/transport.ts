@@ -52,7 +52,7 @@ export function isResponsesOnlyModelName(
  */
 export function parseTransport(
   value: unknown,
-  source: 'config'
+  source: 'config' | 'plugin option'
 ): OpenAITransport | undefined {
   if (value === undefined || value === null) return undefined;
   if ((OPENAI_TRANSPORTS as readonly unknown[]).includes(value)) {
@@ -100,16 +100,18 @@ export function defaultTransport(
 }
 
 /**
- * Resolves the transport of one request: request config, then the model
- * default.
+ * Resolves the transport of one request: request config, then the plugin
+ * option, then the model default.
  */
 export function resolveTransport(params: {
   config: Record<string, unknown> | undefined;
+  pluginTransport: OpenAITransport | undefined;
   modelName: string;
   baseURL: string;
 }): OpenAITransport {
   return (
     parseTransport(params.config?.transport, 'config') ??
+    params.pluginTransport ??
     defaultTransport(params.modelName, params.baseURL)
   );
 }

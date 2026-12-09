@@ -260,3 +260,187 @@ maybeDescribe('OpenAI Responses API (live)', () => {
     TIMEOUT
   );
 });
+
+maybeDescribe('OpenAI Responses API for any model (live)', () => {
+  const MINI = 'gpt-5.4-mini';
+  const ai = genkit({ plugins: [openAI({ fetch: recordingFetch })] });
+  const getWeather = ai.defineTool(
+    {
+      name: 'getWeather',
+      description: 'Returns the weather for a city.',
+      inputSchema: z.object({ city: z.string() }),
+    },
+    async ({ city }) => `Sunny, 21C in ${city}`
+  );
+  const last = () => sent[sent.length - 1];
+  const copy = (messages: MessageData[]): MessageData[] =>
+    JSON.parse(JSON.stringify(messages));
+  const envelope = (part: Part) =>
+    (part.metadata?.openai as { item?: Record<string, unknown> } | undefined)
+      ?.item;
+
+  it(
+    'runs tools on gpt-6-astra over the Responses API only',
+    async () => {
+      const start = sent.length;
+      await expect(
+        ai.generate({
+          model: openAI.model('gpt-6-astra'),
+          prompt: 'What is the weather in Paris? Use the tool.',
+          tools: [getWeather],
+        })
+      ).rejects.toThrow(
+        expect.objectContaining({ status: 'INVALID_ARGUMENT' })
+      );
+      expect(sent.length).toBe(start);
+      const res = await ai.generate({
+        model: openAI.responsesModel('gpt-6-astra'),
+        prompt: 'What is the weather in Paris? Use the tool.',
+        tools: [getWeather],
+      });
+      expect(sent.slice(start).every((r) => r.url.endsWith('/responses'))).toBe(
+        true
+      );
+      expect(res.text).toMatch(/21/);
+    },
+    TIMEOUT
+  );
+
+  it(
+    'uses the plugin option, and request config over it',
+    async () => {
+      const responsesAi = genkit({
+        plugins: [openAI({ fetch: recordingFetch, transport: 'responses' })],
+      });
+      await responsesAi.generate({
+        model: openAI.model(MINI),
+        prompt: 'Say hi.',
+      });
+      expect(last().url).toMatch(/\/v1\/responses$/);
+      const res = await responsesAi.generate({
+        model: openAI.model(MINI),
+        prompt: 'Say hi.',
+        config: { transport: 'chat_completions' },
+      });
+      expect(last().url).toMatch(/\/v1\/chat\/completions$/);
+      expect(res.text.length).toBeGreaterThan(0);
+    },
+    TIMEOUT
+  );
+
+  it(
+    'chains a tool loop with previousResponseId',
+    async () => {
+      const start = sent.length;
+      const first = await ai.generate({
+        model: openAI.responsesModel(MINI, { reasoningEffort: 'low' }),
+        prompt: 'Remember the city Lisbon. Reply OK.',
+        config: { store: true },
+      });
+      const firstId = (
+        first.message?.metadata?.openai as { responseId?: string } | undefined
+      )?.responseId;
+      expect(firstId).toMatch(/^resp_/);
+      const res = await ai.generate({
+        model: openAI.responsesModel(MINI, {
+          reasoningEffort: 'low',
+          previousResponseId: firstId,
+        }),
+        messages: copy(first.messages),
+        prompt: 'What is the weather in the city I named? Use the tool.',
+        tools: [getWeather],
+      });
+      const chained = sent.slice(start + 1);
+      expect(chained.length).toBeGreaterThan(1);
+      expect(chained[0].body.previous_response_id).toBe(firstId);
+      expect(chained[0].body.input).toEqual([
+        expect.objectContaining({ role: 'user' }),
+      ]);
+      expect(chained[1].body.previous_response_id).not.toBe(firstId);
+      expect(chained[1].body.input).toEqual([
+        expect.objectContaining({ type: 'function_call_output' }),
+      ]);
+      expect(res.text).toMatch(/21/);
+    },
+    TIMEOUT
+  );
+
+  it(
+    'replays reasoning summaries and phase',
+    async () => {
+      const model = openAI.responsesModel(MINI, {
+        reasoningEffort: 'low',
+        reasoningSummary: 'auto',
+        maxOutputTokens: 1024,
+      });
+      const first = await ai.generate({
+        model,
+        prompt: 'Which is larger, 2^10 or 10^3? Answer briefly.',
+      });
+      const second = await ai.generate({
+        model,
+        messages: copy(first.messages),
+        prompt: 'By how much? Just the number.',
+      });
+      const replayed = (last().body.input as Record<string, unknown>[]).filter(
+        (i) => i.type === 'message' && i.role === 'assistant'
+      );
+      const phases = first.message?.content
+        .map((p) => envelope(p)?.phase)
+        .filter(Boolean);
+      if (phases?.length) {
+        expect(replayed[0]).toHaveProperty('phase', phases[0]);
+      }
+      expect(second.text).toMatch(/24/);
+    },
+    TIMEOUT
+  );
+
+  it.each([
+    [undefined, false],
+    [true, true],
+  ])(
+    'sends a store: false turn after an image made with store %s (image replayed: %s)',
+    async (store, replayed) => {
+      const model = openAI.responsesModel(MINI, {
+        tools: [
+          { type: 'image_generation', size: '1024x1024', quality: 'low' },
+        ],
+      });
+      const first = await ai.generate({
+        model,
+        prompt: 'Generate a tiny image of a red circle on white.',
+        config: { store },
+      });
+      expect(first.message?.content.some((p) => p.media)).toBe(true);
+      const second = await ai.generate({
+        model,
+        messages: copy(first.messages),
+        prompt: 'Did you just make an image? Yes or no.',
+      });
+      const images = (last().body.input as Record<string, unknown>[]).filter(
+        (i) => i.type === 'image_generation_call'
+      );
+      expect(images.map((i) => typeof i.id === 'string')).toEqual(
+        replayed ? [true] : []
+      );
+      expect(last().body.store).toBe(false);
+      expect(second.text.length).toBeGreaterThan(0);
+    },
+    TIMEOUT
+  );
+
+  it(
+    'leaves the chat path as it was',
+    async () => {
+      const res = await ai.generate({
+        model: openAI.model(MINI),
+        prompt: 'What is the capital of France? One word.',
+      });
+      expect(last().url).toMatch(/\/v1\/chat\/completions$/);
+      expect(last().body).not.toHaveProperty('transport');
+      expect(res.text).toMatch(/paris/i);
+    },
+    TIMEOUT
+  );
+});

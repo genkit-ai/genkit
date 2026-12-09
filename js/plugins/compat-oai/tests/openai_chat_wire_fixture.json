@@ -1,0 +1,183 @@
+{
+  "gpt-5 with tools and config": [
+    {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": {
+        "model": "gpt-5",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be terse."
+          },
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "getWeather",
+              "description": "Weather for a city",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": ["city"]
+              }
+            }
+          }
+        ],
+        "temperature": 0,
+        "top_p": 0.5,
+        "store": true,
+        "max_completion_tokens": 100
+      }
+    }
+  ],
+  "gpt-4o with strict output": [
+    {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": {
+        "model": "gpt-4o",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Answer."
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "output",
+            "schema": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": ["answer"],
+              "additionalProperties": false
+            },
+            "strict": true
+          }
+        }
+      }
+    }
+  ],
+  "o3 with tool history": [
+    {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": {
+        "model": "o3",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Weather?"
+          },
+          {
+            "role": "assistant",
+            "content": "Checking.",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "type": "function",
+                "function": {
+                  "name": "getWeather",
+                  "arguments": "{\"city\":\"Paris\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "sun"
+          }
+        ],
+        "reasoning_effort": "low"
+      }
+    }
+  ],
+  "uncatalogued id with output schema": [
+    {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": {
+        "model": "gpt-4.1-nano",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Answer."
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "output",
+            "schema": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": ["answer"]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "gpt-6-astra plain": [
+    {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": {
+        "model": "gpt-6-astra",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi."
+          }
+        ]
+      }
+    }
+  ],
+  "dated snapshot with json output": [
+    {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "body": {
+        "model": "gpt-5-2025-08-07",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Answer."
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "output",
+            "schema": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": ["answer"]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -53,6 +53,34 @@ const { text } = await ai.generate({
 - Streaming sends text, reasoning summaries and partial tool requests as they arrive. A tool call cut off by the token cap streams its partial chunks, but the final response holds no tool request for it. `o1-pro` and `o3-pro` reject streaming: a streaming request to them gets the whole reply as one chunk.
 - `config.tools` takes raw OpenAI built-in tools, sent after the Genkit tools: `config: { tools: [{ type: 'web_search' }] }`. A `function` entry is rejected: declare it as a Genkit tool. An `mcp` entry needs `require_approval: 'never'`: the plugin cannot answer an approval request.
 
+#### Responses API for other OpenAI models
+
+Every OpenAI text model can use either API. Pick one per request, per plugin or per reference:
+
+```ts
+// Every model of this plugin instance:
+openAI({ transport: 'responses' });
+
+// One reference, pinned (withConfig and withVersion keep the pin):
+await ai.generate({
+  model: openAI.responsesModel('gpt-6-astra'),
+  prompt: 'Weather in Paris?',
+  tools: [getWeather],
+});
+
+// One request (a prompt file can set the same config):
+await ai.generate({
+  model: openAI.model('gpt-5'),
+  prompt: 'Hi.',
+  config: { transport: 'responses' },
+});
+```
+
+- The order is: request config, then the plugin option, then the model default.
+- Each model advertises what either API supports. A request that the chosen API cannot serve fails with `INVALID_ARGUMENT` before any call: Responses-only keys (`previousResponseId`, `reasoningSummary`) over Chat Completions, built-in tools in `config.tools` over Chat Completions on OpenAI's own host, or tools on `gpt-5-search-api`, `gpt-6-astra`, `gpt-6.1-sol` and their `-healthcare` variants over Chat Completions on OpenAI's own host.
+- `reasoningEffort` and `reasoningSummary` set `reasoning.effort` and `reasoning.summary`, over any raw `reasoning` object. Over Chat Completions, `reasoningEffort` is sent as `reasoning_effort`, over any raw `reasoning_effort`.
+- `previousResponseId` chains a request onto a stored response, and `store` defaults to `true`; `store: false` with it fails with `INVALID_ARGUMENT`. The request chains onto the configured id. If a model message in the history has that id in `message.metadata.openai.responseId`, the request instead chains onto the newest later model message that has a `message.metadata.openai.responseId` and `message.metadata.openai.stored` set to `true`, or onto that message if none does, because Genkit reuses the request config on every turn of a tool loop. The plugin then sends the leading system messages and every message after that model message, including later model messages with no stored response id. If no model message has the configured id, the plugin sends every message. A stored response older than the configured id is never chained onto, so a configured older id branches the conversation when the history ends at it.
+
 #### History and metadata
 
 Each part made from a Responses API output item keeps that item, without its content, at `part.metadata.openai.item`. When the history goes back to the model, the plugin rebuilds each item from that envelope and the part's current content, so reasoning (with its `encrypted_content`), item ids and fields such as `phase` survive, and edits to text or tool input are sent.
