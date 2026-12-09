@@ -44,8 +44,10 @@ describe('flow view command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    flowView.args = [];
     flowView.setOptionValue('json', undefined);
     flowView.setOptionValue('fields', undefined);
+    flowView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
@@ -115,5 +117,43 @@ describe('flow view command', () => {
     expect(logger.error).toHaveBeenCalledWith("Flow 'missingFlow' not found.");
     expect(process.exitCode).toBe(1);
     expect(output.writeStdout).not.toHaveBeenCalled();
+  });
+
+  it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
+    });
+    const origArgv = process.argv;
+    process.argv = [
+      'node',
+      'genkit',
+      'flow',
+      'view',
+      'myFlow',
+      '--',
+      'npm',
+      'start',
+    ];
+    try {
+      await flowView.parseAsync([
+        'node',
+        'view',
+        'myFlow',
+        '--',
+        'npm',
+        'start',
+      ]);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        {
+          runtimeCommand: ['npm', 'start'],
+          waitForActionKeys: ['/flow/myFlow'],
+          auth: undefined,
+        }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
   });
 });
