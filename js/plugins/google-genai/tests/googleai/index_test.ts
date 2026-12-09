@@ -16,7 +16,10 @@
 
 import * as assert from 'assert';
 import { genkit } from 'genkit';
+import { logger } from 'genkit/logging';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import * as sinon from 'sinon';
+import { TEST_ONLY as COMMON_TEST_ONLY } from '../../src/common/utils.js';
 import {
   TEST_ONLY as EMBEDDER_TEST_ONLY,
   EmbeddingConfigSchema,
@@ -191,6 +194,33 @@ describe('GoogleAI Plugin', () => {
         embedder?.__action.name,
         `googleai/${testEmbedderName}`
       );
+    });
+  });
+
+  describe('deprecation', () => {
+    afterEach(() => {
+      COMMON_TEST_ONLY.resetDeprecationWarnings();
+    });
+
+    it('warns once when the plugin is created or a ref is made', () => {
+      COMMON_TEST_ONLY.resetDeprecationWarnings();
+      const warnStub = sinon.stub(logger, 'warn');
+      try {
+        // A ref alone (e.g. googleAI.model() next to googleGenAI()) warns.
+        googleAI.model('gemini-3.8-flash');
+        googleAI();
+        googleAI.embedder('gemini-embedding-2');
+        const warnings = warnStub
+          .getCalls()
+          .filter((c) => String(c.args[0]).includes('is deprecated'));
+        assert.strictEqual(warnings.length, 1);
+        assert.match(
+          String(warnings[0].args[0]),
+          /googleAI\(\) is deprecated: use googleGenAI\(\)/
+        );
+      } finally {
+        warnStub.restore();
+      }
     });
   });
 

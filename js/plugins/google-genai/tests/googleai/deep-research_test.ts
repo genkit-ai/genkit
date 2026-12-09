@@ -132,6 +132,26 @@ describe('Deep Research', () => {
       const body = JSON.parse(fetchStub.lastCall.args[1].body);
       assert.strictEqual(body.agent, 'deep-research-preview-04-2026');
     });
+
+    it('refuses the Gemini platform API location under googlegenai', async () => {
+      const deepResearch = defineModel(
+        'deep-research-preview-04-2026',
+        defaultPluginOptions,
+        'googlegenai'
+      );
+      await assert.rejects(
+        deepResearch.start({
+          ...minimalRequest,
+          config: { location: 'global' },
+        }),
+        {
+          status: 'INVALID_ARGUMENT',
+          message:
+            /config\.location is not supported on the Gemini Developer API\. It needs the Gemini platform API/,
+        }
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
   });
 
   describe('listActions', () => {
