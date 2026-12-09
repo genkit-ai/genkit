@@ -59,3 +59,27 @@ func TestGoogleAILive(t *testing.T) {
 		Normalized: true,
 	})
 }
+
+// TestGoogleAIInteractionsLive runs the checklist against a model the
+// Interactions API serves.
+func TestGoogleAIInteractionsLive(t *testing.T) {
+	apiKey := livetest.Env(t, "GEMINI_API_KEY", "GOOGLE_API_KEY")
+	g := livetest.Init(t, &googlegenai.GoogleAI{APIKey: apiKey})
+
+	const flash = "gemini-3.8-flash"
+	runGenAI(t, g, genaiSuite{
+		Suite: livetest.Suite{
+			Model: googlegenai.ModelRef("googleai/"+flash, nil),
+			ReasoningModel: googlegenai.ModelRef("googleai/"+flash, &genai.GenerateContentConfig{
+				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
+			}),
+			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
+			ToolResponseMedia: true,
+			BadKeyPlugin:      &googlegenai.GoogleAI{APIKey: "invalid"},
+		},
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
+			return googlegenai.ModelRef("googleai/"+id, c)
+		},
+		flash: flash,
+	})
+}

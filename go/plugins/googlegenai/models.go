@@ -73,7 +73,12 @@ var (
 // config structs is expensive and every model of a modality advertises the
 // same read-only schema, so they are built once and shared.
 var (
-	geminiConfigSchema = configToMap(genai.GenerateContentConfig{})
+	geminiConfigSchema       = configToMap(genai.GenerateContentConfig{})
+	interactionsConfigSchema = func() map[string]any {
+		s := configToMap(genai.GenerateContentConfig{})
+		interactionsOverrides.Apply(s)
+		return s
+	}()
 	imagenConfigSchema = configToMap(genai.GenerateImagesConfig{})
 	veoConfigSchema    = configToMap(genai.GenerateVideosConfig{})
 )

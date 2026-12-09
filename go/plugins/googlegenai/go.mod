@@ -8,7 +8,7 @@ require (
 	github.com/genkit-ai/genkit-go/v2 v2.0.0-00010101000000-000000000000
 	github.com/google/go-cmp v0.7.0
 	github.com/invopop/jsonschema v0.14.0
-	google.golang.org/genai v1.57.0
+	google.golang.org/genai v1.79.1
 )
 
 require (

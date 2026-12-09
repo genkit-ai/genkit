@@ -108,6 +108,31 @@ var gccOverrides = schema.Overrides{
 	},
 }
 
+// interactionsOverrides hides, for models served through the Interactions
+// API, the [genai.GenerateContentConfig] fields that API cannot express. The
+// plugin rejects them by name when they are set; see
+// [unsupportedInteractionsField].
+var interactionsOverrides = schema.Overrides{
+	Hidden: []string{
+		"topK",
+		"presencePenalty",
+		"frequencyPenalty",
+		"responseLogprobs",
+		"logprobs",
+		"routingConfig",
+		"modelSelectionConfig",
+		"mediaResolution",
+		"audioTimestamp",
+		"enableEnhancedCivicAnswers",
+		"modelArmorConfig",
+		"generationOutputConfig",
+		"audioTranscriptionConfig",
+		"continuationToken",
+		"automaticContinuation",
+		"thinkingConfig.thinkingBudget",
+	},
+}
+
 // gicOverrides controls dev UI presentation of [genai.GenerateImagesConfig].
 var gicOverrides = schema.Overrides{
 	Descriptions: map[string]string{

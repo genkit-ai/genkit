@@ -75,8 +75,8 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 			if resp.Text() == "" {
 				t.Error("Text() is empty")
 			}
-			if c := firstCandidate(resp); c == nil || c.GroundingMetadata == nil {
-				t.Error("the response carries no grounding metadata, want the search it was grounded on")
+			if !groundedOnSearch(resp) {
+				t.Error("the response carries no grounding, want the search it was grounded on")
 			}
 		}},
 
@@ -201,6 +201,21 @@ func firstCandidate(resp *genkit.ModelResponse) *genai.Candidate {
 		return nil
 	}
 	return candidates[0]
+}
+
+// groundedOnSearch reports whether resp shows the Google Search it was
+// grounded on: grounding metadata on a generateContent candidate, or a search
+// result step in an Interactions reply.
+func groundedOnSearch(resp *genkit.ModelResponse) bool {
+	if c := firstCandidate(resp); c != nil && c.GroundingMetadata != nil {
+		return true
+	}
+	for _, p := range resp.Message.Content {
+		if step, ok := p.Custom["interactionStep"].(map[string]any); ok && step["type"] == "google_search_result" {
+			return true
+		}
+	}
+	return false
 }
 
 // wantMedia fails t unless resp carries a media part whose content type

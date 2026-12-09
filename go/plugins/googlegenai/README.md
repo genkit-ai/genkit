@@ -156,6 +156,47 @@ itself; use `Credentials` instead if you only need a different identity. Note
 that Vertex AI names its API versions differently: `VertexAI.APIVersion` takes
 `"v1"` or `"v1beta1"` (default `v1beta1`).
 
+### Interactions API
+
+Gemini models are served through the
+[Interactions API](https://ai.google.dev/gemini-api/docs/interactions) on both
+Google AI and Vertex AI. The models the Interactions API does not serve (older
+models such as `gemini-2.5-flash`, TTS models, Gemma models, tuned Vertex AI
+endpoints, and Gemini image models on Vertex AI) are served through
+generateContent. You configure every model with `genai.GenerateContentConfig`
+either way.
+
+The Interactions API cannot express some `GenerateContentConfig` fields:
+`TopK`, `CandidateCount` above 1, `PresencePenalty`, `FrequencyPenalty`,
+`ResponseLogprobs`, `Logprobs`, `ThinkingConfig.ThinkingBudget`,
+`MediaResolution`, and a few others. A request to an Interactions model that
+sets one fails with `INVALID_ARGUMENT` and names the field.
+
+To serve every model through generateContent, set `UseGenerateContent`. Do
+this when `BaseURL` points at a server that implements only generateContent:
+
+```go
+g, err := genkit.Init(ctx,
+    genkit.WithPlugins(&googlegenai.GoogleAI{
+        BaseURL:            "https://my-gateway.example.com",
+        UseGenerateContent: true,
+    }),
+)
+```
+
+Requests are stateless by default: Genkit sends the whole history each turn.
+Set `Store` in the config to let the server keep the conversation. The
+response message then carries the interaction ID in its `interactionId`
+metadata, and the next request sends only the messages after that message:
+
+```go
+resp, err := genkit.Generate(ctx, g,
+    genkit.WithModelName("googleai/gemini-3.8-flash"),
+    genkit.WithConfig(&genai.GenerateContentConfig{Store: genai.Ptr(true)}),
+    genkit.WithMessages(history...),
+)
+```
+
 ### Accessing the underlying client
 
 The plugin's `Client` method returns the `*genai.Client` it uses, so you can
@@ -308,7 +349,7 @@ The Gemini API relies on a specific subset of the OpenAPI 3.0 standard. When def
 
 Gemini 2.5 and newer models use an internal thinking process that improves reasoning for complex tasks.
 
-**Thinking Budget:**
+**Thinking Level:**
 
 ```go
 import "google.golang.org/genai"
@@ -318,12 +359,15 @@ resp, err := genkit.Generate(ctx, g,
     genkit.WithPrompt("what is heavier, one kilo of steel or one kilo of feathers"),
     genkit.WithConfig(&genai.GenerateContentConfig{
         ThinkingConfig: &genai.ThinkingConfig{
-            ThinkingBudget: genai.Ptr[int32](1024), // Number of thinking tokens
-            IncludeThoughts: true,                  // Include thought summaries
+            ThinkingLevel:   genai.ThinkingLevelLow, // How much the model thinks
+            IncludeThoughts: true,                   // Include thought summaries
         },
     }),
 )
 ```
+
+`ThinkingBudget` (a token count) works only on models served through
+generateContent, such as `gemini-2.5-flash`; see [Interactions API](#interactions-api).
 
 ### Context Caching
 
@@ -374,7 +418,9 @@ if err != nil {
 
 Content blocked by safety filters is not an error. A blocked response comes
 back with `FinishReason` set to `blocked`, an explanation in `FinishMessage`,
-and no content. The raw safety ratings and prompt feedback are available under
+and no content. For models served through the Interactions API, `resp.Custom`
+holds the raw `*interactions.Interaction`. For models served through
+generateContent, the raw safety ratings and prompt feedback are available under
 `resp.Custom["candidates"]` and `resp.Custom["promptFeedback"]`.
 
 ```go
@@ -433,7 +479,10 @@ resp, err := genkit.Generate(ctx, g,
 Enable Google Maps to provide location-aware responses.
 
 ```go
-import "google.golang.org/genai"
+import (
+    "google.golang.org/genai"
+    "google.golang.org/genai/interactions/models/interactions"
+)
 
 resp, err := genkit.Generate(ctx, g,
     genkit.WithModelName("googleai/gemini-flash-latest"),
@@ -457,11 +506,17 @@ resp, err := genkit.Generate(ctx, g,
     }),
 )
 
-// Access grounding metadata (e.g., for map widget)
-if custom, ok := resp.Custom["candidates"].([]*genai.Candidate); ok {
-    for _, cand := range custom {
-        if cand.GroundingMetadata != nil && cand.GroundingMetadata.GoogleMapsWidgetContextToken != "" {
-            fmt.Printf("Map Widget Token: %s\n", cand.GroundingMetadata.GoogleMapsWidgetContextToken)
+// Access the Maps results (e.g., for the map widget). Models served through
+// generateContent carry them in resp.Custom["candidates"] instead.
+if in, ok := resp.Custom.(*interactions.Interaction); ok {
+    for _, step := range in.Steps {
+        if step.GoogleMapsResultStep == nil {
+            continue
+        }
+        for _, r := range step.GoogleMapsResultStep.Result {
+            if r.WidgetContextToken != nil {
+                fmt.Printf("Map Widget Token: %s\n", *r.WidgetContextToken)
+            }
         }
     }
 }

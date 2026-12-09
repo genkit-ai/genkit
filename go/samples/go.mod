@@ -24,7 +24,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.46.0
 	go.opentelemetry.io/otel/sdk/log v0.22.0
 	go.opentelemetry.io/otel/sdk/metric v1.46.0
-	google.golang.org/genai v1.57.0
+	google.golang.org/genai v1.79.1
 )
 
 require (

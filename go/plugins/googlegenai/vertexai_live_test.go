@@ -121,3 +121,30 @@ func TestVertexAILive(t *testing.T) {
 		sayHello(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location, APIVersion: "v1"})
 	})
 }
+
+// TestVertexAIInteractionsLive runs the checklist against a model the
+// Interactions API serves on Vertex AI.
+func TestVertexAIInteractionsLive(t *testing.T) {
+	projectID := livetest.Env(t, "GOOGLE_CLOUD_PROJECT")
+	location := os.Getenv("GOOGLE_CLOUD_LOCATION")
+	if location == "" {
+		location = "global"
+	}
+	g := livetest.Init(t, &googlegenai.VertexAI{ProjectID: projectID, Location: location})
+
+	const flash = "gemini-3.8-flash"
+	runGenAI(t, g, genaiSuite{
+		Suite: livetest.Suite{
+			Model: googlegenai.ModelRef("vertexai/"+flash, nil),
+			ReasoningModel: googlegenai.ModelRef("vertexai/"+flash, &genai.GenerateContentConfig{
+				ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
+			}),
+			LimitConfig:       &genai.GenerateContentConfig{MaxOutputTokens: 16},
+			ToolResponseMedia: true,
+		},
+		ref: func(id string, c *genai.GenerateContentConfig) genkit.ModelRef {
+			return googlegenai.ModelRef("vertexai/"+id, c)
+		},
+		flash: flash,
+	})
+}

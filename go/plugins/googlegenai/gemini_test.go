@@ -1043,6 +1043,23 @@ func TestToGeminiPartCodeExecution(t *testing.T) {
 	}
 }
 
+// A history from an Interactions model goes to a generateContent model: the
+// steps the server ran itself are left out, and code execution goes as the
+// generateContent parts it also carries.
+func TestToGeminiPartsSkipsInteractionSteps(t *testing.T) {
+	search := genkit.NewCustomPart(map[string]any{interactionStepKey: map[string]any{"type": "google_search_call", "id": "s1"}})
+	code := newExecutableCodePart("python", "print(1)")
+	code.Custom[interactionStepKey] = map[string]any{"type": "code_execution_call", "id": "c1"}
+
+	got, err := toGeminiParts([]*genkit.Part{search, genkit.NewTextPart("found"), code})
+	if err != nil {
+		t.Fatalf("toGeminiParts() error = %v", err)
+	}
+	if len(got) != 2 || got[0].Text != "found" || got[1].ExecutableCode == nil {
+		t.Errorf("toGeminiParts() = %+v, want the text and the executable code", got)
+	}
+}
+
 // TestThoughtSignatureRoundTrip tests that thought signatures are properly preserved
 // when converting between Genkit and Gemini part formats.
 func TestThoughtSignatureRoundTrip(t *testing.T) {

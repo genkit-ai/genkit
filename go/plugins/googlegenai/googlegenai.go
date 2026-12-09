@@ -13,6 +13,16 @@
 // models resolve on demand as background models via [VideoModelRef] and
 // [genkit.GenerateOperation].
 //
+// Gemini models are served through the Interactions API
+// (https://ai.google.dev/gemini-api/docs/interactions) where it serves them,
+// and through generateContent otherwise. Set UseGenerateContent on the plugin
+// to serve every model through generateContent, for example behind a gateway
+// that implements only that API. Requests are stateless by default: the whole
+// history is sent each turn. With [genai.GenerateContentConfig.Store] set,
+// the server keeps the interaction, the response message carries its ID in
+// its "interactionId" metadata, and the next request sends only the messages
+// after that message.
+//
 // Example:
 //
 //	g, err := genkit.Init(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
@@ -89,6 +99,19 @@ type GoogleAI struct {
 	// wrapping its transport with otelhttp.NewTransport. Optional.
 	HTTPClient *http.Client
 
+	// UseGenerateContent serves every Gemini model through the
+	// generateContent API instead of the Interactions API. Set it when
+	// BaseURL points at a server that implements only generateContent, such
+	// as a gateway in front of another provider. Optional.
+	//
+	// Without it, Gemini models are served through the Interactions API,
+	// except those the Interactions API does not serve: older models, TTS
+	// models, and Gemma models. The config type is the same either way, but
+	// the Interactions API cannot express every [genai.GenerateContentConfig]
+	// field; a request that sets one of those (TopK, for example) fails with
+	// INVALID_ARGUMENT and names the field.
+	UseGenerateContent bool
+
 	// Models overrides what the plugin knows about a model, keyed by bare
 	// model ID (without the "googleai/" prefix; callers still reference the
 	// model as "googleai/<model-id>"). Every model the backend serves already
@@ -157,6 +180,13 @@ type VertexAI struct {
 	// client must handle authentication itself unless APIKey is configured.
 	// Mutually exclusive with Credentials. Optional.
 	HTTPClient *http.Client
+
+	// UseGenerateContent serves every Gemini model through the
+	// generateContent API instead of the Interactions API; see
+	// [GoogleAI.UseGenerateContent]. On Vertex AI, tuned model endpoints and
+	// Gemini image models are always served through generateContent.
+	// Optional.
+	UseGenerateContent bool
 
 	// Models overrides what the plugin knows about a model, keyed by bare
 	// model ID (without the "vertexai/" prefix; callers still reference the
