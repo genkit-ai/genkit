@@ -21,43 +21,61 @@ import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import { parsePositiveInt } from '../../utils/option-parsers.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
 
-export interface LogListOptions {
+export const LOG_LIST_JSON_FIELDS = [
+  'logId',
+  'traceId',
+  'spanId',
+  'timestamp',
+  'severityNumber',
+  'severityText',
+  'body',
+  'attributes',
+  'instrumentationLibrary',
+] as const;
+
+export interface LogListOptions extends JsonOutputOptions {
   limit: number;
   traceId?: string;
   spanId?: string;
   severity?: string;
   continuationToken?: string;
-  json?: boolean;
 }
 
 /**
  * Command to list logs. By default, logs are returned in reverse
  * chronological order.
  */
-export const logList = new Command('list')
-  .description('List logs in reverse chronological order')
-  .option(
-    '-l, --limit <number>',
-    'Limit the number of returned logs',
-    parsePositiveInt,
-    15
-  )
-  .option('--trace-id <id>', 'Filter by trace ID')
-  .option('--span-id <id>', 'Filter by span ID')
-  .option(
-    '--severity <level>',
-    'Filter to logs at this severity level and higher (e.g., info, warn, error)'
-  )
-  .option('--json', 'Output logs as a JSON array')
+export const logList = addJsonOutputOption(
+  new Command('list')
+    .description('List logs in reverse chronological order')
+    .option(
+      '-l, --limit <number>',
+      'Limit the number of returned logs',
+      parsePositiveInt,
+      15
+    )
+    .option('--trace-id <id>', 'Filter by trace ID')
+    .option('--span-id <id>', 'Filter by span ID')
+    .option(
+      '--severity <level>',
+      'Filter to logs at this severity level and higher (e.g., info, warn, error)'
+    ),
+  LOG_LIST_JSON_FIELDS
+)
   .option('--continuation-token <token>', 'Continuation token for pagination')
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit log list --limit 20',
       '$ genkit log list --trace-id <traceId> --severity warn',
-      '$ genkit log list --trace-id <traceId> --json',
+      '$ genkit log list --trace-id <traceId> --json --fields timestamp,severityText,body',
     ])
   )
   .action(async (options: LogListOptions) => {
@@ -100,7 +118,7 @@ export const logList = new Command('list')
 
         if (!response || !response.logs || response.logs.length === 0) {
           if (options.json) {
-            writeStdout('[]');
+            writeJsonOutput([], options);
           } else {
             writeStderr('No logs found.');
           }
@@ -110,7 +128,7 @@ export const logList = new Command('list')
         const logs = response.logs;
 
         if (options.json) {
-          writeStdout(JSON.stringify(logs, undefined, 2));
+          writeJsonOutput(logs, options);
         } else {
           writeStderr(
             `Found ${logs.length} log${logs.length === 1 ? '' : 's'}:\n`

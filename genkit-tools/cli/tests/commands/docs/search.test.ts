@@ -27,6 +27,8 @@ describe('docs search command', () => {
   beforeEach(() => {
     stdoutLines = [];
     stderrLines = [];
+    docsSearch.setOptionValue('json', undefined);
+    docsSearch.setOptionValue('fields', undefined);
     vi.spyOn(docsUtils, 'loadDocs').mockResolvedValue(SAMPLE_DOCS);
     vi.spyOn(outputUtils, 'writeStdout').mockImplementation((text = '') => {
       stdoutLines.push(text);
@@ -58,5 +60,48 @@ describe('docs search command', () => {
     await docsSearch.parseAsync(['node', 'search', 'Flows', 'python']);
     const output = stdoutLines.join('\n');
     expect(output).toContain('Path: python/flows.md');
+  });
+
+  it('outputs search results as JSON with optional field selection to stdout', async () => {
+    await docsSearch.parseAsync([
+      'node',
+      'search',
+      '--json',
+      'Flows',
+      'python',
+      '--fields',
+      'path,title,score',
+    ]);
+
+    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+      {
+        path: 'python/flows.md',
+        title: 'Defining Flows (Python)',
+        score: expect.any(Number),
+      },
+    ]);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('outputs an empty JSON array when no search results match under --json', async () => {
+    await docsSearch.parseAsync([
+      'node',
+      'search',
+      '--json',
+      'nonexistentterm',
+      'python',
+    ]);
+
+    expect(stdoutLines).toEqual(['[]']);
+    expect(stderrLines).toEqual([]);
+  });
+
+  it('rejects invalid --fields with the valid field schema', async () => {
+    const cmd = docsSearch
+      .exitOverride()
+      .configureOutput({ writeOut: () => {}, writeErr: () => {} });
+    await expect(
+      cmd.parseAsync(['node', 'search', 'Flows', '--json', '--fields', 'bad'])
+    ).rejects.toThrow(/Unknown JSON field: bad/);
   });
 });

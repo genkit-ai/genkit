@@ -23,23 +23,41 @@ import {
   loadDocs,
 } from '../../utils/docs.js';
 import { formatHelpSection } from '../../utils/help.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
 import { writeStderr, writeStdout } from '../../utils/output.js';
 
+export const DOCS_LIST_JSON_FIELDS = [
+  'path',
+  'title',
+  'description',
+  'lang',
+] as const;
+
+export type DocsListOptions = JsonOutputOptions;
+
 /** Command to list available Genkit documentation files. */
-export const docsList = new Command('list')
-  .description('List available Genkit documentation files')
-  .argument(
-    '[language]',
-    `Language to list docs for (${SUPPORTED_DOC_LANGUAGES.join(', ')}). Defaults to the auto-detected project language`
-  )
+export const docsList = addJsonOutputOption(
+  new Command('list')
+    .description('List available Genkit documentation files')
+    .argument(
+      '[language]',
+      `Language to list docs for (${SUPPORTED_DOC_LANGUAGES.join(', ')}). Defaults to the auto-detected project language`
+    ),
+  DOCS_LIST_JSON_FIELDS
+)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit docs list',
       '$ genkit docs list python',
+      '$ genkit docs list --json --fields path,title',
     ])
   )
-  .action(async (language) => {
+  .action(async (language: string | undefined, options: DocsListOptions) => {
     try {
       const documents = await loadDocs();
       const lang = language || detectProjectLanguage(await findProjectRoot());
@@ -48,7 +66,25 @@ export const docsList = new Command('list')
         .sort();
 
       if (fileList.length === 0) {
-        writeStderr(`No documentation found for language: ${lang}`);
+        if (options.json) {
+          writeJsonOutput([], options);
+        } else {
+          writeStderr(`No documentation found for language: ${lang}`);
+        }
+        return;
+      }
+
+      if (options.json) {
+        const items = fileList.map((file) => {
+          const doc = documents[file];
+          return {
+            path: file,
+            title: doc.title,
+            description: doc.description,
+            lang: doc.lang,
+          };
+        });
+        writeJsonOutput(items, options);
         return;
       }
 
