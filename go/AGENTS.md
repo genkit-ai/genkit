@@ -93,7 +93,7 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
 * **Public API only in plugins**: A plugin imports only exported core packages, never `internal/`. A helper that several plugins need goes into a public core package, or each plugin keeps its own copy.
 * **Run Linting**: Always run `go vet` on each module you change, from the `go/` directory.
 * **Format Code**: Run `bin/fmt` (which runs `go fmt`) to ensure code is formatted correctly.
-* **Pass All Tests**: Ensure all unit tests pass in each module you change (`go test ./... ./plugins/<name>/...`).
+* **Pass All Tests**: Ensure all unit tests pass in each module you change (`go test ./... ./plugins/<name>/...`). A change to the core module also runs `./tests/...`, which holds the core's SDK integration tests and static-analysis checks.
 * **Tidy Modules**: After changing imports, run `GOWORK=off go mod tidy` in each changed module. CI checks that each module builds on its own.
 * **Production Ready**: The objective is to produce production-grade code.
 * **Shift Left**: Employ a "shift left" strategy—catch errors early.
