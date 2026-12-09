@@ -20,8 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-
-	genkit "github.com/genkit-ai/genkit-go/v2"
 )
 
 var topLevelOpts = map[string]struct{}{
@@ -66,10 +64,6 @@ func (o *ollamaChatRequest) ApplyOptions(cfg any) error {
 		return o.applyGenerateContentConfig(config)
 	case map[string]any:
 		return o.applyMapAny(config)
-	case *genkit.GenerationCommonConfig:
-		return o.applyGenerationCommonConfig(config)
-	case genkit.GenerationCommonConfig:
-		return o.applyGenerationCommonConfig(&config)
 	default:
 		return fmt.Errorf("unexpected config type: %T", cfg)
 	}
@@ -122,32 +116,6 @@ func (o *ollamaChatRequest) applyGenerateContentConfig(cfg *GenerateContentConfi
 	}
 
 	return nil
-}
-
-func (o *ollamaChatRequest) applyGenerationCommonConfig(cfg *genkit.GenerationCommonConfig) error {
-	if cfg == nil {
-		return nil
-	}
-
-	m := make(map[string]any)
-
-	if cfg.MaxOutputTokens > 0 {
-		m["num_predict"] = cfg.MaxOutputTokens
-	}
-	if len(cfg.StopSequences) > 0 {
-		m["stop"] = cfg.StopSequences
-	}
-	if cfg.Temperature != 0 {
-		m["temperature"] = cfg.Temperature
-	}
-	if cfg.TopK > 0 {
-		m["top_k"] = cfg.TopK
-	}
-	if cfg.TopP > 0 {
-		m["top_p"] = cfg.TopP
-	}
-
-	return o.applyMapAny(m)
 }
 
 func (o *ollamaChatRequest) applyMapAny(m map[string]any) error {

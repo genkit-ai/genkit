@@ -418,10 +418,10 @@ if err != nil {
 
 Content blocked by safety filters is not an error. A blocked response comes
 back with `FinishReason` set to `blocked`, an explanation in `FinishMessage`,
-and no content. For models served through the Interactions API, `resp.Custom`
+and no content. For models served through the Interactions API, `resp.Raw`
 holds the raw `*interactions.Interaction`. For models served through
 generateContent, the raw safety ratings and prompt feedback are available under
-`resp.Custom["candidates"]` and `resp.Custom["promptFeedback"]`.
+`resp.Raw["candidates"]` and `resp.Raw["promptFeedback"]`.
 
 ```go
 if resp.FinishReason == genkit.FinishReasonBlocked {
@@ -507,8 +507,8 @@ resp, err := genkit.Generate(ctx, g,
 )
 
 // Access the Maps results (e.g., for the map widget). Models served through
-// generateContent carry them in resp.Custom["candidates"] instead.
-if in, ok := resp.Custom.(*interactions.Interaction); ok {
+// generateContent carry them in resp.Raw["candidates"] instead.
+if in, ok := resp.Raw.(*interactions.Interaction); ok {
     for _, step := range in.Steps {
         if step.GoogleMapsResultStep == nil {
             continue

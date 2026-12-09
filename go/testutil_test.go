@@ -108,6 +108,15 @@ func loopingToolModel(toolName string, turns int) func(context.Context, *ModelRe
 	}
 }
 
+type testGenConfig struct {
+	Version         string   `json:"version,omitempty"`
+	Temperature     float64  `json:"temperature,omitempty"`
+	MaxOutputTokens int      `json:"maxOutputTokens,omitempty"`
+	TopK            int      `json:"topK,omitempty"`
+	TopP            float64  `json:"topP,omitempty"`
+	StopSequences   []string `json:"stopSequences,omitempty"`
+}
+
 // echoModelHandler creates a handler that echoes back information about the request.
 // Useful for verifying that options are properly passed through.
 func echoModelHandler() func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
@@ -121,7 +130,7 @@ func echoModelHandler() func(ctx context.Context, req *ModelRequest, cb ModelStr
 
 		// Echo config if present
 		if req.Config != nil {
-			if cfg, ok := req.Config.(*GenerationCommonConfig); ok {
+			if cfg, ok := req.Config.(*testGenConfig); ok {
 				parts = append(parts, fmt.Sprintf("temp=%.1f", cfg.Temperature))
 			}
 		}

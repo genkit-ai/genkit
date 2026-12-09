@@ -195,8 +195,8 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 // firstCandidate returns the first raw candidate the plugin keeps on the
 // response, or nil.
 func firstCandidate(resp *genkit.ModelResponse) *genai.Candidate {
-	custom, _ := resp.Custom.(map[string]any)
-	candidates, _ := custom["candidates"].([]*genai.Candidate)
+	raw, _ := resp.Raw.(map[string]any)
+	candidates, _ := raw["candidates"].([]*genai.Candidate)
 	if len(candidates) == 0 {
 		return nil
 	}

@@ -195,7 +195,7 @@ func fromInteraction(in *gi.Interaction, steps []step) (*genkit.ModelResponse, e
 	r := &genkit.ModelResponse{
 		Message: msg,
 		Usage:   fromInteractionUsage(in.Usage),
-		Custom:  in,
+		Raw:     in,
 	}
 
 	switch in.Status {

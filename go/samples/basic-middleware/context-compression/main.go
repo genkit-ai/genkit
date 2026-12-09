@@ -171,8 +171,8 @@ func main() {
 			HistoryMessages: len(resp.History()),
 			ModelMessages:   len(lastView),
 		}
-		if custom, ok := resp.Custom.(map[string]any); ok {
-			result.Compression = custom["contextCompression"]
+		if raw, ok := resp.Raw.(map[string]any); ok {
+			result.Compression = raw["contextCompression"]
 		}
 		return result, nil
 	})

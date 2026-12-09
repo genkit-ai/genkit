@@ -87,9 +87,12 @@ func TestRequestConfigAttributes(t *testing.T) {
 			},
 		},
 		{
-			name:   "common config omits unset fields",
-			config: &genkit.GenerationCommonConfig{TopP: 0.5},
-			want:   map[string]any{genai.AttrRequestTopP: 0.5},
+			name: "struct config omits unset fields",
+			config: &struct {
+				Temperature float64 `json:"temperature,omitempty"`
+				TopP        float64 `json:"topP,omitempty"`
+			}{TopP: 0.5},
+			want: map[string]any{genai.AttrRequestTopP: 0.5},
 		},
 		{
 			// 2^53+1 is not representable as a float64.

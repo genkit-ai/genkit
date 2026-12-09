@@ -1268,6 +1268,10 @@ the interaction and continue it on the next turn.
 - **Generated struct fields follow Go initialism casing.**
   `GenerateActionOutputConfig.JsonSchema` is `JSONSchema`, `Media.Url` is `URL`,
   and `ResourcePart.Uri` is `URI`. JSON tags are unchanged.
+- **`genkit.GenerationCommonConfig` is removed.** Pass the model provider's
+  native config struct (for example `*genai.GenerateContentConfig`,
+  `*ollama.GenerateContentConfig`) or a `map[string]any` to `genkit.WithConfig`.
+- **`ModelResponse.Custom` is removed.** Read `ModelResponse.Raw` instead.
 
 ## Experimental packages are named after their import aliases
 

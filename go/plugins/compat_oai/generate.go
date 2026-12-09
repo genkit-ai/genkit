@@ -960,18 +960,17 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *genkit.ModelRe
 		resp.FinishMessage = message
 	}
 	if citations != nil || failure != nil {
-		custom, ok := resp.Custom.(map[string]any)
+		raw, ok := resp.Raw.(map[string]any)
 		if !ok {
-			custom = map[string]any{}
+			raw = map[string]any{}
 		}
 		if citations != nil {
-			custom["citations"] = citations
+			raw["citations"] = citations
 		}
 		if failure != nil {
-			custom["error"] = failure
+			raw["error"] = failure
 		}
-		resp.Custom = custom
-		resp.Raw = custom
+		resp.Raw = raw
 	}
 	resp.Request = req
 	return resp, nil
@@ -1356,11 +1355,7 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 	if failure != nil {
 		custom["error"] = failure
 	}
-	// Raw carries the same metadata as Custom, which is deprecated in favor of
-	// it: new fields are documented against Raw, and the readers of the older
-	// one keep working.
 	if len(custom) > 0 {
-		resp.Custom = custom
 		resp.Raw = custom
 	}
 

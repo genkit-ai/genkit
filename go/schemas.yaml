@@ -196,28 +196,6 @@ packages:
           output:
             doc: Output contains the structured output data from the tool.
 
-      GenerationCommonConfig:
-        doc: GenerationCommonConfig holds configuration parameters for model generation requests.
-        fields:
-          maxOutputTokens:
-            type: int
-            doc: MaxOutputTokens limits the maximum number of tokens generated in the response.
-          stopSequences:
-            doc: StopSequences specifies sequences that will cause generation to stop when encountered.
-          temperature:
-            doc: |-
-              Temperature controls randomness in generation. Higher values (e.g., 0.9) make output more random,
-              while lower values (e.g., 0.1) make it more deterministic. Typical range is 0.0 to 1.0.
-          topK:
-            type: int
-            doc: TopK limits sampling to the K most likely tokens at each step.
-          topP:
-            doc: TopP (nucleus sampling) limits sampling to tokens whose cumulative probability exceeds P.
-          version:
-            doc: |-
-              Version specifies a particular version of a model family,
-              e.g., "gemini-3.5-flash-001" for the "gemini-3.5-flash" family.
-
       GenerationUsage:
         doc: |-
           GenerationUsage provides information about resource consumption during generation.
@@ -310,11 +288,10 @@ packages:
 
       ModelResponse:
         doc: A ModelResponse is a model's response to a ModelRequest.
+        omit_fields: [custom]
         extra_fields:
           formatHandler: FormatHandler
         fields:
-          custom:
-            doc: "Custom contains model-specific extra information. Deprecated: use Raw instead."
           error:
             doc: |-
               Error is the structured failure information for a response that

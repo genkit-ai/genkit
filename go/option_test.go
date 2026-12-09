@@ -171,8 +171,8 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 	})
 
 	t.Run("config: last wins", func(t *testing.T) {
-		last := &GenerationCommonConfig{Temperature: 0.9}
-		g := applyGen(WithConfig(&GenerationCommonConfig{Temperature: 0.1}), WithConfig(last))
+		last := &testGenConfig{Temperature: 0.9}
+		g := applyGen(WithConfig(&testGenConfig{Temperature: 0.1}), WithConfig(last))
 		if g.Config != last {
 			t.Errorf("Config = %v, want %v", g.Config, last)
 		}
@@ -300,7 +300,7 @@ func TestGenerateOptionsComplete(t *testing.T) {
 	options := []GenerateOption{
 		WithModel(model),
 		WithMessages(NewUserTextMessage("message")),
-		WithConfig(&GenerationCommonConfig{Temperature: 0.7}),
+		WithConfig(&testGenConfig{Temperature: 0.7}),
 		WithTools(tool),
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
@@ -322,7 +322,7 @@ func TestGenerateOptionsComplete(t *testing.T) {
 	expected := &generateOptions{
 		commonGenOptions: commonGenOptions{
 			configOptions: configOptions{
-				Config: &GenerationCommonConfig{Temperature: 0.7},
+				Config: &testGenConfig{Temperature: 0.7},
 			},
 			Model:              model,
 			Tools:              []ToolArg{tool},
@@ -390,7 +390,7 @@ func TestPromptOptionsComplete(t *testing.T) {
 	options := []PromptOption{
 		WithModel(model),
 		WithMessages(NewUserTextMessage("message")),
-		WithConfig(&GenerationCommonConfig{Temperature: 0.7}),
+		WithConfig(&testGenConfig{Temperature: 0.7}),
 		WithTools(tool),
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
@@ -413,7 +413,7 @@ func TestPromptOptionsComplete(t *testing.T) {
 	expected := &promptOptions{
 		commonGenOptions: commonGenOptions{
 			configOptions: configOptions{
-				Config: &GenerationCommonConfig{Temperature: 0.7},
+				Config: &testGenConfig{Temperature: 0.7},
 			},
 			Model:              model,
 			Tools:              []ToolArg{tool},
@@ -483,7 +483,7 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 	options := []PromptExecuteOption{
 		WithModel(model),
 		WithMessages(NewUserTextMessage("message")),
-		WithConfig(&GenerationCommonConfig{Temperature: 0.7}),
+		WithConfig(&testGenConfig{Temperature: 0.7}),
 		WithTools(tool),
 		WithToolChoice(ToolChoiceAuto),
 		WithMaxTurns(3),
@@ -500,7 +500,7 @@ func TestPromptExecuteOptionsComplete(t *testing.T) {
 	expected := &promptExecutionOptions{
 		commonGenOptions: commonGenOptions{
 			configOptions: configOptions{
-				Config: &GenerationCommonConfig{Temperature: 0.7},
+				Config: &testGenConfig{Temperature: 0.7},
 			},
 			Model:              model,
 			Tools:              []ToolArg{tool},

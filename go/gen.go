@@ -142,26 +142,6 @@ type GenerateActionOutputConfig struct {
 	JSONSchema map[string]any `json:"jsonSchema,omitempty"`
 }
 
-// GenerationCommonConfig holds configuration parameters for model generation requests.
-type GenerationCommonConfig struct {
-	// API Key to use for the model call, overrides API key provided in plugin config.
-	APIKey string `json:"apiKey,omitempty"`
-	// MaxOutputTokens limits the maximum number of tokens generated in the response.
-	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
-	// StopSequences specifies sequences that will cause generation to stop when encountered.
-	StopSequences []string `json:"stopSequences,omitempty"`
-	// Temperature controls randomness in generation. Higher values (e.g., 0.9) make output more random,
-	// while lower values (e.g., 0.1) make it more deterministic. Typical range is 0.0 to 1.0.
-	Temperature float64 `json:"temperature,omitempty"`
-	// TopK limits sampling to the K most likely tokens at each step.
-	TopK int `json:"topK,omitempty"`
-	// TopP (nucleus sampling) limits sampling to tokens whose cumulative probability exceeds P.
-	TopP float64 `json:"topP,omitempty"`
-	// Version specifies a particular version of a model family,
-	// e.g., "gemini-3.5-flash-001" for the "gemini-3.5-flash" family.
-	Version string `json:"version,omitempty"`
-}
-
 // GenerationUsage provides information about resource consumption during generation.
 //
 // Token counts follow one convention whatever the provider reports:
@@ -323,8 +303,6 @@ type ModelRequest struct {
 
 // A ModelResponse is a model's response to a ModelRequest.
 type ModelResponse struct {
-	// Custom contains model-specific extra information. Deprecated: use Raw instead.
-	Custom any `json:"custom,omitempty"`
 	// Error is the structured failure information for a response that
 	// accompanies an error, set whenever FinishReason is [FinishReasonFailed] or
 	// [FinishReasonAborted]. It is the classified form of FinishMessage, so a

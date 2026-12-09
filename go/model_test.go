@@ -227,7 +227,7 @@ func TestValidateSupport(t *testing.T) {
 				Messages: []*Message{
 					NewUserTextMessage("hello"),
 				},
-				Config: &GenerationCommonConfig{Version: "v1"},
+				Config: &testGenConfig{Version: "v1"},
 			},
 			wantErr: false,
 		},
@@ -241,7 +241,7 @@ func TestValidateSupport(t *testing.T) {
 				Messages: []*Message{
 					NewUserTextMessage("hello"),
 				},
-				Config: &GenerationCommonConfig{Version: "v3"},
+				Config: &testGenConfig{Version: "v3"},
 			},
 			wantErr: true,
 		},
