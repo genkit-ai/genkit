@@ -83,4 +83,50 @@ maybeDescribe('OpenAI Responses API (live)', () => {
     },
     TIMEOUT
   );
+
+  it(
+    'streams a Responses-only model',
+    async () => {
+      const { stream, response } = ai.generateStream({
+        model: openAI.model(RESPONSES_ONLY),
+        prompt: 'Count from 1 to 5, comma separated.',
+        config,
+      });
+      const chunks: string[] = [];
+      for await (const chunk of stream) chunks.push(chunk.text);
+      const res = await response;
+      expect(chunks.filter(Boolean).length).toBeGreaterThan(1);
+      expect(chunks.join('')).toBe(res.text);
+      expect(sent[sent.length - 1].body.stream).toBe(true);
+    },
+    TIMEOUT
+  );
+
+  it(
+    'sends required on the first turn of the tool loop and auto after',
+    async () => {
+      const getWeather = ai.defineTool(
+        {
+          name: 'getWeather',
+          description: 'Returns the weather for a city.',
+          inputSchema: z.object({ city: z.string() }),
+        },
+        async ({ city }) => `Sunny, 21C in ${city}`
+      );
+      const start = sent.length;
+      await ai.generate({
+        model: openAI.model(RESPONSES_ONLY),
+        prompt: 'What is the weather in Paris? Use the tool.',
+        tools: [getWeather],
+        toolChoice: 'required',
+        maxTurns: 5,
+        config,
+      });
+      const turns = sent.slice(start).map((t) => t.body.tool_choice);
+      expect(turns[0]).toBe('required');
+      expect(turns.length).toBeGreaterThan(1);
+      expect(turns.slice(1).every((c) => c === 'auto')).toBe(true);
+    },
+    TIMEOUT
+  );
 });
