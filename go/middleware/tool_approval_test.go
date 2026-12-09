@@ -147,6 +147,41 @@ func TestToolApprovalInterruptsUnapprovedTools(t *testing.T) {
 	}
 }
 
+// TestToolApprovalAllowReadOnly pins that AllowReadOnly runs a tool whose
+// hints say it is read-only and still holds one that does not.
+func TestToolApprovalAllowReadOnly(t *testing.T) {
+	r := newTestRegistry(t)
+
+	m := defineToolModel(t, r, "test/twotools", twoToolModelHandler("lookup", "write"))
+	run := func(ctx context.Context, input struct {
+		V string `json:"v"`
+	}) (string, error) {
+		return "result:" + input.V, nil
+	}
+	lookup := registerTestTool(r, "lookup", "test tool", run, genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{ReadOnly: true}}))
+	write := registerTestTool(r, "write", "test tool", run, genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{Idempotent: true}}))
+
+	ta := &ToolApproval{AllowReadOnly: true}
+	registerTestMiddleware(r, "toolApproval", ta)
+
+	resp, err := genkit.Generate(ctx, r,
+		genkit.WithModel(m),
+		genkit.WithPrompt("go"),
+		genkit.WithTools(lookup, write),
+		genkit.WithUse(ta),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []string
+	for _, p := range resp.Interrupts() {
+		held = append(held, p.ToolRequest.Name)
+	}
+	if !slices.Equal(held, []string{"write"}) {
+		t.Errorf("held calls = %v, want only write", held)
+	}
+}
+
 // TestToolApprovalInterruptIsTracedOnce verifies the interrupt lands in the
 // trace as exactly one span named for the blocked tool. ToolApproval emits no
 // span of its own: the generate engine attributes a short-circuited tool call

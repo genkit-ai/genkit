@@ -18,8 +18,10 @@ package googlegenai
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -926,57 +928,137 @@ func TestValidToolName(t *testing.T) {
 	}
 }
 
-func TestToGeminiParts_MultipartToolResponse(t *testing.T) {
-	t.Run("ValidPartType", func(t *testing.T) {
-		// Create a tool response with both output and additional content (media)
-		toolResp := &genkit.ToolResponse{
-			Name:   "generateImage",
-			Output: map[string]any{"status": "success"},
-			Content: []*genkit.Part{
-				genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),
+func TestToGeminiPart_ToolResponseContent(t *testing.T) {
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	pngBytes, err := base64.StdEncoding.DecodeString(png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfBytes := []byte("%PDF-")
+
+	tests := []struct {
+		name      string
+		resp      *genkit.ToolResponse
+		wantResp  map[string]any
+		wantParts []*genai.FunctionResponsePart
+	}{
+		{
+			name:     "text without output",
+			resp:     &genkit.ToolResponse{Name: "search", Content: []*genkit.Part{genkit.NewTextPart("first"), genkit.NewTextPart("second")}},
+			wantResp: map[string]any{"name": "search", "text": "first\nsecond"},
+		},
+		{
+			name: "text next to a map output",
+			resp: &genkit.ToolResponse{
+				Name:    "search",
+				Output:  map[string]any{"status": "ok"},
+				Content: []*genkit.Part{genkit.NewTextPart("found it")},
 			},
-		}
-
-		// create a mock ToolResponsePart, setting "multipart" to true is required
-		part := genkit.NewToolResponsePart(toolResp)
-		part.Metadata = map[string]any{"multipart": true}
-
-		geminiParts, err := toGeminiParts([]*genkit.Part{part})
-		if err != nil {
-			t.Fatalf("toGeminiParts failed: %v", err)
-		}
-
-		// Expecting 1 part which contains the function response with internal parts
-		if len(geminiParts) != 1 {
-			t.Fatalf("expected 1 Gemini part, got %d", len(geminiParts))
-		}
-
-		if geminiParts[0].FunctionResponse == nil {
-			t.Error("expected first part to be FunctionResponse")
-		}
-		if geminiParts[0].FunctionResponse.Name != "generateImage" {
-			t.Errorf("expected function name 'generateImage', got %q", geminiParts[0].FunctionResponse.Name)
-		}
-	})
-
-	t.Run("UnsupportedPartType", func(t *testing.T) {
-		// Create a tool response with text content (unsupported for multipart)
-		toolResp := &genkit.ToolResponse{
-			Name:   "generateText",
-			Output: map[string]any{"status": "success"},
-			Content: []*genkit.Part{
-				genkit.NewTextPart("Generated text"),
+			wantResp: map[string]any{"status": "ok", "text": "found it"},
+		},
+		{
+			name: "map output with its own text key is wrapped",
+			resp: &genkit.ToolResponse{
+				Name:    "search",
+				Output:  map[string]any{"text": "mine"},
+				Content: []*genkit.Part{genkit.NewTextPart("folded")},
 			},
-		}
-
-		part := genkit.NewToolResponsePart(toolResp)
-		part.Metadata = map[string]any{"multipart": true}
-
-		_, err := toGeminiParts([]*genkit.Part{part})
-		if err == nil {
-			t.Fatal("expected error for unsupported text part in multipart response, got nil")
-		}
-	})
+			wantResp: map[string]any{"name": "search", "content": map[string]any{"text": "mine"}, "text": "folded"},
+		},
+		{
+			name: "text next to a scalar output",
+			resp: &genkit.ToolResponse{
+				Name:    "search",
+				Output:  "done",
+				Content: []*genkit.Part{genkit.NewTextPart("details")},
+			},
+			wantResp: map[string]any{"name": "search", "content": "done", "text": "details"},
+		},
+		{
+			name: "inline image goes to parts",
+			resp: &genkit.ToolResponse{
+				Name: "screenshot",
+				Content: []*genkit.Part{
+					genkit.NewTextPart("the screen"),
+					genkit.NewMediaPart("image/png", "data:image/png;base64,"+png),
+				},
+			},
+			wantResp:  map[string]any{"name": "screenshot", "text": "the screen"},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromBytes(pngBytes, "image/png")},
+		},
+		{
+			name: "image URL goes to parts as file data",
+			resp: &genkit.ToolResponse{
+				Name:    "logo",
+				Content: []*genkit.Part{genkit.NewMediaPart("image/png", "https://example.com/logo.png")},
+			},
+			wantResp:  map[string]any{"name": "logo"},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromURI("https://example.com/logo.png", "image/png")},
+		},
+		{
+			name: "resources, text data URLs and unsupported media fold into text",
+			resp: &genkit.ToolResponse{
+				Name: "files",
+				Content: []*genkit.Part{
+					genkit.NewResourcePart("demo://resource/1"),
+					genkit.NewMediaPart("text/plain", "data:text/plain,hello%20world"),
+					genkit.NewMediaPart("", "data:text/markdown;charset=utf-8;base64,"+base64.StdEncoding.EncodeToString([]byte("# title"))),
+					genkit.NewMediaPart("application/gzip", "data:application/gzip;base64,H4sI"),
+					genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,"+base64.StdEncoding.EncodeToString(pdfBytes)),
+				},
+			},
+			wantResp: map[string]any{
+				"name": "files",
+				"text": "Resource: demo://resource/1\nhello world\n# title\n[application/gzip content omitted: not supported by the model]",
+			},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromBytes(pdfBytes, "application/pdf")},
+		},
+		{
+			name: "CSV stays a document part",
+			resp: &genkit.ToolResponse{
+				Name:    "export",
+				Content: []*genkit.Part{genkit.NewMediaPart("text/csv", "data:text/csv,a%2Cb")},
+			},
+			wantResp:  map[string]any{"name": "export"},
+			wantParts: []*genai.FunctionResponsePart{genai.NewFunctionResponsePartFromBytes([]byte("a,b"), "text/csv")},
+		},
+		{
+			name: "structured data part folds into text as JSON",
+			resp: &genkit.ToolResponse{
+				Name:    "lookup",
+				Content: []*genkit.Part{genkit.NewDataPart(map[string]any{"id": 7})},
+			},
+			wantResp: map[string]any{"name": "lookup", "text": `{"id":7}`},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var output map[string]any
+			if m, ok := tc.resp.Output.(map[string]any); ok {
+				output = maps.Clone(m)
+			}
+			gp, err := toGeminiPart(genkit.NewToolResponsePart(tc.resp))
+			if err != nil {
+				t.Fatalf("toGeminiPart() error = %v", err)
+			}
+			fr := gp.FunctionResponse
+			if fr == nil {
+				t.Fatal("FunctionResponse = nil")
+			}
+			if fr.Name != tc.resp.Name {
+				t.Errorf("Name = %q, want %q", fr.Name, tc.resp.Name)
+			}
+			if !reflect.DeepEqual(fr.Response, tc.wantResp) {
+				t.Errorf("Response = %#v, want %#v", fr.Response, tc.wantResp)
+			}
+			if !reflect.DeepEqual(fr.Parts, tc.wantParts) {
+				t.Errorf("Parts = %#v, want %#v", fr.Parts, tc.wantParts)
+			}
+			if output != nil && !reflect.DeepEqual(tc.resp.Output, output) {
+				t.Errorf("tool output changed to %#v, want it left as %#v", tc.resp.Output, output)
+			}
+		})
+	}
 }
 
 func TestToGeminiParts_SimpleToolResponse(t *testing.T) {

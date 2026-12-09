@@ -47,6 +47,9 @@ func TestPluginLive(t *testing.T) {
 			// Chat completions read input_audio on the audio models only.
 			AudioModel:    openai.ModelRef("gpt-audio-1.5", nil),
 			DocumentModel: luna,
+			// Images a tool returns go in a user message after the tool
+			// messages.
+			ToolResponseMedia: true,
 			LimitConfig: &openaiGo.ChatCompletionNewParams{
 				MaxCompletionTokens: openaiGo.Int(16),
 			},

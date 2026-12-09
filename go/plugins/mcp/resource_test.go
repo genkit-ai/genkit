@@ -1,4 +1,4 @@
-// Copyright 2025 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -11,306 +11,231 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
 
 package mcp
 
 import (
-	"fmt"
+	"context"
+	"sync"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// TestMCPTemplateTranslation tests the translation of MCP ResourceTemplate
-// objects to Genkit genkit.Resource objects.
-//
-// This test validates:
-// 1. Template string extraction from MCP ResourceTemplate objects
-// 2. Working Genkit genkit.Resource objects
-// 3. URI pattern matching with extracted templates
-// 4. Variable extraction from matched URIs
-//
-// This translation step happens inside GetActiveResources()
-// when users fetch resources from MCP servers. If template extraction fails,
-// the resulting resources won't match any URIs and will be unusable.
-func TestMCPTemplateTranslation(t *testing.T) {
-	testCases := []struct {
-		name         string
-		templateURI  string
-		testURI      string
-		shouldMatch  bool
-		expectedVars map[string]string
-	}{
-		{
-			name:         "user profile template",
-			templateURI:  "user://profile/{id}",
-			testURI:      "user://profile/alice",
-			shouldMatch:  true,
-			expectedVars: map[string]string{"id": "alice"},
-		},
-		{
-			name:        "user profile no match",
-			templateURI: "user://profile/{id}",
-			testURI:     "api://different/path",
-			shouldMatch: false,
-		},
-		{
-			name:         "api service template",
-			templateURI:  "api://{service}/{version}",
-			testURI:      "api://users/v1",
-			shouldMatch:  true,
-			expectedVars: map[string]string{"service": "users", "version": "v1"},
-		},
+func TestClientResources(t *testing.T) {
+	ctx := context.Background()
+	c := connect(t)
+	resources, err := c.Resources(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Simulates what GetActiveResources() receives from MCP server
-			mcpTemplate := mcp.NewResourceTemplate(tc.templateURI, "test-resource")
-
-			if mcpTemplate.URITemplate != nil && mcpTemplate.URITemplate.Template != nil {
-				rawString := mcpTemplate.URITemplate.Template.Raw()
-				if rawString != tc.templateURI {
-					t.Errorf("Raw() extraction failed: expected %q, got %q", tc.templateURI, rawString)
-					t.Errorf("This indicates the MCP SDK Raw() method is broken!")
-				}
-			} else {
-				t.Fatal("URITemplate structure is nil - MCP SDK structure changed!")
-			}
-
-			// Create client for testing translation
-			client := &GenkitMCPClient{
-				options: MCPClientOptions{Name: "test-client"},
-			}
-
-			// Test the MCP → Genkit translation step
-			detachedResource, err := client.toGenkitResourceTemplate(mcpTemplate)
-			if err != nil {
-				t.Fatalf("MCP → Genkit translation failed: %v", err)
-			}
-
-			// Verify the translated resource can match URIs correctly
-			actualMatch := detachedResource.Matches(tc.testURI)
-			if actualMatch != tc.shouldMatch {
-				t.Errorf("Template matching failed: template %s vs URI %s: expected match=%v, got %v",
-					tc.templateURI, tc.testURI, tc.shouldMatch, actualMatch)
-				t.Errorf("This indicates template extraction or URI matching is broken!")
-			}
-
-			if tc.shouldMatch && tc.expectedVars != nil {
-				variables, err := detachedResource.ExtractVariables(tc.testURI)
-				if err != nil {
-					t.Errorf("Variable extraction failed after translation: %v", err)
-				}
-
-				for key, expectedValue := range tc.expectedVars {
-					if variables[key] != expectedValue {
-						t.Errorf("Variable %s: expected %s, got %s", key, expectedValue, variables[key])
-					}
-				}
-			}
-		})
+	var names []string
+	for _, r := range resources {
+		names = append(names, r.Name())
+	}
+	if len(names) != 2 || names[0] != "fx/readme" || names[1] != "fx/page" {
+		t.Errorf("resources = %v, want fx/readme and fx/page", names)
+	}
+	parts, err := c.ReadResource(ctx, "docs://pages/3")
+	if err != nil || len(parts) != 1 || parts[0].ContentType != "image/png" {
+		t.Errorf("ReadResource(page 3) = %v, %v; want an image", parts, err)
 	}
 }
 
-// TestMCPTemplateEdgeCases tests malformed inputs
-func TestMCPTemplateEdgeCases(t *testing.T) {
-	testCases := []struct {
-		name         string
-		templateURI  string
-		testURI      string
-		expectError  bool
-		expectMatch  bool
-		expectedVars map[string]string
-		description  string
-	}{
-		{
-			name:        "empty template",
-			templateURI: "",
-			testURI:     "user://profile/alice",
-			expectError: true,
-			description: "Should fail with empty template",
-		},
-		{
-			name:        "malformed template - missing closing brace",
-			templateURI: "user://profile/{id",
-			testURI:     "user://profile/alice",
-			expectError: true,
-			description: "Should fail with malformed template syntax",
-		},
-		{
-			name:        "malformed template - missing opening brace",
-			templateURI: "user://profile/id}",
-			testURI:     "user://profile/alice",
-			expectError: true,
-			description: "Should fail with malformed template syntax",
-		},
-		{
-			name:        "template with special characters",
-			templateURI: "api://v1/{resource-name}/data",
-			testURI:     "api://v1/user-profiles/data",
-			expectError: true, // MCP SDK rejects this template
-			description: "Should handle SDK template rejections gracefully",
-		},
-		{
-			name:         "template with encoded characters",
-			templateURI:  "file://docs/{filename}",
-			testURI:      "file://docs/hello%20world.pdf",
-			expectMatch:  true,
-			expectedVars: map[string]string{"filename": "hello world.pdf"},
-			description:  "URL decoding occurs during variable extraction",
-		},
-		{
-			name:         "URI with query parameters",
-			templateURI:  "api://search/{query}",
-			testURI:      "api://search/hello?limit=10&offset=0",
-			expectMatch:  true, // Query parameters are stripped before matching
-			expectedVars: map[string]string{"query": "hello"},
-			description:  "Query parameters are stripped, template matches path portion",
-		},
-		{
-			name:        "case sensitivity",
-			templateURI: "user://profile/{id}",
-			testURI:     "USER://PROFILE/ALICE",
-			expectMatch: false, // URI schemes are case-sensitive
-			description: "Should be case-sensitive for scheme",
-		},
-		{
-			name:         "multiple variables same pattern",
-			templateURI:  "api://{service}/{service}",
-			testURI:      "api://users/users",
-			expectMatch:  true,
-			expectedVars: map[string]string{"service": ""}, // BUG: Returns empty instead of "users"
-			description:  "Duplicate variable names have buggy behavior (should return 'users', not '')",
-		},
-		{
-			name:         "empty variable value",
-			templateURI:  "api://{service}/data",
-			testURI:      "api:///data", // Empty service name
-			expectMatch:  true,          // RFC 6570 allows empty variables
-			expectedVars: map[string]string{"service": ""},
-			description:  "Empty variable values are valid per RFC 6570",
-		},
-		{
-			name:        "nested path variables",
-			templateURI: "file:///{folder}/{subfolder}/{filename}",
-			testURI:     "file:///docs/api/readme.md",
-			expectMatch: true,
-			expectedVars: map[string]string{
-				"folder":    "docs",
-				"subfolder": "api",
-				"filename":  "readme.md",
-			},
-			description: "Should handle multiple path segments",
-		},
-		{
-			name:         "trailing slash in URI (common user issue)",
-			templateURI:  "api://users/{id}",
-			testURI:      "api://users/123/", // User adds trailing slash
-			expectMatch:  true,               // Fixed! Trailing slashes are now stripped
-			expectedVars: map[string]string{"id": "123"},
-			description:  "Trailing slashes are stripped for better UX",
-		},
-		{
-			name:         "URI with fragment (common in docs/web)",
-			templateURI:  "docs://page/{id}",
-			testURI:      "docs://page/intro#section1", // Common in documentation
-			expectMatch:  true,                         // Fixed! Fragments are now stripped
-			expectedVars: map[string]string{"id": "intro"},
-			description:  "URI fragments are stripped like query parameters",
-		},
-		{
-			name:         "file extension in template",
-			templateURI:  "file://docs/{filename}",
-			testURI:      "file://docs/README.md",
-			expectMatch:  true,
-			expectedVars: map[string]string{"filename": "README.md"},
-			description:  "File extensions should be captured in variables",
-		},
+func TestSubscribe(t *testing.T) {
+	ctx := context.Background()
+	srv := newFixtureServer()
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var (
+		mu      sync.Mutex
+		updates []string
+	)
+	unsubscribe, err := c.Subscribe(ctx, "docs://readme", func(ctx context.Context, uri string) {
+		mu.Lock()
+		updates = append(updates, uri)
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The client starts listening in the background, so the server notifies
+	// until the client has heard.
+	waitFor(t, func() bool {
+		if err := srv.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: "docs://readme"}); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return len(updates) > 0 && updates[0] == "docs://readme"
+	})
+	if err := unsubscribe(ctx); err != nil {
+		t.Errorf("unsubscribe: %v", err)
+	}
+	if err := unsubscribe(ctx); err != nil {
+		t.Errorf("second unsubscribe: %v", err)
+	}
+}
+
+func TestResourcesIgnoresTemplatesMethodNotFound(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "static-only", Version: "v1"}, nil)
+	srv.AddResource(&sdk.Resource{URI: "docs://a", Name: "a"}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: req.Params.URI, Text: "hi"}}}, nil
+	})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "resources/templates/list" {
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "not supported"}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "docs", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	res, err := c.Resources(ctx)
+	if err != nil {
+		t.Fatalf("Resources() = %v, want static resources even when templates are unsupported", err)
+	}
+	if len(res) != 1 || res[0].Name() != "docs/a" {
+		t.Errorf("Resources() = %v, want docs/a", res)
+	}
+}
+
+func TestSubscribeResubscribesAndUnsubscribeDoesNotDial(t *testing.T) {
+	ctx := context.Background()
+	srv := newFixtureServer()
+	tr, sessions, drop := servingDroppable(t, srv)
+	c, err := Connect(ctx, "fx", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var (
+		mu      sync.Mutex
+		updates []string
+	)
+	unsub, err := c.Subscribe(ctx, "docs://readme", func(ctx context.Context, uri string) {
+		mu.Lock()
+		updates = append(updates, uri)
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Handle empty template as special case
-			if tc.templateURI == "" {
-				client := &GenkitMCPClient{
-					options: MCPClientOptions{Name: "test-client"},
-				}
+	// Simulate connection loss; wait for client to drop session.
+	drop(0)
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.session == nil
+	})
 
-				mcpTemplate := mcp.NewResourceTemplate("", "test-resource")
-				_, err := client.toGenkitResourceTemplate(mcpTemplate)
+	// Reconnect on next use: subscription is restored automatically.
+	if _, err := c.ReadResource(ctx, "docs://readme"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		_ = srv.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: "docs://readme"})
+		mu.Lock()
+		defer mu.Unlock()
+		return len(updates) > 0
+	})
 
-				if tc.expectError && err == nil {
-					t.Error("Expected error for empty template, but got none")
-				}
-				if !tc.expectError && err != nil {
-					t.Errorf("Unexpected error: %v", err)
-				}
-				return
+	// Drop again, then unsubscribe: must NOT dial a 3rd session.
+	drop(1)
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.session == nil
+	})
+	if err := unsub(ctx); err != nil {
+		t.Errorf("unsubscribe after disconnect: %v", err)
+	}
+	if n := len(sessions()); n != 2 {
+		t.Errorf("unsubscribe dialed a new session: got %d sessions, want 2", n)
+	}
+}
+
+func TestResourcesSkipsMalformedRemoteEntries(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "quirky", Version: "v1"}, nil)
+	srv.AddResource(&sdk.Resource{URI: "docs://ok", Name: "ok", Title: "OK Doc", MIMEType: "text/plain"}, func(ctx context.Context, req *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+		return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: req.Params.URI, Text: "ok"}}}, nil
+	})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "resources/templates/list" {
+				return &sdk.ListResourceTemplatesResult{
+					ResourceTemplates: []*sdk.ResourceTemplate{
+						{URITemplate: "docs://{unclosed", Name: "bad"},
+						{URITemplate: "", Name: "empty"},
+						{URITemplate: "docs://good/{id}", Name: "good"},
+					},
+				}, nil
 			}
+			return next(ctx, method, req)
+		}
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "quirky", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
 
-			// Test template creation (may panic for malformed templates)
-			var mcpTemplate mcp.ResourceTemplate
-			var templateErr error
+	res, err := c.Resources(ctx)
+	if err != nil {
+		t.Fatalf("Resources() err = %v", err)
+	}
+	if len(res) != 2 || res[0].Name() != "quirky/ok" || res[1].Name() != "quirky/good" {
+		t.Fatalf("Resources() = %v, want quirky/ok and quirky/good", res)
+	}
+	meta, _ := res[0].Desc().Metadata["mcp"].(map[string]any)
+	if meta["title"] != "OK Doc" || meta["mimeType"] != "text/plain" {
+		t.Errorf("mcp metadata = %+v, want title and mimeType preserved", meta)
+	}
+}
 
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						templateErr = fmt.Errorf("template creation panicked: %v", r)
-					}
-				}()
-				mcpTemplate = mcp.NewResourceTemplate(tc.templateURI, "test-resource")
-			}()
+func TestPluginAsResourceSet(t *testing.T) {
+	ctx := context.Background()
+	tr, _ := serving(t, newFixtureServer())
+	plugin := &MCP{Servers: map[string]ServerConfig{
+		"fx": {Transport: tr},
+	}}
+	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
+	defer g.Close()
 
-			// Create client for testing translation
-			client := &GenkitMCPClient{
-				options: MCPClientOptions{Name: "test-client"},
-			}
-
-			// Test the MCP → Genkit translation step
-			var resource *genkit.Resource
-			var err error
-
-			if templateErr != nil {
-				err = templateErr
-			} else {
-				resource, err = client.toGenkitResourceTemplate(mcpTemplate)
-			}
-
-			if tc.expectError {
-				if err == nil {
-					t.Errorf("Expected error for %s, but got none", tc.description)
-				}
-				return
-			}
-
-			if err != nil {
-				t.Errorf("Unexpected error for %s: %v", tc.description, err)
-				return
-			}
-
-			// Test URI matching
-			actualMatch := resource.Matches(tc.testURI)
-			if actualMatch != tc.expectMatch {
-				t.Errorf("URI matching failed for %s: template %s vs URI %s: expected match=%v, got %v",
-					tc.description, tc.templateURI, tc.testURI, tc.expectMatch, actualMatch)
-			}
-
-			// Test variable extraction if match is expected
-			if tc.expectMatch && tc.expectedVars != nil {
-				variables, err := resource.ExtractVariables(tc.testURI)
-				if err != nil {
-					t.Errorf("Variable extraction failed for %s: %v", tc.description, err)
-					return
-				}
-
-				for key, expectedValue := range tc.expectedVars {
-					if variables[key] != expectedValue {
-						t.Errorf("Variable %s: expected %q, got %q", key, expectedValue, variables[key])
-					}
-				}
-			}
-		})
+	var sent string
+	genkit.DefineModel(g, "test/echo", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		sent = req.Messages[0].Text()
+		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
+	})
+	_, err := genkit.Generate(ctx, g,
+		genkit.WithModelName("test/echo"),
+		genkit.WithPromptParts(genkit.NewTextPart("Doc: "), genkit.NewResourcePart("docs://readme")),
+		genkit.WithResources(plugin),
+	)
+	if err != nil {
+		t.Fatalf("Generate with MCP plugin as ResourceSet failed: %v", err)
+	}
+	if sent != "Doc: Read me." {
+		t.Errorf("model got %q, want %q", sent, "Doc: Read me.")
 	}
 }

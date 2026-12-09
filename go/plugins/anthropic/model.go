@@ -596,7 +596,7 @@ func toAnthropicParts(parts []*genkit.Part) ([]anthropic.ContentBlockParamUnion,
 // Multipart tools return rich content parts alongside their structured output.
 // Anthropic exposes a single content array per tool_result rather than separate
 // fields, so the structured output is emitted as a leading text block and the
-// content parts follow as text, image, or document blocks.
+// content parts follow (see [toAnthropicToolResultContent]).
 func toAnthropicToolResultBlock(toolResp *genkit.ToolResponse, isError bool) (anthropic.ContentBlockParamUnion, error) {
 	if toolResp == nil {
 		return anthropic.ContentBlockParamUnion{}, status.Errorf(genkit.ErrInvalidPart, "tool response part carries no tool response")
@@ -637,32 +637,98 @@ func toAnthropicToolResultBlock(toolResp *genkit.ToolResponse, isError bool) (an
 }
 
 // toAnthropicToolResultContent translates a part of a multipart tool response
-// to a block accepted inside an Anthropic tool_result.
+// to a block accepted inside an Anthropic tool_result: text, image, or
+// document. Parts a tool_result cannot carry (audio, video, other files,
+// resources) become a short text note instead of failing the request, so the
+// model still learns what the tool returned.
 func toAnthropicToolResultContent(p *genkit.Part) (anthropic.ToolResultBlockParamContentUnion, error) {
 	switch {
+	case p == nil:
+		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(genkit.ErrInvalidPart, "nil part in tool response content")
 	case p.IsText():
-		return anthropic.ToolResultBlockParamContentUnion{
-			OfText: &anthropic.TextBlockParam{Text: p.Text},
-		}, nil
-	case p.IsMedia(), p.IsData():
-		kind := "media"
-		if p.IsData() {
-			kind = "data"
+		return toolResultText(p.Text), nil
+	case p.IsResource() && p.Resource != nil:
+		return toolResultText("Resource: " + p.Resource.Uri), nil
+	case p.IsMedia():
+		return toolResultMedia(p.ContentType, p.Text), nil
+	case p.IsData():
+		// A data part may hold a "data:" URL; any other payload goes as text.
+		s := p.DataString()
+		if strings.HasPrefix(s, "data:") {
+			return toolResultMedia(p.ContentType, s), nil
 		}
-		block, err := toAnthropicMediaBlock(p, kind)
+		return toolResultText(s), nil
+	}
+	// Any other kind goes as its JSON encoding, as in the JS plugin.
+	b, err := json.Marshal(p)
+	if err != nil {
+		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(genkit.ErrInvalidPart, "unable to encode tool response content part: %w", err)
+	}
+	return toolResultText(string(b)), nil
+}
+
+// toolResultMedia translates media at url, inline as a "data:" URL or remote,
+// to a tool_result block. contentType, when set, takes precedence over the
+// media type of a "data:" URL. A remote URL with no content type is sent as an
+// image, the only kind Anthropic fetches by URL without one.
+func toolResultMedia(contentType, url string) anthropic.ToolResultBlockParamContentUnion {
+	inline := strings.HasPrefix(url, "data:")
+	var data []byte
+	if inline {
+		urlType, d, err := genkit.ParseDataURL(url)
 		if err != nil {
-			return anthropic.ToolResultBlockParamContentUnion{}, err
+			return toolResultNote(contentType)
 		}
-		switch {
-		case block.OfImage != nil:
-			return anthropic.ToolResultBlockParamContentUnion{OfImage: block.OfImage}, nil
-		case block.OfDocument != nil:
-			return anthropic.ToolResultBlockParamContentUnion{OfDocument: block.OfDocument}, nil
+		data = d
+		if contentType == "" {
+			contentType = urlType
 		}
 	}
 
-	return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(genkit.ErrInvalidPart,
-		"unsupported part in tool response content: Anthropic tool results accept text, image, and document parts")
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	switch {
+	case mediaType == "application/pdf" && inline:
+		return anthropic.ToolResultBlockParamContentUnion{
+			OfDocument: anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(data)}).OfDocument,
+		}
+	case mediaType == "application/pdf":
+		return anthropic.ToolResultBlockParamContentUnion{
+			OfDocument: anthropic.NewDocumentBlock(anthropic.URLPDFSourceParam{URL: url}).OfDocument,
+		}
+	case toolResultImageTypes[mediaType] && inline:
+		return anthropic.ToolResultBlockParamContentUnion{
+			OfImage: anthropic.NewImageBlockBase64(mediaType, base64.StdEncoding.EncodeToString(data)).OfImage,
+		}
+	case toolResultImageTypes[mediaType], mediaType == "" && !inline:
+		return anthropic.ToolResultBlockParamContentUnion{
+			OfImage: anthropic.NewImageBlock(anthropic.URLImageSourceParam{URL: url}).OfImage,
+		}
+	case strings.HasPrefix(mediaType, "text/") && inline:
+		return toolResultText(string(data))
+	}
+	return toolResultNote(contentType)
+}
+
+// toolResultImageTypes are the image media types Anthropic accepts.
+var toolResultImageTypes = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+// toolResultNote stands in for tool response content of contentType that a
+// tool_result cannot carry. The wording matches the JS plugin.
+func toolResultNote(contentType string) anthropic.ToolResultBlockParamContentUnion {
+	if contentType == "" {
+		contentType = "media"
+	}
+	return toolResultText("[" + contentType + " content omitted: not supported by the model]")
+}
+
+func toolResultText(text string) anthropic.ToolResultBlockParamContentUnion {
+	return anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: text}}
 }
 
 // redactedThinkingKey names the custom part that carries a redacted_thinking

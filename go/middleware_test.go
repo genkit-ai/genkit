@@ -668,7 +668,7 @@ func TestMiddlewareToolSchemaNamesResolve(t *testing.T) {
 	}
 	var def *ToolDefinition
 	for _, td := range captured.Tools {
-		if td.Name == "mw/schemaTool" {
+		if td.Name == "schemaTool" {
 			def = td
 		}
 	}

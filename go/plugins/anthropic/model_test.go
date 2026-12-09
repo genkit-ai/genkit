@@ -530,24 +530,76 @@ func TestToAnthropicParts(t *testing.T) {
 			},
 		},
 		{
-			name: "tool response content with unsupported media type is rejected",
+			name: "tool response content of every kind is delivered",
 			parts: []*genkit.Part{
 				genkit.NewToolResponsePart(&genkit.ToolResponse{
-					Ref:     "ref1",
-					Content: []*genkit.Part{genkit.NewMediaPart("audio/mpeg", "data:audio/mpeg;base64,SUQzAw==")},
+					Ref:    "ref1",
+					Output: map[string]any{"status": "ok"},
+					Content: []*genkit.Part{
+						genkit.NewTextPart("caption"),
+						genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="),
+						genkit.NewMediaPart("", "data:application/pdf;base64,JVBERi0="),
+						genkit.NewMediaPart("text/plain", "data:text/plain;base64,aGVsbG8="),
+						genkit.NewMediaPart("text/csv", "data:text/csv,a%2Cb"),
+						genkit.NewMediaPart("audio/wav", "data:audio/wav;base64,UklG"),
+						genkit.NewMediaPart("video/mp4", "https://example.com/clip.mp4"),
+						genkit.NewMediaPart("image/svg+xml", "data:image/svg+xml;base64,PHN2Zz4="),
+						genkit.NewResourcePart("demo://resource/1"),
+						genkit.NewDataPart(map[string]any{"rows": 2}),
+						genkit.NewCustomPart(map[string]any{"k": "v"}),
+					},
 				}),
 			},
-			expectedErr: `unsupported media content type "audio/mpeg"`,
+			expected: toolResult("ref1",
+				toolResultText(`{"status":"ok"}`),
+				toolResultText("caption"),
+				anthropic.ToolResultBlockParamContentUnion{OfImage: anthropic.NewImageBlockBase64("image/png", "iVBORw0KGgo=").OfImage},
+				anthropic.ToolResultBlockParamContentUnion{OfDocument: anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: "JVBERi0="}).OfDocument},
+				toolResultText("hello"),
+				toolResultText("a,b"),
+				toolResultText("[audio/wav content omitted: not supported by the model]"),
+				toolResultText("[video/mp4 content omitted: not supported by the model]"),
+				toolResultText("[image/svg+xml content omitted: not supported by the model]"),
+				toolResultText("Resource: demo://resource/1"),
+				toolResultText(`{"rows":2}`),
+				toolResultText(`{"custom":{"k":"v"}}`),
+			),
 		},
 		{
-			name: "tool response content with unsupported part kind is rejected",
+			name: "content-only tool response with a remote image sends no output block",
 			parts: []*genkit.Part{
 				genkit.NewToolResponsePart(&genkit.ToolResponse{
 					Ref:     "ref1",
-					Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)},
+					Content: []*genkit.Part{genkit.NewMediaPart("image/png", "https://example.com/a.png")},
 				}),
 			},
-			expectedErr: "unsupported part in tool response content",
+			expected: toolResult("ref1",
+				anthropic.ToolResultBlockParamContentUnion{OfImage: anthropic.NewImageBlock(anthropic.URLImageSourceParam{URL: "https://example.com/a.png"}).OfImage},
+			),
+		},
+		{
+			name: "tool response content at remote URLs and in malformed data URLs",
+			parts: []*genkit.Part{
+				genkit.NewToolResponsePart(&genkit.ToolResponse{
+					Ref: "ref1",
+					Content: []*genkit.Part{
+						genkit.NewMediaPart("", "https://example.com/photo.jpg"),
+						genkit.NewMediaPart("application/pdf", "https://example.com/doc.pdf"),
+						genkit.NewMediaPart("text/plain", "https://example.com/notes.txt"),
+						genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,not base64!"),
+						genkit.NewMediaPart("image/png", "data:image/png;base64,%%%"),
+						{Kind: genkit.PartData, Data: "data:image/jpeg;base64,/9j/"},
+					},
+				}),
+			},
+			expected: toolResult("ref1",
+				anthropic.ToolResultBlockParamContentUnion{OfImage: anthropic.NewImageBlock(anthropic.URLImageSourceParam{URL: "https://example.com/photo.jpg"}).OfImage},
+				anthropic.ToolResultBlockParamContentUnion{OfDocument: anthropic.NewDocumentBlock(anthropic.URLPDFSourceParam{URL: "https://example.com/doc.pdf"}).OfDocument},
+				toolResultText("[text/plain content omitted: not supported by the model]"),
+				toolResultText("[application/pdf content omitted: not supported by the model]"),
+				toolResultText("[image/png content omitted: not supported by the model]"),
+				anthropic.ToolResultBlockParamContentUnion{OfImage: anthropic.NewImageBlockBase64("image/jpeg", "/9j/").OfImage},
+			),
 		},
 		{
 			// Only reachable by hand-constructing the part: unmarshaling never
@@ -564,7 +616,7 @@ func TestToAnthropicParts(t *testing.T) {
 					Content: []*genkit.Part{nil},
 				}),
 			},
-			expectedErr: "unsupported part in tool response content",
+			expectedErr: "nil part in tool response content",
 		},
 	}
 
@@ -579,6 +631,16 @@ func TestToAnthropicParts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// toolResult builds the tool_result block a non-error tool response with
+// content becomes.
+func toolResult(ref string, content ...anthropic.ToolResultBlockParamContentUnion) []anthropic.ContentBlockParamUnion {
+	return []anthropic.ContentBlockParamUnion{{OfToolResult: &anthropic.ToolResultBlockParam{
+		ToolUseID: ref,
+		IsError:   anthropic.Bool(false),
+		Content:   content,
+	}}}
 }
 
 func TestToAnthropicRequest(t *testing.T) {

@@ -745,6 +745,43 @@ These other changes make the action API smaller:
   that a dynamic plugin has not loaded yet. `genkit.LookupAction` with a key
   from `genkit.KeyFromName` finds only actions that are registered already.
 
+## Resources use split static/template constructors and functional options
+
+`ai.ResourceOptions` is removed. Static URI resources and URI template
+resources have distinct constructors taking variadic `genkit.ResourceOption`
+arguments (`genkit.WithDescription`, `genkit.WithMetadata`), matching tools and prompts:
+
+```go
+// v1
+genkit.DefineResource(g, "about", &ai.ResourceOptions{
+	URI:         "app://about",
+	Description: "About this app.",
+}, fn)
+genkit.DefineResource(g, "page", &ai.ResourceOptions{
+	Template: "app://pages/{id}",
+}, fn)
+
+// v2
+genkit.DefineResource(g, "about", "app://about", fn, genkit.WithDescription("About this app."))
+genkit.DefineResourceTemplate(g, "page", "app://pages/{id}", fn)
+```
+
+Other resource changes:
+
+- `genkit.FindMatchingResource` returns `*genkit.Resource` (`nil` when none
+  matches) instead of `(*ai.Resource, *ai.ResourceInput, error)`, because
+  `(*genkit.Resource).Execute` now validates the URI and extracts template
+  variables automatically.
+- `(*genkit.Resource).ExtractVariables` returns `(map[string]string, bool)` instead
+  of `(map[string]string, error)`.
+- `genkit.LookupResource` is added, `genkit.ListResources` returns resources
+  sorted by name, and `*genkit.Resource` exposes `URI()`, `Template()`, and
+  `Description()`.
+- `genkit.WithResources` accepts `...genkit.ResourceArg` (`*genkit.Resource`,
+  `genkit.ResourceName`, or `genkit.ResourceSet`), and works across `Generate`,
+  `GenerateWithRequest`, `DefinePrompt`, and `Prompt.Execute`.
+- Missing resources report `genkit.ErrResourceNotFound` (`status.ErrNotFound`).
+
 ## Flow steps take a context, and `FlowStreamValue` replaces `StreamingFlowValue`
 
 `genkit.Run` passes the step's context to the function, and
@@ -1307,3 +1344,98 @@ genkit.DefineStreamingFlow(g, "countdown",
 ```
 
 `genkitx.StreamingFunc` is removed with it.
+
+## Models see tool names without their provider prefix
+
+A tool whose name has a provider prefix, such as `myplugin/search`, reaches
+the model as `search`, as in Genkit JS: Gemini, OpenAI, and Anthropic reject
+`/` in function names. Only the model call is translated. The tool keeps its
+full name everywhere else: in the response's history, in interrupts, and in
+middleware. A tool whose bare name would collide with another tool's keeps its
+full name.
+
+If a model fake, or a model's own middleware, checks the tool names in a
+request, expect the bare names there. A `WrapModel` hook of `genkit.WithUse`
+middleware runs outside the translation and sees the full names.
+
+## Tool actions advertise their declared output, and tools take metadata
+
+A tool's action has the tool's declared output schema as its output schema,
+the schema of the `output` field of the tool response it returns, as in Genkit
+JS and Dart. It used to have the schema of the whole response, and the
+declared schema was in the `originalOutputSchema` metadata key, which is gone.
+The Dev UI shows the declared schema. A `tool.v2` action's output is not
+validated against its output schema.
+
+`genkit.WithMetadata` is also a tool option. The metadata is on the tool's action
+and on its `ToolDefinition.Metadata`, where middleware can read it.
+
+## Model plugins deliver the content of tool responses
+
+Each model plugin of this repository delivers `ToolResponse.Content`, the
+content parts a tool returns with `tool.AttachParts` or that an MCP tool
+returns, in the way its API allows, as in Genkit JS. Before, Gemini failed on
+text parts, and OpenAI-compatible models and Ollama dropped the content.
+
+- **Gemini**: media that function responses accept goes in their parts; text,
+  resources, and other media are added to the JSON response under `"text"`. A
+  nil output no longer sends `"content": null`.
+- **Anthropic**: text, images, and PDFs go in the `tool_result`; audio, video,
+  resources, and other files become text notes instead of failing the request.
+- **OpenAI-compatible models and Ollama**: text is added to the tool message,
+  and media goes in a user message right after the tool messages, or becomes a
+  note for a model without media support. A string output is sent as it is,
+  not as JSON. Ollama sends each tool response as its own tool message, with
+  the tool's name.
+
+For a model plugin from elsewhere that does not deliver content, add
+`genkit.WithUse(&middleware.FoldToolResponseContent{})`. It adds text to the
+output and sends media in a user message.
+
+## Plugins are shut down with Genkit
+
+`Genkit.Shutdown` and `Genkit.Close` call `Shutdown(ctx)`, or `Close()`, on
+each initialized plugin that has one, in the reverse of the order they were
+initialized in, and so does an `Init` that fails after a plugin initialized. A
+plugin whose `Init` fails is not shut down; it releases what it started before
+it returns the error.
+
+## The MCP plugin is rebuilt on the official MCP SDK
+
+`plugins/mcp` is built on
+[`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk)
+instead of `github.com/mark3labs/mcp-go`, and its API is new.
+
+| v1 | v2 |
+| --- | --- |
+| `mcp.NewGenkitMCPClient(mcp.MCPClientOptions{Name: "fs", Stdio: &mcp.StdioConfig{...}})` | `mcp.Connect(ctx, "fs", mcp.Stdio(command, args...))` |
+| `StreamableHTTP: &mcp.StreamableHTTPConfig{BaseURL: url, Headers: h}` | `mcp.HTTP(url, mcp.WithHeader(k, v))` |
+| `SSE: &mcp.SSEConfig{BaseURL: url}` | `mcp.SSE(url)` |
+| `client.GetActiveTools(ctx, g)`, then `ai.WithTools(tools...)` | `genkit.WithTools(client)`: a client is a `genkit.Toolset` |
+| `client.GetPrompt(ctx, g, name, args)` | `client.GetPrompt(ctx, name, args)` returns the messages; `client.PromptMessages(name)` renders it on each execution |
+| `client.GetActiveResources(ctx)` | `genkit.WithResources(client)` (a client is a `genkit.ResourceSet`), or `client.Resources(ctx)` |
+| `client.Disconnect()` | `client.Close()` |
+| `mcp.NewMCPHost(g, mcp.MCPHostOptions{MCPServers: ...})` | the `mcp.MCP` plugin, with `Servers` |
+| `host.Connect`, `host.Disconnect` | `(*mcp.MCP).Connect`, `(*mcp.MCP).Disconnect` |
+| `host.GetActiveTools(ctx, g)` | `genkit.WithTools(mcpPlugin)`, `genkit.WithTools(mcp.LookupClient(g, name))`, or `genkit.ToolName("mcp/<server>_<tool>")` |
+| `mcp.NewMCPServer(g, mcp.MCPServerOptions{Name: n})` | `mcp.NewServer(g, n, mcp.ExposeTools(...))` |
+| `server.ServeStdio()` | `server.ServeStdio(ctx)` |
+| `server.GetServer()` wrapped in an mcp-go HTTP server | `server.Handler(nil)` (stateless Streamable HTTP by default) |
+
+Behavior changes:
+
+- `Connect` fails when the server cannot be started or reached, instead of
+  returning a client that fails later. Use `NewClient` (or `ServerConfig.Lazy` /
+  `ServerConfig.Optional` on the plugin) to defer or tolerate unavailable
+  servers.
+- Tool names are `<server>_<tool>`, made safe for every model provider.
+- A tool's result reaches the model as content parts, one for each block of
+  the result, with no output, as in Genkit JS. It is not the JSON of the
+  whole MCP result. `mcp.WithToolResult(mcp.StructuredResult)` gives the
+  structured content as the output, and `mcp.WithToolResult(mcp.RawResult)`
+  keeps the old shape. An error result reaches the model as a tool failure.
+- An MCP server exposes only what its `Expose*` options name, instead of every
+  registered tool and resource. `mcp.ExposeAll()` exposes everything
+  registered.
+- A Genkit tool's error reaches MCP clients as an error result
+  (`isError: true`), not a protocol error.

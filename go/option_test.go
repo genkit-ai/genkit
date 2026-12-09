@@ -117,10 +117,10 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 
 	t.Run("resources append", func(t *testing.T) {
 		res := func(name string) *Resource {
-			return NewResource(name, &ResourceOptions{URI: "res://" + name},
+			return NewResource(name, "res://"+name,
 				func(context.Context, *ResourceInput) (*ResourceOutput, error) { return nil, nil })
 		}
-		g := applyGen(WithResources(res("a")), WithResources(res("b"), res("c")))
+		g := applyGen(WithResources(res("a")), WithResources(res("b"), ResourceName("c")))
 		if len(g.Resources) != 3 {
 			t.Errorf("len(Resources) = %d, want 3", len(g.Resources))
 		}

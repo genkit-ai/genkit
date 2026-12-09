@@ -228,6 +228,14 @@ Anthropic's compatible endpoint does with files and audio:
 p.openAICompatible.MediaTypes = []string{"image/*", "application/pdf"}
 ```
 
+A tool message carries only text, so a tool response's content is split. Its
+text parts follow the output in the tool message. Images, inline PDFs, and
+inline WAV or MP3 audio go in one user message after the tool messages, which
+stay together right after the assistant message that made the calls. Media
+the model cannot read, by its `Supports.Media` or the provider's
+`MediaTypes`, and media of any other kind become a text note in the tool
+message instead of failing the request.
+
 A provider whose request schema is closed to fields it does not declare, as
 Mistral's is, rejects two things the base plugin otherwise sends. Every
 streaming request asks for usage through `stream_options`; set

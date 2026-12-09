@@ -798,31 +798,9 @@ func toGeminiPart(p *genkit.Part) (*genai.Part, error) {
 		}
 		gp = genai.NewPartFromBytes(data, contentType)
 	case p.IsToolResponse():
-		toolResp := p.ToolResponse
-		var output map[string]any
-		if m, ok := toolResp.Output.(map[string]any); ok {
-			output = m
-		} else {
-			output = map[string]any{
-				"name":    toolResp.Name,
-				"content": toolResp.Output,
-			}
-		}
-		var isMultipart bool
-		if multiPart, ok := p.Metadata["multipart"].(bool); ok {
-			isMultipart = multiPart
-		}
-		if len(toolResp.Content) > 0 {
-			isMultipart = true
-		}
-		if isMultipart {
-			toolRespParts, err := toGeminiFunctionResponsePart(toolResp.Content)
-			if err != nil {
-				return nil, err
-			}
-			gp = genai.NewPartFromFunctionResponseWithParts(toolResp.Name, output, toolRespParts)
-		} else {
-			gp = genai.NewPartFromFunctionResponse(toolResp.Name, output)
+		var err error
+		if gp, err = toGeminiFunctionResponse(p.ToolResponse); err != nil {
+			return nil, err
 		}
 	case p.IsToolRequest():
 		toolReq := p.ToolRequest

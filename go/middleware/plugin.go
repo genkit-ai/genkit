@@ -41,5 +41,6 @@ func (p *Middleware) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc,
 		genkit.NewMiddleware("Expose a local library of skills as loadable system instructions", Skills{}),
 		genkit.NewMiddleware("Grant the model file access scoped to a directory", Filesystem{}),
 		genkit.NewMiddleware("Download HTTP(S) media URLs and inline them before each model call", DownloadRequestMedia{}),
+		genkit.NewMiddleware("Fold tool response content into the output and a user message, for models that do not deliver it", FoldToolResponseContent{}),
 	}, nil
 }

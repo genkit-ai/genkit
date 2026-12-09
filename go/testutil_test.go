@@ -473,8 +473,14 @@ func newMultipartTool[In any](name, description string, fn func(context.Context,
 	}, opts...)
 }
 
-func defineResource(r *Genkit, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
-	res := NewResource(name, opts, fn)
+func defineResource(r *Genkit, name, uri string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+	res := NewResource(name, uri, fn, opts...)
+	registerAction(r, res)
+	return res
+}
+
+func defineResourceTemplate(r *Genkit, name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+	res := NewResourceTemplate(name, template, fn, opts...)
 	registerAction(r, res)
 	return res
 }

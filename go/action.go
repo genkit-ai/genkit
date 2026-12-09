@@ -147,7 +147,9 @@ type ActionOptions struct {
 	Metadata map[string]any
 	// InputSchema is the JSON schema for the action's input. Inferred from In if nil.
 	InputSchema map[string]any
-	// OutputSchema is the JSON schema for the action's output. Inferred from Out if nil.
+	// OutputSchema is the JSON schema for the action's output. Inferred from
+	// Out if nil, except for a tool.v2 action: its output schema describes
+	// the "output" field of the tool response it returns, and nil means none.
 	OutputSchema map[string]any
 	// StreamSchema is the JSON schema for outgoing stream chunks. Inferred
 	// from Stream if nil; when nil, non-streaming actions advertise none. An
@@ -198,6 +200,15 @@ func newAction[In, Out, Stream any](atype ActionType, name string, opts *ActionO
 		}
 	}
 
+	// A tool.v2 action returns the multipart tool-response envelope, and its
+	// output schema is the tool's declared output, the envelope's "output"
+	// field, as in the JS and Dart runtimes. So the schema is never inferred
+	// from Out (see validateOutput).
+	outputSchema := opts.OutputSchema
+	if atype != ActionTypeToolV2 {
+		outputSchema = schemaFor[Out](outputSchema, false)
+	}
+
 	a := &Action[In, Out, Stream]{
 		desc: &ActionDesc{
 			Type:         atype,
@@ -205,7 +216,7 @@ func newAction[In, Out, Stream any](atype ActionType, name string, opts *ActionO
 			Name:         name,
 			Description:  description,
 			InputSchema:  schemaFor[In](opts.InputSchema, false),
-			OutputSchema: schemaFor[Out](opts.OutputSchema, false),
+			OutputSchema: outputSchema,
 			// Stream is struct{} for non-streaming actions; inferring a schema
 			// from the sentinel would make every action advertise a bogus
 			// streamSchema.
@@ -347,8 +358,13 @@ func (a *Action[In, Out, Stream]) resolveOutputSchema() (map[string]any, error) 
 }
 
 // validateOutput checks a final output value against the resolved output
-// schema.
+// schema. The output schema of a tool.v2 action describes only the "output"
+// field of the envelope the action returns, and the tool's own types decide
+// that field, so a tool's output is not checked.
 func (a *Action[In, Out, Stream]) validateOutput(out Out, schema map[string]any) error {
+	if a.desc.Type == ActionTypeToolV2 {
+		return nil
+	}
 	if err := base.ValidateValue(out, schema); err != nil {
 		return status.Errorf(status.ErrInvalidOutput, "invalid output from action %q: %w", a.desc.Key, err)
 	}

@@ -235,6 +235,7 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *genk
 		timeout:       o.Timeout,
 		client:        o.client,
 		headers:       o.headers,
+		media:         meta.Supports != nil && meta.Supports.Media,
 	}
 	return genkit.DefineModel(g, genkit.NewName(provider, model.Name), meta, gen.generateAny)
 }
@@ -262,6 +263,9 @@ type generator struct {
 	timeout       int
 	client        *http.Client
 	headers       http.Header
+	// media reports whether the model reads images, which decides whether
+	// the images a tool returns are sent to it or described in a note.
+	media bool
 }
 
 type ollamaMessage struct {
@@ -270,6 +274,8 @@ type ollamaMessage struct {
 	Images    []string         `json:"images,omitempty"`
 	ToolCalls []ollamaToolCall `json:"tool_calls,omitempty"`
 	Thinking  string           `json:"thinking,omitempty"`
+	// ToolName names the tool whose result a tool message carries.
+	ToolName string `json:"tool_name,omitempty"`
 }
 
 // ThinkOption controls thinking/reasoning behavior for models that support it.
@@ -572,6 +578,7 @@ func (o *Ollama) newModel(name string, opts genkit.ModelOptions) *genkit.Model {
 		timeout:       o.Timeout,
 		client:        o.client,
 		headers:       o.headers,
+		media:         meta.Supports != nil && meta.Supports.Media,
 	}
 	return genkit.NewModel(genkit.NewName(provider, name), meta, gen.generateAny)
 }
@@ -689,6 +696,14 @@ func (g *generator) generate(ctx context.Context, input *genkit.ModelRequest, cb
 		var messages []*ollamaMessage
 		// Translate all messages to ollama message format.
 		for _, m := range input.Messages {
+			if m.Role == genkit.RoleTool && slices.ContainsFunc(m.Content, (*genkit.Part).IsToolResponse) {
+				tm, err := toolMessages(m.Content, g.media)
+				if err != nil {
+					return nil, fmt.Errorf("failed to convert tool responses: %v", err)
+				}
+				messages = append(messages, tm...)
+				continue
+			}
 			message, err := convertParts(m.Role, m.Content)
 			if err != nil {
 				return nil, fmt.Errorf("failed to convert message parts: %v", err)
@@ -863,12 +878,11 @@ func convertParts(role genkit.Role, parts []*genkit.Part) (*ollamaMessage, error
 				},
 			})
 		} else if part.IsToolResponse() {
-			toolResp := part.ToolResponse
-			outputJSON, err := json.Marshal(toolResp.Output)
+			output, err := toolOutputText(part.ToolResponse.Output)
 			if err != nil {
-				return nil, fmt.Errorf("failed to marshal tool response: %v", err)
+				return nil, err
 			}
-			contentBuilder.WriteString(string(outputJSON))
+			contentBuilder.WriteString(output)
 		} else if part.IsReasoning() {
 			contentBuilder.WriteString(part.Text)
 		} else {
@@ -884,6 +898,95 @@ func convertParts(role genkit.Role, parts []*genkit.Part) (*ollamaMessage, error
 		message.Images = images
 	}
 	return message, nil
+}
+
+// toolMessages converts the tool responses among parts to one tool message
+// each, named for its tool. A tool message carries only text, so a
+// response's text content follows its output, and the inline images it
+// returns go in one user message after the tool messages when media, the
+// model's support for images, is set. Any other content is described in a
+// note. A response whose output is nil but whose content
+// says something sends no output, rather than a "null" ahead of what the
+// tool returned.
+func toolMessages(parts []*genkit.Part, media bool) ([]*ollamaMessage, error) {
+	var messages []*ollamaMessage
+	var images []string
+	for _, p := range parts {
+		if !p.IsToolResponse() {
+			continue
+		}
+		resp := p.ToolResponse
+		var text []string
+		for _, c := range resp.Content {
+			switch {
+			case c == nil:
+			case c.IsText():
+				text = append(text, c.Text)
+			case c.IsMedia():
+				if image, ok := ollamaImage(c); ok && media {
+					images = append(images, image)
+				} else {
+					text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(mediaType(c), "media")))
+				}
+			case c.IsResource() && c.Resource != nil:
+				text = append(text, "Resource: "+c.Resource.Uri)
+			case c.IsData():
+				text = append(text, c.DataString())
+			default:
+				b, err := json.Marshal(c)
+				if err != nil {
+					return nil, fmt.Errorf("failed to marshal tool response content: %v", err)
+				}
+				text = append(text, string(b))
+			}
+		}
+		if resp.Output != nil || len(text) == 0 {
+			output, err := toolOutputText(resp.Output)
+			if err != nil {
+				return nil, err
+			}
+			text = slices.Insert(text, 0, output)
+		}
+		messages = append(messages, &ollamaMessage{
+			Role:     roleMapping[genkit.RoleTool],
+			Content:  strings.Join(text, "\n\n"),
+			ToolName: resp.Name,
+		})
+	}
+	if len(images) > 0 {
+		messages = append(messages, &ollamaMessage{
+			Role:    roleMapping[genkit.RoleUser],
+			Content: "Images returned by the tool calls above:",
+			Images:  images,
+		})
+	}
+	return messages, nil
+}
+
+// ollamaImage returns the base64 data of an inline image, the form Ollama
+// takes images in, and false for any other media.
+func ollamaImage(p *genkit.Part) (string, bool) {
+	if !strings.HasPrefix(p.Text, "data:") || !strings.HasPrefix(mediaType(p), "image/") {
+		return "", false
+	}
+	_, data, err := p.InlineData()
+	if err != nil {
+		return "", false
+	}
+	return base64.StdEncoding.EncodeToString(data), true
+}
+
+// mediaType returns a media part's type, lowercased and without parameters:
+// the declared content type, or else the one its data URI names.
+func mediaType(p *genkit.Part) string {
+	contentType := p.ContentType
+	if contentType == "" {
+		if rest, ok := strings.CutPrefix(p.Text, "data:"); ok {
+			contentType, _, _ = strings.Cut(rest, ",")
+		}
+	}
+	contentType, _, _ = strings.Cut(contentType, ";")
+	return strings.ToLower(strings.TrimSpace(contentType))
 }
 
 // translateChatResponse translates Ollama chat response into a genkit response.
@@ -1084,4 +1187,17 @@ func parseThinking(content string) (string, string) {
 
 	rest := thinkingRegex.ReplaceAllString(content, "")
 	return strings.Join(thinkingParts, "\n\n"), strings.TrimSpace(rest)
+}
+
+// toolOutputText returns the text of a tool's output for its tool message: a
+// string as it is, as in the JS plugin, and any other value as JSON.
+func toolOutputText(output any) (string, error) {
+	if s, ok := output.(string); ok {
+		return s, nil
+	}
+	b, err := json.Marshal(output)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal tool response: %v", err)
+	}
+	return string(b), nil
 }

@@ -1258,6 +1258,190 @@ func TestWithMessagesRejectsUnsendableMedia(t *testing.T) {
 	}
 }
 
+// jsonEqual reports whether got marshals to the same JSON value as want.
+func jsonEqual(t *testing.T, got any, want string) (string, bool) {
+	t.Helper()
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g, w any
+	if err := json.Unmarshal(raw, &g); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatalf("bad want JSON: %v", err)
+	}
+	return string(raw), reflect.DeepEqual(g, w)
+}
+
+// TestWithMessagesToolResponseContent pins how a tool response's content
+// reaches the model: text in the tool message after the output, media in a
+// user message after it, and a note for media the model cannot take. Content
+// was once dropped, so a tool that answers in content alone, as MCP tools
+// do, reached the model as "null".
+func TestWithMessagesToolResponseContent(t *testing.T) {
+	const png = "data:image/png;base64,AAA"
+	const pdf = "data:application/pdf;base64,JVBERi0xLjQ="
+	tests := []struct {
+		name       string
+		noMedia    bool
+		mediaTypes []string
+		resp       *genkit.ToolResponse
+		want       string
+	}{
+		{
+			name: "output, text, image, unsupported media, and resource",
+			resp: &genkit.ToolResponse{
+				Ref:    "call_1",
+				Name:   "screenshot",
+				Output: map[string]any{"title": "Home"},
+				Content: []*genkit.Part{
+					genkit.NewTextPart("caption"),
+					genkit.NewMediaPart("image/png", png),
+					genkit.NewMediaPart("application/gzip", "data:application/gzip;base64,H4sI"),
+					genkit.NewResourcePart("demo://resource/1"),
+				},
+			},
+			want: `[
+				{"role":"tool","tool_call_id":"call_1","content":"{\"title\":\"Home\"}\n\ncaption\n\n[application/gzip content omitted: not supported by the model]\n\nResource: demo://resource/1\n\n[1 media part(s) follow in the next message]"},
+				{"role":"user","content":[
+					{"type":"text","text":"Media returned by tool \"screenshot\":"},
+					{"type":"image_url","image_url":{"url":"` + png + `"}}
+				]}
+			]`,
+		},
+		{
+			name: "content only sends no null output",
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "search", Content: []*genkit.Part{genkit.NewTextPart("first"), genkit.NewTextPart("second")}},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"first\n\nsecond"}]`,
+		},
+		{
+			name: "string output is sent as it is",
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "weather", Output: "sunny", Content: []*genkit.Part{genkit.NewTextPart("mild")}},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"sunny\n\nmild"}]`,
+		},
+		{
+			name: "no output and no content still answers the call",
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "noop"},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"null"}]`,
+		},
+		{
+			name: "data part and inline text media",
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "read", Content: []*genkit.Part{
+				genkit.NewDataPart(map[string]any{"rows": 2}),
+				genkit.NewMediaPart("text/csv", "data:text/csv;base64,YSxiCjEsMg=="),
+			}},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"{\"rows\":2}\n\na,b\n1,2"}]`,
+		},
+		{
+			name:    "model without media gets a note for an image",
+			noMedia: true,
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "screenshot", Output: map[string]any{"ok": true}, Content: []*genkit.Part{
+				genkit.NewMediaPart("image/png", png),
+			}},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"{\"ok\":true}\n\n[image/png content omitted: not supported by the model]"}]`,
+		},
+		{
+			name:       "type the provider does not read gets a note",
+			mediaTypes: []string{"image/*"},
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "report", Content: []*genkit.Part{
+				genkit.NewMediaPart("application/pdf", pdf),
+			}},
+			want: `[{"role":"tool","tool_call_id":"call_1","content":"[application/pdf content omitted: not supported by the model]"}]`,
+		},
+		{
+			name: "inline pdf and wav are sent, other audio, video, and remote pdf are not",
+			resp: &genkit.ToolResponse{Ref: "call_1", Name: "files", Content: []*genkit.Part{
+				genkit.NewMediaPart("", pdf),
+				genkit.NewMediaPart("audio/x-wav", "data:audio/x-wav;base64,UklGRg=="),
+				genkit.NewMediaPart("audio/ogg", "data:audio/ogg;base64,T2dnUw=="),
+				genkit.NewMediaPart("video/mp4", "data:video/mp4;base64,AAAA"),
+				genkit.NewMediaPart("application/pdf", "https://example.com/doc.pdf"),
+			}},
+			want: `[
+				{"role":"tool","tool_call_id":"call_1","content":"[audio/ogg content omitted: not supported by the model]\n\n[video/mp4 content omitted: not supported by the model]\n\n[application/pdf content omitted: not supported by the model]\n\n[2 media part(s) follow in the next message]"},
+				{"role":"user","content":[
+					{"type":"text","text":"Media returned by tool \"files\":"},
+					{"type":"file","file":{"file_data":"` + pdf + `","filename":"file.pdf"}},
+					{"type":"input_audio","input_audio":{"data":"UklGRg==","format":"wav"}}
+				]}
+			]`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newGen().withMedia(!tt.noMedia).withMediaTypes(tt.mediaTypes).WithMessages([]*genkit.Message{
+				genkit.NewMessage(genkit.RoleTool, nil, genkit.NewToolResponsePart(tt.resp)),
+			})
+			if g.err != nil {
+				t.Fatalf("WithMessages() error = %v", g.err)
+			}
+			if got, ok := jsonEqual(t, g.messages, tt.want); !ok {
+				t.Errorf("messages = %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestWithMessagesToolMediaFollowsToolMessages pins where tool media goes
+// when several calls answer at once: OpenAI requires the tool messages to
+// follow the assistant message that made the calls with nothing in between,
+// so the media of every response goes into one user message after the last
+// of them, even when the responses come in separate tool messages.
+func TestWithMessagesToolMediaFollowsToolMessages(t *testing.T) {
+	shot := func(ref, name, url string) *genkit.Part {
+		return genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Ref: ref, Name: name, Output: map[string]any{"ok": true},
+			Content: []*genkit.Part{genkit.NewMediaPart("", url)},
+		})
+	}
+	call := func(ref, name string) *genkit.Part {
+		return genkit.NewToolRequestPart(&genkit.ToolRequest{Ref: ref, Name: name, Input: map[string]any{}})
+	}
+	const wantMedia = `{"role":"user","content":[
+		{"type":"text","text":"Media returned by tool \"firstShot\":"},
+		{"type":"image_url","image_url":{"url":"data:image/png;base64,AAA"}},
+		{"type":"text","text":"Media returned by tool \"secondShot\":"},
+		{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,BBB"}}
+	]}`
+	const toolContent = `{\"ok\":true}\n\n[1 media part(s) follow in the next message]`
+	for name, tools := range map[string][]*genkit.Message{
+		"one tool message": {
+			genkit.NewMessage(genkit.RoleTool, nil, shot("call_1", "firstShot", "data:image/png;base64,AAA"), shot("call_2", "secondShot", "data:image/jpeg;base64,BBB")),
+		},
+		"a tool message per call": {
+			genkit.NewMessage(genkit.RoleTool, nil, shot("call_1", "firstShot", "data:image/png;base64,AAA")),
+			genkit.NewMessage(genkit.RoleTool, nil, shot("call_2", "secondShot", "data:image/jpeg;base64,BBB")),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			msgs := []*genkit.Message{genkit.NewModelMessage(call("call_1", "firstShot"), call("call_2", "secondShot"))}
+			msgs = append(msgs, tools...)
+			msgs = append(msgs, genkit.NewUserTextMessage("what changed?"))
+			g := newGen().WithMessages(msgs)
+			if g.err != nil {
+				t.Fatalf("WithMessages() error = %v", g.err)
+			}
+			if got := len(g.messages); got != 5 {
+				t.Fatalf("len(messages) = %d, want 5", got)
+			}
+			if g.messages[0].OfAssistant == nil {
+				t.Errorf("messages[0] is not the assistant message")
+			}
+			want := `[
+				{"role":"tool","tool_call_id":"call_1","content":"` + toolContent + `"},
+				{"role":"tool","tool_call_id":"call_2","content":"` + toolContent + `"},
+				` + wantMedia + `,
+				{"role":"user","content":[{"type":"text","text":"what changed?"}]}
+			]`
+			if got, ok := jsonEqual(t, g.messages[1:], want); !ok {
+				t.Errorf("messages[1:] = %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
 // TestWithParams pins how a request is built on top of the config's params:
 // a model the params carry pins the served model while an empty one falls
 // back to the generator's, SDK-modeled fields land on their wire names, and

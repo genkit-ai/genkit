@@ -1,4 +1,4 @@
-// Copyright 2025 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -11,237 +11,346 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
 
 package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/mark3labs/mcp-go/client"
-	"github.com/mark3labs/mcp-go/mcp"
-	"github.com/mark3labs/mcp-go/server"
+	"github.com/google/go-cmp/cmp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func asMap(t *testing.T, v any, label string) map[string]any {
+// clientTool returns the tool of a fixture client named name on the server.
+func clientTool(t *testing.T, c *Client, name string) genkit.AnyTool {
 	t.Helper()
-	m, ok := v.(map[string]any)
-	if !ok {
-		t.Fatalf("%s: want map[string]any, got %T", label, v)
+	tools, err := c.Tools(context.Background())
+	if err != nil {
+		t.Fatal(err)
 	}
-	return m
-}
-
-func eqStr(t *testing.T, got any, want string, label string) {
-	t.Helper()
-	s, ok := got.(string)
-	if !ok || s != want {
-		t.Fatalf("%s: got %v", label, got)
-	}
-}
-
-func eqNum(t *testing.T, got any, want int, label string) {
-	t.Helper()
-	f, ok := got.(float64)
-	if !ok || int(f) != want {
-		t.Fatalf("%s: got %v", label, got)
-	}
-}
-
-func reqContains(t *testing.T, v any, want string) {
-	t.Helper()
-	switch arr := v.(type) {
-	case []any:
-		for _, x := range arr {
-			if s, ok := x.(string); ok && s == want {
-				return
-			}
+	for _, tool := range tools {
+		if tool.Name() == c.toolName(name) {
+			return tool
 		}
-	case []string:
-		for _, s := range arr {
-			if s == want {
-				return
-			}
-		}
-	default:
-		t.Fatalf("required: unexpected type %T", v)
 	}
-	t.Fatalf("required does not contain %q: %v", want, v)
+	t.Fatalf("no tool %q among %v", name, toolNames(tools))
+	return nil
 }
 
-// TestCreateTool tests the createTool function.
-func TestCreateTool(t *testing.T) {
-	client := &GenkitMCPClient{options: MCPClientOptions{Name: "srv"}}
-	client.server = &ServerRef{} // avoid nil deref in createToolFunction
-
-	var m mcp.Tool
-	toolJSON := `{
-        "name": "echo",
-        "description": "Echo",
-        "inputSchema": {
-            "type": "object",
-            "required": ["q"],
-            "properties": {
-                "q": {"type": "string", "description": "query"},
-                "n": {"type": "number", "minimum": 1, "maximum": 10},
-                "arr": {"type": "array", "minItems": 2, "maxItems": 4}
-            }
-        }
-    }`
-	if err := json.Unmarshal([]byte(toolJSON), &m); err != nil {
-		t.Fatalf("failed to unmarshal tool JSON: %v", err)
-	}
-
-	tool, err := client.createTool(m)
-	if err != nil {
-		t.Fatalf("createTool error: %v", err)
-	}
-
-	// Validate that the tool is namespaced
-	def := tool.Definition()
-	if def.Name != "srv_echo" {
-		t.Fatalf("namespacing failed: got %q", def.Name)
-	}
-	if def.Description != "Echo" {
-		t.Fatalf("description mismatch: %q", def.Description)
-	}
-	if def.InputSchema == nil {
-		t.Fatalf("input schema missing")
-	}
-
-	// Validate that the schema is propagated correctly.
-	eqStr(t, def.InputSchema["type"], "object", "schema.type")
-	props := asMap(t, def.InputSchema["properties"], "schema.properties")
-
-	q := asMap(t, props["q"], "properties.q")
-	eqStr(t, q["type"], "string", "q.type")
-	eqStr(t, q["description"], "query", "q.description")
-
-	n := asMap(t, props["n"], "properties.n")
-	eqStr(t, n["type"], "number", "n.type")
-	eqNum(t, n["minimum"], 1, "n.minimum")
-	eqNum(t, n["maximum"], 10, "n.maximum")
-
-	arr := asMap(t, props["arr"], "properties.arr")
-	eqStr(t, arr["type"], "array", "arr.type")
-	eqNum(t, arr["minItems"], 2, "arr.minItems")
-	eqNum(t, arr["maxItems"], 4, "arr.maxItems")
-
-	reqContains(t, def.InputSchema["required"], "q")
-}
-
-// TestPrepareToolArguments tests the prepareToolArguments function.
-// Ensures that required fields are validated.
-func TestPrepareToolArguments(t *testing.T) {
-	var tool mcp.Tool
-	toolJSON := `{
-        "name": "echo",
-        "inputSchema": {
-            "type": "object",
-            "required": ["q"]
-        }
-    }`
-	if err := json.Unmarshal([]byte(toolJSON), &tool); err != nil {
-		t.Fatalf("failed to unmarshal tool JSON: %v", err)
-	}
-
-	okArgs := map[string]any{"q": "hi"}
-	got, err := prepareToolArguments(tool, okArgs)
-	if err != nil {
-		t.Fatalf("unexpected error for valid args: %v", err)
-	}
-	if got["q"] != "hi" {
-		t.Fatalf("args not preserved: %v", got)
-	}
-
-	_, err = prepareToolArguments(tool, map[string]any{})
-	if err == nil {
-		t.Fatalf("expected error for missing required field")
-	}
-	_, err = prepareToolArguments(tool, nil)
-	if err == nil {
-		t.Fatalf("expected error for nil args with required field")
-	}
-}
-
-// inProcessTools serves an MCP server in process and returns its tools as
-// Genkit tools, keyed by name, as GetActiveTools builds them.
-func inProcessTools(t *testing.T, srv *server.MCPServer) map[string]genkit.AnyTool {
-	t.Helper()
+func TestToolResults(t *testing.T) {
 	ctx := context.Background()
-	c, err := client.NewInProcessClient(srv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.Close() })
-	if err := c.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	init := mcp.InitializeRequest{}
-	init.Params.ProtocolVersion = mcp.LATEST_PROTOCOL_VERSION
-	if _, err := c.Initialize(ctx, init); err != nil {
-		t.Fatal(err)
-	}
-
-	gc := &GenkitMCPClient{options: MCPClientOptions{Name: "srv"}, server: &ServerRef{Client: c}}
-	tools, err := gc.GetActiveTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	byName := make(map[string]genkit.AnyTool, len(tools))
-	for _, tl := range tools {
-		byName[tl.Name()] = tl
-	}
-	return byName
-}
-
-// TestToolErrorsAnswerTheCall checks which MCP tool errors are marked for the
-// model: errors the server reports in the result are, protocol errors are not.
-func TestToolErrorsAnswerTheCall(t *testing.T) {
-	srv := server.NewMCPServer("test", "1.0.0", server.WithToolCapabilities(true))
-	srv.AddTool(mcp.NewTool("lookup", mcp.WithString("city", mcp.Required())),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return mcp.NewToolResultError("no such city"), nil
-		})
-	srv.AddTool(mcp.NewTool("broken"),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return nil, errors.New("database unreachable")
-		})
-	tools := inProcessTools(t, srv)
-	ctx := context.Background()
-
 	tests := []struct {
-		name     string
-		tool     string
-		input    map[string]any
-		wantFail string // message the model reads; empty for an error that stops the loop
+		name        string
+		result      ToolResultFunc
+		tool        string
+		wantOutput  any
+		wantContent []string // the text of text parts, the content type of others
+		wantStruct  bool     // whether the metadata keeps structured content
 	}{
-		{name: "result error", tool: "srv_lookup", input: map[string]any{"city": "Atlantis"}, wantFail: "no such city"},
-		{name: "protocol error", tool: "srv_broken", input: map[string]any{}},
+		{name: "content text", tool: "echo", wantContent: []string{"echo: hi"}},
+		{name: "content media", tool: "image", wantContent: []string{"a drawing", "image/png"}},
+		{name: "content structured only", tool: "weather", wantContent: []string{`{"temp":21}`}, wantStruct: true},
+		{name: "structured", result: StructuredResult, tool: "weather", wantOutput: map[string]any{"temp": float64(21)}, wantStruct: true},
+		{name: "structured falls back", result: StructuredResult, tool: "echo", wantContent: []string{"echo: hi"}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := tools[tt.tool].RunRawMultipart(ctx, tt.input)
-			if err == nil {
-				t.Fatal("got no error")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts []ClientOption
+			if tc.result != nil {
+				opts = append(opts, WithToolResult(tc.result))
 			}
-			marked := genkit.IsToolFailError(err)
-			if tt.wantFail == "" {
-				if marked {
-					t.Errorf("err = %v is marked for the model, want it to stop the loop", err)
+			c := connect(t, opts...)
+			in := map[string]any{}
+			if tc.tool == "echo" {
+				in["text"] = "hi"
+			}
+			resp, err := clientTool(t, c, tc.tool).RunRawMultipart(ctx, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.wantOutput, resp.Output); diff != "" {
+				t.Errorf("output (-want +got):\n%s", diff)
+			}
+			var content []string
+			for _, p := range resp.Content {
+				if p.IsText() {
+					content = append(content, p.Text)
+				} else {
+					content = append(content, p.ContentType)
 				}
-				return
 			}
-			if !marked {
-				t.Fatalf("err = %v is not marked for the model", err)
+			if diff := cmp.Diff(tc.wantContent, content); diff != "" {
+				t.Errorf("content (-want +got):\n%s", diff)
 			}
-			if !strings.Contains(err.Error(), tt.wantFail) {
-				t.Errorf("err = %q, want the model to read %q", err, tt.wantFail)
+			details, _ := resp.Metadata[metadataKey].(map[string]any)
+			if _, ok := details["structuredContent"]; ok != tc.wantStruct {
+				t.Errorf("response metadata %v, want structured content kept: %v", resp.Metadata, tc.wantStruct)
 			}
 		})
+	}
+}
+
+func TestRawResult(t *testing.T) {
+	c := connect(t, WithToolResult(RawResult))
+	resp, err := clientTool(t, c, "fail").RunRawMultipart(context.Background(), map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The output is the whole result, as JSON once it leaves the tool.
+	res, ok := resp.Output.(map[string]any)
+	if !ok || res["isError"] != true || res["content"] == nil {
+		t.Errorf("output = %#v, want the error result itself", resp.Output)
+	}
+}
+
+func TestToolErrorResultReachesModel(t *testing.T) {
+	ctx := context.Background()
+	c := connect(t)
+	_, err := clientTool(t, c, "fail").RunRaw(ctx, map[string]any{})
+	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "no such city") {
+		t.Fatalf("RunRaw error = %v, want a tool failure with the server's message", err)
+	}
+
+	// In a generation, the failure answers the call for the model.
+	g := genkit.MustInit(ctx)
+	scriptedModel(t, g, "fx_fail", map[string]any{})
+	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "no such city") {
+		t.Errorf("model saw %q, want the tool's error", got)
+	}
+}
+
+func TestToolHintsNeedTrust(t *testing.T) {
+	if h := hintsFromDefinition(clientTool(t, connect(t), "weather").Definition()); h != (genkit.ToolHints{}) {
+		t.Errorf("hints without WithTrustedHints = %+v, want none", h)
+	}
+	if h := hintsFromDefinition(clientTool(t, connect(t, WithTrustedHints()), "weather").Definition()); !h.ReadOnly {
+		t.Errorf("hints with WithTrustedHints = %+v, want read-only", h)
+	}
+}
+
+func TestToolMetadataHasAnnotations(t *testing.T) {
+	c := connect(t)
+	want := map[string]any{"server": "fx", "name": "weather", "annotations": map[string]any{"readOnlyHint": true, "idempotentHint": false}}
+	if diff := cmp.Diff(want, clientTool(t, c, "weather").Definition().Metadata[metadataKey]); diff != "" {
+		t.Errorf("tool metadata (-want +got):\n%s", diff)
+	}
+}
+
+func TestToolInputSchemaDropsDialect(t *testing.T) {
+	c := connect(t)
+	tool := clientTool(t, c, "dialect")
+	if _, ok := tool.Definition().InputSchema["$schema"]; ok {
+		t.Errorf("input schema keeps $schema: %v", tool.Definition().InputSchema)
+	}
+	out, err := runText(context.Background(), tool, map[string]any{"n": 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != `{"n":3}` {
+		t.Errorf("RunRaw() = %v, want the arguments sent", out)
+	}
+}
+
+func TestToolProgressStreams(t *testing.T) {
+	ctx := context.Background()
+	g := genkit.MustInit(ctx)
+	scriptedModel(t, g, "fx_slow", map[string]any{})
+	c := connect(t)
+
+	var progress []string
+	for v, err := range genkit.GenerateStream(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c)) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Done || v.Chunk.Role != genkit.RoleTool {
+			continue
+		}
+		for _, p := range v.Chunk.Content {
+			if md, ok := p.Metadata[metadataKey].(map[string]any); ok && md["progress"] != nil {
+				progress = append(progress, p.Text)
+			}
+		}
+	}
+	if diff := cmp.Diff([]string{"step 1", "step 2"}, progress); diff != "" {
+		t.Errorf("progress chunks (-want +got):\n%s", diff)
+	}
+}
+
+func TestClientToolAndSelectFailFast(t *testing.T) {
+	ctx := context.Background()
+	c := connect(t, WithToolFilter(DenyTools("fail")))
+
+	echo, err := c.Tool(ctx, "echo")
+	if err != nil {
+		t.Fatalf("Tool(echo): %v", err)
+	}
+	if out, err := runText(ctx, echo, map[string]any{"text": "direct"}); err != nil || out != "echo: direct" {
+		t.Errorf("direct echo = %q, %v", out, err)
+	}
+	if _, err := c.Tool(ctx, "does_not_exist"); err == nil || !strings.Contains(err.Error(), "does_not_exist") {
+		t.Errorf("Tool(does_not_exist) error = %v, want missing tool error", err)
+	}
+	if _, err := c.Tool(ctx, "fail"); err == nil || !strings.Contains(err.Error(), "fail") {
+		t.Errorf("Tool(filtered out) error = %v, want missing tool error", err)
+	}
+	if _, err := c.Select("echo", "typo").Tools(ctx); err == nil || !strings.Contains(err.Error(), "typo") {
+		t.Errorf("Select(echo, typo) error = %v, want error naming typo", err)
+	}
+}
+
+func TestToolCacheTTLAndInvalidate(t *testing.T) {
+	ctx := context.Background()
+
+	// Stateless server (ListChanged: false, TTLMs: 0): WithToolCache caches it,
+	// and InvalidateTools clears the cache.
+	var listCalls atomic.Int32
+	srv := sdk.NewServer(&sdk.Implementation{Name: "stateless", Version: "v1"}, &sdk.ServerOptions{
+		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{ListChanged: false}},
+	})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "tools/list" {
+				listCalls.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	sdk.AddTool(srv, &sdk.Tool{Name: "ping"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil, nil
+	})
+
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "s", tr, WithToolCache(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := listCalls.Load(); got != 1 {
+		t.Errorf("tools/list calls with WithToolCache(1m) = %d, want 1", got)
+	}
+
+	c.InvalidateTools()
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := listCalls.Load(); got != 2 {
+		t.Errorf("tools/list calls after InvalidateTools = %d, want 2", got)
+	}
+
+	// Negative WithToolCache disables caching even when ListChanged is true.
+	var liveCalls atomic.Int32
+	liveSrv := sdk.NewServer(&sdk.Implementation{Name: "live", Version: "v1"}, nil)
+	liveSrv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method == "tools/list" {
+				liveCalls.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	sdk.AddTool(liveSrv, &sdk.Tool{Name: "ping"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "pong"}}}, nil, nil
+	})
+	liveTr, _ := serving(t, liveSrv)
+	cNoCache, err := Connect(ctx, "live", liveTr, WithToolCache(-1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cNoCache.Close()
+	if _, err := cNoCache.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cNoCache.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := liveCalls.Load(); got != 2 {
+		t.Errorf("tools/list calls with WithToolCache(-1) = %d, want 2", got)
+	}
+}
+
+func TestToolTimeout(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "slow", Version: "v1"}, nil)
+	sdk.AddTool(srv, &sdk.Tool{Name: "hang"}, func(ctx context.Context, req *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return &sdk.CallToolResult{}, nil, nil
+		}
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "slow", tr, WithToolTimeout(30*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tl, err := c.Tool(ctx, "hang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tl.RunRaw(ctx, map[string]any{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("hang error = %v, want DeadlineExceeded", err)
+	}
+}
+
+func TestToolOutputSchemaAndMetaPreserved(t *testing.T) {
+	ctx := context.Background()
+	srv := sdk.NewServer(&sdk.Implementation{Name: "rich", Version: "v1"}, nil)
+	srv.AddTool(&sdk.Tool{
+		Name:         "widget",
+		Title:        "Widget Builder",
+		Description:  "Builds a widget.",
+		InputSchema:  map[string]any{"type": "object"},
+		OutputSchema: map[string]any{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}},
+		Meta:         sdk.Meta{"ui": map[string]any{"resourceUri": "ui://widget"}},
+	}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		return &sdk.CallToolResult{StructuredContent: map[string]any{"id": 1}}, nil
+	})
+	tr, _ := serving(t, srv)
+	c, err := Connect(ctx, "rich", tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tl, err := c.Tool(ctx, "widget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := tl.Definition()
+	if def.OutputSchema == nil || def.OutputSchema["type"] != "object" {
+		t.Errorf("OutputSchema = %v, want object schema", def.OutputSchema)
+	}
+	if _, hasDialect := def.OutputSchema["$schema"]; hasDialect {
+		t.Errorf("OutputSchema kept $schema: %v", def.OutputSchema)
+	}
+	md, _ := def.Metadata[metadataKey].(map[string]any)
+	if md["title"] != "Widget Builder" {
+		t.Errorf("metadata title = %v, want Widget Builder", md["title"])
+	}
+	meta, _ := md["_meta"].(map[string]any)
+	if meta["ui"] == nil {
+		t.Errorf("metadata _meta = %v, want ui", meta)
 	}
 }

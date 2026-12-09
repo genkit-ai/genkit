@@ -1,4 +1,4 @@
-// Copyright 2025 Google LLC
+// Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -11,144 +11,117 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// SPDX-License-Identifier: Apache-2.0
 
-// Package mcp provides a client for integration with the Model Context Protocol.
 package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/mark3labs/mcp-go/mcp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// GetPrompt retrieves a prompt from the MCP server
-func (c *GenkitMCPClient) GetPrompt(ctx context.Context, g *genkit.Genkit, promptName string, args map[string]string) (*genkit.TextPrompt[any], error) {
-	if !c.IsEnabled() || c.server == nil {
-		return nil, fmt.Errorf("MCP client is disabled or not connected")
-	}
+// Prompt is a prompt an MCP server offers.
+type Prompt = sdk.Prompt
 
-	// Check if prompt already exists
-	namespacedPromptName := c.GetPromptNameWithNamespace(promptName)
-	if existingPrompt := genkit.LookupPrompt(g, namespacedPromptName); existingPrompt != nil {
-		return existingPrompt, nil
-	}
-
-	// Fetch prompt from MCP server
-	mcpPrompt, err := c.fetchMCPPrompt(ctx, promptName, args)
+// ListPrompts returns the prompts the server offers.
+func (c *Client) ListPrompts(ctx context.Context) ([]*Prompt, error) {
+	s, err := c.connectedSession(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	// Convert and register the prompt
-	return c.createGenkitPrompt(g, namespacedPromptName, mcpPrompt)
-}
-
-// fetchMCPPrompt retrieves a prompt from the MCP server
-func (c *GenkitMCPClient) fetchMCPPrompt(ctx context.Context, promptName string, args map[string]string) (*mcp.GetPromptResult, error) {
-	req := mcp.GetPromptRequest{
-		Params: mcp.GetPromptParams{
-			Name:      promptName,
-			Arguments: args,
-		},
-	}
-
-	result, err := c.server.Client.GetPrompt(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get prompt %s: %w", promptName, err)
-	}
-
-	return result, nil
-}
-
-// createGenkitPrompt converts MCP prompt to Genkit prompt and registers it
-func (c *GenkitMCPClient) createGenkitPrompt(g *genkit.Genkit, promptName string, mcpPrompt *mcp.GetPromptResult) (*genkit.TextPrompt[any], error) {
-	messages := c.convertMCPMessages(mcpPrompt.Messages)
-
-	promptOpts := []genkit.PromptOption{
-		genkit.WithDescription(mcpPrompt.Description),
-	}
-
-	if len(messages) > 0 {
-		promptOpts = append(promptOpts, genkit.WithMessages(messages...))
-	}
-
-	prompt := genkit.DefinePrompt[any](g, promptName, promptOpts...)
-
-	return prompt, nil
-}
-
-// convertMCPMessages converts MCP messages to Genkit messages
-func (c *GenkitMCPClient) convertMCPMessages(mcpMessages []mcp.PromptMessage) []*genkit.Message {
-	var messages []*genkit.Message
-
-	for _, msg := range mcpMessages {
-		text := ExtractTextFromContent(msg.Content)
-		if text == "" {
-			continue
-		}
-
-		switch msg.Role {
-		case mcp.RoleUser:
-			messages = append(messages, genkit.NewUserTextMessage(text))
-		case mcp.RoleAssistant:
-			messages = append(messages, genkit.NewModelTextMessage(text))
-		}
-	}
-
-	return messages
-}
-
-// GetActivePrompts retrieves all prompts available from the MCP server
-func (c *GenkitMCPClient) GetActivePrompts(ctx context.Context) ([]mcp.Prompt, error) {
-	if !c.IsEnabled() || c.server == nil {
+	if serverCaps(s).Prompts == nil {
 		return nil, nil
 	}
-
-	// Get all MCP prompts
-	return c.getPrompts(ctx)
+	var prompts []*Prompt
+	for p, err := range s.Prompts(ctx, nil) {
+		if err != nil {
+			c.dropSession(s, err)
+			return nil, fmt.Errorf("mcp: list prompts of server %q: %w", c.name, err)
+		}
+		prompts = append(prompts, p)
+	}
+	return prompts, nil
 }
 
-// getPrompts retrieves all prompts from the MCP server by paginating through results
-func (c *GenkitMCPClient) getPrompts(ctx context.Context) ([]mcp.Prompt, error) {
-	var allMcpPrompts []mcp.Prompt
-	var cursor mcp.Cursor
-
-	// Paginate through all available prompts from the MCP server
-	for {
-		// Fetch a page of prompts
-		mcpPrompts, nextCursor, err := c.fetchPromptsPage(ctx, cursor)
+// GetPrompt renders the server's prompt named name with args and returns its
+// messages, to pass to [genkit.WithMessages].
+func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]string) ([]*genkit.Message, error) {
+	s, err := c.connectedSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	params := &sdk.GetPromptParams{Name: name, Arguments: args, Meta: c.meta(ctx)}
+	var res *sdk.GetPromptResult
+	for round := 0; ; round++ {
+		res, err = s.GetPrompt(ctx, params)
 		if err != nil {
-			return nil, err
+			c.dropSession(s, err)
+			return nil, fmt.Errorf("mcp: get prompt %q of server %q: %w", name, c.name, err)
 		}
-
-		allMcpPrompts = append(allMcpPrompts, mcpPrompts...)
-
-		// Check if we've reached the last page
-		cursor = nextCursor
-		if cursor == "" {
+		if !res.NeedsInput() {
 			break
 		}
+		if round == maxInputRounds {
+			return nil, fmt.Errorf("mcp: prompt %q of server %q asked for input more than %d times", name, c.name, maxInputRounds)
+		}
+		responses, err := c.answerInput(ctx, res.InputRequests)
+		if err != nil {
+			return nil, fmt.Errorf("mcp: prompt %q of server %q: %w", name, c.name, err)
+		}
+		params = &sdk.GetPromptParams{Name: name, Arguments: args, Meta: params.Meta, InputResponses: responses, RequestState: res.RequestState}
 	}
-
-	return allMcpPrompts, nil
+	msgs := make([]*genkit.Message, 0, len(res.Messages))
+	for _, m := range res.Messages {
+		p, err := partFromContent(m.Content)
+		if err != nil {
+			return nil, fmt.Errorf("mcp: prompt %q of server %q: %w", name, c.name, err)
+		}
+		role := genkit.RoleUser
+		if m.Role == "assistant" {
+			role = genkit.RoleModel
+		}
+		// MCP gives each message one block; consecutive blocks of a role
+		// are one Genkit message.
+		if n := len(msgs); n > 0 && msgs[n-1].Role == role {
+			msgs[n-1].Content = append(msgs[n-1].Content, p)
+			continue
+		}
+		msgs = append(msgs, genkit.NewMessage(role, nil, p))
+	}
+	return msgs, nil
 }
 
-// fetchPromptsPage retrieves a single page of prompts from the MCP server
-func (c *GenkitMCPClient) fetchPromptsPage(ctx context.Context, cursor mcp.Cursor) ([]mcp.Prompt, mcp.Cursor, error) {
-	listReq := mcp.ListPromptsRequest{
-		PaginatedRequest: mcp.PaginatedRequest{
-			Params: mcp.PaginatedParams{
-				Cursor: cursor,
-			},
-		},
+// PromptMessages returns a function that renders the server's prompt named
+// name, for [genkit.WithMessagesFn]: a Genkit prompt defined with it fetches the
+// server's prompt each time it renders, with its input as the arguments.
+// Arguments that are not strings are passed as their JSON encoding.
+//
+//	genkit.DefinePrompt[map[string]any](g, "review",
+//		genkit.WithModelName("googleai/gemini-flash-latest"),
+//		genkit.WithMessagesFn(github.PromptMessages("code_review")),
+//	)
+func (c *Client) PromptMessages(name string) func(context.Context, map[string]any) ([]*genkit.Message, error) {
+	return func(ctx context.Context, input map[string]any) ([]*genkit.Message, error) {
+		args := make(map[string]string, len(input))
+		for k, v := range input {
+			if v == nil {
+				continue
+			}
+			if s, ok := v.(string); ok {
+				args[k] = s
+				continue
+			}
+			b, err := json.Marshal(v)
+			if err != nil {
+				return nil, fmt.Errorf("mcp: prompt %q argument %q: %w", name, k, err)
+			}
+			args[k] = string(b)
+		}
+		return c.GetPrompt(ctx, name, args)
 	}
-
-	result, err := c.server.Client.ListPrompts(ctx, listReq)
-	if err != nil {
-		return nil, "", fmt.Errorf("failed to list prompts: %w", err)
-	}
-
-	return result.Prompts, result.NextCursor, nil
 }

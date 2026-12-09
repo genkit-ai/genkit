@@ -1345,20 +1345,19 @@ func TestToolInterruptsAndResume(t *testing.T) {
 func TestResourceProcessing(t *testing.T) {
 	r := &Genkit{reg: newRegistry()}
 
-	// Create test resources using DefineResource
-	defineResource(r, "test-file", &ResourceOptions{
-		URI:         "file:///test.txt",
-		Description: "Test file resource",
-	}, func(ctx context.Context, input *ResourceInput) (*ResourceOutput, error) {
-		return &ResourceOutput{Content: []*Part{NewTextPart("FILE CONTENT")}}, nil
-	})
+	defineResource(r, "test-file", "file:///test.txt",
+		func(ctx context.Context, input *ResourceInput) (*ResourceOutput, error) {
+			return &ResourceOutput{Content: []*Part{NewTextPart("FILE CONTENT")}}, nil
+		},
+		WithDescription("Test file resource"),
+	)
 
-	defineResource(r, "test-api", &ResourceOptions{
-		URI:         "api://data/123",
-		Description: "Test API resource",
-	}, func(ctx context.Context, input *ResourceInput) (*ResourceOutput, error) {
-		return &ResourceOutput{Content: []*Part{NewTextPart("API DATA")}}, nil
-	})
+	defineResource(r, "test-api", "api://data/123",
+		func(ctx context.Context, input *ResourceInput) (*ResourceOutput, error) {
+			return &ResourceOutput{Content: []*Part{NewTextPart("API DATA")}}, nil
+		},
+		WithDescription("Test API resource"),
+	)
 
 	// Test message with resources
 	messages := []*Message{
@@ -1372,7 +1371,7 @@ func TestResourceProcessing(t *testing.T) {
 	}
 
 	// Process resources
-	processed, err := processResources(context.Background(), r, messages)
+	processed, err := processResources(context.Background(), r, messages, nil)
 	if err != nil {
 		t.Fatalf("resource processing failed: %v", err)
 	}
@@ -1400,13 +1399,12 @@ func TestResourceProcessingError(t *testing.T) {
 		NewUserMessage(NewResourcePart("missing://resource")),
 	}
 
-	_, err := processResources(context.Background(), r, messages)
+	_, err := processResources(context.Background(), r, messages, nil)
 	if err == nil {
 		t.Fatal("expected error when no resources available")
 	}
-
-	if !strings.Contains(err.Error(), "no resource found for URI") {
-		t.Fatalf("wrong error: %v", err)
+	if !errors.Is(err, ErrResourceNotFound) {
+		t.Fatalf("err = %v, want ErrResourceNotFound", err)
 	}
 }
 

@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -116,9 +117,13 @@ type Genkit struct {
 	// once at warning level rather than on every poll.
 	listFailing sync.Map
 
-	// reflectionMu guards reflectionStop so Close/Shutdown runs it at most once.
-	reflectionMu   sync.Mutex
+	// shutdownMu guards reflectionStop and closePlugins so Close/Shutdown
+	// stops each at most once.
+	shutdownMu     sync.Mutex
 	reflectionStop func(context.Context) error
+	// closePlugins are the initialized plugins, in initialization order,
+	// that Shutdown stops (see [shutdownPlugin]).
+	closePlugins []Plugin
 }
 
 var _ io.Closer = (*Genkit)(nil)
@@ -384,6 +389,15 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	r := newRegistry()
 	g = &Genkit{reg: r}
 
+	// A failed Init stops what it started: the plugins initialized so far and
+	// the reflection server. A panic is recovered above, after this runs.
+	started := g
+	defer func() {
+		if err != nil {
+			_ = started.Close()
+		}
+	}()
+
 	for _, plugin := range gOpts.Plugins {
 		logger.Debug(ctx, "initializing plugin", "plugin", plugin.Name())
 		pluginStart := time.Now()
@@ -391,6 +405,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("Init: plugin %q: %w", plugin.Name(), err)
 		}
+		g.closePlugins = append(g.closePlugins, plugin)
 		for _, action := range actions {
 			registerAction(g, action)
 		}
@@ -456,20 +471,49 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 	return g, nil
 }
 
-// Shutdown gracefully stops background resources owned by g, including the
-// Reflection API server and its runtime discovery file, waiting until shutdown
-// finishes or ctx expires. Calling Shutdown more than once is a no-op.
+// Shutdown gracefully stops background resources owned by g, waiting until
+// shutdown finishes or ctx expires: the Reflection API server and its runtime
+// discovery file, and then the plugins, in the reverse of the order they were
+// initialized in. A plugin takes part by implementing
+// Shutdown(context.Context) error, or [io.Closer] when it needs no deadline;
+// an MCP client, for example, stops the server processes it started. Calling
+// Shutdown more than once is a no-op.
 func (g *Genkit) Shutdown(ctx context.Context) error {
 	if g == nil {
 		return nil
 	}
-	g.reflectionMu.Lock()
+	g.shutdownMu.Lock()
 	stop := g.reflectionStop
 	g.reflectionStop = nil
-	g.reflectionMu.Unlock()
+	plugins := g.closePlugins
+	g.closePlugins = nil
+	g.shutdownMu.Unlock()
 
+	var errs []error
 	if stop != nil {
-		return stop(ctx)
+		errs = append(errs, stop(ctx))
+	}
+	for _, p := range slices.Backward(plugins) {
+		if err := shutdownPlugin(ctx, p); err != nil {
+			errs = append(errs, fmt.Errorf("plugin %q: %w", p.Name(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// pluginShutdowner is implemented by plugins that release resources with a
+// deadline when Genkit shuts down.
+type pluginShutdowner interface {
+	Shutdown(ctx context.Context) error
+}
+
+// shutdownPlugin shuts p down, if it has anything to release.
+func shutdownPlugin(ctx context.Context, p Plugin) error {
+	switch p := p.(type) {
+	case pluginShutdowner:
+		return p.Shutdown(ctx)
+	case io.Closer:
+		return p.Close()
 	}
 	return nil
 }
@@ -660,16 +704,18 @@ func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn Streami
 	return f
 }
 
-// ListFlows returns a slice of all [AnyAction] instances that represent
+// ListFlows returns a slice of all [AnyFlow] instances that represent
 // flows registered with the Genkit instance `g`.
 // This is useful for introspection or for dynamically exposing flow endpoints,
-// for example, in an HTTP server.
-func ListFlows(g *Genkit) []AnyAction {
+// for example, in an HTTP or MCP server.
+func ListFlows(g *Genkit) []AnyFlow {
 	acts := listActions(g)
-	flows := []AnyAction{}
+	flows := []AnyFlow{}
 	for _, act := range acts {
 		if act.Type == ActionTypeFlow {
-			flows = append(flows, g.reg.lookupAction(act.Key))
+			if f, ok := AsFlow(g.reg.lookupAction(act.Key)); ok {
+				flows = append(flows, f)
+			}
 		}
 	}
 	return flows
@@ -970,6 +1016,27 @@ func DefineMiddleware[M Middleware](g *Genkit, description string, prototype M) 
 	return d
 }
 
+// ListPrompts returns the prompts registered with g, defined with
+// [DefinePrompt] or loaded from .prompt files, sorted by name. Like
+// [LookupPrompt], it returns them untyped. This is useful for exposing
+// prompts to external systems like MCP servers.
+func ListPrompts(g *Genkit) []*TextPrompt[any] {
+	var names []string
+	for _, a := range g.reg.listActions() {
+		if desc := a.Desc(); desc.Type == ActionTypeExecutablePrompt {
+			names = append(names, desc.Name)
+		}
+	}
+	slices.Sort(names)
+	prompts := make([]*TextPrompt[any], 0, len(names))
+	for _, name := range names {
+		if p := LookupPrompt(g, name); p != nil {
+			prompts = append(prompts, p)
+		}
+	}
+	return prompts
+}
+
 // DefineSchema defines a named JSON schema and registers it in the registry.
 //
 // Registered schemas can be referenced by name in prompts (both `.prompt` files
@@ -1154,40 +1221,70 @@ func formatName(name string) string {
 	return strings.TrimPrefix(name, "/format/")
 }
 
-// DefineResource defines a resource and registers it with the Genkit instance.
-// Resources provide content that can be referenced in prompts via URI.
+// DefineResource defines a static URI resource and registers it with the
+// Genkit instance. Resources provide content that can be referenced in prompts
+// via [NewResourcePart].
+//
+// For resources that match a URI pattern with variables, use
+// [DefineResourceTemplate]. For unregistered resources passed per call via
+// [WithResources], use [NewResource].
+//
+// # Options
+//
+//   - [WithDescription]: Set a human-readable description
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
 //
 // Example:
 //
-//	genkit.DefineResource(g, "company-docs", &genkit.ResourceOptions{
-//	  URI: "file:///docs/handbook.pdf",
-//	  Description: "Company handbook",
-//	}, func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
-//	  content, err := os.ReadFile("/docs/handbook.pdf")
-//	  if err != nil {
-//	    return nil, err
-//	  }
-//	  return &genkit.ResourceOutput{
-//	    Content: []*genkit.Part{genkit.NewTextPart(string(content))},
-//	  }, nil
-//	})
-func DefineResource(g *Genkit, name string, opts *ResourceOptions, fn ResourceFunc) *Resource {
-	res := NewResource(name, opts, fn)
+//	genkit.DefineResource(g, "company-docs", "file:///docs/handbook.txt",
+//		func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
+//			content, err := os.ReadFile("/docs/handbook.txt")
+//			if err != nil {
+//				return nil, err
+//			}
+//			return &genkit.ResourceOutput{
+//				Content: []*genkit.Part{genkit.NewTextPart(string(content))},
+//			}, nil
+//		},
+//		genkit.WithDescription("Company handbook"),
+//	)
+func DefineResource(g *Genkit, name, uri string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+	res := NewResource(name, uri, fn, opts...)
 	registerAction(g, res)
 	return res
 }
 
-// ListResources returns a slice of all resource actions.
+// DefineResourceTemplate defines a resource matching an RFC 6570 URI template
+// (for example "user://profile/{id}") and registers it with the Genkit
+// instance. Matched template variables are passed to fn in
+// [ResourceInput.Variables].
+//
+// For unregistered template resources passed per call via [WithResources],
+// use [NewResourceTemplate].
+//
+// # Options
+//
+//   - [WithDescription]: Set a human-readable description
+//   - [WithMetadata]: Attach arbitrary metadata to the action descriptor
+func DefineResourceTemplate(g *Genkit, name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+	res := NewResourceTemplate(name, template, fn, opts...)
+	registerAction(g, res)
+	return res
+}
+
+// ListResources returns all registered resources, sorted by name.
 func ListResources(g *Genkit) []*Resource {
-	acts := g.reg.listActions()
-	resources := []*Resource{}
-	for _, action := range acts {
-		actionDesc := action.Desc()
-		if actionDesc.Type == ActionTypeResource {
-			resource := LookupResource(g, actionDesc.Name)
-			if resource != nil {
-				resources = append(resources, resource)
-			}
+	var names []string
+	for _, action := range g.reg.listActions() {
+		if desc := action.Desc(); desc.Type == ActionTypeResource {
+			names = append(names, desc.Name)
+		}
+	}
+	slices.Sort(names)
+	resources := make([]*Resource, 0, len(names))
+	for _, name := range names {
+		if resource := LookupResource(g, name); resource != nil {
+			resources = append(resources, resource)
 		}
 	}
 	return resources
@@ -1206,6 +1303,13 @@ func Version() string {
 // Plugins are typically used to integrate external services like model providers,
 // vector databases, or monitoring tools.
 // They are registered and initialized via genkit.WithPlugins during genkit.Init.
+//
+// A plugin that holds resources, such as connections or child processes,
+// releases them when Genkit shuts down by also implementing
+// Shutdown(context.Context) error, or io.Closer when it needs no deadline.
+// [Genkit.Shutdown] calls it on each initialized plugin, in the reverse of
+// the order they were initialized in, and so does an [Init] that fails
+// after the plugin was initialized.
 type Plugin interface {
 	// Name returns the unique identifier for the plugin.
 	// This name is used for registration and lookup.
@@ -1213,6 +1317,8 @@ type Plugin interface {
 	// Init initializes the plugin and returns the actions to register. It is
 	// called once during genkit.Init, which fails with any error it returns.
 	// Report configuration problems, such as a missing API key, as errors.
+	// A plugin whose Init fails is not shut down: release anything it
+	// started before returning the error.
 	Init(ctx context.Context) ([]AnyAction, error)
 }
 
@@ -1258,6 +1364,10 @@ var (
 	// ErrToolNotFound means the named tool is not registered, either on the
 	// request or in the registry the model's tool call resolved against.
 	ErrToolNotFound = status.ErrNotFound.Subtype("tool not found")
+
+	// ErrResourceNotFound means a named resource is not registered, or no
+	// available resource matches a resource part's URI.
+	ErrResourceNotFound = status.ErrNotFound.Subtype("resource not found")
 
 	// ErrMaxTurnsExceeded means the tool-calling loop hit its turn limit before
 	// the model produced a final response. Raise the limit with WithMaxTurns, or

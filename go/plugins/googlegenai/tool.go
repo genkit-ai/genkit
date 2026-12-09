@@ -4,6 +4,9 @@
 package googlegenai
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"strings"
@@ -48,32 +51,155 @@ func toGeminiTools(inTools []*genkit.ToolDefinition) ([]*genai.Tool, error) {
 	return outTools, nil
 }
 
-// toGeminiFunctionResponsePart translates a slice of [genkit.Part] to a slice of [genai.FunctionResponsePart]
-func toGeminiFunctionResponsePart(parts []*genkit.Part) ([]*genai.FunctionResponsePart, error) {
-	frp := []*genai.FunctionResponsePart{}
-	for _, p := range parts {
+// toGeminiFunctionResponse converts a tool response to a Gemini function
+// response part. function_response.parts takes only inline and file data, so
+// media Gemini accepts there goes as parts and the rest of the content (text,
+// text/* data URLs, resources, unsupported media) is folded into the JSON
+// response as text. No content fails the request or is dropped silently.
+func toGeminiFunctionResponse(tr *genkit.ToolResponse) (*genai.Part, error) {
+	if tr == nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "tool response part has no tool response")
+	}
+	parts, text, err := toGeminiToolResponseContent(tr.Content)
+	if err != nil {
+		return nil, err
+	}
+	response := toGeminiFunctionResponseObject(tr, text)
+	if len(parts) == 0 {
+		return genai.NewPartFromFunctionResponse(tr.Name, response), nil
+	}
+	return genai.NewPartFromFunctionResponseWithParts(tr.Name, response, parts), nil
+}
+
+// toGeminiFunctionResponseObject builds the JSON response of a function
+// response. A map output is the response as is; any other output is wrapped
+// as {"name", "content"}. Folded content text goes under "text": next to the
+// keys of a map output, or in the wrapper when the map already has a "text"
+// key.
+func toGeminiFunctionResponseObject(tr *genkit.ToolResponse, text []string) map[string]any {
+	m, isMap := tr.Output.(map[string]any)
+	if isMap && len(text) == 0 {
+		return m
+	}
+	joined := strings.Join(text, "\n")
+	if _, taken := m["text"]; isMap && !taken {
+		m = maps.Clone(m)
+		m["text"] = joined
+		return m
+	}
+	response := map[string]any{"name": tr.Name}
+	if tr.Output != nil {
+		response["content"] = tr.Output
+	}
+	if len(text) > 0 {
+		response["text"] = joined
+	}
+	return response
+}
+
+// toGeminiToolResponseContent splits a tool response's content into the
+// parts Gemini takes in function_response.parts and the text to fold into the
+// JSON response, in content order.
+func toGeminiToolResponseContent(content []*genkit.Part) ([]*genai.FunctionResponsePart, []string, error) {
+	var parts []*genai.FunctionResponsePart
+	var text []string
+	for _, p := range content {
 		switch {
-		case p.IsData():
-			contentType, data, err := p.InlineData()
-			if err != nil {
-				return nil, err
+		case p == nil:
+		case p.IsText():
+			text = append(text, p.Text)
+		case p.IsMedia(), p.IsData() && strings.HasPrefix(p.DataString(), "data:"):
+			url := p.Text
+			if p.IsData() {
+				url = p.DataString()
 			}
-			frp = append(frp, genai.NewFunctionResponsePartFromBytes(data, contentType))
-		case p.IsMedia():
-			if strings.HasPrefix(p.Text, "data:") {
+			inline := strings.HasPrefix(url, "data:")
+			mimeType := toolContentMIMEType(p.ContentType, url)
+			switch {
+			case inline && strings.HasPrefix(mimeType, "text/") && mimeType != "text/csv":
+				text = append(text, decodeDataURLText(url))
+			case !isGeminiToolResultMIMEType(mimeType):
+				text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", mimeType))
+			case inline:
 				contentType, data, err := p.InlineData()
 				if err != nil {
-					return nil, err
+					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool response content: %v", err)
 				}
-				frp = append(frp, genai.NewFunctionResponsePartFromBytes(data, contentType))
-				continue
+				parts = append(parts, genai.NewFunctionResponsePartFromBytes(data, contentType))
+			default:
+				// Gemini fetches the URL itself. The plugin does not download
+				// it, as a tool's URL may point anywhere the app can reach.
+				parts = append(parts, genai.NewFunctionResponsePartFromURI(url, p.ContentType))
 			}
-			frp = append(frp, genai.NewFunctionResponsePartFromURI(p.Text, p.ContentType))
+		case p.IsData():
+			text = append(text, p.DataString())
+		case p.IsResource():
+			text = append(text, "Resource: "+p.Resource.Uri)
 		default:
-			return nil, status.Errorf(status.ErrInvalidArgument, "unsupported function response part type: %d", p.Kind)
+			b, err := json.Marshal(p)
+			if err != nil {
+				return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool response content: %v", err)
+			}
+			text = append(text, string(b))
 		}
 	}
-	return frp, nil
+	return parts, text, nil
+}
+
+// toolContentMIMEType returns the bare, lowercase MIME type of tool response
+// media: contentType if set, else the type a data URL names. A data URL that
+// names none is text/plain (RFC 2397). Other URLs without a contentType have
+// an unknown type, returned as "".
+func toolContentMIMEType(contentType, url string) string {
+	mimeType := contentType
+	if mimeType == "" {
+		if rest, ok := strings.CutPrefix(url, "data:"); ok {
+			mimeType, _, _ = strings.Cut(rest, ",")
+			mimeType, _, _ = strings.Cut(mimeType, ";")
+			if strings.TrimSpace(mimeType) == "" {
+				mimeType = "text/plain"
+			}
+		}
+	}
+	mimeType, _, _ = strings.Cut(mimeType, ";")
+	return strings.ToLower(strings.TrimSpace(mimeType))
+}
+
+// isGeminiToolResultMIMEType reports whether Gemini accepts a media type in
+// function_response.parts. An unknown type ("") is passed through and left to
+// the API.
+func isGeminiToolResultMIMEType(mimeType string) bool {
+	switch {
+	case mimeType == "",
+		strings.HasPrefix(mimeType, "image/"),
+		strings.HasPrefix(mimeType, "audio/"),
+		strings.HasPrefix(mimeType, "video/"),
+		strings.HasPrefix(mimeType, "text/"):
+		return true
+	}
+	return isGeminiDocumentMIMEType(mimeType)
+}
+
+// isGeminiDocumentMIMEType reports whether mimeType is a document type Gemini
+// accepts in function results: PDF, CSV and Office or OpenDocument files.
+func isGeminiDocumentMIMEType(mimeType string) bool {
+	switch mimeType {
+	case "application/pdf", "text/csv", "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint":
+		return true
+	}
+	return strings.HasPrefix(mimeType, "application/vnd.openxmlformats-officedocument.") ||
+		strings.HasPrefix(mimeType, "application/vnd.oasis.opendocument.")
+}
+
+// decodeDataURLText returns the text of a data URL. A malformed URL yields its
+// raw payload rather than failing the request.
+func decodeDataURLText(url string) string {
+	_, data, err := genkit.ParseDataURL(url)
+	if err != nil {
+		_, payload, _ := strings.Cut(url, ",")
+		return payload
+	}
+	return string(data)
 }
 
 // mergeTools consolidates all FunctionDeclarations into a single Tool

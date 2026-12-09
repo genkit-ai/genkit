@@ -112,6 +112,7 @@ Each sample runs with `go run .`. Start with the `basic-*` set: together they co
 | [basic‑agents‑remote](samples/basic-agents-remote/main.go) | An orchestrator that delegates to an agent in a second process, both started by one `go run .` |
 | [basic‑tool‑interrupts](samples/basic-tool-interrupts/main.go) | Human in the loop: a tool that pauses for approval |
 | [basic‑middleware](samples/basic-middleware) | [Retry and fallback](samples/basic-middleware/retry-fallback/main.go), [filesystem](samples/basic-middleware/filesystem), [skills](samples/basic-middleware/skills), [context compression](samples/basic-middleware/context-compression/main.go), and [budget](samples/basic-middleware/budget/main.go) middleware, plus [per-tenant metering](samples/basic-middleware/metering/main.go) with an observer |
+| [basic‑mcp](samples/basic-mcp) | MCP [client](samples/basic-mcp/client/main.go), [server](samples/basic-mcp/server/main.go), and [elicitation](samples/basic-mcp/elicitation/main.go) interrupts |
 | [basic‑errors](samples/basic-errors/main.go) | Error classification with sentinels and `errors.Is` |
 | [basic‑durable‑streaming‑exp](samples/basic-durable-streaming-exp/main.go) | Reconnectable streams with replay *(preview)* |
 
@@ -145,7 +146,8 @@ Multi-turn conversations with snapshots you can resume, branch, and run in the b
 **Tools**
 [Define Tools](#define-tools) &middot;
 [Tool Interrupts](#tool-interrupts) &middot;
-[Middleware](#middleware)
+[Middleware](#middleware) &middot;
+[MCP](#mcp)
 
 **Prompts**
 [Define Prompts](#define-prompts) &middot;
@@ -629,6 +631,35 @@ Experimental, in `middleware/exp`: [`ContextCompression`](samples/basic-middlewa
 To build your own, implement [`genkit.Middleware`](https://genkit.dev/docs/go/middleware/#building-your-own-custom-middleware) or wrap a function with `genkit.MiddlewareFunc`. To watch every model call under a context, nested generates and subagents included, add the experimental `genkitx.Observer` with `tracing.WithInstrumentation` ([example](samples/basic-middleware/metering/main.go)).
 
 [Docs](https://genkit.dev/docs/go/middleware/) &middot; [Example](samples/basic-middleware/retry-fallback/main.go)
+
+### MCP
+
+Give models the tools of any [Model Context Protocol](https://modelcontextprotocol.io) server. A client is a toolset, so it goes straight into `genkit.WithTools`:
+
+```go
+fs, err := mcp.Connect(ctx, "fs",
+    mcp.Stdio("npx", "-y", "@modelcontextprotocol/server-filesystem", dir),
+)
+defer fs.Close()
+
+resp, err := genkit.Generate(ctx, g,
+    genkit.WithModelName("googleai/gemini-flash-latest"),
+    genkit.WithPrompt("What is in notes.txt?"),
+    genkit.WithTools(fs),
+)
+fmt.Println(resp.Text())
+```
+
+Serve your own tools, flows, prompts, and resources to MCP clients:
+
+```go
+srv, err := mcp.NewServer(g, "notes", mcp.ExposeTools(addNote), mcp.ExposeFlows(summarize))
+http.Handle("/mcp", srv.Handler(nil))
+```
+
+`mcp.HTTP` reaches remote servers, the `mcp.MCP` plugin registers a server's tools by name for `.prompt` files, and `mcp.WithElicitationInterrupts` turns a server's questions for the user into tool interrupts.
+
+[Docs](https://genkit.dev/docs/go/model-context-protocol/) &middot; [Examples](samples/basic-mcp)
 
 ### Define Prompts
 

@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestStreamFlow(t *testing.T) {
@@ -384,6 +386,23 @@ func TestListTools(t *testing.T) {
 	}
 }
 
+func TestListPrompts(t *testing.T) {
+	g := MustInit(context.Background(), WithPromptFS(fstest.MapFS{
+		"prompts/loaded.prompt": {Data: []byte("hi")},
+	}))
+	DefinePrompt[any](g, "zeta", WithPrompt("z"))
+	DefinePrompt[any](g, "alpha", WithPrompt("a"))
+	DefineFlow(g, "beta", func(ctx context.Context, in string) (string, error) { return in, nil })
+
+	var got []string
+	for _, p := range ListPrompts(g) {
+		got = append(got, p.Name())
+	}
+	if want := []string{"alpha", "loaded", "zeta"}; !slices.Equal(got, want) {
+		t.Errorf("ListPrompts() names = %v, want %v", got, want)
+	}
+}
+
 func TestPluginCanReturnTools(t *testing.T) {
 	g := MustInit(context.Background(), WithPlugins(&pluginWithTool{}))
 
@@ -499,6 +518,61 @@ func TestInitReturnsErrors(t *testing.T) {
 	}
 }
 
+// closingPlugin records when Genkit closes it.
+type closingPlugin struct {
+	name string
+	log  *[]string
+}
+
+func (p *closingPlugin) Name() string { return p.name }
+
+func (p *closingPlugin) Init(context.Context) ([]AnyAction, error) { return nil, nil }
+
+func (p *closingPlugin) Close() error {
+	*p.log = append(*p.log, "close "+p.name)
+	return nil
+}
+
+// deadlinePlugin records when Genkit shuts it down; it is also an io.Closer.
+type deadlinePlugin struct{ closingPlugin }
+
+func (p *deadlinePlugin) Shutdown(ctx context.Context) error {
+	*p.log = append(*p.log, "shutdown "+p.name)
+	return errors.New("stuck")
+}
+
+func TestShutdownStopsPlugins(t *testing.T) {
+	var log []string
+	g, err := Init(context.Background(), WithPlugins(
+		&closingPlugin{name: "a", log: &log},
+		Plugin(&pluginWithTool{}),
+		&deadlinePlugin{closingPlugin{name: "b", log: &log}},
+	))
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	err = g.Shutdown(context.Background())
+	if err == nil || !strings.Contains(err.Error(), `plugin "b": stuck`) {
+		t.Errorf("Shutdown() error = %v, want the error of plugin b", err)
+	}
+	if err := g.Close(); err != nil {
+		t.Errorf("second Close() = %v, want nil", err)
+	}
+	// Reverse order, each once, Shutdown preferred over Close.
+	if diff := cmp.Diff([]string{"shutdown b", "close a"}, log); diff != "" {
+		t.Errorf("shutdown calls (-want +got):\n%s", diff)
+	}
+
+	log = nil
+	_, err = Init(context.Background(), WithPlugins(&closingPlugin{name: "a", log: &log}, failingPlugin{}))
+	if err == nil {
+		t.Fatal("Init() succeeded, want the failing plugin's error")
+	}
+	if diff := cmp.Diff([]string{"close a"}, log); diff != "" {
+		t.Errorf("shutdown calls after a failed Init (-want +got):\n%s", diff)
+	}
+}
+
 func TestMustInitPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -506,4 +580,44 @@ func TestMustInitPanics(t *testing.T) {
 		}
 	}()
 	MustInit(context.Background(), WithPlugins(failingPlugin{}))
+}
+
+func TestGenkitResources(t *testing.T) {
+	g := MustInit(context.Background())
+	defer g.Close()
+
+	DefineResource(g, "z-doc", "docs://z",
+		func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+			return &ResourceOutput{Content: []*Part{NewTextPart("z")}}, nil
+		},
+		WithDescription("Z doc"),
+	)
+	DefineResourceTemplate(g, "a-page", "docs://pages/{id}",
+		func(ctx context.Context, in *ResourceInput) (*ResourceOutput, error) {
+			return &ResourceOutput{Content: []*Part{NewTextPart("page " + in.Variables["id"])}}, nil
+		},
+		WithDescription("A page"),
+	)
+
+	if r := LookupResource(g, "z-doc"); r == nil || r.URI() != "docs://z" || r.Description() != "Z doc" {
+		t.Fatalf("LookupResource(z-doc) = %v, want docs://z with description", r)
+	}
+	if r := LookupResource(g, "missing"); r != nil {
+		t.Errorf("LookupResource(missing) = %v, want nil", r)
+	}
+	if r := FindMatchingResource(g, "docs://pages/42"); r == nil || r.Name() != "a-page" {
+		t.Fatalf("FindMatchingResource(pages/42) = %v, want a-page", r)
+	}
+	if r := FindMatchingResource(g, "docs://none"); r != nil {
+		t.Errorf("FindMatchingResource(none) = %v, want nil", r)
+	}
+
+	list := ListResources(g)
+	var names []string
+	for _, r := range list {
+		names = append(names, r.Name())
+	}
+	if diff := cmp.Diff([]string{"a-page", "z-doc"}, names); diff != "" {
+		t.Errorf("ListResources() names mismatch (-want +got):\n%s", diff)
+	}
 }

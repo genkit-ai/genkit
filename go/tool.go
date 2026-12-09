@@ -42,13 +42,15 @@ type ToolFunc[In, Out any] = func(ctx context.Context, input In) (Out, error)
 // restart).
 type ResumableToolFunc[In, Out, Res any] = func(ctx context.Context, input In, resume *Res) (Out, error)
 
-// ToolArg is the interface for tool arguments. It is either a tool value
-// ([AnyTool]) or a [ToolName] that is looked up in the registry.
+// ToolArg is the interface for tool arguments. It is a tool value
+// ([AnyTool]), a [ToolName] that is looked up in the registry, or a [Toolset]
+// resolved when a generation starts.
 //
-// ToolArg is sealed: only the tools and names of this package satisfy it, so
-// passing a model or an embedder where a tool is expected fails to compile.
+// ToolArg is sealed: only the tools, toolsets, and names of this package
+// satisfy it, so passing a model or an embedder where a tool is expected fails
+// to compile.
 type ToolArg interface {
-	// Name returns the registry name of the tool.
+	// Name returns the registry name of the tool or toolset.
 	Name() string
 	toolArg()
 }
@@ -62,6 +64,72 @@ func (ToolName) toolArg() {}
 // Name returns the name of the tool.
 func (t ToolName) Name() string {
 	return (string)(t)
+}
+
+// ToolsetFunc returns the tools of a [Toolset] for one generation.
+type ToolsetFunc = func(ctx context.Context) ([]AnyTool, error)
+
+// Toolset is a named set of tools that is resolved when a generation starts,
+// with that generation's context, rather than when the generation is
+// configured. Pass it to [WithTools] like a single tool:
+//
+//	genkit.Generate(ctx, g, genkit.WithPrompt("..."), genkit.WithTools(files, search))
+//
+// A toolset suits tools that come from somewhere else and can change: the
+// tools of an MCP server, or registered tools chosen for the user who makes
+// the request. Unregistered tools from a toolset are registered for the
+// generation only, under their own names, and must not shadow a different
+// registered tool.
+//
+// A prompt defined with a toolset executes with it, also from the handle
+// [LookupPrompt] returns. A request that names its tools, such as the one the
+// Developer UI sends when it runs a prompt, cannot reach a toolset, which has
+// no registered name: for that, register the tools, as the MCP plugin does.
+//
+// Create one with [NewToolset]. A type that embeds a Toolset is one too, so a
+// client of a tool source can be passed to [WithTools] itself.
+type Toolset interface {
+	ToolArg
+	// Tools returns the tools of the set for one generation.
+	Tools(ctx context.Context) ([]AnyTool, error)
+}
+
+// NewToolset returns a [Toolset] named name whose tools fn returns. The name
+// identifies the set in errors and traces; it is not a tool name and the model
+// never sees it.
+func NewToolset(name string, fn ToolsetFunc) Toolset {
+	if name == "" {
+		panic("genkit.NewToolset: name is required")
+	}
+	if fn == nil {
+		panic("genkit.NewToolset: fn is required")
+	}
+	return &toolset{name: name, fn: fn}
+}
+
+// toolset is the [Toolset] that [NewToolset] returns.
+type toolset struct {
+	name string
+	fn   ToolsetFunc
+}
+
+func (*toolset) toolArg() {}
+
+// Name returns the name of the toolset.
+func (t *toolset) Name() string { return t.name }
+
+// Tools returns the tools of the set for one generation.
+func (t *toolset) Tools(ctx context.Context) ([]AnyTool, error) {
+	tools, err := t.fn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, tool := range tools {
+		if tool == nil {
+			return nil, errors.New("toolset returned a nil tool")
+		}
+	}
+	return tools, nil
 }
 
 // ResumableTool is a tool backed by a registry action, the concrete
@@ -140,6 +208,9 @@ type AnyTool interface {
 	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
 	// call; a tool from [LookupTool] is registered already.
 	registerTool(g *Genkit)
+	// toolAction returns the underlying action, so generation can tell when a
+	// toolset returns a tool that is already registered.
+	toolAction() AnyAction
 }
 
 // IsToolInterruptError reports whether err is an interrupt raised by a tool
@@ -198,6 +269,34 @@ const toolStrictKey = "strict"
 // made with [NewResumableTool] validates a resume payload that did not
 // arrive as its Res against it.
 const toolResumeSchemaKey = "resumeSchema"
+
+// ToolHintsMetadataKey is the key in a tool's metadata (set with [WithMetadata]
+// and read from [ToolDefinition.Metadata]) that holds the tool's [ToolHints].
+const ToolHintsMetadataKey = "hints"
+
+// ToolHints describe how a tool acts on the world, as MCP tool annotations
+// do, with the same JSON names. Attach them to a tool with [WithMetadata]
+// under [ToolHintsMetadataKey], and read them from [ToolDefinition.Metadata].
+// They are hints, not guarantees: the code that reads them decides what to
+// trust them for. A tool's own hints are what its author declared; the MCP
+// plugin sets the hints of a server's tools only when told to trust them.
+//
+// A false or nil field is the cautious answer: a tool with no hints may
+// change things, may not be safe to call twice, and may destroy data.
+type ToolHints struct {
+	// ReadOnly reports that the tool does not change its environment.
+	ReadOnly bool `json:"readOnlyHint,omitempty"`
+	// Idempotent reports that calling the tool again with the same input
+	// has no further effect. It matters only when ReadOnly is false.
+	Idempotent bool `json:"idempotentHint,omitempty"`
+	// Destructive reports whether the tool may delete or overwrite data,
+	// rather than only add to it; nil is unknown, which MCP treats as true.
+	// It matters only when ReadOnly is false.
+	Destructive *bool `json:"destructiveHint,omitempty"`
+	// OpenWorld reports whether the tool reaches systems outside the app,
+	// such as the web; nil is unknown, which MCP treats as true.
+	OpenWorld *bool `json:"openWorldHint,omitempty"`
+}
 
 // applyStrictMetadata sets metadata["tool"][toolStrictKey] = *strict when
 // strict is non-nil. A nil value leaves the metadata untouched.
@@ -351,7 +450,7 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 	if outputSchema == nil {
 		outputSchema = base.SchemaMapFor[Out]()
 	}
-	metadata := toolMetadata(name, description, outputSchema, resumeSchemaFor[Res]())
+	metadata := toolMetadata(name, description, toolOpts.Metadata, resumeSchemaFor[Res]())
 	applyStrictMetadata(metadata, toolOpts.StrictSchema)
 	wrapped := func(ctx context.Context, input In) (*MultipartToolResponse, error) {
 		return runToolFunc(ctx, name, func(ctx context.Context) (*MultipartToolResponse, error) {
@@ -362,7 +461,11 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 			return &MultipartToolResponse{Output: output}, nil
 		})
 	}
-	action := NewAction(ActionTypeToolV2, name, &ActionOptions{Metadata: metadata, InputSchema: toolOpts.InputSchema}, wrapped)
+	action := NewAction(ActionTypeToolV2, name, &ActionOptions{
+		Metadata:     metadata,
+		InputSchema:  toolOpts.InputSchema,
+		OutputSchema: outputSchema,
+	}, wrapped)
 	return newResumableToolHandle[In, Out, Res](action, nil)
 }
 
@@ -380,28 +483,32 @@ func applyToolOptions[In any](ctor, name string, opts []ToolOption) *toolOptions
 	return toolOpts
 }
 
-// toolMetadata builds the action metadata every tool constructor records. The
-// action's own output schema is the multipart envelope, so the schema the tool
-// advertises to models rides in originalOutputSchema, where [Tool.Definition]
-// reads it; nil leaves it unset. resumeSchema, the schema of the tool's resume
-// type, rides under the "tool" map with the per-tool flags. A Go tool attaches
-// content parts at run time rather than declaring them, so it is never
-// "multipart" in the sense of the JS runtime's flag.
-func toolMetadata(name, description string, originalOutputSchema, resumeSchema map[string]any) map[string]any {
+// toolActionKeys are the keys of a tool action's metadata that the framework
+// sets. The other keys are the tool's own metadata (see [WithMetadata]).
+var toolActionKeys = []string{"type", "name", "description", "tool", "dynamic"}
+
+// toolMetadata builds the action metadata every tool constructor records:
+// the tool's own metadata, given with [WithMetadata], with the framework's
+// keys over it, as in the JS runtime. resumeSchema, the schema of the tool's
+// resume type, rides under the "tool" map with the per-tool flags. A Go tool
+// attaches content parts at run time rather than declaring them, so it is
+// never "multipart" in the sense of the JS runtime's flag.
+func toolMetadata(name, description string, own, resumeSchema map[string]any) map[string]any {
 	toolMeta := map[string]any{"multipart": false}
 	if resumeSchema != nil {
 		toolMeta[toolResumeSchemaKey] = resumeSchema
 	}
-	metadata := map[string]any{
+	metadata := maps.Clone(own)
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	maps.Copy(metadata, map[string]any{
 		"type":        ActionTypeToolV2,
 		"name":        name,
 		"description": description,
 		"tool":        toolMeta,
 		"dynamic":     true,
-	}
-	if originalOutputSchema != nil {
-		metadata["originalOutputSchema"] = originalOutputSchema
-	}
+	})
 	return metadata
 }
 
@@ -470,6 +577,13 @@ func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *Multip
 
 func (*ResumableTool[In, Out, Res]) toolArg() {}
 
+func (t *ResumableTool[In, Out, Res]) toolAction() AnyAction {
+	if t == nil {
+		return nil
+	}
+	return t.action
+}
+
 // Name returns the name of the tool, or "" for a nil tool.
 func (t *ResumableTool[In, Out, Res]) Name() string {
 	if t == nil {
@@ -479,10 +593,11 @@ func (t *ResumableTool[In, Out, Res]) Name() string {
 }
 
 // Definition returns the [ToolDefinition] for this tool: the schemas a model
-// sees, plus, under Metadata, the multipart flag, the strict flag when set,
-// and "resumeSchema", the JSON schema of the payload a restart delivers to the
-// tool, inferred from Res. The tool validates a payload that did not arrive
-// as its Res against it before it re-executes.
+// sees, plus, under Metadata, the tool's own metadata (see [WithMetadata]),
+// the multipart flag, the strict flag when set, and "resumeSchema", the JSON
+// schema of the payload a restart delivers to the tool, inferred from Res.
+// The tool validates a payload that did not arrive as its Res against it
+// before it re-executes.
 func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	desc := t.action.Desc()
 
@@ -494,16 +609,9 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 		}
 	}
 
-	// Every tool function is wrapped in the multipart envelope, so the action's
-	// own output schema describes that envelope, never the tool's real output.
-	// Advertise the schema recorded at construction time from the output type
-	// (or from an explicit [WithOutputSchema]), and nothing at all when the
-	// output type carries no schema, e.g. any: an unconstrained output is
-	// described by no schema, not by the envelope's.
-	var outputSchema map[string]any
-	if origSchema, ok := desc.Metadata["originalOutputSchema"].(map[string]any); ok {
-		outputSchema = origSchema
-	}
+	// The output schema of a tool action is the tool's declared output, none
+	// when its output type carries no schema, e.g. any.
+	outputSchema := desc.OutputSchema
 
 	// Resolve the output schema if it contains a $ref.
 	if t.registry != nil && outputSchema != nil {
@@ -513,9 +621,14 @@ func (t *ResumableTool[In, Out, Res]) Definition() *ToolDefinition {
 	}
 
 	toolMeta := toolMetaOf(desc)
-	metadata := map[string]any{
-		"multipart": toolMeta["multipart"] == true,
+	metadata := maps.Clone(desc.Metadata)
+	for _, k := range toolActionKeys {
+		delete(metadata, k)
 	}
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	metadata["multipart"] = toolMeta["multipart"] == true
 	if s, ok := toolMeta[toolStrictKey].(bool); ok {
 		metadata[toolStrictKey] = s
 	}
@@ -946,19 +1059,50 @@ func newResponsePart(interruptPart *Part, output any, metadata map[string]any) *
 }
 
 // resolveUniqueTools resolves the list of tool refs to a list of all tool names and new tools that must be registered.
+// A [Toolset] is expanded into its tools. Unregistered tools from a toolset
+// must not shadow a different registered tool of the same name; a toolset may
+// return registered tools directly.
 // Returns an error if there are tool refs with duplicate names.
-func resolveUniqueTools(g *Genkit, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
+func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (toolNames []string, newTools []AnyTool, err error) {
 	toolMap := make(map[string]bool)
-
-	for _, toolRef := range toolRefs {
-		name := toolRef.Name()
-
+	add := func(name string) error {
 		if toolMap[name] {
-			return nil, nil, status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
+			return status.Errorf(status.ErrInvalidArgument, "duplicate tool %q", name)
 		}
 		toolMap[name] = true
 		toolNames = append(toolNames, name)
+		return nil
+	}
 
+	for _, toolRef := range toolRefs {
+		if ts, ok := toolRef.(Toolset); ok {
+			tools, err := ts.Tools(ctx)
+			if err != nil {
+				return nil, nil, fmt.Errorf("toolset %q: %w", ts.Name(), err)
+			}
+			for _, tool := range tools {
+				if base.IsNil(tool) {
+					return nil, nil, fmt.Errorf("toolset %q: returned a nil tool", ts.Name())
+				}
+				name := tool.Name()
+				if err := add(name); err != nil {
+					return nil, nil, err
+				}
+				if existing := LookupTool(g, name); existing != nil {
+					if existing.toolAction() == tool.toolAction() {
+						continue
+					}
+					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool %q of toolset %q has the name of a registered tool", name, ts.Name())
+				}
+				newTools = append(newTools, tool)
+			}
+			continue
+		}
+
+		name := toolRef.Name()
+		if err := add(name); err != nil {
+			return nil, nil, err
+		}
 		if LookupTool(g, name) == nil {
 			if tool, ok := toolRef.(AnyTool); ok {
 				newTools = append(newTools, tool)
