@@ -176,13 +176,15 @@ describe('mockModel', () => {
     assert.strictEqual(model.requestCount, 3);
   });
 
-  it('throws a queued Error to inject a failure on a given turn', async () => {
+  it('injects a failure on a given turn from a queued Error', async () => {
     const model = mockModel(ai, {
       respond: ['ok', new Error('rate limited')],
     });
 
     assert.strictEqual((await ai.generate({ model, prompt: 'a' })).text, 'ok');
-    await assert.rejects(ai.generate({ model, prompt: 'b' }), /rate limited/);
+    const failed = await ai.generate({ model, prompt: 'b' });
+    assert.strictEqual(failed.finishReason, 'failed');
+    assert.match(failed.error?.message ?? '', /rate limited/);
   });
 
   it('treats an empty-string response as empty text, not a missing message', async () => {
@@ -383,17 +385,16 @@ describe('echoModel', () => {
     assert.match(res.text, /hello/);
   });
 
-  it('throws a clear error when the request carries an output schema', async () => {
+  it('reports a clear error when the request carries an output schema', async () => {
     const model = echoModel(ai);
 
-    await assert.rejects(
-      ai.generate({
-        model,
-        prompt: 'hi',
-        output: { schema: z.object({ x: z.string() }) },
-      }),
-      /can't satisfy an output schema/
-    );
+    const res = await ai.generate({
+      model,
+      prompt: 'hi',
+      output: { schema: z.object({ x: z.string() }) },
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.match(res.error?.message ?? '', /can't satisfy an output schema/);
   });
 });
 

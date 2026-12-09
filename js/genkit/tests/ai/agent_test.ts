@@ -401,7 +401,6 @@ describe('Agent', () => {
               model: 'programmableModel',
               prompt: 'secret prompt',
               tools: ['badTool'],
-              throwOnError: false,
             });
             // The turn's state is worth continuing from: commit it, with the
             // failure the response reports.
@@ -461,11 +460,13 @@ describe('Agent', () => {
         { name: 'rollbackAgent', store },
         async (sess) => {
           await sess.run(async () => {
-            await generate(registry, {
-              model: 'programmableModel',
-              prompt: 'secret prompt',
-              tools: ['badTool'],
-            });
+            (
+              await generate(registry, {
+                model: 'programmableModel',
+                prompt: 'secret prompt',
+                tools: ['badTool'],
+              })
+            ).throwIfError();
           });
           return {};
         }

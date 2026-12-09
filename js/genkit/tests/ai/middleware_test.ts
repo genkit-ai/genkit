@@ -95,14 +95,12 @@ describe('retry', () => {
       throw new GenkitError({ status: 'INVALID_ARGUMENT', message: 'bad' });
     });
 
-    await assert.rejects(
-      generate(registry, {
-        model: pm,
-        prompt: 'test',
-        use: [retry({ maxRetries: 3 })],
-      }),
-      /INVALID_ARGUMENT/
-    );
+    const res = await generate(registry, {
+      model: pm,
+      prompt: 'test',
+      use: [retry({ maxRetries: 3 })],
+    });
+    assert.strictEqual(res.error?.status, 'INVALID_ARGUMENT');
     assert.strictEqual(requestCount, 1);
   });
 
@@ -117,12 +115,13 @@ describe('retry', () => {
         throw err;
       });
 
-      await assert.rejects(
-        generate(registry, {
-          model: pm,
-          prompt: 'test',
-          use: [retry({ maxRetries: 3 })],
-        }),
+      const res = await generate(registry, {
+        model: pm,
+        prompt: 'test',
+        use: [retry({ maxRetries: 3 })],
+      });
+      assert.match(
+        res.error?.message ?? '',
         new RegExp(`non-retryable ${name}`)
       );
       assert.strictEqual(requestCount, 1);
@@ -210,7 +209,7 @@ describe('retry', () => {
     }
   });
 
-  it('throws after exhausting maxRetries', async () => {
+  it('reports error after exhausting maxRetries', async () => {
     const registry = new Registry();
     let requestCount = 0;
     const pm = defineModel(registry, { name: 'retryModel' }, async () => {
@@ -219,14 +218,14 @@ describe('retry', () => {
     });
 
     TEST_ONLY.setRetryTimeout(immediateTimeout);
-    await assert.rejects(
-      generate(registry, {
-        model: pm,
-        prompt: 'test',
-        use: [retry({ maxRetries: 2 })],
-      }),
-      /always down/
-    );
+    const res = await generate(registry, {
+      model: pm,
+      prompt: 'test',
+      use: [retry({ maxRetries: 2 })],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.strictEqual(res.error?.status, 'UNAVAILABLE');
+    assert.match(res.error?.message ?? '', /always down/);
     assert.strictEqual(requestCount, 3);
   });
 });

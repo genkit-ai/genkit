@@ -90,9 +90,7 @@ describe('OperationHandle', () => {
     ai = genkit({});
   });
 
-  async function start(
-    extra: { context?: ActionContext; throwOnError?: boolean } = {}
-  ) {
+  async function start(extra: { context?: ActionContext } = {}) {
     const { operation } = await ai.generate({
       model: 'bkg',
       prompt: 'hi',
@@ -185,7 +183,7 @@ describe('OperationHandle', () => {
       assert.deepStrictEqual(response.output, { name: 'Bob', age: 42 });
     });
 
-    it('rejects output that does not match the schema', async () => {
+    it('reports output that does not match the schema on `error`', async () => {
       defineScriptedModel(ai, [
         { done: true, output: textOutput('{"name": 42}') },
       ]);
@@ -195,9 +193,17 @@ describe('OperationHandle', () => {
         background: true,
         output: { schema: z.object({ name: z.string() }) },
       });
-      await assert.rejects(operation!.wait({ intervalMs: 1 }), {
-        status: 'INVALID_ARGUMENT',
-      });
+      const response = await operation!.wait({ intervalMs: 1 });
+      assert.strictEqual(response.error?.status, 'INVALID_ARGUMENT');
+      assert.strictEqual(response.text, '{"name": 42}');
+      assert.strictEqual(response.output, null);
+      assert.strictEqual(response.operation?.done, true);
+      assert.throws(
+        () => response.throwIfError(),
+        (e: unknown) =>
+          e instanceof GenerationResponseError &&
+          e.status === 'INVALID_ARGUMENT'
+      );
     });
 
     it('skips the schema check for a cancelled operation', async () => {
@@ -225,7 +231,7 @@ describe('OperationHandle', () => {
       assert.strictEqual(response.error, undefined);
     });
 
-    it('rejects a blocked response', async () => {
+    it('reports a blocked response on `error`', async () => {
       defineScriptedModel(ai, [
         {
           done: true,
@@ -233,38 +239,31 @@ describe('OperationHandle', () => {
         },
       ]);
       const op = await start();
-      await assert.rejects(op.wait({ intervalMs: 1 }), (e) => {
-        assert.ok(e instanceof GenerationBlockedError);
-        assert.strictEqual(e.detail.response.finishReason, 'blocked');
-        return true;
-      });
-    });
-
-    it('rejects a done operation without a message', async () => {
-      defineScriptedModel(ai, [{ done: true }]);
-      const op = await start();
-      await assert.rejects(op.wait({ intervalMs: 1 }), (e) => {
-        assert.ok(e instanceof GenerationResponseError);
-        return true;
-      });
-    });
-
-    it('reports a rejected response on `error` with throwOnError: false', async () => {
-      defineScriptedModel(ai, [
-        {
-          done: true,
-          output: { finishReason: 'blocked', finishMessage: 'safety' },
-        },
-      ]);
-      // Inherited from the generate() call.
-      const op = await start({ throwOnError: false });
       const response = await op.wait({ intervalMs: 1 });
       assert.strictEqual(response.finishReason, 'blocked');
       assert.strictEqual(response.error?.status, 'FAILED_PRECONDITION');
       assert.strictEqual(response.operation?.done, true);
+      assert.throws(
+        () => response.throwIfError(),
+        (e: unknown) =>
+          e instanceof GenerationBlockedError &&
+          e.detail.response.finishReason === 'blocked'
+      );
     });
 
-    it('rejects an operation error with its status and the snapshot', async () => {
+    it('reports a done operation without a message on `error`', async () => {
+      defineScriptedModel(ai, [{ done: true }]);
+      const op = await start();
+      const response = await op.wait({ intervalMs: 1 });
+      assert.strictEqual(response.error?.status, 'FAILED_PRECONDITION');
+      assert.strictEqual(response.operation?.done, true);
+      assert.throws(
+        () => response.throwIfError(),
+        (e: unknown) => e instanceof GenerationResponseError
+      );
+    });
+
+    it('reports an operation error on `error` with its status and snapshot', async () => {
       defineScriptedModel(ai, [
         {
           done: true,
@@ -272,26 +271,35 @@ describe('OperationHandle', () => {
         },
       ]);
       const op = await start();
-      await assert.rejects(op.wait({ intervalMs: 1 }), (e: GenkitError) => {
-        assert.strictEqual(e.status, 'RESOURCE_EXHAUSTED');
-        assert.strictEqual(e.originalMessage, 'quota');
-        assert.deepStrictEqual(e.detail.operation, {
-          id: 'op-1',
-          action: '/background-model/bkg',
-          done: true,
-          error: { message: 'quota', status: 'RESOURCE_EXHAUSTED' },
-        });
-        assert.ok(!isOperationHandle(e.detail.operation));
-        return true;
+      const response = await op.wait({ intervalMs: 1 });
+      assert.strictEqual(response.finishReason, 'failed');
+      // No details: the snapshot is on `response.operation`, not repeated.
+      assert.deepStrictEqual(response.error, {
+        status: 'RESOURCE_EXHAUSTED',
+        message: 'quota',
       });
+      assert.strictEqual(response.operation?.done, true);
+      assert.strictEqual(response.operation?.error?.message, 'quota');
+      assert.throws(
+        () => response.throwIfError(),
+        (e: unknown) =>
+          e instanceof GenerationResponseError &&
+          e.status === 'RESOURCE_EXHAUSTED' &&
+          e.originalMessage === 'quota' &&
+          e.detail.response === response
+      );
     });
 
     it('defaults the status of an operation error to UNKNOWN', async () => {
       defineScriptedModel(ai, [{ done: true, error: { message: 'boom' } }]);
       const op = await start();
-      await assert.rejects(op.wait({ intervalMs: 1 }), {
+      const response = await op.wait({ intervalMs: 1 });
+      assert.strictEqual(response.finishReason, 'failed');
+      assert.deepStrictEqual(response.error, {
         status: 'UNKNOWN',
+        message: 'boom',
       });
+      assert.strictEqual(response.operation?.error?.message, 'boom');
     });
 
     it('reports an operation error with status OK as UNKNOWN', async () => {
@@ -299,22 +307,8 @@ describe('OperationHandle', () => {
         { done: true, error: { message: 'boom', status: 'OK' } },
       ]);
       const op = await start();
-      await assert.rejects(op.wait({ intervalMs: 1 }), {
-        status: 'UNKNOWN',
-      });
-    });
-
-    it('reports an operation error on `error` with throwOnError: false', async () => {
-      defineScriptedModel(ai, [{ done: true, error: { message: 'boom' } }]);
-      const op = await start();
-      const response = await op.wait({ intervalMs: 1, throwOnError: false });
-      assert.strictEqual(response.finishReason, 'failed');
-      // No details: the snapshot is on `response.operation`, not repeated.
-      assert.deepStrictEqual(response.error, {
-        status: 'UNKNOWN',
-        message: 'boom',
-      });
-      assert.strictEqual(response.operation?.error?.message, 'boom');
+      const response = await op.wait({ intervalMs: 1 });
+      assert.strictEqual(response.error?.status, 'UNKNOWN');
     });
 
     it('rejects timing options that would poll in a tight loop', async () => {

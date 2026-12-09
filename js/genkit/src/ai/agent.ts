@@ -17,7 +17,6 @@
 import { Channel } from '../core/async.js';
 import {
   GenkitError,
-  StatusNameSchema,
   deepEqual,
   defineAction,
   defineBidiAction,
@@ -540,24 +539,23 @@ interface AgentErrorDetails {
 
 /**
  * The error a prompt-backed agent hands the runner for a generation the loop
- * reported on the response (see `throwOnError`): the classification the loop
- * would have thrown, so the runner reads the failure's status, text and
- * details, and tells a caller's stop from a break by the error's identity.
+ * reported on the response: the classification `throwIfError()` produces, so
+ * the runner reads the failure's status, text and details, and tells a caller's
+ * stop from a break by the error's identity.
  */
 function generationError(res: GenerateResponse): GenerationResponseError {
-  const { status, message } = res.error!;
-  const Ctor =
-    res.finishReason === 'aborted'
-      ? GenerationAbortedError
-      : GenerationResponseError;
-  // The loop's statuses are canonical; a status a model wrote itself may not
-  // be, and an error is still owed for it.
-  const known = StatusNameSchema.safeParse(status);
-  const error = new Ctor(res, message, known.success ? known.data : 'INTERNAL');
-  // The loop's spans already recorded where this failure came from; the turn
-  // span this error passes through must not claim it as its own.
-  (error as SpanFailureMarks).ignoreFailedSpan = true;
-  return error;
+  try {
+    res.throwIfError();
+  } catch (e) {
+    if (e instanceof GenerationResponseError) {
+      // The loop's spans already recorded where this failure came from; the
+      // turn span this error passes through must not claim it as its own.
+      (e as SpanFailureMarks).ignoreFailedSpan = true;
+      return e;
+    }
+    throw e;
+  }
+  throw new Error('generationError called on a response without an error');
 }
 
 /**
@@ -2639,7 +2637,6 @@ export function definePromptAgent<
       const result = generateStream(registry, {
         ...genOpts,
         abortSignal,
-        throwOnError: false,
       });
 
       // Keep everything that is NOT a prompt-template message:
@@ -2658,13 +2655,8 @@ export function definePromptAgent<
       // blocked the response or returned none, or the output it completed
       // does not match the schema. An `error` a model wrote onto a response
       // that is otherwise valid is not one of those, and the turn keeps the
-      // reply. Nor is an interrupt: `generate` reports a restarted tool that
-      // interrupted again with a FAILED_PRECONDITION, because its caller
-      // asked for a completed generation; the agent's caller did not. The
-      // tip that comes back is the same answerable interrupt a first-run
-      // interrupt leaves, and only `resume` can answer either, so the turn
-      // takes the success path and commits the same way both times.
-      if (res.error && res.finishReason !== 'interrupted' && !res.isValid()) {
+      // reply.
+      if (res.error && !res.isValid()) {
         // The turn commits the conversation the failing step began from,
         // which ends at a turn seam (see `generate`) and is what the next
         // attempt sends again. A response the model completed and the loop

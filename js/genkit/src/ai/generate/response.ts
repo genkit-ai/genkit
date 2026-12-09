@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { StatusNameSchema } from '../../core/index.js';
 import { parseSchema } from '../../core/schema.js';
 import { Message, type MessageParser } from '../message.js';
 import type {
@@ -26,19 +27,24 @@ import type {
   ToolRequestPart,
 } from '../model.js';
 import type { OperationHandle } from '../operation-handle.js';
-import { GenerationBlockedError, GenerationResponseError } from './errors.js';
+import {
+  GenerationAbortedError,
+  GenerationBlockedError,
+  GenerationResponseError,
+  errorCauseOf,
+} from './errors.js';
 
 /**
  * GenerateResponse is the result from a `generate()` call and contains one or
  * more generated candidate messages.
  *
- * A response can also be the partial result of a generation that failed: the
- * generate loop attaches one to the {@link GenerationResponseError} it throws
- * once the request has resolved. Such a partial has no `message`, reports
- * `finishReason` `failed` (something broke) or `aborted` (the caller stopped
- * the loop), carries the cause on `finishMessage` and, classified, on
- * `error`, and its {@link messages} end at a turn seam: the conversation the
- * failing turn started from, which can be sent again.
+ * A response can also carry the result of a generation that failed once the
+ * request resolved. When the loop failed (`finishReason` `failed`) or was
+ * stopped (`aborted`), the partial has no `message`, carries the cause on
+ * `finishMessage` and classified on `error`, and its {@link messages} end at a
+ * turn seam: the conversation the failing turn started from, which can be sent
+ * again. Call {@link throwIfError} to turn a response with `error` into a
+ * thrown {@link GenerationResponseError}.
  */
 export class GenerateResponse<O = unknown> implements ModelResponseData {
   /** The generated message. */
@@ -52,6 +58,16 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
    * the classified form of `finishMessage`, set whenever `finishReason` is
    * `failed` or `aborted`, so a response read back as data can branch on
    * `error.status` rather than matching a string.
+   *
+   * A set `error` means the generation failed, whoever set it (the loop or
+   * the model itself): `output` is `null` and {@link throwIfError} throws,
+   * even if the message parses.
+   *
+   * `message` is the cause's raw text (a provider SDK's, a tool's), meant for
+   * in-process handling and logs, not for clients. Returning the response or
+   * its `error` from a flow sends that text as-is; call {@link throwIfError}
+   * instead, whose error sends clients only safe text (a `GenkitError`
+   * cause's public message, otherwise a generic one).
    */
   error?: RuntimeError;
   /** Usage information. */
@@ -143,7 +159,11 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
    */
   assertValidSchema(request?: GenerateRequest): void {
     if (request?.output?.schema || this.request?.output?.schema) {
-      const o = this.output;
+      // Read the raw parsed message output rather than `this.output`, which
+      // returns `null` whenever `this.error` is set (otherwise a nullable
+      // schema would pass after a failure and a model-written error on valid
+      // JSON would fail validation).
+      const o = this.message?.output ?? null;
       parseSchema(o, {
         jsonSchema: request?.output?.schema || this.request?.output?.schema,
       });
@@ -161,13 +181,39 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
   }
 
   /**
+   * Throws a {@link GenerationResponseError} (or {@link GenerationBlockedError}
+   * / {@link GenerationAbortedError}) if this response carries an `error`,
+   * preserving its status and structured details; otherwise returns `this`.
+   *
+   * ```ts
+   * const { text } = (await ai.generate({ model, prompt })).throwIfError();
+   * ```
+   */
+  throwIfError(): this {
+    const error = generationErrorOf(this);
+    if (error) throw error;
+    return this;
+  }
+
+  /**
    * If the generated message contains a `data` part, it is returned. Otherwise,
    * the `output()` method extracts the first valid JSON object or array from the text
    * contained in the selected candidate's message and returns it.
    *
-   * @returns The structured output contained in the selected candidate.
+   * Returns `null` when the response carries an `error` or finished with
+   * `blocked` or `failed`, so callers never receive unvalidated data typed as
+   * `O`.
+   *
+   * @returns The structured output contained in the selected candidate, or `null`.
    */
   get output(): O | null {
+    if (
+      this.error ||
+      this.finishReason === 'blocked' ||
+      this.finishReason === 'failed'
+    ) {
+      return null;
+    }
     return this.message?.output ?? null;
   }
 
@@ -251,6 +297,7 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
       request: this.request,
       operation: this.operation?.toJSON(),
     };
+    if (!out.message) delete out.message;
     if (!out.finishMessage) delete out.finishMessage;
     if (!out.error) delete out.error;
     if (out.raw === undefined) delete out.raw;
@@ -259,4 +306,40 @@ export class GenerateResponse<O = unknown> implements ModelResponseData {
     if (!out.operation) delete out.operation;
     return out;
   }
+}
+
+/**
+ * The error {@link GenerateResponse.throwIfError} throws for `response`, or
+ * undefined when it carries no `error`. Also used to record the failure on a
+ * span without throwing.
+ */
+export function generationErrorOf<O>(
+  response: GenerateResponse<O>
+): GenerationResponseError | undefined {
+  if (!response.error) return undefined;
+  const { status, message, details } = response.error;
+  const Ctor =
+    response.finishReason === 'blocked'
+      ? GenerationBlockedError
+      : response.finishReason === 'aborted'
+        ? GenerationAbortedError
+        : GenerationResponseError;
+  const known = StatusNameSchema.safeParse(status);
+  const detail =
+    details !== undefined
+      ? typeof details === 'object' &&
+        details !== null &&
+        !Array.isArray(details)
+        ? (details as Record<string, unknown>)
+        : { details }
+      : undefined;
+  return new Ctor(
+    response,
+    message,
+    known.success ? known.data : 'INTERNAL',
+    detail,
+    // The underlying error stays in-process: `cause` for the caller, and
+    // only its client-safe text on the wire.
+    errorCauseOf(response)
+  );
 }

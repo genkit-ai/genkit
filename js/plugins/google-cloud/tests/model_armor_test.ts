@@ -119,13 +119,13 @@ describe('modelArmor', () => {
   it('blocks user prompt on RAI match', async () => {
     mockClient.sanitizeUserPrompt = async () => [createRaiBlockResult()];
 
-    await expect(
-      ai.generate({
-        model: 'echoModel',
-        prompt: 'bad stuff',
-        use: [modelArmor({ templateName: 'test' })],
-      })
-    ).rejects.toThrow(
+    const response = await ai.generate({
+      model: 'echoModel',
+      prompt: 'bad stuff',
+      use: [modelArmor({ templateName: 'test' })],
+    });
+    expect(response.finishReason).toBe('failed');
+    expect(response.error).toEqual(
       expect.objectContaining({
         status: 'PERMISSION_DENIED',
         message: expect.stringContaining('Model Armor blocked user prompt.'),
@@ -157,13 +157,13 @@ describe('modelArmor', () => {
     mockClient.sanitizeUserPrompt = async () => [createEmptyResult()];
     mockClient.sanitizeModelResponse = async () => [createRaiBlockResult()];
 
-    await expect(
-      ai.generate({
-        model: 'echoModel',
-        prompt: 'hello',
-        use: [modelArmor({ templateName: 'test' })],
-      })
-    ).rejects.toThrow(
+    const response = await ai.generate({
+      model: 'echoModel',
+      prompt: 'hello',
+      use: [modelArmor({ templateName: 'test' })],
+    });
+    expect(response.finishReason).toBe('failed');
+    expect(response.error).toEqual(
       expect.objectContaining({
         status: 'PERMISSION_DENIED',
         message: expect.stringContaining('Model Armor blocked model response.'),
@@ -197,19 +197,19 @@ describe('modelArmor', () => {
       createSdpBlockResult('sanitized_hello'),
     ];
 
-    await expect(
-      ai.generate({
-        model: 'echoModel',
-        prompt: 'sensitive',
-        use: [
-          modelArmor({
-            templateName: 'test',
-            strictSdpEnforcement: true,
-            applyDeidentificationResults: true,
-          }),
-        ],
-      })
-    ).rejects.toThrow(
+    const response = await ai.generate({
+      model: 'echoModel',
+      prompt: 'sensitive',
+      use: [
+        modelArmor({
+          templateName: 'test',
+          strictSdpEnforcement: true,
+          applyDeidentificationResults: true,
+        }),
+      ],
+    });
+    expect(response.finishReason).toBe('failed');
+    expect(response.error).toEqual(
       expect.objectContaining({
         status: 'PERMISSION_DENIED',
         message: expect.stringContaining('Model Armor blocked user prompt.'),

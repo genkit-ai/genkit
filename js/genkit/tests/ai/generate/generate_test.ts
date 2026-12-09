@@ -34,6 +34,7 @@ import {
   resolveMiddleware,
   type GenerateMiddlewareArgument,
 } from '../../../src/ai/generate/middleware.js';
+import { ToolFailureError } from '../../../src/ai/generate/resolve-tool-requests.js';
 import {
   defineBackgroundModel,
   defineModel,
@@ -45,15 +46,30 @@ import { ToolInterruptError, defineTool, tool } from '../../../src/ai/tool.js';
 import {
   GenkitError,
   defineDynamicActionProvider,
+  getCallableJSON,
   z,
   type PluginProvider,
-  type SpanFailureMarks,
 } from '../../../src/core/index.js';
 import { initNodeFeatures } from '../../../src/core/node.js';
 import { Registry } from '../../../src/core/registry.js';
-import { ValidationError } from '../../../src/core/schema.js';
+import {
+  configureInstrumentation,
+  resetInstrumentation,
+} from '../../../src/core/tracing.js';
+import { TestInstrumentation } from '../../core/utils.js';
 
 initNodeFeatures();
+
+/** The GenerationResponseError `fn` throws; fails the test otherwise. */
+function catchError(fn: () => unknown): GenerationResponseError {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof GenerationResponseError) return e;
+    throw e;
+  }
+  assert.fail('expected a GenerationResponseError');
+}
 
 describe('toGenerateRequest', () => {
   const registry = new Registry();
@@ -1148,11 +1164,10 @@ describe('generate failures', () => {
 
   const roles = (r: GenerateResponse) => r.messages.map((m) => m.role);
 
-  /** Generates with failures returned on the response instead of thrown. */
   const generateReturning = (options: GenerateOptions) =>
-    generate(registry, { ...options, throwOnError: false });
+    generate(registry, options);
 
-  describe('returned on the response (throwOnError: false)', () => {
+  describe('returned on the response', () => {
     it('returns the completed rounds when a later model call fails', async () => {
       defineOkTool();
       defineToolLoopModel('okTool', () => {
@@ -1442,9 +1457,11 @@ describe('generate failures', () => {
         prompt: 'go',
         output: { schema: z.object({ a: z.number() }) },
       });
-      // Not a loop stop: the model's own message and finish reason stay.
+      // Not a loop stop: the model's own message and finish reason stay, while
+      // `output` returns null so callers never get unvalidated data typed as O.
       assert.strictEqual(res.finishReason, 'stop');
       assert.strictEqual(res.text, '{"a": "not a number"}');
+      assert.strictEqual(res.output, null);
       assert.strictEqual(res.error?.status, 'INVALID_ARGUMENT');
       assert.deepStrictEqual(roles(res), ['user', 'model']);
     });
@@ -1498,7 +1515,7 @@ describe('generate failures', () => {
         },
       });
       assert.strictEqual(res.finishReason, 'interrupted');
-      assert.strictEqual(res.error?.status, 'FAILED_PRECONDITION');
+      assert.strictEqual(res.error, undefined);
       // The revised model message is the tip, answered with `resume`.
       assert.deepStrictEqual(roles(res), ['user', 'model']);
       assert.deepStrictEqual(res.interrupts[0].metadata?.interrupt, {
@@ -1635,7 +1652,6 @@ describe('generate failures', () => {
         model: 'loopModel',
         prompt: 'go',
         tools: ['okTool'],
-        throwOnError: false,
       });
       const chunks: string[] = [];
       for await (const chunk of stream) {
@@ -1775,10 +1791,12 @@ describe('generate failures', () => {
         registry,
         { name: 'nested', description: 'calls generate' },
         async () => {
-          await generate(registry, {
-            model: 'innerModel',
-            prompt: 'inner secret',
-          });
+          (
+            await generate(registry, {
+              model: 'innerModel',
+              prompt: 'inner secret',
+            })
+          ).throwIfError();
           return 'unreachable';
         }
       );
@@ -1827,7 +1845,9 @@ describe('generate failures', () => {
           try {
             return await next(envelope, ctx);
           } catch {
-            await generate(registry, { model: 'censor', prompt: 'INNER' });
+            (
+              await generate(registry, { model: 'censor', prompt: 'INNER' })
+            ).throwIfError();
             throw new Error('unreachable');
           }
         },
@@ -1854,7 +1874,9 @@ describe('generate failures', () => {
       // the inner error is thrown.
       const deny = generateMiddleware({ name: 'deny' }, () => ({
         generate: async () => {
-          await generate(registry, { model: 'censor', prompt: 'INNER' });
+          (
+            await generate(registry, { model: 'censor', prompt: 'INNER' })
+          ).throwIfError();
           throw new Error('unreachable');
         },
       }));
@@ -1897,283 +1919,8 @@ describe('generate failures', () => {
     });
   });
 
-  describe('thrown (the default)', () => {
-    it("throws a failed tool's own error", async () => {
-      const boom = new Error('db password rejected');
-      defineTool(
-        registry,
-        { name: 'badTool', description: 'bad' },
-        async () => {
-          throw boom;
-        }
-      );
-      const flaky = new GenkitError({
-        status: 'UNAVAILABLE',
-        message: 'flaky tool failed',
-      });
-      defineTool(
-        registry,
-        { name: 'flaky', description: 'flaky' },
-        async () => {
-          throw flaky;
-        }
-      );
-      defineModel(
-        registry,
-        { name: 'askFor', supports: { tools: true } },
-        async (req) => ({
-          message: {
-            role: 'model',
-            content: [
-              {
-                toolRequest: {
-                  name: req.tools?.[0].name ?? 'badTool',
-                  input: {},
-                  ref: 'r1',
-                },
-              },
-            ],
-          },
-          finishReason: 'stop',
-        })
-      );
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'askFor',
-          prompt: 'go',
-          tools: ['badTool'],
-        }),
-        (e: unknown) => e === boom
-      );
-      await assert.rejects(
-        generate(registry, { model: 'askFor', prompt: 'go', tools: ['flaky'] }),
-        (e: unknown) => e === flaky
-      );
-    });
-
-    it("throws the model's own error", async () => {
-      defineOkTool();
-      const melted = new GenkitError({
-        status: 'UNAVAILABLE',
-        message: 'model melted',
-        detail: { provider: 'x' },
-      });
-      defineToolLoopModel('okTool', () => {
-        throw melted;
-      });
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'loopModel',
-          prompt: 'go',
-          tools: ['okTool'],
-        }),
-        (e: unknown) => e === melted
-      );
-      assert.strictEqual(modelCalls, 2);
-    });
-
-    it('throws the validation error for structured output that does not match', async () => {
-      defineModel(registry, { name: 'badJson' }, async () => ({
-        message: {
-          role: 'model',
-          content: [{ text: '{"a": "not a number"}' }],
-        },
-        finishReason: 'stop',
-      }));
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'badJson',
-          prompt: 'go',
-          output: { schema: z.object({ a: z.number() }) },
-        }),
-        (e: any) => {
-          assert.ok(e instanceof ValidationError);
-          assert.strictEqual(e.status, 'INVALID_ARGUMENT');
-          assert.strictEqual(e.detail?.response, undefined);
-          assert.strictEqual((e as any).ignoreFailedSpan, true);
-          return true;
-        }
-      );
-    });
-
-    it('throws ABORTED with the refused round at the turn limit', async () => {
-      defineOkTool();
-      defineModel(
-        registry,
-        { name: 'alwaysTool', supports: { tools: true } },
-        async () => ({
-          message: {
-            role: 'model',
-            content: [{ toolRequest: { name: 'okTool', input: {}, ref: 'r' } }],
-          },
-          finishReason: 'stop',
-        })
-      );
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'alwaysTool',
-          prompt: 'go',
-          tools: ['okTool'],
-          maxTurns: 1,
-        }),
-        (e: any) => {
-          assert.ok(e instanceof GenerationResponseError);
-          assert.ok(e instanceof GenerationAbortedError);
-          assert.strictEqual(e.status, 'ABORTED');
-          assert.strictEqual(
-            e.originalMessage,
-            'Exceeded maximum tool call iterations (1)'
-          );
-          // The loop's spans already marked the failure's source.
-          assert.strictEqual((e as SpanFailureMarks).ignoreFailedSpan, true);
-          // The round the limit refused, as the loop has always reported it.
-          assert.strictEqual(
-            e.detail.response.message?.content[0].toolRequest?.name,
-            'okTool'
-          );
-          assert.ok(e.detail.request, 'the request rides on the detail');
-          // Neither reaches an HTTP error body.
-          assert.strictEqual(JSON.stringify(e).includes('"messages"'), false);
-          return true;
-        }
-      );
-    });
-
-    it('throws GenerationBlockedError for a blocked response', async () => {
-      defineModel(registry, { name: 'censor' }, async () => ({
-        finishReason: 'blocked',
-        finishMessage: 'safety',
-      }));
-
-      await assert.rejects(
-        generate(registry, { model: 'censor', prompt: 'go' }),
-        (e: any) => {
-          assert.ok(e instanceof GenerationBlockedError);
-          assert.strictEqual(e.detail.response.finishReason, 'blocked');
-          return true;
-        }
-      );
-    });
-
-    it('throws GenerationResponseError for a response without a message', async () => {
-      defineModel(registry, { name: 'mute' }, async () => ({
-        finishReason: 'stop',
-      }));
-
-      await assert.rejects(
-        generate(registry, { model: 'mute', prompt: 'go' }),
-        (e: any) => {
-          assert.ok(e instanceof GenerationResponseError);
-          assert.ok(!(e instanceof GenerationBlockedError));
-          assert.ok(e.originalMessage.includes('did not generate a message'));
-          return true;
-        }
-      );
-    });
-
-    it("throws the signal's reason when the caller aborted", async () => {
-      defineToolLoopModel('okTool', () => ({
-        message: { role: 'model', content: [{ text: 'unreachable' }] },
-        finishReason: 'stop',
-      }));
-      const closed = new Error('closed');
-      const controller = new AbortController();
-      controller.abort(closed);
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'loopModel',
-          prompt: 'go',
-          abortSignal: controller.signal,
-        }),
-        (e: unknown) => e === closed
-      );
-      assert.strictEqual(modelCalls, 0);
-    });
-
-    it('throws FAILED_PRECONDITION with the interrupted message when a restarted tool interrupts again', async () => {
-      defineTool(
-        registry,
-        { name: 'confirm', description: 'confirm' },
-        async () => {
-          throw new ToolInterruptError({ again: true });
-        }
-      );
-      defineToolLoopModel('confirm', () => ({
-        message: { role: 'model', content: [{ text: 'unreachable' }] },
-        finishReason: 'stop',
-      }));
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'loopModel',
-          tools: ['confirm'],
-          messages: [
-            { role: 'user', content: [{ text: 'hi' }] },
-            {
-              role: 'model',
-              content: [
-                {
-                  toolRequest: { name: 'confirm', input: {}, ref: 'c1' },
-                  metadata: { interrupt: true },
-                },
-              ],
-            },
-          ],
-          resume: {
-            restart: [
-              { toolRequest: { name: 'confirm', input: {}, ref: 'c1' } },
-            ],
-          },
-        }),
-        (e: any) => {
-          assert.ok(e instanceof GenkitError);
-          assert.ok(!(e instanceof GenerationResponseError));
-          assert.strictEqual(e.status, 'FAILED_PRECONDITION');
-          assert.deepStrictEqual(
-            e.detail.message.content[0].metadata?.interrupt,
-            { again: true }
-          );
-          return true;
-        }
-      );
-    });
-
-    it("throws a hook's own error", async () => {
-      defineOkTool();
-      defineToolLoopModel('okTool', () => {
-        throw new GenkitError({
-          status: 'UNAVAILABLE',
-          message: 'model melted',
-        });
-      });
-      const replaced = new Error('hook replaced');
-      const dropping = generateMiddleware({ name: 'dropping' }, () => ({
-        generate: async (envelope, ctx, next) => {
-          try {
-            return await next(envelope, ctx);
-          } catch (e) {
-            throw replaced;
-          }
-        },
-      }));
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'loopModel',
-          prompt: 'go',
-          tools: ['okTool'],
-          use: [dropping()],
-        }),
-        (e: unknown) => e === replaced
-      );
-    });
-
-    it("hands a generate hook the tool's own error, as a caller gets it", async () => {
+  describe('inside generate hooks and throwIfError()', () => {
+    it("hands a generate hook the tool's own error while returning the classified failure", async () => {
       const boom = new Error('db password rejected');
       defineTool(
         registry,
@@ -2197,23 +1944,17 @@ describe('generate failures', () => {
           }
         },
       }));
-      const options = {
+
+      const res = await generate(registry, {
         model: 'loopModel',
         prompt: 'go',
         tools: ['badTool'],
         use: [watching()],
-      };
-
-      await assert.rejects(generate(registry, options), (e) => e === boom);
+      });
       assert.ok(
         seen.length > 0 && seen.every((e) => e === boom),
         'every hook frame catches the tool error itself'
       );
-
-      // A hook that lets the error through keeps the loop's partial and its
-      // classification of the failure.
-      modelCalls = 0;
-      const res = await generateReturning(options);
       assert.strictEqual(res.finishReason, 'failed');
       assert.deepStrictEqual(res.error, {
         status: 'INTERNAL',
@@ -2222,28 +1963,7 @@ describe('generate failures', () => {
       assert.deepStrictEqual(roles(res), ['user']);
     });
 
-    it('throws NOT_FOUND with the request when the model requests an unknown tool', async () => {
-      defineOkTool();
-      defineToolLoopModel('ghost', () => ({
-        message: { role: 'model', content: [{ text: 'unreachable' }] },
-        finishReason: 'stop',
-      }));
-
-      await assert.rejects(
-        generate(registry, {
-          model: 'loopModel',
-          prompt: 'go',
-          tools: ['okTool'],
-        }),
-        (e: any) => {
-          assert.strictEqual(e.status, 'NOT_FOUND');
-          assert.ok(e.detail?.request, 'the request rides on the detail');
-          return true;
-        }
-      );
-    });
-
-    it("rejects the streamed response with the tool's own error", async () => {
+    it("keeps a tool's or provider's own text off the wire via throwIfError()", async () => {
       const boom = new Error('db password rejected');
       defineTool(
         registry,
@@ -2256,20 +1976,133 @@ describe('generate failures', () => {
         message: { role: 'model', content: [{ text: 'unreachable' }] },
         finishReason: 'stop',
       }));
-
-      const { stream, response } = generateStream(registry, {
+      const toolFailed = await generate(registry, {
         model: 'loopModel',
         prompt: 'go',
         tools: ['badTool'],
       });
-      await assert.rejects(
-        (async () => {
-          for await (const _ of stream) {
-          }
-        })(),
-        (e: unknown) => e === boom
+      const toolErr = catchError(() => toolFailed.throwIfError());
+      // In-process, the full text and the tool's own error on the cause chain.
+      assert.strictEqual(
+        toolErr.originalMessage,
+        'tool "badTool" failed: db password rejected'
       );
-      await assert.rejects(response, (e: unknown) => e === boom);
+      assert.ok(toolErr.cause instanceof ToolFailureError);
+      assert.strictEqual(toolErr.cause.cause, boom);
+      // On the wire, only the tool's name.
+      assert.deepStrictEqual(getCallableJSON(toolErr), {
+        status: 'INTERNAL',
+        message: 'tool "badTool" failed',
+        details: {
+          finishReason: 'failed',
+          finishMessage: 'tool "badTool" failed',
+        },
+      });
+
+      const sdkError = new Error('upstream token sk-123 expired');
+      defineModel(registry, { name: 'sdkFails' }, async () => {
+        throw sdkError;
+      });
+      const modelFailed = await generate(registry, {
+        model: 'sdkFails',
+        prompt: 'go',
+      });
+      const modelErr = catchError(() => modelFailed.throwIfError());
+      assert.strictEqual(modelErr.cause, sdkError);
+      assert.strictEqual(
+        JSON.stringify(getCallableJSON(modelErr)).includes('sk-123'),
+        false
+      );
+      assert.strictEqual(
+        getCallableJSON(modelErr).message,
+        'generation failed'
+      );
+
+      // A GenkitError's own message is user-facing, as when it is thrown.
+      defineModel(registry, { name: 'genkitFails' }, async () => {
+        throw new GenkitError({ status: 'UNAVAILABLE', message: 'try later' });
+      });
+      const genkitFailed = await generate(registry, {
+        model: 'genkitFails',
+        prompt: 'go',
+      });
+      const genkitErr = catchError(() => genkitFailed.throwIfError());
+      assert.strictEqual(getCallableJSON(genkitErr).message, 'try later');
+      assert.strictEqual(getCallableJSON(genkitErr).status, 'UNAVAILABLE');
+    });
+
+    it('throws the right error class and status via throwIfError()', async () => {
+      defineModel(registry, { name: 'censor' }, async () => ({
+        finishReason: 'blocked',
+        finishMessage: 'safety',
+      }));
+      defineModel(registry, { name: 'mute' }, async () => ({
+        finishReason: 'stop',
+      }));
+      defineOkTool();
+      defineModel(
+        registry,
+        { name: 'alwaysTool', supports: { tools: true } },
+        async () => ({
+          message: {
+            role: 'model',
+            content: [{ toolRequest: { name: 'okTool', input: {}, ref: 'r' } }],
+          },
+          finishReason: 'stop',
+        })
+      );
+
+      const blocked = await generate(registry, {
+        model: 'censor',
+        prompt: 'go',
+      });
+      assert.throws(
+        () => blocked.throwIfError(),
+        (e: unknown) =>
+          e instanceof GenerationBlockedError &&
+          e.detail.response.finishReason === 'blocked'
+      );
+
+      const mute = await generate(registry, { model: 'mute', prompt: 'go' });
+      assert.throws(
+        () => mute.throwIfError(),
+        (e: unknown) =>
+          e instanceof GenerationResponseError &&
+          !(e instanceof GenerationBlockedError) &&
+          e.originalMessage.includes('did not generate a message')
+      );
+
+      const maxTurns = await generate(registry, {
+        model: 'alwaysTool',
+        prompt: 'go',
+        tools: ['okTool'],
+        maxTurns: 1,
+      });
+      assert.throws(
+        () => maxTurns.throwIfError(),
+        (e: unknown) =>
+          e instanceof GenerationAbortedError &&
+          e.status === 'ABORTED' &&
+          e.originalMessage === 'Exceeded maximum tool call iterations (1)' &&
+          e.detail.response === maxTurns
+      );
+    });
+
+    it('reports NOT_FOUND when the model requests an unknown tool', async () => {
+      defineOkTool();
+      defineToolLoopModel('ghost', () => ({
+        message: { role: 'model', content: [{ text: 'unreachable' }] },
+        finishReason: 'stop',
+      }));
+
+      const res = await generate(registry, {
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['okTool'],
+      });
+      assert.strictEqual(res.finishReason, 'failed');
+      assert.strictEqual(res.error?.status, 'NOT_FOUND');
+      assert.deepStrictEqual(roles(res), ['user']);
     });
   });
 
@@ -2279,30 +2112,26 @@ describe('generate failures', () => {
         await toGenerateActionOptions(registry, options)
       );
 
-    it('keeps a model plain error text off the error body', async () => {
+    it('returns the partial response when the model fails', async () => {
       defineModel(registry, { name: 'sdkModel' }, async () => {
         throw new Error('sdk secret');
       });
 
-      await assert.rejects(
-        runAction({ model: 'sdkModel', prompt: 'go' }),
-        (e: any) => {
-          assert.strictEqual(e.originalMessage, 'sdk secret');
-          assert.deepStrictEqual(e.toJSON(), {
-            status: 'INTERNAL',
-            message: 'generation failed',
-            details: {
-              finishReason: 'failed',
-              finishMessage: 'generation failed',
-            },
-          });
-          assert.strictEqual(JSON.stringify(e).includes('sdk secret'), false);
-          return true;
-        }
+      const res = await runAction({ model: 'sdkModel', prompt: 'go' });
+      assert.strictEqual(res.finishReason, 'failed');
+      assert.strictEqual(res.finishMessage, 'sdk secret');
+      assert.deepStrictEqual(res.error, {
+        status: 'INTERNAL',
+        message: 'sdk secret',
+      });
+      assert.strictEqual(res.message, undefined);
+      assert.deepStrictEqual(
+        res.request?.messages.map((m) => m.role),
+        ['user']
       );
     });
 
-    it('keeps a tool plain error text and the conversation off the error body', async () => {
+    it('returns the partial response when a tool fails', async () => {
       defineTool(
         registry,
         { name: 'badTool', description: 'bad' },
@@ -2315,32 +2144,51 @@ describe('generate failures', () => {
         finishReason: 'stop',
       }));
 
-      await assert.rejects(
-        runAction({ model: 'loopModel', prompt: 'go', tools: ['badTool'] }),
-        (e: any) => {
-          assert.strictEqual(
-            e.originalMessage,
-            'tool "badTool" failed: db password rejected'
-          );
-          // errors.Is/As in Go; the cause chain in JS reaches the tool's own error.
-          assert.strictEqual(
-            (e.cause as GenkitError).cause instanceof Error,
-            true
-          );
-          assert.deepStrictEqual(e.toJSON(), {
-            status: 'INTERNAL',
-            message: 'tool "badTool" failed',
-            details: {
-              finishReason: 'failed',
-              finishMessage: 'tool "badTool" failed',
-            },
-          });
-          const wire = JSON.stringify(e);
-          assert.strictEqual(wire.includes('db password rejected'), false);
-          assert.strictEqual(wire.includes('"messages"'), false);
-          return true;
-        }
+      const res = await runAction({
+        model: 'loopModel',
+        prompt: 'go',
+        tools: ['badTool'],
+      });
+      assert.strictEqual(res.finishReason, 'failed');
+      assert.deepStrictEqual(res.error, {
+        status: 'INTERNAL',
+        message: 'tool "badTool" failed: db password rejected',
+      });
+      assert.strictEqual(res.message, undefined);
+      assert.deepStrictEqual(
+        res.request?.messages.map((m) => m.role),
+        ['user']
       );
+    });
+
+    it('still throws on pre-resolution errors', async () => {
+      await assert.rejects(
+        runAction({ model: 'does-not-exist', prompt: 'go' }),
+        { status: 'NOT_FOUND' }
+      );
+    });
+
+    it('marks the /util/generate span as error on post-resolution failures', async () => {
+      defineModel(registry, { name: 'censor' }, async () => ({
+        finishReason: 'blocked',
+        finishMessage: 'safety',
+      }));
+      const recorder = new TestInstrumentation();
+      configureInstrumentation(recorder);
+      try {
+        const res = await runAction({ model: 'censor', prompt: 'go' });
+        assert.strictEqual(res.finishReason, 'blocked');
+        assert.strictEqual(res.error?.status, 'FAILED_PRECONDITION');
+        const actionSpan = recorder.exportedSpans.find(
+          (s) => s.attributes['genkit:key'] === '/util/generate'
+        );
+        assert.ok(actionSpan, 'expected /util/generate span');
+        assert.strictEqual(actionSpan.attributes['genkit:state'], 'error');
+        // Recorded via recordSpanError: providers see a failed span too.
+        assert.strictEqual(actionSpan.status, 'error');
+      } finally {
+        resetInstrumentation();
+      }
     });
   });
 });
