@@ -651,6 +651,306 @@ describe('defineMcpHost', () => {
         'Echo: prompt says: hello; config: {"temperature":11}'
       );
     });
+
+    it('should render mixed prompt content blocks', async () => {
+      fakeTransport.prompts.push({ name: 'mixedPrompt' });
+      fakeTransport.getPromptResult = {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: 'look at these',
+              annotations: { audience: ['user'] },
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'image',
+              data: 'aW1hZ2U=',
+              mimeType: 'image/png',
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'audio',
+              data: 'YXVkaW8=',
+              mimeType: 'audio/wav',
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource_link',
+              uri: 'lab://linked',
+              name: 'Linked',
+              mimeType: 'text/plain',
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource',
+              resource: {
+                uri: 'lab://notes',
+                text: 'hello notes',
+                mimeType: 'text/plain',
+              },
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource',
+              resource: {
+                uri: 'lab://empty',
+                text: '',
+              },
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource',
+              resource: {
+                uri: 'lab://pixel',
+                blob: 'cGl4ZWw=',
+                mimeType: 'image/png',
+              },
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource',
+              resource: {
+                uri: 'lab://raw',
+                blob: 'cmF3',
+              },
+            },
+          },
+        ],
+      };
+
+      const prompt = await clientHost.getPrompt(
+        ai,
+        'test-server',
+        'mixedPrompt',
+        { model: 'echoModel' }
+      );
+      assert.ok(prompt);
+      const request = await prompt.render();
+
+      assert.deepStrictEqual(request.messages, [
+        {
+          role: 'user',
+          content: [
+            {
+              text: 'look at these',
+              metadata: { mcp: { annotations: { audience: ['user'] } } },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              media: {
+                url: 'data:image/png;base64,aW1hZ2U=',
+                contentType: 'image/png',
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              media: {
+                url: 'data:audio/wav;base64,YXVkaW8=',
+                contentType: 'audio/wav',
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              resource: { uri: 'lab://linked' },
+              metadata: { mcp: { name: 'Linked', mimeType: 'text/plain' } },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              text: 'hello notes',
+              metadata: {
+                mcp: { uri: 'lab://notes', mimeType: 'text/plain' },
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              text: '',
+              metadata: { mcp: { uri: 'lab://empty' } },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              media: {
+                url: 'data:image/png;base64,cGl4ZWw=',
+                contentType: 'image/png',
+              },
+              metadata: { mcp: { uri: 'lab://pixel' } },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              media: {
+                url: 'data:application/octet-stream;base64,cmF3',
+                contentType: 'application/octet-stream',
+              },
+              metadata: { mcp: { uri: 'lab://raw' } },
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('should execute prompt with audio, embedded resources, and resource_link', async () => {
+      fakeTransport.prompts.push({ name: 'mixedPrompt' });
+      fakeTransport.getPromptResult = {
+        messages: [
+          {
+            role: 'user',
+            content: { type: 'text', text: 'look at these' },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'audio',
+              data: 'YXVkaW8=',
+              mimeType: 'audio/wav',
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource_link',
+              uri: 'lab://linked',
+              name: 'Linked',
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource',
+              resource: {
+                uri: 'lab://notes',
+                text: 'embedded note text',
+                mimeType: 'text/plain',
+              },
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'resource',
+              resource: {
+                uri: 'lab://pixel',
+                blob: 'cGl4ZWw=',
+                mimeType: 'image/png',
+              },
+            },
+          },
+        ],
+      };
+
+      fakeTransport.resources.push({
+        name: 'linkedResource',
+        uri: 'lab://linked',
+      });
+      fakeTransport.readResourceResult = {
+        contents: [{ uri: 'lab://linked', text: 'resolved link text' }],
+      };
+
+      const prompt = await clientHost.getPrompt(
+        ai,
+        'test-server',
+        'mixedPrompt',
+        {
+          model: 'echoModel',
+          resources: await clientHost.getActiveResources(ai),
+        }
+      );
+      assert.ok(prompt);
+      const response = await prompt();
+
+      assert.strictEqual(
+        response.text,
+        'Echo: look at these,,resolved link text,embedded note text,; config: {}'
+      );
+      assert.deepStrictEqual(response.request?.messages, [
+        { role: 'user', content: [{ text: 'look at these' }] },
+        {
+          role: 'user',
+          content: [
+            {
+              media: {
+                url: 'data:audio/wav;base64,YXVkaW8=',
+                contentType: 'audio/wav',
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              text: 'resolved link text',
+              metadata: { resource: { uri: 'lab://linked' } },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              text: 'embedded note text',
+              metadata: {
+                mcp: { uri: 'lab://notes', mimeType: 'text/plain' },
+              },
+            },
+          ],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              media: {
+                url: 'data:image/png;base64,cGl4ZWw=',
+                contentType: 'image/png',
+              },
+              metadata: { mcp: { uri: 'lab://pixel' } },
+            },
+          ],
+        },
+      ]);
+    });
   });
 
   describe('resources', () => {

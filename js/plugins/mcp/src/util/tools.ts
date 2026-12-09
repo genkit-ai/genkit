@@ -22,10 +22,10 @@ import {
   z,
   type Genkit,
   type MultipartToolResponse,
-  type Part,
   type ToolAction,
 } from 'genkit';
 import { logger } from 'genkit/logging';
+import { fromMcpPart } from './message.js';
 
 /**
  * How an MCP tool result (`CallToolResult`) becomes a Genkit tool response.
@@ -97,7 +97,7 @@ export function toToolResponse(
     blocks = blocks.filter(
       (b) => !(b.type === 'text' && isJsonOf(b.text, result.structuredContent))
     );
-    const content = blocks.map(toPart);
+    const content = blocks.map(fromMcpPart);
     return {
       output: result.structuredContent,
       ...(content.length ? { content } : {}),
@@ -105,7 +105,7 @@ export function toToolResponse(
     };
   }
 
-  const content = blocks.map(toPart);
+  const content = blocks.map(fromMcpPart);
   // A server that returns only structuredContent skips the spec's "also
   // serialize it into a text block"; do it here so the model gets the result.
   if (!content.length && result.structuredContent !== undefined) {
@@ -143,64 +143,6 @@ function jsonEqual(a: unknown, b: unknown): boolean {
         )
     )
   );
-}
-
-type ContentBlock = CallToolResult['content'][number];
-
-/** Converts an MCP content block to a Genkit part. */
-function toPart(block: ContentBlock): Part {
-  const annotations =
-    'annotations' in block && block.annotations
-      ? { annotations: block.annotations }
-      : {};
-  const withMcp = (part: Part, mcp: Record<string, unknown> = {}): Part => {
-    const meta = { ...annotations, ...mcp };
-    return Object.keys(meta).length
-      ? { ...part, metadata: { mcp: meta } }
-      : part;
-  };
-  const dataUrl = (mimeType: string | undefined, data: string) => {
-    // mimeType is optional on embedded resources; providers need one.
-    const type = mimeType || 'application/octet-stream';
-    return { url: `data:${type};base64,${data}`, contentType: type };
-  };
-
-  switch (block.type) {
-    case 'text':
-      return withMcp({ text: block.text });
-    case 'image':
-    case 'audio':
-      return withMcp({ media: dataUrl(block.mimeType, block.data) });
-    case 'resource': {
-      const { uri, mimeType } = block.resource;
-      if ('text' in block.resource && typeof block.resource.text === 'string') {
-        return withMcp(
-          { text: block.resource.text },
-          { uri, ...(mimeType ? { mimeType } : {}) }
-        );
-      }
-      if ('blob' in block.resource && typeof block.resource.blob === 'string') {
-        return withMcp(
-          { media: dataUrl(mimeType, block.resource.blob) },
-          { uri }
-        );
-      }
-      return withMcp({ resource: { uri } });
-    }
-    case 'resource_link': {
-      const { uri, name, title, mimeType, description, size } = block;
-      return withMcp(
-        { resource: { uri } },
-        Object.fromEntries(
-          Object.entries({ name, title, mimeType, description, size }).filter(
-            ([, v]) => v !== undefined
-          )
-        )
-      );
-    }
-    default:
-      return { text: JSON.stringify(block) };
-  }
 }
 
 /** Options for converting MCP tools to Genkit tools. */
