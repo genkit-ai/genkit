@@ -85,6 +85,21 @@ export default defineConfig(
     },
   },
   {
+    files: ['cli/src/**/*.ts'],
+    ignores: ['cli/src/bin/genkit.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'process',
+          property: 'exit',
+          message:
+            'Do not call process.exit() outside cli/src/bin/genkit.ts. Throw a CliError or return cleanly so the entrypoint handles formatting and stdio flushing.',
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.test.ts'],
     extends: [vitestPlugin.configs.recommended],
     rules: {

@@ -18,11 +18,14 @@
 /** Shim wrapper for genkit CLI */
 
 import { startCLI } from '../cli.js';
+import { handleCliError } from '../utils/errors.js';
 import { flushStdio } from '../utils/output.js';
 
 void (async () => {
   try {
     await startCLI();
+  } catch (err) {
+    handleCliError(err);
   } finally {
     await flushStdio();
   }

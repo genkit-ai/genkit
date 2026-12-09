@@ -16,6 +16,7 @@
 
 import * as telemetryServer from '@genkit-ai/telemetry-server';
 import {
+  GenkitToolsError,
   ProcessManager,
   REFLECTION_SECRET_ENV,
   RuntimeEvent,
@@ -37,6 +38,7 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
+import { CliError } from '../../src/utils/errors.js';
 import {
   getDevEnvVars,
   resolveReflectionSecret,
@@ -539,37 +541,57 @@ describe('runWithManager', () => {
     vi.restoreAllMocks();
   });
 
-  it('sets process.exitCode = 1, logs error.message, and stops manager when fn throws a standard Error', async () => {
-    await runWithManager('/mock/root', async () => {
-      throw new Error('Missing required argument <dataset>');
-    });
+  it('stops manager and rethrows when fn throws a standard Error', async () => {
+    await expect(
+      runWithManager('/mock/root', async () => {
+        throw new Error('Missing required argument <dataset>');
+      })
+    ).rejects.toThrow('Missing required argument <dataset>');
 
-    expect(process.exitCode).toBe(1);
-    expect(logger.error).toHaveBeenCalledWith('Command exited with an Error:');
-    expect(logger.error).toHaveBeenCalledWith(
-      '\tMessage: Missing required argument <dataset>\n'
-    );
+    expect(process.exitCode).toBeUndefined();
+    expect(logger.error).not.toHaveBeenCalled();
     expect(mockManager.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('logs Status fields and stops manager when fn throws a GenkitToolsError with Status data', async () => {
-    const toolsError = Object.assign(new Error('Flow failed'), {
-      data: {
-        code: 13,
-        message: 'Internal flow error',
-        details: { traceId: 'trace-abc' },
-      },
-    });
+  it('stops manager and rethrows when fn throws a GenkitToolsError', async () => {
+    const toolsError = new GenkitToolsError('Flow failed');
+    toolsError.data = {
+      code: 13,
+      message: 'Internal flow error',
+      details: { traceId: 'trace-abc' },
+    } as unknown as GenkitToolsError['data'];
 
-    await runWithManager('/mock/root', async () => {
-      throw toolsError;
-    });
+    await expect(
+      runWithManager('/mock/root', async () => {
+        throw toolsError;
+      })
+    ).rejects.toBe(toolsError);
 
-    expect(process.exitCode).toBe(1);
-    expect(logger.error).toHaveBeenCalledWith('\tCode: 13');
-    expect(logger.error).toHaveBeenCalledWith('\tMessage: Internal flow error');
-    expect(logger.error).toHaveBeenCalledWith('\tTrace ID: trace-abc\n');
+    expect(process.exitCode).toBeUndefined();
+    expect(logger.error).not.toHaveBeenCalled();
     expect(mockManager.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws a CliError when manager startup fails instead of calling process.exit', async () => {
+    const startupFailure = new Error('connection refused');
+    vi.spyOn(RuntimeManager, 'create').mockRejectedValueOnce(startupFailure);
+    const exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as unknown as typeof process.exit);
+
+    let thrown: unknown;
+    try {
+      await runWithManager('/mock/root', async () => {});
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(CliError);
+    expect((thrown as CliError).message).toBe(
+      'Failed to start manager: connection refused'
+    );
+    expect((thrown as CliError).cause).toBe(startupFailure);
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
   it('warns that --experimental-auth has no effect without a runtime command', async () => {

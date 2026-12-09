@@ -40,6 +40,7 @@ import { startFlutter } from './commands/start-flutter.js';
 import { start } from './commands/start.js';
 import { traceGet } from './commands/trace-get.js';
 import { traceList } from './commands/trace-list.js';
+import { CliError } from './utils/errors.js';
 import { warnIfLegacyGenkitContext } from './utils/legacy-context-warning.js';
 import { parseCliLogLevel } from './utils/option-parsers.js';
 import { isInteractive, isStderrTTY, writeStderr } from './utils/output.js';
@@ -175,10 +176,11 @@ export async function startCLI(): Promise<void> {
   }
   // Handle unknown commands.
   program.on('command:*', (operands) => {
-    logger.error(`unknown command '${operands[0]}'`);
     // helpInformation() returns the help text. help() would exit with code 0.
     writeStderr(program.helpInformation());
-    process.exit(1);
+    throw new CliError(`unknown command '${operands[0]}'`, {
+      code: 'UNKNOWN_COMMAND',
+    });
   });
 
   await program.parseAsync();

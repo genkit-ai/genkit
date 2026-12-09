@@ -67,7 +67,14 @@ export async function startMcpServer(params: {
   logger.info('Genkit MCP Server running on stdio');
 
   return new Promise((resolve) => {
+    let cleanedUp = false;
     const cleanup = () => {
+      if (cleanedUp) {
+        return;
+      }
+      cleanedUp = true;
+      process.off('SIGINT', cleanup);
+      process.off('SIGTERM', cleanup);
       void (async () => {
         try {
           await manager.kill();
@@ -75,7 +82,6 @@ export async function startMcpServer(params: {
           // ignore
         }
         resolve(undefined);
-        process.exit(0);
       })();
     };
     server.server.onclose = cleanup;

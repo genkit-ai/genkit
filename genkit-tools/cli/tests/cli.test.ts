@@ -300,4 +300,20 @@ describe('startCLI', () => {
 
     expect(mockLogger.level).toBe('info');
   });
+
+  it('throws CliError on unknown command instead of calling process.exit', async () => {
+    const exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as unknown as typeof process.exit);
+    process.argv = ['node', 'genkit', 'does-not-exist'];
+
+    await expect(startCLI()).rejects.toMatchObject({
+      name: 'CliError',
+      message: "unknown command 'does-not-exist'",
+      code: 'UNKNOWN_COMMAND',
+      exitCode: 1,
+    });
+    expect(process.stderr.write).toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
 });

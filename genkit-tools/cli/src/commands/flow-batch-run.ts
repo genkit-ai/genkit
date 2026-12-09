@@ -23,6 +23,7 @@ import {
 import * as clc from 'colorette';
 import { Command } from 'commander';
 import { readFile, writeFile } from 'fs/promises';
+import { CliError } from '../utils/errors.js';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
   runWithManager,
@@ -78,14 +79,14 @@ export const flowBatchRun = new Command('flow:batch-run')
 
       const runAction = async (manager: BaseRuntimeManager) => {
         if (!actualFileName) {
-          throw new Error('Missing required argument <inputFileName>');
+          throw new CliError('Missing required argument <inputFileName>');
         }
         const inputData = JSON.parse(
           await readFile(actualFileName, 'utf8')
         ) as unknown[];
         let input = inputData;
         if (inputData.length === 0) {
-          throw new Error('batch input data must be a non-empty array');
+          throw new CliError('batch input data must be a non-empty array');
         }
         const first = inputData[0];
         if (isRecord(first) && Object.hasOwn(first, 'input')) {

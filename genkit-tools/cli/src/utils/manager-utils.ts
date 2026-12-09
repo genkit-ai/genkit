@@ -19,13 +19,10 @@ import {
   LocalFileTraceStore,
   startTelemetryServer,
 } from '@genkit-ai/telemetry-server';
-import type { Status } from '@genkit-ai/tools-common';
-import type {
-  BaseRuntimeManager,
-  GenkitToolsError,
-} from '@genkit-ai/tools-common/manager';
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import {
   DEFAULT_REFLECTION_V2_HOST,
+  GenkitToolsError,
   ProcessManager,
   REFLECTION_SECRET_ENV,
   RuntimeEvent,
@@ -35,6 +32,7 @@ import {
 } from '@genkit-ai/tools-common/manager';
 import { logger } from '@genkit-ai/tools-common/utils';
 import getPort, { portNumbers } from 'get-port';
+import { CliError } from './errors.js';
 
 /** Shared help text for `--experimental-auth` on every command that spawns or hosts runtimes. */
 export const EXPERIMENTAL_AUTH_OPTION_HELP =
@@ -515,8 +513,11 @@ export async function runWithManager(
       manager = await startManager({ projectRoot, manageHealth: false });
     }
   } catch (e) {
-    logger.error('Failed to start manager', e);
-    process.exit(1);
+    if (e instanceof CliError || e instanceof GenkitToolsError) {
+      throw e;
+    }
+    const detail = e instanceof Error ? e.message : String(e);
+    throw new CliError(`Failed to start manager: ${detail}`, { cause: e });
   } finally {
     if (useEphemeral) {
       logger.level = oldLevel;
@@ -528,34 +529,6 @@ export async function runWithManager(
       await waitForActionKeys(manager, options.waitForActionKeys);
     }
     await fn(manager);
-  } catch (err) {
-    process.exitCode = 1;
-    logger.error('Command exited with an Error:');
-    const error = err as GenkitToolsError;
-    if (
-      error &&
-      typeof error === 'object' &&
-      typeof error.data === 'object' &&
-      error.data !== null
-    ) {
-      const errorStatus = error.data as Status;
-      const { code, details, message } = errorStatus;
-      logger.error(`\tCode: ${code}`);
-      logger.error(`\tMessage: ${message}`);
-      if (details?.traceId) {
-        logger.error(`\tTrace ID: ${details.traceId}\n`);
-      }
-    } else {
-      const errorMessage =
-        typeof error?.data === 'string' ||
-        typeof error?.data === 'number' ||
-        typeof error?.data === 'boolean'
-          ? String(error.data)
-          : (error?.message ?? String(err));
-      logger.error(`\tMessage: ${errorMessage}\n`);
-    }
-    logger.debug('Stack trace:');
-    logger.debug(`${error?.stack ?? ''}`);
   } finally {
     if (manager) {
       await manager.stop();
