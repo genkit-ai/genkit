@@ -511,6 +511,49 @@ describe('GenAiInstrumentation', () => {
     assert.strictEqual(durations[0]?.['error.type'], 'RangeError');
   });
 
+  it('lets a thrown error own the status, error.type and metric', async () => {
+    const durations: Array<Attributes | undefined> = [];
+    const meter = {
+      createHistogram: (name: string): Histogram => ({
+        record(_value: number, attributes?: Attributes) {
+          if (name === 'gen_ai.client.operation.duration') {
+            durations.push(attributes);
+          }
+        },
+      }),
+    } as unknown as Meter;
+    const inst = new GenAiInstrumentation({ tracer, meter });
+    await assert.rejects(
+      inst.runInNewSpan(modelInfo, async (ctx) => {
+        ctx.recordError?.(new RangeError('handled'));
+        throw new TypeError('fatal');
+      })
+    );
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.status, { code: 2, message: 'fatal' });
+    assert.strictEqual(span.attributes['error.type'], 'TypeError');
+    assert.strictEqual(durations[0]?.['error.type'], 'TypeError');
+    assert.deepStrictEqual(
+      span.events.map((e) => e.attributes?.['exception.message']),
+      ['handled', 'fatal']
+    );
+  });
+
+  it('records one exception event for a recorded then rethrown error', async () => {
+    const inst = new GenAiInstrumentation({ tracer });
+    const err = new TypeError('rethrown');
+    await assert.rejects(
+      inst.runInNewSpan(modelInfo, async (ctx) => {
+        ctx.recordError?.(err);
+        throw err;
+      }),
+      err
+    );
+    const span = exporter.getFinishedSpans().at(-1)!;
+    assert.deepStrictEqual(span.status, { code: 2, message: 'rethrown' });
+    assert.strictEqual(span.events.length, 1);
+  });
+
   it('warns once when no SDK is recording', async () => {
     // No injected tracer and no registered SDK -> the API returns a
     // non-recording span, so telemetry would be silently dropped.

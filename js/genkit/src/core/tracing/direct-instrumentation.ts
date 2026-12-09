@@ -79,12 +79,17 @@ export class DirectTelemetryInstrumentation
     let status: { code: number; message?: string } = {
       code: STATUS_UNSET,
     };
-    // Every error becomes an exception event; the status keeps the first
-    // (the root cause, later ones are usually its consequences).
-    const recordError = (e: unknown) => {
-      if (status.code !== STATUS_ERROR) {
+    // Errors already recorded as exception events.
+    const recordedErrors = new Set<unknown>();
+    // The thrown error failed the span, so it owns the status; otherwise the
+    // first recorded one does (later ones are usually its consequences). Each
+    // error is one exception event, even if recorded and then rethrown.
+    const recordError = (e: unknown, thrown = false) => {
+      if (thrown || status.code !== STATUS_ERROR) {
         status = { code: STATUS_ERROR, message: getErrorMessage(e) };
       }
+      if (recordedErrors.has(e)) return;
+      recordedErrors.add(e);
       if (e instanceof Error) {
         const exception = toExceptionAttributes(e);
         if (exception) exceptions.push(exception);
@@ -99,7 +104,7 @@ export class DirectTelemetryInstrumentation
         Object.assign(customAttributes, toSpanAttributes(values));
       },
       // Picked up by the final export when the body returns.
-      recordError,
+      recordError: (e) => recordError(e),
     };
 
     const exportSpan = (final: boolean) => {
@@ -163,7 +168,7 @@ export class DirectTelemetryInstrumentation
       exportSpan(true);
       return output;
     } catch (e) {
-      recordError(e);
+      recordError(e, true);
       exportSpan(true);
       throw e;
     }

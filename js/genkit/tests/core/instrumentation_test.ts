@@ -334,6 +334,29 @@ describe('instrumentation abstraction', () => {
     it('recordSpanError is a no-op outside a span', () => {
       assert.doesNotThrow(() => recordSpanError(new Error('nowhere')));
     });
+
+    it('ignores records made after the span settled', async () => {
+      const { provider, recorded, metadataOf } = errorRecorder();
+      configureInstrumentation(provider);
+      const err = new Error('late');
+      let release!: () => void;
+      let late!: Promise<void>;
+
+      await runInNewSpan({ metadata: { name: 'done' } }, async () => {
+        // Detached work that inherits this span's async context.
+        late = new Promise<void>((resolve) => (release = resolve)).then(() =>
+          recordSpanError(err)
+        );
+      });
+      release();
+      await late;
+
+      assert.deepStrictEqual(recorded, []);
+      assert.equal(metadataOf('done').state, 'success');
+      // Not stamped, so a live span it is later thrown through can still
+      // claim to be its source.
+      assert.equal('ignoreFailedSpan' in err, false);
+    });
   });
 });
 
@@ -638,5 +661,48 @@ describe('DirectTelemetryInstrumentation realtime export', () => {
     assert.equal(first['exception.type'], 'TypeError');
     assert.equal(first['exception.message'], 'bad input');
     assert.equal(second['exception.message'], 'cleanup failed');
+  });
+
+  // Runs a span that records `recorded`, then throws `thrown`, and returns the
+  // final export.
+  async function exportedAfterRecordThenThrow(recorded: Error, thrown: Error) {
+    delete process.env.GENKIT_ENABLE_REALTIME_TELEMETRY;
+    let spanId = '';
+    await assert.rejects(
+      runInNewSpan(
+        { metadata: { name: 'mixed' }, labels: { 'genkit:type': 'flow' } },
+        async (_m, span) => {
+          spanId = span.spanId;
+          span.recordError(recorded);
+          throw thrown;
+        }
+      ),
+      thrown
+    );
+    await flushTracing();
+    return posted
+      .flatMap((t) => Object.values(t.spans ?? {}))
+      .find((s: any) => s.spanId === spanId) as any;
+  }
+
+  it('lets a thrown error own the status over a recorded one', async () => {
+    const exported = await exportedAfterRecordThenThrow(
+      new Error('handled'),
+      new TypeError('fatal')
+    );
+
+    assert.deepStrictEqual(exported.status, { code: 2, message: 'fatal' });
+    const messages = exported.timeEvents.timeEvent.map(
+      (e: any) => e.annotation.attributes['exception.message']
+    );
+    assert.deepStrictEqual(messages, ['handled', 'fatal']);
+  });
+
+  it('records one exception event for a recorded then rethrown error', async () => {
+    const err = new Error('rethrown');
+    const exported = await exportedAfterRecordThenThrow(err, err);
+
+    assert.deepStrictEqual(exported.status, { code: 2, message: 'rethrown' });
+    assert.equal(exported.timeEvents.timeEvent.length, 1);
   });
 });

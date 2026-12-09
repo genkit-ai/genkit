@@ -234,7 +234,13 @@ async function runWithGenkitState<T>(
   // The first failure the body recorded but did not throw
   // (`span.recordError`); later ones are usually its consequences.
   let recorded: { error: unknown } | undefined;
+  // Once the body settles the span is finalized (or about to be), so a late
+  // record (e.g. from a detached promise that inherited this async context)
+  // is dropped: it can't reach the export, and stamping the error would stop
+  // the live span it is later thrown through from claiming to be its source.
+  let settled = false;
   const span = toActiveSpan(ctx, (error) => {
+    if (settled) return;
     recorded ??= { error };
     markFailed(metadata, error);
     ctx.recordError?.(error);
@@ -242,12 +248,14 @@ async function runWithGenkitState<T>(
   spanContext.span = span;
   try {
     const output = await fn(metadata, span);
+    settled = true;
     if (metadata.state !== 'error') {
       metadata.state = 'success';
     }
     recordPath(metadata, spanContext, recorded);
     return output;
   } catch (e) {
+    settled = true;
     recordPath(metadata, spanContext, { error: e });
     markFailed(metadata, e);
     throw e;
