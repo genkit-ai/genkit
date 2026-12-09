@@ -35,6 +35,7 @@ import type {
   ResponseIncludable,
   ResponseInputContent,
   ResponseInputItem,
+  Tool,
 } from 'openai/resources/responses/responses.mjs';
 import { PluginOptions } from './index.js';
 import {
@@ -42,6 +43,12 @@ import {
   toGenkitError,
   type InternalModelOptions,
 } from './model.js';
+import {
+  fromOutputItem,
+  toModelTurnItems,
+  type OpenAIMessageMetadata,
+  type OpenAIOutputItem,
+} from './responses-items.js';
 import { streamOpenAIResponse } from './responses-stream.js';
 import { unwrapValue, wrapSchemaRoot } from './schema-root.js';
 import { closeObjectSchemas } from './strict-schema.js';
@@ -92,12 +99,6 @@ export type ResponsesRequestBody = ResponseCreateParamsNonStreaming & {
 
 // Missing from the openai v4 `ResponseIncludable` union.
 const LOGPROBS_INCLUDE = 'message.output_text.logprobs' as ResponseIncludable;
-
-/** An assistant input message rebuilt from Genkit parts, with no item id. */
-interface AssistantTextInput {
-  role: 'assistant';
-  content: { type: 'output_text'; text: string }[];
-}
 
 /** A media type without its parameters, lowercased. */
 function bareMediaType(contentType: string | undefined): string | undefined {
@@ -179,53 +180,6 @@ export function toOpenAIResponsesTool(tool: ToolDefinition): FunctionTool {
     parameters: tool.inputSchema ?? null,
     strict: false,
   };
-}
-
-/**
- * Rebuilds a prior model message as Responses API input items from its Genkit
- * parts, in order. Neighbouring text and data parts become the `output_text`
- * entries of one assistant message; a tool request becomes a `function_call`
- * item. Reasoning and custom parts carry nothing the API can use. Media is
- * not sent, with a warning: assistant input carries text only.
- * @throws GenkitError for parts an assistant input message cannot hold.
- */
-function toModelTurnItems(parts: Part[]): ResponseInputItem[] {
-  const items: ResponseInputItem[] = [];
-  let message: AssistantTextInput | undefined;
-  const addText = (text: string) => {
-    if (!message) {
-      message = { role: 'assistant', content: [] };
-      items.push(message as unknown as ResponseInputItem);
-    }
-    message.content.push({ type: 'output_text', text });
-  };
-  for (const part of parts) {
-    if (part.text !== undefined) {
-      addText(part.text);
-    } else if (part.data !== undefined) {
-      addText(JSON.stringify(part.data));
-    } else if (part.toolRequest !== undefined) {
-      message = undefined;
-      items.push({
-        type: 'function_call',
-        call_id: part.toolRequest.ref ?? '',
-        name: part.toolRequest.name,
-        arguments: JSON.stringify(part.toolRequest.input ?? {}),
-      });
-    } else if (part.reasoning !== undefined || part.custom !== undefined) {
-      continue;
-    } else if (part.media !== undefined) {
-      logger.warn(
-        'Not sending media from a model message back to OpenAI: the Responses API takes only text in assistant input.'
-      );
-    } else {
-      throw new GenkitError({
-        status: 'INVALID_ARGUMENT',
-        message: `Unsupported genkit part fields encountered for current message role: ${JSON.stringify(part)}.`,
-      });
-    }
-  }
-  return items;
 }
 
 /**
@@ -316,10 +270,12 @@ function toToolOutputItems(
  */
 export function toOpenAIResponsesInput(
   messages: MessageData[],
-  visualDetailLevel: VisualDetailLevel = 'auto'
+  options: { visualDetailLevel?: VisualDetailLevel; stateless: boolean }
 ): { input: ResponseInputItem[]; instructions?: string } {
+  const { visualDetailLevel = 'auto', stateless } = options;
   const input: ResponseInputItem[] = [];
   const instructions: string[] = [];
+  const sentIds = new Set<string>();
   for (const message of messages) {
     switch (message.role) {
       case 'system': {
@@ -348,7 +304,15 @@ export function toOpenAIResponsesInput(
         });
         break;
       case 'model':
-        input.push(...toModelTurnItems(message.content));
+        input.push(
+          ...toModelTurnItems(message.content, {
+            stateless,
+            sentIds,
+            stored:
+              (message.metadata?.openai as OpenAIMessageMetadata | undefined)
+                ?.stored === true,
+          })
+        );
         break;
       case 'tool':
         input.push(...toToolOutputItems(message.content, visualDetailLevel));
@@ -359,6 +323,60 @@ export function toOpenAIResponsesInput(
     input,
     instructions: instructions.length ? instructions.join('\n\n') : undefined,
   };
+}
+
+/**
+ * Tool types whose calls come back for the app to run. Genkit answers only
+ * function calls, and only for Genkit tools.
+ */
+const APP_RUN_TOOL_TYPES: ReadonlySet<string> = new Set([
+  'function',
+  'custom',
+  'computer',
+  'computer_use_preview',
+  'local_shell',
+  'shell',
+  'apply_patch',
+]);
+
+/**
+ * Validates `config.tools`: raw OpenAI built-in tool objects, sent after the
+ * Genkit tools.
+ * @throws GenkitError INVALID_ARGUMENT for a malformed entry, a tool the
+ * app runs, which must be declared as a Genkit tool, or an `mcp` tool that
+ * may ask for approval.
+ */
+function toBuiltInTools(value: unknown): Tool[] {
+  if (value === undefined || value === null) return [];
+  if (
+    !Array.isArray(value) ||
+    value.some(
+      (t) => t === null || typeof t !== 'object' || typeof t.type !== 'string'
+    )
+  ) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message:
+        'config.tools must be an array of OpenAI tool objects, each with a string `type`.',
+    });
+  }
+  const appRun = value.find((t) => APP_RUN_TOOL_TYPES.has(t.type));
+  if (appRun) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `config.tools takes tools OpenAI runs, not '${appRun.type}'. Declare tools your app runs as Genkit tools.`,
+    });
+  }
+  const approvalMcp = value.find(
+    (t) => t.type === 'mcp' && t.require_approval !== 'never'
+  );
+  if (approvalMcp) {
+    throw new GenkitError({
+      status: 'INVALID_ARGUMENT',
+      message: `config.tools 'mcp' entries need require_approval: "never" (server_label '${String(approvalMcp.server_label)}'): the plugin cannot answer an approval request.`,
+    });
+  }
+  return value as Tool[];
 }
 
 /** Drops keys whose value is `undefined`. */
@@ -438,13 +456,7 @@ export function toOpenAIResponsesRequestBody(
       message: 'Background responses are not supported.',
     });
   }
-  if (configTools !== undefined) {
-    throw new GenkitError({
-      status: 'UNIMPLEMENTED',
-      message:
-        'Built-in tools (config.tools) are not yet supported on the OpenAI Responses API transport.',
-    });
-  }
+  const builtInTools = toBuiltInTools(configTools);
   const format = request.output?.format;
   if (strict === true && (format !== 'json' || !request.output?.schema)) {
     throw new GenkitError({
@@ -454,10 +466,10 @@ export function toOpenAIResponsesRequestBody(
     });
   }
 
-  const { input, instructions } = toOpenAIResponsesInput(
-    request.messages,
-    visualDetailLevel
-  );
+  const { input, instructions } = toOpenAIResponsesInput(request.messages, {
+    visualDetailLevel,
+    stateless: (store ?? false) === false,
+  });
   const mergedInstructions =
     [instructions, configInstructions as string | undefined]
       .filter(Boolean)
@@ -479,7 +491,10 @@ export function toOpenAIResponsesRequestBody(
     body.include = [...new Set([LOGPROBS_INCLUDE, ...callerInclude])];
   }
 
-  const tools = (request.tools ?? []).map(toOpenAIResponsesTool);
+  const tools = [
+    ...(request.tools ?? []).map(toOpenAIResponsesTool),
+    ...builtInTools,
+  ];
   if (tools.length) body.tools = tools;
   const toolChoice = effectiveToolChoice(request, tools.length > 0);
   if (request.toolChoice !== undefined) body.tool_choice = toolChoice;
@@ -570,32 +585,25 @@ function toJsonData(text: string, unwrapRoot: boolean): Part {
   }
 }
 
-/** The parsed `arguments` of a function call, or undefined if not JSON. */
-function parseFunctionCallArguments(args: string): unknown {
-  if (!args) return {};
-  try {
-    return JSON.parse(args);
-  } catch {
-    return undefined;
-  }
-}
-
 /**
- * Converts an OpenAI Response into Genkit response data. A function call that
- * did not complete or whose arguments are not JSON becomes a `custom` part
- * that keeps the item at `metadata.openai.item`.
+ * Converts an OpenAI Response into Genkit response data. Parts keep their
+ * source item at `metadata.openai.item` (see {@link toModelTurnItems}); items
+ * with no Genkit equivalent become `custom` parts, as do function calls that
+ * did not complete or whose arguments are not JSON. The model message carries
+ * `metadata.openai.responseId` and `metadata.openai.stored`.
  * @param response The Response to convert.
  * @param options.jsonMode Whether the output text is JSON.
  * @param options.unwrapRoot Whether to unwrap a schema root wrapped for the
  * host.
- * @throws GenkitError if the response failed or holds an output item this
- * transport cannot represent.
+ * @param options.stored The `store` value the request was sent with.
+ * @throws GenkitError if the response failed or holds an output item that
+ * asks the caller to act.
  */
 export function fromOpenAIResponse(
   response: OpenAIResponse,
-  options: { jsonMode?: boolean; unwrapRoot?: boolean } = {}
+  options: { jsonMode?: boolean; unwrapRoot?: boolean; stored?: boolean } = {}
 ): GenerateResponseData {
-  const { jsonMode = false, unwrapRoot = false } = options;
+  const { jsonMode = false, unwrapRoot = false, stored = false } = options;
   if (response.status === 'failed') {
     throw new GenkitError({
       status: failureStatus(response.error?.code),
@@ -606,52 +614,25 @@ export function fromOpenAIResponse(
   }
 
   const content: Part[] = [];
-  let refusal: string | undefined;
+  const refusals: string[] = [];
   // Text beside a function call is a preamble, not JSON output.
   const hasToolRequests = (response.output ?? []).some(
     (item) => item.type === 'function_call'
   );
+  const toText = (text: string): Part =>
+    jsonMode && !hasToolRequests ? toJsonData(text, unwrapRoot) : { text };
   const incomplete =
     response.status !== undefined && response.status !== 'completed';
   for (const item of response.output ?? []) {
-    if (item.type === 'reasoning') {
-      for (const summary of item.summary ?? []) {
-        if (summary.text) content.push({ reasoning: summary.text });
-      }
-    } else if (item.type === 'message') {
-      for (const entry of item.content ?? []) {
-        if (entry.type === 'output_text') {
-          content.push(
-            jsonMode && !hasToolRequests
-              ? toJsonData(entry.text, unwrapRoot)
-              : { text: entry.text }
-          );
-        } else if (entry.type === 'refusal') {
-          refusal = [refusal, entry.refusal].filter(Boolean).join('\n');
-        }
-      }
-    } else if (item.type === 'function_call') {
-      const input =
-        !incomplete &&
-        (item.status === undefined || item.status === 'completed')
-          ? parseFunctionCallArguments(item.arguments)
-          : undefined;
-      // Genkit runs every tool request, so a cut-off call must not become one.
-      content.push(
-        input === undefined
-          ? {
-              custom: { openai: { type: 'function_call' } },
-              metadata: { openai: { item } },
-            }
-          : { toolRequest: { name: item.name, ref: item.call_id, input } }
-      );
-    } else {
-      throw new GenkitError({
-        status: 'UNIMPLEMENTED',
-        message: `The OpenAI Responses API transport does not yet support '${item.type}' output items.`,
-      });
-    }
+    const converted = fromOutputItem(
+      item as unknown as OpenAIOutputItem,
+      toText,
+      { incomplete }
+    );
+    content.push(...converted.parts);
+    if (converted.refusal !== undefined) refusals.push(converted.refusal);
   }
+  const refusal = refusals.length ? refusals.join('\n') : undefined;
 
   const finish =
     refusal !== undefined
@@ -660,7 +641,16 @@ export function fromOpenAIResponse(
 
   return {
     ...finish,
-    message: { role: 'model', content },
+    message: {
+      role: 'model',
+      content,
+      metadata: {
+        openai: {
+          responseId: response.id,
+          stored,
+        } satisfies OpenAIMessageMetadata,
+      },
+    },
     usage: {
       inputTokens: response.usage?.input_tokens,
       outputTokens: response.usage?.output_tokens,
@@ -714,6 +704,7 @@ export function openAIResponsesModelRunner(
       fromOpenAIResponse(response, {
         jsonMode: request.output?.format === 'json',
         unwrapRoot,
+        stored: body.store === true,
       });
     try {
       if (sendChunk && streaming) {
