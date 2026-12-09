@@ -36,18 +36,21 @@ import (
 
 // Contract configures the shared behavioral checks for a compat_oai provider plugin.
 type Contract struct {
-	Provider           string
-	APIKeyEnv          string
-	BaseURLEnv         string
-	BasePath           string
-	DefaultModel       string
-	DynamicModel       string
-	DynamicSchemaKey   string
-	ModelsPath         string
-	ModelsBody         string
-	NewEmpty           func() genkit.Plugin
-	NewPlugin          func(apiKey, baseURL string) genkit.Plugin
-	ModelRef           func(name string) genkit.ModelRef
+	Provider         string
+	APIKeyEnv        string
+	BaseURLEnv       string
+	BasePath         string
+	DefaultModel     string
+	DynamicModel     string
+	DynamicSchemaKey string
+	ModelsPath       string
+	ModelsBody       string
+	NewEmpty         func() genkit.Plugin
+	NewPlugin        func(apiKey, baseURL string) genkit.Plugin
+	ModelRef         func(name string) genkit.ModelRef
+	// ModelRefConfig, when set, is the config ModelRef was given; the refs
+	// it returns must carry that same value.
+	ModelRefConfig     any
 	ConfigProps        []string
 	ConfigBounds       map[string]map[string]any
 	UnknownModelCases  map[string]status.Name
@@ -156,8 +159,12 @@ func RunContract(t *testing.T, c Contract) {
 			fullName := c.Provider + "/" + c.DefaultModel
 			if c.ModelRef != nil {
 				for _, name := range []string{c.DefaultModel, fullName} {
-					if ref := c.ModelRef(name); ref.Name() != fullName {
+					ref := c.ModelRef(name)
+					if ref.Name() != fullName {
 						t.Errorf("ModelRef(%q).Name() = %q, want %q", name, ref.Name(), fullName)
+					}
+					if c.ModelRefConfig != nil && ref.Config() != c.ModelRefConfig {
+						t.Errorf("ModelRef(%q).Config() = %v, want %v", name, ref.Config(), c.ModelRefConfig)
 					}
 				}
 			}

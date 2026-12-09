@@ -46,8 +46,9 @@ func TestContract(t *testing.T) {
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &dashscope.DashScope{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
 		},
-		ModelRef:    func(name string) genkit.ModelRef { return dashscope.ModelRef(name, cfg) },
-		ConfigProps: []string{"temperature", "maxOutputTokens", "stopSequences", "seed", "enableThinking", "thinkingBudget", "enableSearch", "version", "extra"},
+		ModelRef:       func(name string) genkit.ModelRef { return dashscope.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
+		ConfigProps:    []string{"temperature", "maxOutputTokens", "stopSequences", "seed", "enableThinking", "thinkingBudget", "enableSearch", "version", "extra"},
 		ConfigBounds: map[string]map[string]any{
 			"temperature":     {"minimum": 0.0, "exclusiveMaximum": 2.0},
 			"topP":            {"exclusiveMinimum": 0.0, "maximum": 1.0},
