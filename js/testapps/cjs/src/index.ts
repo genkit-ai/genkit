@@ -14,10 +14,6 @@
  * limitations under the License.
  */
 
-import { openAICompatible } from '@genkit-ai/compat-oai';
-import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
-import { openAI } from '@genkit-ai/compat-oai/openai';
-import { xAI } from '@genkit-ai/compat-oai/xai';
 import { firebaseContext } from '@genkit-ai/firebase/context';
 import { modelArmor } from '@genkit-ai/google-cloud';
 import {
@@ -30,6 +26,10 @@ import {
   defineMcpClient,
   defineMcpHost,
 } from '@genkit-ai/mcp';
+import { openAICompatible } from '@genkit-ai/openai';
+import { deepSeek } from '@genkit-ai/openai/deepseek';
+import { openAI } from '@genkit-ai/openai/openai';
+import { xAI } from '@genkit-ai/openai/xai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import { genkit } from 'genkit';
 import { Session } from 'genkit/beta';

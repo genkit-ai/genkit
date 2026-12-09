@@ -1,5 +1,5 @@
 {
-  "name": "@genkit-ai/compat-oai",
+  "name": "@genkit-ai/openai",
   "description": "Genkit AI framework plugin for OpenAI APIs.",
   "keywords": [
     "genkit",

@@ -146,7 +146,7 @@ const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
  *
  * Example:
  * ```
- * import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
+ * import { deepSeek } from '@genkit-ai/openai/deepseek';
  *
  * export default configureGenkit({
  *  plugins: [

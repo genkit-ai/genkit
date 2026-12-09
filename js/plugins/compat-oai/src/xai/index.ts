@@ -180,7 +180,7 @@ const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
  *
  * Example:
  * ```
- * import { xAI } from '@genkit-ai/compat-oai/xai';
+ * import { xAI } from '@genkit-ai/openai/xai';
  *
  * export default configureGenkit({
  *  plugins: [

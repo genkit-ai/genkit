@@ -473,7 +473,7 @@ Genkit supports a growing ecosystem of plugins for model providers, vector store
 
 | Category | Plugins |
 |---|---|
-| **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai`, `@genkit-ai/compat-oai`, `genkitx-anthropic`, `genkitx-ollama` |
+| **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai`, `@genkit-ai/openai`, `genkitx-anthropic`, `genkitx-ollama` |
 | **Deployment** | `@genkit-ai/fastify`, `@genkit-ai/firebase`, `@genkit-ai/cloud-run` |
 | **Monitoring** | `@genkit-ai/google-cloud` |
 

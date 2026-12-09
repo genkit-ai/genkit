@@ -47,7 +47,7 @@ This reference documents the following packages:
 | **[@genkit-ai/ollama](modules/genkitx-ollama.html)**                | Ollama local model plugin.                                               |
 | **[@genkit-ai/mcp](modules/_genkit-ai_mcp.html)**                   | Model Context Protocol (MCP) plugin.                                     |
 | **[@genkit-ai/anthropic](modules/_genkit-ai_anthropic.html)**       | Anthropic (Claude) model plugin.                                         |
-| **[@genkit-ai/compat-oai](modules/_genkit-ai_compat-oai.html)**     | OpenAI-compatible model plugin.                                          |
+| **[@genkit-ai/openai](modules/_genkit-ai_openai.html)**             | OpenAI-compatible model plugin.                                          |
 | **[@genkit-ai/middleware](modules/_genkit-ai_middleware.html)**     | Model middleware plugin (retry, caching, etc.).                          |
 | **[@genkit-ai/a2ui](modules/_genkit-ai_a2ui.html)**                 | A2UI (Agent-to-UI) streaming generative UI plugin.                       |
 

@@ -337,7 +337,7 @@ const embedder = ((
  *
  * Example:
  * ```
- * import { mistral } from '@genkit-ai/compat-oai/mistral';
+ * import { mistral } from '@genkit-ai/openai/mistral';
  *
  * const ai = genkit({
  *  plugins: [

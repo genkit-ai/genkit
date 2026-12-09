@@ -1,6 +1,6 @@
 # OpenAI Compatible API plugin for Genkit
 
-**`@genkit-ai/compat-oai`** is a plugin for using OpenAI Compatible APIs with [Genkit](https://genkit.dev).
+**`@genkit-ai/openai`** is a plugin for using OpenAI Compatible APIs with [Genkit](https://genkit.dev).
 
 > **Building with a coding agent? Install the Genkit JS skill first.**
 >
@@ -37,9 +37,9 @@ Notes on the OpenAI models:
 
 Install the plugin in your project with your favorite package manager:
 
-- `npm install @genkit-ai/compat-oai`
-- `yarn add @genkit-ai/compat-oai`
-- `pnpm add @genkit-ai/compat-oai`
+- `npm install @genkit-ai/openai`
+- `yarn add @genkit-ai/openai`
+- `pnpm add @genkit-ai/openai`
 
 ## Usage
 
@@ -48,7 +48,7 @@ Install the plugin in your project with your favorite package manager:
 ```typescript
 import dotenv from 'dotenv';
 import { genkit } from 'genkit';
-import { openAI } from '@genkit-ai/compat-oai/openai';
+import { openAI } from '@genkit-ai/openai/openai';
 
 dotenv.config();
 
@@ -78,7 +78,7 @@ Use `config.strict: true` with an output schema on a model that supports OpenAI 
 
 ```typescript
 import { z } from 'genkit';
-import { openAI } from '@genkit-ai/compat-oai/openai';
+import { openAI } from '@genkit-ai/openai/openai';
 
 const response = await ai.generate({
   model: openAI.model('gpt-5.5'),
@@ -122,7 +122,7 @@ console.log(response.text);
 ### Text Embeddings
 
 ```typescript
-import { textEmbeddingAda002 } from '@genkit-ai/compat-oai';
+import { textEmbeddingAda002 } from '@genkit-ai/openai';
 
 const embedding = await ai.embed({
   embedder: textEmbeddingAda002,
@@ -195,7 +195,7 @@ environment variable. Set `baseURL` to go through a proxy.
 
 ```typescript
 import { genkit } from 'genkit';
-import { mistral } from '@genkit-ai/compat-oai/mistral';
+import { mistral } from '@genkit-ai/openai/mistral';
 
 const ai = genkit({
   plugins: [mistral()],
@@ -266,7 +266,7 @@ text only.
 ```typescript
 import { genkit, z } from 'genkit';
 import { ModelInfo } from 'genkit/model';
-import openAI from '@genkit-ai/compat-oai';
+import openAI from '@genkit-ai/openai';
 
 const modelInfo: ModelInfo = {
   label: 'Claude - Claude 3.7 Sonnet',

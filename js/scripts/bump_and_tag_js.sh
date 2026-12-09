@@ -45,7 +45,7 @@ bump_version js/plugins/google-cloud @genkit-ai/google-cloud google-cloud-v
 bump_version js/plugins/ollama genkitx-ollama
 bump_version js/plugins/vertexai @genkit-ai/vertexai vertexai-v
 bump_version js/plugins/mcp @genkit-ai/mcp mcp-v
-bump_version js/plugins/compat-oai @genkit-ai/compat-oai compat-oai-v
+bump_version js/plugins/compat-oai @genkit-ai/openai openai-v
 bump_version js/plugins/google-genai @genkit-ai/google-genai google-genai-v
 bump_version js/plugins/middleware @genkit-ai/middleware middleware-v
 bump_version js/plugins/fastify @genkit-ai/fastify fastify-v

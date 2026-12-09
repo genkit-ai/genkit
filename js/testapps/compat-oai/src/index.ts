@@ -19,11 +19,11 @@ import {
   compatOaiModelRef,
   defineCompatOpenAIModel,
   openAICompatible,
-} from '@genkit-ai/compat-oai';
-import { deepSeek } from '@genkit-ai/compat-oai/deepseek';
-import { mistral } from '@genkit-ai/compat-oai/mistral';
-import { openAI } from '@genkit-ai/compat-oai/openai';
-import { xAI } from '@genkit-ai/compat-oai/xai';
+} from '@genkit-ai/openai';
+import { deepSeek } from '@genkit-ai/openai/deepseek';
+import { mistral } from '@genkit-ai/openai/mistral';
+import { openAI } from '@genkit-ai/openai/openai';
+import { xAI } from '@genkit-ai/openai/xai';
 import dotenv from 'dotenv';
 import * as fs from 'fs';
 import { genkit, z } from 'genkit';
