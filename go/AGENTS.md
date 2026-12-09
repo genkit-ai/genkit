@@ -124,7 +124,7 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
      To point at a schema file or URL outside this repository, set `GENKIT_SCHEMA`:
 
      ```bash
-     cd go && GENKIT_SCHEMA=https://github.com/firebase/genkit/blob/<ref>/genkit-tools/genkit-schema.json go generate .
+     cd go && GENKIT_SCHEMA=https://github.com/genkit-ai/genkit/blob/<ref>/genkit-tools/genkit-schema.json go generate .
      ```
 
      GitHub `/blob/` and `/raw/` URLs are rewritten to `raw.githubusercontent.com` automatically. Fetching from a remote URL also writes `genkit-schema.json` locally so subsequent offline `go generate .` runs stay reproducible.

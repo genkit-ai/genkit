@@ -27,6 +27,7 @@ import (
 	"go/ast"
 	"go/format"
 	"go/parser"
+	"go/token"
 	"io"
 	"log"
 	"maps"
@@ -362,6 +363,9 @@ func (g *generator) generateType(name string, tcfg *TypeConfig) error {
 		if typ != "string" {
 			return fmt.Errorf("unsupported enum type %q", typ)
 		}
+		if err := validateNonStructConfig(tcfg); err != nil {
+			return err
+		}
 		return g.generateStringEnum(goName, s, tcfg)
 	}
 
@@ -372,6 +376,9 @@ func (g *generator) generateType(name string, tcfg *TypeConfig) error {
 	switch typ {
 	case "object":
 		if s.Properties == nil && s.AdditionalProperties != nil {
+			if err := validateNonStructConfig(tcfg); err != nil {
+				return err
+			}
 			expr, err := g.typeExpr(s)
 			if err != nil {
 				return err
@@ -382,6 +389,9 @@ func (g *generator) generateType(name string, tcfg *TypeConfig) error {
 		}
 		return g.generateStruct(goName, s, tcfg)
 	case "array":
+		if err := validateNonStructConfig(tcfg); err != nil {
+			return err
+		}
 		if s.Items == nil {
 			return errors.New("array type without items")
 		}
@@ -395,6 +405,22 @@ func (g *generator) generateType(name string, tcfg *TypeConfig) error {
 	default:
 		return fmt.Errorf("unsupported schema type %q", typ)
 	}
+}
+
+func validateNonStructConfig(tcfg *TypeConfig) error {
+	if len(tcfg.Fields) > 0 {
+		return errors.New("fields is only valid for struct types")
+	}
+	if len(tcfg.OmitFields) > 0 {
+		return errors.New("omit_fields is only valid for struct types")
+	}
+	if len(tcfg.ExtraFields) > 0 {
+		return errors.New("extra_fields is only valid for struct types")
+	}
+	if tcfg.TypeParams != "" {
+		return errors.New("type_params is only valid for struct types")
+	}
+	return nil
 }
 
 func (g *generator) generateStruct(goName string, s *Schema, tcfg *TypeConfig) error {
@@ -572,7 +598,7 @@ func (g *generator) refTypeExpr(name string) (string, error) {
 	if b.refType != "" {
 		expr := b.refType
 		if b.pkg.dir == g.pkg.dir {
-			expr = strings.ReplaceAll(expr, g.pkg.name+".", "")
+			expr = stripLocalPkg(expr, g.pkg.name)
 		}
 		g.collectImports(expr)
 		return expr, nil
@@ -592,6 +618,45 @@ func (g *generator) refTypeExpr(name string) (string, error) {
 		return qualName + typeArgs, nil
 	}
 	return "*" + qualName + typeArgs, nil
+}
+
+// stripLocalPkg removes a package qualifier matching pkgName from typeExpr
+// without modifying identifiers that merely contain pkgName as a substring.
+func stripLocalPkg(typeExpr, pkgName string) string {
+	expr, err := parser.ParseExpr(typeExpr)
+	if err != nil {
+		return typeExpr
+	}
+	var rewrite func(ast.Expr) ast.Expr
+	rewrite = func(e ast.Expr) ast.Expr {
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Name == pkgName {
+				return x.Sel
+			}
+		case *ast.StarExpr:
+			x.X = rewrite(x.X)
+		case *ast.ArrayType:
+			x.Elt = rewrite(x.Elt)
+		case *ast.MapType:
+			x.Key = rewrite(x.Key)
+			x.Value = rewrite(x.Value)
+		case *ast.IndexExpr:
+			x.X = rewrite(x.X)
+			x.Index = rewrite(x.Index)
+		case *ast.IndexListExpr:
+			x.X = rewrite(x.X)
+			for i, idx := range x.Indices {
+				x.Indices[i] = rewrite(idx)
+			}
+		}
+		return e
+	}
+	var buf bytes.Buffer
+	if err := format.Node(&buf, token.NewFileSet(), rewrite(expr)); err != nil {
+		return typeExpr
+	}
+	return buf.String()
 }
 
 // collectImports inspects a Go type expression and adds imports for any
@@ -669,8 +734,8 @@ func (g *generator) resolveRef(ref string) (*Schema, string, error) {
 	}
 	parts := strings.Split(name, "/")
 	s, ok := g.allSchemas[parts[0]]
-	if !ok {
-		return nil, "", fmt.Errorf("unknown type in reference: %q", parts[0])
+	if !ok || s == nil {
+		return nil, "", fmt.Errorf("unknown or null type in reference: %q", parts[0])
 	}
 	for i := 1; i < len(parts); i++ {
 		switch parts[i] {

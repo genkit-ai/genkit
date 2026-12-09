@@ -225,7 +225,7 @@ func buildTypeIndex(cfg *Config, schemas map[string]*Schema) (*typeIndex, error)
 		info := idx.pkgByDir[path.Clean(dir)]
 		for _, name := range slices.Sorted(maps.Keys(pcfg.Types)) {
 			s, ok := schemas[name]
-			if !ok {
+			if !ok || s == nil {
 				return nil, fmt.Errorf("package %q: opted-in type %q not found in schema", dir, name)
 			}
 			if prev, exists := idx.types[name]; exists {

@@ -453,6 +453,14 @@ func TestGenerateErrors(t *testing.T) {
 	baseSchema := `{
   "$defs": {
     "Color": { "type": "string", "enum": ["red", "blue"] },
+    "List": { "type": "array", "items": { "type": "string" } },
+    "NullDef": null,
+    "RefNullNested": {
+      "type": "object",
+      "properties": {
+        "x": { "$ref": "#/$defs/NullDef/properties/a" }
+      }
+    },
     "Union": { "anyOf": [{ "type": "string" }, { "type": "number" }] },
     "Child": { "type": "object", "properties": { "id": { "type": "string" } } },
     "Parent": {
@@ -527,6 +535,26 @@ func TestGenerateErrors(t *testing.T) {
 			configYAML: "packages:\n  .:\n    name: p\n    types:\n      Union: {}\n",
 			wantErr:    "cannot generate anyOf",
 		},
+		{
+			name:       "opted-in type is null in schema",
+			configYAML: "packages:\n  .:\n    name: p\n    types:\n      NullDef: {}\n",
+			wantErr:    "not found in schema",
+		},
+		{
+			name:       "nested ref through null schema",
+			configYAML: "packages:\n  .:\n    name: p\n    types:\n      RefNullNested: {}\n",
+			wantErr:    "unknown or null type in reference",
+		},
+		{
+			name:       "type_params on array type",
+			configYAML: "packages:\n  .:\n    name: p\n    types:\n      List:\n        type_params: \"[T any]\"\n",
+			wantErr:    "type_params is only valid for struct types",
+		},
+		{
+			name:       "fields on enum type",
+			configYAML: "packages:\n  .:\n    name: p\n    types:\n      Color:\n        fields:\n          x:\n            doc: nope\n",
+			wantErr:    "fields is only valid for struct types",
+		},
 	}
 
 	for _, tt := range tests {
@@ -551,6 +579,25 @@ func TestGenerateErrors(t *testing.T) {
 				t.Errorf("run() error = %q, want substring %q", err.Error(), tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestStripLocalPkg(t *testing.T) {
+	tests := []struct {
+		expr string
+		pkg  string
+		want string
+	}{
+		{"*status.Error", "status", "*Error"},
+		{"[]*status.Error", "status", "[]*Error"},
+		{"map[string]*status.Error", "status", "map[string]*Error"},
+		{"*fast.Type", "ast", "*fast.Type"},
+		{"*ast.Node", "ast", "*Node"},
+	}
+	for _, tt := range tests {
+		if got := stripLocalPkg(tt.expr, tt.pkg); got != tt.want {
+			t.Errorf("stripLocalPkg(%q, %q) = %q, want %q", tt.expr, tt.pkg, got, tt.want)
+		}
 	}
 }
 
