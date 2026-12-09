@@ -18,12 +18,15 @@ package genkit_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -134,6 +137,77 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 			t.Errorf("resolved message text = %q, want resources and docs", got)
 		}
 	})
+
+	t.Run("resume parts accumulate across WithResume calls and split by kind", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+
+		type gateIn struct {
+			ID string `json:"id"`
+		}
+		type approval struct {
+			OK bool `json:"ok"`
+		}
+		gate := genkit.DefineResumableTool[gateIn, string, approval](g, "gate", "asks before acting",
+			func(ctx context.Context, in gateIn, approved *approval) (string, error) {
+				if approved == nil {
+					return "", tool.Interrupt(ctx, map[string]any{"id": in.ID})
+				}
+				return "restarted:" + in.ID, nil
+			},
+		)
+
+		var resumed *genkit.ModelRequest
+		sm := genkittest.DefineScriptModel(t, g, "test/resume-accum",
+			genkittest.Turn{Message: &genkit.Message{
+				Role: genkit.RoleModel,
+				Content: []*genkit.Part{
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Input: map[string]any{"id": "a"}, Ref: "a"}),
+					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "gate", Input: map[string]any{"id": "b"}, Ref: "b"}),
+				},
+			}},
+			genkittest.Turn{Fn: func(_ context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+				resumed = req
+				return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("done")}, nil
+			}},
+		)
+
+		first, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model), genkit.WithTools(gate), genkit.WithPrompt("go"))
+		if err != nil {
+			t.Fatalf("Generate (initial): %v", err)
+		}
+		calls := map[string]*genkit.InterruptedCall[gateIn, string, approval]{}
+		for _, p := range first.Interrupts() {
+			call, ok := gate.Interrupted(p)
+			if !ok {
+				t.Fatalf("gate.Interrupted did not claim %+v", p)
+			}
+			calls[p.ToolRequest.Ref] = call
+		}
+		if len(calls) != 2 {
+			t.Fatalf("interrupted refs = %v, want a and b", calls)
+		}
+
+		if _, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model), genkit.WithTools(gate),
+			genkit.WithMessages(first.History()...),
+			genkit.WithResume(calls["a"].Respond("answered:a")),
+			genkit.WithResume(calls["b"].Restart(approval{OK: true})),
+		); err != nil {
+			t.Fatalf("Generate (resume): %v", err)
+		}
+
+		got := map[string]string{}
+		for _, p := range resumed.Messages[len(resumed.Messages)-1].Content {
+			if p.IsToolResponse() {
+				got[p.ToolResponse.Ref] = fmt.Sprint(p.ToolResponse.Output)
+			}
+		}
+		if diff := cmp.Diff(map[string]string{"a": "answered:a", "b": "restarted:b"}, got); diff != "" {
+			t.Errorf("tool responses mismatch (-want +got):\n%s", diff)
+		}
+	})
 }
 
 func TestSingleValueOptionsLastWins(t *testing.T) {
@@ -194,6 +268,39 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		}
 		if len(req.Messages) != 2 || req.Messages[0].Role != genkit.RoleSystem || req.Messages[0].Text() != "sys-two" || req.Messages[1].Text() != "usr-two" {
 			t.Errorf("messages = %+v, want [system:sys-two user:usr-two]", req.Messages)
+		}
+	})
+
+	t.Run("max turns and return tool requests take last value", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		var runs atomic.Int64
+		tl := genkit.DefineTool(g, "step", "counts runs",
+			func(context.Context, struct{}) (string, error) {
+				runs.Add(1)
+				return "ok", nil
+			},
+		)
+		toolTurn := genkittest.Turn{Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "step", Input: map[string]any{}})},
+		}}
+		sm := genkittest.DefineScriptModel(t, g, "test/turns", toolTurn, toolTurn, genkittest.Turn{Text: "done"})
+
+		// Two tool turns exceed a limit of 1, so only the last WithMaxTurns lets
+		// the run finish; WithReturnToolRequests(false) last means tools run.
+		resp, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(tl),
+			genkit.WithPrompt("go"),
+			genkit.WithMaxTurns(1), genkit.WithMaxTurns(5),
+			genkit.WithReturnToolRequests(true), genkit.WithReturnToolRequests(false),
+		)
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if resp.Text() != "done" || runs.Load() != 2 || sm.Calls() != 3 {
+			t.Errorf("text=%q tool runs=%d model calls=%d, want done, 2, 3", resp.Text(), runs.Load(), sm.Calls())
 		}
 	})
 
@@ -280,6 +387,72 @@ func TestWithOutputEnums(t *testing.T) {
 			t.Errorf("case %d returned empty text", i)
 		}
 	}
+}
+
+// TestPromptOptions pins the prompt-only options and the execute options a
+// prompt call layers over its definition.
+func TestPromptOptions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("description and metadata reach the action descriptor", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		p := genkit.DefinePrompt[map[string]any](g, "described",
+			genkit.WithDescription("test description"),
+			genkit.WithMetadata(map[string]any{"key": "value"}),
+			genkit.WithPrompt("hi"),
+		)
+		desc := p.Desc()
+		if desc.Description != "test description" {
+			t.Errorf("Description = %q, want %q", desc.Description, "test description")
+		}
+		if !strings.Contains(fmt.Sprint(desc.Metadata), "key:value") {
+			t.Errorf("Metadata = %v, want it to carry key=value", desc.Metadata)
+		}
+	})
+
+	t.Run("execute options override the definition", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		defined := genkittest.DefineScriptModel(t, g, "test/defined", genkittest.Turn{Text: "from-defined"})
+		override := genkittest.DefineScriptModel(t, g, "test/override",
+			genkittest.Turn{Text: "from-override", Chunks: []string{"chunk"}})
+		tl := genkit.NewTool("noop", "does nothing", func(context.Context, struct{}) (string, error) { return "", nil })
+
+		p := genkit.DefinePrompt[map[string]any](g, "overridable",
+			genkit.WithModel(defined.Model),
+			genkit.WithConfig(&genkit.GenerationCommonConfig{Temperature: 0.1}),
+			genkit.WithPrompt("hi"),
+		)
+		var chunks int
+		_, resp, err := p.Execute(t.Context(), map[string]any{},
+			genkit.WithModel(override.Model),
+			genkit.WithConfig(&genkit.GenerationCommonConfig{Temperature: 0.7}),
+			genkit.WithTools(tl),
+			genkit.WithToolChoice(genkit.ToolChoiceNone),
+			genkit.WithDocs(genkit.DocumentFromText("doc", nil)),
+			genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
+				chunks++
+				return nil
+			}),
+		)
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		if resp.Text() != "from-override" || defined.Calls() != 0 || chunks != 1 {
+			t.Fatalf("text=%q defined calls=%d chunks=%d, want from-override, 0, 1", resp.Text(), defined.Calls(), chunks)
+		}
+		req := override.Requests()[0]
+		if cfg, ok := req.Config.(*genkit.GenerationCommonConfig); !ok || cfg.Temperature != 0.7 {
+			t.Errorf("Config = %#v, want Temperature 0.7", req.Config)
+		}
+		if len(req.Tools) != 1 || req.Tools[0].Name != "noop" || req.ToolChoice != genkit.ToolChoiceNone {
+			t.Errorf("tools=%v choice=%q, want [noop] none", req.Tools, req.ToolChoice)
+		}
+		if len(req.Docs) != 1 {
+			t.Errorf("len(Docs) = %d, want 1", len(req.Docs))
+		}
+	})
 }
 
 type withInputTypeQuery struct {
