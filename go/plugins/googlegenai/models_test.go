@@ -54,6 +54,44 @@ func TestCuratedCatalogInvariants(t *testing.T) {
 	}
 }
 
+// crossBackendGeminiModels are the multimodal Gemini models both backends
+// document. The lists differ on purpose elsewhere (TTS and Veo IDs, Omni
+// preview naming), so parity is pinned per model rather than list-wide.
+var crossBackendGeminiModels = []string{
+	gemini37Flash,
+	gemini36Flash,
+	gemini35Flash,
+	gemini35FlashLite,
+	gemini31ProPreview,
+	gemini31FlashLite,
+	gemini31FlashImage,
+	gemini31FlashLiteImage,
+	gemini3ProImage,
+}
+
+// TestCrossBackendGeminiModels pins that each model stays registered on both
+// backends with multimodal supports, so dropping one from a single list fails.
+func TestCrossBackendGeminiModels(t *testing.T) {
+	t.Parallel()
+	for _, name := range crossBackendGeminiModels {
+		if got := ClassifyModel(name); got != ModelTypeGemini {
+			t.Errorf("ClassifyModel(%q) = %v, want ModelTypeGemini", name, got)
+		}
+		for provider, names := range map[string][]string{
+			googleAIProvider: googleAIModels,
+			vertexAIProvider: vertexAIModels,
+		} {
+			if !slices.Contains(names, name) {
+				t.Errorf("%s models missing %q", provider, name)
+			}
+			opts := GetModelOptions(name, provider)
+			if opts.Supports == nil || !opts.Supports.Multiturn || !opts.Supports.Media {
+				t.Errorf("%s/%s: supports = %+v, want multiturn and media", provider, name, opts.Supports)
+			}
+		}
+	}
+}
+
 // No Imagen model is curated now that every backend has retired them, but an
 // Imagen ID still resolves through the generic Imagen path with its config
 // schema, so code that names one keeps compiling and gets the provider's own
