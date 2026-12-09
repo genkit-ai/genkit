@@ -36,6 +36,7 @@ import (
 )
 
 func TestContract(t *testing.T) {
+	cfg := &deepseek.ChatConfig{Thinking: &deepseek.ThinkingConfig{Type: "disabled"}}
 	oaitest.RunContract(t, oaitest.Contract{
 		Provider:         "deepseek",
 		APIKeyEnv:        "DEEPSEEK_API_KEY",
@@ -47,7 +48,8 @@ func TestContract(t *testing.T) {
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &deepseek.DeepSeek{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
 		},
-		ModelRef: func(name string) genkit.ModelRef { return deepseek.ModelRef(name, nil) },
+		ModelRef:       func(name string) genkit.ModelRef { return deepseek.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
 		ConfigProps: []string{
 			"temperature", "maxOutputTokens", "stopSequences", "reasoningEffort", "thinking", "userId", "version", "extra",
 		},

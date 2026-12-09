@@ -33,6 +33,7 @@ import (
 
 func TestContract(t *testing.T) {
 	t.Setenv("MOONSHOT_API_KEY", "")
+	cfg := &kimi.ChatConfig{ReasoningEffort: "high"}
 	oaitest.RunContract(t, oaitest.Contract{
 		Provider:     "kimi",
 		APIKeyEnv:    "KIMI_API_KEY",
@@ -42,7 +43,8 @@ func TestContract(t *testing.T) {
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &kimi.Kimi{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
 		},
-		ModelRef: func(name string) genkit.ModelRef { return kimi.ModelRef(name, nil) },
+		ModelRef:       func(name string) genkit.ModelRef { return kimi.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
 		ConfigProps: []string{
 			"maxOutputTokens", "stopSequences", "logProbs", "topLogProbs", "thinking", "reasoningEffort", "version", "extra",
 		},

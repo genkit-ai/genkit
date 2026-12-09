@@ -36,6 +36,7 @@ import (
 )
 
 func TestContract(t *testing.T) {
+	cfg := &xai.ChatConfig{ReasoningEffort: "low"}
 	oaitest.RunContract(t, oaitest.Contract{
 		Provider:         "xai",
 		APIKeyEnv:        "XAI_API_KEY",
@@ -48,7 +49,8 @@ func TestContract(t *testing.T) {
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &xai.XAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
 		},
-		ModelRef:          func(name string) genkit.ModelRef { return xai.ModelRef(name, nil) },
+		ModelRef:          func(name string) genkit.ModelRef { return xai.ModelRef(name, cfg) },
+		ModelRefConfig:    cfg,
 		ConfigProps:       []string{"temperature", "maxOutputTokens", "stopSequences", "reasoningEffort", "version", "extra"},
 		ConfigAbsentProps: []string{"searchParameters"},
 		ConfigBounds: map[string]map[string]any{

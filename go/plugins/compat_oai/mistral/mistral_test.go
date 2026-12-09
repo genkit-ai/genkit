@@ -101,6 +101,7 @@ func newPlugin(server *httptest.Server) *mistral.Mistral {
 }
 
 func TestContract(t *testing.T) {
+	cfg := &mistral.ChatConfig{ReasoningEffort: mistral.ReasoningEffortHigh}
 	oaitest.RunContract(t, oaitest.Contract{
 		Provider:     "mistral",
 		APIKeyEnv:    "MISTRAL_API_KEY",
@@ -110,7 +111,8 @@ func TestContract(t *testing.T) {
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &mistral.Mistral{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
 		},
-		ModelRef: func(name string) genkit.ModelRef { return mistral.ModelRef(name, nil) },
+		ModelRef:       func(name string) genkit.ModelRef { return mistral.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
 		ConfigProps: []string{
 			"temperature", "topP", "maxOutputTokens", "stopSequences", "frequencyPenalty",
 			"presencePenalty", "seed", "reasoningEffort", "parallelToolCalls", "safePrompt",

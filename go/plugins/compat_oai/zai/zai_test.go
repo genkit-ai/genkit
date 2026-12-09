@@ -35,6 +35,7 @@ import (
 )
 
 func TestContract(t *testing.T) {
+	cfg := &zai.ChatConfig{Thinking: &zai.ThinkingConfig{Type: "enabled"}}
 	oaitest.RunContract(t, oaitest.Contract{
 		Provider:     "zai",
 		APIKeyEnv:    "ZAI_API_KEY",
@@ -44,7 +45,8 @@ func TestContract(t *testing.T) {
 		NewPlugin: func(apiKey, baseURL string) genkit.Plugin {
 			return &zai.ZAI{APIKey: apiKey, Opts: []option.RequestOption{option.WithBaseURL(baseURL)}}
 		},
-		ModelRef: func(name string) genkit.ModelRef { return zai.ModelRef(name, nil) },
+		ModelRef:       func(name string) genkit.ModelRef { return zai.ModelRef(name, cfg) },
+		ModelRefConfig: cfg,
 		ConfigProps: []string{
 			"temperature", "maxOutputTokens", "stopSequences", "thinking", "doSample", "version", "extra",
 		},
