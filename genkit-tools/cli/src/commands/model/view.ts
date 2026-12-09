@@ -1,0 +1,134 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
+import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
+import { Command } from 'commander';
+import {
+  findActionByKey,
+  formatActionDetail,
+  resolveActionKey,
+  toActionDetail,
+  type ActionDetailSection,
+} from '../../utils/action-utils.js';
+import { formatHelpSection } from '../../utils/help.js';
+import { runWithManager } from '../../utils/manager-utils.js';
+import {
+  addJsonOutputOption,
+  writeJsonOutput,
+  type JsonOutputOptions,
+} from '../../utils/output-format.js';
+import { writeStdout } from '../../utils/output.js';
+import {
+  extractModelMetadata,
+  formatModelCapabilities,
+} from './model-metadata.js';
+
+export const MODEL_VIEW_JSON_FIELDS = [
+  'key',
+  'type',
+  'name',
+  'label',
+  'description',
+  'stage',
+  'versions',
+  'supports',
+  'configSchema',
+  'inputSchema',
+  'outputSchema',
+  'metadata',
+] as const;
+
+export type ModelViewOptions = JsonOutputOptions;
+
+/** Command to inspect a model's metadata, capabilities, and config schema. */
+export const modelView = addJsonOutputOption(
+  new Command('view')
+    .description('View metadata, capabilities, and config schema for a model')
+    .argument(
+      '<name>',
+      'Name of the model to inspect (e.g. googleai/gemini-2.5-flash)'
+    ),
+  MODEL_VIEW_JSON_FIELDS
+)
+  .addHelpText(
+    'after',
+    formatHelpSection('EXAMPLES', [
+      '$ genkit model view googleai/gemini-2.5-flash',
+      '$ genkit model view googleai/gemini-2.5-flash --json',
+      '$ genkit model view googleai/gemini-2.5-flash --json --fields name,supports,configSchema',
+    ])
+  )
+  .action(async (name: string, options: ModelViewOptions) => {
+    const projectRoot = await findProjectRoot();
+    const actionKey = resolveActionKey(name, 'model');
+
+    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
+      const actionsMap = await manager.listActions();
+      const action = findActionByKey(actionsMap, actionKey);
+
+      if (!action) {
+        logger.error(`Model '${name}' not found.`);
+        process.exitCode = 1;
+        return;
+      }
+
+      const detail = toActionDetail(action);
+      const meta = extractModelMetadata(action);
+
+      if (options.json) {
+        writeJsonOutput(
+          {
+            ...detail,
+            ...(meta.label ? { label: meta.label } : {}),
+            ...(meta.stage ? { stage: meta.stage } : {}),
+            ...(meta.versions ? { versions: meta.versions } : {}),
+            ...(meta.supports ? { supports: meta.supports } : {}),
+            ...(meta.configSchema ? { configSchema: meta.configSchema } : {}),
+          },
+          options
+        );
+        return;
+      }
+
+      const extraSections: ActionDetailSection[] = [];
+      if (meta.label) {
+        extraSections.push({ label: 'Label', value: meta.label });
+      }
+      if (meta.stage) {
+        extraSections.push({ label: 'Stage', value: meta.stage });
+      }
+      if (meta.versions) {
+        extraSections.push({
+          label: 'Versions',
+          value: meta.versions.join(', '),
+        });
+      }
+      const capabilities = formatModelCapabilities(meta.supports);
+      if (capabilities) {
+        extraSections.push({ label: 'Capabilities', value: capabilities });
+      }
+      if (meta.configSchema) {
+        extraSections.push({
+          label: 'Config Schema',
+          value: JSON.stringify(meta.configSchema, undefined, 2),
+          multiline: true,
+        });
+      }
+
+      writeStdout(formatActionDetail(detail, extraSections));
+    });
+  });
