@@ -27,4 +27,18 @@ export {
   type TextAnnotation,
   type UrlCitation,
 } from './googleai/index.js';
+export {
+  googleGenAI,
+  type GoogleGenAIAutoOptions,
+  type GoogleGenAIDeepResearchConfig,
+  type GoogleGenAIDeveloperOptions,
+  type GoogleGenAIEmbeddingConfig,
+  type GoogleGenAIEnterpriseOptions,
+  type GoogleGenAIGeminiConfig,
+  type GoogleGenAIImageConfig,
+  type GoogleGenAILyriaConfig,
+  type GoogleGenAIPluginOptions,
+  type GoogleGenAITtsConfig,
+  type GoogleGenAIVideoConfig,
+} from './googlegenai/index.js';
 export { vertexAI } from './vertexai/index.js';

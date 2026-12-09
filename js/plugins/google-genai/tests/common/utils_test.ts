@@ -16,8 +16,10 @@
 
 import * as assert from 'assert';
 import { GenkitError, embedderRef, modelRef } from 'genkit';
+import { logger } from 'genkit/logging';
 import { GenerateRequest } from 'genkit/model';
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
+import * as sinon from 'sinon';
 import { fromInteractionSync } from '../../src/common/interaction-converters.js';
 import { InteractionSseEvent } from '../../src/common/interaction-types.js';
 import {
@@ -44,15 +46,68 @@ import {
   parseRetryAfterMs,
   parseStreamErrorText,
   processStream,
+  refuseConfigFields,
   toSnakeCaseKeys,
   toSnakeCaseObj,
   unwrapErrorBody,
+  warnDeprecatedPlugin,
   withoutHeaders,
 } from '../../src/common/utils.js';
 
-const { aggregateResponses } = TEST_ONLY;
+const { aggregateResponses, resetDeprecationWarnings } = TEST_ONLY;
 
 describe('Common Utils', () => {
+  describe('warnDeprecatedPlugin', () => {
+    afterEach(() => {
+      sinon.restore();
+      resetDeprecationWarnings();
+    });
+
+    it('warns once per plugin, naming the replacement', () => {
+      resetDeprecationWarnings();
+      const warnStub = sinon.stub(logger, 'warn');
+      warnDeprecatedPlugin('googleAI');
+      warnDeprecatedPlugin('googleAI');
+      warnDeprecatedPlugin('vertexAI');
+      assert.strictEqual(warnStub.callCount, 2);
+      assert.match(
+        String(warnStub.firstCall.args[0]),
+        /googleAI\(\) is deprecated: use googleGenAI\(\) /
+      );
+      assert.match(
+        String(warnStub.secondCall.args[0]),
+        /vertexAI\(\) is deprecated: use googleGenAI\(\{ enterprise: true \}\) /
+      );
+    });
+  });
+
+  describe('refuseConfigFields', () => {
+    it('throws INVALID_ARGUMENT for set fields under googlegenai', () => {
+      assert.throws(
+        () =>
+          refuseConfigFields(
+            'googlegenai',
+            { location: 'us', payGo: undefined, labels: { a: 'b' } },
+            'the Gemini Developer API',
+            'Do X.'
+          ),
+        {
+          name: 'GenkitError',
+          status: 'INVALID_ARGUMENT',
+          message:
+            'INVALID_ARGUMENT: config.location, config.labels are not supported on the Gemini Developer API. Do X.',
+        }
+      );
+    });
+
+    it('does nothing for other namespaces or unset fields', () => {
+      for (const namespace of ['googleai', 'vertexai'] as const) {
+        refuseConfigFields(namespace, { location: 'us' }, 'x', 'y');
+      }
+      refuseConfigFields('googlegenai', { location: undefined }, 'x', 'y');
+    });
+  });
+
   describe('extractErrMsg', () => {
     it('extracts message from an Error object', () => {
       const error = new Error('This is a test error.');

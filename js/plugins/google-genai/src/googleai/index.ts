@@ -28,10 +28,14 @@ import {
   type ResolvableAction,
 } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
-import { extractErrMsg } from '../common/utils.js';
+import { extractErrMsg, warnDeprecatedPlugin } from '../common/utils.js';
 import { listModels } from './client.js';
 import { GoogleAIPluginOptions } from './types.js';
-import { calculateApiKey } from './utils.js';
+import {
+  DEFAULT_NAMESPACE,
+  calculateApiKey,
+  type PluginNamespace,
+} from './utils.js';
 
 // These are namespaced because they all intentionally have
 // functions of the same name with the same arguments.
@@ -73,20 +77,27 @@ const VEO_SHUT_DOWN_ERROR = (name: string) =>
       'been shut down. Use gemini-omni-1.2-flash instead.',
   });
 
-async function initializer(options?: GoogleAIPluginOptions) {
+// The initializer, resolver and listActions take the namespace so the
+// googleGenAI plugin can register the same models under its own name.
+
+export async function initializer(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   return [
-    ...gemini.listKnownModels(options),
-    ...embedder.listKnownModels(options),
-    ...deepResearch.listKnownModels(options),
-    ...lyria.listKnownModels(options),
-    ...antigravity.listKnownModels(options),
+    ...gemini.listKnownModels(options, namespace),
+    ...embedder.listKnownModels(options, namespace),
+    ...deepResearch.listKnownModels(options, namespace),
+    ...lyria.listKnownModels(options, namespace),
+    ...antigravity.listKnownModels(options, namespace),
   ];
 }
 
-async function resolver(
+export async function resolver(
   actionType: ActionType,
   actionName: string,
-  options: GoogleAIPluginOptions
+  options: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): Promise<ResolvableAction | undefined> {
   switch (actionType) {
     case 'model':
@@ -108,28 +119,29 @@ async function resolver(
       } else if (actionName.startsWith('veo-')) {
         throw VEO_SHUT_DOWN_ERROR(actionName);
       } else if (lyria.isLyriaModelName(actionName)) {
-        return lyria.defineModel(actionName, options);
+        return lyria.defineModel(actionName, options, namespace);
       } else if (antigravity.isAntigravityModelName(actionName)) {
-        return antigravity.defineModel(actionName, options);
+        return antigravity.defineModel(actionName, options, namespace);
       } else {
         // gemini, tts, image, video, gemma, unknown models
-        return gemini.defineModel(actionName, options);
+        return gemini.defineModel(actionName, options, namespace);
       }
     case 'background-model':
       if (actionName.startsWith('veo-')) {
         throw VEO_SHUT_DOWN_ERROR(actionName);
       } else if (deepResearch.isDeepResearchModelName(actionName)) {
-        return deepResearch.defineModel(actionName, options);
+        return deepResearch.defineModel(actionName, options, namespace);
       }
       break; // No default
     case 'embedder':
-      return embedder.defineEmbedder(actionName, options);
+      return embedder.defineEmbedder(actionName, options, namespace);
   }
   return undefined;
 }
 
-async function listActions(
-  options?: GoogleAIPluginOptions
+export async function listActions(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): Promise<ActionMetadata[]> {
   // Don't attempt to list models if apiKey is set to false.
   if (options?.apiKey === false) {
@@ -143,11 +155,11 @@ async function listActions(
     });
 
     return [
-      ...gemini.listActions(allModels),
-      ...deepResearch.listActions(allModels),
-      ...lyria.listActions(allModels),
-      ...antigravity.listActions(allModels),
-      ...embedder.listActions(allModels),
+      ...gemini.listActions(allModels, namespace),
+      ...deepResearch.listActions(allModels, namespace),
+      ...lyria.listActions(allModels, namespace),
+      ...antigravity.listActions(allModels, namespace),
+      ...embedder.listActions(allModels, namespace),
     ];
   } catch (e: unknown) {
     logger.error(extractErrMsg(e));
@@ -157,10 +169,13 @@ async function listActions(
 
 /**
  * Google Gemini Developer API plugin.
+ *
+ * @deprecated Use `googleGenAI()`.
  */
 export function googleAIPlugin(
   options?: GoogleAIPluginOptions
 ): GenkitPluginInstance {
+  warnDeprecatedPlugin('googleAI');
   let listActionsCache: ActionMetadata[];
   return genkitPlugin({
     name: 'googleai',
@@ -215,6 +230,7 @@ function model(
 ): ModelReference<antigravity.AntigravityConfigSchemaType>;
 function model(name: string, config?: any): ModelReference<GenkitSchema>;
 function model(name: string, config?: any): ModelReference<GenkitSchema> {
+  warnDeprecatedPlugin('googleAI');
   if (deepResearch.isDeepResearchModelName(name)) {
     return deepResearch.model(name, config);
   }
@@ -232,11 +248,14 @@ function embedderRef(
   name: embedder.KnownModels | (embedder.EmbedderModelName & {}),
   config?: embedder.EmbeddingConfig
 ): EmbedderReference<embedder.EmbeddingConfigSchemaType> {
+  warnDeprecatedPlugin('googleAI');
   return embedder.model(name, config);
 }
 
 /**
  * Google Gemini Developer API plugin.
+ *
+ * @deprecated Use `googleGenAI()` (models are named `googlegenai/...`).
  */
 export const googleAI = Object.assign(googleAIPlugin, {
   model,

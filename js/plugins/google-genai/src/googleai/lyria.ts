@@ -26,7 +26,12 @@ import {
   withBasicUsageStats,
 } from '../common/interaction-converters.js';
 import { openEnum } from '../common/types.js';
-import { isKnownKey } from '../common/utils.js';
+import {
+  GEMINI_DEVELOPER_API,
+  NEEDS_ENTERPRISE,
+  isKnownKey,
+  refuseConfigFields,
+} from '../common/utils.js';
 import { createInteraction } from './client.js';
 import {
   ClientOptions,
@@ -197,6 +202,19 @@ export function defineModel(
         responseModalities,
         ...rest
       } = request.config || {};
+      // Gemini platform API fields (googleGenAI's combined config;
+      // negativePrompt, seed and sampleCount are lyria-002's).
+      refuseConfigFields(
+        namespace,
+        {
+          location: rest.location,
+          negativePrompt: rest.negativePrompt,
+          seed: rest.seed,
+          sampleCount: rest.sampleCount,
+        },
+        GEMINI_DEVELOPER_API,
+        NEEDS_ENTERPRISE
+      );
 
       const apiKey = calculateApiKey(pluginOptions?.apiKey, apiKeyConfig);
       const newClientOptions: ClientOptions = {

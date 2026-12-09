@@ -16,9 +16,12 @@
 
 import * as assert from 'assert';
 import { genkit } from 'genkit';
+import { logger } from 'genkit/logging';
 import { GenerateRequest } from 'genkit/model';
 import { GoogleAuth } from 'google-auth-library';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import * as sinon from 'sinon';
+import { TEST_ONLY as COMMON_TEST_ONLY } from '../../src/common/utils.js';
 import {
   TEST_ONLY as EMBEDDER_TEST_ONLY,
   EmbeddingConfigSchema,
@@ -205,6 +208,33 @@ describe('VertexAI Plugin', () => {
         embedder?.__action.name,
         `vertexai/${testEmbedderName}`
       );
+    });
+  });
+
+  describe('deprecation', () => {
+    afterEach(() => {
+      COMMON_TEST_ONLY.resetDeprecationWarnings();
+    });
+
+    it('warns once when the plugin is created or a ref is made', () => {
+      COMMON_TEST_ONLY.resetDeprecationWarnings();
+      const warnStub = sinon.stub(logger, 'warn');
+      try {
+        // A ref alone (e.g. vertexAI.model() next to googleGenAI()) warns.
+        vertexAI.model('gemini-3.8-flash');
+        vertexAI();
+        vertexAI.embedder('text-embedding-005');
+        const warnings = warnStub
+          .getCalls()
+          .filter((c) => String(c.args[0]).includes('is deprecated'));
+        assert.strictEqual(warnings.length, 1);
+        assert.match(
+          String(warnings[0].args[0]),
+          /vertexAI\(\) is deprecated: use googleGenAI\(\{ enterprise: true \}\)/
+        );
+      } finally {
+        warnStub.restore();
+      }
     });
   });
 

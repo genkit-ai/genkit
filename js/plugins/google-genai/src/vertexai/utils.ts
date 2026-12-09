@@ -101,22 +101,11 @@ export async function getDerivedOptions(
     return projectIdPromise;
   };
 
-  // Figure out the type of preferred options if possible
-  // The order of the if statements is important.
-  if (options?.location == 'global') {
-    return await getGlobalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-  } else if (isMultiRegionalLocation(options?.location)) {
-    return await getMultiRegionalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-  } else if (options?.location) {
-    return await getRegionalDerivedOptions(
+  // The order is important: a location in the plugin options wins over
+  // express mode (an API key); one from the environment doesn't.
+  if (options?.location) {
+    return await getLocationDerivedOptions(
+      options.location,
       await getAuthClientInternal(),
       await getProjectIdInternal(),
       options
@@ -126,38 +115,17 @@ export async function getDerivedOptions(
     return getExpressDerivedOptions(options);
   }
 
-  // If we got here then we're relying on environment variables.
-  // Try multi-regional first, it's very narrowly defined location
+  // The location from the environment, else `global`: every model family
+  // is served there.
   try {
-    const multiRegionalOptions = await getMultiRegionalDerivedOptions(
+    return await getLocationDerivedOptions(
+      getLocationFromEnv() ?? 'global',
       await getAuthClientInternal(),
       await getProjectIdInternal(),
       options
     );
-    return multiRegionalOptions;
   } catch (e: unknown) {
-    /* no-op - try regional next */
-  }
-  // Try regional second, it's the most common usage.
-  try {
-    const regionalOptions = await getRegionalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-    return regionalOptions;
-  } catch (e: unknown) {
-    /* no-op - try global next */
-  }
-  try {
-    const globalOptions = await getGlobalDerivedOptions(
-      await getAuthClientInternal(),
-      await getProjectIdInternal(),
-      options
-    );
-    return globalOptions;
-  } catch (e: unknown) {
-    /* no-op - try express last */
+    /* no-op (no project) - try express last */
   }
   try {
     const expressOptions = getExpressDerivedOptions(options);
@@ -173,6 +141,44 @@ export async function getDerivedOptions(
     message:
       'Unable to determine client options. Please set either apiKey or projectId and location',
   });
+}
+
+/**
+ * The project from the environment: `GOOGLE_CLOUD_PROJECT` (the name
+ * @google/genai and the Google Cloud docs use), then the older
+ * `GCLOUD_PROJECT`.
+ */
+function getProjectIdFromEnv(): string | undefined {
+  return process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT;
+}
+
+/**
+ * The location from the environment: `GOOGLE_CLOUD_LOCATION`, then the
+ * older `GCLOUD_LOCATION`.
+ */
+function getLocationFromEnv(): string | undefined {
+  return process.env.GOOGLE_CLOUD_LOCATION || process.env.GCLOUD_LOCATION;
+}
+
+/** Client options for a location: global, a multi-region or a region. */
+async function getLocationDerivedOptions(
+  location: string,
+  authClient: GoogleAuth,
+  projectId: string,
+  options?: VertexPluginOptions
+): Promise<ClientOptions> {
+  if (location === 'global') {
+    return getGlobalDerivedOptions(authClient, projectId, options);
+  }
+  if (isMultiRegionalLocation(location)) {
+    return getMultiRegionalDerivedOptions(
+      location,
+      authClient,
+      projectId,
+      options
+    );
+  }
+  return getRegionalDerivedOptions(location, authClient, projectId, options);
 }
 
 async function getGlobalDerivedOptions(
@@ -219,9 +225,7 @@ async function getAuthClient(
   let authOptions = options?.googleAuth;
   let authClient: GoogleAuth;
   const providedProjectId =
-    options?.projectId ||
-    process.env.GCLOUD_PROJECT ||
-    parseFirebaseProjectId();
+    options?.projectId || getProjectIdFromEnv() || parseFirebaseProjectId();
   if (process.env.GCLOUD_SERVICE_ACCOUNT_CREDS) {
     const serviceAccountCreds = JSON.parse(
       process.env.GCLOUD_SERVICE_ACCOUNT_CREDS
@@ -249,34 +253,22 @@ async function getProjectId(
 ): Promise<string> {
   const projectId =
     options?.projectId ||
-    process.env.GCLOUD_PROJECT ||
+    getProjectIdFromEnv() ||
     (await authClient.getProjectId());
   if (!projectId) {
     throw new Error(
-      `VertexAI Plugin is missing the 'project' configuration. Please set the 'GCLOUD_PROJECT' environment variable or explicitly pass 'project' into genkit config.`
+      `The Gemini platform API is missing the 'project' configuration. Please set the 'GOOGLE_CLOUD_PROJECT' environment variable or pass 'projectId' in the plugin options.`
     );
   }
   return projectId;
 }
 
 async function getMultiRegionalDerivedOptions(
+  location: MultiRegionalClientOptions['location'],
   authClient: GoogleAuth,
   projectId: string,
   options?: VertexPluginOptions
 ): Promise<MultiRegionalClientOptions> {
-  const location = options?.location || process.env.GCLOUD_LOCATION;
-
-  if (!location) {
-    throw new Error(
-      `VertexAI Plugin is missing the 'location' configuration. Please set the 'GCLOUD_LOCATION' environment variable or explicitly pass 'location' into genkit config.`
-    );
-  }
-  if (!isMultiRegionalLocation(location)) {
-    throw new Error(
-      `Tried to set multi regional location to an invalid region: ${location}`
-    );
-  }
-
   const clientOpt: MultiRegionalClientOptions = {
     kind: 'multi-regional',
     location,
@@ -294,21 +286,11 @@ async function getMultiRegionalDerivedOptions(
 }
 
 async function getRegionalDerivedOptions(
+  location: string,
   authClient: GoogleAuth,
   projectId: string,
   options?: VertexPluginOptions
 ): Promise<RegionalClientOptions> {
-  // TODO(V2): Default to 'global' for every model. For now only models on
-  // the Interactions API (only on global and the us/eu multi-regions) use
-  // global when the location is defaulted (see `locationDefaulted`).
-  const chosenLocation = options?.location || process.env.GCLOUD_LOCATION;
-  const location = chosenLocation || 'us-central1';
-  if (!location) {
-    throw new Error(
-      `VertexAI Plugin is missing the 'location' configuration. Please set the 'GCLOUD_LOCATION' environment variable or explicitly pass 'location' into genkit config.`
-    );
-  }
-
   const clientOpt: RegionalClientOptions = {
     kind: 'regional',
     location,
@@ -316,9 +298,6 @@ async function getRegionalDerivedOptions(
     authClient,
     experimental_debugTraces: options?.experimental_debugTraces,
   };
-  if (!chosenLocation) {
-    clientOpt.locationDefaulted = true;
-  }
   if (options?.apiKey) {
     clientOpt.apiKey = options.apiKey;
   }
@@ -326,32 +305,6 @@ async function getRegionalDerivedOptions(
     clientOpt.apiVersion = options.apiVersion;
   }
   return clientOpt;
-}
-
-/**
- * Client options for an Interactions API request. The Interactions API is
- * only on the global location (and the us/eu multi-regions), so when the
- * location is the built-in default (`us-central1`, nothing chosen) the
- * request goes to `global`. A chosen location is used as is.
- */
-export function toInteractionsClientOptions(
-  clientOptions: ClientOptions
-): ClientOptions {
-  if (clientOptions.kind === 'regional' && clientOptions.locationDefaulted) {
-    const {
-      locationDefaulted: _,
-      kind: _kind,
-      location: _location,
-      ...rest
-    } = clientOptions;
-    const globalOptions: GlobalClientOptions = {
-      ...rest,
-      kind: 'global',
-      location: 'global',
-    };
-    return globalOptions;
-  }
-  return clientOptions;
 }
 
 export type RequestClientOptions = ClientOptions & {
@@ -389,14 +342,6 @@ export function calculateRequestOptions(
   let newOptions = { ...clientOptions };
   if (reqConfig?.apiVersion) {
     newOptions.apiVersion = reqConfig.apiVersion;
-  }
-  // A location set in the request is chosen, even if it equals the default.
-  if (
-    reqConfig?.location &&
-    typeof reqConfig.location == 'string' &&
-    newOptions.kind == 'regional'
-  ) {
-    delete newOptions.locationDefaulted;
   }
   if (
     reqConfig?.location &&

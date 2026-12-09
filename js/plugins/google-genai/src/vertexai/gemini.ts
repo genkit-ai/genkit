@@ -69,8 +69,10 @@ import {
 } from '../common/interaction-types.js';
 import { isObject, openEnum } from '../common/types.js';
 import {
+  GEMINI_PLATFORM_API,
   isKnownKey,
   isStringArray,
+  refuseConfigFields,
   warnDroppedConfigField,
 } from '../common/utils.js';
 import {
@@ -97,7 +99,6 @@ import {
   cleanSchema,
   extractVersion,
   modelName,
-  toInteractionsClientOptions,
   type PluginNamespace,
 } from './utils.js';
 
@@ -1160,6 +1161,20 @@ function toVertexInteractionTools(
   if (Array.isArray(config.tools)) {
     tools.push(...config.tools.map(toInteractionConfigTool));
   }
+  // Not in this plugin's schema (googleGenAI's combined config has them).
+  // file_search is in the platform's request schema; the server decides
+  // whether it's supported (it isn't yet, Dec 2026).
+  if (config.codeExecution) {
+    tools.push(
+      toInteractionConfigTool({ codeExecution: config.codeExecution })
+    );
+  }
+  if (config.urlContext) {
+    tools.push(toInteractionConfigTool({ urlContext: config.urlContext }));
+  }
+  if (config.fileSearch) {
+    tools.push(toInteractionConfigTool({ fileSearch: config.fileSearch }));
+  }
   if (config.googleSearch) {
     tools.push(toInteractionGoogleSearch(config.googleSearch));
   }
@@ -1220,9 +1235,15 @@ async function generateWithInteractions(params: {
     googleSearch: _googleSearch,
     vertexRetrieval: _vertexRetrieval,
     retrievalConfig: _retrievalConfig,
+    codeExecution: _codeExecution,
+    urlContext: _urlContext,
+    fileSearch: _fileSearch,
     functionCallingConfig,
     safetySettings,
     labels,
+    // Sent at the top level (not in this plugin's schema; googleGenAI's
+    // combined config has it). The supported values depend on the model.
+    serviceTier,
     store: storeFromConfig,
     previousInteractionId: previousInteractionIdFromConfig,
     responseModalities,
@@ -1318,6 +1339,9 @@ async function generateWithInteractions(params: {
     safety_settings: toInteractionSafetySettings(safetySettings),
     labels: toGeminiLabels(labels),
   };
+  if (typeof serviceTier === 'string') {
+    req.service_tier = serviceTier;
+  }
   if (previousInteractionId) {
     req.previous_interaction_id = previousInteractionId;
   }
@@ -1427,8 +1451,23 @@ export function defineModel(
         audioFormat: audioFormatFromConfig,
         // Video (Omni) models use the Interactions API.
         videoFormat: videoFormatFromConfig,
+        // Not in this plugin's schema (googleGenAI's combined config has
+        // them): sent as tools below.
+        codeExecution,
+        urlContext,
         ...restOfConfig
       } = requestConfig;
+
+      // A Gemini Developer API option (googleGenAI's combined config); the
+      // platform's endpoints come from the location. Read without removing
+      // it: the vertexAI plugin passes unknown fields through.
+      refuseConfigFields(
+        namespace,
+        { baseUrl: requestConfig.baseUrl },
+        GEMINI_PLATFORM_API,
+        'Set the location instead, or use the Gemini Developer API: ' +
+          'googleGenAI({ enterprise: false }).'
+      );
 
       clientOpt = calculateRequestOptions(clientOpt, {
         location,
@@ -1464,8 +1503,7 @@ export function defineModel(
           modelVersion,
           config: requestConfig,
           pluginClientOptions: clientOptions,
-          // A defaulted location (us-central1) becomes global here.
-          requestClientOptions: toInteractionsClientOptions(clientOpt),
+          requestClientOptions: clientOpt,
           pluginOptions,
           streamingRequested,
           sendChunk,
@@ -1487,6 +1525,18 @@ export function defineModel(
       if (videoFormatFromConfig !== undefined) {
         warnDroppedConfigField(modelVersion, 'videoFormat');
       }
+      // The platform's generateContent has no file search tool and no
+      // public service tier (payGo picks flex / priority here).
+      refuseConfigFields(
+        namespace,
+        {
+          fileSearch: requestConfig.fileSearch,
+          serviceTier: requestConfig.serviceTier,
+        },
+        `${GEMINI_PLATFORM_API} for models on generateContent`,
+        'Use payGo for the service tier and vertexRetrieval for retrieval, ' +
+          'or a model on the Interactions API.'
+      );
 
       const labels = toGeminiLabels(labelsFromConfig);
 
@@ -1540,6 +1590,16 @@ export function defineModel(
         tools.push({
           googleSearch: googleSearch === true ? {} : googleSearch,
         });
+      }
+
+      // `true` or an options object, as on the googleAI plugin.
+      if (codeExecution) {
+        tools.push({
+          codeExecution: isObject(codeExecution) ? codeExecution : {},
+        });
+      }
+      if (urlContext) {
+        tools.push({ urlContext: isObject(urlContext) ? urlContext : {} });
       }
 
       if (vertexRetrieval) {

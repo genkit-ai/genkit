@@ -981,6 +981,72 @@ export function warnDroppedConfigField(model: string, field: string) {
   );
 }
 
+/** What to use instead of each deprecated plugin. */
+const DEPRECATED_PLUGIN_REPLACEMENTS = {
+  googleAI: 'googleGenAI()',
+  vertexAI: 'googleGenAI({ enterprise: true })',
+} as const;
+
+/** Deprecated plugins that have already been warned about. */
+const warnedDeprecatedPlugins = new Set<string>();
+
+/**
+ * Warns once per process that a deprecated plugin is used, naming the
+ * replacement. Called when the plugin is created and from its static
+ * `model()` / `embedder()`, which also catches code that mixes
+ * `googleGenAI()` with `googleAI.model(...)`.
+ */
+export function warnDeprecatedPlugin(
+  plugin: keyof typeof DEPRECATED_PLUGIN_REPLACEMENTS
+): void {
+  if (warnedDeprecatedPlugins.has(plugin)) return;
+  warnedDeprecatedPlugins.add(plugin);
+  const replacement = DEPRECATED_PLUGIN_REPLACEMENTS[plugin];
+  logger.warn(
+    `${plugin}() is deprecated: use ${replacement} from ` +
+      `@genkit-ai/google-genai instead. Its models are named ` +
+      `googlegenai/<model> (for example in .prompt files).`
+  );
+}
+
+/** Where a refused config field isn't supported (see refuseConfigFields). */
+export const GEMINI_DEVELOPER_API = 'the Gemini Developer API';
+export const GEMINI_PLATFORM_API = 'the Gemini platform API';
+/** The fix for fields only the Gemini platform API has. */
+export const NEEDS_ENTERPRISE =
+  'It needs the Gemini platform API: googleGenAI({ enterprise: true }).';
+
+/**
+ * Throws INVALID_ARGUMENT for config fields that the selected backend's
+ * request has no place for. Only under the googleGenAI plugin: its combined
+ * config declares the fields of both backends, so a field of the other
+ * backend is a mistake worth reporting. The googleAI and vertexAI plugins
+ * don't declare these fields and pass them through untouched.
+ *
+ * Call it from the code that builds that part of the request, so the check
+ * goes away when the backend gets the field.
+ *
+ * @param fields Config field names and their values; unset ones are ignored.
+ * @param where Where they aren't supported, e.g. GEMINI_DEVELOPER_API.
+ * @param fix What to do instead.
+ */
+export function refuseConfigFields(
+  namespace: PluginNamespace,
+  fields: Record<string, unknown>,
+  where: string,
+  fix: string
+): void {
+  if (namespace !== 'googlegenai') return;
+  const set = Object.keys(fields).filter((key) => fields[key] !== undefined);
+  if (set.length === 0) return;
+  throw new GenkitError({
+    status: 'INVALID_ARGUMENT',
+    message:
+      `config.${set.join(', config.')} ${set.length > 1 ? 'are' : 'is'} ` +
+      `not supported on ${where}. ${fix}`,
+  });
+}
+
 /**
  * Reports whether a URL targets the Interactions API, i.e. its path contains
  * an `interactions` segment.
@@ -1573,4 +1639,8 @@ export function stripLeadingId3Tags(bytes: Buffer): Buffer {
   return start === 0 ? bytes : bytes.subarray(start);
 }
 
-export const TEST_ONLY = { aggregateResponses };
+export const TEST_ONLY = {
+  aggregateResponses,
+  /** Lets each test see the once-per-process deprecation warning. */
+  resetDeprecationWarnings: () => warnedDeprecatedPlugins.clear(),
+};

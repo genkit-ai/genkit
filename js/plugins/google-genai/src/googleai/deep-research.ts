@@ -33,7 +33,13 @@ import {
 } from '../common/interaction-converters.js';
 import { InteractionTool } from '../common/interaction-types.js';
 import { openEnum } from '../common/types.js';
-import { cleanSchema, isKnownKey } from '../common/utils.js';
+import {
+  GEMINI_DEVELOPER_API,
+  NEEDS_ENTERPRISE,
+  cleanSchema,
+  isKnownKey,
+  refuseConfigFields,
+} from '../common/utils.js';
 import {
   cancelInteraction,
   createInteraction,
@@ -276,6 +282,13 @@ export function defineModel(
         tools: toolsFromConfig,
         ...rest
       } = request.config || {};
+      // A Gemini platform API field (googleGenAI's combined config).
+      refuseConfigFields(
+        namespace,
+        { location: rest.location },
+        GEMINI_DEVELOPER_API,
+        NEEDS_ENTERPRISE
+      );
       const newClientOptions = applyContextOverrides(
         {
           ...clientOptions,

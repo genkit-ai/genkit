@@ -1384,8 +1384,8 @@ export declare interface GenerateContentRequest {
   /** Optional.  {@link GenerationConfig}. */
   generationConfig?: GenerationConfig;
   /**
-   * Optional. Vertex AI Only. Custom metadata labels for organizing API calls and managing costs at scale. See
-   * https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/add-labels-to-api-calls
+   * Optional. Custom metadata labels for organizing API calls and managing
+   * costs (both APIs).
    */
   labels?: Record<string, string>;
   /** Optional. Array of {@link SafetySetting}. */
