@@ -19,7 +19,7 @@ import * as clc from 'colorette';
 import { genkit, type Genkit } from 'genkit';
 import { testModels } from 'genkit/testing';
 //import { ollama } from 'genkitx-ollama';
-//import { openAI } from '@genkit-ai/compat-oai/openai';
+//import { openAI } from '@genkit-ai/openai/openai';
 
 // One Genkit instance per backend. googleGenAI names its models
 // googlegenai/<model> on both backends, so the same model names run on each.

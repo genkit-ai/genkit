@@ -496,7 +496,7 @@ Genkit supports a growing ecosystem of plugins for model providers, frameworks, 
 
 | Category | Plugins |
 |---|---|
-| **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai` (Model Garden), `@genkit-ai/compat-oai`, `@genkit-ai/anthropic`, `genkitx-ollama` |
+| **Models** | `@genkit-ai/google-genai`, `@genkit-ai/vertexai` (Model Garden), `@genkit-ai/openai`, `@genkit-ai/anthropic`, `genkitx-ollama` |
 | **HTTP & Cloud** | Built-in `genkit/http`, `@genkit-ai/fastify`, `@genkit-ai/firebase` |
 | **Middleware & UI** | `@genkit-ai/middleware`, `@genkit-ai/a2ui`, `@genkit-ai/vercel-ai` |
 | **Protocols** | `@genkit-ai/mcp` |

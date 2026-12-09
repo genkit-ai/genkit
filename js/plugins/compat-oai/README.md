@@ -1,6 +1,6 @@
 # OpenAI Compatible API plugin for Genkit
 
-**`@genkit-ai/compat-oai`** is a plugin for using OpenAI Compatible APIs with [Genkit](https://genkit.dev).
+**`@genkit-ai/openai`** is a plugin for using OpenAI Compatible APIs with [Genkit](https://genkit.dev).
 
 > **Building with a coding agent? Install the Genkit JS skill first.**
 >
@@ -102,9 +102,9 @@ Each part made from a Responses API output item keeps that item, without its con
 
 Install the plugin in your project with your favorite package manager:
 
-- `npm install @genkit-ai/compat-oai`
-- `yarn add @genkit-ai/compat-oai`
-- `pnpm add @genkit-ai/compat-oai`
+- `npm install @genkit-ai/openai`
+- `yarn add @genkit-ai/openai`
+- `pnpm add @genkit-ai/openai`
 
 ## Usage
 
@@ -113,7 +113,7 @@ Install the plugin in your project with your favorite package manager:
 ```typescript
 import dotenv from 'dotenv';
 import { genkit } from 'genkit';
-import { openAI } from '@genkit-ai/compat-oai/openai';
+import { openAI } from '@genkit-ai/openai/openai';
 
 dotenv.config();
 
@@ -143,7 +143,7 @@ Use `config.strict: true` with an output schema on a model that supports OpenAI 
 
 ```typescript
 import { z } from 'genkit';
-import { openAI } from '@genkit-ai/compat-oai/openai';
+import { openAI } from '@genkit-ai/openai/openai';
 
 const response = await ai.generate({
   model: openAI.model('gpt-5.5'),
@@ -187,7 +187,7 @@ console.log(response.text);
 ### Text Embeddings
 
 ```typescript
-import { openAI } from '@genkit-ai/compat-oai/openai';
+import { openAI } from '@genkit-ai/openai/openai';
 
 const embedding = await ai.embed({
   embedder: openAI.embedder('text-embedding-3-small'),
@@ -280,7 +280,7 @@ environment variable. Set `baseURL` to go through a proxy.
 
 ```typescript
 import { genkit } from 'genkit';
-import { mistral } from '@genkit-ai/compat-oai/mistral';
+import { mistral } from '@genkit-ai/openai/mistral';
 
 const ai = genkit({
   plugins: [mistral()],
@@ -349,7 +349,7 @@ text only.
 
 ### Custom models & other Cloud providers
 
-Use `openAICompatible` from `@genkit-ai/compat-oai` to connect to any OpenAI-compatible endpoint. Without a custom `resolver`, any model under the plugin's namespace (for example `'openrouter/z-ai/glm-4.5-air:free'`) is resolved dynamically. Pass an `initializer` to pre-register models with custom `ModelInfo` or config schemas:
+Use `openAICompatible` from `@genkit-ai/openai` to connect to any OpenAI-compatible endpoint. Without a custom `resolver`, any model under the plugin's namespace (for example `'openrouter/z-ai/glm-4.5-air:free'`) is resolved dynamically. Pass an `initializer` to pre-register models with custom `ModelInfo` or config schemas:
 
 ```typescript
 import { genkit, z } from 'genkit';
@@ -358,7 +358,7 @@ import {
   compatOaiModelRef,
   defineCompatOpenAIModel,
   openAICompatible,
-} from '@genkit-ai/compat-oai';
+} from '@genkit-ai/openai';
 
 const modelInfo: ModelInfo = {
   label: 'OpenRouter - GLM 4.5 Air',
@@ -422,7 +422,7 @@ export const customModelFlow = ai.defineFlow(
 
 - Requires Genkit 2.x, Node.js 22.12+, and ESM (`"type": "module"`).
 - Raw provider payloads are on `response.raw` instead of `response.custom`.
-- Use subpath imports for built-in providers: `@genkit-ai/compat-oai/openai`, `@genkit-ai/compat-oai/xai`, `@genkit-ai/compat-oai/deepseek`, and `@genkit-ai/compat-oai/mistral`.
+- Use subpath imports for built-in providers: `@genkit-ai/openai/openai`, `@genkit-ai/openai/xai`, `@genkit-ai/openai/deepseek`, and `@genkit-ai/openai/mistral`.
 
 ## Contributing
 
