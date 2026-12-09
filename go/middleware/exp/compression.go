@@ -862,22 +862,22 @@ func requestWith(req *genkit.ModelRequest, msgs []*genkit.Message) *genkit.Model
 	return &updated
 }
 
-// attachStats records stats under Custom["contextCompression"] on resp. A
-// Custom value that is not a map is left alone.
+// attachStats records stats under Raw["contextCompression"] on resp. A
+// Raw value that is not a map is left alone.
 func attachStats(resp *genkit.ModelResponse, stats map[string]any) {
 	if resp == nil || stats == nil {
 		return
 	}
-	custom, ok := resp.Custom.(map[string]any)
-	if !ok && resp.Custom != nil {
+	raw, ok := resp.Raw.(map[string]any)
+	if !ok && resp.Raw != nil {
 		return
 	}
-	custom = maps.Clone(custom)
-	if custom == nil {
-		custom = make(map[string]any, 1)
+	raw = maps.Clone(raw)
+	if raw == nil {
+		raw = make(map[string]any, 1)
 	}
-	custom[compressionKey] = stats
-	resp.Custom = custom
+	raw[compressionKey] = stats
+	resp.Raw = raw
 }
 
 // recordToolEdits returns raw with the compression metadata of each part

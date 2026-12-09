@@ -237,7 +237,7 @@ func TestValidPrompt(t *testing.T) {
 		messages       []*Message
 		messagesFn     func(context.Context, HelloPromptInput) ([]*Message, error)
 		tools          []ToolArg
-		config         *GenerationCommonConfig
+		config         *testGenConfig
 		inputType      any
 		input          any
 		executeOptions []PromptExecuteOption
@@ -249,7 +249,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:           "user and system prompt, basic",
 			model:          model,
-			config:         &GenerationCommonConfig{Temperature: 11},
+			config:         &testGenConfig{Temperature: 11},
 			inputType:      HelloPromptInput{},
 			systemText:     "say hello",
 			promptText:     "my name is foo",
@@ -257,7 +257,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{},
 			wantTextOutput: "Echo: system: say hello; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -279,7 +279,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:      "user and system prompt, functions",
 			model:     model,
-			config:    &GenerationCommonConfig{Temperature: 11},
+			config:    &testGenConfig{Temperature: 11},
 			inputType: HelloPromptInput{},
 			systemFn: func(ctx context.Context, input HelloPromptInput) (string, error) {
 				return "say hello to " + input.Name, nil
@@ -291,7 +291,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{},
 			wantTextOutput: "Echo: system: say hello to foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -313,7 +313,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:       "messages prompt, basic",
 			model:      model,
-			config:     &GenerationCommonConfig{Temperature: 11},
+			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is foo",
@@ -327,7 +327,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{},
 			wantTextOutput: "Echo: system: say hello; you're history; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -353,7 +353,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:       "messages prompt, function",
 			model:      model,
-			config:     &GenerationCommonConfig{Temperature: 11},
+			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is foo",
@@ -369,7 +369,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{},
 			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -395,7 +395,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:       "messages prompt, input struct",
 			model:      model,
-			config:     &GenerationCommonConfig{Temperature: 11},
+			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is foo",
@@ -411,7 +411,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{},
 			wantTextOutput: "Echo: system: say hello; your name is foo; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -437,7 +437,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:           "prompt with tools",
 			model:          model,
-			config:         &GenerationCommonConfig{Temperature: 11},
+			config:         &testGenConfig{Temperature: 11},
 			inputType:      HelloPromptInput{},
 			systemText:     "say hello",
 			promptText:     "my name is foo",
@@ -446,7 +446,7 @@ func TestValidPrompt(t *testing.T) {
 			executeOptions: []PromptExecuteOption{},
 			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -496,7 +496,7 @@ func TestValidPrompt(t *testing.T) {
 			// message and expands in the prompt.
 			name:       "execute with Messages option",
 			model:      model,
-			config:     &GenerationCommonConfig{Temperature: 11},
+			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is {{Name}}",
@@ -506,7 +506,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			wantTextOutput: "Echo: system: say hello; I remember you said your name is {{Name}}; my name is foo; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -532,7 +532,7 @@ func TestValidPrompt(t *testing.T) {
 		{
 			name:       "execute with tools overriding prompt-level tools",
 			model:      model,
-			config:     &GenerationCommonConfig{Temperature: 11},
+			config:     &testGenConfig{Temperature: 11},
 			inputType:  HelloPromptInput{},
 			systemText: "say hello",
 			promptText: "my name is foo",
@@ -543,7 +543,7 @@ func TestValidPrompt(t *testing.T) {
 			},
 			wantTextOutput: "Echo: system: tool: say hello; my name is foo; ; Bar; ; config: {\n  \"temperature\": 11\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 11,
 				},
 				Output: &ModelOutputConfig{
@@ -764,15 +764,15 @@ func TestDefaultsOverride(t *testing.T) {
 			name: "Config",
 			define: []PromptOption{
 				WithPrompt("my name is foo"),
-				WithConfig(&GenerationCommonConfig{Temperature: 11}),
+				WithConfig(&testGenConfig{Temperature: 11}),
 				WithModel(model),
 			},
 			execute: []PromptExecuteOption{
-				WithConfig(&GenerationCommonConfig{Temperature: 12}),
+				WithConfig(&testGenConfig{Temperature: 12}),
 			},
 			wantTextOutput: "Echo: my name is foo; config: {\n  \"temperature\": 12\n}; context: null",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 12,
 				},
 				Output: &ModelOutputConfig{
@@ -793,12 +793,12 @@ func TestDefaultsOverride(t *testing.T) {
 				WithModel(model),
 			},
 			execute: []PromptExecuteOption{
-				WithConfig(&GenerationCommonConfig{Temperature: 12}),
+				WithConfig(&testGenConfig{Temperature: 12}),
 				WithModel(testModel),
 			},
 			wantTextOutput: "AI reply to \"my name is foo\"",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 12,
 				},
 				Output: &ModelOutputConfig{
@@ -819,12 +819,12 @@ func TestDefaultsOverride(t *testing.T) {
 				WithModelName("test/chat"),
 			},
 			execute: []PromptExecuteOption{
-				WithConfig(&GenerationCommonConfig{Temperature: 12}),
+				WithConfig(&testGenConfig{Temperature: 12}),
 				WithModelName("defineoptions/test"),
 			},
 			wantTextOutput: "AI reply to \"my name is foo\"",
 			wantGenerated: &ModelRequest{
-				Config: &GenerationCommonConfig{
+				Config: &testGenConfig{
 					Temperature: 12,
 				},
 				Output: &ModelOutputConfig{
@@ -2050,15 +2050,15 @@ func TestDataPromptExecute(t *testing.T) {
 		)
 
 		_, _, err := dp.Execute(context.Background(), GreetingInput{Name: "test"},
-			WithConfig(&GenerationCommonConfig{Temperature: 0.5}),
+			WithConfig(&testGenConfig{Temperature: 0.5}),
 		)
 		if err != nil {
 			t.Fatalf("Execute failed: %v", err)
 		}
 
-		config, ok := capturedConfig.(*GenerationCommonConfig)
+		config, ok := capturedConfig.(*testGenConfig)
 		if !ok {
-			t.Fatalf("expected *GenerationCommonConfig, got %T", capturedConfig)
+			t.Fatalf("expected *testGenConfig, got %T", capturedConfig)
 		}
 		if config.Temperature != 0.5 {
 			t.Errorf("expected temperature 0.5, got %v", config.Temperature)
@@ -2564,13 +2564,13 @@ func TestDataPromptExecuteStream(t *testing.T) {
 		)
 
 		for range dp.ExecuteStream(context.Background(), StreamInput{Topic: "options"},
-			WithConfig(&GenerationCommonConfig{Temperature: 0.7}),
+			WithConfig(&testGenConfig{Temperature: 0.7}),
 		) {
 		}
 
-		config, ok := capturedConfig.(*GenerationCommonConfig)
+		config, ok := capturedConfig.(*testGenConfig)
 		if !ok {
-			t.Fatalf("expected *GenerationCommonConfig, got %T", capturedConfig)
+			t.Fatalf("expected *testGenConfig, got %T", capturedConfig)
 		}
 		if config.Temperature != 0.7 {
 			t.Errorf("expected temperature 0.7, got %v", config.Temperature)
@@ -2743,12 +2743,12 @@ func TestPromptExecuteStream(t *testing.T) {
 
 		for range p.ExecuteStream(context.Background(),
 			nil,
-			WithConfig(&GenerationCommonConfig{Temperature: 0.9})) {
+			WithConfig(&testGenConfig{Temperature: 0.9})) {
 		}
 
-		config, ok := capturedConfig.(*GenerationCommonConfig)
+		config, ok := capturedConfig.(*testGenConfig)
 		if !ok {
-			t.Fatalf("expected *GenerationCommonConfig, got %T", capturedConfig)
+			t.Fatalf("expected *testGenConfig, got %T", capturedConfig)
 		}
 		if config.Temperature != 0.9 {
 			t.Errorf("expected temperature 0.9, got %v", config.Temperature)
@@ -3202,19 +3202,19 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		p := DefinePrompt[any](r, "configReplacePrompt",
 			WithModel(model),
 			WithPrompt("test"),
-			WithConfig(&GenerationCommonConfig{Temperature: 0.5, TopK: 10}),
+			WithConfig(&testGenConfig{Temperature: 0.5, TopK: 10}),
 		)
 
 		// Execute with only Temperature - config is REPLACED, not merged
 		_, _, err := p.Execute(context.Background(),
 			nil,
-			WithConfig(&GenerationCommonConfig{Temperature: 0.9}),
+			WithConfig(&testGenConfig{Temperature: 0.9}),
 		)
 		assertNoError(t, err)
 
-		config, ok := captured.Config.(*GenerationCommonConfig)
+		config, ok := captured.Config.(*testGenConfig)
 		if !ok {
-			t.Fatalf("Config type = %T, want *GenerationCommonConfig", captured.Config)
+			t.Fatalf("Config type = %T, want *testGenConfig", captured.Config)
 		}
 		if config.Temperature != 0.9 {
 			t.Errorf("Temperature = %v, want 0.9", config.Temperature)
@@ -3313,7 +3313,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		})
 
 		// Create ModelRef with embedded config
-		modelRef := NewModelRef("test/modelRefConfigModel", &GenerationCommonConfig{Temperature: 0.7})
+		modelRef := NewModelRef("test/modelRefConfigModel", &testGenConfig{Temperature: 0.7})
 
 		p := DefinePrompt[any](r, "modelRefConfigPrompt",
 			WithModel(modelRef),
@@ -3324,9 +3324,9 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		_, _, err := p.Execute(context.Background(), nil)
 		assertNoError(t, err)
 
-		config, ok := captured.Config.(*GenerationCommonConfig)
+		config, ok := captured.Config.(*testGenConfig)
 		if !ok {
-			t.Fatalf("Config type = %T, want *GenerationCommonConfig", captured.Config)
+			t.Fatalf("Config type = %T, want *testGenConfig", captured.Config)
 		}
 		if config.Temperature != 0.7 {
 			t.Errorf("Temperature = %v, want 0.7", config.Temperature)
@@ -3342,7 +3342,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 			handler: capturingModelHandler(&captured),
 		})
 
-		modelRef := NewModelRef("test/modelRefOverrideModel", &GenerationCommonConfig{Temperature: 0.7})
+		modelRef := NewModelRef("test/modelRefOverrideModel", &testGenConfig{Temperature: 0.7})
 
 		p := DefinePrompt[any](r, "modelRefOverridePrompt",
 			WithModel(modelRef),
@@ -3352,13 +3352,13 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		// Execute with explicit config - should override ModelRef's config
 		_, _, err := p.Execute(context.Background(),
 			nil,
-			WithConfig(&GenerationCommonConfig{Temperature: 0.3}),
+			WithConfig(&testGenConfig{Temperature: 0.3}),
 		)
 		assertNoError(t, err)
 
-		config, ok := captured.Config.(*GenerationCommonConfig)
+		config, ok := captured.Config.(*testGenConfig)
 		if !ok {
-			t.Fatalf("Config type = %T, want *GenerationCommonConfig", captured.Config)
+			t.Fatalf("Config type = %T, want *testGenConfig", captured.Config)
 		}
 		if config.Temperature != 0.3 {
 			t.Errorf("Temperature = %v, want 0.3", config.Temperature)

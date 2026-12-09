@@ -134,8 +134,8 @@ func toolResultMsg(resps ...*genkit.ToolResponse) *genkit.Message {
 
 // stats returns the compression stats on resp, or nil.
 func stats(resp *genkit.ModelResponse) map[string]any {
-	custom, _ := resp.Custom.(map[string]any)
-	s, _ := custom[compressionKey].(map[string]any)
+	raw, _ := resp.Raw.(map[string]any)
+	s, _ := raw[compressionKey].(map[string]any)
 	return s
 }
 

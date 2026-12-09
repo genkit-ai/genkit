@@ -735,7 +735,7 @@ func translateResponse(resp *genai.GenerateContentResponse) (*genkit.ModelRespon
 		custom["usageMetadata"] = resp.UsageMetadata
 	}
 
-	r.Custom = custom
+	r.Raw = custom
 	return r, nil
 }
 

@@ -1728,8 +1728,8 @@ func TestTranslateResponsePromptBlocked(t *testing.T) {
 	if r.Message == nil {
 		t.Fatal("Message = nil, want an empty model message")
 	}
-	if _, ok := r.Custom.(map[string]any)["promptFeedback"]; !ok {
-		t.Error("Custom[promptFeedback] missing")
+	if _, ok := r.Raw.(map[string]any)["promptFeedback"]; !ok {
+		t.Error("Raw[promptFeedback] missing")
 	}
 }
 
@@ -1903,9 +1903,9 @@ func TestGenerateStreamPreservesCandidateMetadata(t *testing.T) {
 		t.Errorf("Usage = %+v, want total tokens 3", r.Usage)
 	}
 
-	cands, ok := r.Custom.(map[string]any)["candidates"].([]*genai.Candidate)
+	cands, ok := r.Raw.(map[string]any)["candidates"].([]*genai.Candidate)
 	if !ok || len(cands) != 1 {
-		t.Fatalf("Custom[candidates] = %#v, want one candidate", r.Custom)
+		t.Fatalf("Raw[candidates] = %#v, want one candidate", r.Raw)
 	}
 	if cands[0].GroundingMetadata == nil || len(cands[0].GroundingMetadata.WebSearchQueries) != 1 {
 		t.Errorf("GroundingMetadata = %+v, want web search queries preserved across the stream", cands[0].GroundingMetadata)

@@ -25,9 +25,8 @@ import (
 )
 
 // Config keys per gen_ai.request.* attribute, in lookup order. Configs arrive
-// as Genkit's GenerationCommonConfig or as a provider SDK's native type, so
-// both the camelCase Genkit/Gemini names and the snake_case wire names of the
-// Anthropic and OpenAI SDKs are recognized.
+// as provider SDK native types or maps, so both camelCase (Gemini) and
+// snake_case (Anthropic, OpenAI) wire names are recognized.
 var (
 	keysTemperature      = []string{"temperature"}
 	keysTopP             = []string{"topP", "top_p"}

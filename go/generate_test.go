@@ -395,7 +395,7 @@ func TestGenerate(t *testing.T) {
 					},
 				},
 			},
-			Config: &GenerationCommonConfig{Temperature: 1},
+			Config: &testGenConfig{Temperature: 1},
 			Docs:   []*Document{DocumentFromText("Bananas are plentiful in the tropics.", nil)},
 			Output: &ModelOutputConfig{
 				Format:      OutputFormatJSON,
@@ -433,7 +433,7 @@ func TestGenerate(t *testing.T) {
 				NewModelTextMessage("There are at least 10 bananas."),
 			),
 			WithPrompt("Where can they be found?"),
-			WithConfig(&GenerationCommonConfig{
+			WithConfig(&testGenConfig{
 				Temperature: 1,
 			}),
 			WithDocs(DocumentFromText("Bananas are plentiful in the tropics.", nil)),
@@ -933,7 +933,7 @@ func TestModelVersion(t *testing.T) {
 	t.Run("valid version", func(t *testing.T) {
 		_, err := Generate(context.Background(), r,
 			WithModel(echoModel),
-			WithConfig(&GenerationCommonConfig{
+			WithConfig(&testGenConfig{
 				Temperature: 1,
 				Version:     "echo-001",
 			}),
@@ -945,7 +945,7 @@ func TestModelVersion(t *testing.T) {
 	t.Run("invalid version", func(t *testing.T) {
 		_, err := Generate(context.Background(), r,
 			WithModel(echoModel),
-			WithConfig(&GenerationCommonConfig{
+			WithConfig(&testGenConfig{
 				Temperature: 1,
 				Version:     "echo-im-not-a-version",
 			}),
@@ -5978,7 +5978,6 @@ func TestGenerateAction(t *testing.T) {
 					}
 					resp := tc.ModelResponses[reqCounter]
 					resp.Request = req
-					resp.Custom = map[string]any{}
 					resp.Request.Output = &ModelOutputConfig{}
 					resp.Usage = &GenerationUsage{}
 					reqCounter++

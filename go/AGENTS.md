@@ -118,11 +118,19 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
   3. Regenerate the Go code:
 
      ```bash
-     cd go && go run ./internal/cmd/jsonschemagen -outdir . -config schemas.config ../genkit-tools/genkit-schema.json .
+     cd go && go generate .
      ```
 
+     To point at a schema file or URL outside this repository, set `GENKIT_SCHEMA`:
+
+     ```bash
+     cd go && GENKIT_SCHEMA=https://github.com/genkit-ai/genkit/blob/<ref>/genkit-tools/genkit-schema.json go generate .
+     ```
+
+     GitHub `/blob/` and `/raw/` URLs are rewritten to `raw.githubusercontent.com` automatically. Fetching from a remote URL also writes `genkit-schema.json` locally so subsequent offline `go generate .` runs stay reproducible.
+
+  * **Opt-In Config**: `go/schemas.yaml` lists the types generated into each package. Only types listed under `packages` are emitted.
   * **Overwrite Risk**: Do not edit `genkit-tools/genkit-schema.json` directly. It is a generated file and will be overwritten by the `export:schemas` script.
-  * **Note**: When adding new Part types, ensure `schemas.config` is updated to add the new Part type on all existing Parts and add "omit" to it accordingly.
 
 ## Detailed Coding Guidelines
 

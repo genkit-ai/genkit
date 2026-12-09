@@ -87,7 +87,7 @@ func modelRequest() *genkit.ModelRequest {
 			genkit.NewSystemTextMessage("be nice"),
 			genkit.NewUserTextMessage("hello"),
 		},
-		Config: &genkit.GenerationCommonConfig{Temperature: 0.5, MaxOutputTokens: 100},
+		Config: map[string]any{"temperature": 0.5, "maxOutputTokens": 100},
 	}
 }
 

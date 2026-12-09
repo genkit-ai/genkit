@@ -54,9 +54,9 @@ func asModelResponse(output any) *genkit.ModelResponse {
 
 // configMap returns a request config as its JSON object form, or nil.
 //
-// Configs are Genkit's GenerationCommonConfig or a provider SDK's native type
-// (googlegenai GenerateContentConfig, anthropic MessageNewParams, ...), which
-// this package cannot depend on. The JSON form is the one shape they all
+// Configs are provider SDK native types (googlegenai GenerateContentConfig,
+// anthropic MessageNewParams, ...) or map[string]any, which this package
+// cannot depend on. The JSON form is the one shape they all
 // share, and decoding into a map (rather than a typed struct) keeps key
 // presence, so an explicit 0 is distinguishable from unset, and one field of
 // an unexpected type cannot fail the whole decode. Numbers decode as

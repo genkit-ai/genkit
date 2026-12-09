@@ -73,9 +73,9 @@ attributes.
 
 ## What gets recorded
 
-- `gen_ai.request.*` params are read from the request config, whether it is
-  Genkit's `GenerationCommonConfig` or a provider SDK's native type (camelCase
-  and snake_case names are both recognized). A param set to `0` is recorded.
+- `gen_ai.request.*` params are read from the request config, whether it is a
+  provider SDK's native type or a map (camelCase and snake_case names are both
+  recognized). A param set to `0` is recorded.
 - A call that fails after the model responded (for example, output schema
   validation) still records the response: token usage, content, and a
   `gen_ai.response.finish_reasons` of `error`.

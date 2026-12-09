@@ -14,12 +14,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Run the npm script that generates JSON Schemas from the zod types
-// in the *.ts files. It writes the result to genkit-tools/genkit-schema.json
-//go:generate npm --prefix ../genkit-tools run export:schemas
-
-// Run the Go code generator on the file just created.
-//go:generate go run ./internal/cmd/jsonschemagen -outdir . -config schemas.config ../genkit-tools/genkit-schema.json .
+// Generate Go types from the shared Genkit JSON Schema.
+// Pass a local path or URL (including github.com /blob/ links) via GENKIT_SCHEMA.
+// Fetching a remote URL also writes genkit-schema.json locally for offline builds.
+//go:generate go run ./internal/cmd/jsonschemagen
 
 package genkit
 

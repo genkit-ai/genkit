@@ -597,14 +597,10 @@ func TestConvertChatCompletionToModelResponseCitations(t *testing.T) {
 			if err != nil {
 				t.Fatalf("convertChatCompletionToModelResponse() error = %v", err)
 			}
-			custom, _ := resp.Custom.(map[string]any)
-			got, _ := custom["citations"].([]any)
+			raw, _ := resp.Raw.(map[string]any)
+			got, _ := raw["citations"].([]any)
 			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("custom[citations] = %#v, want %#v", got, tc.want)
-			}
-			// Custom is deprecated in favor of Raw, so both carry the metadata.
-			if tc.want != nil && !reflect.DeepEqual(resp.Raw, resp.Custom) {
-				t.Errorf("Raw = %#v, want it to match Custom %#v", resp.Raw, resp.Custom)
+				t.Errorf("raw[citations] = %#v, want %#v", got, tc.want)
 			}
 		})
 	}
@@ -712,14 +708,14 @@ func TestConvertChatCompletionToModelResponseProviderFailure(t *testing.T) {
 	// The code and the typed error_type ride whole on the response metadata:
 	// telling a rate limit from a dead upstream needs them, and the finish
 	// message carries only the prose.
-	custom, _ := resp.Custom.(map[string]any)
-	failure, _ := custom["error"].(map[string]any)
+	raw, _ := resp.Raw.(map[string]any)
+	failure, _ := raw["error"].(map[string]any)
 	if got, _ := failure["code"].(float64); got != 502 {
-		t.Errorf("custom[error][code] = %v, want 502", failure["code"])
+		t.Errorf("raw[error][code] = %v, want 502", failure["code"])
 	}
 	metadata, _ := failure["metadata"].(map[string]any)
 	if want := "provider_unavailable"; metadata["error_type"] != want {
-		t.Errorf("custom[error][metadata][error_type] = %v, want %q", metadata["error_type"], want)
+		t.Errorf("raw[error][metadata][error_type] = %v, want %q", metadata["error_type"], want)
 	}
 }
 
@@ -750,9 +746,9 @@ func TestConvertChatCompletionToModelResponseErrorBesideStop(t *testing.T) {
 	if resp.FinishMessage != "" {
 		t.Errorf("FinishMessage = %q, want empty on a choice that finished cleanly", resp.FinishMessage)
 	}
-	custom, _ := resp.Custom.(map[string]any)
-	if _, ok := custom["error"].(map[string]any); !ok {
-		t.Errorf("custom[error] = %#v, want the object kept on the metadata", custom["error"])
+	raw, _ := resp.Raw.(map[string]any)
+	if _, ok := raw["error"].(map[string]any); !ok {
+		t.Errorf("raw[error] = %#v, want the object kept on the metadata", raw["error"])
 	}
 }
 
@@ -870,10 +866,10 @@ func TestGenerateStreamReportsCitations(t *testing.T) {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
-	custom, _ := resp.Custom.(map[string]any)
-	got, _ := custom["citations"].([]any)
+	raw, _ := resp.Raw.(map[string]any)
+	got, _ := raw["citations"].([]any)
 	if want := []any{"https://x.ai"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("custom[citations] = %#v, want %#v", got, want)
+		t.Errorf("raw[citations] = %#v, want %#v", got, want)
 	}
 	if resp.FinishReason != genkit.FinishReasonStop {
 		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, genkit.FinishReasonStop)
@@ -921,10 +917,10 @@ func TestGenerateStreamReportsProviderFailure(t *testing.T) {
 	if want := "partial out"; resp.Text() != want {
 		t.Errorf("Text() = %q, want %q", resp.Text(), want)
 	}
-	custom, _ := resp.Custom.(map[string]any)
-	failure, _ := custom["error"].(map[string]any)
+	raw, _ := resp.Raw.(map[string]any)
+	failure, _ := raw["error"].(map[string]any)
 	if got, _ := failure["code"].(float64); got != 502 {
-		t.Errorf("custom[error][code] = %v, want 502", failure["code"])
+		t.Errorf("raw[error][code] = %v, want 502", failure["code"])
 	}
 }
 

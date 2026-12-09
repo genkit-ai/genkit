@@ -635,11 +635,11 @@ func TestCitationsReachTheCaller(t *testing.T) {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
-	custom, _ := resp.Custom.(map[string]any)
-	got, _ := custom["citations"].([]any)
+	raw, _ := resp.Raw.(map[string]any)
+	got, _ := raw["citations"].([]any)
 	want := []any{"https://x.ai/news", "https://x.com/xai"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("custom[citations] = %#v, want %#v", got, want)
+		t.Errorf("raw[citations] = %#v, want %#v", got, want)
 	}
 	if n := resp.Usage.Custom["numSourcesUsed"]; n != 2 {
 		t.Errorf("Usage.Custom[numSourcesUsed] = %v, want 2", n)
