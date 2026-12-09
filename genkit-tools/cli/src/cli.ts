@@ -35,6 +35,7 @@ import { docs } from './commands/docs/index.js';
 import { flow } from './commands/flow/index.js';
 import { log } from './commands/log/index.js';
 import { mcp } from './commands/mcp.js';
+import { model } from './commands/model/index.js';
 import { getPluginCommands, getPluginSubCommand } from './commands/plugins.js';
 import { start } from './commands/start.js';
 import { trace } from './commands/trace/index.js';
@@ -49,7 +50,7 @@ import { version } from './utils/version.js';
 /**
  * Core user-facing commands displayed under CORE COMMANDS in root help.
  */
-const coreCommands: Command[] = [start, action, flow, trace, log];
+const coreCommands: Command[] = [start, action, flow, model, trace, log];
 
 /**
  * Additional user-facing commands displayed under ADDITIONAL COMMANDS in root help.

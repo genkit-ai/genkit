@@ -1,0 +1,142 @@
+/**
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { findProjectRoot } from '@genkit-ai/tools-common/utils';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest';
+import { modelList } from '../../../src/commands/model/list.js';
+import { runWithManager } from '../../../src/utils/manager-utils.js';
+import * as output from '../../../src/utils/output.js';
+import { makeAction } from '../../fixtures/actions.js';
+
+vi.mock('@genkit-ai/tools-common/utils', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@genkit-ai/tools-common/utils')>();
+  return {
+    ...actual,
+    findProjectRoot: vi.fn(),
+  };
+});
+vi.mock('../../../src/utils/manager-utils.js');
+
+describe('model list command', () => {
+  let mockManager: { listActions: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    modelList.setOptionValue('json', undefined);
+    modelList.setOptionValue('fields', undefined);
+
+    mockManager = { listActions: vi.fn() };
+    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
+      await action(mockManager as any);
+    });
+    vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
+    vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it('lists registered models and their capabilities in a table', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-2.5-flash': makeAction({
+        key: '/model/googleai/gemini-2.5-flash',
+        name: 'googleai/gemini-2.5-flash',
+        metadata: {
+          model: {
+            label: 'Gemini 2.5 Flash',
+            supports: { multiturn: true, tools: true, media: true },
+          },
+        },
+      }),
+      '/flow/myFlow': makeAction({ key: '/flow/myFlow', name: 'myFlow' }),
+    });
+
+    await modelList.parseAsync(['node', 'list']);
+
+    const tableOutput = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
+    expect(tableOutput).toContain('googleai/gemini-2.5-flash');
+    expect(tableOutput).toContain('Gemini 2.5 Flash');
+    expect(tableOutput).toContain('multiturn, tools, media');
+    expect(tableOutput).not.toContain('myFlow');
+    expect(output.writeStderr).toHaveBeenCalledWith(
+      expect.stringContaining('genkit model view <name>')
+    );
+  });
+
+  it('supports --json with --fields projection', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-2.5-flash': makeAction({
+        key: '/model/googleai/gemini-2.5-flash',
+        name: 'googleai/gemini-2.5-flash',
+        metadata: {
+          model: {
+            label: 'Gemini 2.5 Flash',
+            supports: { multiturn: true },
+          },
+        },
+      }),
+    });
+
+    await modelList.parseAsync([
+      'node',
+      'list',
+      '--json',
+      '--fields',
+      'name,label,supports',
+    ]);
+
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        [
+          {
+            name: 'googleai/gemini-2.5-flash',
+            label: 'Gemini 2.5 Flash',
+            supports: { multiturn: true },
+          },
+        ],
+        undefined,
+        2
+      )
+    );
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('handles empty model lists for both human and --json output', async () => {
+    mockManager.listActions.mockResolvedValue({});
+
+    await modelList.parseAsync(['node', 'list']);
+    expect(output.writeStderr).toHaveBeenCalledWith('No models found.');
+    expect(output.writeStdout).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    await modelList.parseAsync(['node', 'list', '--json']);
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
+    expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+});
