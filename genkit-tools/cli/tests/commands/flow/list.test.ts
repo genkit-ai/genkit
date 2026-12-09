@@ -14,16 +14,9 @@
  * limitations under the License.
  */
 
+import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot } from '@genkit-ai/tools-common/utils';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowList } from '../../../src/commands/flow/list.js';
 import { runWithManager } from '../../../src/utils/manager-utils.js';
 import * as output from '../../../src/utils/output.js';
@@ -49,9 +42,9 @@ describe('flow list command', () => {
     flowList.setOptionValue('fields', undefined);
 
     mockManager = { listActions: vi.fn() };
-    (findProjectRoot as Mock<any>).mockResolvedValue('/mock/project/root');
+    vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
     vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-      await action(mockManager as any);
+      await action(mockManager as unknown as BaseRuntimeManager);
     });
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
@@ -113,7 +106,7 @@ describe('flow list command', () => {
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
 
-  it('handles empty flow lists for both human and --json output', async () => {
+  it('writes an empty-state message to stderr when no flows exist', async () => {
     mockManager.listActions.mockResolvedValue({
       '/tool/getWeather': makeAction({
         key: '/tool/getWeather',
@@ -122,11 +115,21 @@ describe('flow list command', () => {
     });
 
     await flowList.parseAsync(['node', 'list']);
+
     expect(output.writeStderr).toHaveBeenCalledWith('No flows found.');
     expect(output.writeStdout).not.toHaveBeenCalled();
+  });
 
-    vi.clearAllMocks();
+  it('writes an empty JSON array when --json is set and no flows exist', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/tool/getWeather': makeAction({
+        key: '/tool/getWeather',
+        name: 'getWeather',
+      }),
+    });
+
     await flowList.parseAsync(['node', 'list', '--json']);
+
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
     expect(output.writeStderr).not.toHaveBeenCalled();
   });
