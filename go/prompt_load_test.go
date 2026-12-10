@@ -401,6 +401,27 @@ Hello from variant!
 	}
 }
 
+func TestLoadPromptFailOnToolError(t *testing.T) {
+	fsys := fstest.MapFS{
+		"strict.prompt": &fstest.MapFile{Data: []byte("---\nmodel: test/chat\nfailOnToolError: true\n---\nHello\n")},
+	}
+	reg := &Genkit{reg: newRegistry()}
+	if _, err := LoadPromptFromFS(reg, fsys, "strict.prompt", ""); err != nil {
+		t.Fatalf("LoadPromptFromFS: %v", err)
+	}
+	p := LookupPrompt(reg, "strict")
+	if p == nil {
+		t.Fatal("prompt \"strict\" was not registered")
+	}
+	opts, err := p.Render(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if !opts.FailOnToolError {
+		t.Error("opts.FailOnToolError = false, want true")
+	}
+}
+
 func TestLoadPromptFS_NilFS(t *testing.T) {
 	reg := &Genkit{reg: newRegistry()}
 

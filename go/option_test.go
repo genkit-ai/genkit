@@ -18,6 +18,7 @@ package genkit_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -301,6 +302,32 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		}
 		if resp.Text() != "done" || runs.Load() != 2 || sm.Calls() != 3 {
 			t.Errorf("text=%q tool runs=%d model calls=%d, want done, 2, 3", resp.Text(), runs.Load(), sm.Calls())
+		}
+	})
+
+	t.Run("WithFailOnToolError uses last value", func(t *testing.T) {
+		t.Parallel()
+		g := genkittest.MustInit(t)
+		tl := genkit.DefineTool(g, "fail", "always fails", func(context.Context, struct{}) (string, error) {
+			return "", errors.New("boom")
+		})
+		toolTurn := genkittest.Turn{Message: &genkit.Message{
+			Role:    genkit.RoleModel,
+			Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fail", Input: map[string]any{}})},
+		}}
+		sm := genkittest.DefineScriptModel(t, g, "test/fail-opt", toolTurn, genkittest.Turn{Text: "recovered"})
+
+		resp, err := genkit.Generate(t.Context(), g,
+			genkit.WithModel(sm.Model),
+			genkit.WithTools(tl),
+			genkit.WithPrompt("go"),
+			genkit.WithFailOnToolError(true), genkit.WithFailOnToolError(false),
+		)
+		if err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if resp.Text() != "recovered" {
+			t.Errorf("text=%q, want recovered", resp.Text())
 		}
 	})
 

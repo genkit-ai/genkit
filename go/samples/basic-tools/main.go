@@ -22,9 +22,10 @@
 //     announce that the tool sometimes has more to say.
 //   - tool.SendChunk streams progress while the rollout runs, so a slow tool
 //     does not look like a hang.
-//   - tool.Fail returns an error to the model instead of failing the flow. Ask
-//     for a service that does not exist ("Ship checkout to production.") and
-//     the model reads the names of the real ones and calls the tool again.
+//   - Returning a plain error from a tool sends it back to the model instead of
+//     failing the flow. Ask for a service that does not exist ("Ship checkout
+//     to production.") and the model reads the names of the real ones and calls
+//     the tool again. Wrap an error with tool.Fail to stop the loop instead.
 //
 // Streaming is best-effort: with a caller that is not streaming, SendChunk is a
 // no-op, so the tool still works when nobody is listening, and the returned
@@ -144,11 +145,13 @@ func main() {
 	deployService := genkit.DefineTool(g, "deployService",
 		"Deploys a service to an environment and reports how the rollout went.",
 		func(ctx context.Context, input Deploy) (*Rollout, error) {
-			// A wrong name is a mistake the model can fix, so it answers the
-			// call rather than failing the flow. Any other error still would.
+			// A wrong name is a mistake the model can fix: returning a plain
+			// error answers the call so the model can retry with a valid name.
+			// Use tool.Fail(ctx, err) for unrecoverable failures that must stop
+			// the loop.
 			if !slices.Contains(services, input.Service) {
-				return nil, tool.Fail(ctx, fmt.Errorf("no service named %q; the services are %s",
-					input.Service, strings.Join(services, ", ")))
+				return nil, fmt.Errorf("no service named %q; the services are %s",
+					input.Service, strings.Join(services, ", "))
 			}
 
 			latencies := make([]float64, 0, len(rolloutStages))

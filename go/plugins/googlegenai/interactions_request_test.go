@@ -207,6 +207,34 @@ func TestToInteractionRequestMultipartToolResponse(t *testing.T) {
 	}
 }
 
+func TestToInteractionRequestToolErrorFlag(t *testing.T) {
+	errPart := genkit.NewToolResponsePart(&genkit.ToolResponse{
+		Name:   "weather",
+		Ref:    "c_err",
+		Output: map[string]any{"error": "city not found"},
+	})
+	errPart.Metadata = map[string]any{"isError": true}
+	okPart := genkit.NewToolResponsePart(&genkit.ToolResponse{
+		Name:   "weather",
+		Ref:    "c_ok",
+		Output: map[string]any{"temp": 21.0},
+	})
+	input := &genkit.ModelRequest{Messages: []*genkit.Message{
+		genkit.NewUserTextMessage("weather"),
+		{Role: genkit.RoleTool, Content: []*genkit.Part{errPart, okPart}},
+	}}
+	got := requestJSON(t, input, nil)
+	steps := got["input"].([]any)
+	errStep := steps[1].(map[string]any)
+	if errStep["is_error"] != true {
+		t.Errorf("err step is_error = %v, want true (step: %v)", errStep["is_error"], errStep)
+	}
+	okStep := steps[2].(map[string]any)
+	if _, hasErr := okStep["is_error"]; hasErr {
+		t.Errorf("ok step unexpectedly carried is_error: %v", okStep)
+	}
+}
+
 func TestToInteractionRequestRejects(t *testing.T) {
 	user := []*genkit.Message{genkit.NewUserTextMessage("hi")}
 	tests := []struct {

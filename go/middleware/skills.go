@@ -291,10 +291,6 @@ func (s Skills) New(ctx context.Context) (*genkit.Hooks, error) {
 	if s.AllowResourceAccess {
 		tools = append(tools, s.newReadSkillFileTool(info, available))
 	}
-	toolSet := map[string]bool{}
-	for _, t := range tools {
-		toolSet[t.Name()] = true
-	}
 
 	wrapGenerate := func(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 		// Inject first, then read the activation set back out of the result:
@@ -305,40 +301,9 @@ func (s Skills) New(ctx context.Context) (*genkit.Hooks, error) {
 		return next(ctx, params)
 	}
 
-	// Recover from a failed skill tool instead of aborting the generation, the
-	// way the sibling Filesystem middleware does. This has to live in the hook
-	// rather than in the handler: input decoding and schema validation run
-	// inside the tool action, which the hook chain wraps, so a malformed call
-	// never reaches a handler at all.
-	wrapTool := func(ctx context.Context, params *genkit.ToolParams, next genkit.ToolNext) (*genkit.MultipartToolResponse, error) {
-		if !toolSet[params.Tool.Name()] {
-			return next(ctx, params)
-		}
-		resp, err := next(ctx, params)
-		if err == nil {
-			return resp, nil
-		}
-		if genkit.IsInterruptError(err) {
-			return nil, err
-		}
-		logger.Debug(ctx, "skills tool failed, reporting to the model",
-			"tool", params.Tool.Name(), "error", err)
-		// The error text carries path components from disk, so it is folded
-		// like any other on-disk string before the model reads it.
-		msg := fmt.Sprintf("Tool %q failed: %s.", params.Tool.Name(), catalogText(err.Error()))
-		// The skill list helps a model that could not name a skill to load.
-		// A failed file read already named a valid skill, so the list would
-		// only be noise.
-		if params.Tool.Name() == s.toolName(SkillToolName) {
-			msg += " " + available
-		}
-		return &genkit.MultipartToolResponse{Output: msg}, nil
-	}
-
 	return &genkit.Hooks{
 		Tools:        tools,
 		WrapGenerate: wrapGenerate,
-		WrapTool:     wrapTool,
 	}, nil
 }
 

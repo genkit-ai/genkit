@@ -967,8 +967,8 @@ func TestGenerateNoGoroutineLeak(t *testing.T) {
 	)
 
 	failTool := genkit.DefineTool(r, "fail", "fail",
-		func(context.Context, any) (any, error) {
-			return nil, errors.New("boom")
+		func(ctx context.Context, _ any) (any, error) {
+			return nil, tool.Fail(ctx, errors.New("boom"))
 		},
 	)
 

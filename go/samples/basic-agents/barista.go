@@ -43,6 +43,7 @@ import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 )
 
 // BaristaOrder is the agent's session state: what the customer has ordered so
@@ -78,11 +79,11 @@ func defineBaristaAgent(g *genkit.Genkit) *genkitx.Agent[BaristaOrder] {
 		}) (string, error) {
 			sess := genkitx.SessionFromContext[BaristaOrder](ctx)
 			if sess == nil {
-				// Classify rather than returning a bare error: the runtime
-				// wraps a tool failure as genkit.ErrToolFailed with the cause
-				// preserved, so this stays matchable with errors.Is.
-				return "", status.Errorf(status.ErrFailedPrecondition,
-					"addToOrder must be called inside a session")
+				// Missing session state is a server bug the model cannot fix,
+				// so tool.Fail stops the turn; the runtime wraps it as
+				// genkit.ErrToolFailed with the cause preserved for errors.Is.
+				return "", tool.Fail(ctx, status.Errorf(status.ErrFailedPrecondition,
+					"addToOrder must be called inside a session"))
 			}
 			sess.UpdateCustom(func(order BaristaOrder) BaristaOrder {
 				order.Drinks = append(order.Drinks, in.Drink)

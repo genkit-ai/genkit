@@ -161,6 +161,7 @@ type commonGenOptions struct {
 	ToolChoice         ToolChoice    // Whether tool calls are required, disabled, or optional.
 	MaxTurns           int           // Maximum number of tool call iterations.
 	ReturnToolRequests *bool         // Whether to return tool requests instead of making the tool calls and continuing the generation.
+	FailOnToolError    *bool         // Whether a tool execution error fails the generation instead of returning to the model.
 	Use                []Middleware  // Middleware to apply to generation (Generate, Model, and Tool hooks).
 }
 
@@ -193,6 +194,9 @@ func (o *commonGenOptions) applyCommonGen(opts *commonGenOptions) {
 	}
 	if o.ReturnToolRequests != nil {
 		opts.ReturnToolRequests = o.ReturnToolRequests
+	}
+	if o.FailOnToolError != nil {
+		opts.FailOnToolError = o.FailOnToolError
 	}
 	opts.Use = append(opts.Use, o.Use...)
 }
@@ -334,6 +338,13 @@ func WithMaxTurns(maxTurns int) CommonGenOption {
 // WithReturnToolRequests configures whether to return tool requests instead of making the tool calls and continuing the generation.
 func WithReturnToolRequests(returnReqs bool) CommonGenOption {
 	return &commonGenOptions{ReturnToolRequests: &returnReqs}
+}
+
+// WithFailOnToolError configures whether a tool error fails the generation loop
+// with [ErrToolFailed] instead of returning the error to the model as a
+// [Part.IsToolError] tool response. Defaults to false.
+func WithFailOnToolError(failOnToolError bool) CommonGenOption {
+	return &commonGenOptions{FailOnToolError: &failOnToolError}
 }
 
 // WithToolChoice configures whether by default tool calls are required, disabled, or optional for the prompt.

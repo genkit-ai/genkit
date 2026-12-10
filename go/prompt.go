@@ -110,7 +110,8 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //     [WithInputSchemaName], [WithOutputType], [WithOutputSchema],
 //     [WithOutputSchemaName], [WithOutputFormat], [WithOutputEnums]
 //   - Tools, resources & middleware: [WithTools], [WithToolChoice],
-//     [WithMaxTurns], [WithReturnToolRequests], [WithResources], [WithUse]
+//     [WithMaxTurns], [WithReturnToolRequests], [WithFailOnToolError],
+//     [WithResources], [WithUse]
 //   - Metadata: [WithDescription], [WithMetadata]
 //
 // Setting [WithMessages], [WithMessagesTemplate], or [WithMessagesFn] makes
@@ -433,7 +434,7 @@ func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] 
 //   - [WithModel], [WithModelName]: Call a different model
 //   - [WithConfig]: Replace the generation config
 //   - [WithDocs], [WithTextDocs]: Replace the context documents, skipping any [WithDocsFn]
-//   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests]: Change tool behavior
+//   - [WithTools], [WithToolChoice], [WithMaxTurns], [WithReturnToolRequests], [WithFailOnToolError]: Change tool behavior
 //   - [WithStreaming]: Receive streamed chunks
 //
 // [WithUse] adds middleware for this execution. It runs inside the
@@ -550,6 +551,10 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 
 	if execOpts.ReturnToolRequests != nil {
 		actionOpts.ReturnToolRequests = *execOpts.ReturnToolRequests
+	}
+
+	if execOpts.FailOnToolError != nil {
+		actionOpts.FailOnToolError = *execOpts.FailOnToolError
 	}
 
 	toolRefs := execOpts.Tools
@@ -919,6 +924,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		ToolChoice:         p.opts.ToolChoice,
 		MaxTurns:           p.opts.MaxTurns,
 		ReturnToolRequests: p.opts.ReturnToolRequests != nil && *p.opts.ReturnToolRequests,
+		FailOnToolError:    p.opts.FailOnToolError != nil && *p.opts.FailOnToolError,
 		Messages:           messages,
 		Docs:               docs,
 		Tools:              tools,
@@ -1449,6 +1455,10 @@ func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 
 	if returnToolRequests, ok := metadata.Raw["returnToolRequests"].(bool); ok {
 		opts.ReturnToolRequests = &returnToolRequests
+	}
+
+	if failOnToolError, ok := metadata.Raw["failOnToolError"].(bool); ok {
+		opts.FailOnToolError = &failOnToolError
 	}
 
 	if uses, err := parseDotpromptUse(metadata.Raw["use"]); err != nil {

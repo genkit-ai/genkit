@@ -852,10 +852,17 @@ func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 		{
 			name: "injected error",
 			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
-				return nil, errors.New("denied")
+				return nil, &base.ToolFailError{Err: errors.New("denied")}
 			},
 			wantState:       "error",
 			wantGenerateErr: true,
+		},
+		{
+			name: "soft injected error",
+			hook: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+				return nil, errors.New("denied softly")
+			},
+			wantState: "error",
 		},
 	}
 

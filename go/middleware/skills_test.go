@@ -28,7 +28,6 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/action"
-	"github.com/genkit-ai/genkit-go/v2/tool"
 )
 
 // writeSkill creates dir/<name>/SKILL.md with the given contents and returns
@@ -280,8 +279,7 @@ func TestSkillsActivationAdvertisesStringOutputSchema(t *testing.T) {
 	}
 }
 
-// A hallucinated skill name must not destroy the generation. Before this, the
-// tool returned an error, which the tool loop turns into ErrToolFailed.
+// A hallucinated skill name answers with a helpful list of available skills.
 func TestSkillsUnknownSkillReturnsRecoverableMessage(t *testing.T) {
 	const want = `Unknown skill "nonexistent". Available skills: "javascript", "python".`
 	for _, tc := range []struct {
@@ -300,68 +298,63 @@ func TestSkillsUnknownSkillReturnsRecoverableMessage(t *testing.T) {
 	}
 }
 
-// A failure inside the tool is reported to the model rather than propagated,
-// mirroring the Filesystem middleware.
+// A failure inside a skill tool is returned to the model as a soft tool error
+// instead of failing the generation.
 func TestSkillsToolReadFailureIsRecoverable(t *testing.T) {
 	skillsDir := setupSkillsDir(t)
 	s := &Skills{SkillPaths: []string{skillsDir}}
 
-	// Build the hooks so the skill is discovered, then remove the file so the
-	// real handler fails when it re-reads it at activation.
-	h := mustHooks(t, s)
-	if err := os.Remove(filepath.Join(skillsDir, "python", "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, h.Tools[0].(action.Any))
+	registerTestMiddleware(r, "skills", s)
 
-	resp, err := h.WrapTool(ctx, &genkit.ToolParams{
-		Tool:    h.Tools[0],
-		Request: &genkit.ToolRequest{Name: SkillToolName, Input: map[string]any{"skillName": "python"}},
-	}, func(c context.Context, p *genkit.ToolParams) (*genkit.MultipartToolResponse, error) {
-		return p.Tool.RunRawMultipart(c, p.Request.Input)
+	var removed bool
+	m := defineToolModel(t, r, "test/skill-read-fail", func(ctx context.Context, req *genkit.ModelRequest, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		if !removed {
+			removed = true
+			// Skills.New already scanned the directory; remove the file before
+			// the tool handler re-reads it on activation.
+			if err := os.Remove(filepath.Join(skillsDir, "python", "SKILL.md")); err != nil {
+				return nil, err
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role: genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{
+						Name:  SkillToolName,
+						Input: map[string]any{"skillName": "python"},
+					})},
+				},
+			}, nil
+		}
+		return &genkit.ModelResponse{
+			Request: req,
+			Message: genkit.NewModelTextMessage("recovered"),
+		}, nil
 	})
+
+	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(s))
 	if err != nil {
-		t.Fatalf("WrapTool propagated the error, want a recoverable result: %v", err)
+		t.Fatalf("Generate failed on skill read error, want soft error: %v", err)
 	}
-	out, _ := resp.Output.(string)
-	if !strings.Contains(out, "failed") || !strings.Contains(out, "python") {
-		t.Errorf("recovery message = %q, want it to name the failure and the available skills", out)
+	if resp.Text() != "recovered" {
+		t.Errorf("Text() = %q, want %q", resp.Text(), "recovered")
 	}
-	if strings.Contains(out, "\n") {
-		t.Errorf("recovery message spans lines: %q", out)
+	var errPart *genkit.Part
+	for _, msg := range resp.History() {
+		for _, p := range msg.Content {
+			if p.IsToolError() && p.ToolResponse.Name == SkillToolName {
+				errPart = p
+			}
+		}
 	}
-}
-
-// A tool interrupt must survive the soft-fail hook, or composing Skills with
-// ToolApproval would silently run every held tool.
-func TestSkillsToolInterruptsPropagate(t *testing.T) {
-	h := mustHooks(t, &Skills{SkillPaths: []string{setupSkillsDir(t)}})
-
-	_, err := h.WrapTool(ctx, &genkit.ToolParams{
-		Tool:    h.Tools[0],
-		Request: &genkit.ToolRequest{Name: SkillToolName},
-	}, func(ctx context.Context, _ *genkit.ToolParams) (*genkit.MultipartToolResponse, error) {
-		return nil, tool.Interrupt(ctx, map[string]any{"reason": "approval"})
-	})
-	if !genkit.IsInterruptError(err) {
-		t.Errorf("interrupt was swallowed: err=%v", err)
+	if errPart == nil {
+		t.Fatalf("expected an IsToolError response for %q in history: %v", SkillToolName, resp.History())
 	}
-}
-
-// A tool that is not ours passes through untouched.
-func TestSkillsWrapToolIgnoresOtherTools(t *testing.T) {
-	h := mustHooks(t, &Skills{SkillPaths: []string{setupSkillsDir(t)}})
-
-	other := genkit.NewTool("other", "d", func(_ context.Context, in struct{}) (string, error) { return "", nil })
-	_, err := h.WrapTool(ctx, &genkit.ToolParams{
-		Tool:    other,
-		Request: &genkit.ToolRequest{Name: "other"},
-	}, func(context.Context, *genkit.ToolParams) (*genkit.MultipartToolResponse, error) {
-		return nil, os.ErrPermission
-	})
-	if err == nil {
-		t.Error("expected the error from an unrelated tool to propagate")
+	out, _ := errPart.ToolResponse.Output.(map[string]any)
+	msg, _ := out["error"].(string)
+	if !strings.Contains(msg, "python") {
+		t.Errorf("error message = %q, want it to reference the skill", msg)
 	}
 }
 
@@ -864,9 +857,8 @@ func seed(t *testing.T, h *genkit.Hooks, msgs ...*genkit.Message) {
 }
 
 // activate calls the use_skill tool directly and returns its output, or the
-// error text when it fails. Callers assert on the content either way; the
-// WrapTool hook is what turns such an error into a model-visible message in a
-// real generation.
+// error text when it fails. Callers assert on the content either way; in a
+// real generation, the tool loop returns tool errors to the model by default.
 func activate(t *testing.T, h *genkit.Hooks, name string) string {
 	t.Helper()
 	r := newTestRegistry(t)

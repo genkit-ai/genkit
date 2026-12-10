@@ -64,13 +64,13 @@ import (
 // encodes as a JSON object, and it is converted to that object here, so the
 // data has the same shape in process as after a wire hop. For a value that
 // serializes to a JSON scalar or array (e.g. a string, number, or slice)
-// Interrupt returns a plain error instead of an interrupt, which fails the
-// tool call with a message naming the constraint; wrap such values in a
-// struct or map field instead.
+// Interrupt returns a hard tool failure (as with [Fail]) instead of an
+// interrupt, stopping the loop with a message naming the constraint; wrap such
+// values in a struct or map field instead.
 func Interrupt(ctx context.Context, data any) error {
 	m, err := base.ObjectPayload(data, "interrupt data")
 	if err != nil {
-		return fmt.Errorf("tool.Interrupt: %w", err)
+		return Fail(ctx, fmt.Errorf("tool.Interrupt: %w", err))
 	}
 	ie := &base.ToolInterruptError{RaisedBy: base.ToolHookKey.FromContext(ctx)}
 	if m != nil {
@@ -79,24 +79,26 @@ func Interrupt(ctx context.Context, data any) error {
 	return ie
 }
 
-// Fail marks err as a result for the model rather than a failure of the tool
-// loop. The loop answers the tool call with {"error": err.Error()} (see
-// [genkit.Part.IsToolError]) and continues, so the model can correct its input
-// and try again. Return any other error to stop the loop.
+// Fail marks err as a hard failure of the tool loop rather than an error
+// returned to the model. By default, errors returned by a tool or WrapTool
+// hook answer the tool call with {"error": err.Error()} (see
+// [genkit.Part.IsToolError]) so the model can recover or retry. Wrap an error
+// with Fail to stop the loop immediately and fail the generation with
+// [genkit.ErrToolFailed].
 //
-// Use it for errors the model can act on, such as invalid input or a missing
-// record. A WrapTool hook may also return it. To return every error of a
-// tool you do not own to the model, use the SoftToolErrors middleware in
-// middleware instead. [IsFailError] reports whether an error
-// was made with Fail.
+// Use it for unrecoverable failures such as a lost database connection or a
+// misconfigured credential. A WrapTool hook may also return it. To fail the
+// loop on every tool error without modifying tools, pass
+// [genkit.WithFailOnToolError] to [genkit.Generate]. [IsFailError] reports
+// whether an error was made with Fail.
 //
 // ctx is the context the tool function or hook received, as for [Interrupt].
 //
 //	rows, err := db.Query(ctx, in.SQL)
-//	if errors.Is(err, ErrSyntax) {
-//		return nil, tool.Fail(ctx, err) // the model fixes the query
+//	if errors.Is(err, ErrLostConnection) {
+//		return nil, tool.Fail(ctx, err) // stops the generation loop
 //	}
-//	return rows, err // a lost connection stops the loop
+//	return rows, err // a syntax error returns to the model so it can retry
 func Fail(ctx context.Context, err error) error {
 	if err == nil {
 		return nil

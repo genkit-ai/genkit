@@ -79,9 +79,8 @@ import (
 // The judge answers with one of three verdicts:
 //
 //   - "allow" runs the tool.
-//   - "deny" answers the call with an error that the model sees, as
-//     tool.Fail from the ai/tool package does, and the generation
-//     continues.
+//   - "deny" answers the call with an error that the model sees, and the
+//     generation continues.
 //   - "ask" interrupts, as a call without a judge does.
 //
 // The judge sees the text the user wrote and the pending call (the tool's
@@ -177,7 +176,7 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 			return next(ctx, params)
 		}
 		logger.Debug(ctx, "tool denied on resume", "tool", name)
-		return nil, tool.Fail(ctx, errors.New(callerDeniedMessage(resume.Reason)))
+		return nil, errors.New(callerDeniedMessage(resume.Reason))
 	}
 
 	interrupt := map[string]any{"message": "Tool not in approved list: " + name}
@@ -194,7 +193,7 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 			case verdictAllow:
 				return next(ctx, params)
 			case verdictDeny:
-				return nil, tool.Fail(ctx, errors.New(deniedMessage))
+				return nil, errors.New(deniedMessage)
 			case verdictAsk:
 				interrupt = map[string]any{"message": "Approval judge asked to confirm tool: " + name, "judge": verdictAsk}
 			}
