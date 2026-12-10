@@ -43,13 +43,17 @@ import {
   ImageGenerationCommonConfigSchema,
 } from '../image.js';
 import { openAICompatible, PluginOptions } from '../index.js';
-import { defineCompatOpenAIModel } from '../model.js';
-import { lookup } from '../utils.js';
+import {
+  defineCompatOpenAIModel,
+  type InternalModelOptions,
+} from '../model.js';
+import { lookup, toModelName } from '../utils.js';
 import {
   gptImage1RequestBuilder,
   openAIImageModelRef,
   SUPPORTED_IMAGE_MODELS,
 } from './dalle.js';
+import { defineOpenAIModel } from './dual-transport.js';
 import {
   SUPPORTED_EMBEDDING_MODELS,
   TextEmbeddingConfigSchema,
@@ -59,7 +63,16 @@ import {
   OpenAIChatCompletionConfigSchema,
   SUPPORTED_GPT_MODELS,
 } from './gpt.js';
+import {
+  OpenAIResponsesConfigSchema,
+  openAIResponsesModelRef,
+  SUPPORTED_RESPONSES_MODELS,
+} from './responses.js';
 import { openAITranscriptionModelRef, SUPPORTED_STT_MODELS } from './stt.js';
+import {
+  isResponsesOnlyModelName,
+  type ResponsesOnlyModelName,
+} from './transport.js';
 import { openAISpeechModelRef, SUPPORTED_TTS_MODELS } from './tts.js';
 import {
   defineOpenAIWhisperModel,
@@ -73,21 +86,26 @@ export type OpenAIPluginOptions = Omit<
   'name' | 'tokenCapField' | 'baseURL'
 >;
 
-// gpt-6-cyber supports Chat Completions, so only gpt-5.6-cyber is matched.
 const UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
   /moderation/,
   /realtime/,
   /^gpt-live/,
   /(^|-)audio(-|$)/,
-  /-pro(-|$)/,
-  /codex/,
-  /^gpt-5\.6-cyber/,
   /rosalind/,
   /^gpt-daybreak-/,
   /^((text|code)-)?(babbage|curie|davinci)(-|:|$)|^((text|code)-)?ada(-\d{3}$|:)|^(text|code)-(similarity|search)-/,
   /^computer-use/,
   /deep-research/,
   /^sora/,
+];
+
+// Not served on Chat Completions. The curated Responses-only ids among them are
+// listed as Responses models. gpt-6-cyber supports Chat Completions, so only
+// gpt-5.6-cyber is matched.
+const CHAT_UNSUPPORTED_MODEL_MATCHERS: RegExp[] = [
+  /-pro(-|$)/,
+  /codex/,
+  /^gpt-5\.6-cyber/,
 ];
 
 /** Model an `ft:` id was tuned from, so its suffix can't change its kind. */
@@ -100,7 +118,7 @@ function isImageModelId(id: string): boolean {
   return id.includes('gpt-image-1') || id.includes('dall-e');
 }
 
-function createResolver(pluginOptions: PluginOptions) {
+function createResolver(pluginOptions: PluginOptions & InternalModelOptions) {
   return async (client: OpenAI, actionType: ActionType, actionName: string) => {
     const base = baseId(actionName);
     if (actionType === 'embedder') {
@@ -143,6 +161,15 @@ function createResolver(pluginOptions: PluginOptions) {
         pluginOptions,
         modelRef,
       });
+    } else if (
+      isResponsesOnlyModelName(baseId(toModelName(actionName, 'openai')))
+    ) {
+      return defineOpenAIModel({
+        name: actionName,
+        client,
+        pluginOptions,
+        modelRef: openAIResponsesModelRef({ name: actionName }),
+      });
     } else {
       const modelRef = gptModelRef(actionName);
       return defineCompatOpenAIModel({
@@ -158,6 +185,12 @@ function createResolver(pluginOptions: PluginOptions) {
 function filterOpenAiModels(model: OpenAI.Model): boolean {
   const base = baseId(model.id);
   if (UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))) {
+    return false;
+  }
+  if (
+    !isResponsesOnlyModelName(base) &&
+    CHAT_UNSUPPORTED_MODEL_MATCHERS.some((m) => m.test(base))
+  ) {
     return false;
   }
   // Other image ids (gpt-image-2*, chatgpt-image-latest) aren't served yet and
@@ -211,6 +244,13 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
           info: modelRef.info,
           configSchema: modelRef.configSchema,
         });
+      } else if (isResponsesOnlyModelName(base)) {
+        const modelRef = openAIResponsesModelRef({ name: model.id });
+        return modelActionMetadata({
+          name: modelRef.name,
+          info: modelRef.info,
+          configSchema: modelRef.configSchema,
+        });
       } else {
         const modelRef = gptModelRef(model.id);
         return modelActionMetadata({
@@ -226,12 +266,13 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
 export function openAIPlugin(
   options?: OpenAIPluginOptions
 ): GenkitPluginInstance {
-  // objectSchemaRoot is internal: it reaches the models below through
-  // pluginOptions but is not a public option.
+  // objectSchemaRoot and transportConfig are internal: they reach the models
+  // below through pluginOptions but are not public options.
   const pluginOptions = {
     name: 'openai',
     ...options,
     objectSchemaRoot: true,
+    transportConfig: true,
     tokenCapField: 'max_completion_tokens' as const,
   };
   return openAICompatible({
@@ -241,6 +282,16 @@ export function openAIPlugin(
       models.push(
         ...Object.values(SUPPORTED_GPT_MODELS).map((modelRef) =>
           defineCompatOpenAIModel({
+            name: modelRef.name,
+            client,
+            pluginOptions,
+            modelRef,
+          })
+        )
+      );
+      models.push(
+        ...Object.values(SUPPORTED_RESPONSES_MODELS).map((modelRef) =>
+          defineOpenAIModel({
             name: modelRef.name,
             client,
             pluginOptions,
@@ -333,6 +384,10 @@ export type OpenAIPlugin = {
     config?: z.infer<typeof TranscriptionConfigSchema>
   ): ModelReference<typeof TranscriptionConfigSchema>;
   model(
+    name: ResponsesOnlyModelName,
+    config?: z.infer<typeof OpenAIResponsesConfigSchema>
+  ): ModelReference<typeof OpenAIResponsesConfigSchema>;
+  model(
     name:
       | keyof typeof SUPPORTED_GPT_MODELS
       | (`gpt-${string}` & {})
@@ -374,6 +429,9 @@ const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
       name,
       config,
     });
+  }
+  if (isResponsesOnlyModelName(baseId(toModelName(name, 'openai')))) {
+    return openAIResponsesModelRef({ name, config });
   }
   return gptModelRef(name, config);
 }) as OpenAIPlugin['model'];
