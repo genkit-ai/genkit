@@ -1262,6 +1262,7 @@ function aggregateResponses(
       const aggregatedCandidate = aggregatedResponse.candidates[index];
       aggregateMetadata(aggregatedCandidate, candidate, 'citationMetadata');
       aggregateMetadata(aggregatedCandidate, candidate, 'groundingMetadata');
+      aggregateMetadata(aggregatedCandidate, candidate, 'urlContextMetadata');
       if (candidate.safetyRatings?.length) {
         aggregatedCandidate.safetyRatings = (
           aggregatedCandidate.safetyRatings ?? []

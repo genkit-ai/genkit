@@ -1294,7 +1294,7 @@ describe('fromGeminiCandidate', () => {
           },
         ],
       };
-      const urlContextMetadata = {
+      const urlContext = {
         urlMetadata: [
           {
             retrievedUrl: 'https://example.com',
@@ -1316,12 +1316,12 @@ describe('fromGeminiCandidate', () => {
         content: { role: 'model', parts: [{ text }] },
         finishReason: FinishReason.STOP,
         groundingMetadata: grounding,
-        urlContextMetadata,
+        urlContextMetadata: urlContext,
         safetyRatings,
       });
       assert.deepStrictEqual(result.message.metadata, {
         grounding,
-        urlContextMetadata,
+        urlContext,
         safetyRatings,
       });
       assert.deepStrictEqual(result.message.content, [{ text }]);
@@ -1390,6 +1390,18 @@ describe('fromGeminiCandidate', () => {
         citationMetadata: { citationSources: [] },
       });
       assert.ok(!('metadata' in result.message));
+    });
+
+    it('leaves out empty grounding and URL context data', () => {
+      for (const urlContextMetadata of [{}, { urlMetadata: [] }]) {
+        const result = fromGeminiCandidate({
+          index: 0,
+          content: { role: 'model', parts: [{ text }] },
+          groundingMetadata: {},
+          urlContextMetadata,
+        });
+        assert.ok(!('metadata' in result.message));
+      }
     });
   });
 

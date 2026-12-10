@@ -568,7 +568,7 @@ Grounding sources and citations are also available without `response.raw`, but i
 - **Interactions API models:** citations (Google Search, Google Maps, URL context, file search) are annotations on the text parts, in `part.metadata.annotations`.
 - **`generateContent` models:** the candidate's data is copied, as the server sends it, to `response.message.metadata`:
   - `grounding`: the grounding metadata (`groundingChunks`, `groundingSupports`, `webSearchQueries`, `searchEntryPoint`, `googleMapsWidgetContextToken`, ...).
-  - `urlContextMetadata`: the URLs the URL context tool retrieved.
+  - `urlContext`: the URLs the URL context tool retrieved (`urlMetadata`).
   - `citations`: sources the response recited from (empty values left out).
   - `safetyRatings`: the safety ratings, when the server returns them (the Agent Platform does when `safetySettings` set a threshold other than `OFF`).
 

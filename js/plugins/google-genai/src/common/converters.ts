@@ -835,13 +835,12 @@ function fromGeminiCandidateMetadata(
     ...(candidate.citationMetadata?.citations ?? []),
     ...(candidate.citationMetadata?.citationSources ?? []),
   ].map(fromGeminiCitationSource);
+  // Empty objects (sent when a tool was enabled but not used) are left out.
+  const grounding = candidate.groundingMetadata;
+  const urlContext = candidate.urlContextMetadata;
   const metadata: Record<string, unknown> = {
-    ...(candidate.groundingMetadata
-      ? { grounding: candidate.groundingMetadata }
-      : {}),
-    ...(candidate.urlContextMetadata
-      ? { urlContextMetadata: candidate.urlContextMetadata }
-      : {}),
+    ...(grounding && Object.keys(grounding).length ? { grounding } : {}),
+    ...(urlContext?.urlMetadata?.length ? { urlContext } : {}),
     ...(citations.length ? { citations } : {}),
     ...(candidate.safetyRatings?.length
       ? { safetyRatings: candidate.safetyRatings }
