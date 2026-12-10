@@ -254,9 +254,8 @@ func TestGenerate(t *testing.T) {
 					Content: []*Part{
 						NewTextPart("You are a helpful assistant."),
 						{
-							ContentType: "plain/text",
-							Text:        "ignored (conformance message)",
-							Metadata:    map[string]any{"purpose": string("output")},
+							Text:     "ignored (conformance message)",
+							Metadata: map[string]any{"purpose": string("output")},
 						},
 					},
 				},
@@ -381,13 +380,13 @@ func TestGenerate(t *testing.T) {
 			t.Fatalf("expected 1 content part, got %d", len(res.Message.Content))
 		}
 
-		if !res.Message.Content[0].IsInterrupt() {
+		if !res.Message.Content[0].ToolRequest.IsInterrupt() {
 			t.Fatal("expected an interrupted tool request")
 		}
 
-		interrupt, ok := res.Message.Content[0].Interrupt.Data.(map[string]any)
+		interrupt, ok := res.Message.Content[0].ToolRequest.Interrupt.Data.(map[string]any)
 		if !ok {
-			t.Fatalf("interrupt data = %T, want map[string]any", res.Message.Content[0].Interrupt.Data)
+			t.Fatalf("interrupt data = %T, want map[string]any", res.Message.Content[0].ToolRequest.Interrupt.Data)
 		}
 
 		reason, ok := interrupt["reason"].(string)
@@ -990,7 +989,7 @@ func TestModelResponseOutput(t *testing.T) {
 			Message: &Message{
 				Role: RoleModel,
 				Content: []*Part{
-					NewJSONPart(`{"name":"Alice","age":30}`),
+					NewTextPart(`{"name":"Alice","age":30}`),
 				},
 			},
 		}
@@ -1344,7 +1343,7 @@ func TestModelResponseReasoning(t *testing.T) {
 			Message: &Message{
 				Role: RoleModel,
 				Content: []*Part{
-					NewReasoningPart("thinking about this...", nil),
+					NewReasoningPart("thinking about this...", ""),
 					NewTextPart("final answer"),
 				},
 			},
@@ -1472,7 +1471,7 @@ func TestModelResponseInterrupts(t *testing.T) {
 			Name:  "confirmAction",
 			Input: map[string]any{},
 		})
-		interruptPart.Interrupt = &ToolInterrupt{}
+		interruptPart.ToolRequest.Interrupt = &ToolInterrupt{}
 
 		resp := &ModelResponse{
 			Message: &Message{
@@ -1503,41 +1502,6 @@ func TestModelResponseInterrupts(t *testing.T) {
 
 		if len(interrupts) != 0 {
 			t.Errorf("len(Interrupts()) = %d, want 0", len(interrupts))
-		}
-	})
-}
-
-func TestModelResponseMedia(t *testing.T) {
-	t.Run("returns media URL from response", func(t *testing.T) {
-		resp := &ModelResponse{
-			Message: &Message{
-				Role: RoleModel,
-				Content: []*Part{
-					NewTextPart("Here's an image"),
-					NewMediaPart("image/png", "data:image/png;base64,abc123"),
-				},
-			},
-		}
-
-		media := resp.Media()
-
-		if media == "" {
-			t.Error("Media() returned empty string")
-		}
-		if media != "data:image/png;base64,abc123" {
-			t.Errorf("Media() = %q, want %q", media, "data:image/png;base64,abc123")
-		}
-	})
-
-	t.Run("returns empty string when no media", func(t *testing.T) {
-		resp := &ModelResponse{
-			Message: NewModelTextMessage("just text"),
-		}
-
-		media := resp.Media()
-
-		if media != "" {
-			t.Errorf("Media() = %q, want empty string", media)
 		}
 	})
 }
@@ -1819,7 +1783,7 @@ func TestMessageText(t *testing.T) {
 		},
 		{
 			name:    "lone reasoning part",
-			message: NewMessage(RoleModel, nil, NewReasoningPart("thinking", nil)),
+			message: NewMessage(RoleModel, nil, NewReasoningPart("thinking", "")),
 			want:    "",
 		},
 		{
@@ -1874,14 +1838,10 @@ func TestMediaParts(t *testing.T) {
 			{"image/png", "first"},
 			{"image/jpeg", "second"},
 		} {
-			if parts[i].ContentType != want.contentType || parts[i].Text != want.data {
+			if parts[i].Media.ContentType != want.contentType || parts[i].Media.URL != want.data {
 				t.Errorf("part %d = (%q, %q), want (%q, %q)",
-					i, parts[i].ContentType, parts[i].Text, want.contentType, want.data)
+					i, parts[i].Media.ContentType, parts[i].Media.URL, want.contentType, want.data)
 			}
-		}
-		// Media returns only the first, which is why MediaParts exists.
-		if got := resp.Media(); got != "first" {
-			t.Errorf("Media() = %q, want %q", got, "first")
 		}
 	})
 
@@ -2325,7 +2285,7 @@ func TestArgContractsAreDisjoint(t *testing.T) {
 }
 
 func TestMessageAndChunkAccessorSymmetry(t *testing.T) {
-	reasonPart := NewReasoningPart("thinking", nil)
+	reasonPart := NewReasoningPart("thinking", "")
 	reqPart := NewToolRequestPart(&ToolRequest{Name: "search", Ref: "r1"})
 	respPart := NewToolResponsePart(&ToolResponse{Name: "search", Ref: "r1", Output: "ok"})
 	interruptPart := NewToolRequestPart(&ToolRequest{Name: "confirm", Ref: "r2"})
@@ -2349,15 +2309,12 @@ func TestMessageAndChunkAccessorSymmetry(t *testing.T) {
 	if got := msg.Interrupts(); len(got) != 1 || got[0] != interruptPart {
 		t.Errorf("Message.Interrupts() = %v, want [%v]", got, interruptPart)
 	}
-	if got := msg.Media(); got != media1.Text {
-		t.Errorf("Message.Media() = %q, want %q", got, media1.Text)
+	if got := msg.MediaParts(); len(got) != 2 || got[0] != media1 || got[1] != media2 {
+		t.Errorf("Message.MediaParts() = %v, want 2 media parts", got)
 	}
 
 	if got := chunk.ToolRequests(); len(got) != 2 {
 		t.Errorf("len(Chunk.ToolRequests()) = %d, want 2", len(got))
-	}
-	if got := chunk.Media(); got != media1.Text {
-		t.Errorf("Chunk.Media() = %q, want %q", got, media1.Text)
 	}
 	if got := chunk.MediaParts(); len(got) != 2 || got[0] != media1 || got[1] != media2 {
 		t.Errorf("Chunk.MediaParts() = %v, want 2 media parts", got)
@@ -2365,11 +2322,11 @@ func TestMessageAndChunkAccessorSymmetry(t *testing.T) {
 
 	// Nil receivers return zero values without panicking.
 	var nilMsg *Message
-	if nilMsg.Reasoning() != "" || nilMsg.Media() != "" || len(nilMsg.ToolRequests()) != 0 || len(nilMsg.ToolResponses()) != 0 || len(nilMsg.Interrupts()) != 0 {
+	if nilMsg.Reasoning() != "" || len(nilMsg.MediaParts()) != 0 || len(nilMsg.ToolRequests()) != 0 || len(nilMsg.ToolResponses()) != 0 || len(nilMsg.Interrupts()) != 0 {
 		t.Error("nil *Message accessors returned non-empty values")
 	}
 	var nilChunk *ModelResponseChunk
-	if nilChunk.Media() != "" || len(nilChunk.ToolRequests()) != 0 || len(nilChunk.MediaParts()) != 0 {
+	if len(nilChunk.ToolRequests()) != 0 || len(nilChunk.MediaParts()) != 0 {
 		t.Error("nil *ModelResponseChunk accessors returned non-empty values")
 	}
 }
@@ -2494,6 +2451,7 @@ func TestGenerateAction(t *testing.T) {
 					// The shared spec states totalUsage only once every runtime
 					// sets it; TestGenerateTotalUsage covers it here.
 					cmpopts.IgnoreFields(ModelResponse{}, "LatencyMs", "TotalUsage", "formatHandler"),
+					cmpopts.IgnoreFields(Message{}, "Model"),
 					cmpopts.IgnoreFields(GenerationUsage{}, "InputCharacters", "OutputCharacters"),
 					cmpopts.IgnoreFields(ToolDefinition{}, "Metadata"),
 				}); diff != "" {
@@ -2510,6 +2468,7 @@ func TestGenerateAction(t *testing.T) {
 					// The shared spec states totalUsage only once every runtime
 					// sets it; TestGenerateTotalUsage covers it here.
 					cmpopts.IgnoreFields(ModelResponse{}, "LatencyMs", "TotalUsage", "formatHandler"),
+					cmpopts.IgnoreFields(Message{}, "Model"),
 					cmpopts.IgnoreFields(GenerationUsage{}, "InputCharacters", "OutputCharacters"),
 					cmpopts.IgnoreFields(ToolDefinition{}, "Metadata"),
 				}); diff != "" {

@@ -18,7 +18,6 @@ package googlegenai
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -145,7 +144,7 @@ func extractTextFromRequest(request *genkit.ModelRequest) string {
 	}
 	for _, message := range request.Messages {
 		for _, part := range message.Content {
-			if part.Text != "" {
+			if part.IsText() && part.Text != "" {
 				return part.Text
 			}
 		}
@@ -161,14 +160,14 @@ func extractVeoImageFromRequest(request *genkit.ModelRequest) *genai.Image {
 
 	for _, message := range request.Messages {
 		for _, part := range message.Content {
-			if part.IsMedia() && !part.IsVideo() {
-				_, data, err := part.InlineData()
+			if part.IsMedia() && !part.Media.IsVideo() {
+				ct, data, err := part.Media.Bytes()
 				if err != nil {
 					return nil
 				}
 				return &genai.Image{
 					ImageBytes: data,
-					MIMEType:   part.ContentType,
+					MIMEType:   ct,
 				}
 			}
 		}
@@ -185,11 +184,11 @@ func extractVeoVideoFromRequest(request *genkit.ModelRequest) *genai.Video {
 
 	for _, message := range request.Messages {
 		for _, part := range message.Content {
-			if !part.IsVideo() {
+			if !part.Media.IsVideo() {
 				continue
 			}
-			if strings.HasPrefix(part.Text, "data:") {
-				contentType, data, err := part.InlineData()
+			if part.Media.IsInline() {
+				contentType, data, err := part.Media.Bytes()
 				if err != nil {
 					return nil
 				}
@@ -199,7 +198,7 @@ func extractVeoVideoFromRequest(request *genkit.ModelRequest) *genai.Video {
 				}
 			}
 			return &genai.Video{
-				URI: part.Text,
+				URI: part.Media.URL,
 			}
 		}
 	}
@@ -255,8 +254,7 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *genkit.ModelOperati
 				if sample.Video.URI != "" {
 					content = append(content, genkit.NewMediaPart("video/mp4", sample.Video.URI))
 				} else if len(sample.Video.VideoBytes) > 0 {
-					importBase64 := "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(sample.Video.VideoBytes)
-					content = append(content, genkit.NewMediaPart("video/mp4", importBase64))
+					content = append(content, genkit.NewMediaBytesPart("video/mp4", sample.Video.VideoBytes))
 				}
 			}
 		}

@@ -81,7 +81,7 @@ func Interrupt(ctx context.Context, data any) error {
 // Fail marks err as a hard failure of the tool loop rather than an error
 // returned to the model. By default, errors returned by a tool or WrapTool
 // hook answer the tool call with {"error": err.Error()} (see
-// [genkit.Part.IsToolError]) so the model can recover or retry. Wrap an error
+// [genkit.ToolResponse.IsError]) so the model can recover or retry. Wrap an error
 // with Fail to stop the loop immediately and fail the generation with
 // [genkit.ErrToolFailed].
 //

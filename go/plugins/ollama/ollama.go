@@ -882,6 +882,8 @@ func convertParts(role genkit.Role, parts []*genkit.Part) (*ollamaMessage, error
 			}
 			base64Encoded := base64.StdEncoding.EncodeToString(data)
 			images = append(images, base64Encoded)
+		} else if part.ToolRequest.IsProviderExecuted() || part.ToolResponse.IsProviderExecuted() {
+			continue
 		} else if part.IsToolRequest() {
 			toolReq := part.ToolRequest
 			toolCalls = append(toolCalls, ollamaToolCall{
@@ -897,7 +899,7 @@ func convertParts(role genkit.Role, parts []*genkit.Part) (*ollamaMessage, error
 			}
 			contentBuilder.WriteString(output)
 		} else if part.IsReasoning() {
-			contentBuilder.WriteString(part.Text)
+			contentBuilder.WriteString(part.Reasoning)
 		} else {
 			return nil, errors.New("unsupported content type")
 		}
@@ -979,10 +981,10 @@ func toolMessages(parts []*genkit.Part, media bool) ([]*ollamaMessage, error) {
 // ollamaImage returns the base64 data of an inline image, the form Ollama
 // takes images in, and false for any other media.
 func ollamaImage(p *genkit.Part) (string, bool) {
-	if !strings.HasPrefix(p.Text, "data:") || !strings.HasPrefix(mediaType(p), "image/") {
+	if p == nil || p.Media == nil || !p.Media.IsInline() || !strings.HasPrefix(mediaType(p), "image/") {
 		return "", false
 	}
-	_, data, err := p.InlineData()
+	_, data, err := p.Media.Bytes()
 	if err != nil {
 		return "", false
 	}
@@ -992,12 +994,10 @@ func ollamaImage(p *genkit.Part) (string, bool) {
 // mediaType returns a media part's type, lowercased and without parameters:
 // the declared content type, or else the one its data URI names.
 func mediaType(p *genkit.Part) string {
-	contentType := p.ContentType
-	if contentType == "" {
-		if rest, ok := strings.CutPrefix(p.Text, "data:"); ok {
-			contentType, _, _ = strings.Cut(rest, ",")
-		}
+	if p == nil || p.Media == nil {
+		return ""
 	}
+	contentType := p.Media.EffectiveContentType()
 	contentType, _, _ = strings.Cut(contentType, ";")
 	return strings.ToLower(strings.TrimSpace(contentType))
 }
@@ -1026,7 +1026,7 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*genkit.M
 
 	// Check for thinking/reasoning in the dedicated JSON field first.
 	if response.Message.Thinking != "" {
-		aiPart := genkit.NewReasoningPart(response.Message.Thinking, nil)
+		aiPart := genkit.NewReasoningPart(response.Message.Thinking, "")
 		modelResponse.Message.Content = append(modelResponse.Message.Content, aiPart)
 	} else if thinkingEnabled {
 		// Only parse <think>/<thinking> tags from content when thinking was
@@ -1035,7 +1035,7 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*genkit.M
 		// incorrectly hijacked.
 		thinking, content := parseThinking(response.Message.Content)
 		if thinking != "" {
-			aiPart := genkit.NewReasoningPart(thinking, nil)
+			aiPart := genkit.NewReasoningPart(thinking, "")
 			modelResponse.Message.Content = append(modelResponse.Message.Content, aiPart)
 			response.Message.Content = content
 		}
@@ -1100,7 +1100,7 @@ func translateChatChunk(input string) (*genkit.ModelResponseChunk, ollamaUsage, 
 
 	// Check for thinking/reasoning first
 	if response.Message.Thinking != "" {
-		aiPart := genkit.NewReasoningPart(response.Message.Thinking, nil)
+		aiPart := genkit.NewReasoningPart(response.Message.Thinking, "")
 		chunk.Content = append(chunk.Content, aiPart)
 	}
 

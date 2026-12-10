@@ -219,8 +219,8 @@ func TestToInteractionRequestToolErrorFlag(t *testing.T) {
 		Name:   "weather",
 		Ref:    "c_err",
 		Output: map[string]any{"error": "city not found"},
+		Error:  true,
 	})
-	errPart.Metadata = map[string]any{"isError": true}
 	okPart := genkit.NewToolResponsePart(&genkit.ToolResponse{
 		Name:   "weather",
 		Ref:    "c_ok",

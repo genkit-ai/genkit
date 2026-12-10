@@ -108,20 +108,20 @@ func toGeminiToolResponseContent(content []*genkit.Part) ([]*genai.FunctionRespo
 		case p == nil:
 		case p.IsText():
 			text = append(text, p.Text)
-		case p.IsMedia(), p.IsData() && strings.HasPrefix(p.DataString(), "data:"):
-			url := p.Text
-			if p.IsData() {
-				url = p.DataString()
-			}
-			inline := strings.HasPrefix(url, "data:")
-			mimeType := toolContentMIMEType(p.ContentType, url)
+		case p.IsMedia() && p.Media != nil:
+			inline := p.Media.IsInline()
+			mimeType := toolContentMIMEType(p.Media.ContentType, p.Media.URL)
 			switch {
 			case inline && strings.HasPrefix(mimeType, "text/") && mimeType != "text/csv":
-				text = append(text, decodeDataURLText(url))
+				if _, data, err := p.Media.Bytes(); err == nil {
+					text = append(text, string(data))
+				} else {
+					text = append(text, decodeDataURLText(p.Media.URL))
+				}
 			case !isGeminiToolResultMIMEType(mimeType):
 				text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", mimeType))
 			case inline:
-				contentType, data, err := p.InlineData()
+				contentType, data, err := p.Media.Bytes()
 				if err != nil {
 					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool response content: %v", err)
 				}
@@ -129,7 +129,22 @@ func toGeminiToolResponseContent(content []*genkit.Part) ([]*genai.FunctionRespo
 			default:
 				// Gemini fetches the URL itself. The plugin does not download
 				// it, as a tool's URL may point anywhere the app can reach.
-				parts = append(parts, genai.NewFunctionResponsePartFromURI(url, p.ContentType))
+				parts = append(parts, genai.NewFunctionResponsePartFromURI(p.Media.URL, p.Media.ContentType))
+			}
+		case p.IsData() && strings.HasPrefix(p.DataString(), "data:"):
+			url := p.DataString()
+			mimeType := toolContentMIMEType("", url)
+			switch {
+			case strings.HasPrefix(mimeType, "text/") && mimeType != "text/csv":
+				text = append(text, decodeDataURLText(url))
+			case !isGeminiToolResultMIMEType(mimeType):
+				text = append(text, fmt.Sprintf("[%s content omitted: not supported by the model]", mimeType))
+			default:
+				contentType, data, err := p.InlineData()
+				if err != nil {
+					return nil, nil, status.Errorf(status.ErrInvalidArgument, "tool response content: %v", err)
+				}
+				parts = append(parts, genai.NewFunctionResponsePartFromBytes(data, contentType))
 			}
 		case p.IsData():
 			text = append(text, p.DataString())

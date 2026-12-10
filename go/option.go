@@ -1133,7 +1133,7 @@ func WithResume(parts ...*Part) GenerateOption {
 		switch {
 		case p.IsToolResponse():
 			o.RespondParts = append(o.RespondParts, p)
-		case p.IsInterrupt() && !p.IsRestart():
+		case p.isInterrupt() && !p.isRestart():
 			o.pausedParts = append(o.pausedParts, p)
 		default:
 			o.RestartParts = append(o.RestartParts, p)

@@ -51,23 +51,48 @@ const (
 // read-only, so it is built once and shared by every model of both plugins.
 var defaultConfigSchema = reflectConfigSchema(anthropic.MessageNewParams{})
 
-// metadataSignature extracts a reasoning signature from part metadata. It
-// handles both []byte (the value [genkit.NewReasoningPart] stores) and string
-// (base64-encoded, after the part has been through a JSON roundtrip such as
-// persisted session history). Without the string case the signature is dropped
-// and Anthropic rejects the replayed thinking block.
-func metadataSignature(metadata map[string]any) []byte {
-	switch sig := metadata["signature"].(type) {
-	case []byte:
-		return sig
-	case string:
-		decoded, err := base64.StdEncoding.DecodeString(sig)
-		if err != nil {
-			return nil
-		}
-		return decoded
+// anthropicBlockKey names the part metadata key carrying the verbatim JSON
+// map of an Anthropic server-executed tool block so same-provider history
+// replays it without losing provider-specific encrypted fields.
+const anthropicBlockKey = "anthropicBlock"
+
+// partSignature extracts a reasoning signature from p.Signature, falling back
+// to legacy Metadata["signature"] for hand-assembled parts.
+func partSignature(p *genkit.Part) string {
+	if p.Signature != "" {
+		return p.Signature
 	}
-	return nil
+	if p.Metadata == nil {
+		return ""
+	}
+	switch sig := p.Metadata["signature"].(type) {
+	case string:
+		return sig
+	case []byte:
+		return string(sig)
+	}
+	return ""
+}
+
+// sameAnthropicProvider reports whether msgModel was produced by provider (or
+// has no recorded provenance). Same-provider Claude-to-Claude switches keep
+// thinking blocks intact so the Anthropic API can preserve or drop them
+// server-side; cross-provider blocks must be dropped to avoid 400 errors.
+// Vertex AI shares the "vertexai" namespace with Gemini, Llama, and Mistral,
+// so on vertexai we also verify the model ID is a Claude model.
+func sameAnthropicProvider(msgModel, provider string) bool {
+	if msgModel == "" || provider == "" {
+		return true
+	}
+	p, id := action.ParseName(msgModel)
+	if p != provider {
+		return false
+	}
+	if provider == "vertexai" {
+		lower := strings.ToLower(id)
+		return strings.HasPrefix(lower, "claude-") || strings.HasPrefix(lower, "anthropic/claude-")
+	}
+	return true
 }
 
 // toAnthropicMediaBlock converts a media or data [genkit.Part] to the content block
@@ -294,7 +319,7 @@ func generateStream(
 			}
 			var content []*genkit.Part
 			if event.Delta.Type == "thinking_delta" {
-				content = append(content, genkit.NewReasoningPart(event.Delta.Thinking, []byte(event.Delta.Signature)))
+				content = append(content, genkit.NewReasoningPart(event.Delta.Thinking, event.Delta.Signature))
 			} else {
 				content = append(content, genkit.NewTextPart(event.Delta.Text))
 			}
@@ -309,12 +334,7 @@ func generateStream(
 				continue
 			}
 			block := message.Content[event.Index]
-			if toolBlock, ok := block.AsAny().(anthropic.ToolUseBlock); ok {
-				p := genkit.NewToolRequestPart(&genkit.ToolRequest{
-					Ref:   toolBlock.ID,
-					Input: toolBlock.Input,
-					Name:  toolBlock.Name,
-				})
+			if p, ok := fromAnthropicToolBlock(block); ok {
 				err := cb(ctx, &genkit.ModelResponseChunk{
 					Content: []*genkit.Part{p},
 				})
@@ -388,7 +408,7 @@ func toAnthropicRequest(provider string, i *genkit.ModelRequest, config anthropi
 			continue
 		}
 
-		parts, err := toAnthropicParts(message.Content)
+		parts, err := toAnthropicPartsForProvider(message.Content, sameAnthropicProvider(message.Model, provider))
 		if err != nil {
 			return nil, err
 		}
@@ -397,9 +417,9 @@ func toAnthropicRequest(provider string, i *genkit.ModelRequest, config anthropi
 			continue
 		}
 
-		if lastPart := message.Content[len(message.Content)-1]; lastPart.IsToolResponse() {
-			// if the last message is a ToolResponse, the conversation must continue
-			// and the ToolResponse message must be sent as a user
+		if message.Role == genkit.RoleTool || hasClientToolResponse(message.Content) {
+			// Client tool responses must be sent in a user message. Provider-executed
+			// tool responses stay in the assistant message that produced them.
 			// see: https://docs.anthropic.com/en/docs/build-with-claude/tool-use#handling-tool-use-and-tool-result-content-blocks
 			messages = append(messages, anthropic.NewUserMessage(parts...))
 			continue
@@ -543,11 +563,29 @@ func toAnthropicTools(provider string, tools []*genkit.ToolDefinition) ([]anthro
 	return resp, nil
 }
 
+// hasClientToolResponse reports whether parts contains a client-executed tool
+// response (not a provider-executed server tool result).
+func hasClientToolResponse(parts []*genkit.Part) bool {
+	for _, p := range parts {
+		if p != nil && p.IsToolResponse() && !p.ToolResponse.IsProviderExecuted() {
+			return true
+		}
+	}
+	return false
+}
+
 // toAnthropicParts translates [genkit.Part] to an anthropic.ContentBlockParamUnion type
 func toAnthropicParts(parts []*genkit.Part) ([]anthropic.ContentBlockParamUnion, error) {
+	return toAnthropicPartsForProvider(parts, true)
+}
+
+func toAnthropicPartsForProvider(parts []*genkit.Part, sameProvider bool) ([]anthropic.ContentBlockParamUnion, error) {
 	blocks := []anthropic.ContentBlockParamUnion{}
 
 	for _, p := range parts {
+		if p == nil {
+			continue
+		}
 		switch {
 		case p.IsText():
 			blocks = append(blocks, anthropic.NewTextBlock(p.Text))
@@ -563,18 +601,45 @@ func toAnthropicParts(parts []*genkit.Part) ([]anthropic.ContentBlockParamUnion,
 				return nil, err
 			}
 			blocks = append(blocks, block)
+		case p.ToolRequest.IsProviderExecuted() || p.ToolResponse.IsProviderExecuted():
+			if !sameProvider {
+				continue
+			}
+			if raw, ok := p.Metadata[anthropicBlockKey]; ok {
+				b, err := json.Marshal(raw)
+				if err != nil {
+					return nil, status.Errorf(genkit.ErrInvalidPart, "encoding anthropic server tool block: %w", err)
+				}
+				var cu anthropic.ContentBlockUnion
+				if err := json.Unmarshal(b, &cu); err != nil {
+					return nil, status.Errorf(genkit.ErrInvalidPart, "decoding anthropic server tool block: %w", err)
+				}
+				blocks = append(blocks, cu.ToParam())
+			}
 		case p.IsToolRequest():
 			toolReq := p.ToolRequest
 			blocks = append(blocks, anthropic.NewToolUseBlock(toolReq.Ref, toolReq.Input, toolReq.Name))
 		case p.IsToolResponse():
-			block, err := toAnthropicToolResultBlock(p.ToolResponse, p.IsToolError())
+			block, err := toAnthropicToolResultBlock(p.ToolResponse, p.ToolResponse.IsError())
 			if err != nil {
 				return nil, err
 			}
 			blocks = append(blocks, block)
 		case p.IsReasoning():
-			blocks = append(blocks, anthropic.NewThinkingBlock(string(metadataSignature(p.Metadata)), p.Text))
+			// Anthropic rejects unsigned or foreign-provider thinking blocks
+			// with 400. Drop foreign or unsigned reasoning parts.
+			if !sameProvider {
+				continue
+			}
+			sig := partSignature(p)
+			if sig == "" {
+				continue
+			}
+			blocks = append(blocks, anthropic.NewThinkingBlock(sig, p.Reasoning))
 		case p.IsCustom():
+			if !sameProvider {
+				continue
+			}
 			// Redacted thinking goes back exactly as it came, as the API
 			// requires.
 			data, ok := p.Custom[redactedThinkingKey].(string)
@@ -592,7 +657,7 @@ func toAnthropicParts(parts []*genkit.Part) ([]anthropic.ContentBlockParamUnion,
 
 // toAnthropicToolResultBlock translates an [genkit.ToolResponse] to an Anthropic
 // tool_result block. isError marks a response that answers the call with an
-// error (see [genkit.Part.IsToolError]).
+// error (see [genkit.ToolResponse.IsError]).
 //
 // Multipart tools return rich content parts alongside their structured output.
 // Anthropic exposes a single content array per tool_result rather than separate
@@ -650,13 +715,13 @@ func toAnthropicToolResultContent(p *genkit.Part) (anthropic.ToolResultBlockPara
 		return toolResultText(p.Text), nil
 	case p.IsResource() && p.Resource != nil:
 		return toolResultText("Resource: " + p.Resource.URI), nil
-	case p.IsMedia():
-		return toolResultMedia(p.ContentType, p.Text), nil
+	case p.IsMedia() && p.Media != nil:
+		return toolResultMediaPart(p.Media), nil
 	case p.IsData():
 		// A data part may hold a "data:" URL; any other payload goes as text.
 		s := p.DataString()
 		if strings.HasPrefix(s, "data:") {
-			return toolResultMedia(p.ContentType, s), nil
+			return toolResultMedia("", s), nil
 		}
 		return toolResultText(s), nil
 	}
@@ -666,6 +731,32 @@ func toAnthropicToolResultContent(p *genkit.Part) (anthropic.ToolResultBlockPara
 		return anthropic.ToolResultBlockParamContentUnion{}, status.Errorf(genkit.ErrInvalidPart, "unable to encode tool response content part: %w", err)
 	}
 	return toolResultText(string(b)), nil
+}
+
+// toolResultMediaPart translates a [genkit.Media] to a tool_result block.
+func toolResultMediaPart(m *genkit.Media) anthropic.ToolResultBlockParamContentUnion {
+	if m.Data != nil {
+		return toolResultInlineMedia(m.ContentType, m.Data)
+	}
+	return toolResultMedia(m.ContentType, m.URL)
+}
+
+func toolResultInlineMedia(contentType string, data []byte) anthropic.ToolResultBlockParamContentUnion {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	switch {
+	case mediaType == "application/pdf":
+		return anthropic.ToolResultBlockParamContentUnion{
+			OfDocument: anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(data)}).OfDocument,
+		}
+	case toolResultImageTypes[mediaType]:
+		return anthropic.ToolResultBlockParamContentUnion{
+			OfImage: anthropic.NewImageBlockBase64(mediaType, base64.StdEncoding.EncodeToString(data)).OfImage,
+		}
+	case strings.HasPrefix(mediaType, "text/"):
+		return toolResultText(string(data))
+	}
+	return toolResultNote(contentType)
 }
 
 // toolResultMedia translates media at url, inline as a "data:" URL or remote,
@@ -762,19 +853,17 @@ func toGenkitResponse(m *anthropic.Message, thinking int64) (*genkit.ModelRespon
 		var p *genkit.Part
 		switch part.AsAny().(type) {
 		case anthropic.ThinkingBlock:
-			p = genkit.NewReasoningPart(part.Thinking, []byte(part.Signature))
+			p = genkit.NewReasoningPart(part.Thinking, part.Signature)
 		case anthropic.RedactedThinkingBlock:
 			p = genkit.NewCustomPart(map[string]any{redactedThinkingKey: part.Data})
 		case anthropic.TextBlock:
 			p = genkit.NewTextPart(string(part.Text))
-		case anthropic.ToolUseBlock:
-			p = genkit.NewToolRequestPart(&genkit.ToolRequest{
-				Ref:   part.ID,
-				Input: part.Input,
-				Name:  part.Name,
-			})
 		default:
-			return nil, status.Errorf(genkit.ErrInvalidPart, "unknown part: %#v", part)
+			if tp, ok := fromAnthropicToolBlock(part); ok {
+				p = tp
+			} else {
+				return nil, status.Errorf(genkit.ErrInvalidPart, "unknown part: %#v", part)
+			}
 		}
 		msg.Content = append(msg.Content, p)
 	}
@@ -783,6 +872,67 @@ func toGenkitResponse(m *anthropic.Message, thinking int64) (*genkit.ModelRespon
 	r.Raw = m.JSON
 	r.Usage = toGenkitUsage(m.Usage, thinking)
 	return &r, nil
+}
+
+// fromAnthropicToolBlock converts a client tool_use block or a provider-executed
+// server tool block (server_tool_use, web_search_tool_result, code_execution_tool_result,
+// etc.) into a Genkit Part.
+func fromAnthropicToolBlock(block anthropic.ContentBlockUnion) (*genkit.Part, bool) {
+	attachRaw := func(p *genkit.Part) *genkit.Part {
+		if raw := block.RawJSON(); raw != "" {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(raw), &m); err == nil && len(m) > 0 {
+				p.Metadata = map[string]any{anthropicBlockKey: m}
+			}
+		}
+		return p
+	}
+	switch b := block.AsAny().(type) {
+	case anthropic.ToolUseBlock:
+		return genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Ref:   b.ID,
+			Input: b.Input,
+			Name:  b.Name,
+		}), true
+	case anthropic.ServerToolUseBlock:
+		p := genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Ref:              b.ID,
+			Name:             string(b.Name),
+			Input:            b.Input,
+			ProviderExecuted: true,
+		})
+		return attachRaw(p), true
+	case anthropic.WebSearchToolResultBlock,
+		anthropic.WebFetchToolResultBlock,
+		anthropic.CodeExecutionToolResultBlock,
+		anthropic.BashCodeExecutionToolResultBlock,
+		anthropic.TextEditorCodeExecutionToolResultBlock,
+		anthropic.ToolSearchToolResultBlock:
+		var rawMap map[string]any
+		if raw := block.RawJSON(); raw != "" {
+			_ = json.Unmarshal([]byte(raw), &rawMap)
+		}
+		var out any
+		isErr := false
+		if rawMap != nil {
+			out = rawMap["content"]
+			if cm, ok := out.(map[string]any); ok {
+				if t, _ := cm["type"].(string); strings.HasSuffix(t, "_error") {
+					isErr = true
+				}
+			}
+		}
+		p := genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Ref:              block.ToolUseID,
+			Name:             strings.TrimSuffix(block.Type, "_tool_result"),
+			Output:           out,
+			Error:            isErr,
+			ProviderExecuted: true,
+		})
+		return attachRaw(p), true
+	default:
+		return nil, false
+	}
 }
 
 // toGenkitUsage maps a message's usage and its thinking token count onto

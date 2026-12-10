@@ -33,13 +33,13 @@ func TestPartFromContent(t *testing.T) {
 		wantText    string
 		wantMCPKeys []string
 	}{
-		{name: "text", in: &sdk.TextContent{Text: "hi"}, wantKind: genkit.PartText, wantType: "plain/text", wantText: "hi"},
+		{name: "text", in: &sdk.TextContent{Text: "hi"}, wantKind: genkit.PartText, wantText: "hi"},
 		{name: "image sniffed", in: &sdk.ImageContent{Data: pngBytes}, wantKind: genkit.PartMedia, wantType: "image/png"},
 		{name: "audio", in: &sdk.AudioContent{Data: []byte("RIFF"), MIMEType: "audio/wav"}, wantKind: genkit.PartMedia, wantType: "audio/wav"},
 		{
 			name:     "embedded text",
 			in:       &sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "file:///a.txt", MIMEType: "text/plain", Text: "body"}},
-			wantKind: genkit.PartText, wantType: "plain/text", wantText: "body", wantMCPKeys: []string{"mimeType", "uri"},
+			wantKind: genkit.PartText, wantText: "body", wantMCPKeys: []string{"mimeType", "uri"},
 		},
 		{
 			name:     "embedded blob",
@@ -49,7 +49,7 @@ func TestPartFromContent(t *testing.T) {
 		{
 			name:     "resource link",
 			in:       &sdk.ResourceLink{URI: "file:///b.md", Name: "b.md", Description: "Notes."},
-			wantKind: genkit.PartText, wantType: "plain/text", wantText: "Resource: b.md <file:///b.md>\nNotes.", wantMCPKeys: []string{"resourceLink"},
+			wantKind: genkit.PartText, wantText: "Resource: b.md <file:///b.md>\nNotes.", wantMCPKeys: []string{"resourceLink"},
 		},
 	}
 	for _, tc := range tests {
@@ -58,8 +58,12 @@ func TestPartFromContent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if p.Kind != tc.wantKind || p.ContentType != tc.wantType {
-				t.Errorf("part kind %v type %q, want %v %q", p.Kind, p.ContentType, tc.wantKind, tc.wantType)
+			gotType := ""
+			if p.Media != nil {
+				gotType = p.Media.ContentType
+			}
+			if p.Kind != tc.wantKind || gotType != tc.wantType {
+				t.Errorf("part kind %v type %q, want %v %q", p.Kind, gotType, tc.wantKind, tc.wantType)
 			}
 			if tc.wantText != "" && p.Text != tc.wantText {
 				t.Errorf("part text %q, want %q", p.Text, tc.wantText)

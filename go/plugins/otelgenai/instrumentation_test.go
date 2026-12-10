@@ -282,7 +282,7 @@ func TestCaptureActionIORedactsInlineMedia(t *testing.T) {
 			t.Errorf("%s = %s, want a size marker", key, got)
 		}
 	}
-	if req.Messages[0].Content[1].Text != img || resp.Message.Content[0].Text != img {
+	if req.Messages[0].Content[1].Media.DataURL() != img || resp.Message.Content[0].Media.DataURL() != img {
 		t.Error("redaction modified the caller's request or response")
 	}
 	if !strings.Contains(a[genai.AttrGenkitInput].AsString(), "describe") {

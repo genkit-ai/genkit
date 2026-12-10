@@ -343,7 +343,7 @@ func TestSkillsToolReadFailureIsRecoverable(t *testing.T) {
 	var errPart *genkit.Part
 	for _, msg := range resp.History() {
 		for _, p := range msg.Content {
-			if p.IsToolError() && p.ToolResponse.Name == SkillToolName {
+			if p.ToolResponse.IsError() && p.ToolResponse.Name == SkillToolName {
 				errPart = p
 			}
 		}

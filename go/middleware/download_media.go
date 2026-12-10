@@ -18,8 +18,6 @@ package middleware
 
 import (
 	"context"
-	"encoding/base64"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -71,7 +69,7 @@ func downloadMedia(ctx context.Context, req *genkit.ModelRequest, maxBytes int64
 			continue
 		}
 		for i, part := range msg.Content {
-			if part == nil || !part.IsMedia() || !strings.HasPrefix(part.Text, "http") || (filter != nil && !filter(part)) {
+			if part == nil || !part.IsMedia() || part.Media == nil || !strings.HasPrefix(part.Media.URL, "http") || (filter != nil && !filter(part)) {
 				continue
 			}
 			inlined, err := fetch(ctx, part, maxBytes)
@@ -85,7 +83,7 @@ func downloadMedia(ctx context.Context, req *genkit.ModelRequest, maxBytes int64
 }
 
 func fetch(ctx context.Context, part *genkit.Part, maxBytes int64) (*genkit.Part, error) {
-	url := part.Text
+	url := part.Media.URL
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "invalid media URL %q: %w", url, err)
@@ -101,7 +99,7 @@ func fetch(ctx context.Context, part *genkit.Part, maxBytes int64) (*genkit.Part
 		return nil, status.Errorf(status.ErrUnknown, "HTTP error downloading media %q: %s: %s", url, resp.Status, body)
 	}
 
-	contentType := part.ContentType
+	contentType := part.Media.ContentType
 	if contentType == "" {
 		contentType = resp.Header.Get("Content-Type")
 	}
@@ -115,5 +113,5 @@ func fetch(ctx context.Context, part *genkit.Part, maxBytes int64) (*genkit.Part
 		return nil, status.Errorf(status.ErrUnknown, "error reading media %q: %w", url, err)
 	}
 
-	return genkit.NewMediaPart(contentType, fmt.Sprintf("data:%s;base64,%s", contentType, base64.StdEncoding.EncodeToString(data))), nil
+	return genkit.NewMediaBytesPart(contentType, data), nil
 }

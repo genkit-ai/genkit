@@ -17,7 +17,6 @@
 package mcp
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -31,13 +30,13 @@ import (
 // Genkit parts, tool responses, and action descriptors.
 const metadataKey = "mcp"
 
-// mediaPart returns a media part with data inlined as a data: URI. A missing
-// MIME type is sniffed from the data, since models reject media without one.
+// mediaPart returns a media part carrying data inline. A missing MIME type is
+// sniffed from the data, since models reject media without one.
 func mediaPart(mimeType string, data []byte) *genkit.Part {
 	if mimeType == "" {
 		mimeType = http.DetectContentType(data)
 	}
-	return genkit.NewMediaPart(mimeType, "data:"+mimeType+";base64,"+base64.StdEncoding.EncodeToString(data))
+	return genkit.NewMediaBytesPart(mimeType, data)
 }
 
 // withMCPMetadata sets the MCP details of p, if there are any, and returns p.
@@ -164,19 +163,21 @@ func partFromResourceContents(rc *sdk.ResourceContents) *genkit.Part {
 // media that is neither an image nor audio.
 func contentFromPart(p *genkit.Part, uri string) (sdk.Content, error) {
 	switch {
-	case p.IsText(), p.IsReasoning():
+	case p.IsText():
 		return &sdk.TextContent{Text: p.Text}, nil
+	case p.IsReasoning():
+		return &sdk.TextContent{Text: p.Reasoning}, nil
 	case p.IsData():
 		b, err := json.Marshal(p.Data)
 		if err != nil {
 			return nil, err
 		}
 		return &sdk.TextContent{Text: string(b)}, nil
-	case p.IsMedia():
-		if !strings.HasPrefix(p.Text, "data:") {
-			return &sdk.ResourceLink{URI: p.Text, Name: p.Text, MIMEType: p.ContentType}, nil
+	case p.IsMedia() && p.Media != nil:
+		if !p.Media.IsInline() {
+			return &sdk.ResourceLink{URI: p.Media.URL, Name: p.Media.URL, MIMEType: p.Media.ContentType}, nil
 		}
-		mimeType, data, err := p.InlineData()
+		mimeType, data, err := p.Media.Bytes()
 		if err != nil {
 			return nil, err
 		}

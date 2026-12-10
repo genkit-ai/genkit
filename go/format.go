@@ -303,16 +303,20 @@ type mediaHandler struct{ baseHandler }
 // ParseMessage returns the first media URL or data URI in msg, or an
 // invalid-output error if msg contains no media part.
 func (m *mediaHandler) ParseMessage(msg *Message) (any, error) {
-	if media := msg.Media(); media != "" {
-		return media, nil
+	if parts := msg.MediaParts(); len(parts) > 0 && parts[0].Media != nil {
+		if media := parts[0].Media.DataURL(); media != "" {
+			return media, nil
+		}
 	}
 	return nil, status.Errorf(status.ErrInvalidOutput, "expected media output, got none")
 }
 
 // ParseChunk returns the chunk's first media URL or data URI, or nil if none.
 func (m *mediaHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
-	if media := chunk.Media(); media != "" {
-		return media, nil
+	if parts := chunk.MediaParts(); len(parts) > 0 && parts[0].Media != nil {
+		if media := parts[0].Media.DataURL(); media != "" {
+			return media, nil
+		}
 	}
 	return nil, nil
 }
