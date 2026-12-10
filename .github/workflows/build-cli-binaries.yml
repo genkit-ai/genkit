@@ -97,11 +97,30 @@ jobs:
             mv dist/bin/genkit "dist/bin/genkit-${{ matrix.target }}"
           fi
       
+      - name: Generate SHA-256 checksum
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ steps.binary.outputs.ext }}
+        run: |
+          set -euo pipefail
+          cd genkit-tools/cli/dist/bin
+          BINARY_FILE="genkit-${TARGET}${EXT}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            HASH=$(sha256sum "$BINARY_FILE" | awk '{print tolower($1)}')
+          else
+            HASH=$(shasum -a 256 "$BINARY_FILE" | awk '{print tolower($1)}')
+          fi
+          printf '%s  %s\n' "$HASH" "$BINARY_FILE" > "${BINARY_FILE}.sha256"
+          cat "${BINARY_FILE}.sha256"
+
       - name: Upload binary artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: genkit-${{ matrix.target }}
-          path: genkit-tools/cli/dist/bin/genkit-${{ matrix.target }}${{ steps.binary.outputs.ext }}
+          path: |
+            genkit-tools/cli/dist/bin/genkit-${{ matrix.target }}${{ steps.binary.outputs.ext }}
+            genkit-tools/cli/dist/bin/genkit-${{ matrix.target }}${{ steps.binary.outputs.ext }}.sha256
           retention-days: 1  # TODO: Consider increasing to 7 days for better debugging capability
 
   test:
@@ -138,6 +157,26 @@ jobs:
         with:
           name: genkit-${{ matrix.target }}
           path: ./
+
+      - name: Verify SHA-256 checksum
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ steps.binary.outputs.ext }}
+        run: |
+          set -euo pipefail
+          BINARY_FILE="genkit-${TARGET}${EXT}"
+          EXPECTED=$(awk '{print tolower($1)}' "${BINARY_FILE}.sha256")
+          if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL=$(sha256sum "$BINARY_FILE" | awk '{print tolower($1)}')
+          else
+            ACTUAL=$(shasum -a 256 "$BINARY_FILE" | awk '{print tolower($1)}')
+          fi
+          if [[ -z "$EXPECTED" || "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "SHA-256 mismatch for ${BINARY_FILE}: expected=${EXPECTED}, actual=${ACTUAL}" >&2
+            exit 1
+          fi
+          echo "Verified SHA-256 for ${BINARY_FILE}: ${ACTUAL}"
       
       - name: Make binary executable (Unix)
         if: runner.os != 'Windows'
