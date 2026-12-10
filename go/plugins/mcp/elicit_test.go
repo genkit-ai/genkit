@@ -26,7 +26,6 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
-	"github.com/genkit-ai/genkit-go/v2/tool"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -105,7 +104,7 @@ func TestElicitationInterruptsOverHTTP(t *testing.T) {
 	defer c.Close()
 
 	_, err = clientTool(t, c, "ask").RunRaw(ctx, map[string]any{})
-	if ok, data := tool.IsInterruptError(err); !ok || data["mcpElicitation"] == nil {
+	if data, ok := genkit.InterruptErrorAs[elicitationInterrupt](err); !ok || data.MCPElicitation == nil {
 		t.Fatalf("RunRaw error = %v, want an elicitation interrupt", err)
 	}
 }

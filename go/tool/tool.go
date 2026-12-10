@@ -218,22 +218,6 @@ func Released(ctx context.Context) bool {
 	return base.ToolReleasedKey.FromContext(ctx)
 }
 
-// IsInterruptError reports whether err is an interrupt raised by a tool call
-// (see [Interrupt]) and returns the interrupt data as a map, nil for a bare
-// interrupt. It is for code that runs a tool outside of [genkit.Generate],
-// such as middleware; inside the loop, interrupts surface through
-// [genkit.ModelResponse.Interrupts].
-func IsInterruptError(err error) (bool, map[string]any) {
-	var ie *base.ToolInterruptError
-	if !errors.As(err, &ie) {
-		return false, nil
-	}
-	// Interrupt normalized the payload when it raised the interrupt;
-	// the conversion here covers an error built with a struct directly.
-	m, _ := base.ObjectPayload(ie.Data, "interrupt data")
-	return true, m
-}
-
 // IsFailError reports whether err, or any error it wraps, was made with
 // [Fail]: an error the loop returns to the model as the tool's response
 // instead of failing the generation. Use it to check in a test that a tool

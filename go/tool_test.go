@@ -29,6 +29,80 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+func TestIsInterruptError(t *testing.T) {
+	withData := &base.ToolInterruptError{Data: map[string]any{"step": 3}}
+	bare := &base.ToolInterruptError{}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"with data", withData, true},
+		{"bare", bare, true},
+		{"wrapped", fmt.Errorf("context: %w", withData), true},
+		{"regular error", errors.New("boom"), false},
+		{"nil", nil, false},
+	} {
+		if got := IsInterruptError(tc.err); got != tc.want {
+			t.Errorf("%s: IsInterruptError() = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestInterruptErrorAs(t *testing.T) {
+	type confirmPayload struct {
+		Reason string `json:"reason"`
+		Step   int    `json:"step"`
+	}
+	type reasonView struct {
+		Reason string `json:"reason"`
+	}
+
+	fromMap := &base.ToolInterruptError{Data: map[string]any{"reason": "approval", "step": 3}}
+	fromStruct := &base.ToolInterruptError{Data: confirmPayload{Reason: "approval", Step: 3}}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"map payload", fromMap},
+		{"struct payload", fromStruct},
+		{"wrapped", fmt.Errorf("hook: %w", fromMap)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := InterruptErrorAs[confirmPayload](tc.err)
+			if !ok || got != (confirmPayload{Reason: "approval", Step: 3}) {
+				t.Errorf("InterruptErrorAs[confirmPayload] = (%+v, %v), want ({approval 3}, true)", got, ok)
+			}
+			view, ok := InterruptErrorAs[reasonView](tc.err)
+			if !ok || view.Reason != "approval" {
+				t.Errorf("InterruptErrorAs[reasonView] = (%+v, %v), want ({approval}, true)", view, ok)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"bare interrupt", &base.ToolInterruptError{}},
+		{"regular error", errors.New("boom")},
+		{"nil", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := InterruptErrorAs[confirmPayload](tc.err); ok || got != (confirmPayload{}) {
+				t.Errorf("InterruptErrorAs = (%+v, %v), want (zero, false)", got, ok)
+			}
+		})
+	}
+
+	t.Run("type mismatch returns false", func(t *testing.T) {
+		if _, ok := InterruptErrorAs[string](fromMap); ok {
+			t.Error("InterruptErrorAs[string] = true, want false")
+		}
+	})
+}
+
 // TestToolDefinition_OutputSchema pins what a tool advertises as its output,
 // to models and on its action (the Dev UI reads the action): the schema of
 // its output type, an explicit override when given, and nothing at all when

@@ -344,7 +344,7 @@ func TestSkillsToolInterruptsPropagate(t *testing.T) {
 	}, func(ctx context.Context, _ *genkit.ToolParams) (*genkit.MultipartToolResponse, error) {
 		return nil, tool.Interrupt(ctx, map[string]any{"reason": "approval"})
 	})
-	if isInterrupt, _ := tool.IsInterruptError(err); !isInterrupt {
+	if !genkit.IsInterruptError(err) {
 		t.Errorf("interrupt was swallowed: err=%v", err)
 	}
 }

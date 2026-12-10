@@ -562,8 +562,8 @@ func toolHandler(t genkit.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 		}
 		resp, err := t.RunRawMultipart(withRequest(ctx, req.Session, req.Params.GetProgressToken()), input)
 		if err != nil {
-			switch ok, _ := tool.IsInterruptError(err); {
-			case ok:
+			switch {
+			case genkit.IsInterruptError(err):
 				err = errors.New("the tool needs input that MCP clients cannot give it yet")
 			case tool.IsFailError(err):
 				// The message the tool wrote for the model, without the

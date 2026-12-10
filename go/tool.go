@@ -214,6 +214,38 @@ type AnyTool interface {
 	toolAction() action.Any
 }
 
+// IsInterruptError reports whether err is an interrupt raised by a tool
+// call (see [github.com/genkit-ai/genkit-go/v2/tool.Interrupt]). It is for
+// code that runs a tool outside of [Generate], such as a WrapTool hook or a
+// transport; inside the loop, interrupts surface through
+// [ModelResponse.Interrupts]. Use [InterruptErrorAs] to decode the interrupt
+// payload.
+func IsInterruptError(err error) bool {
+	var ie *base.ToolInterruptError
+	return errors.As(err, &ie)
+}
+
+// InterruptErrorAs extracts and decodes the payload of an interrupt error
+// raised by [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] into T. It is
+// the error counterpart to [InterruptAs] for code that runs a tool outside of
+// [Generate], such as a WrapTool hook or unit test. Returns the zero value and
+// false if err is not an interrupt, the interrupt carries no data, or the data
+// does not decode into T.
+func InterruptErrorAs[T any](err error) (T, bool) {
+	var zero T
+	var ie *base.ToolInterruptError
+	if !errors.As(err, &ie) || ie.Data == nil {
+		return zero, false
+	}
+	// tool.Interrupt normalized the payload when it raised the interrupt;
+	// ObjectPayload covers an error built with a struct directly.
+	m, convErr := base.ObjectPayload(ie.Data, "interrupt data")
+	if convErr != nil || m == nil {
+		return zero, false
+	}
+	return base.ConvertTo[T](m)
+}
+
 // InterruptAs returns the data an interrupted tool request carries, decoded
 // into T. A tool sends that data with
 // [github.com/genkit-ai/genkit-go/v2/tool.Interrupt]; it is what the tool chose
