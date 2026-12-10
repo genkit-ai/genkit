@@ -1279,6 +1279,29 @@ describe('Vertex AI Gemini', () => {
         });
       }
 
+      it('sends the TTS sampleRate, with or without a mimeType', async () => {
+        for (const audioFormat of [
+          { sampleRate: 48000 },
+          { mimeType: 'audio/wav', sampleRate: 48000 },
+        ]) {
+          mockFetchResponse(defaultApiResponse);
+          const model = defineModel('gemini-3.8-flash-tts', clientOptions);
+          await model.run({
+            messages: [{ role: 'user', content: [{ text: 'Hi' }] }],
+            config: { audioFormat },
+          });
+          const body = JSON.parse(fetchStub.lastCall.args[1].body);
+          assert.deepStrictEqual(body.generationConfig.responseFormat, [
+            {
+              audio: {
+                sampleRate: 48000,
+                ...(audioFormat.mimeType ? { mimeType: 'AUDIO_WAV' } : {}),
+              },
+            },
+          ]);
+        }
+      });
+
       it('maps tools, tool choice and generation config', async () => {
         mockFetchResponse(interactionResponse);
         const model = defineModel(interactionsModel, clientOptions);

@@ -23,6 +23,7 @@ import { TEST_ONLY as COMMON_TEST_ONLY } from '../../src/common/utils.js';
 import {
   TEST_ONLY as EMBEDDER_TEST_ONLY,
   EmbeddingConfigSchema,
+  model as embedderModel,
 } from '../../src/googleai/embedder.js';
 import {
   TEST_ONLY as GEMINI_TEST_ONLY,
@@ -394,15 +395,19 @@ describe('GoogleAI Plugin', () => {
     });
 
     it('should handle names with googleai/ prefix', () => {
-      const embedderName = 'googleai/text-embedding-custom';
-      const embedderRef = googleAI.embedder(embedderName);
-      assert.strictEqual(embedderRef.name, embedderName);
+      const embedderRef = googleAI.embedder('gemini-embedding-custom');
+      assert.strictEqual(embedderRef.name, 'googleai/gemini-embedding-custom');
+      assert.strictEqual(
+        embedderModel('googleai/gemini-embedding-custom').name,
+        'googleai/gemini-embedding-custom'
+      );
     });
 
     it('should handle names with embedders/ prefix', () => {
-      const embedderName = 'embedders/text-embedding-custom';
-      const embedderRef = googleAI.embedder(embedderName);
-      assert.strictEqual(embedderRef.name, 'googleai/text-embedding-custom');
+      assert.strictEqual(
+        embedderModel('embedders/gemini-embedding-custom').name,
+        'googleai/gemini-embedding-custom'
+      );
     });
   });
 

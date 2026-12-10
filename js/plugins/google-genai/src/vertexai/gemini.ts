@@ -573,6 +573,14 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
             'streamed requests.'
         )
         .optional(),
+      sampleRate: z
+        .number()
+        .int()
+        .describe(
+          'Sample rate in Hz: 24000 (the default) or 48000 for audio/wav ' +
+            'and audio/l16; audio/mulaw and audio/alaw are 8000.'
+        )
+        .optional(),
     })
     .passthrough()
     .describe('Format of the generated audio.')
@@ -1041,15 +1049,16 @@ export function listKnownModels(
 }
 
 /**
- * Converts the TTS `audioFormat` config (`{ mimeType: 'audio/mulaw' }`) to
- * the generateContent `responseFormat` (`[{ audio: { mimeType:
- * 'AUDIO_MULAW' } }]`). Returns `undefined` if it isn't set, so the server
- * defaults apply (audio/wav, or audio/l16 when streaming).
+ * Converts the TTS `audioFormat` config (`{ mimeType: 'audio/mulaw' }`,
+ * `{ sampleRate: 48000 }`) to the generateContent `responseFormat` (`[{
+ * audio: { mimeType: 'AUDIO_MULAW' } }]`). Returns `undefined` if it's
+ * empty, so the server defaults apply (audio/wav, or audio/l16 when
+ * streaming, at 24 kHz).
  */
 function toGeminiAudioResponseFormat(
   audioFormat: unknown
 ): Record<string, unknown>[] | undefined {
-  if (!isObject(audioFormat) || typeof audioFormat.mimeType !== 'string') {
+  if (!isObject(audioFormat) || Object.keys(audioFormat).length === 0) {
     return undefined;
   }
   const { mimeType, ...rest } = audioFormat;
@@ -1058,7 +1067,9 @@ function toGeminiAudioResponseFormat(
       audio: {
         ...rest,
         // 'audio/mulaw' -> 'AUDIO_MULAW'; enum values pass through.
-        mimeType: mimeType.toUpperCase().replace('/', '_'),
+        ...(typeof mimeType === 'string'
+          ? { mimeType: mimeType.toUpperCase().replace('/', '_') }
+          : {}),
       },
     },
   ];

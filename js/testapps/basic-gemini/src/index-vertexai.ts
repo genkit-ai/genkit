@@ -220,27 +220,40 @@ ai.defineFlow(
 );
 
 // TTS output formats. audio/wav (default) is a complete WAV file; audio/l16 is
-// raw PCM (24 kHz); audio/mulaw and audio/alaw are telephony formats (8 kHz).
+// raw PCM; audio/mulaw and audio/alaw are telephony formats (8 kHz only).
+// audio/wav and audio/l16 take a sample rate of 24000 (the default) or 48000.
 // Only audio/wav plays in the Dev UI, so the others return their size.
 ai.defineFlow(
   {
     name: 'tts-audio-format',
     inputSchema: z
-      .enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw'])
-      .default('audio/mulaw'),
+      .object({
+        mimeType: z
+          .enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw'])
+          .default('audio/wav'),
+        // Only used for audio/wav and audio/l16 (the telephony formats are
+        // 8 kHz only).
+        sampleRate: z.enum(['24000', '48000']).default('48000'),
+      })
+      .default({ mimeType: 'audio/wav', sampleRate: '48000' }),
     outputSchema: z.object({
       contentType: z.string().optional(),
       bytes: z.number(),
       media: z.string().optional(),
     }),
   },
-  async (mimeType) => {
+  async ({ mimeType, sampleRate }) => {
     const { media } = await ai.generate({
       model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: 'Thank you for calling. Please hold.',
       config: {
         speechConfig: { voiceConfig: { voice: 'Kore' } },
-        audioFormat: { mimeType },
+        audioFormat: {
+          mimeType,
+          ...(mimeType === 'audio/wav' || mimeType === 'audio/l16'
+            ? { sampleRate: Number(sampleRate) }
+            : {}),
+        },
       },
     });
     if (!media) {

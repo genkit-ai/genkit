@@ -118,14 +118,51 @@ describe('googleGenAI plugin', () => {
       );
     });
 
-    it('refuses Gemma and Antigravity on the Gemini platform API', async () => {
+    it('refuses Gemma, Antigravity and transcribe on the Gemini platform API', async () => {
       const ai = genkit({ plugins: [googleGenAI({ enterprise: true })] });
-      for (const name of ['gemma-4-31b-it', 'antigravity-preview-09-2026']) {
+      for (const name of [
+        'gemma-4-31b-it',
+        'antigravity-preview-09-2026',
+        'gemini-3.5-transcribe',
+      ]) {
         await assert.rejects(
           ai.generate({ model: `googlegenai/${name}`, prompt: 'hi' }),
           /needs the Gemini Developer API \(enterprise: false\)/
         );
       }
+    });
+
+    it('refuses lyria-002 on the Gemini Developer API', async () => {
+      const ai = genkit({ plugins: [googleGenAI()] });
+      await assert.rejects(
+        ai.generate({ model: 'googlegenai/lyria-002', prompt: 'hi' }),
+        {
+          status: 'NOT_FOUND',
+          message: /only available on the Gemini platform API/,
+        }
+      );
+    });
+
+    it('refuses platform-only embedders on the Gemini Developer API', async () => {
+      const ai = genkit({ plugins: [googleGenAI()] });
+      for (const name of ['text-embedding-005', 'multimodalembedding@001']) {
+        await assert.rejects(
+          ai.embed({ embedder: `googlegenai/${name}`, content: 'hi' }),
+          {
+            status: 'NOT_FOUND',
+            message: /use googleGenAI\(\{ enterprise: true \}\)/,
+          }
+        );
+      }
+    });
+
+    it('serves gemini-embedding-* on the Gemini Developer API', async () => {
+      const ai = genkit({ plugins: [googleGenAI()] });
+      assert.ok(
+        await ai.registry.lookupAction(
+          '/embedder/googlegenai/gemini-embedding-2'
+        )
+      );
     });
   });
 
@@ -240,9 +277,11 @@ describe('googleGenAI plugin', () => {
 
   describe('googleGenAI.embedder', () => {
     it('names embedders googlegenai/ with the combined config', () => {
-      for (const name of ['gemini-embedding-2', 'text-embedding-005']) {
-        const ref = googleGenAI.embedder(name);
-        assert.strictEqual(ref.name, `googlegenai/${name}`);
+      for (const ref of [
+        googleGenAI.embedder('gemini-embedding-2'),
+        googleGenAI.embedder('text-embedding-005'),
+      ]) {
+        assert.match(ref.name, /^googlegenai\/(gemini|text)-embedding-/);
         assert.strictEqual(ref.configSchema, GoogleGenAIEmbeddingConfigSchema);
       }
       assert.deepStrictEqual(

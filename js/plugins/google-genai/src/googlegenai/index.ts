@@ -175,7 +175,9 @@ function toVertexAIOptions(
 function checkModelBackend(name: string, enterprise: boolean) {
   if (
     !enterprise &&
-    (imagen.isImagenModelName(name) || veo.isVeoModelName(name))
+    (imagen.isImagenModelName(name) ||
+      veo.isVeoModelName(name) ||
+      name === 'lyria-002')
   ) {
     throw new GenkitError({
       status: 'NOT_FOUND',
@@ -187,13 +189,30 @@ function checkModelBackend(name: string, enterprise: boolean) {
   if (
     enterprise &&
     (antigravity.isAntigravityModelName(name) ||
-      googleAIGemini.isGemmaModelName(name))
+      googleAIGemini.isGemmaModelName(name) ||
+      googleAIGemini.isTranscribeModelName(name))
   ) {
     throw new GenkitError({
       status: 'NOT_FOUND',
       message:
         `Model '${name}' isn't available on the Gemini platform API: it ` +
         'needs the Gemini Developer API (enterprise: false).',
+    });
+  }
+}
+
+/**
+ * The Gemini Developer API only has the `gemini-embedding-*` embedders; the
+ * others (e.g. text-embedding-005, multimodalembedding@001) are only on the
+ * Gemini platform API.
+ */
+function checkEmbedderBackend(name: string, enterprise: boolean) {
+  if (!enterprise && !googleAIEmbedder.isEmbedderName(name)) {
+    throw new GenkitError({
+      status: 'NOT_FOUND',
+      message:
+        `Embedder '${name}' is only available on the Gemini platform API: ` +
+        'use googleGenAI({ enterprise: true }).',
     });
   }
 }
@@ -208,6 +227,8 @@ function checkedResolver(
   return async (actionType: ActionType, actionName: string) => {
     if (actionType === 'model' || actionType === 'background-model') {
       checkModelBackend(actionName, enterprise);
+    } else if (actionType === 'embedder') {
+      checkEmbedderBackend(actionName, enterprise);
     }
     return await resolve(actionType, actionName);
   };

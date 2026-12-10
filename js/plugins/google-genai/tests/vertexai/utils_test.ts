@@ -484,6 +484,63 @@ describe('Vertex AI Utils', () => {
       });
     });
 
+    // These use the real GoogleAuth class: with a project from the options
+    // or the environment, nothing calls the network.
+    describe('project or auth options with an API key', () => {
+      it('uses the project on the global location instead of express', async () => {
+        const options = await getDerivedOptions({
+          projectId: 'options-project',
+          apiKey: 'test-api-key',
+        });
+        assert.strictEqual(options.kind, 'global');
+        if (options.kind === 'global') {
+          assert.strictEqual(options.projectId, 'options-project');
+          assert.strictEqual(options.apiKey, 'test-api-key');
+        }
+      });
+
+      it('uses the location from the environment with a project option', async () => {
+        process.env.GOOGLE_CLOUD_LOCATION = 'us-central1';
+        const options = await getDerivedOptions({
+          projectId: 'options-project',
+          apiKey: 'test-api-key',
+        });
+        assert.strictEqual(options.kind, 'regional');
+        if (options.kind === 'regional') {
+          assert.strictEqual(options.location, 'us-central1');
+        }
+      });
+
+      it('uses googleAuth options instead of express', async () => {
+        process.env.GOOGLE_CLOUD_PROJECT = 'env-project';
+        const options = await getDerivedOptions({
+          googleAuth: {
+            scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+          },
+          apiKey: 'test-api-key',
+        });
+        assert.strictEqual(options.kind, 'global');
+        if (options.kind === 'global') {
+          assert.strictEqual(options.projectId, 'env-project');
+        }
+      });
+    });
+
+    describe('empty location environment variables', () => {
+      it('uses global when GCLOUD_LOCATION is empty', async () => {
+        process.env.GOOGLE_CLOUD_PROJECT = 'env-project';
+        process.env.GCLOUD_LOCATION = '';
+        const options = await getDerivedOptions();
+        assert.strictEqual(options.kind, 'global');
+      });
+
+      it('uses global when GCLOUD_LOCATION is empty and a project is set', async () => {
+        process.env.GCLOUD_LOCATION = '';
+        const options = await getDerivedOptions({ projectId: 'p' });
+        assert.strictEqual(options.kind, 'global');
+      });
+    });
+
     describe('Error Scenarios', () => {
       it('should throw error if no options or env vars provide sufficient info', async () => {
         authInstance.getProjectId.resolves(undefined);
