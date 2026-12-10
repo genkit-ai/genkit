@@ -113,7 +113,9 @@ app.use('/api', toNodeHandler(api));
 const webDist = join(process.cwd(), 'web', 'dist');
 if (existsSync(webDist)) {
   app.use(express.static(webDist));
-  app.get('*', (_req, res) => res.sendFile(join(webDist, 'index.html')));
+  app.get('/{*splat}', (_req, res) =>
+    res.sendFile(join(webDist, 'index.html'))
+  );
   logger.info(`Serving web UI from ${webDist}`);
 } else {
   logger.info(

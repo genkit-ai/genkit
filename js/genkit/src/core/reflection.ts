@@ -365,7 +365,7 @@ export class ReflectionServer {
     });
 
     server.post('/api/runAction', async (request, response, next) => {
-      const { key, input, init, context, telemetryLabels } = request.body;
+      const { key, input, init, context, telemetryLabels } = request.body ?? {};
       const { stream } = request.query;
       logger.debug(`Running action \`${key}\` with stream=${stream}...`);
       const abortController = new AbortController();
@@ -500,7 +500,7 @@ export class ReflectionServer {
     });
 
     server.post('/api/cancelAction', async (request, response) => {
-      const { traceId } = request.body;
+      const { traceId } = request.body ?? {};
 
       if (!traceId || typeof traceId !== 'string') {
         response.status(400).json({ error: 'traceId is required' });
@@ -525,7 +525,8 @@ export class ReflectionServer {
     });
 
     server.post('/api/notify', async (request, response) => {
-      const { telemetryServerUrl, reflectionApiSpecVersion } = request.body;
+      const { telemetryServerUrl, reflectionApiSpecVersion } =
+        request.body ?? {};
       if (!process.env.GENKIT_TELEMETRY_SERVER) {
         if (typeof telemetryServerUrl === 'string') {
           setTelemetryServerUrl(telemetryServerUrl);
