@@ -20,7 +20,6 @@ import { Command } from 'commander';
 import {
   addRuntimeCommandOptions,
   filterActions,
-  formatTable,
   parseActionKey,
   parseRuntimeCommandArgs,
   toActionSummary,
@@ -30,6 +29,7 @@ import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
 import {
   addJsonOutputOption,
+  formatTable,
   writeJsonOutput,
   type JsonOutputOptions,
 } from '../../utils/output-format.js';
