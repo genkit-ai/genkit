@@ -210,7 +210,12 @@ function suggestCommands(word: string, candidates: string[]): string[] {
   for (const candidate of candidates) {
     const candidateLower = candidate.toLowerCase();
     const isPrefix = lower.length >= 2 && candidateLower.startsWith(lower);
-    const dist = isPrefix ? 1 : editDistance(lower, candidateLower);
+    const dist =
+      candidateLower === lower
+        ? 0
+        : isPrefix
+          ? 1
+          : editDistance(lower, candidateLower);
     const maxLen = Math.max(lower.length, candidateLower.length);
     const threshold = Math.min(3, Math.max(1, Math.floor(maxLen * 0.4)));
     if (!isPrefix && dist > threshold) continue;

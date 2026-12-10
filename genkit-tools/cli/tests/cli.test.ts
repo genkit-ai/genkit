@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -386,7 +387,7 @@ describe('startCLI', () => {
 
     await expect(startCLI()).rejects.toThrow('process.exit');
 
-    const lines = stdout.split('\n');
+    const lines = stripVTControlCharacters(stdout).split('\n');
     expect({
       tagline: lines[0],
       headings: lines.filter((line) => /^[A-Z][A-Z ]+$/.test(line)),

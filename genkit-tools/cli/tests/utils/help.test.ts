@@ -381,6 +381,17 @@ describe('formatUnknownCommand', () => {
     );
   });
 
+  it('prefers an exact case-insensitive match over longer prefix matches', () => {
+    const root = createConfiguredProgram({ hasColors: false });
+    root.command('start').description('Start dev mode');
+    root.command('start:flutter').description('Start Flutter dev mode');
+    applyHelpConfig(root);
+
+    const output = formatUnknownCommand(root, 'START');
+
+    expect(output).toContain('Did you mean this?\n  start\n\nUSAGE');
+  });
+
   it('omits suggestions when no visible command is close', () => {
     const root = createConfiguredProgram({ hasColors: false });
     const trace = root.command('trace').description('Inspect traces');
