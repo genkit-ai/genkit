@@ -341,8 +341,8 @@ func TestMiddlewarePreservesTextPartMetadata(t *testing.T) {
 		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true},
 	}, func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		part := genkit.NewTextPart("just prose, no UI")
-		part.ContentType = "application/json"
-		part.Metadata = map[string]any{"signature": sig}
+		part.Signature = sig
+		part.Metadata = map[string]any{"custom": "keep"}
 		return &genkit.ModelResponse{Request: req, Message: genkit.NewMessage(genkit.RoleModel, nil, part)}, nil
 	})
 	genkit.RegisterAction(r, m)
@@ -356,11 +356,11 @@ func TestMiddlewarePreservesTextPartMetadata(t *testing.T) {
 		t.Fatalf("got %d parts, want 1", len(resp.Message.Content))
 	}
 	p := resp.Message.Content[0]
-	if p.Metadata == nil || p.Metadata["signature"] != sig {
-		t.Errorf("thought signature dropped: metadata=%v", p.Metadata)
+	if p.Signature != sig {
+		t.Errorf("thought signature dropped: got %q, want %q", p.Signature, sig)
 	}
-	if p.ContentType != "application/json" {
-		t.Errorf("content type = %q, want application/json (not re-typed)", p.ContentType)
+	if p.Metadata == nil || p.Metadata["custom"] != "keep" {
+		t.Errorf("metadata dropped: %v", p.Metadata)
 	}
 }
 
@@ -376,7 +376,7 @@ func TestTransformResponseKeepsRebuiltPartMetadata(t *testing.T) {
 		`[{"createSurface":{"surfaceId":"SURFACE_ID","catalogId":"` + catalog.ID + `"}},` +
 		`{"updateComponents":{"surfaceId":"SURFACE_ID","components":[{"id":"root","component":"Text","text":"hi"}]}}]` +
 		"\n```\nRun `ls`")
-	part.Metadata = map[string]any{"signature": sig}
+	part.Signature = sig
 	resp := &genkit.ModelResponse{Message: genkit.NewMessage(genkit.RoleModel, nil, part)}
 
 	out, err := transformResponse(resp, catalog, ValidateStrict, DefaultVersion, func() string { return "s1" })
@@ -389,7 +389,7 @@ func TestTransformResponseKeepsRebuiltPartMetadata(t *testing.T) {
 		t.Fatalf("got %d envelopes, want 2; content=%v", n, content)
 	}
 	last := content[len(content)-1]
-	if !last.IsText() || last.Text != "" || last.Metadata["signature"] != sig {
+	if !last.IsText() || last.Text != "" || last.Signature != sig {
 		t.Errorf("last part = %+v, want an empty text part with signature %q; content=%v", last, sig, content)
 	}
 	var text strings.Builder

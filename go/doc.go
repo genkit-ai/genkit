@@ -253,15 +253,15 @@ constructors:
 
 	userMsg := genkit.NewUserMessage(
 		genkit.NewTextPart("What's in this image?"),
-		genkit.NewMediaPart("image/png", base64ImageData),
+		genkit.NewMediaBytesPart("image/png", imageBytes),
 	)
 
 Message constructors: [NewUserTextMessage], [NewUserMessage],
 [NewModelTextMessage], [NewModelMessage], [NewSystemTextMessage],
 [NewSystemMessage], [NewMessage], [NewTextMessage].
 
-Part constructors: [NewTextPart], [NewMediaPart], [NewDataPart],
-[NewResourcePart], [NewToolRequestPart], [NewToolResponsePart],
+Part constructors: [NewTextPart], [NewMediaPart], [NewMediaBytesPart],
+[NewDataPart], [NewResourcePart], [NewToolRequestPart], [NewToolResponsePart],
 [NewReasoningPart], [NewCustomPart].
 
 # Generation Options

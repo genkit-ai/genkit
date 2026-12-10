@@ -226,7 +226,7 @@ func wantMedia(t *testing.T, resp *genkit.ModelResponse, prefix string) {
 		t.Fatal("the response carries no message")
 	}
 	for _, p := range resp.Message.Content {
-		if p.IsMedia() && strings.HasPrefix(p.ContentType, prefix) && p.Text != "" {
+		if p.IsMedia() && p.Media != nil && strings.HasPrefix(p.Media.ContentType, prefix) && (p.Media.URL != "" || len(p.Media.Data) > 0) {
 			return
 		}
 	}

@@ -113,7 +113,7 @@ func foldToolContent(msgs []*genkit.Message, media bool) []*genkit.Message {
 				case c.IsMedia() && media:
 					toolMediaParts = append(toolMediaParts, c)
 				case c.IsMedia():
-					ct := c.ContentType
+					ct := c.Media.EffectiveContentType()
 					if ct == "" {
 						ct = "media"
 					}

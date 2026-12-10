@@ -1506,8 +1506,8 @@ func truncateToolResponse(tr *genkit.ToolResponse, limit int, mode string) *genk
 	for i, p := range tr.Content {
 		contentLengths[i] = estimatePartChars(p)
 		rawLengths[i] = contentLengths[i]
-		if p.IsMedia() && p.Text != "" {
-			rawLengths[i] = charLen(p.Text)
+		if p.IsMedia() && p.Media != nil && (p.Media.URL != "" || p.Media.Data != nil) {
+			rawLengths[i] = charLen(p.Media.DataURL())
 		}
 		contentTotal += contentLengths[i]
 		rawTotal += rawLengths[i]
@@ -1534,16 +1534,22 @@ func truncateToolResponse(tr *genkit.ToolResponse, limit int, mode string) *genk
 	for i, p := range tr.Content {
 		partLen := contentLengths[i]
 		isText := p.IsText() || p.IsReasoning()
+		var partText string
+		if p.IsText() {
+			partText = p.Text
+		} else if p.IsReasoning() {
+			partText = p.Reasoning
+		}
 		sepCost := 0
-		if isText && p.Text != "" && len(segments) > 0 {
+		if isText && partText != "" && len(segments) > 0 {
 			sepCost = 2
 		}
 		if partLen+sepCost <= remaining {
 			if !isText {
 				keptContent = append(keptContent, p)
 				remaining -= partLen
-			} else if p.Text != "" {
-				segments = append(segments, p.Text)
+			} else if partText != "" {
+				segments = append(segments, partText)
 				remaining -= partLen + sepCost
 			}
 			keptChars += rawLengths[i]
@@ -1554,7 +1560,7 @@ func truncateToolResponse(tr *genkit.ToolResponse, limit int, mode string) *genk
 		if len(segments) > 0 {
 			overflowSepCost = 2
 		}
-		if p.IsMedia() && p.Text != "" {
+		if p.IsMedia() && p.Media != nil && (p.Media.URL != "" || p.Media.Data != nil) {
 			descriptor := mediaDescriptor(p, true)
 			if overflowSepCost+charLen(descriptor) <= remaining {
 				segments = append(segments, descriptor)
@@ -1965,8 +1971,8 @@ func renderPart(p *genkit.Part) string {
 		return "[other content]"
 	case p.IsText() && p.Text != "":
 		return p.Text
-	case p.IsReasoning() && p.Text != "":
-		return "[Reasoning: " + p.Text + "]"
+	case p.IsReasoning() && p.Reasoning != "":
+		return "[Reasoning: " + p.Reasoning + "]"
 	case p.IsMedia():
 		return mediaDescriptor(p, false)
 	case p.IsToolRequest() && p.ToolRequest != nil:
@@ -2012,19 +2018,22 @@ func capSummarizerConversation(conversation string) string {
 // data URI when missing, and its URL unless it is a data URI or compact is
 // set.
 func mediaDescriptor(p *genkit.Part, compact bool) string {
-	url := p.Text
-	isDataURI := strings.HasPrefix(url, "data:")
-	contentType := p.ContentType
-	if contentType == "" && isDataURI {
-		if sep := strings.IndexAny(url, ";,"); sep > 5 {
-			contentType = strings.TrimSpace(url[5:sep])
+	var url string
+	var isInline bool
+	var contentType string
+	if p.Media != nil {
+		url = p.Media.URL
+		isInline = p.Media.IsInline()
+		contentType = p.Media.EffectiveContentType()
+		if sep := strings.IndexByte(contentType, ';'); sep >= 0 {
+			contentType = strings.TrimSpace(contentType[:sep])
 		}
 	}
 	switch {
-	case isDataURI || compact:
+	case isInline || compact:
 		if contentType == "" {
 			contentType = "media"
-			if isDataURI {
+			if isInline {
 				contentType = "data"
 			}
 		}
@@ -2042,8 +2051,10 @@ func toolContentPartText(p *genkit.Part) string {
 	switch {
 	case p == nil:
 		return ""
-	case p.IsText(), p.IsReasoning():
+	case p.IsText():
 		return p.Text
+	case p.IsReasoning():
+		return p.Reasoning
 	case p.IsData() && p.Data != nil:
 		return stringifyOutput(p.Data)
 	case p.IsCustom() && p.Custom != nil:
@@ -2063,19 +2074,21 @@ func estimatePartChars(p *genkit.Part) int {
 	switch {
 	case p == nil:
 		return 0
-	case p.IsText(), p.IsReasoning():
+	case p.IsText():
 		return charLen(p.Text)
+	case p.IsReasoning():
+		return charLen(p.Reasoning)
 	case p.IsData() && p.Data != nil:
 		return charLen(stringifyOutput(p.Data))
 	case p.IsCustom() && p.Custom != nil:
 		return charLen(stringifyOutput(p.Custom))
 	case p.IsResource() && p.Resource != nil:
 		return charLen(stringifyOutput(p.Resource))
-	case p.IsMedia() && p.Text != "":
-		if strings.HasPrefix(p.Text, "data:") {
+	case p.IsMedia() && p.Media != nil && (p.Media.URL != "" || p.Media.Data != nil):
+		if p.Media.IsInline() {
 			return dataURIApproxChars
 		}
-		return charLen(p.Text)
+		return charLen(p.Media.URL)
 	case p.IsToolRequest() && p.ToolRequest != nil:
 		return charLen(stringifyOutput(p.ToolRequest))
 	case p.IsToolResponse() && p.ToolResponse != nil:

@@ -74,12 +74,15 @@ func TestFromInteractionToolCall(t *testing.T) {
 	if len(content) != 3 {
 		t.Fatalf("len(content) = %d, want 3: %v", len(content), content)
 	}
-	if !content[0].IsReasoning() || content[0].Text != "Use the tool." || content[0].Metadata["signature"] != "c2ln" {
+	if !content[0].IsReasoning() || content[0].Reasoning != "Use the tool." || content[0].Signature != "c2ln" {
 		t.Errorf("content[0] = %+v, want reasoning with its signature", content[0])
 	}
-	step, _ := content[1].Custom[interactionStepKey].(map[string]any)
+	if !content[1].IsToolRequest() || !content[1].IsProviderExecuted() || content[1].ToolRequest.Name != "google_search" {
+		t.Errorf("content[1] = %+v, want provider-executed google_search tool request", content[1])
+	}
+	step, _ := content[1].Metadata[interactionStepKey].(map[string]any)
 	if step["type"] != "google_search_call" || step["signature"] != "c2lnMg==" {
-		t.Errorf("content[1].Custom = %v, want the google_search_call step", content[1].Custom)
+		t.Errorf("content[1].Metadata = %v, want the google_search_call step", content[1].Metadata)
 	}
 	tr := content[2].ToolRequest
 	if tr == nil || tr.Name != "get_weather" || tr.Ref != "call_1" {

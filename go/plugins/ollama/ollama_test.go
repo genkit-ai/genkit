@@ -807,7 +807,7 @@ func TestTranslateChatResponse(t *testing.T) {
 				Message: &genkit.Message{
 					Role: genkit.RoleModel,
 					Content: []*genkit.Part{
-						genkit.NewReasoningPart("I should say hello", nil),
+						genkit.NewReasoningPart("I should say hello", ""),
 						genkit.NewTextPart("Hello"),
 					},
 				},
@@ -822,7 +822,7 @@ func TestTranslateChatResponse(t *testing.T) {
 				Message: &genkit.Message{
 					Role: genkit.RoleModel,
 					Content: []*genkit.Part{
-						genkit.NewReasoningPart("I should say hello", nil),
+						genkit.NewReasoningPart("I should say hello", ""),
 						genkit.NewTextPart("Hello"),
 					},
 				},
@@ -851,7 +851,7 @@ func TestTranslateChatResponse(t *testing.T) {
 				Message: &genkit.Message{
 					Role: genkit.RoleModel,
 					Content: []*genkit.Part{
-						genkit.NewReasoningPart("I am thinking", nil),
+						genkit.NewReasoningPart("I am thinking", ""),
 						genkit.NewTextPart("Hello"),
 					},
 				},
@@ -866,7 +866,7 @@ func TestTranslateChatResponse(t *testing.T) {
 				Message: &genkit.Message{
 					Role: genkit.RoleModel,
 					Content: []*genkit.Part{
-						genkit.NewReasoningPart("First\n\nSecond", nil),
+						genkit.NewReasoningPart("First\n\nSecond", ""),
 						genkit.NewTextPart("Hello"),
 					},
 				},
@@ -881,7 +881,7 @@ func TestTranslateChatResponse(t *testing.T) {
 				Message: &genkit.Message{
 					Role: genkit.RoleModel,
 					Content: []*genkit.Part{
-						genkit.NewReasoningPart("Just thinking", nil),
+						genkit.NewReasoningPart("Just thinking", ""),
 					},
 				},
 			},

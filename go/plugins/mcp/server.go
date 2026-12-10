@@ -851,11 +851,7 @@ func (s *Server) addResource(r *genkit.Resource) error {
 func resourceContents(uri string, p *genkit.Part) (*sdk.ResourceContents, error) {
 	switch {
 	case p.IsText():
-		mimeType := p.ContentType
-		if mimeType == "" || mimeType == "plain/text" {
-			mimeType = "text/plain"
-		}
-		return &sdk.ResourceContents{URI: uri, MIMEType: mimeType, Text: p.Text}, nil
+		return &sdk.ResourceContents{URI: uri, MIMEType: "text/plain", Text: p.Text}, nil
 	case p.IsData():
 		b, err := json.Marshal(p.Data)
 		if err != nil {

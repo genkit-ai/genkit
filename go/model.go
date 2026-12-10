@@ -131,6 +131,22 @@ func reportUsage() modelMiddleware {
 	}
 }
 
+// stampMessageModel stamps the model's action name on the response message when
+// the plugin did not set one, so downstream plugins can detect cross-provider
+// history when replaying reasoning, thought signatures, and server-executed
+// tool parts.
+func stampMessageModel(model string) modelMiddleware {
+	return func(fn modelFunc) modelFunc {
+		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			resp, err := fn(ctx, req, cb)
+			if resp != nil && resp.Message != nil && resp.Message.Model == "" {
+				resp.Message.Model = model
+			}
+			return resp, err
+		}
+	}
+}
+
 // fillRequest sets the response's Request, when the model left it unset, to
 // the request the model action received. Generate wraps the model action with
 // it, outside the wrappers that rewrite the request (a simulated system
@@ -255,20 +271,16 @@ func renamePartsTools(parts []*Part, names map[string]string) ([]*Part, bool) {
 	for i, p := range parts {
 		var renamed *Part
 		switch {
-		case p == nil:
+		case p == nil || p.IsProviderExecuted():
 		case p.ToolRequest != nil:
 			if n, ok := names[p.ToolRequest.Name]; ok {
-				tr := *p.ToolRequest
-				tr.Name = n
 				renamed = p.Clone()
-				renamed.ToolRequest = &tr
+				renamed.ToolRequest.Name = n
 			}
 		case p.ToolResponse != nil:
 			if n, ok := names[p.ToolResponse.Name]; ok {
-				tr := *p.ToolResponse
-				tr.Name = n
 				renamed = p.Clone()
-				renamed.ToolResponse = &tr
+				renamed.ToolResponse.Name = n
 			}
 		}
 		if renamed == nil {
@@ -327,7 +339,7 @@ func countInputCharacters(req *ModelRequest) int {
 			continue
 		}
 		for _, part := range msg.Content {
-			if part != nil && part.Text != "" {
+			if part.IsText() && part.Text != "" {
 				total += len(part.Text)
 			}
 		}
@@ -358,7 +370,7 @@ func countOutputCharacters(resp *ModelResponse) int {
 
 	total := 0
 	for _, part := range resp.Message.Content {
-		if part != nil && part.Text != "" {
+		if part.IsText() && part.Text != "" {
 			total += len(part.Text)
 		}
 	}

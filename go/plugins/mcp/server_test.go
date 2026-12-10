@@ -175,7 +175,7 @@ func TestServerTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Content) != 2 || resp.Content[0].Text != "a drawing" || resp.Content[1].ContentType != "image/png" {
+	if len(resp.Content) != 2 || resp.Content[0].Text != "a drawing" || resp.Content[1].Media == nil || resp.Content[1].Media.ContentType != "image/png" {
 		t.Errorf("draw = %v, want text and an image", resp.Content)
 	}
 

@@ -56,7 +56,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
@@ -174,15 +173,18 @@ func DefineAnimate(g *genkit.Genkit) {
 				return nil, fmt.Errorf("could not generate the video: %w", op.Error)
 			}
 
-			uri := op.Output.Media()
-			data, err := decodeVideo(uri)
+			mediaParts := op.Output.MediaParts()
+			if len(mediaParts) == 0 {
+				return nil, status.Errorf(status.ErrInternal, "the operation finished with no video")
+			}
+			_, data, err := mediaParts[0].Media.Bytes()
 			if err != nil {
-				return nil, err
+				return nil, status.Errorf(status.ErrInternal, "could not read inline video: %w", err)
 			}
 			if err := os.WriteFile(videoPath, data, 0o644); err != nil {
 				return nil, status.Errorf(status.ErrInternal, "could not write %s: %w", videoPath, err)
 			}
-			return &Video{Video: uri, Path: videoPath}, nil
+			return &Video{Video: mediaParts[0].Media.DataURL(), Path: videoPath}, nil
 		},
 	)
 }
@@ -221,19 +223,4 @@ func readImage(ctx context.Context) (string, error) {
 		}
 		return fmt.Sprintf("data:%s;base64,%s", imageType, base64.StdEncoding.EncodeToString(data)), nil
 	})
-}
-
-// decodeVideo reads the bytes out of the data: URI the plugin builds from the
-// video Vertex AI returns inline. A config with OutputGCSURI gets a gs:// URI
-// instead, which a Cloud Storage client would read.
-func decodeVideo(uri string) ([]byte, error) {
-	encoded, ok := strings.CutPrefix(uri, "data:"+videoType+";base64,")
-	if !ok {
-		return nil, status.Errorf(status.ErrInternal, "the operation finished with no inline video (got %.40q)", uri)
-	}
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return nil, status.Errorf(status.ErrInternal, "could not decode the video: %w", err)
-	}
-	return data, nil
 }

@@ -53,7 +53,7 @@ func MapPart(part *genkit.Part) map[string]any {
 	case part.IsText():
 		return map[string]any{"type": "text", "content": part.Text}
 	case part.IsReasoning():
-		return map[string]any{"type": "reasoning", "content": part.Text}
+		return map[string]any{"type": "reasoning", "content": part.Reasoning}
 	case part.IsToolRequest():
 		tr := part.ToolRequest
 		if tr == nil {
@@ -96,8 +96,22 @@ func MapPart(part *genkit.Part) map[string]any {
 // batch. The blob part carries the decoded size instead of "content", which
 // keeps it a valid spec GenericPart.
 func mapMediaPart(part *genkit.Part) map[string]any {
-	url := part.Text
-	mimeType := part.ContentType
+	if part.Media == nil {
+		return map[string]any{"type": "uri", "modality": "document", "uri": ""}
+	}
+	mimeType := part.Media.EffectiveContentType()
+	if part.Media.Data != nil {
+		m := map[string]any{
+			"type":       "blob",
+			"modality":   mediaModality(mimeType),
+			"size_bytes": len(part.Media.Data),
+		}
+		if mimeType != "" {
+			m["mime_type"] = mimeType
+		}
+		return m
+	}
+	url := part.Media.URL
 	if rest, ok := strings.CutPrefix(url, "data:"); ok {
 		header, payload, _ := strings.Cut(rest, ",")
 		if mimeType == "" {
@@ -187,15 +201,20 @@ func RedactMessage(m *genkit.Message) (*genkit.Message, bool) {
 	for i, p := range m.Content {
 		var redacted string
 		ok := false
-		if p != nil && p.IsMedia() {
-			redacted, ok = RedactDataURI(p.Text)
+		if p != nil && p.IsMedia() && p.Media != nil {
+			if p.Media.Data != nil {
+				redacted = fmt.Sprintf("data:%s;base64,[%d bytes omitted]", p.Media.ContentType, len(p.Media.Data))
+				ok = true
+			} else {
+				redacted, ok = RedactDataURI(p.Media.URL)
+			}
 		}
 		if ok && parts == nil {
 			parts = append(make([]*genkit.Part, 0, len(m.Content)), m.Content[:i]...)
 		}
 		if ok {
 			cp := *p
-			cp.Text = redacted
+			cp.Media = &genkit.Media{ContentType: p.Media.ContentType, URL: redacted}
 			parts = append(parts, &cp)
 		} else if parts != nil {
 			parts = append(parts, p)

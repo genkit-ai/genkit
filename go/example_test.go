@@ -419,7 +419,7 @@ func ExampleNewMediaPart() {
 	part := genkit.NewMediaPart("image/png", imageData)
 
 	fmt.Println("Is media:", part.IsMedia())
-	fmt.Println("Content type:", part.ContentType)
+	fmt.Println("Content type:", part.Media.ContentType)
 	// Output:
 	// Is media: true
 	// Content type: image/png

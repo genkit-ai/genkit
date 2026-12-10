@@ -148,6 +148,10 @@ func errUnsupportedInteractionsField(field string) error {
 // model request, along with the per-request SDK options. cfg is the request's
 // own copy of its config and is read, never amended.
 func toInteractionRequest(model string, input *genkit.ModelRequest, cfg *genai.GenerateContentConfig) (*gi.CreateModelInteraction, []operations.Option, error) {
+	return toInteractionRequestForProvider("", model, input, cfg)
+}
+
+func toInteractionRequestForProvider(provider, model string, input *genkit.ModelRequest, cfg *genai.GenerateContentConfig) (*gi.CreateModelInteraction, []operations.Option, error) {
 	if field := unsupportedInteractionsField(cfg); field != "" {
 		return nil, nil, errUnsupportedInteractionsField(field)
 	}
@@ -181,7 +185,7 @@ func toInteractionRequest(model string, input *genkit.ModelRequest, cfg *genai.G
 		req.SystemInstruction = &system
 	}
 
-	steps, err := toInteractionSteps(msgs)
+	steps, err := toInteractionStepsForProvider(msgs, provider)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -284,12 +288,17 @@ func interactionSystemInstruction(msgs []*genkit.Message) (string, error) {
 // server-side tool steps each become a step of their own, at the position
 // they hold in the message.
 func toInteractionSteps(msgs []*genkit.Message) ([]gi.Step, error) {
+	return toInteractionStepsForProvider(msgs, "")
+}
+
+func toInteractionStepsForProvider(msgs []*genkit.Message, provider string) ([]gi.Step, error) {
 	var steps []gi.Step
 	var execIDs codeExecutionIDs
 	for _, m := range msgs {
 		if m == nil || m.Role == genkit.RoleSystem {
 			continue
 		}
+		sameProvider := sameGeminiProvider(m.Model, provider)
 		var content []gi.Content
 		flush := func() {
 			if len(content) == 0 {
@@ -306,7 +315,7 @@ func toInteractionSteps(msgs []*genkit.Message) ([]gi.Step, error) {
 			if p == nil {
 				continue
 			}
-			step, ok, err := toInteractionStep(p, &execIDs)
+			step, ok, err := toInteractionStep(p, &execIDs, sameProvider)
 			if err != nil {
 				return nil, err
 			}
@@ -353,20 +362,53 @@ func (c *codeExecutionIDs) result() string {
 
 // toInteractionStep converts a part that stands as a step of its own. It
 // reports false for parts that are content within a user or model step.
-func toInteractionStep(p *genkit.Part, execIDs *codeExecutionIDs) (gi.Step, bool, error) {
+func toInteractionStep(p *genkit.Part, execIDs *codeExecutionIDs, sameProvider bool) (gi.Step, bool, error) {
 	switch {
 	case p.IsReasoning():
 		ts := gi.ThoughtStep{}
-		if p.Text != "" {
-			ts.Summary = []gi.ThoughtSummaryContent{gi.NewThoughtSummaryContent(gi.TextContent{Text: p.Text})}
+		if p.Reasoning != "" {
+			ts.Summary = []gi.ThoughtSummaryContent{gi.NewThoughtSummaryContent(gi.TextContent{Text: p.Reasoning})}
 		}
-		if sig := interactionSignature(p.Metadata); sig != "" {
-			ts.Signature = &sig
+		if sameProvider {
+			if sig := interactionSignature(p); sig != "" {
+				ts.Signature = &sig
+			}
 		}
 		if ts.Summary == nil && ts.Signature == nil {
 			return gi.Step{}, false, nil
 		}
 		return gi.NewStep(ts), true, nil
+
+	case p.IsProviderExecuted():
+		if !sameProvider {
+			return gi.Step{}, false, nil
+		}
+		if p.Metadata != nil {
+			if raw, ok := p.Metadata[interactionStepKey]; ok {
+				b, err := json.Marshal(raw)
+				if err != nil {
+					return gi.Step{}, false, status.Errorf(status.ErrInvalidArgument, "encoding an interaction step: %v", err)
+				}
+				return gi.NewStepUnknown(b), true, nil
+			}
+		}
+		if ec := ToExecutableCode(p); ec != nil {
+			args := gi.CodeExecutionCallArguments{Code: &ec.Code}
+			if ec.Language != "" {
+				lang := gi.Language(strings.ToLower(ec.Language))
+				args.Language = &lang
+			}
+			return gi.NewStep(gi.CodeExecutionCallStep{ID: execIDs.call(), Arguments: args}), true, nil
+		}
+		if cr := ToCodeExecutionResult(p); cr != nil {
+			r := gi.CodeExecutionResultStep{CallID: execIDs.result(), Result: gi.NewCodeExecutionResultStepResult(cr.Output)}
+			if cr.Outcome != "" && cr.Outcome != string(genai.OutcomeOK) {
+				isErr := true
+				r.IsError = &isErr
+			}
+			return gi.NewStep(r), true, nil
+		}
+		return gi.Step{}, false, nil
 
 	case p.IsToolRequest():
 		tr := p.ToolRequest
@@ -393,11 +435,12 @@ func toInteractionStep(p *genkit.Part, execIDs *codeExecutionIDs) (gi.Step, bool
 		return gi.NewStep(step), true, nil
 
 	case p.IsCustom():
+		if !sameProvider {
+			return gi.Step{}, false, nil
+		}
 		raw, ok := p.Custom[interactionStepKey]
 		if !ok {
-			// Code execution from a generateContent model, such as a
-			// session from before the model moved to the Interactions
-			// API, is rebuilt as the steps the Interactions API uses.
+			// Legacy custom code execution parts from persisted sessions.
 			if ec := ToExecutableCode(p); ec != nil {
 				args := gi.CodeExecutionCallArguments{Code: &ec.Code}
 				if ec.Language != "" {
@@ -524,8 +567,9 @@ func toInteractionContent(p *genkit.Part) (gi.Content, bool, error) {
 	case p.IsMedia(), p.IsData():
 		c, err := toInteractionMedia(p)
 		return c, err == nil, err
-	case p.IsReasoning():
-		// A reasoning part with neither text nor a signature carries nothing.
+	case p.IsReasoning(), p.IsProviderExecuted(), p.IsCustom():
+		// Reasoning parts with neither text nor signature and skipped
+		// provider-executed/foreign custom parts carry no content block.
 		return gi.Content{}, false, nil
 	}
 	return gi.Content{}, false, status.Errorf(status.ErrInvalidArgument, "unknown part kind %d in the request", p.Kind)
@@ -535,22 +579,24 @@ func toInteractionContent(p *genkit.Part) (gi.Content, bool, error) {
 var youTubeHosts = []string{"www.youtube.com", "youtube.com", "youtu.be"}
 
 // toInteractionMedia converts a media part into the content block for its
-// media type: inline data for a data URL, a URI otherwise.
+// media type: inline data for inline bytes or a data URL, a URI otherwise.
 func toInteractionMedia(p *genkit.Part) (gi.Content, error) {
-	contentType := p.ContentType
+	var contentType string
 	var data, uri *string
-	if p.IsData() || strings.HasPrefix(p.Text, "data:") {
+	if p.IsData() || (p.IsMedia() && p.Media != nil && p.Media.IsInline()) {
 		ct, b, err := p.InlineData()
 		if err != nil {
 			return gi.Content{}, err
 		}
-		if contentType == "" {
-			contentType = ct
-		}
+		contentType = ct
 		s := base64.StdEncoding.EncodeToString(b)
 		data = &s
 	} else {
-		u := p.Text
+		if p.Media == nil {
+			return gi.Content{}, status.Errorf(status.ErrInvalidArgument, "media part has no media")
+		}
+		contentType = p.Media.ContentType
+		u := p.Media.URL
 		uri = &u
 		if contentType == "" {
 			if pu, err := url.Parse(u); err == nil && slices.Contains(youTubeHosts, pu.Hostname()) {
@@ -559,7 +605,11 @@ func toInteractionMedia(p *genkit.Part) (gi.Content, error) {
 		}
 	}
 	if contentType == "" {
-		return gi.Content{}, status.Errorf(status.ErrInvalidArgument, "media part %q has no content type", truncate(p.Text, 64))
+		var label string
+		if p.Media != nil {
+			label = p.Media.URL
+		}
+		return gi.Content{}, status.Errorf(status.ErrInvalidArgument, "media part %q has no content type", truncate(label, 64))
 	}
 
 	switch {
@@ -591,12 +641,16 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// interactionSignature returns the thought signature in a part's metadata, as
-// the string the Interactions API takes. The generateContent path keeps the
-// signature as bytes, which JSON turns into a base64 string, so both forms
-// are read.
-func interactionSignature(metadata map[string]any) string {
-	switch sig := metadata["signature"].(type) {
+// interactionSignature returns the thought signature of p as the string the
+// Interactions API takes, falling back to legacy Metadata["signature"].
+func interactionSignature(p *genkit.Part) string {
+	if p.Signature != "" {
+		return p.Signature
+	}
+	if p.Metadata == nil {
+		return ""
+	}
+	switch sig := p.Metadata["signature"].(type) {
 	case string:
 		return sig
 	case []byte:

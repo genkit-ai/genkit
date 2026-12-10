@@ -554,11 +554,8 @@ resp, err := genkit.Generate(ctx, g,
     genkit.WithPrompt("Create a picture of a futuristic city and describe it"),
 )
 
-for _, part := range resp.Message.Content {
-    if part.IsMedia() {
-        fmt.Printf("Generated image: %s\n", part.ContentType)
-        // Access data via part.Text (data URI) or helper functions
-    }
+for _, part := range resp.MediaParts() {
+    fmt.Printf("Generated image: %s (%d bytes)\n", part.Media.ContentType, len(part.Media.Data))
 }
 ```
 
@@ -774,19 +771,14 @@ resp, err := genkit.Generate(ctx, g,
 )
 
 // Audio-only TTS responses usually have no text output.
-audio := resp.Media()
+audioParts := resp.MediaParts()
+contentType, pcmBytes, err := audioParts[0].Media.Bytes()
 ```
 
 For conversational Gemini models that can produce multiple modalities, set
 `ResponseModalities: []string{"AUDIO"}`. For dedicated `*-tts` models, configure
 the voice with `SpeechConfig`; the model already produces audio.
 
-The returned `audio` value may look like:
-
-```text
-data:audio/L16;codec=pcm;rate=24000;base64,...
-```
-
-To write a playable file, strip the `data:` prefix, decode the base64 payload,
-and wrap the raw PCM bytes in a WAV container using the sample rate from the
-media type, 24000 Hz above.
+`contentType` may look like `audio/L16;codec=pcm;rate=24000`, and `pcmBytes`
+holds the raw PCM bytes ready to wrap in a WAV container using the sample rate
+from the media type, 24000 Hz above.

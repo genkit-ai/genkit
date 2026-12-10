@@ -375,8 +375,9 @@ func partsForTextPart(src *genkit.Part, segments []segment) (parts []*genkit.Par
 	if len(segments) == 1 && !segments[0].isEnvelope && segments[0].prose == src.Text {
 		return []*genkit.Part{src}, nil
 	}
-	if len(src.Metadata) > 0 {
+	if len(src.Metadata) > 0 || src.Signature != "" {
 		carrier = genkit.NewTextPart("")
+		carrier.Signature = src.Signature
 		carrier.Metadata = maps.Clone(src.Metadata)
 	}
 	return partsFromSegments(segments), carrier

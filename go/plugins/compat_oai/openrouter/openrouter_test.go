@@ -487,7 +487,7 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 		genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 			for _, part := range chunk.Content {
 				if part.IsReasoning() {
-					streamed.WriteString(part.Text)
+					streamed.WriteString(part.Reasoning)
 				}
 			}
 			return nil

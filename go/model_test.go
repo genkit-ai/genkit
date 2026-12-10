@@ -732,6 +732,87 @@ func TestModelActionMetadata(t *testing.T) {
 	}
 }
 
+func TestCalculateInputOutputUsage_CountsTextOnly(t *testing.T) {
+	req := &ModelRequest{
+		Messages: []*Message{
+			NewUserMessage(
+				NewTextPart("hello"),
+				NewMediaBytesPart("image/png", make([]byte, 4096)),
+				NewMediaPart("image/jpeg", "data:image/jpeg;base64,AAAAAAAAAAAA"),
+			),
+		},
+	}
+	resp := &ModelResponse{
+		Message: NewModelMessage(
+			NewReasoningPart("long internal reasoning that should not count", "sig"),
+			NewTextPart("world!"),
+			NewMediaBytesPart("image/png", make([]byte, 2048)),
+		),
+	}
+	CalculateInputOutputUsage(req, resp)
+
+	if resp.Usage.InputCharacters != len("hello") {
+		t.Errorf("InputCharacters = %d, want %d", resp.Usage.InputCharacters, len("hello"))
+	}
+	if resp.Usage.OutputCharacters != len("world!") {
+		t.Errorf("OutputCharacters = %d, want %d", resp.Usage.OutputCharacters, len("world!"))
+	}
+	if resp.Usage.InputImages != 2 {
+		t.Errorf("InputImages = %d, want 2", resp.Usage.InputImages)
+	}
+	if resp.Usage.OutputImages != 1 {
+		t.Errorf("OutputImages = %d, want 1", resp.Usage.OutputImages)
+	}
+}
+
+func TestGenerateSkipsProviderExecutedTools(t *testing.T) {
+	r, err := Init(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	m := DefineModel(r, "test/server-tools", &ModelOptions{
+		Supports: &ModelSupports{Multiturn: true, Tools: true},
+	}, func(ctx context.Context, req *ModelRequest, _ any, _ ModelStreamCallback) (*ModelResponse, error) {
+		calls++
+		return &ModelResponse{
+			Message: NewModelMessage(
+				NewToolRequestPart(&ToolRequest{
+					Name:             "google_search",
+					Ref:              "srv-1",
+					Input:            map[string]any{"query": "genkit"},
+					ProviderExecuted: true,
+				}),
+				NewToolResponsePart(&ToolResponse{
+					Name:             "google_search",
+					Ref:              "srv-1",
+					Output:           map[string]any{"results": []any{"genkit.dev"}},
+					ProviderExecuted: true,
+				}),
+				NewTextPart("Genkit is at genkit.dev."),
+			),
+			FinishReason: FinishReasonStop,
+		}, nil
+	})
+
+	resp, err := Generate(context.Background(), r, WithModel(m), WithPrompt("find genkit"))
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("model called %d times, want 1 (provider-executed tools must not loop)", calls)
+	}
+	if len(resp.ToolRequests()) != 0 {
+		t.Errorf("ToolRequests() = %v, want empty (provider-executed calls excluded)", resp.ToolRequests())
+	}
+	if resp.Message.Model != "test/server-tools" {
+		t.Errorf("Message.Model = %q, want %q", resp.Message.Model, "test/server-tools")
+	}
+	if resp.Text() != "Genkit is at genkit.dev." {
+		t.Errorf("Text() = %q, want %q", resp.Text(), "Genkit is at genkit.dev.")
+	}
+}
+
 func TestEmbedderActionMetadata(t *testing.T) {
 	e := NewEmbedder("test/embedder-metadata",
 		&EmbedderOptions{

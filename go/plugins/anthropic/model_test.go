@@ -859,7 +859,7 @@ func TestToAnthropicPartsMediaTypes(t *testing.T) {
 }
 
 func TestToAnthropicPartsReasoningSignature(t *testing.T) {
-	part := genkit.NewReasoningPart("thinking...", []byte("sig-abc"))
+	part := genkit.NewReasoningPart("thinking...", "sig-abc")
 
 	t.Run("in process", func(t *testing.T) {
 		got, err := toAnthropicParts([]*genkit.Part{part})
@@ -871,9 +871,6 @@ func TestToAnthropicPartsReasoningSignature(t *testing.T) {
 		}
 	})
 
-	// A part read back from persisted history holds the signature as a base64
-	// string rather than []byte. Dropping it makes Anthropic reject the
-	// replayed thinking block.
 	t.Run("after a JSON roundtrip", func(t *testing.T) {
 		raw, err := json.Marshal(part)
 		if err != nil {
@@ -891,6 +888,101 @@ func TestToAnthropicPartsReasoningSignature(t *testing.T) {
 			t.Errorf("signature lost across roundtrip: %s", wire)
 		}
 	})
+
+	t.Run("cross-provider thinking blocks are dropped while same-provider blocks survive", func(t *testing.T) {
+		req := &genkit.ModelRequest{
+			Messages: []*genkit.Message{
+				genkit.NewUserTextMessage("hi"),
+				{
+					Role:  genkit.RoleModel,
+					Model: "googleai/gemini-4-neon",
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("gemini thought", "Z2VtaW5pLXNpZw=="),
+						genkit.NewTextPart("from gemini"),
+					},
+				},
+				genkit.NewUserTextMessage("next"),
+				{
+					Role:  genkit.RoleModel,
+					Model: "anthropic/claude-opus-4-6",
+					Content: []*genkit.Part{
+						genkit.NewReasoningPart("claude thought", "claude-sig"),
+						genkit.NewTextPart("from claude"),
+					},
+				},
+			},
+		}
+		got, err := toAnthropicRequest("anthropic", req, anthropic.MessageNewParams{MaxTokens: 100})
+		if err != nil {
+			t.Fatalf("toAnthropicRequest: %v", err)
+		}
+		if len(got.Messages) != 4 {
+			t.Fatalf("got %d messages, want 4", len(got.Messages))
+		}
+		// Foreign Gemini message keeps only text, dropping the incompatible thinking block.
+		if len(got.Messages[1].Content) != 1 || got.Messages[1].Content[0].OfText == nil {
+			t.Errorf("foreign message content = %s, want only text", wireJSON(t, got.Messages[1].Content))
+		}
+		// Same-provider Claude message keeps both thinking block and text.
+		if len(got.Messages[3].Content) != 2 || got.Messages[3].Content[0].OfThinking == nil {
+			t.Errorf("same-provider message content = %s, want thinking + text", wireJSON(t, got.Messages[3].Content))
+		}
+	})
+}
+
+func TestAnthropicServerExecutedToolsRoundTrip(t *testing.T) {
+	rawMsg := `{
+		"id": "msg_1",
+		"type": "message",
+		"role": "assistant",
+		"model": "claude-sonnet-4-6",
+		"stop_reason": "end_turn",
+		"usage": {"input_tokens": 10, "output_tokens": 20},
+		"content": [
+			{"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {"query": "genkit"}},
+			{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [{"type": "web_search_result", "url": "https://genkit.dev", "title": "Genkit", "encrypted_content": "enc123"}]},
+			{"type": "text", "text": "Genkit is at genkit.dev."}
+		]
+	}`
+	var msg anthropic.Message
+	if err := json.Unmarshal([]byte(rawMsg), &msg); err != nil {
+		t.Fatalf("unmarshal anthropic message: %v", err)
+	}
+	resp, err := toGenkitResponse(&msg, 0)
+	if err != nil {
+		t.Fatalf("toGenkitResponse: %v", err)
+	}
+	if len(resp.Message.Content) != 3 {
+		t.Fatalf("len(content) = %d, want 3", len(resp.Message.Content))
+	}
+	if !resp.Message.Content[0].IsToolRequest() || !resp.Message.Content[0].IsProviderExecuted() || resp.Message.Content[0].ToolRequest.Name != "web_search" {
+		t.Fatalf("content[0] = %+v, want provider-executed web_search request", resp.Message.Content[0])
+	}
+	if !resp.Message.Content[1].IsToolResponse() || !resp.Message.Content[1].IsProviderExecuted() || resp.Message.Content[1].ToolResponse.Ref != "srvtoolu_1" {
+		t.Fatalf("content[1] = %+v, want provider-executed web_search response", resp.Message.Content[1])
+	}
+	if len(resp.ToolRequests()) != 0 {
+		t.Errorf("ToolRequests() = %v, want empty for server-side tool call", resp.ToolRequests())
+	}
+
+	// Replaying the model turn back to Anthropic must keep RoleAssistant (not flip to user).
+	resp.Message.Model = "anthropic/claude-sonnet-4-6"
+	req, err := toAnthropicRequest("anthropic", &genkit.ModelRequest{
+		Messages: []*genkit.Message{
+			genkit.NewUserTextMessage("find genkit"),
+			resp.Message,
+			genkit.NewUserTextMessage("tell me more"),
+		},
+	}, anthropic.MessageNewParams{MaxTokens: 100})
+	if err != nil {
+		t.Fatalf("toAnthropicRequest: %v", err)
+	}
+	if req.Messages[1].Role != anthropic.MessageParamRoleAssistant {
+		t.Errorf("replayed model message role = %q, want assistant", req.Messages[1].Role)
+	}
+	if len(req.Messages[1].Content) != 3 {
+		t.Errorf("replayed model message content len = %d, want 3: %s", len(req.Messages[1].Content), wireJSON(t, req.Messages[1].Content))
+	}
 }
 
 func TestToAnthropicRequestPreservesConfig(t *testing.T) {

@@ -623,7 +623,7 @@ func TestInterruptMetadata(t *testing.T) {
 			Name:  "testTool",
 			Input: map[string]any{},
 		})
-		part.Interrupt = &ToolInterrupt{Data: map[string]any{
+		part.ToolRequest.Interrupt = &ToolInterrupt{Data: map[string]any{
 			"reason":    "large amount",
 			"amount":    200.0,
 			"recipient": "Bob",
@@ -662,7 +662,7 @@ func TestInterruptMetadata(t *testing.T) {
 
 	t.Run("returns false when the interrupt carries no data", func(t *testing.T) {
 		part := NewToolRequestPart(&ToolRequest{Name: "test"})
-		part.Interrupt = &ToolInterrupt{} // bare interrupt, no data
+		part.ToolRequest.Interrupt = &ToolInterrupt{} // bare interrupt, no data
 
 		_, ok := InterruptAs[ConfirmMeta](part)
 		if ok {
@@ -694,32 +694,35 @@ func wireMetadataOf(t *testing.T, p *Part) map[string]any {
 // does for Data, so mutating the clone's payload maps leaves the original
 // untouched.
 func TestPartClone_IsolatesInterruptPayloads(t *testing.T) {
-	part := NewToolRequestPart(&ToolRequest{Name: "transfer", Input: map[string]any{"amount": 200}})
-	part.Interrupt = &ToolInterrupt{Data: map[string]any{"reason": "confirm"}}
-	part.Restart = &ToolRestart{
-		Resume:        map[string]any{"approved": true},
-		OriginalInput: []any{"original"},
-	}
+	part := NewToolRequestPart(&ToolRequest{
+		Name:      "transfer",
+		Input:     map[string]any{"amount": 200},
+		Interrupt: &ToolInterrupt{Data: map[string]any{"reason": "confirm"}},
+		Restart: &ToolRestart{
+			Resume:        map[string]any{"approved": true},
+			OriginalInput: []any{"original"},
+		},
+	})
 
 	cp := part.Clone()
-	cp.Interrupt.Data.(map[string]any)["reason"] = "changed"
-	cp.Restart.Resume.(map[string]any)["approved"] = false
-	cp.Restart.OriginalInput.([]any)[0] = "changed"
+	cp.ToolRequest.Interrupt.Data.(map[string]any)["reason"] = "changed"
+	cp.ToolRequest.Restart.Resume.(map[string]any)["approved"] = false
+	cp.ToolRequest.Restart.OriginalInput.([]any)[0] = "changed"
 
-	if got := part.Interrupt.Data.(map[string]any)["reason"]; got != "confirm" {
+	if got := part.ToolRequest.Interrupt.Data.(map[string]any)["reason"]; got != "confirm" {
 		t.Errorf("original Interrupt.Data[reason] = %v, want confirm", got)
 	}
-	if got := part.Restart.Resume.(map[string]any)["approved"]; got != true {
+	if got := part.ToolRequest.Restart.Resume.(map[string]any)["approved"]; got != true {
 		t.Errorf("original Restart.Resume[approved] = %v, want true", got)
 	}
-	if got := part.Restart.OriginalInput.([]any)[0]; got != "original" {
+	if got := part.ToolRequest.Restart.OriginalInput.([]any)[0]; got != "original" {
 		t.Errorf("original Restart.OriginalInput[0] = %v, want original", got)
 	}
 
 	// A struct payload is shared as is: there is no container to copy.
 	type reason struct{ Why string }
-	part.Interrupt.Data = reason{Why: "struct"}
-	if got := part.Clone().Interrupt.Data; got != (reason{Why: "struct"}) {
+	part.ToolRequest.Interrupt.Data = reason{Why: "struct"}
+	if got := part.Clone().ToolRequest.Interrupt.Data; got != (reason{Why: "struct"}) {
 		t.Errorf("cloned struct payload = %v, want the value copied through", got)
 	}
 }
@@ -733,9 +736,8 @@ func TestInterruptVerbs_NilToolRequest(t *testing.T) {
 
 	rawKeyed := NewToolRequestPart(nil)
 	rawKeyed.Metadata = map[string]any{"interrupt": true}
-	typed := &Part{Kind: PartToolRequest, Interrupt: &ToolInterrupt{}}
 
-	for name, part := range map[string]*Part{"raw key": rawKeyed, "typed field": typed} {
+	for name, part := range map[string]*Part{"raw key": rawKeyed} {
 		t.Run(name, func(t *testing.T) {
 			if part.IsInterrupt() || part.IsRestart() {
 				t.Error("a tool request part with no ToolRequest must not read as an interrupt or a restart")
@@ -773,7 +775,7 @@ func TestRestartWithInput_ReplacementIsExplicit(t *testing.T) {
 	original := map[string]any{"amount": float64(200)}
 	interrupted := func() *Part {
 		p := NewToolRequestPart(&ToolRequest{Name: "transfer", Input: original})
-		p.Interrupt = &ToolInterrupt{}
+		p.ToolRequest.Interrupt = &ToolInterrupt{}
 		return p
 	}
 
@@ -788,7 +790,7 @@ func TestRestartWithInput_ReplacementIsExplicit(t *testing.T) {
 		if got, ok := restart.ToolRequest.Input.(*in); !ok || got != nil {
 			t.Errorf("input = %#v, want the nil pointer the caller gave", restart.ToolRequest.Input)
 		}
-		if diff := cmp.Diff(original, restart.Restart.OriginalInput); diff != "" {
+		if diff := cmp.Diff(original, restart.ToolRequest.Restart.OriginalInput); diff != "" {
 			t.Errorf("OriginalInput mismatch (-want +got):\n%s", diff)
 		}
 	})
@@ -808,7 +810,7 @@ func TestRestartWithInput_ReplacementIsExplicit(t *testing.T) {
 // describes the request in history, and a restart must not replay it.
 func TestBuildRestartPart_DropsPendingBookkeeping(t *testing.T) {
 	part := NewToolRequestPart(&ToolRequest{Name: "transfer"})
-	part.Interrupt = &ToolInterrupt{}
+	part.ToolRequest.Interrupt = &ToolInterrupt{}
 	part.Metadata = map[string]any{"pendingOutput": "stale", "pendingMetadata": map[string]any{}, "pendingContent": []any{}, "keep": "me"}
 
 	restart, err := part.ToToolRestart(nil)
@@ -831,7 +833,7 @@ func TestPartToRestart_PreservesIdentity(t *testing.T) {
 		Ref:   "call-1",
 		Input: map[string]any{"amount": float64(200)},
 	})
-	part.Interrupt = &ToolInterrupt{Data: map[string]any{"reason": "large_amount"}}
+	part.ToolRequest.Interrupt = &ToolInterrupt{Data: map[string]any{"reason": "large_amount"}}
 	part.Metadata = map[string]any{"keep": "me"}
 
 	type confirmation struct {
@@ -844,19 +846,19 @@ func TestPartToRestart_PreservesIdentity(t *testing.T) {
 	if !got.IsToolRequest() {
 		t.Fatal("ToToolRestart must produce a tool request part")
 	}
-	if got.IsInterrupt() || got.Interrupt != nil {
+	if got.IsInterrupt() || got.ToolRequest.Interrupt != nil {
 		t.Error("the restart part must not carry interrupt state")
 	}
 	if got.ToolRequest.Name != "transfer" || got.ToolRequest.Ref != "call-1" {
 		t.Errorf("identity = %q/%q, want transfer/call-1", got.ToolRequest.Name, got.ToolRequest.Ref)
 	}
-	if got.Restart == nil || got.Restart.Resume.(confirmation) != (confirmation{Approved: true}) {
-		t.Errorf("Restart = %+v, want the resume payload", got.Restart)
+	if got.ToolRequest.Restart == nil || got.ToolRequest.Restart.Resume.(confirmation) != (confirmation{Approved: true}) {
+		t.Errorf("Restart = %+v, want the resume payload", got.ToolRequest.Restart)
 	}
 	if got.Metadata["keep"] != "me" {
 		t.Errorf("unrelated metadata was dropped: %v", got.Metadata)
 	}
-	if part.Interrupt == nil || part.Interrupt.Resolved {
+	if part.ToolRequest.Interrupt == nil || part.ToolRequest.Interrupt.Resolved {
 		t.Error("ToToolRestart must not mutate the source part")
 	}
 
@@ -881,8 +883,8 @@ func TestPartToRestart_PreservesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bare ToToolRestart: %v", err)
 	}
-	if bare.Restart == nil || bare.Restart.Resume != nil {
-		t.Errorf("bare restart = %+v, want no resume payload", bare.Restart)
+	if bare.ToolRequest.Restart == nil || bare.ToolRequest.Restart.Resume != nil {
+		t.Errorf("bare restart = %+v, want no resume payload", bare.ToolRequest.Restart)
 	}
 	if wireMetadataOf(t, bare)["resumed"] != true {
 		t.Error("a bare restart must be marked resumed on the wire")
@@ -893,8 +895,7 @@ func TestPartToRestart_PreservesIdentity(t *testing.T) {
 // building parts out of anything that isn't an interrupted tool request.
 func TestPartToRestartToResponse_RejectNonInterrupt(t *testing.T) {
 	plain := NewToolRequestPart(&ToolRequest{Name: "x"}) // never interrupted
-	resolved := NewToolRequestPart(&ToolRequest{Name: "x"})
-	resolved.Interrupt = &ToolInterrupt{Resolved: true}
+	resolved := NewToolRequestPart(&ToolRequest{Name: "x", Interrupt: &ToolInterrupt{Resolved: true}})
 
 	for _, tc := range []struct {
 		name string
@@ -921,7 +922,7 @@ func TestPartToRestartToResponse_RejectNonInterrupt(t *testing.T) {
 // rather than an opaque json failure.
 func TestPartToRestart_NonObjectResume(t *testing.T) {
 	part := NewToolRequestPart(&ToolRequest{Name: "x"})
-	part.Interrupt = &ToolInterrupt{}
+	part.ToolRequest.Interrupt = &ToolInterrupt{}
 
 	_, err := part.ToToolRestart("just a string")
 	if err == nil {
@@ -936,7 +937,7 @@ func TestPartToRestart_NonObjectResume(t *testing.T) {
 // keys on to resolve an interrupt instead of re-executing the tool.
 func TestPartToResponse_MarksInterruptResponse(t *testing.T) {
 	part := NewToolRequestPart(&ToolRequest{Name: "transfer", Ref: "call-1"})
-	part.Interrupt = &ToolInterrupt{}
+	part.ToolRequest.Interrupt = &ToolInterrupt{}
 
 	got, err := part.ToToolResponse(map[string]any{"status": "cancelled"})
 	if err != nil {
@@ -966,7 +967,7 @@ func TestPartToRestart_LiftsRawInterruptMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ToToolRestart: %v", err)
 	}
-	if !restart.IsRestart() || restart.Interrupt != nil {
+	if !restart.IsRestart() || restart.ToolRequest.Interrupt != nil {
 		t.Errorf("restart = %+v, want typed restart state and no interrupt state", restart)
 	}
 	if _, ok := restart.Metadata["interrupt"]; ok {
@@ -975,7 +976,7 @@ func TestPartToRestart_LiftsRawInterruptMetadata(t *testing.T) {
 	if restart.Metadata["keep"] != "me" {
 		t.Errorf("unrelated metadata was dropped: %v", restart.Metadata)
 	}
-	if _, ok := raw["interrupt"]; !ok || part.Interrupt != nil {
+	if _, ok := raw["interrupt"]; !ok || part.ToolRequest.Interrupt != nil {
 		t.Error("ToToolRestart must not mutate the source part")
 	}
 	wire := wireMetadataOf(t, restart)
@@ -1026,7 +1027,7 @@ func TestInterrupted_LiftsRawInterruptMetadata(t *testing.T) {
 	if resp := call.Respond("declined"); !resp.IsToolResponse() {
 		t.Errorf("Respond = %+v, want a tool response part", resp)
 	}
-	if part.Interrupt != nil || part.Metadata["interrupt"] != true {
+	if part.ToolRequest.Interrupt != nil || part.Metadata["interrupt"] != true {
 		t.Error("the claim must not mutate the source part")
 	}
 }
@@ -1038,8 +1039,7 @@ func TestInterruptedCall_Verbs(t *testing.T) {
 		Value int `json:"value"`
 	}
 	tl := NewTool("restarter", "d", func(ctx context.Context, input in) (int, error) { return input.Value, nil })
-	part := NewToolRequestPart(&ToolRequest{Name: "restarter", Ref: "r1", Input: map[string]any{"value": 10}})
-	part.Interrupt = &ToolInterrupt{}
+	part := NewToolRequestPart(&ToolRequest{Name: "restarter", Ref: "r1", Input: map[string]any{"value": 10}, Interrupt: &ToolInterrupt{}})
 	call, ok := tl.Interrupted(part)
 	if !ok {
 		t.Fatal("Interrupted did not claim the tool's own interrupt")
@@ -1050,8 +1050,8 @@ func TestInterruptedCall_Verbs(t *testing.T) {
 
 	t.Run("nil map is a bare restart", func(t *testing.T) {
 		restart := call.Restart(nil)
-		if !restart.IsRestart() || restart.Restart.Resume != nil {
-			t.Errorf("Restart = %+v, want a bare restart", restart.Restart)
+		if !restart.IsRestart() || restart.ToolRequest.Restart.Resume != nil {
+			t.Errorf("Restart = %+v, want a bare restart", restart.ToolRequest.Restart)
 		}
 		if wireMetadataOf(t, restart)["resumed"] != true {
 			t.Error("a bare restart must be marked resumed on the wire")
@@ -1063,9 +1063,9 @@ func TestInterruptedCall_Verbs(t *testing.T) {
 
 	t.Run("map resume rides on the part", func(t *testing.T) {
 		restart := call.Restart(map[string]any{"approved": true})
-		resumed, _ := restart.Restart.Resume.(map[string]any)
+		resumed, _ := restart.ToolRequest.Restart.Resume.(map[string]any)
 		if resumed["approved"] != true {
-			t.Errorf("Resume = %v, want the map", restart.Restart.Resume)
+			t.Errorf("Resume = %v, want the map", restart.ToolRequest.Restart.Resume)
 		}
 	})
 
@@ -1074,9 +1074,9 @@ func TestInterruptedCall_Verbs(t *testing.T) {
 		if got, _ := restart.ToolRequest.Input.(in); got.Value != 20 {
 			t.Errorf("input = %+v, want the new input {20}", restart.ToolRequest.Input)
 		}
-		orig, _ := restart.Restart.OriginalInput.(map[string]any)
+		orig, _ := restart.ToolRequest.Restart.OriginalInput.(map[string]any)
 		if orig["value"] != 10 {
-			t.Errorf("OriginalInput = %v, want the original {10}", restart.Restart.OriginalInput)
+			t.Errorf("OriginalInput = %v, want the original {10}", restart.ToolRequest.Restart.OriginalInput)
 		}
 		if wireMetadataOf(t, restart)["replacedInput"] == nil {
 			t.Error("replacedInput not set on the wire")

@@ -259,7 +259,9 @@ func NewBackgroundModel[Config any](
 //	if op.Error != nil {
 //		log.Fatal(op.Error)
 //	}
-//	fmt.Println(op.Output.Media())
+//	for _, p := range op.Output.MediaParts() {
+//		fmt.Println(p.Media.ContentType, p.Media.URL)
+//	}
 func GenerateOperation(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelOperation, error) {
 	resp, err := Generate(ctx, g, opts...)
 	if err != nil {

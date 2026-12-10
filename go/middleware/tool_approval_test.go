@@ -492,7 +492,7 @@ func TestToolApprovalReleasesTheToolsOwnInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := resp.Interrupts()
-	if len(held) != 1 || held[0].Interrupt == nil || held[0].Interrupt.RaisedBy != ta.Name() {
+	if len(held) != 1 || held[0].ToolRequest.Interrupt == nil || held[0].ToolRequest.Interrupt.RaisedBy != ta.Name() {
 		t.Fatalf("interrupts = %+v, want one hold raised by %s", held, ta.Name())
 	}
 	if _, ok := transfer.Interrupted(held[0]); ok {
@@ -507,7 +507,7 @@ func TestToolApprovalReleasesTheToolsOwnInterrupt(t *testing.T) {
 		t.Fatalf("tool saw resumes %v, want one fresh call: the approval must not reach it", resumes)
 	}
 	asked := resp2.Interrupts()
-	if len(asked) != 1 || asked[0].Interrupt == nil || asked[0].Interrupt.RaisedBy != "" {
+	if len(asked) != 1 || asked[0].ToolRequest.Interrupt == nil || asked[0].ToolRequest.Interrupt.RaisedBy != "" {
 		t.Fatalf("interrupts = %+v, want the tool's own question", asked)
 	}
 
@@ -581,7 +581,7 @@ func TestToolApprovalHoldWithoutRecordedStageNeedsApproval(t *testing.T) {
 			}
 		}
 	}
-	if held == nil || held.Interrupt.RaisedBy != "" {
+	if held == nil || held.ToolRequest.Interrupt.RaisedBy != "" {
 		t.Fatalf("held part = %+v, want an interrupt with no recorded stage", held)
 	}
 

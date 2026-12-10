@@ -81,16 +81,18 @@ func TestStreamAccumulator(t *testing.T) {
 	for _, p := range streamed {
 		switch {
 		case p.IsReasoning():
-			kinds = append(kinds, "reasoning:"+p.Text)
+			kinds = append(kinds, "reasoning:"+p.Reasoning)
 		case p.IsText():
 			kinds = append(kinds, "text:"+p.Text)
+		case p.IsToolRequest() && p.IsProviderExecuted():
+			kinds = append(kinds, "server_tool:"+p.ToolRequest.Name)
 		case p.IsCustom():
 			kinds = append(kinds, "custom")
 		default:
 			kinds = append(kinds, "other")
 		}
 	}
-	if diff := cmp.Diff([]string{"reasoning:Plan", "custom", "text:Hello", "text:, world"}, kinds); diff != "" {
+	if diff := cmp.Diff([]string{"reasoning:Plan", "server_tool:google_search", "text:Hello", "text:, world"}, kinds); diff != "" {
 		t.Errorf("streamed parts mismatch (-want +got):\n%s", diff)
 	}
 
@@ -109,10 +111,10 @@ func TestStreamAccumulator(t *testing.T) {
 	if len(c) != 4 {
 		t.Fatalf("len(content) = %d, want 4: %v", len(c), c)
 	}
-	if c[0].Metadata["signature"] != "c2ln" {
-		t.Errorf("thought signature = %v, want c2ln", c[0].Metadata["signature"])
+	if c[0].Signature != "c2ln" {
+		t.Errorf("thought signature = %q, want c2ln", c[0].Signature)
 	}
-	step, _ := c[1].Custom[interactionStepKey].(map[string]any)
+	step, _ := c[1].Metadata[interactionStepKey].(map[string]any)
 	if step["signature"] != "c2lnMg==" || step["arguments"] == nil {
 		t.Errorf("search step = %v, want its delta merged in", step)
 	}

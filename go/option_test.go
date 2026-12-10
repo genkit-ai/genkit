@@ -335,7 +335,7 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		t.Parallel()
 		g := genkittest.MustInit(t)
 		sm := genkittest.DefineScriptModel(t, g, "test/out-schema", genkittest.Turn{
-			Message: &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewJSONPart(`{"n":"ok"}`)}},
+			Message: &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewTextPart(`{"n":"ok"}`)}},
 		})
 		custom := map[string]any{
 			"type":       "object",

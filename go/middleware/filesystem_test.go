@@ -272,7 +272,7 @@ func TestFilesystemReadFileInjectsImageAsMedia(t *testing.T) {
 			continue
 		}
 		for _, p := range msg.Content {
-			if p.IsMedia() && strings.HasPrefix(p.ContentType, "image/png") {
+			if p.IsMedia() && strings.HasPrefix(p.Media.ContentType, "image/png") {
 				foundMedia = true
 			}
 		}
