@@ -108,13 +108,28 @@ describe('output-format', () => {
       });
     });
 
-    it('returns non-plain values (primitives, null, built-in instances) unchanged', () => {
+    it('projects fields from null-prototype objects', () => {
+      const record = Object.assign(
+        Object.create(null) as Record<string, unknown>,
+        {
+          id: '1',
+          extra: true,
+        }
+      );
+      expect(projectFields(record, ['id'])).toEqual({ id: '1' });
+    });
+
+    it('returns data unchanged when the field list is empty', () => {
       const record = { id: '1', name: 'a' };
-      const date = new Date('2026-01-01T00:00:00.000Z');
       expect(projectFields(record, [])).toBe(record);
+    });
+
+    it('returns non-plain values (primitives, null, built-in instances, nested arrays) unchanged', () => {
+      const date = new Date('2026-01-01T00:00:00.000Z');
       expect(projectFields('raw', ['id'])).toBe('raw');
       expect(projectFields(null, ['id'])).toBeNull();
       expect(projectFields(date, ['id'])).toBe(date);
+      expect(projectFields([[1, 2]], ['0'])).toEqual([[1, 2]]);
     });
   });
 
