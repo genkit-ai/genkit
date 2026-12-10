@@ -52,7 +52,8 @@ Notable renames from the package consolidation:
 | `ai.StreamValue[Out, Stream]` | `genkit.GenerateStreamValue[Out, Stream]` |
 | `ai.Operation` / `core.Operation[Out]` | `action.Operation[Out]` (`genkit.ModelOperation` is an alias for `action.Operation[*genkit.ModelResponse]`) |
 | `ai.IsToolInterruptError` | `genkit.IsInterruptError(err) bool` + `genkit.InterruptErrorAs[T](err) (T, bool)` |
-| `ai.IsToolFailError`, `ai.ToolHints`, `ai.ToolHintsMetadataKey` | `tool.IsFailError`, `tool.Hints`, `tool.HintsMetadataKey` |
+| `ai.ToolHints`, `ai.ToolHintsMetadataKey` | `tool.Hints`, `tool.HintsMetadataKey` |
+| `ai.IsToolFailError` | Removed. Check `errors.Is(err, genkit.ErrToolFailed)` on `Generate` errors. |
 | `api.Registry` | Removed. Pass `*genkit.Genkit` directly. |
 | `ai.LoadPrompt(r, dir, file, ns)` | `genkit.LoadPrompt(g, path, ns)` |
 | `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `genkit.LoadPromptFromFS(g, fsys, path, ns)` |

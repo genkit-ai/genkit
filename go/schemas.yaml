@@ -412,6 +412,10 @@ packages:
             doc: Config contains configuration parameters for the generation request.
           docs:
             doc: Docs provides retrieved documents to be used as context for this generation.
+          failOnToolError:
+            doc: |-
+              FailOnToolError, when true, causes a tool execution error to fail the generation
+              instead of returning the error to the model. Defaults to false.
           maxTurns:
             type: int
             doc: |-

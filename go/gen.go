@@ -85,6 +85,9 @@ type GenerateActionOptions struct {
 	Config any `json:"config,omitempty"`
 	// Docs provides retrieved documents to be used as context for this generation.
 	Docs []*Document `json:"docs,omitempty"`
+	// FailOnToolError, when true, causes a tool execution error to fail the generation
+	// instead of returning the error to the model. Defaults to false.
+	FailOnToolError bool `json:"failOnToolError,omitempty"`
 	// MaxTurns is the maximum number of tool call iterations that can be performed
 	// in a single generate call. Defaults to 50 in Go; other runtimes set their own.
 	MaxTurns int `json:"maxTurns,omitempty"`

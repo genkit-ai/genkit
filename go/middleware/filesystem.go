@@ -143,7 +143,7 @@ func (p *pathLocks) lock(path string) func() {
 // symbolic links.
 //
 // A failed file operation does not fail the generation: its error answers
-// the call, as with [SoftToolErrors], so the model can correct itself.
+// the call so the model can correct itself.
 //
 // Usage:
 //
@@ -204,16 +204,6 @@ func (f Filesystem) New(ctx context.Context) (*genkit.Hooks, error) {
 	cache := newFileStateCache(fileStateCacheMaxEntries)
 	locks := newPathLocks()
 	tools := f.buildTools(root, abs, cache, locks, enqueueParts)
-	toolSet := make(map[string]struct{}, len(tools))
-	for _, t := range tools {
-		toolSet[t.Name()] = struct{}{}
-	}
-	// The model sees a failed file operation as the call's response and can
-	// correct its path or edit. Other tools keep failing the generation.
-	returnErrors := returnToolErrors(func(name string) bool {
-		_, ours := toolSet[name]
-		return ours
-	})
 
 	wrapGenerate := func(ctx context.Context, params *genkit.GenerateParams, next genkit.GenerateNext) (*genkit.ModelResponse, error) {
 		mu.Lock()
@@ -238,7 +228,7 @@ func (f Filesystem) New(ctx context.Context) (*genkit.Hooks, error) {
 			params.Request.Messages = append(params.Request.Messages, queued...)
 		}
 
-		return returnErrors(ctx, params, next)
+		return next(ctx, params)
 	}
 
 	return &genkit.Hooks{

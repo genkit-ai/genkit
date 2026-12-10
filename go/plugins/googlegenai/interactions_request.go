@@ -385,7 +385,12 @@ func toInteractionStep(p *genkit.Part, execIDs *codeExecutionIDs) (gi.Step, bool
 			return gi.Step{}, false, err
 		}
 		name := p.ToolResponse.Name
-		return gi.NewStep(gi.FunctionResultStep{CallID: p.ToolResponse.Ref, Name: &name, Result: result}), true, nil
+		step := gi.FunctionResultStep{CallID: p.ToolResponse.Ref, Name: &name, Result: result}
+		if p.IsToolError() {
+			isErr := true
+			step.IsError = &isErr
+		}
+		return gi.NewStep(step), true, nil
 
 	case p.IsCustom():
 		raw, ok := p.Custom[interactionStepKey]

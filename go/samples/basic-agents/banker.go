@@ -94,11 +94,9 @@ func defineBankerAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 		"Transfers money to another account. Use when the user wants to send money.",
 		func(ctx context.Context, input TransferInput, confirm *Confirmation) (*TransferOutput, error) {
 			if input.Amount <= 0 {
-				// A tool error fails the turn. Classify it anyway: the
-				// runtime wraps it as genkit.ErrToolFailed with the cause
-				// preserved, so server-side code can still branch with
-				// errors.Is(err, status.ErrInvalidArgument) instead of
-				// matching message text.
+				// Return a plain error so the model sees the constraint and
+				// can ask the user for a positive amount instead of aborting
+				// the turn.
 				return nil, status.Errorf(status.ErrInvalidArgument,
 					"transfer amount must be positive, got $%.2f", input.Amount)
 			}

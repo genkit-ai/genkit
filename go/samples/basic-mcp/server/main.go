@@ -20,7 +20,7 @@
 //
 //   - tools (searchBooks, reserveBook) become MCP tools, with schemas inferred
 //     from their Go types. Tool hints reach clients as MCP annotations, and
-//     tool.Fail errors reach the client's model as actionable tool errors.
+//     returned errors reach the client's model as actionable tool errors.
 //   - a flow (catalogSummary) becomes an MCP tool too.
 //   - a prompt (recommendReading) becomes an MCP prompt whose arguments come
 //     from its input struct.
@@ -167,8 +167,8 @@ func main() {
 		}),
 	)
 
-	// reserveBook mutates state, so it does not claim ReadOnly. Recoverable
-	// errors use tool.Fail so the client's model sees the reason and can react.
+	// reserveBook mutates state, so it does not claim ReadOnly. Returning an
+	// error sends the reason back to the client's model so it can react.
 	reserveBook := genkit.DefineTool(g, "reserveBook", "Reserves one copy of a book by ID.",
 		func(ctx context.Context, in ReserveInput) (ReserveOutput, error) {
 			catalogMu.Lock()
@@ -179,7 +179,7 @@ func main() {
 					continue
 				}
 				if catalog[i].Available == 0 {
-					return ReserveOutput{}, tool.Fail(ctx, fmt.Errorf("no copies of %q are available", catalog[i].Title))
+					return ReserveOutput{}, fmt.Errorf("no copies of %q are available", catalog[i].Title)
 				}
 				catalog[i].Available--
 				return ReserveOutput{
@@ -188,7 +188,7 @@ func main() {
 					Remaining: catalog[i].Available,
 				}, nil
 			}
-			return ReserveOutput{}, tool.Fail(ctx, fmt.Errorf("no book with id %q", in.ID))
+			return ReserveOutput{}, fmt.Errorf("no book with id %q", in.ID)
 		},
 	)
 

@@ -254,7 +254,7 @@ func setupHarness(t *testing.T) *harness {
 		newStore("promptAgentWithRestartTool"))
 
 	h.agents["promptAgentWithToolsAndStore"] = genkitx.DefineAgent[customState](reg, "promptAgentWithToolsAndStore",
-		genkitx.InlinePrompt{model, genkit.WithConfig(cfg), genkit.WithTools(testTool, flakyTool)},
+		genkitx.InlinePrompt{model, genkit.WithConfig(cfg), genkit.WithTools(testTool, flakyTool), genkit.WithFailOnToolError(true)},
 		newStore("promptAgentWithToolsAndStore"))
 
 	// --- Custom agents ---

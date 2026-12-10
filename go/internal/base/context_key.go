@@ -89,6 +89,11 @@ var ToolOriginalInputKey = NewContextKey[any]()
 // (Interrupt) to attribute an interrupt to the stage that raised it.
 var ToolHookKey = NewContextKey[string]()
 
+// ToolFailScopeKey is the context key holding the [ToolFailScope] of the
+// active tool invocation. Set by generate.go (buildToolRunner), read by
+// tool.Fail to bind a hard failure to the loop that invoked the tool.
+var ToolFailScopeKey = NewContextKey[*ToolFailScope]()
+
 // ToolRestart is the restart a resumed tool call answers. ai/generate.go
 // (restartedToolResponse) sets it on the call's context under
 // [ToolRestartKey], and the hook chain delivers it stage by stage: the stage

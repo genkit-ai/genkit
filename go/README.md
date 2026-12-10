@@ -536,14 +536,14 @@ resp, err := genkit.Generate(ctx, g,
 fmt.Println(resp.Text())
 ```
 
-Return `tool.Fail` (package `tool`) to send an error back to the model so it can try again:
+Tool errors return to the model by default so it can try again. Wrap an error with `tool.Fail` (package `tool`) to stop the generation loop immediately, or pass `genkit.WithFailOnToolError(true)` to fail on any tool error:
 
 ```go
 pop, err := db.Population(ctx, input.City)
-if errors.Is(err, ErrNoSuchCity) {
-    return 0, tool.Fail(ctx, err) // the model tries another spelling
+if errors.Is(err, ErrLostConnection) {
+    return 0, tool.Fail(ctx, err) // stops the generation
 }
-return pop, err // any other error stops the generation
+return pop, err // returned to the model so it can try another spelling
 ```
 
 `tool.SendChunk` streams progress while a tool runs, and `tool.AttachParts` and `tool.AttachMetadata` add media and metadata to its response.
@@ -623,7 +623,6 @@ resp, err := genkit.Generate(ctx, g,
 Also built in:
 
 - [`ToolApproval`](middleware/tool_approval.go): pauses tool calls not on an allow list until a person or a judge model decides.
-- [`SoftToolErrors`](middleware/soft_tool_errors.go): sends tool errors back to the model so it can correct itself.
 - [`Filesystem`](samples/basic-middleware/filesystem): gives the model file tools confined to one directory.
 - [`Skills`](samples/basic-middleware/skills): loads [Agent Skills](https://agentskills.io) `SKILL.md` files on demand.
 

@@ -274,7 +274,7 @@ options:
   - Prompting: [WithPrompt], [WithPromptParts], [WithSystem], [WithSystemParts],
     [WithMessages], and their ...Fn variants
   - Tools & resources: [WithTools], [WithToolChoice], [WithMaxTurns],
-    [WithReturnToolRequests], [WithResources], [WithResume]
+    [WithReturnToolRequests], [WithFailOnToolError], [WithResources], [WithResume]
   - Output: [WithOutputType], [WithOutputSchema], [WithOutputSchemaName],
     [WithOutputFormat], [WithOutputEnums], [WithOutputInstructions]
   - Context, streaming & middleware: [WithDocs], [WithTextDocs],

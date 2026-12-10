@@ -422,7 +422,7 @@ func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elic
 	if resume != nil && resume.URLRequired {
 		for _, r := range resume.Responses {
 			if r == nil || r.Action != "accept" {
-				return nil, tool.Fail(ctx, errors.New("the user declined the required authorization"))
+				return nil, errors.New("the user declined the required authorization")
 			}
 		}
 		// Out-of-band URL elicitation completed: retry the call fresh.
@@ -482,7 +482,7 @@ func (c *Client) callTool(ctx context.Context, t *sdk.Tool, in any, resume *elic
 							return nil, fmt.Errorf("mcp: tool %q of server %q: %w", t.Name, c.name, eerr)
 						}
 						if ans == nil || ans.Action != "accept" {
-							return nil, tool.Fail(ctx, errors.New("the user declined the required authorization"))
+							return nil, errors.New("the user declined the required authorization")
 						}
 					}
 					continue
@@ -558,9 +558,9 @@ func (c *Client) answerInput(ctx context.Context, reqs sdk.InputRequestMap) (sdk
 }
 
 // ToolResultFunc turns the result of an MCP tool call into the response of
-// the Genkit tool. ctx is that of the call. Return an error made with
-// [tool.Fail] to report a failure to the model, or any other error to fail
-// the generation.
+// the Genkit tool. ctx is that of the call. Return an error to report a
+// failure to the model, or an error made with [tool.Fail] to fail the
+// generation.
 type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error)
 
 // ContentResult is the [ToolResultFunc] that clients use by default. It
@@ -575,15 +575,15 @@ type ToolResultFunc func(ctx context.Context, res *CallToolResult) (*genkit.Mult
 // Each model plugin delivers content parts in its own way; for a model that
 // does not, use the FoldToolResponseContent middleware.
 //
-// A result that is an error is reported to the model with [tool.Fail], with
-// the text of its content, so the model can correct the call.
+// A result that is an error is returned as a plain error with the text of its
+// content, so the tool loop reports it to the model and lets it retry.
 func ContentResult(ctx context.Context, res *CallToolResult) (*genkit.MultipartToolResponse, error) {
 	resp, err := contentResponse(res, res.Content)
 	if err != nil {
 		return nil, err
 	}
 	if res.IsError {
-		return nil, toolError(ctx, resp.Content)
+		return nil, toolError(resp.Content)
 	}
 	if len(resp.Content) == 0 && res.StructuredContent != nil {
 		if b, err := json.Marshal(res.StructuredContent); err == nil {
@@ -652,7 +652,7 @@ func contentResponse(res *CallToolResult, blocks []sdk.Content) (*genkit.Multipa
 
 // toolError reports a tool's error result, with content parts, to the
 // model.
-func toolError(ctx context.Context, parts []*genkit.Part) error {
+func toolError(parts []*genkit.Part) error {
 	var texts []string
 	for _, p := range parts {
 		if p.IsText() {
@@ -663,7 +663,7 @@ func toolError(ctx context.Context, parts []*genkit.Part) error {
 	if text == "" {
 		text = "the tool reported an error without a message"
 	}
-	return tool.Fail(ctx, errors.New(text))
+	return errors.New(text)
 }
 
 // sameJSON reports whether text is v encoded as JSON, ignoring formatting

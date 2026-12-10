@@ -1422,6 +1422,56 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		}
 	})
 
+	t.Run("FailOnToolError override", func(t *testing.T) {
+		r := newTestRegistry(t)
+
+		model := defineFakeModel(t, r, fakeModelConfig{
+			name: "test/failOnToolErrorModel",
+			handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+				if last := req.Messages[len(req.Messages)-1]; last.Role == RoleTool {
+					return &ModelResponse{Request: req, Message: NewModelTextMessage("recovered")}, nil
+				}
+				return &ModelResponse{
+					Request: req,
+					Message: &Message{
+						Role: RoleModel,
+						Content: []*Part{NewToolRequestPart(&ToolRequest{
+							Name:  "failTool",
+							Input: map[string]any{},
+						})},
+					},
+				}, nil
+			},
+		})
+		ft := defineTool(r, "failTool", "always fails", func(ctx context.Context, _ map[string]any) (string, error) {
+			return "", errors.New("boom")
+		})
+
+		p := DefinePrompt[any](r, "failOnToolErrorPrompt",
+			WithModel(model),
+			WithPrompt("test"),
+			WithTools(ft),
+			WithFailOnToolError(true),
+		)
+
+		rendered, err := p.Render(context.Background(), nil)
+		assertNoError(t, err)
+		if !rendered.FailOnToolError {
+			t.Fatal("rendered.FailOnToolError = false, want true")
+		}
+
+		if _, _, err := p.Execute(context.Background(), nil); !errors.Is(err, ErrToolFailed) {
+			t.Fatalf("Execute() err = %v, want ErrToolFailed", err)
+		}
+
+		// Execute with WithFailOnToolError(false) overrides the prompt's default.
+		out, _, err := p.Execute(context.Background(), nil, WithFailOnToolError(false))
+		assertNoError(t, err)
+		if out != "recovered" {
+			t.Errorf("out = %q, want %q", out, "recovered")
+		}
+	})
+
 	t.Run("Tools complete replacement", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var captured *ModelRequest

@@ -631,7 +631,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		genkit.DefineTool(r, "boomTool", "always fails",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				<-okDone
-				return "", errors.New("boom")
+				return "", tool.Fail(ctx, errors.New("boom"))
 			})
 		genkit.DefineTool(r, "okTool", "succeeds",
 			func(ctx context.Context, in map[string]any) (string, error) {
@@ -937,7 +937,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		boom := genkit.DefineTool(r, "boomTool", "fails after the interrupt arrived",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				<-pauseDone
-				return "", errors.New("boom")
+				return "", tool.Fail(ctx, errors.New("boom"))
 			})
 
 		resp, err := genkit.Generate(testCtx, r,

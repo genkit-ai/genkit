@@ -125,12 +125,12 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 
 	f.lookupOrder = genkit.DefineTool(g, "lookupOrder",
 		"Looks up the shipping status of an order by its ID.",
-		func(_ context.Context, in orderInput) (orderResult, error) {
+		func(ctx context.Context, in orderInput) (orderResult, error) {
 			// Parallel tool calls run concurrently, so the claim on a
 			// failure is a compare-and-swap, not a load then a decrement.
 			for n := f.failLookups.Load(); n > 0; n = f.failLookups.Load() {
 				if f.failLookups.CompareAndSwap(n, n-1) {
-					return orderResult{}, errLookupDown
+					return orderResult{}, tool.Fail(ctx, errLookupDown)
 				}
 			}
 			return orderResult{OrderID: in.OrderID, Status: "shipped", Carrier: orderCarrier}, nil

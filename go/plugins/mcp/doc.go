@@ -51,7 +51,7 @@
 // each block of its content as a content part of the tool response, and no
 // output. Model plugins deliver content parts; for a model whose plugin does
 // not, use the FoldToolResponseContent middleware. An error result is
-// returned to the model, which can correct the call, as with tool.Fail. A
+// returned to the model, which can correct the call. A
 // tool's MCP annotations, title, and _meta are in its metadata, under "mcp",
 // and annotations are copied into [tool.Hints] under
 // [tool.HintsMetadataKey] with [WithTrustedHints]. Use

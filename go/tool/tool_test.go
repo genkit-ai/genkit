@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -55,8 +54,9 @@ func TestInterrupt_CarriesData(t *testing.T) {
 
 // TestInterrupt_BareAndNonObject pins the two edges of the payload contract: a
 // nil (or nil map) is a bare interrupt with no data, and a value that is not
-// a JSON object is refused at the raise site with a plain error, so it never
-// reaches a reader as an interrupt with its payload silently dropped.
+// a JSON object is refused at the raise site with a hard tool failure (Fail),
+// so it stops the loop rather than returning to the model or silently dropping
+// its payload.
 func TestInterrupt_BareAndNonObject(t *testing.T) {
 	for name, data := range map[string]any{"nil": nil, "nil map": map[string]any(nil)} {
 		t.Run(name, func(t *testing.T) {
@@ -77,7 +77,11 @@ func TestInterrupt_BareAndNonObject(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			err := Interrupt(context.Background(), data)
 			if genkit.IsInterruptError(err) {
-				t.Fatalf("Interrupt(%v) raised an interrupt, want a plain error", data)
+				t.Fatalf("Interrupt(%v) raised an interrupt, want a hard failure", data)
+			}
+			var fe *base.ToolFailError
+			if !errors.As(err, &fe) {
+				t.Errorf("Interrupt(%v) = %T, want *base.ToolFailError", data, err)
 			}
 			if err == nil || !strings.Contains(err.Error(), "JSON object") {
 				t.Errorf("Interrupt(%v) = %v, want an error naming the JSON object constraint", data, err)
@@ -101,15 +105,20 @@ func partSinkContext() (context.Context, func() []*genkit.Part) {
 }
 
 func TestFail_MarksError(t *testing.T) {
-	ctx := context.Background()
+	scope := &base.ToolFailScope{}
+	ctx := base.ToolFailScopeKey.NewContext(context.Background(), scope)
 	if err := Fail(ctx, nil); err != nil {
 		t.Errorf("Fail(ctx, nil) = %v, want nil", err)
 	}
 
 	cause := errors.New("no such city")
 	err := Fail(ctx, cause)
-	if !IsFailError(err) {
-		t.Fatalf("IsToolFailError(Fail(ctx, err)) = false, want true")
+	var fe *base.ToolFailError
+	if !errors.As(err, &fe) {
+		t.Fatalf("Fail(ctx, err) = %T, want *base.ToolFailError", err)
+	}
+	if fe.Scope != scope {
+		t.Errorf("ToolFailError.Scope = %p, want %p", fe.Scope, scope)
 	}
 	if !errors.Is(err, cause) {
 		t.Error("Fail(err) does not unwrap to err")
@@ -193,24 +202,6 @@ func TestSendChunk_InvokesSenderWhenPresent(t *testing.T) {
 	}
 	// No sender wired: no-op, no panic.
 	SendChunk(context.Background(), want)
-}
-
-func TestIsFailError(t *testing.T) {
-	marked := &base.ToolFailError{Err: errors.New("no such city")}
-	for _, tc := range []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"marked", marked, true},
-		{"wrapped by a hook", fmt.Errorf("attempt 3: %w", marked), true},
-		{"unmarked", errors.New("boom"), false},
-		{"nil", nil, false},
-	} {
-		if got := IsFailError(tc.err); got != tc.want {
-			t.Errorf("%s: IsFailError() = %v, want %v", tc.name, got, tc.want)
-		}
-	}
 }
 
 func TestHintsMetadata(t *testing.T) {

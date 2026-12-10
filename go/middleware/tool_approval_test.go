@@ -893,6 +893,74 @@ func TestToolApprovalJudgeVerdicts(t *testing.T) {
 	}
 }
 
+func TestToolApprovalDenialSurvivesFailOnToolError(t *testing.T) {
+	t.Run("caller denial", func(t *testing.T) {
+		r := newTestRegistry(t)
+		var got *genkit.Part
+		m := defineToolModel(t, r, "test/denied-strict", func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			if last := req.Messages[len(req.Messages)-1]; last.Role == genkit.RoleTool {
+				got = last.Content[0]
+				return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("done")}, nil
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: &genkit.Message{
+					Role:    genkit.RoleModel,
+					Content: []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "dangerous", Input: map[string]any{}})},
+				},
+			}, nil
+		})
+		dangerous := registerTestTool(r, "dangerous", "dangerous", func(ctx context.Context, _ struct{}) (string, error) {
+			t.Fatal("denied tool ran")
+			return "", nil
+		})
+		ta := &ToolApproval{}
+		registerTestMiddleware(r, "toolApproval", ta)
+
+		paused, err := genkit.Generate(ctx, r,
+			genkit.WithModel(m),
+			genkit.WithTools(dangerous),
+			genkit.WithUse(ta),
+			genkit.WithFailOnToolError(true),
+			genkit.WithPrompt("go"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, ok := ToolApprovalInterrupted(paused.Interrupts()[0])
+		if !ok {
+			t.Fatal("expected ToolApproval interrupt")
+		}
+		resp, err := genkit.Generate(ctx, r,
+			genkit.WithModel(m),
+			genkit.WithTools(dangerous),
+			genkit.WithUse(ta),
+			genkit.WithFailOnToolError(true),
+			genkit.WithMessages(paused.History()...),
+			genkit.WithResume(call.Restart(ToolCallDecision{Approved: false, Reason: "blocked"})),
+		)
+		if err != nil {
+			t.Fatalf("Generate() err = %v, want denial answered to model", err)
+		}
+		if resp.Text() != "done" || got == nil || !got.IsToolError() {
+			t.Errorf("resp=%q got=%+v, want done and IsToolError response", resp.Text(), got)
+		}
+	})
+
+	t.Run("judge denial", func(t *testing.T) {
+		f := newJudgeFixture(t, judgeReply{text: verdictDeny})
+		resp, err := f.generate(&ToolApproval{AllowedTools: []string{"safe"}, Judge: f.judge},
+			genkit.WithFailOnToolError(true),
+			genkit.WithPrompt("clean up"))
+		if err != nil {
+			t.Fatalf("Generate() err = %v, want judge denial answered to model", err)
+		}
+		if resp.Text() != "done" {
+			t.Errorf("got %q, want done", resp.Text())
+		}
+	})
+}
+
 // The judge decides on the user's words and the pending call only: model text,
 // tool results, and retrieved documents, where injected instructions arrive,
 // never reach it. The documents ride on the user's own message.

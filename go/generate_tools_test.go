@@ -21,14 +21,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/google/go-cmp/cmp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/genkit-ai/genkit-go/v2/action"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/google/go-cmp/cmp"
 )
 
 type conditionalToolInput struct {
@@ -922,22 +924,6 @@ func TestResumedToolMessageOrder(t *testing.T) {
 	}
 }
 
-// softToolErrors is a stand-in for the SoftToolErrors middleware in
-// middleware: it puts a policy covering the given tools, or every tool
-// when none are given, on each turn's context.
-func softToolErrors(tools ...string) Middleware {
-	policy := &base.SoftToolErrors{Covers: func(name string) bool {
-		return len(tools) == 0 || slices.Contains(tools, name)
-	}}
-	return MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-		return &Hooks{
-			WrapGenerate: func(ctx context.Context, params *GenerateParams, next GenerateNext) (*ModelResponse, error) {
-				return next(base.SoftToolErrorsKey.NewContext(ctx, policy), params)
-			},
-		}, nil
-	})
-}
-
 // softFailModel requests toolName on its first turn and answers the tool
 // response it then receives with "done", recording that response in *got
 // when got is not nil.
@@ -987,34 +973,32 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		name    string
 		request string // the tool the model calls; only "lookup" exists
 		toolErr error
-		use     []Middleware
+		opts    []GenerateOption
 		wantErr error  // the loop fails with this
 		wantMsg string // or the model reads exactly this error
 	}{
-		// The model reads the message the tool wrote, not the context the
-		// tool action added around it.
-		{name: "a marked error answers the call without a policy", request: "lookup",
-			toolErr: &base.ToolFailError{Err: errors.New("no such city")}, wantMsg: "no such city"},
-		{name: "an unmarked error fails the loop without a policy", request: "lookup",
-			toolErr: errors.New("boom"), wantErr: ErrToolFailed},
-		// The response already names the call, so the model reads the tool's
-		// error without the tool action's "error calling tool" prefix.
-		{name: "the policy returns the tool's own error", request: "lookup",
-			toolErr: errors.New("boom"), use: []Middleware{softToolErrors()}, wantMsg: "boom"},
-		{name: "the policy returns a call to a missing tool", request: "missing",
-			use: []Middleware{softToolErrors()}, wantMsg: `tool "missing" not found`},
-		{name: "a missing tool fails the loop without a policy", request: "missing",
-			wantErr: ErrToolNotFound},
-		{name: "the policy skips tools it does not cover", request: "lookup",
-			toolErr: errors.New("boom"), use: []Middleware{softToolErrors("other")}, wantErr: ErrToolFailed},
-		// A timeout or cancellation the tool's own context raised stops the
-		// loop like the caller's would, unless the tool marks it.
-		{name: "the policy keeps a tool's own deadline", request: "lookup",
-			toolErr: fmt.Errorf("rpc: %w", context.DeadlineExceeded), use: []Middleware{softToolErrors()}, wantErr: context.DeadlineExceeded},
-		{name: "the policy keeps a tool's own cancellation", request: "lookup",
-			toolErr: fmt.Errorf("rpc: %w", context.Canceled), use: []Middleware{softToolErrors()}, wantErr: context.Canceled},
-		{name: "a marked deadline answers the call", request: "lookup",
-			toolErr: &base.ToolFailError{Err: context.DeadlineExceeded}, wantMsg: "context deadline exceeded"},
+		// By default, tool errors answer the call without the tool action's
+		// "error calling tool" prefix because the response already names it.
+		{name: "a plain error answers the call by default", request: "lookup",
+			toolErr: errors.New("boom"), wantMsg: "boom"},
+		{name: "a missing tool answers the call by default", request: "missing",
+			wantMsg: `tool "missing" not found`},
+		// A timeout or cancellation from a tool's own sub-context answers the
+		// call by default when the caller's context is still live.
+		{name: "a tool's own deadline answers the call by default", request: "lookup",
+			toolErr: fmt.Errorf("rpc: %w", context.DeadlineExceeded), wantMsg: "rpc: context deadline exceeded"},
+		{name: "a tool's own cancellation answers the call by default", request: "lookup",
+			toolErr: fmt.Errorf("rpc: %w", context.Canceled), wantMsg: "rpc: context canceled"},
+		// tool.Fail (base.ToolFailError) hard-fails the loop.
+		{name: "a ToolFailError fails the loop", request: "lookup",
+			toolErr: &base.ToolFailError{Err: errors.New("lost db")}, wantErr: ErrToolFailed},
+		{name: "a ToolFailError deadline fails the loop", request: "lookup",
+			toolErr: &base.ToolFailError{Err: context.DeadlineExceeded}, wantErr: context.DeadlineExceeded},
+		// WithFailOnToolError(true) hard-fails every tool error and missing tool.
+		{name: "WithFailOnToolError fails plain tool errors", request: "lookup",
+			toolErr: errors.New("boom"), opts: []GenerateOption{WithFailOnToolError(true)}, wantErr: ErrToolFailed},
+		{name: "WithFailOnToolError fails missing tools", request: "missing",
+			opts: []GenerateOption{WithFailOnToolError(true)}, wantErr: ErrToolNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newTestRegistry(t)
@@ -1022,8 +1006,8 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			softFailModel(t, r, tc.request, &got)
 			lookup := defineTool(r, "lookup", "fails", failWith(tc.toolErr))
 
-			resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
-				WithUse(tc.use...))
+			opts := append([]GenerateOption{WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup)}, tc.opts...)
+			resp, err := Generate(testCtx, r, opts...)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -1040,38 +1024,38 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		})
 	}
 
-	// The policy covers the tool's failures, not the hooks': a hook that
-	// replaces the tool's error with its own stops the loop on purpose,
-	// wherever it sits relative to the policy.
-	t.Run("the policy keeps a hook's own error", func(t *testing.T) {
-		denied := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
-			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
-				if _, err := next(ctx, p); err != nil {
-					return nil, errors.New("budget exhausted")
-				}
-				return nil, errors.New("unreachable")
-			}}, nil
-		})
-		for _, order := range [][]Middleware{{softToolErrors(), denied}, {denied, softToolErrors()}} {
-			r := newTestRegistry(t)
-			softFailModel(t, r, "lookup", nil)
-			lookup := defineTool(r, "lookup", "fails", failWith(errors.New("boom")))
+	t.Run("a missing tool records a failed tool span", func(t *testing.T) {
+		r := newTestRegistry(t)
+		var got *Part
+		softFailModel(t, r, "missing", &got)
+		spans := tracingtest.Capture(t)
 
-			_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
-				WithUse(order...))
-			if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "budget exhausted") {
-				t.Errorf("err = %v, want ErrToolFailed carrying the hook's error", err)
-			}
+		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"))
+		assertNoError(t, err)
+		if resp.Text() != "done" {
+			t.Errorf("Text() = %q, want %q", resp.Text(), "done")
+		}
+		assertToolError(t, got, `tool "missing" not found`)
+
+		toolSpans := spans.ByName("missing")
+		if len(toolSpans) != 1 {
+			t.Fatalf("got %d spans named %q, want 1", len(toolSpans), "missing")
+		}
+		if state, _ := tracingtest.Attr(toolSpans[0], "genkit:state"); state != "error" {
+			t.Errorf("span genkit:state = %q, want error", state)
+		}
+		if subtype, _ := tracingtest.Attr(toolSpans[0], "genkit:metadata:subtype"); subtype != string(action.TypeToolV2) {
+			t.Errorf("span subtype = %q, want %q", subtype, action.TypeToolV2)
 		}
 	})
 
-	// A hook that answers for the tool, without running it, can mark its
-	// error the way a tool author does.
-	t.Run("a marked error from a hook answers the call", func(t *testing.T) {
+	// A WrapTool hook returning a plain error answers the call by default,
+	// without running the tool.
+	t.Run("a plain error from a hook answers the call", func(t *testing.T) {
 		ran := false
 		refuse := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
 			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
-				return nil, &base.ToolFailError{Err: errors.New("pick a city in Europe")}
+				return nil, errors.New("pick a city in Europe")
 			}}, nil
 		})
 		r := newTestRegistry(t)
@@ -1091,6 +1075,27 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		assertToolError(t, got, "pick a city in Europe")
 	})
 
+	// A WrapTool hook returning a ToolFailError hard-fails the loop.
+	t.Run("a ToolFailError from a hook fails the loop", func(t *testing.T) {
+		denied := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
+			return &Hooks{WrapTool: func(ctx context.Context, p *ToolParams, next ToolNext) (*MultipartToolResponse, error) {
+				if _, err := next(ctx, p); err != nil {
+					return nil, &base.ToolFailError{Err: errors.New("budget exhausted")}
+				}
+				return nil, errors.New("unreachable")
+			}}, nil
+		})
+		r := newTestRegistry(t)
+		softFailModel(t, r, "lookup", nil)
+		lookup := defineTool(r, "lookup", "fails", failWith(errors.New("boom")))
+
+		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+			WithUse(denied))
+		if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "budget exhausted") {
+			t.Errorf("err = %v, want ErrToolFailed carrying the hook's error", err)
+		}
+	})
+
 	t.Run("hooks see the tool's error before it becomes a response", func(t *testing.T) {
 		var seen error
 		observer := MiddlewareFunc(func(ctx context.Context) (*Hooks, error) {
@@ -1106,13 +1111,12 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		lookup := defineTool(r, "lookup", "fails", failWith(errors.New("boom")))
 
 		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
-			WithUse(softToolErrors(), observer))
+			WithUse(observer))
 		assertNoError(t, err)
 		if seen == nil || !strings.HasSuffix(seen.Error(), "boom") {
 			t.Errorf("hook saw %v, want the tool's error", seen)
 		}
-		// A hook that wraps the tool's error passes it up, so the policy
-		// still covers it, message and all.
+		// A hook that wraps the tool's error passes its full message to the model.
 		assertToolError(t, got, "observed: ")
 	})
 
@@ -1123,8 +1127,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			return "", interruptErr(map[string]any{"q": "sure?"})
 		})
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(ask),
-			WithUse(softToolErrors()))
+		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(ask))
 		assertNoError(t, err)
 		if resp.FinishReason != "interrupted" {
 			t.Errorf("FinishReason = %q, want interrupted", resp.FinishReason)
@@ -1142,8 +1145,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			return "", tc.Err()
 		})
 
-		_, err := Generate(ctx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
-			WithUse(softToolErrors()))
+		_, err := Generate(ctx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
 		if !errors.Is(err, status.ErrCancelled) {
 			t.Fatalf("err = %v, want a cancellation", err)
 		}
@@ -1152,49 +1154,137 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		}
 	})
 
-	t.Run("a Generate inside a tool starts without the policy", func(t *testing.T) {
+	t.Run("a Generate inside a tool does not inherit WithFailOnToolError", func(t *testing.T) {
 		r := newTestRegistry(t)
-		var got *Part
-		softFailModel(t, r, "outer", &got)
+		softFailModel(t, r, "outer", nil)
+		var innerGot *Part
 		defineFakeModel(t, r, fakeModelConfig{
-			name:    "test/inner",
-			handler: toolCallingModelHandler("inner", map[string]any{}, "unused"),
+			name: "test/inner",
+			handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+				if last := req.Messages[len(req.Messages)-1]; last.Role == RoleTool {
+					innerGot = last.Content[0]
+					return &ModelResponse{Request: req, Message: NewModelTextMessage("inner done")}, nil
+				}
+				return &ModelResponse{Request: req, Message: &Message{
+					Role:    RoleModel,
+					Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "inner", Input: map[string]any{}})},
+				}}, nil
+			},
 		})
 		inner := defineTool(r, "inner", "fails", failWith(errors.New("inner boom")))
-		var innerErr error
 		outer := defineTool(r, "outer", "runs a Generate", func(tc context.Context, in map[string]any) (string, error) {
-			_, innerErr = Generate(tc, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
-			return "", innerErr
+			resp, err := Generate(tc, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
+			if err != nil {
+				return "", err
+			}
+			return resp.Text(), nil
 		})
 
-		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer),
-			WithUse(softToolErrors()))
+		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer),
+			WithFailOnToolError(true))
 		assertNoError(t, err)
-		if !errors.Is(innerErr, ErrToolFailed) {
-			t.Errorf("inner Generate err = %v, want ErrToolFailed", innerErr)
+		if resp.Text() != "done" {
+			t.Errorf("Text() = %q, want %q", resp.Text(), "done")
 		}
-		assertToolError(t, got, "inner boom")
+		assertToolError(t, innerGot, "inner boom")
 	})
 
-	t.Run("a restarted tool's error answers the call", func(t *testing.T) {
+	t.Run("a nested Generate ToolFailError does not leak into the outer loop", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			innerScoped bool
+			outerFail   bool
+			wantHard    bool
+		}{
+			{"scoped inner Fail is soft in outer", true, false, false},
+			{"unscoped inner Fail is soft in outer", false, false, false},
+			{"outer Fail re-escalates inner failure", true, true, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := newTestRegistry(t)
+				var outerGot *Part
+				softFailModel(t, r, "outer", &outerGot)
+				defineFakeModel(t, r, fakeModelConfig{
+					name: "test/inner",
+					handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+						return &ModelResponse{Request: req, Message: &Message{
+							Role:    RoleModel,
+							Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "inner", Input: map[string]any{}})},
+						}}, nil
+					},
+				})
+				inner := defineTool(r, "inner", "hard-fails", func(ctx context.Context, _ map[string]any) (string, error) {
+					var scope *base.ToolFailScope
+					if tc.innerScoped {
+						scope = base.ToolFailScopeKey.FromContext(ctx)
+					}
+					return "", &base.ToolFailError{Err: errors.New("inner fatal"), Scope: scope}
+				})
+				outer := defineTool(r, "outer", "runs a Generate", func(ctx context.Context, _ map[string]any) (string, error) {
+					resp, err := Generate(ctx, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
+					if err != nil {
+						if tc.outerFail {
+							return "", &base.ToolFailError{Err: err, Scope: base.ToolFailScopeKey.FromContext(ctx)}
+						}
+						return "", err
+					}
+					return resp.Text(), nil
+				})
+
+				resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer))
+				if tc.wantHard {
+					if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "inner fatal") {
+						t.Fatalf("err = %v, want ErrToolFailed wrapping inner fatal", err)
+					}
+					return
+				}
+				assertNoError(t, err)
+				if resp.Text() != "done" {
+					t.Errorf("Text() = %q, want %q", resp.Text(), "done")
+				}
+				assertToolError(t, outerGot, "inner fatal")
+			})
+		}
+	})
+
+	t.Run("a restarted tool's error answers the call by default and fails with ToolFailError or WithFailOnToolError", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var got *Part
 		softFailModel(t, r, "flaky", &got)
 		calls := 0
+		var nextErr error
 		flaky := defineTool(r, "flaky", "interrupts, then fails", func(ctx context.Context, in map[string]any) (string, error) {
 			calls++
 			if calls == 1 {
 				return "", interruptErr(nil)
 			}
-			return "", &base.ToolFailError{Err: errors.New("still broken")}
+			return "", nextErr
 		})
 
 		res, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(flaky))
 		assertNoError(t, err)
+
+		// Plain error on restart is soft by default.
+		nextErr = errors.New("still broken")
 		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
 			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
 		assertNoError(t, err)
 		assertToolError(t, got, "still broken")
+
+		// WithFailOnToolError(true) hard-fails on restart.
+		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
+			WithResume(restartPart(res.Interrupts()[0], nil, nil)), WithFailOnToolError(true))
+		if !errors.Is(err, ErrToolFailed) {
+			t.Fatalf("restart with WithFailOnToolError err = %v, want ErrToolFailed", err)
+		}
+
+		// ToolFailError hard-fails on restart even without WithFailOnToolError.
+		nextErr = &base.ToolFailError{Err: errors.New("fatal on restart")}
+		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
+			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
+		if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "fatal on restart") {
+			t.Fatalf("restart with ToolFailError err = %v, want ErrToolFailed carrying the tool's error", err)
+		}
 	})
 
 	// A sibling's interrupt pauses the round, so the error is stashed on its
@@ -1209,7 +1299,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			}
 			return "yes", nil
 		})
-		lookup := defineTool(r, "lookup", "fails", failWith(&base.ToolFailError{Err: errors.New("no such city")}))
+		lookup := defineTool(r, "lookup", "fails", failWith(errors.New("no such city")))
 		var toolMsg *Message
 		defineFakeModel(t, r, fakeModelConfig{
 			name: "test/twoTools",
@@ -1264,23 +1354,13 @@ func TestToolPanic(t *testing.T) {
 		}
 	}
 
-	t.Run("a panicking tool fails the loop", func(t *testing.T) {
-		r := newTestRegistry(t)
-		softFailModel(t, r, "lookup", nil)
-		lookup := defineTool(r, "lookup", "panics", panicking)
-
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
-		assertFailed(t, resp, err)
-	})
-
-	t.Run("the policy answers the call with a fixed message", func(t *testing.T) {
+	t.Run("a panicking tool answers the call with a fixed message by default", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var got *Part
 		softFailModel(t, r, "lookup", &got)
 		lookup := defineTool(r, "lookup", "panics", panicking)
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
-			WithUse(softToolErrors()))
+		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
 		assertNoError(t, err)
 		if resp.Text() != "done" {
 			t.Errorf("Text() = %q, want %q", resp.Text(), "done")
@@ -1290,7 +1370,17 @@ func TestToolPanic(t *testing.T) {
 		}
 	})
 
-	// A hook's panic is the hook's failure, which the policy does not cover.
+	t.Run("a panicking tool fails the loop with WithFailOnToolError", func(t *testing.T) {
+		r := newTestRegistry(t)
+		softFailModel(t, r, "lookup", nil)
+		lookup := defineTool(r, "lookup", "panics", panicking)
+
+		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+			WithFailOnToolError(true))
+		assertFailed(t, resp, err)
+	})
+
+	// A hook's panic is caught outside the tool runner and fails the loop.
 	t.Run("a panicking hook fails the loop", func(t *testing.T) {
 		r := newTestRegistry(t)
 		softFailModel(t, r, "lookup", nil)
@@ -1299,7 +1389,7 @@ func TestToolPanic(t *testing.T) {
 		})
 
 		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
-			WithUse(softToolErrors(), panicHook))
+			WithUse(panicHook))
 		assertFailed(t, resp, err)
 	})
 
@@ -1451,7 +1541,7 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 			}
 			if failConfirm {
 				close(confirmFailed)
-				return "", errors.New("confirmation service down")
+				return "", &base.ToolFailError{Err: errors.New("confirmation service down")}
 			}
 			return "confirmed", nil
 		})

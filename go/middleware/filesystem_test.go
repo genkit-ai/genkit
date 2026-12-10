@@ -532,6 +532,20 @@ func TestFilesystemEditFileNotFound(t *testing.T) {
 	}
 }
 
+// errorMessage returns the error a tool error response carries, or fails t.
+func errorMessage(t *testing.T, p *genkit.Part) string {
+	t.Helper()
+	if !p.IsToolError() {
+		t.Fatalf("part %+v is not a tool error response", p)
+	}
+	out, ok := p.ToolResponse.Output.(map[string]any)
+	if !ok {
+		t.Fatalf("tool error output = %T, want map[string]any", p.ToolResponse.Output)
+	}
+	msg, _ := out["error"].(string)
+	return msg
+}
+
 // toolErrorIn returns the error that answers the named tool's call in msgs,
 // and fails the lookup when a user message repeats a tool failure: the error
 // belongs on the call, not in speech the user never wrote.

@@ -181,8 +181,8 @@ func TestServerTools(t *testing.T) {
 
 	// A failing tool is an error result for the model.
 	_, err = byName["broken"].RunRaw(ctx, map[string]any{})
-	if !tool.IsFailError(err) || !strings.Contains(err.Error(), "disk full") {
-		t.Errorf("broken error = %v, want a tool failure", err)
+	if err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("broken error = %v, want an error containing %q", err, "disk full")
 	}
 
 	out, err = runText(ctx, byName["summarize"], map[string]any{"input": "the news"})
@@ -191,11 +191,11 @@ func TestServerTools(t *testing.T) {
 	}
 }
 
-func TestServerToolFailMessage(t *testing.T) {
+func TestServerToolErrorMessage(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 	picky := genkit.DefineTool(g, "picky", "Rejects input.", func(ctx context.Context, _ struct{}) (string, error) {
-		return "", tool.Fail(ctx, errors.New("bad input"))
+		return "", errors.New("bad input")
 	})
 	srv, err := NewServer(g, "app", ExposeTools(picky))
 	if err != nil {
@@ -235,8 +235,8 @@ func TestServerNilObjectOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = tools[0].RunRaw(ctx, map[string]any{})
-	if !tool.IsFailError(err) || !strings.Contains(err.Error(), "output schema") {
-		t.Errorf("find error = %v, want a tool failure about the output schema", err)
+	if err == nil || !strings.Contains(err.Error(), "output schema") {
+		t.Errorf("find error = %v, want an error about the output schema", err)
 	}
 }
 

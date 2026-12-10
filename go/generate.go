@@ -492,9 +492,6 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 	// genkit.FromContext works the same on all of them. It replaces an
 	// instance already there, so those lookups use the loop's registry.
 	ctx = withGenkit(ctx, g)
-	// The soft-failure policy belongs to the call whose middleware set it: a
-	// Generate run from inside a tool starts without its parent's.
-	ctx = base.SoftToolErrorsKey.NewContext(ctx, nil)
 	ctx = withoutToolCall(ctx)
 
 	if opts.Model == "" {
@@ -693,7 +690,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 		}
 	}
 
-	runTool := buildToolRunner(mws)
+	runTool := buildToolRunner(mws, opts.FailOnToolError)
 
 	var generate func(context.Context, *ModelRequest, int, int) (*ModelResponse, error)
 
@@ -834,7 +831,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 			return failurePartial(ctx, resp, req, err), err
 		}
 
-		newReq, revisedMsg, err := handleToolRequests(ctx, g, req, resp, wrappedCb, currentIndex, runTool)
+		newReq, revisedMsg, err := handleToolRequests(ctx, g, req, resp, wrappedCb, currentIndex, runTool, opts.FailOnToolError)
 		if err != nil {
 			// The whole round goes, the model message that opened it
 			// included: a failed tool leaves its request unanswered, and
@@ -853,10 +850,10 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 			return resp, nil
 		}
 
-		// The next turn runs inside this one's context, so context a
-		// WrapGenerate hook set on turn 0 (such as the SoftToolErrors
-		// policy) reaches every later turn. A loop that ran turns from a
-		// shared outer context would drop it after the first turn.
+		// The next turn runs inside this one's context, so context values a
+		// WrapGenerate hook sets on turn 0 reach every later turn. A loop
+		// that ran turns from a shared outer context would drop them after
+		// the first turn.
 		return generate(ctx, newReq, currentTurn+1, currentIndex+1)
 	}
 
@@ -1100,13 +1097,11 @@ func buildModelChain(mws []namedHooks, fn modelFunc) modelFunc {
 	return chain
 }
 
-// toolRun records what the innermost runner did for one tool call: whether it
-// executed the tool, which lets the engine attribute a hook that
-// short-circuits the call to the tool in traces, and the error the tool
-// returned, which tells the tool's own failures apart from a hook's.
+// toolRun records whether the innermost runner executed the tool, which lets
+// the engine attribute a hook that short-circuits the call to the tool in
+// traces.
 type toolRun struct {
 	ran bool
-	err error
 }
 
 // toolRunKey carries the call's [toolRun]. It rides the context rather than
@@ -1199,12 +1194,13 @@ func toolStageContext(ctx context.Context, toolName string, stages []toolStage, 
 // through the shared hook chain. Each stage runs with the context
 // toolStageContext derives for it. When no WrapTool hooks are configured, the
 // tool is invoked directly without allocating a ToolParams wrapper.
-func buildToolRunner(mws []namedHooks) toolRunnerFunc {
+func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 	stages := toolStages(mws)
 	if len(stages) == 0 {
 		return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
+			ctx = base.ToolFailScopeKey.NewContext(ctx, &base.ToolFailScope{})
 			resp, err := runToolRecovered(toolStageContext(ctx, tool.Name(), nil, 0), tool, req.Input)
-			return answerToolError(ctx, tool.Name(), resp, err, true)
+			return answerToolError(ctx, tool.Name(), resp, err, failOnToolError)
 		}
 	}
 	chain := func(ctx context.Context, params *ToolParams) (*MultipartToolResponse, error) {
@@ -1212,11 +1208,7 @@ func buildToolRunner(mws []namedHooks) toolRunnerFunc {
 		if run != nil {
 			run.ran = true
 		}
-		resp, err := runToolRecovered(toolStageContext(ctx, params.Tool.Name(), stages, len(stages)), params.Tool, params.Request.Input)
-		if run != nil {
-			run.err = err
-		}
-		return resp, err
+		return runToolRecovered(toolStageContext(ctx, params.Tool.Name(), stages, len(stages)), params.Tool, params.Request.Input)
 	}
 	for i := len(stages) - 1; i >= 0; i-- {
 		stage := stages[i]
@@ -1249,15 +1241,13 @@ func buildToolRunner(mws []namedHooks) toolRunnerFunc {
 		}
 	}
 	return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
+		ctx = base.ToolFailScopeKey.NewContext(ctx, &base.ToolFailScope{})
 		var run toolRun
 		resp, err := chain(toolRunKey.NewContext(ctx, &run), &ToolParams{Request: req, Tool: tool})
 		if !run.ran {
 			resp, err = recordToolShortCircuit(ctx, tool.Name(), req.Input, resp, err)
-			return answerToolError(ctx, tool.Name(), resp, err, false)
 		}
-		// The error is the tool's own when the hooks passed it up, wrapped or
-		// not, rather than replacing it with one of their own.
-		return answerToolError(ctx, tool.Name(), resp, err, run.err != nil && errors.Is(err, run.err))
+		return answerToolError(ctx, tool.Name(), resp, err, failOnToolError)
 	}
 }
 
@@ -1306,6 +1296,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //   - [WithToolChoice]: Control whether tool calls are auto, required, or disabled
 //   - [WithMaxTurns]: Set maximum tool-call iterations (defaults to 50)
 //   - [WithReturnToolRequests]: Return tool requests instead of executing them
+//   - [WithFailOnToolError]: Fail the generation on tool errors instead of returning them to the model
 //   - [WithResources]: Attach resources or resource sets for [NewResourcePart]
 //   - [WithResume]: Resume generation after an interrupt with restart/response parts
 //
@@ -1349,11 +1340,13 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //     with [FinishReasonInterrupted]. If a restarted tool fails, the partial
 //     response keeps the resumed message with completed siblings recorded so a
 //     retry replays them instead of re-running them.
-//   - Tool errors created with [github.com/genkit-ai/genkit-go/v2/tool.Fail] or
-//     covered by [github.com/genkit-ai/genkit-go/v2/middleware.SoftToolErrors]
-//     return to the model as a [Part.IsToolError] response and do not stop the
-//     loop. Panics in tools or WrapTool hooks are caught and reported as
-//     [ErrToolFailed] ("tool panicked") while logging the stack trace.
+//   - Tool errors (including unknown tool names, input validation failures,
+//     WrapTool hook errors, and recovered tool panics) return to the model as a
+//     [Part.IsToolError] response by default so the model can recover. Return
+//     [github.com/genkit-ai/genkit-go/v2/tool.Fail] or pass
+//     [WithFailOnToolError] to stop the loop with [ErrToolFailed] instead.
+//     Panics in tools or WrapTool hooks are caught and reported without leaking
+//     the panic value ("tool panicked") while logging the stack trace.
 func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelResponse, error) {
 	genOpts := &generateOptions{}
 	for _, opt := range opts {
@@ -1448,6 +1441,7 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		ToolChoice:         genOpts.ToolChoice,
 		Docs:               genOpts.Documents,
 		ReturnToolRequests: genOpts.ReturnToolRequests != nil && *genOpts.ReturnToolRequests,
+		FailOnToolError:    genOpts.FailOnToolError != nil && *genOpts.FailOnToolError,
 		StepName:           genOpts.StepName,
 		Output: &GenerateActionOutputConfig{
 			JSONSchema:   genOpts.OutputSchema,
@@ -1889,9 +1883,8 @@ func recoverToolPanic(ctx context.Context, name string, err *error) {
 }
 
 // runToolRecovered runs tool on input, and fails with errToolPanicked when
-// the tool panics, so the loop handles the panic as an error of the tool's
-// own: the WrapTool hooks see it, and SoftToolErrors can answer the call
-// with it.
+// the tool panics, so the loop handles the panic as a tool error: WrapTool
+// hooks see it, and it answers the call with the fixed message by default.
 func runToolRecovered(ctx context.Context, tool AnyTool, input any) (resp *MultipartToolResponse, err error) {
 	defer recoverToolPanic(ctx, tool.Name(), &err)
 	return tool.RunRawMultipart(ctx, input)
@@ -1939,11 +1932,11 @@ type toolRunnerFunc = func(ctx context.Context, tool AnyTool, req *ToolRequest) 
 
 // answerToolError returns err's answer to the call from [toolErrorAnswer] in
 // place of err when there is one, and resp and err unchanged otherwise.
-func answerToolError(ctx context.Context, name string, resp *MultipartToolResponse, err error, fromTool bool) (*MultipartToolResponse, error) {
+func answerToolError(ctx context.Context, name string, resp *MultipartToolResponse, err error, failOnToolError bool) (*MultipartToolResponse, error) {
 	if err == nil {
 		return resp, nil
 	}
-	if answer := toolErrorAnswer(ctx, name, err, fromTool); answer != nil {
+	if answer := toolErrorAnswer(ctx, name, err, failOnToolError); answer != nil {
 		return answer, nil
 	}
 	return resp, err
@@ -1951,31 +1944,21 @@ func answerToolError(ctx context.Context, name string, resp *MultipartToolRespon
 
 // toolErrorAnswer returns the response that answers a call to the named tool
 // with err, in the shape [Part.IsToolError] recognizes, or nil when err must
-// fail the loop instead. An error made with [base.ToolFailError] always
-// answers the call. Any other error does when it is the tool's own (fromTool;
-// a missing tool counts) and the soft-failure policy on ctx covers the tool.
-// Neither interrupts, nor anything once the caller has stopped, nor an
-// unmarked cancellation or deadline do, even one the tool's own context
-// raised: a tool that wants the model to see a timeout marks it.
+// fail the loop instead. By default, tool and WrapTool errors answer the call
+// so the model can recover. Interrupts, caller cancellation (ctx.Err() != nil),
+// errors made with [base.ToolFailError], and any error when failOnToolError is
+// true stop the loop instead.
 //
-// The model reads the tool's own words. A ToolFailError answers with its own
-// message, which its author wrote for the model, even when a hook wrapped it:
-// the hook's text is for logs. Any other error answers with its full message,
-// so context a hook added by wrapping stays; only a [toolCallError] no hook
-// changed loses the tool-name prefix the response already carries.
-func toolErrorAnswer(ctx context.Context, name string, err error, fromTool bool) *MultipartToolResponse {
+// Only a [toolCallError] no hook wrapped loses the tool-name prefix the
+// response already carries; context a hook added by wrapping stays.
+func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolError bool) *MultipartToolResponse {
 	var tie *base.ToolInterruptError
-	if ctx.Err() != nil || errors.As(err, &tie) {
+	scope := base.ToolFailScopeKey.FromContext(ctx)
+	if failOnToolError || ctx.Err() != nil || errors.As(err, &tie) || isToolFailError(err, scope) {
 		return nil
 	}
 	msg := err.Error()
-	var fail *base.ToolFailError
-	if errors.As(err, &fail) {
-		msg = fail.Error()
-	} else if !fromTool || !base.SoftToolErrorsKey.FromContext(ctx).Allows(name) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return nil
-	} else if call, ok := err.(*toolCallError); ok {
+	if call, ok := err.(*toolCallError); ok {
 		// A type assertion rather than errors.As, so a hook's wrapping keeps
 		// the whole message.
 		msg = call.err.Error()
@@ -1985,6 +1968,36 @@ func toolErrorAnswer(ctx context.Context, name string, err error, fromTool bool)
 		Output:   map[string]any{"error": msg},
 		Metadata: map[string]any{"isError": true},
 	}
+}
+
+// isToolFailError reports whether err carries a [base.ToolFailError] raised for
+// scope (or without a scope, outside any nested [Generate] boundary). Walking
+// stops at a [status.Error] classified by [ErrToolFailed] so a hard failure
+// returned from a nested [Generate] does not leak into an enclosing tool call.
+func isToolFailError(err error, scope *base.ToolFailScope) bool {
+	if err == nil {
+		return false
+	}
+	if fail, ok := err.(*base.ToolFailError); ok {
+		if fail.Scope == nil || fail.Scope == scope {
+			return true
+		}
+		return isToolFailError(fail.Err, scope)
+	}
+	if s, ok := err.(*status.Error); ok && s.Is(ErrToolFailed) {
+		return false
+	}
+	if u, ok := err.(interface{ Unwrap() error }); ok {
+		return isToolFailError(u.Unwrap(), scope)
+	}
+	if u, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, sub := range u.Unwrap() {
+			if isToolFailError(sub, scope) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // interruptedPart returns the copy of tool request p that records the
@@ -2052,7 +2065,7 @@ func stampPendingToolOutcome(part *Part, resp *MultipartToolResponse) {
 // whole round, so the results that did arrive have nowhere to go. The error
 // is reported as soon as it arrives; a still-running sibling is left to
 // finish detached and its result is discarded.
-func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp *ModelResponse, cb ModelStreamCallback, messageIndex int, runTool toolRunnerFunc) (*ModelRequest, *Message, error) {
+func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp *ModelResponse, cb ModelStreamCallback, messageIndex int, runTool toolRunnerFunc, failOnToolError bool) (*ModelRequest, *Message, error) {
 	toolRequests := resp.ToolRequests()
 	if len(toolRequests) == 0 {
 		return nil, nil, nil
@@ -2107,7 +2120,12 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 			tool := LookupTool(g, p.ToolRequest.Name)
 			if tool == nil {
 				err := status.Errorf(ErrToolNotFound, "tool %q not found", toolReq.Name)
-				if resp := toolErrorAnswer(ctx, toolReq.Name, err, true); resp != nil {
+				if ctx.Err() != nil {
+					res.err = toolFailureError(ctx, toolReq.Name, err)
+					return
+				}
+				if resp := toolErrorAnswer(ctx, toolReq.Name, err, failOnToolError); resp != nil {
+					_, _ = recordToolShortCircuit(ctx, toolReq.Name, toolReq.Input, nil, err)
 					respond(resp)
 					return
 				}
