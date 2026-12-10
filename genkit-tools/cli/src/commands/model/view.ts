@@ -18,11 +18,14 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
+  addRuntimeCommandOptions,
   findActionByKey,
   formatActionDetail,
+  parseRuntimeCommandArgs,
   resolveActionKey,
   toActionDetail,
   type ActionDetailSection,
+  type RuntimeCommandOptions,
 } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -52,17 +55,20 @@ export const MODEL_VIEW_JSON_FIELDS = [
   'metadata',
 ] as const;
 
-export type ModelViewOptions = JsonOutputOptions;
+export type ModelViewOptions = JsonOutputOptions & RuntimeCommandOptions;
 
 /** Command to inspect a model's metadata, capabilities, and config schema. */
-export const modelView = addJsonOutputOption(
-  new Command('view')
-    .description('View metadata, capabilities, and config schema for a model')
-    .argument(
-      '<name>',
-      'Name of the model to inspect (e.g. googleai/gemini-4-hydrogen)'
-    ),
-  MODEL_VIEW_JSON_FIELDS
+export const modelView = addRuntimeCommandOptions(
+  addJsonOutputOption(
+    new Command('view')
+      .usage('[flags] <name> [-- <command...>]')
+      .description('View metadata, capabilities, and config schema for a model')
+      .argument(
+        '<name>',
+        'Name of the model to inspect (e.g. googleai/gemini-4-hydrogen)'
+      ),
+    MODEL_VIEW_JSON_FIELDS
+  )
 )
   .addHelpText(
     'after',
@@ -70,78 +76,88 @@ export const modelView = addJsonOutputOption(
       '$ genkit model view googleai/gemini-4-hydrogen',
       '$ genkit model view googleai/gemini-4-hydrogen --json',
       '$ genkit model view googleai/gemini-4-hydrogen --json --fields name,supports,configSchema',
+      '$ genkit model view googleai/gemini-4-hydrogen --json -- uv run main.py',
     ])
   )
-  .action(async (name: string, options: ModelViewOptions) => {
+  .action(async (name: string, options: ModelViewOptions, cmd: Command) => {
+    const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
     const actionKey = resolveActionKey(name, 'model');
 
-    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
-      const actionsMap = await manager.listActions();
-      const action = findActionByKey(actionsMap, actionKey);
+    await runWithManager(
+      projectRoot,
+      async (manager: BaseRuntimeManager) => {
+        const actionsMap = await manager.listActions();
+        const action = findActionByKey(actionsMap, actionKey);
 
-      if (!action) {
-        logger.error(`Model '${name}' not found.`);
-        process.exitCode = 1;
-        return;
-      }
+        if (!action) {
+          logger.error(`Model '${name}' not found.`);
+          process.exitCode = 1;
+          return;
+        }
 
-      const detail = toActionDetail(action);
-      const meta = extractModelMetadata(action);
+        const detail = toActionDetail(action);
+        const meta = extractModelMetadata(action);
 
-      if (options.json) {
-        writeJsonOutput(
-          {
-            ...detail,
-            ...(meta.label ? { label: meta.label } : {}),
-            ...(meta.stage ? { stage: meta.stage } : {}),
-            ...(meta.versions ? { versions: meta.versions } : {}),
-            ...(meta.supports ? { supports: meta.supports } : {}),
-            ...(meta.configSchema ? { configSchema: meta.configSchema } : {}),
-          },
-          options
-        );
-        return;
-      }
+        if (options.json) {
+          writeJsonOutput(
+            {
+              ...detail,
+              ...(meta.label ? { label: meta.label } : {}),
+              ...(meta.stage ? { stage: meta.stage } : {}),
+              ...(meta.versions ? { versions: meta.versions } : {}),
+              ...(meta.supports ? { supports: meta.supports } : {}),
+              ...(meta.configSchema ? { configSchema: meta.configSchema } : {}),
+            },
+            options
+          );
+          return;
+        }
 
-      const extraSections: ActionDetailSection[] = [];
-      if (meta.label) {
-        extraSections.push({ label: 'Label', value: meta.label });
-      }
-      if (meta.stage) {
-        extraSections.push({ label: 'Stage', value: meta.stage });
-      }
-      if (meta.versions) {
-        extraSections.push({
-          label: 'Versions',
-          value: meta.versions.join(', '),
-        });
-      }
-      const capabilities = formatModelCapabilities(meta.supports);
-      if (capabilities) {
-        extraSections.push({ label: 'Capabilities', value: capabilities });
-      }
-      if (meta.configSchema) {
-        extraSections.push({
-          label: 'Config Schema',
-          value: JSON.stringify(meta.configSchema, undefined, 2),
-          multiline: true,
-        });
-      }
+        const extraSections: ActionDetailSection[] = [];
+        if (meta.label) {
+          extraSections.push({ label: 'Label', value: meta.label });
+        }
+        if (meta.stage) {
+          extraSections.push({ label: 'Stage', value: meta.stage });
+        }
+        if (meta.versions) {
+          extraSections.push({
+            label: 'Versions',
+            value: meta.versions.join(', '),
+          });
+        }
+        const capabilities = formatModelCapabilities(meta.supports);
+        if (capabilities) {
+          extraSections.push({ label: 'Capabilities', value: capabilities });
+        }
+        if (meta.configSchema) {
+          extraSections.push({
+            label: 'Config Schema',
+            value: JSON.stringify(meta.configSchema, undefined, 2),
+            multiline: true,
+          });
+        }
 
-      const remainingMetadata = detail.metadata
-        ? Object.fromEntries(
-            Object.entries(detail.metadata).filter(([k]) => k !== 'model')
-          )
-        : undefined;
-      const displayDetail = {
-        ...detail,
-        metadata:
-          remainingMetadata && Object.keys(remainingMetadata).length > 0
-            ? remainingMetadata
-            : undefined,
-      };
+        const remainingMetadata = detail.metadata
+          ? Object.fromEntries(
+              Object.entries(detail.metadata).filter(([k]) => k !== 'model')
+            )
+          : undefined;
+        const displayDetail = {
+          ...detail,
+          metadata:
+            remainingMetadata && Object.keys(remainingMetadata).length > 0
+              ? remainingMetadata
+              : undefined,
+        };
 
-      writeStdout(formatActionDetail(displayDetail, extraSections));
-    });
+        writeStdout(formatActionDetail(displayDetail, extraSections));
+      },
+      {
+        runtimeCommand,
+        waitForActionKeys: [actionKey],
+        auth: options.experimentalAuth,
+      }
+    );
   });
