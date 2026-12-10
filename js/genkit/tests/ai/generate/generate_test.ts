@@ -2476,6 +2476,43 @@ describe('generate failures', () => {
       }
     });
 
+    it('does not emit a duplicate tool.v2 span when tool middleware throws after next()', async () => {
+      defineOkTool();
+      defineToolLoopModel('okTool', () => ({
+        message: { role: 'model', content: [{ text: 'handled' }] },
+        finishReason: 'stop',
+      }));
+      const postFail = generateMiddleware({ name: 'postFail' }, () => ({
+        tool: async (req, ctx, next) => {
+          await next(req, ctx);
+          throw new Error('post-hook failed');
+        },
+      }));
+
+      const recorder = new TestInstrumentation();
+      configureInstrumentation(recorder);
+      try {
+        const res = await generate(registry, {
+          model: 'loopModel',
+          prompt: 'go',
+          tools: ['okTool'],
+          use: [postFail()],
+        });
+        assert.strictEqual(res.finishReason, 'stop');
+        const toolPart = res.messages[2].content[0];
+        assert.strictEqual(isToolError(toolPart), true);
+        assert.deepStrictEqual(toolPart.toolResponse?.output, {
+          error: 'post-hook failed',
+        });
+        const toolSpans = recorder.exportedSpans.filter(
+          (s) => s.attributes['genkit:metadata:subtype'] === 'tool.v2'
+        );
+        assert.strictEqual(toolSpans.length, 1);
+      } finally {
+        resetInstrumentation();
+      }
+    });
+
     it('lets parallel siblings complete and preserves soft errors across sibling interrupts', async () => {
       defineTool(
         registry,

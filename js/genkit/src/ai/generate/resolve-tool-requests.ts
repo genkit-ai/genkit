@@ -249,7 +249,7 @@ export async function resolveToolRequest(
     return { response: toolErrorResponse(part, notFound) };
   }
 
-  let toolFailedInSpan = false;
+  let toolSpanStarted = false;
 
   const dispatch = async (
     index: number,
@@ -274,32 +274,23 @@ export async function resolveToolRequest(
     ctx: ActionRunOptions<any>
   ): Promise<ToolResponsePart> => {
     // execute the tool and catch interrupts
-    toolFailedInSpan = false;
-    let started = false;
     const existingOnTraceStart = ctx.onTraceStart;
-    try {
-      const response = await tool(req.toolRequest.input, {
-        ...(ctx as ToolRunOptions),
-        onTraceStart: (info) => {
-          started = true;
-          existingOnTraceStart?.(info);
-        },
-      });
-      return stripUndefinedProps({
-        toolResponse: {
-          name: req.toolRequest.name,
-          ref: req.toolRequest.ref,
-          output: response.output,
-          content: response.content,
-        } as ToolResponse,
-        metadata: response.metadata,
-      });
-    } catch (err) {
-      if (started) {
-        toolFailedInSpan = true;
-      }
-      throw err;
-    }
+    const response = await tool(req.toolRequest.input, {
+      ...(ctx as ToolRunOptions),
+      onTraceStart: (info) => {
+        toolSpanStarted = true;
+        existingOnTraceStart?.(info);
+      },
+    });
+    return stripUndefinedProps({
+      toolResponse: {
+        name: req.toolRequest.name,
+        ref: req.toolRequest.ref,
+        output: response.output,
+        content: response.content,
+      } as ToolResponse,
+      metadata: response.metadata,
+    });
   };
 
   try {
@@ -328,7 +319,7 @@ export async function resolveToolRequest(
     logger.debug(
       `tool '${part.toolRequest.name}' failed, returning error to the model: ${getErrorMessage(e)}`
     );
-    if (!toolFailedInSpan) {
+    if (!toolSpanStarted) {
       await recordFailedToolSpan(
         part.toolRequest.name,
         part.toolRequest.input,
