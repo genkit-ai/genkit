@@ -71,8 +71,8 @@ func generateOnce(t *testing.T, o *OpenAICompatible) {
 	t.Helper()
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{}))
-	if _, err := genkit.Generate(ctx, g, genkit.WithModelName(o.Provider+"/m"), genkit.WithPrompt("hi")); err != nil {
+	g.RegisterActions(o.NewModel("m", genkit.ModelOptions{}))
+	if _, err := g.Generate(ctx, genkit.WithModelName(o.Provider+"/m"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 }

@@ -47,7 +47,7 @@ func TestConcurrentGenerateAndPromptIsolation(t *testing.T) {
 		Result string `json:"result"`
 	}
 
-	tl := genkit.DefineTool(g, "tagEcho", "echoes a caller tag",
+	tl := g.DefineTool("tagEcho", "echoes a caller tag",
 		func(ctx context.Context, in echoIn) (string, error) {
 			return "tool:" + in.Tag, nil
 		},
@@ -114,7 +114,7 @@ func TestConcurrentGenerateAndPromptIsolation(t *testing.T) {
 		}, nil
 	})
 
-	prompt := genkit.DefinePrompt[echoIn](g, "concurrent-prompt",
+	prompt := g.DefinePrompt[echoIn]("concurrent-prompt",
 		genkit.WithModel(model),
 		genkit.WithTools(tl),
 		genkit.WithPrompt("{{tag}}"),
@@ -125,8 +125,7 @@ func TestConcurrentGenerateAndPromptIsolation(t *testing.T) {
 		tag := fmt.Sprintf("caller-%d", id)
 		switch id % 4 {
 		case 0:
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(t.Context(), genkit.WithModel(model),
 				genkit.WithTools(tl),
 				genkit.WithPrompt(tag),
 				genkit.WithUse(sharedMW),
@@ -140,8 +139,7 @@ func TestConcurrentGenerateAndPromptIsolation(t *testing.T) {
 		case 1:
 			var streamed strings.Builder
 			var finalText string
-			for v, err := range genkit.GenerateStream(t.Context(), g,
-				genkit.WithModel(model),
+			for v, err := range g.GenerateStream(t.Context(), genkit.WithModel(model),
 				genkit.WithTools(tl),
 				genkit.WithPrompt(tag),
 				genkit.WithUse(sharedMW),
@@ -159,8 +157,7 @@ func TestConcurrentGenerateAndPromptIsolation(t *testing.T) {
 				return fmt.Errorf("stream=(%q, final=%q), want %q", streamed.String(), finalText, want)
 			}
 		case 2:
-			out, _, err := genkit.GenerateData[echoOut](t.Context(), g,
-				genkit.WithModel(model),
+			out, _, err := g.GenerateData[echoOut](t.Context(), genkit.WithModel(model),
 				genkit.WithTools(tl),
 				genkit.WithPrompt(tag),
 				genkit.WithUse(sharedMW),
@@ -225,7 +222,7 @@ func TestConcurrentDynamicRegistryAndFlows(t *testing.T) {
 	plug := &dynTestPlugin{}
 	g := genkittest.MustInit(t, genkit.WithPlugins(plug))
 
-	flow := genkit.DefineStreamingFlow(g, "echoFlow",
+	flow := g.DefineStreamingFlow("echoFlow",
 		func(ctx context.Context, in string, cb genkit.StreamCallback[string]) (string, error) {
 			if cb != nil {
 				if err := cb(ctx, "chunk:"+in); err != nil {
@@ -239,8 +236,7 @@ func TestConcurrentDynamicRegistryAndFlows(t *testing.T) {
 	const workers = 24
 	genkittest.Parallel(t, workers, func(id int) error {
 		modelName := fmt.Sprintf("dyn/model-%d", id%4)
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModelName(modelName),
+		resp, err := g.Generate(t.Context(), genkit.WithModelName(modelName),
 			genkit.WithPrompt(fmt.Sprintf("msg-%d", id)),
 		)
 		if err != nil {
@@ -252,10 +248,10 @@ func TestConcurrentDynamicRegistryAndFlows(t *testing.T) {
 		}
 
 		// Mix registry reads and streaming flow runs concurrently with resolution.
-		if len(genkit.ListFlows(g)) == 0 {
+		if len(g.ListFlows()) == 0 {
 			return fmt.Errorf("ListFlows returned empty")
 		}
-		if genkit.LookupModel(g, modelName) == nil {
+		if g.LookupModel(modelName) == nil {
 			return fmt.Errorf("LookupModel(%q) = nil after Generate", modelName)
 		}
 
@@ -300,7 +296,7 @@ func TestGeneratePipeline_EndToEnd(t *testing.T) {
 		Detail string `json:"detail"`
 	}
 
-	approveTool := genkit.DefineResumableTool[approveIn, string, approval](g, "approveAction", "requests approval before acting",
+	approveTool := g.DefineResumableTool[approveIn, string, approval]("approveAction", "requests approval before acting",
 		func(ctx context.Context, in approveIn, resume *approval) (string, error) {
 			if resume == nil {
 				return "", tool.Interrupt(ctx, map[string]any{"action": in.Action})
@@ -353,7 +349,7 @@ func TestGeneratePipeline_EndToEnd(t *testing.T) {
 	type promptIn struct {
 		Target string `json:"target"`
 	}
-	p := genkit.DefineDataPrompt[promptIn, summary](g, "deploy-prompt",
+	p := g.DefineDataPrompt[promptIn, summary]("deploy-prompt",
 		genkit.WithModel(sm.Model),
 		genkit.WithTools(approveTool),
 		genkit.WithSystem("You manage deployments."),
@@ -381,8 +377,7 @@ func TestGeneratePipeline_EndToEnd(t *testing.T) {
 	var chunkCount int
 	var final summary
 	var finalResp *genkit.ModelResponse
-	for v, err := range genkit.GenerateDataStream[summary](t.Context(), g,
-		genkit.WithModel(sm.Model),
+	for v, err := range g.GenerateDataStream[summary](t.Context(), genkit.WithModel(sm.Model),
 		genkit.WithTools(approveTool),
 		genkit.WithMessages(resp1.History()...),
 		genkit.WithResume(call.Restart(approval{Approved: true})),

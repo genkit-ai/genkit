@@ -76,13 +76,13 @@ func TestPromptMessages(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 	var got []string
-	genkit.DefineModel(g, "test/record", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Media: true}},
+	g.DefineModel("test/record", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Media: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			got = append(got, req.Messages[0].Content[0].Text)
 			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 		})
 	c := connect(t)
-	p := genkit.DefinePrompt[map[string]any](g, "greet", genkit.WithModelName("test/record"), genkit.WithMessagesFn(c.PromptMessages("greet")))
+	p := g.DefinePrompt[map[string]any]("greet", genkit.WithModelName("test/record"), genkit.WithMessagesFn(c.PromptMessages("greet")))
 	for _, name := range []string{"Ada", "Grace"} {
 		if _, _, err := p.Execute(ctx, map[string]any{"name": name}); err != nil {
 			t.Fatal(err)

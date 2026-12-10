@@ -20,7 +20,7 @@ import (
 )
 
 // ChatPromptInput is the input schema referenced by ./prompts/chef.prompt.
-// Registering it via DefineSchemasFor lets the .prompt file refer to it by
+// Registering it via RegisterSchemasFor lets the .prompt file refer to it by
 // name in its YAML frontmatter.
 type ChatPromptInput struct {
 	Personality string `json:"personality"`
@@ -43,7 +43,7 @@ func definePromptAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	// chef.prompt's frontmatter references ChatPromptInput by name, so the
 	// schema must be registered before DefinePromptAgent renders the prompt
 	// at definition time.
-	genkit.DefineSchemasFor(g, ChatPromptInput{})
+	g.RegisterSchemasFor(ChatPromptInput{})
 	return genkitx.DefinePromptAgent(g, name,
 		genkitx.WithSessionStore(mustStore[any](name)),
 		genkitx.WithDescription[any]("Michelin-starred chef (prompt loaded from ./prompts/chef.prompt)"),

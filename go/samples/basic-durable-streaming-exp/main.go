@@ -96,7 +96,7 @@ func main() {
 	}
 
 	// A slow flow, so there is time to reconnect while it is still running.
-	countdown := genkit.DefineStreamingFlow(g, "countdown",
+	countdown := g.DefineStreamingFlow("countdown",
 		func(ctx context.Context, input CountdownRequest, sendChunk func(context.Context, CountdownChunk) error) (string, error) {
 			for i := input.Count; i > 0; i-- {
 				select {

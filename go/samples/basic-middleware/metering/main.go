@@ -101,17 +101,16 @@ func main() {
 
 	// The tool's Generate is a separate call, which middleware on the outer
 	// Generate does not see.
-	factCheck := genkit.DefineTool(g, "factCheck", "Checks a claim and says whether it holds.",
+	factCheck := g.DefineTool("factCheck", "Checks a claim and says whether it holds.",
 		func(ctx context.Context, in struct {
 			Claim string `json:"claim"`
 		}) (string, error) {
-			return genkit.GenerateText(ctx, g,
-				genkit.WithModelName("googleai/gemini-flash-lite-latest"),
+			return g.GenerateText(ctx, genkit.WithModelName("googleai/gemini-flash-lite-latest"),
 				genkit.WithPrompt("In one sentence, is this true? %s", in.Claim),
 			)
 		})
 
-	genkit.DefineFlow(g, "answerFlow", func(ctx context.Context, in QuestionRequest) (string, error) {
+	g.DefineFlow("answerFlow", func(ctx context.Context, in QuestionRequest) (string, error) {
 		// Every model call under ctx reaches the observer, the tool's
 		// included, and failed calls too.
 		ctx = tracing.WithInstrumentation(ctx, genkitx.Observer{
@@ -121,8 +120,7 @@ func main() {
 				}
 			},
 		})
-		answer, err := genkit.GenerateText(ctx, g,
-			genkit.WithModelName("googleai/gemini-flash-latest"),
+		answer, err := g.GenerateText(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
 			genkit.WithPrompt("Answer in two sentences, fact-checking your main claim first: %s", in.Question),
 			genkit.WithTools(factCheck),
 		)
@@ -132,12 +130,12 @@ func main() {
 		return answer, nil
 	})
 
-	genkit.DefineFlow(g, "usageFlow", func(ctx context.Context, tenant string) (map[string]int, error) {
+	g.DefineFlow("usageFlow", func(ctx context.Context, tenant string) (map[string]int, error) {
 		return meter.Tokens(tenant), nil
 	})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

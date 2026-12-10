@@ -34,7 +34,7 @@ import (
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithMessages(genkit.NewUserMessage(genkit.NewMediaPart("image/png", "https://example.com/cat.png"))),
 //	    genkit.WithUse(&middleware.DownloadRequestMedia{MaxBytes: 20 << 20}),
 //	)

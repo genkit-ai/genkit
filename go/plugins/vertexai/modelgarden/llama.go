@@ -109,11 +109,11 @@ func (l *Llama) Init(ctx context.Context) ([]action.Any, error) {
 // LlamaModel returns the Llama [genkit.Model] with the given id, or nil if it was
 // not defined.
 func LlamaModel(g *genkit.Genkit, id string) *genkit.Model {
-	return genkit.LookupModel(g, action.NewName(provider, id))
+	return g.LookupModel(action.NewName(provider, id))
 }
 
 // DefineModel builds a Llama model. The model is not registered: register the
-// returned model with [genkit.RegisterAction] before generating with it.
+// returned model with [genkit.Genkit.RegisterActions] before generating with it.
 func (l *Llama) DefineModel(name string, opts *genkit.ModelOptions) (*genkit.Model, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

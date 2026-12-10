@@ -48,7 +48,7 @@ func withAnyConfig(fn untypedModelFunc) genkit.ModelFunc[any] {
 
 func toolModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *genkit.Model {
 	t.Helper()
-	return genkit.DefineModel(g, name, &genkit.ModelOptions{
+	return g.DefineModel(name, &genkit.ModelOptions{
 		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
 	}, withAnyConfig(fn))
 }
@@ -238,7 +238,7 @@ func TestAgentsInjectsSystemPrompt(t *testing.T) {
 		{Name: "researcher"},                            // discovered description
 		{Name: "coder", Description: "Writes Go code."}, // explicit override (agent need not exist for the listing)
 	}}
-	if _, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(mw)); err != nil {
+	if _, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(mw)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -274,7 +274,7 @@ func TestAgentsDelegationRunsSubAgent(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "look into X")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestAgentsUnknownAgentReportsError(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_ghost", "do it")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "ghost"}}} // never defined
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestAgentsToolPrefix(t *testing.T) {
 			orch := delegateOnceModel(t, g, "test/orch-"+tc.name, tc.want, "task")
 			mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, ToolPrefix: tc.prefix}
 
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+			resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -365,7 +365,7 @@ func TestAgentsMaxDelegations(t *testing.T) {
 	})
 
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, MaxDelegations: 1}
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,8 +405,7 @@ func TestAgentsForwardsHistory(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "summarize the discussion")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, HistoryLength: 4}
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModel(orch),
+	_, err := g.Generate(ctx, genkit.WithModel(orch),
 		genkit.WithMessages(
 			genkit.NewUserTextMessage("the secret code is platypus"),
 			genkit.NewModelTextMessage("understood"),
@@ -447,7 +446,7 @@ func TestAgentsSubAgentFailureReported(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "go")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +474,7 @@ func TestAgentsSyncDelegationCarriesTaskHandle(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_keeper", "keep X")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +510,7 @@ func TestAgentsSyncFailureCarriesTaskHandle(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_flaky", "try X")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +611,7 @@ func TestAgentsClientManagedDelegationNotContinuable(t *testing.T) {
 	)
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "ephemeral"}, {Name: "keeper"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch),
 		genkit.WithMessages(launchMessages("ephemeral:whatever")...), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
@@ -655,7 +654,7 @@ func TestAgentsTwoClientManagedInstancesCoexist(t *testing.T) {
 		return textResp(req, "done"), nil
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(
 			&Agents{Agents: []genkitx.AgentRef{{Name: "alpha"}}},
 			&Agents{Agents: []genkitx.AgentRef{{Name: "beta"}}},
@@ -711,8 +710,7 @@ func TestAgentsArtifactStrategies(t *testing.T) {
 				func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
 					var last *genkit.Message
 					err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
-						r, err := genkit.Generate(ctx, g,
-							genkit.WithModel(delegating),
+						r, err := g.Generate(ctx, genkit.WithModel(delegating),
 							genkit.WithMessages(input.Message),
 							genkit.WithUse(&Agents{
 								Agents:           []genkitx.AgentRef{{Name: "writer"}},
@@ -788,7 +786,7 @@ func TestAgentsDelegatesViaRef(t *testing.T) {
 	orch := delegateOnceModel(t, g, "test/orch", "delegate_to_researcher", "go")
 	mw := &Agents{Agents: []genkitx.AgentRef{researcher.Ref()}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -816,7 +814,7 @@ func TestAgentsRefDescriptionTakesPrecedence(t *testing.T) {
 		return textResp(req, "ok"), nil
 	})
 
-	if _, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{ref}})); err != nil {
+	if _, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("hi"), genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{ref}})); err != nil {
 		t.Fatal(err)
 	}
 	text := systemText(findSystem(captured))
@@ -831,7 +829,7 @@ func TestAgentsRefDescriptionTakesPrecedence(t *testing.T) {
 // TestAgentsConfigSerialization guards the JSON-dispatch path used by the Dev
 // UI: schema inference must not panic, and the config must round-trip.
 func TestAgentsConfigSerialization(t *testing.T) {
-	_ = genkit.NewMiddleware("agents", &Agents{}) // must not panic on schema inference
+	_ = genkit.NewMiddlewareDesc(&Agents{}, genkit.WithDescription("agents")) // must not panic on schema inference
 
 	prefix := "ask"
 	cfg := &Agents{

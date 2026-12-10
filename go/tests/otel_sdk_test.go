@@ -82,7 +82,7 @@ func TestHandler_TraceContextExtraction(t *testing.T) {
 	})
 
 	g := genkit.MustInit(context.Background())
-	flow := genkit.DefineFlow(g, "traceFlow", func(ctx context.Context, _ string) (string, error) {
+	flow := g.DefineFlow("traceFlow", func(ctx context.Context, _ string) (string, error) {
 		return trace.SpanFromContext(ctx).SpanContext().TraceID().String(), nil
 	})
 	h := genkithttp.NewHandler(flow)

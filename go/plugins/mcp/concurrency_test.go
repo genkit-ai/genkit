@@ -42,13 +42,13 @@ func TestMCP_ConcurrentClientServerRoundTrip(t *testing.T) {
 	serverApp := genkit.MustInit(ctx)
 	t.Cleanup(func() { _ = serverApp.Close() })
 
-	echoTool := genkit.DefineTool(serverApp, "echo", "Echoes input text.",
+	echoTool := serverApp.DefineTool("echo", "Echoes input text.",
 		func(ctx context.Context, in echoInput) (string, error) {
 			return "echo:" + in.Text, nil
 		})
-	greetPrompt := genkit.DefinePrompt[greetInput](serverApp, "greet",
+	greetPrompt := serverApp.DefinePrompt[greetInput]("greet",
 		genkit.WithPrompt("Hello {{name}}!"))
-	pageRes := genkit.DefineResourceTemplate(serverApp, "page", "app://pages/{id}",
+	pageRes := serverApp.DefineResourceTemplate("page", "app://pages/{id}",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			return &genkit.ResourceOutput{
 				Content: []*genkit.Part{genkit.NewTextPart("page:" + in.Variables["id"])},
@@ -91,7 +91,7 @@ func TestMCP_ConcurrentClientServerRoundTrip(t *testing.T) {
 			tag := fmt.Sprintf("w-%d", id)
 
 			// Tool resolution and execution through the Genkit registry.
-			tool := genkit.LookupTool(clientApp, "mcp/app_echo")
+			tool := clientApp.LookupTool("mcp/app_echo")
 			if tool == nil {
 				errCh <- fmt.Errorf("worker %d: LookupTool returned nil", id)
 				return
@@ -157,7 +157,7 @@ func TestMCP_ConcurrentConnectAndDisconnect(t *testing.T) {
 
 	serverApp := genkit.MustInit(ctx)
 	t.Cleanup(func() { _ = serverApp.Close() })
-	pingTool := genkit.DefineTool(serverApp, "ping", "Pings.",
+	pingTool := serverApp.DefineTool("ping", "Pings.",
 		func(ctx context.Context, in string) (string, error) {
 			return "pong:" + in, nil
 		})

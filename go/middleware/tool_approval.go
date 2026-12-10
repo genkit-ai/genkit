@@ -62,7 +62,7 @@ import (
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, r,
+//	resp, err := r.Generate(ctx,
 //	    genkit.WithModel(m),
 //	    genkit.WithPrompt("do something"),
 //	    genkit.WithTools(toolA, toolB),
@@ -99,7 +99,7 @@ import (
 // as TypeSafe's jev. A smaller, faster model than the one being judged keeps
 // the added latency low; each judged call costs one model call.
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithPrompt("clean up the build directory"),
 //	    genkit.WithTools(listFiles, deleteFile),
 //	    genkit.WithUse(&middleware.ToolApproval{
@@ -171,7 +171,7 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 	if tool.Released(ctx) {
 		return next(ctx, params)
 	}
-	if resume, ok := tool.ResumeData[ToolCallDecision](ctx); ok {
+	if resume, ok := tool.ResumeDataAs[ToolCallDecision](ctx); ok {
 		if resume.Approved {
 			return next(ctx, params)
 		}
@@ -358,8 +358,7 @@ func (t *ToolApproval) judge(ctx context.Context, params *genkit.ToolParams) (st
 		instructions += "\n\nAlso apply these rules from the application:\n" + t.JudgePolicy
 	}
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(t.Judge),
+	resp, err := g.Generate(ctx, genkit.WithModel(t.Judge),
 		genkit.WithSystem(instructions),
 		genkit.WithPromptParts(genkit.NewTextPart(string(state))),
 		genkit.WithOutputEnums(verdictAllow, verdictDeny, verdictAsk),

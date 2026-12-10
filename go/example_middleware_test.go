@@ -43,12 +43,12 @@ func (m prefixMiddleware) New(ctx context.Context) (*genkit.Hooks, error) {
 	}, nil
 }
 
-// This example registers middleware with DefineMiddleware and applies it with WithUse.
-func ExampleDefineMiddleware() {
+// This example registers middleware with RegisterMiddlewares and applies it with WithUse.
+func ExampleGenkit_RegisterMiddlewares() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	genkit.DefineMiddleware(g, "Prefixes model text", prefixMiddleware{})
+	g.RegisterMiddlewares(genkit.NewMiddlewareDesc(prefixMiddleware{}, genkit.WithDescription("Prefixes model text")))
 
 	model := genkit.NewModel("mock/plain", nil,
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
@@ -59,8 +59,7 @@ func ExampleDefineMiddleware() {
 		},
 	)
 
-	text, err := genkit.GenerateText(ctx, g,
-		genkit.WithModel(model),
+	text, err := g.GenerateText(ctx, genkit.WithModel(model),
 		genkit.WithPrompt("hi"),
 		genkit.WithUse(prefixMiddleware{Prefix: "hello "}),
 	)

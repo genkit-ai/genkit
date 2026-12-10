@@ -94,7 +94,7 @@ func TestRegisterActionSeedsAgentContext(t *testing.T) {
 			seeded = genkit.FromContext(ctx) != nil
 			return sess.Result(), nil
 		})
-	genkit.RegisterAction(g, a)
+	g.RegisterActions(a)
 	if _, err := a.RunText(context.Background(), "hi"); err != nil {
 		t.Fatalf("RunText: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 	t.Run("carries the session across the inputs of one invocation", func(t *testing.T) {
 		// The registered agent action, as the Dev UI drives it: two inputs
 		// on one connection, each its own request to the server.
-		act := genkit.LookupAction(client, action.KeyFromName(action.TypeAgent, "echo")).(actionx.AnyBidi)
+		act := client.LookupAction(action.KeyFromName(action.TypeAgent, "echo")).(actionx.AnyBidi)
 		conn, err := act.ConnectJSON(ctx, nil)
 		if err != nil {
 			t.Fatalf("ConnectJSON: %v", err)
@@ -307,7 +307,7 @@ func TestReflectionServerV2_PromptAgentRejectsEmptyStreamInput(t *testing.T) {
 	defer g.Close()
 
 	var modelCalls atomic.Int64
-	genkit.DefineModel(g, "test/agent-empty-guard", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
+	g.DefineModel("test/agent-empty-guard", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			modelCalls.Add(1)
 			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("unexpected")}, nil

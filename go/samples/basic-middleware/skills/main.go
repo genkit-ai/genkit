@@ -95,7 +95,7 @@ func main() {
 	DefineAskFlow(g)
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -107,10 +107,9 @@ func main() {
 // matches. The default question steers it to the pirate skill, so a fresh run
 // answers "Arr, matey!" rather than with a plain paragraph.
 func DefineAskFlow(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "askFlow",
+	g.DefineStreamingFlow("askFlow",
 		func(ctx context.Context, input AskRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			text, err := genkit.GenerateText(ctx, g,
-				genkit.WithModel(model),
+			text, err := g.GenerateText(ctx, genkit.WithModel(model),
 				// The middleware's own instructions already list the skills and
 				// name the tool that loads one, so this only says what to do
 				// once a skill is loaded.

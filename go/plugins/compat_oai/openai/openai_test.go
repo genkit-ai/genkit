@@ -65,7 +65,7 @@ func initPlugin(t *testing.T) (*OpenAI, *genkit.Genkit) {
 func TestInitAdvertisesSDKConfigSchema(t *testing.T) {
 	_, g := initPlugin(t)
 
-	m := genkit.LookupModel(g, "openai/gpt-4o")
+	m := g.LookupModel("openai/gpt-4o")
 	if m == nil {
 		t.Fatal("gpt-4o not registered by Init")
 	}
@@ -124,7 +124,7 @@ func TestPrefixedNamesAreEquivalent(t *testing.T) {
 		o := &OpenAI{Models: map[string]genkit.ModelOptions{key: {Label: "Custom"}}}
 		g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
-		m := genkit.LookupModel(g, "openai/custom-model")
+		m := g.LookupModel("openai/custom-model")
 		if m == nil {
 			t.Fatalf("Models key %q: custom-model did not resolve", key)
 		}
@@ -171,7 +171,7 @@ func TestNewEmbedderRef(t *testing.T) {
 		}
 	}
 
-	e := genkit.LookupEmbedder(g, "openai/text-embedding-3-small")
+	e := g.LookupEmbedder("openai/text-embedding-3-small")
 	if e == nil {
 		t.Fatal("embedder not registered by Init")
 	}
@@ -222,11 +222,10 @@ func TestEmbedderPerRequestAPIKey(t *testing.T) {
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
-	resp, err := genkit.Embed(context.Background(), g,
-		genkit.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
-			APIKey:     "override-key",
-			Dimensions: 256,
-		})),
+	resp, err := g.Embed(context.Background(), genkit.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
+		APIKey:     "override-key",
+		Dimensions: 256,
+	})),
 		genkit.WithTextDocs("hello"),
 	)
 	if err != nil {
@@ -288,8 +287,7 @@ func TestInitSendsOpenAIEnvIdentity(t *testing.T) {
 
 			opts := append([]option.RequestOption{option.WithBaseURL(server.URL)}, tt.opts...)
 			g := genkit.MustInit(context.Background(), genkit.WithPlugins(&OpenAI{Opts: opts}))
-			if _, err := genkit.Generate(context.Background(), g,
-				genkit.WithModelName("openai/gpt-4o"), genkit.WithPrompt("hi")); err != nil {
+			if _, err := g.Generate(context.Background(), genkit.WithModelName("openai/gpt-4o"), genkit.WithPrompt("hi")); err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
 
@@ -329,10 +327,9 @@ func TestEmbedderBase64EncodingFormat(t *testing.T) {
 	o := &OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
-	resp, err := genkit.Embed(context.Background(), g,
-		genkit.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
-			EncodingFormat: openaiGo.EmbeddingNewParamsEncodingFormatBase64,
-		})),
+	resp, err := g.Embed(context.Background(), genkit.WithEmbedder(NewEmbedderRef("text-embedding-3-small", &TextEmbeddingConfig{
+		EncodingFormat: openaiGo.EmbeddingNewParamsEncodingFormatBase64,
+	})),
 		genkit.WithTextDocs("hello"),
 	)
 	if err != nil {
@@ -474,7 +471,7 @@ func TestSnapshotsTakeTheirModelsOptions(t *testing.T) {
 	if got := o.modelOptions("gpt-5-2025-08-07").Label; got != "OpenAI GPT-5 2025-08-07" {
 		t.Errorf("snapshot label = %q, want %q", got, "OpenAI GPT-5 2025-08-07")
 	}
-	m := genkit.LookupModel(g, "openai/gpt-5-2025-08-07")
+	m := g.LookupModel("openai/gpt-5-2025-08-07")
 	if m == nil {
 		t.Fatal("gpt-5-2025-08-07 did not resolve")
 	}
@@ -501,7 +498,7 @@ func TestFineTunesTakeDynamicDefaults(t *testing.T) {
 		}
 	}
 
-	m := genkit.LookupModel(g, "openai/ft:gpt-4o-mini-2024-07-18:acme::abc123")
+	m := g.LookupModel("openai/ft:gpt-4o-mini-2024-07-18:acme::abc123")
 	if m == nil {
 		t.Fatal("fine-tune did not resolve")
 	}
@@ -730,12 +727,11 @@ func TestListActionsReturnsListError(t *testing.T) {
 func TestManagedConfigFieldsRejected(t *testing.T) {
 	_, g := initPlugin(t)
 
-	_, err := genkit.Generate(context.Background(), g,
-		genkit.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
-			Tools: []openaiGo.ChatCompletionToolParam{{
-				Function: shared.FunctionDefinitionParam{Name: "smuggled_tool"},
-			}},
-		})),
+	_, err := g.Generate(context.Background(), genkit.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
+		Tools: []openaiGo.ChatCompletionToolParam{{
+			Function: shared.FunctionDefinitionParam{Name: "smuggled_tool"},
+		}},
+	})),
 		genkit.WithPrompt("hello"),
 	)
 	if err == nil {
@@ -746,10 +742,9 @@ func TestManagedConfigFieldsRejected(t *testing.T) {
 	}
 
 	// The rest of the SDK config is untouched by the pruning.
-	if _, err := genkit.Generate(context.Background(), g,
-		genkit.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
-			Temperature: openaiGo.Float(0.5),
-		})),
+	if _, err := g.Generate(context.Background(), genkit.WithModel(ModelRef("gpt-4o", &openaiGo.ChatCompletionNewParams{
+		Temperature: openaiGo.Float(0.5),
+	})),
 		genkit.WithPrompt("hello"),
 	); err != nil && strings.Contains(err.Error(), "did not match expected schema") {
 		t.Errorf("a plain config was rejected: %v", err)
@@ -762,8 +757,7 @@ func TestManagedConfigFieldsRejected(t *testing.T) {
 func TestInvalidConfigTypeRejected(t *testing.T) {
 	_, g := initPlugin(t)
 
-	_, err := genkit.Generate(context.Background(), g,
-		genkit.WithModelName("openai/gpt-4o-mini"),
+	_, err := g.Generate(context.Background(), genkit.WithModelName("openai/gpt-4o-mini"),
 		genkit.WithPrompt("hello"),
 		genkit.WithConfig("not a config"),
 	)
@@ -795,7 +789,7 @@ func TestModelsOverride(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(o))
 
 	// Registered by Init, and carrying the override.
-	model := genkit.LookupModel(g, "openai/gpt-4o").Desc().
+	model := g.LookupModel("openai/gpt-4o").Desc().
 		Metadata["model"].(map[string]any)
 	if supports := model["supports"].(map[string]any); supports["media"] != false {
 		t.Errorf("gpt-4o media = %v, want the override's false", supports["media"])
@@ -819,7 +813,7 @@ func TestModelsOverride(t *testing.T) {
 	}
 
 	// Embedders take the same treatment.
-	embedder := genkit.LookupEmbedder(g, "openai/text-embedding-3-small")
+	embedder := g.LookupEmbedder("openai/text-embedding-3-small")
 	if embedder == nil {
 		t.Fatal("text-embedding-3-small not registered by Init")
 	}
@@ -855,8 +849,7 @@ func TestWrapsNonObjectOutputSchemaRoot(t *testing.T) {
 
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(&OpenAI{Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}))
-	got, _, err := genkit.GenerateData[[]string](context.Background(), g,
-		genkit.WithModelName("openai/gpt-4o"), genkit.WithPrompt("list two letters"))
+	got, _, err := g.GenerateData[[]string](context.Background(), genkit.WithModelName("openai/gpt-4o"), genkit.WithPrompt("list two letters"))
 	if err != nil {
 		t.Fatalf("GenerateData() error = %v", err)
 	}
@@ -902,7 +895,7 @@ func TestModelsEntrySilencesDeprecationWarning(t *testing.T) {
 	} {
 		var logged bytes.Buffer
 		ctx := logger.WithContext(context.Background(), slog.New(slog.NewTextHandler(&logged, nil)))
-		if _, err := genkit.Generate(ctx, g, genkit.WithModelName(tc.model), genkit.WithPrompt("hi")); err != nil {
+		if _, err := g.Generate(ctx, genkit.WithModelName(tc.model), genkit.WithPrompt("hi")); err != nil {
 			t.Fatalf("Generate(%s) error = %v", tc.model, err)
 		}
 		if got := strings.Contains(logged.String(), "model is deprecated"); got != tc.warns {

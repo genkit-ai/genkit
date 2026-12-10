@@ -114,7 +114,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -125,10 +125,9 @@ func main() {
 // DefineSimpleJoke streams plain text: WithStreaming forwards raw chunks, and
 // the format stays "text", so nothing is parsed.
 func DefineSimpleJoke(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "simpleJokesFlow",
+	g.DefineStreamingFlow("simpleJokesFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			text, err := genkit.GenerateText(ctx, g,
-				genkit.WithModel(model),
+			text, err := g.GenerateText(ctx, genkit.WithModel(model),
 				genkit.WithPrompt("Share a long joke about %s.", input.Topic),
 				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
@@ -149,10 +148,9 @@ func DefineSimpleJoke(g *genkit.Genkit) {
 // checks: a chunk is the joke so far, and a half-filled Joke reads the same
 // as one whose fields have not arrived yet.
 func DefineStructuredJoke(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "structuredJokesFlow",
+	g.DefineStreamingFlow("structuredJokesFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[Joke]) (Joke, error) {
-			for val, err := range genkit.GenerateDataStream[Joke](ctx, g,
-				genkit.WithModel(model),
+			for val, err := range g.GenerateDataStream[Joke](ctx, genkit.WithModel(model),
 				genkit.WithPrompt("Share a long joke about %s.", input.Topic),
 			) {
 				if err != nil {
@@ -171,7 +169,7 @@ func DefineStructuredJoke(g *genkit.Genkit) {
 // DefineRecipe does the same for a nested type, and streams only the part of
 // it a caller wants to watch fill in.
 func DefineRecipe(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "recipeFlow",
+	g.DefineStreamingFlow("recipeFlow",
 		func(ctx context.Context, input RecipeRequest, sendChunk genkit.StreamCallback[[]Ingredient]) (Recipe, error) {
 			// Generate takes the request the caller already has in hand, so a
 			// prompt needing string manipulation is simply built first. See
@@ -185,8 +183,7 @@ func DefineRecipe(g *genkit.Genkit) {
 				prompt += fmt.Sprintf(" Dietary restrictions: %v.", input.DietaryRestrictions)
 			}
 
-			for val, err := range genkit.GenerateDataStream[Recipe](ctx, g,
-				genkit.WithModel(model),
+			for val, err := range g.GenerateDataStream[Recipe](ctx, genkit.WithModel(model),
 				genkit.WithSystem("You are an experienced chef. Come up with easy, creative recipes."),
 				genkit.WithPrompt(prompt),
 			) {

@@ -60,13 +60,13 @@ func LoadCatalog(g *genkit.Genkit, catalog *Catalog) error {
 	// RegisterValue (which panics on a duplicate key): concurrent LoadCatalog
 	// calls for the same id all resolve to the same stored catalog, and the
 	// losers simply observe that an entry already existed.
-	if !genkit.DefineValueIfAbsent(g, key, catalog) {
+	if !g.RegisterValueIfAbsent(key, catalog) {
 		// Compare by content, not pointer identity: BasicCatalog() and a
 		// re-read LoadCatalogFile each allocate a fresh *Catalog, so a pointer
 		// check would warn on genuinely idempotent re-registration and stay
 		// silent for none of the cases the warning exists for. DeepEqual warns
 		// only when the incoming catalog actually differs from the stored one.
-		if existing, ok := genkit.LookupValue(g, key).(*Catalog); ok && !reflect.DeepEqual(existing, catalog) {
+		if existing, ok := g.LookupValue(key).(*Catalog); ok && !reflect.DeepEqual(existing, catalog) {
 			slog.Warn("a2ui: LoadCatalog: a different catalog is already registered under this id; keeping the existing one",
 				"id", catalog.ID)
 		}
@@ -127,7 +127,7 @@ func resolveCatalog(g *genkit.Genkit, catalog *Catalog, catalogID string) (*Cata
 		id = DefaultCatalogID
 	}
 	if g != nil {
-		if v := genkit.LookupValue(g, catalogRegistryKey(id)); v != nil {
+		if v := g.LookupValue(catalogRegistryKey(id)); v != nil {
 			if c, ok := v.(*Catalog); ok {
 				return c, nil
 			}

@@ -81,7 +81,7 @@ func TestModelsOverrideReachesResolution(t *testing.T) {
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
-	m := genkit.LookupModel(g, "googleai/"+id)
+	m := g.LookupModel("googleai/" + id)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}
@@ -100,7 +100,7 @@ func TestEmbeddersOverrideReachesResolution(t *testing.T) {
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
-	e := genkit.LookupEmbedder(g, "googleai/"+id)
+	e := g.LookupEmbedder("googleai/" + id)
 	if e == nil {
 		t.Fatal("LookupEmbedder() = nil, want the plugin to resolve the embedder")
 	}
@@ -128,7 +128,7 @@ func TestVeoOverrideReachesResolution(t *testing.T) {
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(ga))
 
-	m := genkit.LookupBackgroundModel(g, "googleai/"+id)
+	m := g.LookupBackgroundModel("googleai/" + id)
 	if m == nil {
 		t.Fatal("LookupBackgroundModel() = nil, want the plugin to resolve the background model")
 	}
@@ -151,7 +151,7 @@ func TestVertexAIOverrideReachesResolution(t *testing.T) {
 	}}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(v))
 
-	m := genkit.LookupModel(g, "vertexai/"+id)
+	m := g.LookupModel("vertexai/" + id)
 	if m == nil {
 		t.Fatal("LookupModel() = nil, want the plugin to resolve the model")
 	}

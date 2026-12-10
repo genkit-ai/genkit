@@ -77,8 +77,8 @@ func main() {
 	}
 	defer g.Close()
 
-	genkit.DefineFlow(g, "jokesFlow", func(ctx context.Context, input JokeRequest) (string, error) {
-		joke, err := genkit.GenerateText(ctx, g, genkit.WithModel(model), genkit.WithPrompt("Share a joke about %s.", input.Topic))
+	g.DefineFlow("jokesFlow", func(ctx context.Context, input JokeRequest) (string, error) {
+		joke, err := g.GenerateText(ctx, genkit.WithModel(model), genkit.WithPrompt("Share a joke about %s.", input.Topic))
 		if err != nil {
 			return "", fmt.Errorf("could not generate joke: %w", err)
 		}
@@ -87,10 +87,9 @@ func main() {
 
 	// Passing sendChunk straight to WithStreaming forwards the model's chunks
 	// to the caller untouched.
-	genkit.DefineStreamingFlow(g, "streamingJokesFlow",
+	g.DefineStreamingFlow("streamingJokesFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.ModelStreamCallback) (string, error) {
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(ctx, genkit.WithModel(model),
 				genkit.WithPrompt("Share a joke about %s.", input.Topic),
 				genkit.WithStreaming(sendChunk),
 			)
@@ -104,7 +103,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

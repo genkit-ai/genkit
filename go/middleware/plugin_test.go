@@ -45,11 +45,11 @@ func TestJSONDispatchDoesNotLeakConfigBetweenCalls(t *testing.T) {
 	dispatch := func(config map[string]any) {
 		t.Helper()
 		calls = 0
-		_, err := genkit.GenerateWithRequest(ctx, r, &genkit.GenerateActionOptions{
+		_, err := r.GenerateWithRequest(ctx, &genkit.GenerateActionRequest{
 			Model:    m.Name(),
 			Messages: []*genkit.Message{genkit.NewUserTextMessage("hello")},
 			Use:      []*genkit.MiddlewareRef{{Name: provider + "/retry", Config: config}},
-		}, nil)
+		})
 		if err == nil {
 			t.Fatal("expected the always-failing model to return an error")
 		}

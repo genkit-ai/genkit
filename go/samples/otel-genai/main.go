@@ -70,8 +70,7 @@ func main() {
 	// One-shot generate: produces a gen_ai chat span (plus its enclosing
 	// generate span) that you can inspect in Jaeger or the Dev UI. The deferred
 	// shutdown flushes it before exit.
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("googleai/gemini-flash-latest"),
+	resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
 		genkit.WithPrompt("Tell me a short, clean joke about OpenTelemetry."))
 	if err != nil {
 		log.Fatalf("failed to generate joke: %v", err)

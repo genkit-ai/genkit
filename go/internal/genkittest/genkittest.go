@@ -78,7 +78,7 @@ type ScriptModel struct {
 func DefineScriptModel(t *testing.T, g *genkit.Genkit, name string, turns ...Turn) *ScriptModel {
 	t.Helper()
 	sm := newScriptModel(name, turns...)
-	sm.Model = genkit.DefineModel(g, name, &genkit.ModelOptions{Supports: DefaultSupports()}, sm.handle)
+	sm.Model = g.DefineModel(name, &genkit.ModelOptions{Supports: DefaultSupports()}, sm.handle)
 	return sm
 }
 
@@ -190,7 +190,7 @@ func DefineModelWithOptions(
 	opts *genkit.ModelOptions,
 	fn func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error),
 ) *genkit.Model {
-	return genkit.DefineModel(g, name, opts,
+	return g.DefineModel(name, opts,
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return fn(ctx, req, cb)
 		},

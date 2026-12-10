@@ -49,7 +49,7 @@ const (
 //
 // Example:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithModel(m),
 //	    genkit.WithPrompt("show me the weather in Tokyo"),
 //	    genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled basic catalog
@@ -255,11 +255,13 @@ func (p *A2UI) Init(ctx context.Context) ([]action.Any, error) { return nil, nil
 // middleware descriptor to Genkit.
 func (p *A2UI) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc, error) {
 	return []*genkit.MiddlewareDesc{
-		genkit.NewMiddleware(
-			"Adds A2UI (Agent-to-UI) streaming UI support: injects catalog "+
-				"capabilities into the prompt and rewrites emitted UI blocks into "+
-				"a2ui data parts.",
+		genkit.NewMiddlewareDesc(
 			&Surfaces{},
+			genkit.WithDescription(
+				"Adds A2UI (Agent-to-UI) streaming UI support: injects catalog "+
+					"capabilities into the prompt and rewrites emitted UI blocks into "+
+					"a2ui data parts.",
+			),
 		),
 	}, nil
 }

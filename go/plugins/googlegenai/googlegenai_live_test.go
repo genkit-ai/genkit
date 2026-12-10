@@ -49,7 +49,7 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 	flash := func(config *genai.GenerateContentConfig) genkit.ModelRef { return s.ref(s.flash, config) }
 	gen := func(t *testing.T, opts ...genkit.GenerateOption) *genkit.ModelResponse {
 		t.Helper()
-		resp, err := genkit.Generate(t.Context(), g, opts...)
+		resp, err := g.Generate(t.Context(), opts...)
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -168,8 +168,7 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 			livetest.Expensive(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 			defer cancel()
-			op, err := genkit.GenerateOperation(ctx, g,
-				genkit.WithModel(s.videoRef(s.videoModel)),
+			op, err := g.GenerateOperation(ctx, genkit.WithModel(s.videoRef(s.videoModel)),
 				genkit.WithPrompt("A red ball bouncing on a white floor."))
 			if err != nil {
 				t.Fatalf("GenerateOperation() error = %v", err)
@@ -180,8 +179,8 @@ func runGenAI(t *testing.T, g *genkit.Genkit, s genaiSuite) {
 					t.Fatalf("the operation did not finish: %v", ctx.Err())
 				case <-time.After(10 * time.Second):
 				}
-				if op, err = genkit.CheckModelOperation(ctx, g, op); err != nil {
-					t.Fatalf("CheckModelOperation() error = %v", err)
+				if op, err = g.CheckOperation(ctx, op); err != nil {
+					t.Fatalf("CheckOperation() error = %v", err)
 				}
 			}
 			if op.Error != nil {

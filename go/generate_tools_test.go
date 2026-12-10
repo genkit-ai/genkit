@@ -108,8 +108,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 		})
 
 	t.Run("basic interrupt flow", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(toolModel),
+		res, err := r.Generate(context.Background(), WithModel(toolModel),
 			WithPrompt("use tools"),
 			WithTools(conditionalTool, resumableTool),
 		)
@@ -144,8 +143,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 	})
 
 	t.Run("tool.Respond functionality", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(toolModel),
+		res, err := r.Generate(context.Background(), WithModel(toolModel),
 			WithPrompt("use tools"),
 			WithTools(conditionalTool, resumableTool),
 		)
@@ -187,8 +185,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 	})
 
 	t.Run("tool.Restart functionality", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(toolModel),
+		res, err := r.Generate(context.Background(), WithModel(toolModel),
 			WithPrompt("use tools"),
 			WithTools(conditionalTool, resumableTool),
 		)
@@ -246,8 +243,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 	})
 
 	t.Run("resume with respond directive", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(toolModel),
+		res, err := r.Generate(context.Background(), WithModel(toolModel),
 			WithPrompt("use tools"),
 			WithTools(conditionalTool, resumableTool),
 		)
@@ -259,8 +255,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 		responsePart := respondPart(interruptedPart, "user_provided_response", nil)
 
 		history := res.History()
-		resumeRes, err := Generate(context.Background(), r,
-			WithModel(NewModelRef("test/echo", nil)),
+		resumeRes, err := r.Generate(context.Background(), WithModel(NewModelRef("test/echo", nil)),
 			WithMessages(history...),
 			WithTools(conditionalTool, resumableTool),
 			WithResume(responsePart),
@@ -275,8 +270,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 	})
 
 	t.Run("resume with restart directive", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(toolModel),
+		res, err := r.Generate(context.Background(), WithModel(toolModel),
 			WithPrompt("use tools"),
 			WithTools(conditionalTool, resumableTool),
 		)
@@ -295,8 +289,7 @@ func TestToolInterruptsAndResume(t *testing.T) {
 		}, newInput)
 
 		history := res.History()
-		resumeRes, err := Generate(context.Background(), r,
-			WithModel(NewModelRef("test/echo", nil)),
+		resumeRes, err := r.Generate(context.Background(), WithModel(NewModelRef("test/echo", nil)),
 			WithMessages(history...),
 			WithTools(conditionalTool, resumableTool),
 			WithResume(restartPart),
@@ -325,7 +318,7 @@ func TestMultipartTools(t *testing.T) {
 		)
 
 		// Should be found via LookupTool
-		tool := LookupTool(r, "multipartTest")
+		tool := r.LookupTool("multipartTest")
 		if tool == nil {
 			t.Fatal("expected multipart tool to be found via LookupTool")
 		}
@@ -350,7 +343,7 @@ func TestMultipartTools(t *testing.T) {
 		)
 
 		// Should be found via LookupTool
-		tool := LookupTool(r, "regularTestTool")
+		tool := r.LookupTool("regularTestTool")
 		if tool == nil {
 			t.Fatal("expected regular tool to be found via LookupTool")
 		}
@@ -419,8 +412,7 @@ func TestMultipartTools(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := Generate(context.Background(), r,
-			WithModel(multipartToolModel),
+		resp, err := r.Generate(context.Background(), WithModel(multipartToolModel),
 			WithPrompt("Generate an image of a cat"),
 			WithTools(multipartTool),
 		)
@@ -515,10 +507,9 @@ func TestToolLoopLeavesEarlierRequestsAlone(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/loopModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/loopModel"),
 		WithPrompt("start"),
-		WithTools(LookupTool(r, "myTool")),
+		WithTools(r.LookupTool("myTool")),
 		WithUse(recorder),
 	)
 	assertNoError(t, err)
@@ -554,7 +545,7 @@ func interruptedForResume(t *testing.T) (*Genkit, AnyTool, *ModelResponse) {
 		handler: toolCallingModelHandler("conditional", map[string]any{"Value": "v", "Interrupt": true}, "done"),
 	})
 
-	res, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+	res, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 		WithPrompt("go"), WithTools(tool))
 	assertNoError(t, err)
 	if res.FinishReason != "interrupted" {
@@ -572,7 +563,7 @@ func TestResumeCarriesOptionsForward(t *testing.T) {
 		respond := respondPart(res.Message.Content[0], "answer", nil)
 		spans := tracingtest.Capture(t)
 
-		_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+		_, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
 			WithResume(respond), WithStepName("myStep"))
 		assertNoError(t, err)
@@ -602,7 +593,7 @@ func TestResumeCarriesOptionsForward(t *testing.T) {
 			}, nil
 		})
 
-		out, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+		out, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
 			WithResume(respond), WithUse(clobber))
 		assertNoError(t, err)
@@ -637,7 +628,7 @@ func TestResumeCarriesOptionsForward(t *testing.T) {
 			}, nil
 		})
 
-		_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+		_, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
 			WithResume(respond), WithUse(tag))
 		assertNoError(t, err)
@@ -693,8 +684,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			},
 		})
 
-		res, err := Generate(testCtx, r,
-			WithModelName("test/mediaAndPause"),
+		res, err := r.Generate(testCtx, WithModelName("test/mediaAndPause"),
 			WithPrompt("start"),
 			WithTools(pauser, media),
 		)
@@ -724,8 +714,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			t.Fatal("no interrupt part survived the round-trip")
 		}
 
-		resumed, err := Generate(testCtx, r,
-			WithModelName("test/mediaAndPause"),
+		resumed, err := r.Generate(testCtx, WithModelName("test/mediaAndPause"),
 			WithMessages(msgs...),
 			WithTools(pauser, media),
 			WithResume(respondPart(interruptPart, "approved", nil)),
@@ -790,8 +779,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			},
 		})
 
-		res, err := Generate(testCtx, r,
-			WithModelName("test/multiInterrupts"),
+		res, err := r.Generate(testCtx, WithModelName("test/multiInterrupts"),
 			WithPrompt("start"),
 			WithTools(multiA, toolB),
 		)
@@ -806,8 +794,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 				partB = p
 			}
 		}
-		resumed, err := Generate(testCtx, r,
-			WithModelName("test/multiInterrupts"),
+		resumed, err := r.Generate(testCtx, WithModelName("test/multiInterrupts"),
 			WithMessages(res.History()...),
 			WithTools(multiA, toolB),
 			WithResume(restartPart(partA, nil, nil), restartPart(partB, nil, nil)),
@@ -883,8 +870,7 @@ func TestResumedToolMessageOrder(t *testing.T) {
 		},
 	})
 
-	res, err := Generate(testCtx, r,
-		WithModelName("test/orderedResume"),
+	res, err := r.Generate(testCtx, WithModelName("test/orderedResume"),
 		WithPrompt("start"),
 		WithTools(alpha, beta),
 	)
@@ -899,8 +885,7 @@ func TestResumedToolMessageOrder(t *testing.T) {
 			partB = p
 		}
 	}
-	resumed, err := Generate(testCtx, r,
-		WithModelName("test/orderedResume"),
+	resumed, err := r.Generate(testCtx, WithModelName("test/orderedResume"),
 		WithMessages(res.History()...),
 		WithTools(alpha, beta),
 		WithResume(restartPart(partA, nil, nil), restartPart(partB, nil, nil)),
@@ -1007,7 +992,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			lookup := defineTool(r, "lookup", "fails", failWith(tc.toolErr))
 
 			opts := append([]GenerateOption{WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup)}, tc.opts...)
-			resp, err := Generate(testCtx, r, opts...)
+			resp, err := r.Generate(testCtx, opts...)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -1030,7 +1015,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		softFailModel(t, r, "missing", &got)
 		spans := tracingtest.Capture(t)
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"))
+		resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"))
 		assertNoError(t, err)
 		if resp.Text() != "done" {
 			t.Errorf("Text() = %q, want %q", resp.Text(), "done")
@@ -1066,7 +1051,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			return "ok", nil
 		})
 
-		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+		_, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
 			WithUse(refuse))
 		assertNoError(t, err)
 		if ran {
@@ -1089,7 +1074,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		softFailModel(t, r, "lookup", nil)
 		lookup := defineTool(r, "lookup", "fails", failWith(errors.New("boom")))
 
-		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+		_, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
 			WithUse(denied))
 		if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "budget exhausted") {
 			t.Errorf("err = %v, want ErrToolFailed carrying the hook's error", err)
@@ -1110,7 +1095,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		softFailModel(t, r, "lookup", &got)
 		lookup := defineTool(r, "lookup", "fails", failWith(errors.New("boom")))
 
-		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+		_, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
 			WithUse(observer))
 		assertNoError(t, err)
 		if seen == nil || !strings.HasSuffix(seen.Error(), "boom") {
@@ -1127,7 +1112,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			return "", interruptErr(map[string]any{"q": "sure?"})
 		})
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(ask))
+		resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(ask))
 		assertNoError(t, err)
 		if resp.FinishReason != "interrupted" {
 			t.Errorf("FinishReason = %q, want interrupted", resp.FinishReason)
@@ -1145,7 +1130,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			return "", tc.Err()
 		})
 
-		_, err := Generate(ctx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
+		_, err := r.Generate(ctx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
 		if !errors.Is(err, status.ErrCancelled) {
 			t.Fatalf("err = %v, want a cancellation", err)
 		}
@@ -1173,14 +1158,14 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		})
 		inner := defineTool(r, "inner", "fails", failWith(errors.New("inner boom")))
 		outer := defineTool(r, "outer", "runs a Generate", func(tc context.Context, in map[string]any) (string, error) {
-			resp, err := Generate(tc, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
+			resp, err := r.Generate(tc, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
 			if err != nil {
 				return "", err
 			}
 			return resp.Text(), nil
 		})
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer),
+		resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer),
 			WithFailOnToolError(true))
 		assertNoError(t, err)
 		if resp.Text() != "done" {
@@ -1221,7 +1206,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 					return "", &base.ToolFailError{Err: errors.New("inner fatal"), Scope: scope}
 				})
 				outer := defineTool(r, "outer", "runs a Generate", func(ctx context.Context, _ map[string]any) (string, error) {
-					resp, err := Generate(ctx, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
+					resp, err := r.Generate(ctx, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
 					if err != nil {
 						if tc.outerFail {
 							return "", &base.ToolFailError{Err: err, Scope: base.ToolFailScopeKey.FromContext(ctx)}
@@ -1231,7 +1216,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 					return resp.Text(), nil
 				})
 
-				resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer))
+				resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer))
 				if tc.wantHard {
 					if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "inner fatal") {
 						t.Fatalf("err = %v, want ErrToolFailed wrapping inner fatal", err)
@@ -1261,18 +1246,17 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			return "", nextErr
 		})
 
-		res, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(flaky))
+		res, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(flaky))
 		assertNoError(t, err)
-
 		// Plain error on restart is soft by default.
 		nextErr = errors.New("still broken")
-		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
+		_, err = r.Generate(testCtx, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
 			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
 		assertNoError(t, err)
 		assertToolError(t, got, "still broken")
 
 		// WithFailOnToolError(true) hard-fails on restart.
-		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
+		_, err = r.Generate(testCtx, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
 			WithResume(restartPart(res.Interrupts()[0], nil, nil)), WithFailOnToolError(true))
 		if !errors.Is(err, ErrToolFailed) {
 			t.Fatalf("restart with WithFailOnToolError err = %v, want ErrToolFailed", err)
@@ -1280,7 +1264,7 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 
 		// ToolFailError hard-fails on restart even without WithFailOnToolError.
 		nextErr = &base.ToolFailError{Err: errors.New("fatal on restart")}
-		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
+		_, err = r.Generate(testCtx, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
 			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
 		if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "fatal on restart") {
 			t.Fatalf("restart with ToolFailError err = %v, want ErrToolFailed carrying the tool's error", err)
@@ -1318,9 +1302,9 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 			},
 		})
 
-		res, err := Generate(testCtx, r, WithModelName("test/twoTools"), WithPrompt("go"), WithTools(ask, lookup))
+		res, err := r.Generate(testCtx, WithModelName("test/twoTools"), WithPrompt("go"), WithTools(ask, lookup))
 		assertNoError(t, err)
-		_, err = Generate(testCtx, r, WithModelName("test/twoTools"), WithMessages(res.History()...), WithTools(ask, lookup),
+		_, err = r.Generate(testCtx, WithModelName("test/twoTools"), WithMessages(res.History()...), WithTools(ask, lookup),
 			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
 		assertNoError(t, err)
 		if toolMsg == nil || len(toolMsg.Content) != 2 {
@@ -1360,7 +1344,7 @@ func TestToolPanic(t *testing.T) {
 		softFailModel(t, r, "lookup", &got)
 		lookup := defineTool(r, "lookup", "panics", panicking)
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
+		resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup))
 		assertNoError(t, err)
 		if resp.Text() != "done" {
 			t.Errorf("Text() = %q, want %q", resp.Text(), "done")
@@ -1375,7 +1359,7 @@ func TestToolPanic(t *testing.T) {
 		softFailModel(t, r, "lookup", nil)
 		lookup := defineTool(r, "lookup", "panics", panicking)
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+		resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
 			WithFailOnToolError(true))
 		assertFailed(t, resp, err)
 	})
@@ -1388,7 +1372,7 @@ func TestToolPanic(t *testing.T) {
 			return "ok", nil
 		})
 
-		resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
+		resp, err := r.Generate(testCtx, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
 			WithUse(panicHook))
 		assertFailed(t, resp, err)
 	})
@@ -1396,7 +1380,7 @@ func TestToolPanic(t *testing.T) {
 	t.Run("a panicking hook fails a restart", func(t *testing.T) {
 		r, tool, res := interruptedForResume(t)
 
-		resp, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+		resp, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 			WithMessages(res.History()...), WithTools(tool),
 			WithResume(restartPart(res.Message.Content[0], nil, nil)), WithUse(panicHook))
 		assertFailed(t, resp, err)
@@ -1458,8 +1442,7 @@ func TestResumeRejectedBeforeAnyToolRuns(t *testing.T) {
 				})
 			registerAction(r, confirm)
 
-			res, err := Generate(testCtx, r,
-				WithModelName("test/twoInterrupts"), WithPrompt("go"), WithTools(charge, confirm))
+			res, err := r.Generate(testCtx, WithModelName("test/twoInterrupts"), WithPrompt("go"), WithTools(charge, confirm))
 			assertNoError(t, err)
 			var parts []*Part
 			for _, part := range res.Interrupts() {
@@ -1469,7 +1452,7 @@ func TestResumeRejectedBeforeAnyToolRuns(t *testing.T) {
 					parts = append(parts, tc.resolve(t, part)...)
 				}
 			}
-			_, err = Generate(testCtx, r, WithModelName("test/twoInterrupts"),
+			_, err = r.Generate(testCtx, WithModelName("test/twoInterrupts"),
 				WithMessages(res.History()...), WithTools(charge, confirm), WithResume(parts...))
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("resume error = %v, want %v", err, tc.want)
@@ -1490,7 +1473,7 @@ func TestResumeRejectsToolRequestPartWithoutRequest(t *testing.T) {
 	history := res.History()
 	last := history[len(history)-1]
 	last.Content = append(last.Content, NewToolRequestPart(nil))
-	_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 		WithMessages(history...), WithTools(tool),
 		WithResume(respondPart(res.Message.Content[0], "answer", nil)))
 	if !errors.Is(err, ErrInvalidPart) {
@@ -1546,8 +1529,7 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 			return "confirmed", nil
 		})
 
-	res, err := Generate(testCtx, r,
-		WithModelName("test/twoInterrupts"), WithPrompt("go"), WithTools(charge, confirm))
+	res, err := r.Generate(testCtx, WithModelName("test/twoInterrupts"), WithPrompt("go"), WithTools(charge, confirm))
 	assertNoError(t, err)
 	var restarts []*Part
 	for _, part := range res.Interrupts() {
@@ -1557,8 +1539,7 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 			restarts = append(restarts, restartPart(part, nil, nil))
 		}
 	}
-	partial, err := Generate(testCtx, r,
-		WithModelName("test/twoInterrupts"), WithMessages(res.History()...),
+	partial, err := r.Generate(testCtx, WithModelName("test/twoInterrupts"), WithMessages(res.History()...),
 		WithTools(charge, confirm), WithResume(restarts...))
 	if !errors.Is(err, ErrToolFailed) {
 		t.Fatalf("resume error = %v, want ErrToolFailed", err)
@@ -1581,8 +1562,7 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 	}
 
 	failConfirm = false
-	final, err := Generate(testCtx, r,
-		WithModelName("test/twoInterrupts"), WithMessages(partial.History()...),
+	final, err := r.Generate(testCtx, WithModelName("test/twoInterrupts"), WithMessages(partial.History()...),
 		WithTools(charge, confirm), WithResume(restartPart(parts[1], nil, nil)))
 	assertNoError(t, err)
 	if charges != 1 {
@@ -1667,7 +1647,7 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 					return "confirmed", nil
 				})
 
-			res, err := Generate(testCtx, r, WithModelName("test/jsRestart"), WithPrompt("go"), WithTools(confirm))
+			res, err := r.Generate(testCtx, WithModelName("test/jsRestart"), WithPrompt("go"), WithTools(confirm))
 			assertNoError(t, err)
 			restart := jsRestartOf(t, res.Interrupts()[0], tc.marker, tc.replacedInput)
 			if !restart.IsInterrupt() {
@@ -1677,7 +1657,7 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 			// Passed as a restart list, as a peer's GenerateActionResume.Restart
 			// arrives, rather than through WithResume, which sorts parts by kind
 			// and so reads a false marker as a part still paused.
-			out, err := Generate(testCtx, r, WithModelName("test/jsRestart"),
+			out, err := r.Generate(testCtx, WithModelName("test/jsRestart"),
 				WithMessages(res.History()...), WithTools(confirm), &generateOptions{RestartParts: []*Part{restart}})
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
@@ -1739,9 +1719,9 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 					return "confirmed", nil
 				})
 
-			res, err := Generate(testCtx, r, WithModelName("test/bareTrue"), WithPrompt("go"), WithTools(confirm))
+			res, err := r.Generate(testCtx, WithModelName("test/bareTrue"), WithPrompt("go"), WithTools(confirm))
 			assertNoError(t, err)
-			_, err = Generate(testCtx, r, WithModelName("test/bareTrue"),
+			_, err = r.Generate(testCtx, WithModelName("test/bareTrue"),
 				WithMessages(res.History()...), WithTools(confirm),
 				WithResume(tc.restart(confirm, res.Interrupts()[0])))
 			assertNoError(t, err)
@@ -1757,7 +1737,7 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 // the interrupt unanswered.
 func TestResumeSkipsNilPart(t *testing.T) {
 	r, tool, res := interruptedForResume(t)
-	_, err := Generate(testCtx, r, WithModelName("test/resumeModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/resumeModel"),
 		WithMessages(res.History()...), WithTools(tool), WithResume(nil))
 	if !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("WithResume(nil) error = %v, want INVALID_ARGUMENT for unanswered interrupt", err)
@@ -1765,7 +1745,7 @@ func TestResumeSkipsNilPart(t *testing.T) {
 
 	respPart, err := res.Interrupts()[0].ToToolResponse("answered")
 	assertNoError(t, err)
-	_, err = Generate(testCtx, r, WithModelName("test/resumeModel"),
+	_, err = r.Generate(testCtx, WithModelName("test/resumeModel"),
 		WithMessages(res.History()...), WithTools(tool), WithResume(nil, respPart, nil))
 	assertNoError(t, err)
 }

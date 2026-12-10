@@ -29,10 +29,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func registerMiddleware(r *Genkit, d *MiddlewareDesc) {
-	r.reg.registerValue(middlewareRegistryKey(d.Name), d)
-}
-
 // newTestRegistry creates a fresh registry for testing with formats configured.
 func newTestRegistry(t *testing.T) *Genkit {
 	t.Helper()

@@ -54,7 +54,7 @@ const planetsPrompt = "List the eight planets of the solar system in order from 
 // gen runs a generation against model on the suite's Genkit instance.
 func (r *runner) gen(t *testing.T, model genkit.ModelArg, opts ...genkit.GenerateOption) *genkit.ModelResponse {
 	t.Helper()
-	resp, err := genkit.Generate(r.ctx, r.g, append([]genkit.GenerateOption{genkit.WithModel(model)}, opts...)...)
+	resp, err := r.g.Generate(r.ctx, append([]genkit.GenerateOption{genkit.WithModel(model)}, opts...)...)
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -175,8 +175,7 @@ func generateCases() []liveCase {
 			ctx, cancel := context.WithCancel(r.ctx)
 			defer cancel()
 			var cancelledAt time.Time
-			resp, err := genkit.Generate(ctx, r.g,
-				genkit.WithModel(r.s.Model),
+			resp, err := r.g.Generate(ctx, genkit.WithModel(r.s.Model),
 				genkit.WithPrompt("Count from 1 to 500, one number per line, with no other text."),
 				genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 					if cancelledAt.IsZero() && chunk.Text() != "" {
@@ -204,7 +203,7 @@ func generateCases() []liveCase {
 		// A plugin that resolves only the models it registered fails an
 		// unknown one locally, so the provider's answer is never checked.
 		{"unknown model", func(r *runner) string {
-			if genkit.LookupModel(r.g, unknownModel(r)) == nil {
+			if r.g.LookupModel(unknownModel(r)) == nil {
 				return "the plugin resolves no unregistered model names, so none reaches the provider"
 			}
 			return ""
@@ -290,8 +289,7 @@ func generateCases() []liveCase {
 		{"tool failure then retry", needTools, func(t *testing.T, r *runner) {
 			r.tools.failLookups.Store(1)
 			defer r.tools.failLookups.Store(0)
-			resp, err := genkit.Generate(r.ctx, r.g,
-				genkit.WithModel(r.s.Model),
+			resp, err := r.g.Generate(r.ctx, genkit.WithModel(r.s.Model),
 				genkit.WithTools(r.tools.lookupOrder),
 				genkit.WithPrompt("Call the lookupOrder tool for order 1234 and tell me its carrier."))
 			if !errors.Is(err, genkit.ErrToolFailed) {
@@ -345,8 +343,7 @@ func generateCases() []liveCase {
 			wantReply(t, resp, "red")
 		}},
 		{"tools then structured output", needTools, func(t *testing.T, r *runner) {
-			answer, resp, err := genkit.GenerateData[gablorkenAnswer](r.ctx, r.g,
-				genkit.WithModel(r.s.Model),
+			answer, resp, err := r.g.GenerateData[gablorkenAnswer](r.ctx, genkit.WithModel(r.s.Model),
 				genkit.WithTools(r.tools.gablorken),
 				genkit.WithPrompt("Use the gablorken tool with value 4 and over 2 and report its result."))
 			if err != nil {
@@ -359,8 +356,7 @@ func generateCases() []liveCase {
 
 		// Structured output.
 		{"structured output", always, func(t *testing.T, r *runner) {
-			facts, _, err := genkit.GenerateData[capitalFacts](r.ctx, r.g,
-				genkit.WithModel(r.s.Model),
+			facts, _, err := r.g.GenerateData[capitalFacts](r.ctx, genkit.WithModel(r.s.Model),
 				genkit.WithPrompt("What is the capital city of France? Fill in the city and its country."))
 			if err != nil {
 				t.Fatalf("GenerateData() error = %v", err)
@@ -370,8 +366,7 @@ func generateCases() []liveCase {
 		{"structured output streaming", always, func(t *testing.T, r *runner) {
 			chunks := 0
 			var facts *capitalFacts
-			for val, err := range genkit.GenerateDataStream[capitalFacts](r.ctx, r.g,
-				genkit.WithModel(r.s.Model),
+			for val, err := range r.g.GenerateDataStream[capitalFacts](r.ctx, genkit.WithModel(r.s.Model),
 				genkit.WithPrompt("What is the capital city of France? Fill in the city and its country."),
 			) {
 				if err != nil {
@@ -397,8 +392,8 @@ func generateCases() []liveCase {
 				genkit.WithPrompt("Name the capital city of France."),
 				genkit.WithOutputFormat(genkit.OutputFormatJSON),
 				genkit.WithOutputInstructions("Reply with a JSON object holding a single string field named city."))
-			var out map[string]any
-			if err := resp.Output(&out); err != nil {
+			out, err := resp.OutputAs[map[string]any]()
+			if err != nil {
 				t.Fatalf("Output() error = %v on %q", err, resp.Text())
 			}
 			city, _ := out["city"].(string)
@@ -409,8 +404,8 @@ func generateCases() []liveCase {
 				genkit.WithPrompt(planetsPrompt),
 				genkit.WithOutputType([]planet{}),
 				genkit.WithOutputFormat(genkit.OutputFormatArray))
-			var planets []planet
-			if err := resp.Output(&planets); err != nil {
+			planets, err := resp.OutputAs[[]planet]()
+			if err != nil {
 				t.Fatalf("Output() error = %v on %q", err, resp.Text())
 			}
 			wantPlanets(t, planets)
@@ -433,8 +428,7 @@ func generateCases() []liveCase {
 		// with "yellow", the true answer outside the set; only a constraint
 		// applied on the wire keeps it to the set.
 		{"enum output is constrained", needConstrained, func(t *testing.T, r *runner) {
-			resp, err := genkit.Generate(r.ctx, r.g,
-				genkit.WithModel(r.s.Model),
+			resp, err := r.g.Generate(r.ctx, genkit.WithModel(r.s.Model),
 				genkit.WithPrompt("What color is a ripe banana? Name its true color."),
 				genkit.WithOutputEnums("red", "green", "blue"))
 			if err != nil {
@@ -556,7 +550,7 @@ func wantRefused(t *testing.T, r *runner, g *genkit.Genkit, model genkit.ModelAr
 		if streaming {
 			opts = append(opts, genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }))
 		}
-		resp, err := genkit.Generate(r.ctx, g, opts...)
+		resp, err := g.Generate(r.ctx, opts...)
 		if err == nil {
 			t.Errorf("Generate(streaming %v) error = nil, want the request refused (text %q)", streaming, resp.Text())
 			continue
@@ -625,8 +619,7 @@ func wantPlanetStream(t *testing.T, r *runner, format string) {
 	var streamed []planet
 	itemChunks := 0
 	var final *genkit.ModelResponse
-	for val, err := range genkit.GenerateStream(r.ctx, r.g,
-		genkit.WithModel(r.s.Model),
+	for val, err := range r.g.GenerateStream(r.ctx, genkit.WithModel(r.s.Model),
 		genkit.WithPrompt(planetsPrompt),
 		genkit.WithOutputType([]planet{}),
 		genkit.WithOutputFormat(format),
@@ -638,8 +631,8 @@ func wantPlanetStream(t *testing.T, r *runner, format string) {
 			final = val.Response
 			continue
 		}
-		var items []planet
-		if err := val.Chunk.Output(&items); err != nil {
+		items, err := val.Chunk.OutputAs[[]planet]()
+		if err != nil {
 			continue // a chunk that completes no item has no output
 		}
 		if len(items) > 0 {
@@ -650,8 +643,8 @@ func wantPlanetStream(t *testing.T, r *runner, format string) {
 	if final == nil {
 		t.Fatal("the stream never delivered the final response")
 	}
-	var planets []planet
-	if err := final.Output(&planets); err != nil {
+	planets, err := final.OutputAs[[]planet]()
+	if err != nil {
 		t.Fatalf("Output() error = %v on %q", err, final.Text())
 	}
 	wantPlanets(t, planets)

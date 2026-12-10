@@ -50,8 +50,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	resp, _ := genkit.Generate(ctx, g,
-		genkit.WithModel(genkit.LookupModel(g, "googleai/gemini-flash-latest")),
+	resp, _ := g.Generate(ctx,
+		genkit.WithModel(g.LookupModel("googleai/gemini-flash-latest")),
 		genkit.WithSystem("You help users. Render UI when it is clearer than prose."),
 		genkit.WithPrompt("show me the weather in Tokyo"),
 		genkit.WithUse(&a2uix.Surfaces{}), // defaults to the bundled 'basic' catalog
@@ -102,7 +102,7 @@ line up; match on the catalog's `id` value instead.
 catalog, err := a2uix.LoadCatalogFile(g, "./my-catalog.json")
 if err != nil { /* ... */ }
 
-resp, _ := genkit.Generate(ctx, g,
+resp, _ := g.Generate(ctx,
 	genkit.WithModel(m),
 	genkit.WithPrompt("..."),
 	genkit.WithUse(&a2uix.Surfaces{CatalogID: catalog.ID}),

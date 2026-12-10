@@ -37,7 +37,7 @@ Initialize Genkit with a plugin and generate text:
 	}
 	defer g.Close()
 
-	text, err := genkit.GenerateText(ctx, g,
+	text, err := g.GenerateText(ctx,
 		genkit.WithPrompt("Tell me a joke"),
 	)
 	if err != nil {
@@ -51,22 +51,22 @@ Models generate content and are provided by plugins such as Google AI, Vertex
 AI, Anthropic, or Ollama. Reference a model by name with [WithModelName] or
 with a typed ref via [WithModel]:
 
-	resp, err := genkit.Generate(ctx, g,
+	resp, err := g.Generate(ctx,
 		genkit.WithModelName("googleai/gemini-flash-latest"),
 		genkit.WithPrompt("Explain quantum computing in simple terms"),
 	)
 
 Set a default model at initialization with [WithDefaultModel] or
 [WithDefaultModelName] so callers can omit [WithModelName]. For custom models,
-use [DefineModel].
+use [Genkit.DefineModel].
 
 Long-running models (such as video generation) return an operation handle:
-start one with [GenerateOperation] and poll it with [CheckModelOperation], or
-define one with [DefineBackgroundModel].
+start one with [Genkit.GenerateOperation] and poll it with [Genkit.CheckOperation], or
+define one with [Genkit.DefineBackgroundModel].
 
 # Structured Output
 
-Generate typed Go values with [GenerateData] or [GenerateDataStream]. Add
+Generate typed Go values with [Genkit.GenerateData] or [Genkit.GenerateDataStream]. Add
 json and jsonschema_description struct tags to guide the model:
 
 	type Joke struct {
@@ -74,13 +74,13 @@ json and jsonschema_description struct tags to guide the model:
 		Category string `json:"category" jsonschema_description:"The joke category"`
 	}
 
-	joke, _, err := genkit.GenerateData[Joke](ctx, g,
+	joke, _, err := g.GenerateData[Joke](ctx,
 		genkit.WithPrompt("Tell me a programming joke"),
 	)
 
 For streaming structured output:
 
-	for result, err := range genkit.GenerateDataStream[Recipe](ctx, g,
+	for result, err := range g.GenerateDataStream[Recipe](ctx,
 		genkit.WithPrompt("Create a pasta recipe"),
 	) {
 		if err != nil {
@@ -94,9 +94,9 @@ For streaming structured output:
 
 # Streaming
 
-Stream model responses with [GenerateStream]:
+Stream model responses with [Genkit.GenerateStream]:
 
-	for result, err := range genkit.GenerateStream(ctx, g,
+	for result, err := range g.GenerateStream(ctx,
 		genkit.WithPrompt("Write a short story"),
 	) {
 		if err != nil {
@@ -114,9 +114,9 @@ Stream model responses with [GenerateStream]:
 Flows are reusable, traced functions that orchestrate AI work. They can be
 called from Go, tested in the Dev UI, and served over HTTP.
 
-	jokesFlow := genkit.DefineFlow(g, "jokesFlow",
+	jokesFlow := g.DefineFlow("jokesFlow",
 		func(ctx context.Context, topic string) (string, error) {
-			return genkit.GenerateText(ctx, g,
+			return g.GenerateText(ctx,
 				genkit.WithPrompt("Share a joke about %s.", topic),
 			)
 		},
@@ -124,12 +124,12 @@ called from Go, tested in the Dev UI, and served over HTTP.
 
 	joke, err := jokesFlow.Run(ctx, "programming")
 
-Use [DefineStreamingFlow] to stream chunks while a flow runs, and [Run] inside
+Use [Genkit.DefineStreamingFlow] to stream chunks while a flow runs, and [Run] inside
 a flow to record traced sub-steps:
 
-	streamingFlow := genkit.DefineStreamingFlow(g, "streamingJokes",
+	streamingFlow := g.DefineStreamingFlow("streamingJokes",
 		func(ctx context.Context, topic string, sendChunk genkit.ModelStreamCallback) (string, error) {
-			resp, err := genkit.Generate(ctx, g,
+			resp, err := g.Generate(ctx,
 				genkit.WithPrompt("Share a joke about %s.", topic),
 				genkit.WithStreaming(sendChunk),
 			)
@@ -143,7 +143,7 @@ a flow to record traced sub-steps:
 # Prompts
 
 Prompts bundle a model, config, templates, schemas, and tools for reuse. Define
-them in Go with [DefinePrompt] (text) or [DefineDataPrompt] (structured output),
+them in Go with [Genkit.DefinePrompt] (text) or [Genkit.DefineDataPrompt] (structured output),
 where the type parameters drive the input and output schemas:
 
 	type RecipeRequest struct {
@@ -158,7 +158,7 @@ where the type parameters drive the input and output schemas:
 		Instructions []string `json:"instructions"`
 	}
 
-	recipePrompt := genkit.DefineDataPrompt[RecipeRequest, *Recipe](g, "recipe",
+	recipePrompt := g.DefineDataPrompt[RecipeRequest, *Recipe]("recipe",
 		genkit.WithSystem("You are an experienced chef."),
 		genkit.WithPrompt("Create a {{cuisine}} {{dish}} recipe for {{servingSize}} people."),
 	)
@@ -172,7 +172,7 @@ When a template is not a good fit, fill any slot with a content function
 Content functions receive typed input and their output is used
 verbatim without escaping:
 
-	supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
+	supportPrompt := g.DefinePrompt[Ticket]("support",
 		genkit.WithSystem("You are a support agent."),
 		genkit.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*genkit.Part, error) {
 			parts := []*genkit.Part{genkit.NewTextPart(t.Question)}
@@ -190,25 +190,25 @@ none of them splices that conversation between the system message and the user
 prompt automatically.
 
 Prompts can also be loaded from .prompt files (Dotprompt format) via
-[WithPromptDir], [WithPromptFS], [LoadPromptDir], or [LoadPromptFromSource],
-and retrieved with [LookupPrompt] or [LookupDataPrompt]. Register custom Go
-schemas with [DefineSchemasFor] or [DefineSchema] so .prompt files can
+[WithPromptDir], [WithPromptFS], [Genkit.LoadPromptDir], or [Genkit.LoadPromptFromSource],
+and retrieved with [Genkit.LookupPrompt] or [Genkit.LookupDataPrompt]. Register custom Go
+schemas with [Genkit.RegisterSchemasFor], [Genkit.RegisterSchemaFor], or [Genkit.RegisterSchema] so .prompt files can
 reference them by name; register reusable template helpers and partials with
-[DefineHelper] and [DefinePartial].
+[Genkit.RegisterHelper] and [Genkit.RegisterPartial].
 
 # Tools
 
 Tools let models call Go functions during generation. Define a tool with
-[DefineTool] and pass it to [Generate] via [WithTools]:
+[Genkit.DefineTool] and pass it to [Genkit.Generate] via [WithTools]:
 
-	weatherTool := genkit.DefineTool(g, "getWeather",
+	weatherTool := g.DefineTool("getWeather",
 		"Gets the current weather for a city",
 		func(ctx context.Context, city string) (string, error) {
 			return "Sunny, 72°F", nil
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g,
+	resp, err := g.Generate(ctx,
 		genkit.WithPrompt("What's the weather in Paris?"),
 		genkit.WithTools(weatherTool),
 	)
@@ -216,22 +216,22 @@ Tools let models call Go functions during generation. Define a tool with
 Inside a tool function, package [genkit.dev/genkit/v2/tool]
 provides runtime verbs (tool.AttachParts, tool.SendChunk, tool.Fail,
 tool.Interrupt). To build a tool that pauses generation for human approval or
-external input and resumes with typed data, use [DefineResumableTool] and
+external input and resumes with typed data, use [Genkit.DefineResumableTool] and
 [WithResume]. For dynamic groups of tools resolved per generation (such as MCP
 server tools), use [Toolset] and [NewToolset].
 
 # Resources
 
 Resources provide URI-addressed content that messages can reference with
-[NewResourcePart]. Define static resources with [DefineResource] and RFC 6570
-URI templates with [DefineResourceTemplate], or pass per-call resources and
+[NewResourcePart]. Define static resources with [Genkit.DefineResource] and RFC 6570
+URI templates with [Genkit.DefineResourceTemplate], or pass per-call resources and
 lazy [ResourceSet] providers with [WithResources].
 
 # Embedders
 
 Embedders convert documents into vector embeddings. Generate embeddings with
-[Embed] using a plugin embedder (via [WithEmbedder] or [WithEmbedderName]), or
-register a custom embedder with [DefineEmbedder].
+[Genkit.Embed] using a plugin embedder (via [WithEmbedder] or [WithEmbedderName]), or
+register a custom embedder with [Genkit.DefineEmbedder].
 
 # Middleware
 
@@ -240,7 +240,7 @@ Middleware wraps the generate loop, model calls, and tool executions via
 middleware from [genkit.dev/genkit/v2/middleware] (retry, fallback, tool
 approval, skills), pass [Hooks] directly for stateless inline hooks, use
 [MiddlewareFunc] for per-call state, or register reusable middleware with
-[DefineMiddleware].
+[Genkit.RegisterMiddlewares] and [NewMiddlewareDesc].
 
 # Messages and Parts
 
@@ -268,8 +268,8 @@ Part constructors: [NewTextPart], [NewMediaPart], [NewDataPart],
 
 # Generation Options
 
-Generation functions ([Generate], [GenerateText], [GenerateData],
-[GenerateStream], [GenerateDataStream], [GenerateOperation]) accept functional
+Generation methods ([Genkit.Generate], [Genkit.GenerateText], [Genkit.GenerateData],
+[Genkit.GenerateStream], [Genkit.GenerateDataStream], [Genkit.GenerateOperation]) accept functional
 options:
 
   - Model & config: [WithModel], [WithModelName], [WithConfig]
@@ -295,7 +295,7 @@ Options merge left to right:
     WithConfig(nil)) are no-ops.
 
 The one refused combination is [WithMessagesTemplate] alongside [WithMessages]
-or [WithMessagesFn] in [DefinePrompt], which panics because the template owns
+or [WithMessagesFn] in [Genkit.DefinePrompt], which panics because the template owns
 the whole conversation. Invalid option arguments (such as a type [WithInputType]
 cannot convert to a schema) also panic at the call site.
 
@@ -324,7 +324,7 @@ flows, tools, and Dotprompt templates ({{@name}}), via
 [genkit.dev/genkit/v2/action]:
 
 	ctx = action.WithContextValue(ctx, "auth", user)
-	user, ok := action.ContextValue[User](ctx, "auth")
+	user, ok := action.ContextValueAs[User](ctx, "auth")
 
 # HTTP Server Integration
 
@@ -332,7 +332,7 @@ Serve flows over HTTP using [genkit.dev/genkit/v2/genkithttp],
 which returns standard [net/http.Handler] values:
 
 	mux := http.NewServeMux()
-	for _, flow := range genkit.ListFlows(g) {
+	for _, flow := range g.ListFlows() {
 		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
@@ -392,7 +392,7 @@ Use the New* constructors to build unregistered components for a plugin to
 return or a caller to pass directly ([NewModel], [NewBackgroundModel],
 [NewEmbedder], [NewTool], [NewResumableTool], [NewResource], and
 [action.New], [action.NewStreaming], [action.NewBackground] for custom
-actions). Applications use the Define* functions instead to create and
+actions). Applications use the Define* methods on [Genkit] instead to create and
 register components on a [Genkit] instance.
 
 [ModelOptions] and [EmbedderOptions] are copied by constructors, so model

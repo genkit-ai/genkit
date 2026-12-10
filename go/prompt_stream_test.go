@@ -56,7 +56,7 @@ func TestDataPromptExecute(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[GreetingInput, GreetingOutput](r, "greetingPrompt",
+		dp := r.DefineDataPrompt[GreetingInput, GreetingOutput]("greetingPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Greet {{name}}"),
 		)
@@ -91,7 +91,7 @@ func TestDataPromptExecute(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[GreetingInput, string](r, "stringOutputPrompt",
+		dp := r.DefineDataPrompt[GreetingInput, string]("stringOutputPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Say hello to {{name}}"),
 		)
@@ -137,7 +137,7 @@ func TestDataPromptExecute(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[GreetingInput, GreetingOutput](r, "optionsPrompt",
+		dp := r.DefineDataPrompt[GreetingInput, GreetingOutput]("optionsPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test {{name}}"),
 		)
@@ -171,7 +171,7 @@ func TestDataPromptExecute(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[GreetingInput, GreetingOutput](r, "parseFailPrompt",
+		dp := r.DefineDataPrompt[GreetingInput, GreetingOutput]("parseFailPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test {{name}}"),
 		)
@@ -287,7 +287,7 @@ func TestDataPromptAbnormalFinish(t *testing.T) {
 				resp.Request = req
 				return &resp, nil
 			})
-			structPrompt := genkit.DefineDataPrompt[Query, Report](r, fmt.Sprintf("abnormalFinishStruct%d", i),
+			structPrompt := r.DefineDataPrompt[Query, Report](fmt.Sprintf("abnormalFinishStruct%d", i),
 				genkit.WithModel(model), genkit.WithPrompt("Report on {{topic}}"))
 			input := Query{Topic: "widgets"}
 
@@ -380,7 +380,7 @@ func TestDataPromptAbnormalFinish(t *testing.T) {
 			resp.Request = req
 			return &resp, nil
 		})
-		stringPrompt := genkit.DefineDataPrompt[Query, string](r, "abnormalFinishString",
+		stringPrompt := r.DefineDataPrompt[Query, string]("abnormalFinishString",
 			genkit.WithModel(model), genkit.WithPrompt("Report on {{topic}}"))
 
 		output, resp, err := stringPrompt.Execute(context.Background(), Query{Topic: "widgets"})
@@ -411,7 +411,7 @@ func TestDataPromptNoTextOutput(t *testing.T) {
 		Score int    `json:"score"`
 	}
 
-	tool := genkit.DefineTool(r, "noTextTool", "returns a fact",
+	tool := r.DefineTool("noTextTool", "returns a fact",
 		func(ctx context.Context, input struct{}) (string, error) { return "fact", nil })
 
 	model := genkittest.DefineModelWithOptions(r, "test/promptNoText", &genkit.ModelOptions{
@@ -426,7 +426,7 @@ func TestDataPromptNoTextOutput(t *testing.T) {
 		}, nil
 	})
 
-	dp := genkit.DefineDataPrompt[Query, Report](r, "noTextPrompt",
+	dp := r.DefineDataPrompt[Query, Report]("noTextPrompt",
 		genkit.WithModel(model),
 		genkit.WithPrompt("Report on {{topic}}"),
 		genkit.WithTools(tool),
@@ -520,7 +520,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[StreamInput, StreamOutput](r, "streamPrompt",
+		dp := r.DefineDataPrompt[StreamInput, StreamOutput]("streamPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Stream about {{topic}}"),
 		)
@@ -571,7 +571,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[StreamInput, string](r, "stringStreamPrompt",
+		dp := r.DefineDataPrompt[StreamInput, string]("stringStreamPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Generate text about {{topic}}"),
 		)
@@ -596,12 +596,66 @@ func TestDataPromptExecuteStream(t *testing.T) {
 		if chunks[0] != "First " {
 			t.Errorf("chunk 0: expected %q, got %q", "First ", chunks[0])
 		}
-		if chunks[1] != "Second" {
-			t.Errorf("chunk 1: expected %q, got %q", "Second", chunks[1])
+		if chunks[1] != "First Second" {
+			t.Errorf("chunk 1: expected %q, got %q", "First Second", chunks[1])
 		}
 
 		if finalOutput != "First Second" {
 			t.Errorf("expected final %q, got %q", "First Second", finalOutput)
+		}
+	})
+
+	t.Run("any output type parses json chunks", func(t *testing.T) {
+		testModel := genkittest.DefineModelWithOptions(r, "test/streamAnyDataPromptModel", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{
+				Multiturn:   true,
+				Constrained: genkit.ConstrainedSupportAll,
+			},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			if cb != nil {
+				cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewTextPart(`{"text":"hel`)},
+				})
+				cb(ctx, &genkit.ModelResponseChunk{
+					Content: []*genkit.Part{genkit.NewTextPart(`lo"}`)},
+				})
+			}
+			return &genkit.ModelResponse{
+				Request: req,
+				Message: genkit.NewModelTextMessage(`{"text":"hello"}`),
+			}, nil
+		})
+
+		dp := r.DefineDataPrompt[StreamInput, any]("anyStreamPrompt",
+			genkit.WithModel(testModel),
+			genkit.WithPrompt("Stream {{topic}}"),
+			genkit.WithOutputFormat(genkit.OutputFormatJSON),
+		)
+
+		var chunks []any
+		var finalOutput any
+		for val, err := range dp.ExecuteStream(context.Background(), StreamInput{Topic: "any"}) {
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if val.Done {
+				finalOutput = val.Output
+			} else {
+				chunks = append(chunks, val.Chunk)
+			}
+		}
+
+		if len(chunks) == 0 {
+			t.Fatal("expected parsed chunks, got none")
+		}
+		for i, c := range chunks {
+			if _, ok := c.(map[string]any); !ok {
+				t.Errorf("chunk %d = %T (%v), want map[string]any", i, c, c)
+			}
+		}
+		got, ok := finalOutput.(map[string]any)
+		if !ok || got["text"] != "hello" {
+			t.Errorf("finalOutput = %T (%v), want map with text=hello", finalOutput, finalOutput)
 		}
 	})
 
@@ -645,7 +699,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[StreamInput, StreamOutput](r, "optionsStreamPrompt",
+		dp := r.DefineDataPrompt[StreamInput, StreamOutput]("optionsStreamPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test {{topic}}"),
 		)
@@ -673,7 +727,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			return nil, expectedErr
 		})
 
-		dp := genkit.DefineDataPrompt[StreamInput, StreamOutput](r, "errorStreamPrompt",
+		dp := r.DefineDataPrompt[StreamInput, StreamOutput]("errorStreamPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test {{topic}}"),
 		)
@@ -715,7 +769,7 @@ func TestDataPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		dp := genkit.DefineDataPrompt[StreamInput, StreamOutput](r, "breakStreamPrompt",
+		dp := r.DefineDataPrompt[StreamInput, StreamOutput]("breakStreamPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test {{topic}}"),
 		)
@@ -749,7 +803,7 @@ func TestDataPromptExecuteStreamSkipsUnparsedChunks(t *testing.T) {
 	}
 
 	t.Run("bool", func(t *testing.T) {
-		dp := genkit.DefineDataPrompt[struct{}, bool](r, "boolStreamPrompt",
+		dp := r.DefineDataPrompt[struct{}, bool]("boolStreamPrompt",
 			genkit.WithModel(streamModel("test/dpStreamBool", "true", "tr", "ue")), genkit.WithPrompt("go"))
 		var chunks []bool
 		var final bool
@@ -772,7 +826,7 @@ func TestDataPromptExecuteStreamSkipsUnparsedChunks(t *testing.T) {
 		type out struct {
 			Name string `json:"name"`
 		}
-		dp := genkit.DefineDataPrompt[struct{}, out](r, "structStreamPrompt",
+		dp := r.DefineDataPrompt[struct{}, out]("structStreamPrompt",
 			genkit.WithModel(streamModel("test/dpStreamStruct", `{"name":"a"}`, "Sure: ", `{"name":"a"}`)), genkit.WithPrompt("go"))
 		for v, err := range dp.ExecuteStream(context.Background(), struct{}{}) {
 			if err != nil {
@@ -807,7 +861,7 @@ func TestPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		p := genkit.DefinePrompt[any](r, "streamTestPrompt",
+		p := r.DefinePrompt[any]("streamTestPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test"),
 		)
@@ -877,7 +931,7 @@ func TestPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		p := genkit.DefinePrompt[any](r, "execOptionsTestPrompt",
+		p := r.DefinePrompt[any]("execOptionsTestPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test"),
 		)
@@ -913,7 +967,7 @@ func TestPromptExecuteStream(t *testing.T) {
 			}, nil
 		})
 
-		p := genkit.DefinePrompt[any](r, "breakStreamTestPrompt",
+		p := r.DefinePrompt[any]("breakStreamTestPrompt",
 			genkit.WithModel(testModel),
 			genkit.WithPrompt("Test"),
 		)
@@ -943,7 +997,7 @@ func TestDataPromptRender(t *testing.T) {
 		name: "test/renderModel",
 	})
 
-	dp := genkit.DefineDataPrompt[RenderInput, RenderOutput](r, "renderPrompt",
+	dp := r.DefineDataPrompt[RenderInput, RenderOutput]("renderPrompt",
 		genkit.WithModel(model),
 		genkit.WithPrompt("Hello {{name}}"),
 	)
@@ -977,20 +1031,20 @@ func TestLookupDataPrompt(t *testing.T) {
 		name: "test/lookupDataModel",
 	})
 
-	genkit.DefinePrompt[any](r, "lookupDataPrompt",
+	r.DefinePrompt[any]("lookupDataPrompt",
 		genkit.WithModel(model),
 		genkit.WithPrompt("test"),
 	)
 
 	t.Run("returns DataPrompt for existing prompt", func(t *testing.T) {
-		dp := genkit.LookupDataPrompt[map[string]any, string](r, "lookupDataPrompt")
+		dp := r.LookupDataPrompt[map[string]any, string]("lookupDataPrompt")
 		if dp == nil {
 			t.Error("expected DataPrompt, got nil")
 		}
 	})
 
 	t.Run("returns nil for non-existent prompt", func(t *testing.T) {
-		dp := genkit.LookupDataPrompt[map[string]any, string](r, "nonexistent")
+		dp := r.LookupDataPrompt[map[string]any, string]("nonexistent")
 		if dp != nil {
 			t.Error("expected nil for non-existent prompt")
 		}
@@ -1004,7 +1058,7 @@ func TestDataPromptExecuteStream_StringEnumSkipsPartialChunks(t *testing.T) {
 		Chunks: []string{"gr", "ee", "n"},
 	})
 
-	dp := genkit.DefineDataPrompt[any, string](r, "enumPrompt",
+	dp := r.DefineDataPrompt[any, string]("enumPrompt",
 		genkit.WithModel(m.Model),
 		genkit.WithPrompt("pick a color"),
 		genkit.WithOutputEnums("red", "green", "blue"),

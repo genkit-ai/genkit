@@ -114,7 +114,7 @@ type Budget struct {
 }
 
 // BudgetExceeded is the data a [Budget] hold carries; read it with
-// [genkit.InterruptAs] on the part [BudgetInterrupted] claims.
+// [genkit.Part.InterruptAs] on the part [BudgetInterrupted] claims.
 type BudgetExceeded struct {
 	// Message says which limit the run reached.
 	Message string `json:"message"`

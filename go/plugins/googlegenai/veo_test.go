@@ -487,10 +487,10 @@ func TestResolveVeoActions(t *testing.T) {
 			}
 
 			g := genkit.MustInit(t.Context())
-			genkit.RegisterAction(g, action)
+			g.RegisterActions(action)
 
 			for _, key := range []string{startKey, checkKey} {
-				if genkit.LookupAction(g, key) == nil {
+				if g.LookupAction(key) == nil {
 					t.Errorf("action %q not registered", key)
 				}
 			}
@@ -499,7 +499,7 @@ func TestResolveVeoActions(t *testing.T) {
 			// companion and resolveAction answers no cancel-operation key.
 			// Giving a googlegenai background model a cancel function has to
 			// teach the resolver that key as well; this is what catches it.
-			if genkit.LookupAction(g, cancelKey) != nil {
+			if g.LookupAction(cancelKey) != nil {
 				t.Errorf("action %q registered, so resolveAction must answer cancel-operation keys too", cancelKey)
 			}
 		})

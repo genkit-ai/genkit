@@ -48,11 +48,10 @@ func TestPluginLive(t *testing.T) {
 
 	// grok-4.6 is the one model xAI documents the extra-high level for.
 	t.Run("reasoning effort xhigh", func(t *testing.T) {
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
-				MaxOutputTokens: 2048,
-				ReasoningEffort: xai.ReasoningEffortXHigh,
-			})),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
+			MaxOutputTokens: 2048,
+			ReasoningEffort: xai.ReasoningEffortXHigh,
+		})),
 			genkit.WithPrompt("What is 27 * 43? Answer with just the number."),
 		)
 		if err != nil {

@@ -162,7 +162,7 @@ func TestNewAuthMiddleware(t *testing.T) {
 
 	t.Run("valid token reaches the handler, enforces policy, and exposes custom claims to Dotprompt", func(t *testing.T) {
 		g := genkit.MustInit(context.Background())
-		prompt := genkit.DefinePrompt[struct{}](g, "authClaimsPrompt",
+		prompt := g.DefinePrompt[struct{}]("authClaimsPrompt",
 			genkit.WithPrompt("uid={{@auth.uid}} email={{@auth.email}} role={{@auth.role}}"),
 		)
 

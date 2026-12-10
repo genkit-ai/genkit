@@ -42,7 +42,7 @@ func capturePrompt(t *testing.T, name string, opts ...PromptOption) (*Genkit, *T
 		},
 	})
 	get := func() *ModelRequest { return captured }
-	p := DefinePrompt[any](r, name, append([]PromptOption{WithModel(m)}, opts...)...)
+	p := r.DefinePrompt[any](name, append([]PromptOption{WithModel(m)}, opts...)...)
 	return r, p, &get
 }
 
@@ -56,7 +56,7 @@ func TestContentFnInputTypeAcrossCallPaths(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{name: "test/echoTyped"})
 
-	p := DefinePrompt[any](r, "typedInput",
+	p := r.DefinePrompt[any]("typedInput",
 		WithModel(m),
 		WithInputType(fnTestInput{Theme: "pirate"}),
 		WithPromptFn(func(ctx context.Context, in fnTestInput) (string, error) {
@@ -111,8 +111,7 @@ func TestContentFnInputTypeAcrossCallPaths(t *testing.T) {
 
 	t.Run("Generate has no input and gets the zero value", func(t *testing.T) {
 		seen = nil
-		_, err := Generate(context.Background(), r,
-			WithModel(m),
+		_, err := r.Generate(context.Background(), WithModel(m),
 			WithPromptFn(func(ctx context.Context, in fnTestInput) (string, error) {
 				seen = append(seen, in)
 				return "hi", nil
@@ -141,7 +140,7 @@ func TestContentFnLooseInputKeepsSchemaTypes(t *testing.T) {
 	m := defineFakeModel(t, r, fakeModelConfig{name: "test/looseInput"})
 
 	var seen []any
-	p := DefinePrompt[any](r, "looseInput",
+	p := r.DefinePrompt[any]("looseInput",
 		WithModel(m),
 		WithInputType(counted{Count: 7}),
 		WithPromptFn(func(ctx context.Context, in map[string]any) (string, error) {
@@ -202,7 +201,7 @@ func TestUntypedContentFnStillCompiles(t *testing.T) {
 		return []*Message{NewModelTextMessage("history")}, nil
 	}
 
-	p := DefinePrompt[any](r, "untypedFns",
+	p := r.DefinePrompt[any]("untypedFns",
 		WithModel(m),
 		WithInputType(fnTestInput{}),
 		WithSystemFn(systemFn),
@@ -324,7 +323,7 @@ func TestHistoryStaysOutOfGenerationContext(t *testing.T) {
 			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
 		},
 	})
-	p := DefinePrompt[any](r, "leakProbe", WithModel(m), WithPrompt("q"))
+	p := r.DefinePrompt[any]("leakProbe", WithModel(m), WithPrompt("q"))
 	if _, _, err := p.Execute(context.Background(), nil, WithMessages(NewUserTextMessage("outer history"))); err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +361,7 @@ func messagesFromFnAreNotMutated(t *testing.T) {
 
 	t.Run("prompt-level MessagesFn", func(t *testing.T) {
 		shared := NewUserTextMessage("session-owned")
-		p := DefinePrompt[any](r, "fnMutPrompt",
+		p := r.DefinePrompt[any]("fnMutPrompt",
 			WithModel(m),
 			WithMessagesFn(func(ctx context.Context, _ any) ([]*Message, error) {
 				return []*Message{shared}, nil
@@ -380,7 +379,7 @@ func messagesFromFnAreNotMutated(t *testing.T) {
 
 	t.Run("execute-time MessagesFn", func(t *testing.T) {
 		shared := NewUserTextMessage("session-owned")
-		p := DefinePrompt[any](r, "fnMutExec",
+		p := r.DefinePrompt[any]("fnMutExec",
 			WithModel(m),
 			WithOutputType(fnTestInput{}),
 			WithCustomConstrainedOutput(),
@@ -661,7 +660,7 @@ func TestConversationMergeSemantics(t *testing.T) {
 					t.Errorf("panic = %v, want it to name both options", rec)
 				}
 			}()
-			DefinePrompt[any](r, "exclusive_"+tt.name, append([]PromptOption{WithModel(m)}, tt.opts...)...)
+			r.DefinePrompt[any]("exclusive_"+tt.name, append([]PromptOption{WithModel(m)}, tt.opts...)...)
 		})
 	}
 }
@@ -712,7 +711,7 @@ func declaredMessagesSurviveMetadataStamping(t *testing.T) {
 	// Custom constrained output makes the formatter inject output instructions
 	// rather than relying on the model's native support, and with no system
 	// message the target is the last user message: the shared one.
-	p := DefinePrompt[any](r, "sharedMessages",
+	p := r.DefinePrompt[any]("sharedMessages",
 		WithModel(m),
 		WithMessages(shared),
 		WithOutputType(fnTestInput{}),
@@ -753,7 +752,7 @@ func TestPartsFnMultimodal(t *testing.T) {
 		},
 	})
 
-	p := DefinePrompt[any](r, "partsFn",
+	p := r.DefinePrompt[any]("partsFn",
 		WithModel(m),
 		WithInputType(fnTestInput{}),
 		WithPromptPartsFn(func(ctx context.Context, in fnTestInput) ([]*Part, error) {
@@ -865,7 +864,7 @@ func TestContentFnErrorPropagates(t *testing.T) {
 		Count int `json:"name"` // deliberately mistyped against the input
 	}
 
-	p := DefinePrompt[any](r, "coerceErr",
+	p := r.DefinePrompt[any]("coerceErr",
 		WithModel(m),
 		WithInputSchema(map[string]any{
 			"type":       "object",
@@ -930,7 +929,7 @@ func TestContentFnErrorNamesItsOption(t *testing.T) {
 			m := defineFakeModel(t, r, fakeModelConfig{name: "test/named_" + tt.name})
 			// The user prompt takes the input the caller actually supplies, so
 			// only the slot under test can be the one that fails.
-			p := DefinePrompt[any](r, "named_"+tt.name, WithModel(m), WithInputType(ticket{}),
+			p := r.DefinePrompt[any]("named_"+tt.name, WithModel(m), WithInputType(ticket{}),
 				WithPromptFn(func(ctx context.Context, tk ticket) (string, error) {
 					return tk.Question, nil
 				}),
@@ -967,7 +966,7 @@ func TestContentFnUnrelatedStructIsClassified(t *testing.T) {
 		Topic string `json:"topic"`
 	}
 
-	p := DefinePrompt[any](r, "unrelatedStruct",
+	p := r.DefinePrompt[any]("unrelatedStruct",
 		WithModel(m),
 		WithPromptFn(func(ctx context.Context, in declared) (string, error) {
 			return "unreachable", nil
@@ -1095,7 +1094,7 @@ func TestStaticPartsOptions(t *testing.T) {
 		},
 	})
 
-	p := DefinePrompt[any](r, "staticParts",
+	p := r.DefinePrompt[any]("staticParts",
 		WithModel(m),
 		WithSystemParts(NewTextPart("you are a vision assistant")),
 		WithPromptParts(
@@ -1187,7 +1186,7 @@ func callerMessagesSurviveInstructionInjection(t *testing.T) {
 	}
 
 	for i := range 2 {
-		_, err := GenerateWithRequest(context.Background(), r, &GenerateActionOptions{
+		_, err := r.GenerateWithRequest(context.Background(), &GenerateActionRequest{
 			Model:    "test/injectCOW",
 			Messages: []*Message{mine},
 			Output: &GenerateActionOutputConfig{
@@ -1195,7 +1194,7 @@ func callerMessagesSurviveInstructionInjection(t *testing.T) {
 				JSONSchema:  schema,
 				Constrained: false,
 			},
-		}, nil)
+		})
 		if err != nil {
 			t.Fatalf("run %d: %v", i, err)
 		}

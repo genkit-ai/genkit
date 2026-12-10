@@ -58,7 +58,7 @@ var defaultFallbackStatuses = []status.Name{
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithModel(primary),
 //	    genkit.WithPrompt("hello"),
 //	    genkit.WithUse(&middleware.Fallback{Models: []genkit.ModelRef{
@@ -167,7 +167,7 @@ func (r *fallbackRun) wrapModel(ctx context.Context, params *genkit.ModelParams,
 			// so it warrants more than debug visibility.
 			logger.Warn(ctx, "model call failed, falling back", "model", failedModel, "fallbackModel", name, "error", lastErr)
 		}
-		m := genkit.LookupModel(g, name)
+		m := g.LookupModel(name)
 		if m == nil {
 			return nil, status.Errorf(genkit.ErrModelNotFound, "fallback: model %q not found", name)
 		}

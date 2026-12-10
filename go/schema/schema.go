@@ -47,7 +47,7 @@ type Provider interface {
 }
 
 // Ref returns a schema that refers to the schema registered under name, as
-// [genkit.DefineSchema] and [genkit.DefineSchemaFor] register them. Genkit
+// [genkit.Genkit.RegisterSchema] and [genkit.Genkit.RegisterSchemaFor] register them. Genkit
 // resolves the reference when it uses the schema.
 func Ref(name string) map[string]any {
 	return map[string]any{"$ref": "genkit:" + name}

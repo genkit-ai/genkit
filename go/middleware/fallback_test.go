@@ -37,7 +37,7 @@ func newTestGenkit(t *testing.T) *genkit.Genkit {
 
 func defineTestModel(t *testing.T, g *genkit.Genkit, name string, fn untypedModelFunc) *genkit.Model {
 	t.Helper()
-	return genkit.DefineModel(g, name, &genkit.ModelOptions{
+	return g.DefineModel(name, &genkit.ModelOptions{
 		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true},
 	}, withAnyConfig(fn))
 }
@@ -58,7 +58,7 @@ func TestFallbackNotTriggeredOnSuccess(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestFallbackTriggeredOnRetryableError(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestFallbackTriesMultipleModels(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil), genkit.NewModelRef(tertiary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestFallbackAllModelsFail(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -166,7 +166,7 @@ func TestFallbackDoesNotTriggerOnNonRetryableError(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -197,7 +197,7 @@ func TestFallbackPropagatesUnclassifiedError(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected the unclassified error to propagate, got nil")
 	}
@@ -225,7 +225,7 @@ func TestFallbackDoesNotTriggerOnCancelledContext(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	if _, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb)); err == nil {
+	if _, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb)); err == nil {
 		t.Fatal("expected error, got nil")
 	}
 	if secondaryCalls != 0 {
@@ -250,7 +250,7 @@ func TestFallbackStopsOnNonRetryableFallbackError(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil), genkit.NewModelRef(tertiary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -277,7 +277,7 @@ func TestFallbackCustomStatuses(t *testing.T) {
 		Statuses: []status.Name{status.PermissionDenied},
 	}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestFallbackUsesRefConfig(t *testing.T) {
 	refConfig := map[string]any{"temperature": 0.5, "source": "ref"}
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), refConfig)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"temperature": 0.9, "source": "req"}), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"temperature": 0.9, "source": "req"}), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestFallbackPassesNilConfigWhenRefHasNone(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"source": "req"}), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"source": "req"}), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestFallbackDoesNotMutateOriginalRequest(t *testing.T) {
 	refConfig := map[string]any{"source": "ref"}
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), refConfig)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"source": "req"}), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithConfig(map[string]any{"source": "req"}), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestFallbackModelNotFound(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef("test/nonexistent", nil)}}
 
-	_, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	_, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -397,7 +397,7 @@ func TestFallbackThroughGenerateAction(t *testing.T) {
 		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("secondary ok")}, nil
 	})
 
-	action := genkit.LookupAction(g, "/util/generate")
+	action := g.LookupAction("/util/generate")
 	if action == nil {
 		t.Fatal("generate action not registered")
 	}
@@ -433,7 +433,7 @@ func TestFallbackOnBareRegistry(t *testing.T) {
 
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef("test/secondary", nil)}}
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
+	resp, err := r.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func TestFallbackLogsFailedModel(t *testing.T) {
 	var buf bytes.Buffer
 	logCtx := logger.WithContext(ctx, slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
-	if _, err := genkit.Generate(logCtx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb)); err != nil {
+	if _, err := g.Generate(logCtx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithUse(fb)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -489,7 +489,7 @@ func TestFallbackSkipsDeadModelForRestOfCall(t *testing.T) {
 		return nil, status.Errorf(status.ErrNotFound, "model not found")
 	})
 	secondary := defineTestModel(t, g, "test/secondary", echoLoopModel(&secondaryCalls, 3))
-	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx context.Context, in struct {
+	tool := g.DefineTool("echo", "Echoes.", func(ctx context.Context, in struct {
 		V string `json:"v"`
 	}) (string, error) {
 		return in.V, nil
@@ -498,7 +498,7 @@ func TestFallbackSkipsDeadModelForRestOfCall(t *testing.T) {
 
 	for run := 1; run <= 2; run++ {
 		secondaryCalls = 0
-		resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithTools(tool), genkit.WithUse(fb))
+		resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithTools(tool), genkit.WithUse(fb))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -527,14 +527,14 @@ func TestFallbackRetriesTransientFailureNextTurn(t *testing.T) {
 		return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("primary ok")}, nil
 	})
 	secondary := defineTestModel(t, g, "test/secondary", echoLoopModel(&secondaryCalls, 2))
-	tool := genkit.DefineTool(g, "echo", "Echoes.", func(ctx context.Context, in struct {
+	tool := g.DefineTool("echo", "Echoes.", func(ctx context.Context, in struct {
 		V string `json:"v"`
 	}) (string, error) {
 		return in.V, nil
 	})
 	fb := &Fallback{Models: []genkit.ModelRef{genkit.NewModelRef(secondary.Name(), nil)}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithTools(tool), genkit.WithUse(fb))
+	resp, err := g.Generate(ctx, genkit.WithModel(primary), genkit.WithPrompt("hello"), genkit.WithTools(tool), genkit.WithUse(fb))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -131,7 +131,14 @@ func newVeoModel(
 		return updatedOp, nil
 	}
 
-	return genkit.NewBackgroundModel(action.NewName(provider, name), &genkit.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
+	return genkit.NewBackgroundModel(action.NewName(provider, name), &genkit.BackgroundModelOptions{
+		ConfigSchema: info.ConfigSchema,
+		Label:        info.Label,
+		Stage:        info.Stage,
+		Supports:     info.Supports,
+		Versions:     info.Versions,
+		Metadata:     info.Metadata,
+	}, startFunc, checkFunc)
 }
 
 // errVeoRetired refuses a Veo model on the Gemini API before any request.

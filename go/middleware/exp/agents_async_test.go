@@ -117,7 +117,7 @@ func TestAgentsAsyncDelegationLifecycle(t *testing.T) {
 	})
 
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestAgentsBackgroundTasksPickUpAcrossInstantiations(t *testing.T) {
 			Input: map[string]any{"task": "long dig", "background": true},
 		}), nil
 	})
-	resp1, err := genkit.Generate(ctx, g, genkit.WithModel(launcher), genkit.WithPrompt("go"),
+	resp1, err := g.Generate(ctx, genkit.WithModel(launcher), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestAgentsBackgroundTasksPickUpAcrossInstantiations(t *testing.T) {
 			Input: map[string]any{"taskIds": []string{taskID, badSnapshot, badAgent}},
 		}), nil
 	})
-	resp2, err := genkit.Generate(ctx, g, genkit.WithModel(waiter),
+	resp2, err := g.Generate(ctx, genkit.WithModel(waiter),
 		genkit.WithMessages(append(resp1.History(), launchMessages(badSnapshot)...)...), genkit.WithPrompt("collect"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
@@ -306,7 +306,7 @@ func TestAgentsBackgroundCompletedWithoutAnswerReportsFailed(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +383,7 @@ func TestAgentsWaitTimeoutKeepsUnresolvableErrors(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -477,7 +477,7 @@ func TestAgentsBackgroundLaunchRejectedWithoutStore(t *testing.T) {
 		}), nil
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -541,7 +541,7 @@ func TestAgentsBackgroundDelegationToRemoteAgent(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +591,7 @@ func TestAgentsRemoteDetachRefusalRefundsSlot(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "helper"}}, Async: true, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
@@ -627,7 +627,7 @@ func TestAgentsAsyncInstancesCoexistWithPrefixes(t *testing.T) {
 	})
 
 	research, code := "research", "code"
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(model), genkit.WithPrompt("go"),
 		genkit.WithUse(
 			&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, ToolPrefix: &research, Async: true},
 			&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, ToolPrefix: &code, Async: true},
@@ -671,7 +671,7 @@ func TestAgentsWaitTimeoutOverflowIsUnbounded(t *testing.T) {
 			},
 		}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(waiter),
+	resp, err := g.Generate(ctx, genkit.WithModel(waiter),
 		genkit.WithMessages(launchMessages("researcher:no-such-snapshot")...), genkit.WithPrompt("collect"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
@@ -741,7 +741,7 @@ func TestAgentsWaitFollowsACappedSubAgentWait(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -805,7 +805,7 @@ func TestAgentsWaitBoundClampsTheModelTimeout(t *testing.T) {
 			})
 
 			start := time.Now()
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research"),
+			resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research"),
 				genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true, MaxWaitSeconds: 1}))
 			if err != nil {
 				t.Fatal(err)
@@ -924,7 +924,7 @@ func TestAgentsRefuseTasksFromAnotherConversation(t *testing.T) {
 		}
 		return textResp(req, "done"), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("steer"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("steer"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -1019,7 +1019,7 @@ func TestAgentsWaitForFirstSettled(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "quick"}, {Name: "slow"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -1065,7 +1065,7 @@ func TestAgentsWaitForUnknownJoinRefused(t *testing.T) {
 			Input: map[string]any{"taskIds": []string{"quick:whatever"}, "waitFor": "any"},
 		}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "quick"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -1136,7 +1136,7 @@ func TestAgentsAbortBackgroundTask(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -1211,7 +1211,7 @@ func TestAgentsBackgroundLaunchEchoesLabel(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "quick"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -1292,7 +1292,7 @@ func TestAgentsAbortReportsAbortingWhileWindingDown(t *testing.T) {
 		}
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "stubborn"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)
@@ -1562,7 +1562,7 @@ func TestAgentsBackgroundReportUsesLastModelMessage(t *testing.T) {
 				}
 			})
 
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+			resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"),
 				genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 			if err != nil {
 				t.Fatal(err)
@@ -1684,8 +1684,7 @@ func TestAgentsSyncTaskCheckDoesNotDuplicateArtifacts(t *testing.T) {
 		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
 			var last *genkit.Message
 			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
-				r, err := genkit.Generate(ctx, g,
-					genkit.WithModel(delegating),
+				r, err := g.Generate(ctx, genkit.WithModel(delegating),
 					genkit.WithMessages(input.Message),
 					genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "writer"}}, Async: true}),
 				)
