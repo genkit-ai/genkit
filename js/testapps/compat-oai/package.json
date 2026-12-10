@@ -17,15 +17,15 @@
   "license": "ISC",
   "dependencies": {
     "@genkit-ai/compat-oai": "workspace:*",
-    "dotenv": "^18.0.8",
+    "dotenv": "catalog:",
     "genkit": "workspace:*",
-    "wav": "^1.0.2"
+    "wav": "catalog:"
   },
   "devDependencies": {
-    "@types/wav": "^1.0.4",
-    "cross-env": "^10.1.0",
+    "@types/wav": "catalog:",
+    "cross-env": "catalog:",
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

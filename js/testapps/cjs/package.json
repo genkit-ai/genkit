@@ -29,8 +29,8 @@
   },
   "devDependencies": {
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "rimraf": "^6.1.4",
-    "tsx": "^4.23.15",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
     "typescript": "^5.9.3"
   }
 }

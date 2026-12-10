@@ -18,11 +18,11 @@
     "genkit": "workspace:*",
     "genkitx-ollama": "workspace:*",
     "@genkit-ai/google-genai": "workspace:*",
-    "express": "^5.3.0"
+    "express": "catalog:"
   },
   "devDependencies": {
-    "@types/express": "^5.0.6",
-    "rimraf": "^6.1.4",
-    "typescript": "^7.0.2"
+    "@types/express": "catalog:",
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
   }
 }

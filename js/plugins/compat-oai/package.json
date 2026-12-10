@@ -30,9 +30,9 @@
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
-    "typescript": "^7.0.2",
-    "rimraf": "^6.0.1",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "rimraf": "catalog:",
     "vitest": "^4.1.0"
   },
   "main": "./lib/index.js",

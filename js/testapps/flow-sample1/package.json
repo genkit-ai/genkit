@@ -15,13 +15,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@valibot/to-json-schema": "^1.8.0",
-    "arktype": "^2.2.10",
+    "@valibot/to-json-schema": "catalog:",
+    "arktype": "catalog:",
     "genkit": "workspace:*",
-    "valibot": "^1.5.0"
+    "valibot": "catalog:"
   },
   "devDependencies": {
-    "rimraf": "^6.1.4",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "typescript": "catalog:"
   }
 }

@@ -19,15 +19,15 @@
   "license": "ISC",
   "devDependencies": {
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "rimraf": "^6.1.4",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "workspace:*",
     "@genkit-ai/middleware": "workspace:*",
     "@genkit-ai/vertexai": "workspace:*",
-    "firebase-functions": "^7.4.0",
+    "firebase-functions": "catalog:",
     "genkit": "workspace:*",
     "genkitx-ollama": "workspace:*"
   }

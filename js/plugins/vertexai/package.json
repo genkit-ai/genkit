@@ -34,20 +34,20 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.97.1",
+    "@anthropic-ai/sdk": "catalog:",
     "@anthropic-ai/vertex-sdk": "^0.16.1",
     "@mistralai/mistralai-gcp": "^2.1.0",
-    "google-auth-library": "^11.4.0",
+    "google-auth-library": "catalog:",
     "openai": "^7.60.0"
   },
   "peerDependencies": {
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
-    "rimraf": "^6.1.4",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "@types/node": "catalog:",
+    "rimraf": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   },
   "exports": {
     "./modelgarden": {

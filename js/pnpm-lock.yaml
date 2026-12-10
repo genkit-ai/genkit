@@ -4,6 +4,111 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@ai-sdk/react':
+      specifier: ^4.0.181
+      version: 4.0.181
+    '@anthropic-ai/sdk':
+      specifier: ^0.97.1
+      version: 0.97.1
+    '@google/genai':
+      specifier: ^1.52.0
+      version: 1.52.0
+    '@types/express':
+      specifier: ^5.0.6
+      version: 5.0.6
+    '@types/node':
+      specifier: ^22.20.5
+      version: 22.20.5
+    '@types/pdf-parse':
+      specifier: ^1.1.5
+      version: 1.1.5
+    '@types/react':
+      specifier: ^19.3.0
+      version: 19.3.0
+    '@types/react-dom':
+      specifier: ^19.3.0
+      version: 19.3.0
+    '@types/wav':
+      specifier: ^1.0.4
+      version: 1.0.4
+    '@valibot/to-json-schema':
+      specifier: ^1.8.0
+      version: 1.8.0
+    ai:
+      specifier: ^7.0.177
+      version: 7.0.177
+    arktype:
+      specifier: ^2.2.10
+      version: 2.2.10
+    cross-env:
+      specifier: ^10.1.0
+      version: 10.1.0
+    dotenv:
+      specifier: ^18.0.10
+      version: 18.0.10
+    express:
+      specifier: ^5.3.0
+      version: 5.3.0
+    firebase-admin:
+      specifier: ^14.6.0
+      version: 14.6.0
+    firebase-functions:
+      specifier: ^7.4.0
+      version: 7.4.0
+    firebase-tools:
+      specifier: ^15.37.0
+      version: 15.37.0
+    get-port:
+      specifier: ^7.2.0
+      version: 7.2.0
+    google-auth-library:
+      specifier: ^11.4.0
+      version: 11.4.0
+    llm-chunk:
+      specifier: ^0.0.1
+      version: 0.0.1
+    next:
+      specifier: ^16.4.6
+      version: 16.4.6
+    partial-json:
+      specifier: ^0.1.7
+      version: 0.1.7
+    pdf-parse:
+      specifier: ^1.1.4
+      version: 1.1.4
+    react:
+      specifier: ^19.3.1
+      version: 19.3.1
+    react-dom:
+      specifier: ^19.3.1
+      version: 19.3.1
+    rimraf:
+      specifier: ^6.1.4
+      version: 6.1.4
+    tsx:
+      specifier: ^4.23.15
+      version: 4.23.15
+    typescript:
+      specifier: ^7.0.2
+      version: 7.0.2
+    valibot:
+      specifier: ^1.5.0
+      version: 1.5.0
+    vectra:
+      specifier: ^0.15.0
+      version: 0.15.0
+    vite:
+      specifier: ^8.3.8
+      version: 8.3.8
+    vitest:
+      specifier: ^5.1.1
+      version: 5.1.1
+    wav:
+      specifier: ^1.0.2
+      version: 1.0.2
+
 overrides:
   cross-spawn: ^7.0.5
   undici: ^7.30.2
@@ -18,7 +123,7 @@ importers:
         specifier: ^1.2.2
         version: 1.2.2
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typedoc:
         specifier: ^0.28.20
@@ -45,7 +150,7 @@ importers:
         specifier: ^8.0.0
         version: 8.0.0(@noble/hashes@1.8.0)
       firebase-functions:
-        specifier: ^7.4.0
+        specifier: 'catalog:'
         version: 7.4.0(firebase-admin@14.6.0(@firebase/app-compat@0.5.24)(@firebase/app@0.16.8))(graphql@16.15.0)
       genkit:
         specifier: workspace:*
@@ -55,10 +160,10 @@ importers:
         specifier: ^3.0.5
         version: 3.0.5
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   genkit:
@@ -73,16 +178,16 @@ importers:
         specifier: ^7.0.15
         version: 7.0.15
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       dotprompt:
         specifier: ^1.1.3
         version: 1.1.3
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       get-port:
-        specifier: ^7.2.0
+        specifier: 'catalog:'
         version: 7.2.0
       handlebars:
         specifier: ^4.7.10
@@ -91,7 +196,7 @@ importers:
         specifier: ^2.2.3
         version: 2.2.3
       partial-json:
-        specifier: ^0.1.7
+        specifier: 'catalog:'
         version: 0.1.7
       uri-templates:
         specifier: ^0.2.0
@@ -101,7 +206,7 @@ importers:
         version: 8.23.0
     devDependencies:
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       '@types/uri-templates':
         specifier: ^0.1.34
@@ -110,10 +215,10 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
       '@valibot/to-json-schema':
-        specifier: ^1.8.0
+        specifier: 'catalog:'
         version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       arktype:
-        specifier: ^2.2.10
+        specifier: 'catalog:'
         version: 2.2.10
       dependency-cruiser:
         specifier: ^18.8.0
@@ -122,16 +227,16 @@ importers:
         specifier: ^3.2.0
         version: 3.2.0
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       valibot:
-        specifier: ^1.5.0
+        specifier: 'catalog:'
         version: 1.5.0(typescript@7.0.2)
       yaml:
         specifier: ^2.9.1
@@ -143,29 +248,29 @@ importers:
   plugins/a2ui:
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/anthropic:
     dependencies:
       '@anthropic-ai/sdk':
-        specifier: ^0.97.1
+        specifier: 'catalog:'
         version: 0.97.1(zod@4.6.7)
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       check-node-version:
         specifier: ^4.2.1
@@ -174,13 +279,13 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/compat-oai:
@@ -193,13 +298,13 @@ importers:
         version: 4.104.0(encoding@0.1.13)(ws@8.23.0)(zod@3.25.76)
     devDependencies:
       '@types/node':
-        specifier: ^22.15.3
+        specifier: 'catalog:'
         version: 22.20.5
       rimraf:
-        specifier: ^6.0.1
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: ^4.1.0
@@ -208,7 +313,7 @@ importers:
   plugins/fastify:
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       fastify:
         specifier: ^5.12.8
@@ -217,13 +322,13 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/firebase:
@@ -236,29 +341,29 @@ importers:
         version: 14.6.0(@firebase/app-compat@0.5.18)(@firebase/app@0.16.2)
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       firebase:
         specifier: ^12.19.0
         version: 12.19.0
       firebase-tools:
-        specifier: ^15.37.0
+        specifier: 'catalog:'
         version: 15.37.0(@cfworker/json-schema@4.1.6)(@types/node@22.20.5)(bare-buffer@3.7.3)(encoding@0.1.13)
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vitest:
-        specifier: ^5.1.1
-        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(msw@2.14.6(@types/node@22.20.5)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
+        specifier: 'catalog:'
+        version: 5.1.1(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(msw@2.14.6(@types/node@22.20.5)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
 
   plugins/google-cloud:
     dependencies:
@@ -270,26 +375,26 @@ importers:
         version: 0.14.0
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       firebase-tools:
-        specifier: ^15.37.0
+        specifier: 'catalog:'
         version: 15.37.0(@cfworker/json-schema@4.1.6)(@types/node@22.20.5)(bare-buffer@3.7.3)(encoding@0.1.13)
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vitest:
-        specifier: ^5.1.1
-        version: 5.1.1(@opentelemetry/api@1.9.1)(@types/node@22.20.5)(msw@2.14.6(@types/node@22.20.5)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
+        specifier: 'catalog:'
+        version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(msw@2.14.6(@types/node@22.20.5)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
 
   plugins/google-genai:
     dependencies:
@@ -297,7 +402,7 @@ importers:
         specifier: workspace:^
         version: link:../../genkit
       google-auth-library:
-        specifier: ^11.4.0
+        specifier: 'catalog:'
         version: 11.4.0
       jsonpath-plus:
         specifier: ^11.3.0
@@ -307,22 +412,22 @@ importers:
         specifier: ^5.0.5
         version: 5.0.5
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       '@types/sinon':
         specifier: ^22.0.2
         version: 22.0.2
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       sinon:
         specifier: ^22.1.0
         version: 22.1.0
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/mcp:
@@ -335,22 +440,22 @@ importers:
         version: link:../../genkit
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       get-port:
-        specifier: ^7.2.0
+        specifier: 'catalog:'
         version: 7.2.0
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/middleware:
@@ -369,16 +474,16 @@ importers:
         specifier: ^3.0.1
         version: 3.0.1
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/ollama:
@@ -391,16 +496,16 @@ importers:
         version: 0.6.4
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/otel:
@@ -416,19 +521,19 @@ importers:
         specifier: ^3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/vercel-ai:
@@ -438,37 +543,37 @@ importers:
         version: link:../../genkit
     devDependencies:
       '@ai-sdk/react':
-        specifier: ^4.0.181
+        specifier: 'catalog:'
         version: 4.0.181(react@19.3.1)(zod@4.6.7)
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       ai:
-        specifier: ^7.0.177
+        specifier: 'catalog:'
         version: 7.0.177(zod@4.6.7)
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       get-port:
-        specifier: ^7.2.0
+        specifier: 'catalog:'
         version: 7.2.0
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   plugins/vertexai:
     dependencies:
       '@anthropic-ai/sdk':
-        specifier: ^0.97.1
+        specifier: 'catalog:'
         version: 0.97.1(zod@4.6.7)
       '@anthropic-ai/vertex-sdk':
         specifier: ^0.16.1
@@ -480,23 +585,23 @@ importers:
         specifier: workspace:^
         version: link:../../genkit
       google-auth-library:
-        specifier: ^11.4.0
+        specifier: 'catalog:'
         version: 11.4.0
       openai:
         specifier: ^7.60.0
         version: 7.60.0(google-auth-library@11.4.0)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
     devDependencies:
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/a2ui:
@@ -514,7 +619,7 @@ importers:
         specifier: ^2.8.6
         version: 2.8.6
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       genkit:
         specifier: workspace:*
@@ -524,19 +629,19 @@ importers:
         specifier: ^2.8.19
         version: 2.8.19
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/a2ui/web:
@@ -567,7 +672,7 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
       vite:
-        specifier: ^8.3.8
+        specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1)
 
   testapps/agents:
@@ -588,23 +693,23 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/vertexai
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       genkit:
         specifier: workspace:*
         version: link:../../genkit
     devDependencies:
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/agents/web:
@@ -613,10 +718,10 @@ importers:
         specifier: workspace:*
         version: link:../../../genkit
       react:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
       react-markdown:
         specifier: ^10.1.0
@@ -629,10 +734,10 @@ importers:
         version: 4.0.1
     devDependencies:
       '@types/react':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0
       '@types/react-dom':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
       '@vitejs/plugin-react':
         specifier: ^6.3.0
@@ -641,7 +746,7 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
       vite:
-        specifier: ^8.3.8
+        specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1)
 
   testapps/angular:
@@ -674,7 +779,7 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/google-genai
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       genkit:
         specifier: workspace:*
@@ -699,10 +804,10 @@ importers:
         specifier: ^21.2.26
         version: 21.2.26(@angular/compiler@21.2.26)(typescript@5.9.3)
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       typescript:
         specifier: ^5.9.3
@@ -718,16 +823,16 @@ importers:
         version: link:../../genkit
     devDependencies:
       cross-env:
-        specifier: ^10.1.0
+        specifier: 'catalog:'
         version: 10.1.0
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/basic-gemini:
@@ -739,26 +844,26 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/middleware
       '@google/genai':
-        specifier: ^1.52.0
+        specifier: 'catalog:'
         version: 1.52.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       wav:
-        specifier: ^1.0.2
+        specifier: 'catalog:'
         version: 1.0.2
     devDependencies:
       '@types/wav':
-        specifier: ^1.0.4
+        specifier: 'catalog:'
         version: 1.0.4
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/cjs:
@@ -792,10 +897,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
         specifier: ^5.9.3
@@ -807,29 +912,29 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/compat-oai
       dotenv:
-        specifier: ^18.0.8
-        version: 18.0.8
+        specifier: 'catalog:'
+        version: 18.0.10
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       wav:
-        specifier: ^1.0.2
+        specifier: 'catalog:'
         version: 1.0.2
     devDependencies:
       '@types/wav':
-        specifier: ^1.0.4
+        specifier: 'catalog:'
         version: 1.0.4
       cross-env:
-        specifier: ^10.1.0
+        specifier: 'catalog:'
         version: 10.1.0
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.21.0
-        version: 4.21.0
+        specifier: 'catalog:'
+        version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/dev-ui-gallery:
@@ -844,7 +949,7 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/vertexai
       firebase-functions:
-        specifier: ^7.4.0
+        specifier: 'catalog:'
         version: 7.4.0(firebase-admin@14.6.0(@firebase/app-compat@0.5.24)(@firebase/app@0.16.8))(graphql@16.15.0)
       genkit:
         specifier: workspace:*
@@ -857,13 +962,13 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/docs-menu-basic:
@@ -876,10 +981,10 @@ importers:
         version: link:../../genkit
     devDependencies:
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/docs-menu-rag:
@@ -891,23 +996,23 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
       llm-chunk:
-        specifier: ^0.0.1
+        specifier: 'catalog:'
         version: 0.0.1
       pdf-parse:
-        specifier: ^1.1.4
+        specifier: 'catalog:'
         version: 1.1.4
       vectra:
-        specifier: ^0.15.0
+        specifier: 'catalog:'
         version: 0.15.0(ws@8.23.0)(zod@4.6.7)
     devDependencies:
       '@types/pdf-parse':
-        specifier: ^1.1.5
+        specifier: 'catalog:'
         version: 1.1.5
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/durable-streaming:
@@ -916,17 +1021,17 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/firebase
       firebase-admin:
-        specifier: ^14.6.0
+        specifier: 'catalog:'
         version: 14.6.0(@firebase/app-compat@0.5.24)(@firebase/app@0.16.8)
       genkit:
         specifier: workspace:*
         version: link:../../genkit
     devDependencies:
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/esm:
@@ -960,13 +1065,13 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/express:
@@ -975,7 +1080,7 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/google-genai
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       genkit:
         specifier: workspace:*
@@ -985,35 +1090,35 @@ importers:
         version: link:../../plugins/ollama
     devDependencies:
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/flow-sample1:
     dependencies:
       '@valibot/to-json-schema':
-        specifier: ^1.8.0
+        specifier: 'catalog:'
         version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       arktype:
-        specifier: ^2.2.10
+        specifier: 'catalog:'
         version: 2.2.10
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       valibot:
-        specifier: ^1.5.0
+        specifier: 'catalog:'
         version: 1.5.0(typescript@7.0.2)
     devDependencies:
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/flow-simple-ai:
@@ -1025,29 +1130,29 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/middleware
       '@google/genai':
-        specifier: ^1.52.0
+        specifier: 'catalog:'
         version: 1.52.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))
       firebase-admin:
-        specifier: ^14.6.0
+        specifier: 'catalog:'
         version: 14.6.0(@firebase/app-compat@0.5.24)(@firebase/app@0.16.8)
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       partial-json:
-        specifier: ^0.1.7
+        specifier: 'catalog:'
         version: 0.1.7
     devDependencies:
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/format-tester:
@@ -1063,10 +1168,10 @@ importers:
         version: link:../../genkit
     devDependencies:
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/hono:
@@ -1088,10 +1193,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/mcp:
@@ -1106,7 +1211,7 @@ importers:
         specifier: ^1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)
       express:
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       genkit:
         specifier: workspace:*
@@ -1119,19 +1224,19 @@ importers:
         specifier: ^1.0.0
         version: 1.0.0(@cfworker/json-schema@4.1.6)
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/menu:
@@ -1143,20 +1248,20 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
       vectra:
-        specifier: ^0.15.0
+        specifier: 'catalog:'
         version: 0.15.0(ws@8.23.0)(zod@4.6.7)
     devDependencies:
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/model-armor:
@@ -1175,10 +1280,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/model-tester:
@@ -1206,13 +1311,13 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/multiagents-demo:
@@ -1221,7 +1326,7 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/google-genai
       dotenv:
-        specifier: ^18.0.10
+        specifier: 'catalog:'
         version: 18.0.10
       genkit:
         specifier: workspace:*
@@ -1231,10 +1336,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/multimodal:
@@ -1249,32 +1354,32 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
       llm-chunk:
-        specifier: ^0.0.1
+        specifier: 'catalog:'
         version: 0.0.1
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
       pdf-parse:
-        specifier: ^1.1.4
+        specifier: 'catalog:'
         version: 1.1.4
       vectra:
-        specifier: ^0.15.0
+        specifier: 'catalog:'
         version: 0.15.0(ws@8.23.0)(zod@4.6.7)
     devDependencies:
       '@types/pdf-parse':
-        specifier: ^1.1.5
+        specifier: 'catalog:'
         version: 1.1.5
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/next:
@@ -1286,14 +1391,14 @@ importers:
         specifier: workspace:*
         version: link:../../genkit
       next:
-        specifier: ^16.4.6
+        specifier: 'catalog:'
         version: 16.4.6(@babel/core@7.29.13)(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.97.3)
     devDependencies:
       '@types/react':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       typescript:
         specifier: ^5.9.3
@@ -1312,10 +1417,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/otel:
@@ -1337,10 +1442,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/prompt-file:
@@ -1353,7 +1458,7 @@ importers:
         version: link:../../genkit
     devDependencies:
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/rag:
@@ -1365,35 +1470,35 @@ importers:
         specifier: workspace:*
         version: link:../../plugins/vertexai
       firebase-admin:
-        specifier: ^14.6.0
+        specifier: 'catalog:'
         version: 14.6.0(@firebase/app-compat@0.5.24)(@firebase/app@0.16.8)
       genkit:
         specifier: workspace:*
         version: link:../../genkit
       llm-chunk:
-        specifier: ^0.0.1
+        specifier: 'catalog:'
         version: 0.0.1
       pdf-parse:
-        specifier: ^1.1.4
+        specifier: 'catalog:'
         version: 1.1.4
       vectra:
-        specifier: ^0.15.0
+        specifier: 'catalog:'
         version: 0.15.0(ws@8.23.0)(zod@4.6.7)
     devDependencies:
       '@types/pdf-parse':
-        specifier: ^1.1.5
+        specifier: 'catalog:'
         version: 1.1.5
       genkit-cli:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
   testapps/testing-sample:
@@ -1406,22 +1511,22 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       rimraf:
-        specifier: ^6.1.4
+        specifier: 'catalog:'
         version: 6.1.4
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
       vitest:
-        specifier: ^5.1.1
+        specifier: 'catalog:'
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(msw@2.14.6(@types/node@26.6.6)(typescript@7.0.2))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1))
 
   testapps/vercel-ai-elements:
     dependencies:
       '@ai-sdk/react':
-        specifier: ^4.0.181
+        specifier: 'catalog:'
         version: 4.0.181(react@19.3.1)(zod@4.6.7)
       '@genkit-ai/google-genai':
         specifier: workspace:*
@@ -1442,7 +1547,7 @@ importers:
         specifier: ^1.0.4
         version: 1.0.4(react@19.3.1)
       ai:
-        specifier: ^7.0.177
+        specifier: 'catalog:'
         version: 7.0.177(zod@4.6.7)
       class-variance-authority:
         specifier: ^0.7.1
@@ -1463,16 +1568,16 @@ importers:
         specifier: ^6.0.2
         version: 6.0.2
       next:
-        specifier: ^16.4.6
+        specifier: 'catalog:'
         version: 16.4.6(@babel/core@7.29.13)(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sass@1.97.3)
       radix-ui:
         specifier: ~1.8.1
         version: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
       shiki:
         specifier: ^4.6.0
@@ -1494,13 +1599,13 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       '@types/node':
-        specifier: ^22.20.5
+        specifier: 'catalog:'
         version: 22.20.5
       '@types/react':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0
       '@types/react-dom':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
       eslint:
         specifier: ^9.39.5
@@ -1534,10 +1639,10 @@ importers:
         specifier: link:../../../genkit-tools/cli
         version: link:../../../genkit-tools/cli
       tsx:
-        specifier: ^4.23.15
+        specifier: 'catalog:'
         version: 4.23.15
       typescript:
-        specifier: ^7.0.2
+        specifier: 'catalog:'
         version: 7.0.2
 
 packages:
@@ -2030,12 +2135,6 @@ packages:
   '@epic-web/invariant@1.0.0':
     resolution: {integrity: sha512-lrTPqgvfFQtR/eY/qkIzp98OGdNJu0m5ji3q/nJI8v3SXkRKEnWiOxMmbvcSoAIzv/cGiuvRy57k4suKQSAdwA==}
 
-  '@esbuild/aix-ppc64@0.27.4':
-    resolution: {integrity: sha512-cQPwL2mp2nSmHHJlCyoXgHGhbEPMrEEU5xhkcy3Hs/O7nGZqEpZ2sUtLaL9MORLtDfRvVl2/3PAuEkYZH0Ty8Q==}
-    engines: {node: '>=18'}
-    cpu: [ppc64]
-    os: [aix]
-
   '@esbuild/aix-ppc64@0.28.1':
     resolution: {integrity: sha512-Svl7tq8k/08+p6CXPpRjQ1fKX+1odH/BQbb48fV6fj3CWHhsoIOoY87w1oHXm0qEpkIK3ZfVgp0hed3XBXzXMQ==}
     engines: {node: '>=18'}
@@ -2048,12 +2147,6 @@ packages:
     cpu: [ppc64]
     os: [aix]
 
-  '@esbuild/android-arm64@0.27.4':
-    resolution: {integrity: sha512-gdLscB7v75wRfu7QSm/zg6Rx29VLdy9eTr2t44sfTW7CxwAtQghZ4ZnqHk3/ogz7xao0QAgrkradbBzcqFPasw==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [android]
-
   '@esbuild/android-arm64@0.28.1':
     resolution: {integrity: sha512-34EGEbCIAgosYz6goLcopX6Mo7NyGv9tfwEM2/7Ce2VcVRk568iSvniGWcUXIy7wEDR1wzolcxcriFVrWYcwBg==}
     engines: {node: '>=18'}
@@ -2064,12 +2157,6 @@ packages:
     resolution: {integrity: sha512-5YfKeeI8qWfBZIX+u2xZC3Zlb3Os/gLS2sbEKM+I4ZOcsWmHS2WLysCcQZDAFRslDUU5Oiq44gf6PYN1vGwG5A==}
     engines: {node: '>=18'}
     cpu: [arm64]
-    os: [android]
-
-  '@esbuild/android-arm@0.27.4':
-    resolution: {integrity: sha512-X9bUgvxiC8CHAGKYufLIHGXPJWnr0OCdR0anD2e21vdvgCI8lIfqFbnoeOz7lBjdrAGUhqLZLcQo6MLhTO2DKQ==}
-    engines: {node: '>=18'}
-    cpu: [arm]
     os: [android]
 
   '@esbuild/android-arm@0.28.1':
@@ -2084,12 +2171,6 @@ packages:
     cpu: [arm]
     os: [android]
 
-  '@esbuild/android-x64@0.27.4':
-    resolution: {integrity: sha512-PzPFnBNVF292sfpfhiyiXCGSn9HZg5BcAz+ivBuSsl6Rk4ga1oEXAamhOXRFyMcjwr2DVtm40G65N3GLeH1Lvw==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [android]
-
   '@esbuild/android-x64@0.28.1':
     resolution: {integrity: sha512-dbwY7ltSMDWsRatcRpCnES4F+im88OCUgGZjy52shC7GqHRE/cYlxNbB4Z4UpJswpcc4Qxd2oE/ufM0p61IKng==}
     engines: {node: '>=18'}
@@ -2102,12 +2183,6 @@ packages:
     cpu: [x64]
     os: [android]
 
-  '@esbuild/darwin-arm64@0.27.4':
-    resolution: {integrity: sha512-b7xaGIwdJlht8ZFCvMkpDN6uiSmnxxK56N2GDTMYPr2/gzvfdQN8rTfBsvVKmIVY/X7EM+/hJKEIbbHs9oA4tQ==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [darwin]
-
   '@esbuild/darwin-arm64@0.28.1':
     resolution: {integrity: sha512-TZbWkQY7kvTAXbXUT7uVACR5cMHsDiSz9z7ZKAX/RTq/WJEk3QyRr0wZpNhBDX+/0CtdqUIJlOiodQcta6tY3Q==}
     engines: {node: '>=18'}
@@ -2118,12 +2193,6 @@ packages:
     resolution: {integrity: sha512-n4KqkOQrraxHJcgjM1RvwbigfQKIKJVpM7xp+KsxiyUSrRdIXnt73VhrPAx0fV44hgfmIVKjxMN9J1t5jySVkw==}
     engines: {node: '>=18'}
     cpu: [arm64]
-    os: [darwin]
-
-  '@esbuild/darwin-x64@0.27.4':
-    resolution: {integrity: sha512-sR+OiKLwd15nmCdqpXMnuJ9W2kpy0KigzqScqHI3Hqwr7IXxBp3Yva+yJwoqh7rE8V77tdoheRYataNKL4QrPw==}
-    engines: {node: '>=18'}
-    cpu: [x64]
     os: [darwin]
 
   '@esbuild/darwin-x64@0.28.1':
@@ -2138,12 +2207,6 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@esbuild/freebsd-arm64@0.27.4':
-    resolution: {integrity: sha512-jnfpKe+p79tCnm4GVav68A7tUFeKQwQyLgESwEAUzyxk/TJr4QdGog9sqWNcUbr/bZt/O/HXouspuQDd9JxFSw==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [freebsd]
-
   '@esbuild/freebsd-arm64@0.28.1':
     resolution: {integrity: sha512-wG2EA8ENdEI0qhkSZMjfqrdY+ziCYCPMmtZjjIwOmXFjmyzEHn+UUxk5of+SYsjtfs3VpnlC7QLzSI5hY/rOAw==}
     engines: {node: '>=18'}
@@ -2154,12 +2217,6 @@ packages:
     resolution: {integrity: sha512-n+I0BTSRIoy+d6RPKnEVwql5UwBJolytvY4mAOIEJorKlqgPII8ix6slVVrfZ5Tnj7glIZvloylbB/EJPMWEXw==}
     engines: {node: '>=18'}
     cpu: [arm64]
-    os: [freebsd]
-
-  '@esbuild/freebsd-x64@0.27.4':
-    resolution: {integrity: sha512-2kb4ceA/CpfUrIcTUl1wrP/9ad9Atrp5J94Lq69w7UwOMolPIGrfLSvAKJp0RTvkPPyn6CIWrNy13kyLikZRZQ==}
-    engines: {node: '>=18'}
-    cpu: [x64]
     os: [freebsd]
 
   '@esbuild/freebsd-x64@0.28.1':
@@ -2174,12 +2231,6 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
-  '@esbuild/linux-arm64@0.27.4':
-    resolution: {integrity: sha512-7nQOttdzVGth1iz57kxg9uCz57dxQLHWxopL6mYuYthohPKEK0vU0C3O21CcBK6KDlkYVcnDXY099HcCDXd9dA==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [linux]
-
   '@esbuild/linux-arm64@0.28.1':
     resolution: {integrity: sha512-yHs+0uc8+nvEAfAfxrWQKK5peSNzBc4PegcMO0EJ2hT71uA7vB8Ihg2e77R2P7SG5uYjPbHlLLmve4LLLRCf0g==}
     engines: {node: '>=18'}
@@ -2190,12 +2241,6 @@ packages:
     resolution: {integrity: sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==}
     engines: {node: '>=18'}
     cpu: [arm64]
-    os: [linux]
-
-  '@esbuild/linux-arm@0.27.4':
-    resolution: {integrity: sha512-aBYgcIxX/wd5n2ys0yESGeYMGF+pv6g0DhZr3G1ZG4jMfruU9Tl1i2Z+Wnj9/KjGz1lTLCcorqE2viePZqj4Eg==}
-    engines: {node: '>=18'}
-    cpu: [arm]
     os: [linux]
 
   '@esbuild/linux-arm@0.28.1':
@@ -2210,12 +2255,6 @@ packages:
     cpu: [arm]
     os: [linux]
 
-  '@esbuild/linux-ia32@0.27.4':
-    resolution: {integrity: sha512-oPtixtAIzgvzYcKBQM/qZ3R+9TEUd1aNJQu0HhGyqtx6oS7qTpvjheIWBbes4+qu1bNlo2V4cbkISr8q6gRBFA==}
-    engines: {node: '>=18'}
-    cpu: [ia32]
-    os: [linux]
-
   '@esbuild/linux-ia32@0.28.1':
     resolution: {integrity: sha512-d1z4ZuP0ajrfz/FhGT4vv278rX8KnPPJx8i5+AtK7TYbx9Le9F1hyzurZpkEyjkGa9dUGhQow4C1NmeGvqxN2w==}
     engines: {node: '>=18'}
@@ -2226,12 +2265,6 @@ packages:
     resolution: {integrity: sha512-CYbnj78HsIeA+DhgUKgFCfvNsTHFhMMrinUrMZpDXJXKN8T3XViTZ/+wtHeVxEWY8ewSzTFN+nRmSwO2tZaLUQ==}
     engines: {node: '>=18'}
     cpu: [ia32]
-    os: [linux]
-
-  '@esbuild/linux-loong64@0.27.4':
-    resolution: {integrity: sha512-8mL/vh8qeCoRcFH2nM8wm5uJP+ZcVYGGayMavi8GmRJjuI3g1v6Z7Ni0JJKAJW+m0EtUuARb6Lmp4hMjzCBWzA==}
-    engines: {node: '>=18'}
-    cpu: [loong64]
     os: [linux]
 
   '@esbuild/linux-loong64@0.28.1':
@@ -2246,12 +2279,6 @@ packages:
     cpu: [loong64]
     os: [linux]
 
-  '@esbuild/linux-mips64el@0.27.4':
-    resolution: {integrity: sha512-1RdrWFFiiLIW7LQq9Q2NES+HiD4NyT8Itj9AUeCl0IVCA459WnPhREKgwrpaIfTOe+/2rdntisegiPWn/r/aAw==}
-    engines: {node: '>=18'}
-    cpu: [mips64el]
-    os: [linux]
-
   '@esbuild/linux-mips64el@0.28.1':
     resolution: {integrity: sha512-mRObBZeHh2OxcBFPWE/FjylkRgZdYuiTR3vaTozquCGOH14iP9oN4x4Ge81CoIDYQrXmIxpFumJBu5MtZpnQJQ==}
     engines: {node: '>=18'}
@@ -2262,12 +2289,6 @@ packages:
     resolution: {integrity: sha512-ZVykbDyk7519VwiNb9Lcj9m8XM6v5V9uKPvrEMkkEedVewf+0itkhahp4HDpgERXhwLRpWFypsGbG/J8s0QjJA==}
     engines: {node: '>=18'}
     cpu: [mips64el]
-    os: [linux]
-
-  '@esbuild/linux-ppc64@0.27.4':
-    resolution: {integrity: sha512-tLCwNG47l3sd9lpfyx9LAGEGItCUeRCWeAx6x2Jmbav65nAwoPXfewtAdtbtit/pJFLUWOhpv0FpS6GQAmPrHA==}
-    engines: {node: '>=18'}
-    cpu: [ppc64]
     os: [linux]
 
   '@esbuild/linux-ppc64@0.28.1':
@@ -2282,12 +2303,6 @@ packages:
     cpu: [ppc64]
     os: [linux]
 
-  '@esbuild/linux-riscv64@0.27.4':
-    resolution: {integrity: sha512-BnASypppbUWyqjd1KIpU4AUBiIhVr6YlHx/cnPgqEkNoVOhHg+YiSVxM1RLfiy4t9cAulbRGTNCKOcqHrEQLIw==}
-    engines: {node: '>=18'}
-    cpu: [riscv64]
-    os: [linux]
-
   '@esbuild/linux-riscv64@0.28.1':
     resolution: {integrity: sha512-kw0owk1o0GFETUJyW0jc0G4Yzs0BHZn0JDZ8JRT088vjJYX777BAs1fDGxAC+q831qOs2DTC96mNsG2opdfyyQ==}
     engines: {node: '>=18'}
@@ -2298,12 +2313,6 @@ packages:
     resolution: {integrity: sha512-GeXCej4IQtU1B+QlDV8W/RRvbzI3O/Stss+/bCXv4lZls5WGRtu2a+3JkA3i4qIUlMXpcHebWpF8AkJhATowuA==}
     engines: {node: '>=18'}
     cpu: [riscv64]
-    os: [linux]
-
-  '@esbuild/linux-s390x@0.27.4':
-    resolution: {integrity: sha512-+eUqgb/Z7vxVLezG8bVB9SfBie89gMueS+I0xYh2tJdw3vqA/0ImZJ2ROeWwVJN59ihBeZ7Tu92dF/5dy5FttA==}
-    engines: {node: '>=18'}
-    cpu: [s390x]
     os: [linux]
 
   '@esbuild/linux-s390x@0.28.1':
@@ -2318,12 +2327,6 @@ packages:
     cpu: [s390x]
     os: [linux]
 
-  '@esbuild/linux-x64@0.27.4':
-    resolution: {integrity: sha512-S5qOXrKV8BQEzJPVxAwnryi2+Iq5pB40gTEIT69BQONqR7JH1EPIcQ/Uiv9mCnn05jff9umq/5nqzxlqTOg9NA==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [linux]
-
   '@esbuild/linux-x64@0.28.1':
     resolution: {integrity: sha512-u/anNYF2mmVOEDwLtnQ1wOr3EZ9sTNGLWrsYGYwHWzGA3Si84IOkHXlbWTD1NB+9/1lcnweYKO54uhxZydNzfA==}
     engines: {node: '>=18'}
@@ -2336,12 +2339,6 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@esbuild/netbsd-arm64@0.27.4':
-    resolution: {integrity: sha512-xHT8X4sb0GS8qTqiwzHqpY00C95DPAq7nAwX35Ie/s+LO9830hrMd3oX0ZMKLvy7vsonee73x0lmcdOVXFzd6Q==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [netbsd]
-
   '@esbuild/netbsd-arm64@0.28.1':
     resolution: {integrity: sha512-oks0DYbLwWMmaakTsCb+zL4E+aHRVLom9IJZOAthMQEPiQmydXHkziYEsGYRx0uNV/IjEKGAV941JzH02pflqw==}
     engines: {node: '>=18'}
@@ -2352,12 +2349,6 @@ packages:
     resolution: {integrity: sha512-sSATRjPeDBg3pdgHoQfoYBob11Kk1FGa9lui5RIHZCoCkJa9QKlvl3/vKz2usCmYYjs7ymJR/2Nnsqe+Hjt5nw==}
     engines: {node: '>=18'}
     cpu: [arm64]
-    os: [netbsd]
-
-  '@esbuild/netbsd-x64@0.27.4':
-    resolution: {integrity: sha512-RugOvOdXfdyi5Tyv40kgQnI0byv66BFgAqjdgtAKqHoZTbTF2QqfQrFwa7cHEORJf6X2ht+l9ABLMP0dnKYsgg==}
-    engines: {node: '>=18'}
-    cpu: [x64]
     os: [netbsd]
 
   '@esbuild/netbsd-x64@0.28.1':
@@ -2372,12 +2363,6 @@ packages:
     cpu: [x64]
     os: [netbsd]
 
-  '@esbuild/openbsd-arm64@0.27.4':
-    resolution: {integrity: sha512-2MyL3IAaTX+1/qP0O1SwskwcwCoOI4kV2IBX1xYnDDqthmq5ArrW94qSIKCAuRraMgPOmG0RDTA74mzYNQA9ow==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [openbsd]
-
   '@esbuild/openbsd-arm64@0.28.1':
     resolution: {integrity: sha512-MEFJe5C3R8pwXdZ5Y21oo6m7ePiS0d9pWucn99O/wvyJZChoIQKrQDxKrGeW8F5+T0okTHesAmDeiHDTIq0V/Q==}
     engines: {node: '>=18'}
@@ -2388,12 +2373,6 @@ packages:
     resolution: {integrity: sha512-AL2qJILH7lNjrDmCQDvdxMfAUIv8KMNZOvrwAQ8i8//ntL9FflhOyMJ8OZSMBb8/AWXe3/5v5S20y3zCoZWKoQ==}
     engines: {node: '>=18'}
     cpu: [arm64]
-    os: [openbsd]
-
-  '@esbuild/openbsd-x64@0.27.4':
-    resolution: {integrity: sha512-u8fg/jQ5aQDfsnIV6+KwLOf1CmJnfu1ShpwqdwC0uA7ZPwFws55Ngc12vBdeUdnuWoQYx/SOQLGDcdlfXhYmXQ==}
-    engines: {node: '>=18'}
-    cpu: [x64]
     os: [openbsd]
 
   '@esbuild/openbsd-x64@0.28.1':
@@ -2408,12 +2387,6 @@ packages:
     cpu: [x64]
     os: [openbsd]
 
-  '@esbuild/openharmony-arm64@0.27.4':
-    resolution: {integrity: sha512-JkTZrl6VbyO8lDQO3yv26nNr2RM2yZzNrNHEsj9bm6dOwwu9OYN28CjzZkH57bh4w0I2F7IodpQvUAEd1mbWXg==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [openharmony]
-
   '@esbuild/openharmony-arm64@0.28.1':
     resolution: {integrity: sha512-ge+Z7EXFNt2BO1oAMsVpiQ8EwndV9i1xXerAeTIK7AtPs3bKFXQM7nlRxDSIUIMeueR1CNXxqztLzdNeReKBJg==}
     engines: {node: '>=18'}
@@ -2425,12 +2398,6 @@ packages:
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [openharmony]
-
-  '@esbuild/sunos-x64@0.27.4':
-    resolution: {integrity: sha512-/gOzgaewZJfeJTlsWhvUEmUG4tWEY2Spp5M20INYRg2ZKl9QPO3QEEgPeRtLjEWSW8FilRNacPOg8R1uaYkA6g==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [sunos]
 
   '@esbuild/sunos-x64@0.28.1':
     resolution: {integrity: sha512-BEjgtECkL3vY+SaSQ6nzVfiALUeFxpawyp8Jmf5PtYhf1Ug40N1h/hxlhts+f1FvSvarEigdxS3BlSMI2PJLcQ==}
@@ -2444,12 +2411,6 @@ packages:
     cpu: [x64]
     os: [sunos]
 
-  '@esbuild/win32-arm64@0.27.4':
-    resolution: {integrity: sha512-Z9SExBg2y32smoDQdf1HRwHRt6vAHLXcxD2uGgO/v2jK7Y718Ix4ndsbNMU/+1Qiem9OiOdaqitioZwxivhXYg==}
-    engines: {node: '>=18'}
-    cpu: [arm64]
-    os: [win32]
-
   '@esbuild/win32-arm64@0.28.1':
     resolution: {integrity: sha512-lCv9eK/H6ZJWbE7bh2nw54CZ9M2nupBxJcTsdk/QQnWkdSjKGuxmmH8/GWrlT1eMmZfn4dGcCjRte397WqfQXA==}
     engines: {node: '>=18'}
@@ -2462,12 +2423,6 @@ packages:
     cpu: [arm64]
     os: [win32]
 
-  '@esbuild/win32-ia32@0.27.4':
-    resolution: {integrity: sha512-DAyGLS0Jz5G5iixEbMHi5KdiApqHBWMGzTtMiJ72ZOLhbu/bzxgAe8Ue8CTS3n3HbIUHQz/L51yMdGMeoxXNJw==}
-    engines: {node: '>=18'}
-    cpu: [ia32]
-    os: [win32]
-
   '@esbuild/win32-ia32@0.28.1':
     resolution: {integrity: sha512-zvb/mB2bSCoJOpoCBgYKKpX6YM6mJBlBUVUtVj41DlZJVEB6/0CKlRYxP5wWl1C1ILiCoAU5wZZ4q1P3qeS6Eg==}
     engines: {node: '>=18'}
@@ -2478,12 +2433,6 @@ packages:
     resolution: {integrity: sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA==}
     engines: {node: '>=18'}
     cpu: [ia32]
-    os: [win32]
-
-  '@esbuild/win32-x64@0.27.4':
-    resolution: {integrity: sha512-+knoa0BDoeXgkNvvV1vvbZX4+hizelrkwmGJBdT17t8FNPwG2lKemmuMZlmaNQ3ws3DKKCxpb4zRZEIp3UxFCg==}
-    engines: {node: '>=18'}
-    cpu: [x64]
     os: [win32]
 
   '@esbuild/win32-x64@0.28.1':
@@ -7106,11 +7055,6 @@ packages:
     engines: {node: '>=12'}
     hasBin: true
 
-  dotenv@18.0.8:
-    resolution: {integrity: sha512-2KDeoFoK/zRtcnbunCDlLG5VWVMcyqeQc6iK65o231nfNAcuGrKoqUQfJFUtBI+QlShk5HKIHxwebBtUl3rEfA==}
-    engines: {node: '>=12'}
-    hasBin: true
-
   dotprompt@1.1.3:
     resolution: {integrity: sha512-De6wWotpndZgwo4NJ3VhuCB8ikAUUq+MmFPWrxzEqWMvxsD0etqZdQ9KrfHGpM3A5d7xtRfKRPq/O+gjcD5/UA==}
 
@@ -7258,11 +7202,6 @@ packages:
 
   es-toolkit@1.53.2:
     resolution: {integrity: sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==}
-
-  esbuild@0.27.4:
-    resolution: {integrity: sha512-Rq4vbHnYkK5fws5NF7MYTU68FPRE1ajX7heQ/8QXXWqNgqqJ/GkmmyxIzUnf2Sr/bakf8l54716CcMGHYhMrrQ==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   esbuild@0.28.1:
     resolution: {integrity: sha512-HrJrvZv5ayxBzPfwphOoNzkzOIIlifzk0KJrGK2c8R4+LKpMtpYLQeUdjnwjWv/LZlkH2laZk+4w78pi99D4Vw==}
@@ -7837,9 +7776,6 @@ packages:
   get-symbol-description@1.1.0:
     resolution: {integrity: sha512-w9UMqWwJxHNOvoNzSJ2oPF5wvYcvP7jUvYzhp67yEhTi17ZDBBC1z9pTdGuzjD+EFIqLSYRweZjqfiPzQ06Ebg==}
     engines: {node: '>= 0.4'}
-
-  get-tsconfig@4.10.1:
-    resolution: {integrity: sha512-auHyJ4AgMz7vgS8Hp3N6HXSmlMdUyhSUrfBF16w153rxtLIEOE+HGqaBppczZvnHLqQJfiHotCYpNhl0lUROFQ==}
 
   get-tsconfig@4.14.3:
     resolution: {integrity: sha512-++QEw4DIY7WGoukz+/+A/8dGYPT9l9yIadnmSgZ8Rjr3YVSVDipQSO9CdnJo9ePqFqUUqh+wk9uIaoiAwsiPkA==}
@@ -11097,11 +11033,6 @@ packages:
     resolution: {integrity: sha512-LxhtAkPDTkVCMQjt2h6eBVY28KCjikZqZfMcC15YBeNjkgUpdCfBu5HoiOTDu86v6smE8yOjyEktJ8hlbANHQA==}
     engines: {node: '>=0.6.x'}
 
-  tsx@4.21.0:
-    resolution: {integrity: sha512-5C1sg4USs1lfG0GFb2RLXsdpXqBSEhAaA/0kPL01wxzpMqLILNxIxIOKiILz+cdg/pLnOUxFYOR5yhHU666wbw==}
-    engines: {node: '>=18.0.0'}
-    hasBin: true
-
   tsx@4.23.15:
     resolution: {integrity: sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==}
     engines: {node: '>=18.0.0'}
@@ -12577,16 +12508,10 @@ snapshots:
 
   '@epic-web/invariant@1.0.0': {}
 
-  '@esbuild/aix-ppc64@0.27.4':
-    optional: true
-
   '@esbuild/aix-ppc64@0.28.1':
     optional: true
 
   '@esbuild/aix-ppc64@0.28.2':
-    optional: true
-
-  '@esbuild/android-arm64@0.27.4':
     optional: true
 
   '@esbuild/android-arm64@0.28.1':
@@ -12595,16 +12520,10 @@ snapshots:
   '@esbuild/android-arm64@0.28.2':
     optional: true
 
-  '@esbuild/android-arm@0.27.4':
-    optional: true
-
   '@esbuild/android-arm@0.28.1':
     optional: true
 
   '@esbuild/android-arm@0.28.2':
-    optional: true
-
-  '@esbuild/android-x64@0.27.4':
     optional: true
 
   '@esbuild/android-x64@0.28.1':
@@ -12613,16 +12532,10 @@ snapshots:
   '@esbuild/android-x64@0.28.2':
     optional: true
 
-  '@esbuild/darwin-arm64@0.27.4':
-    optional: true
-
   '@esbuild/darwin-arm64@0.28.1':
     optional: true
 
   '@esbuild/darwin-arm64@0.28.2':
-    optional: true
-
-  '@esbuild/darwin-x64@0.27.4':
     optional: true
 
   '@esbuild/darwin-x64@0.28.1':
@@ -12631,16 +12544,10 @@ snapshots:
   '@esbuild/darwin-x64@0.28.2':
     optional: true
 
-  '@esbuild/freebsd-arm64@0.27.4':
-    optional: true
-
   '@esbuild/freebsd-arm64@0.28.1':
     optional: true
 
   '@esbuild/freebsd-arm64@0.28.2':
-    optional: true
-
-  '@esbuild/freebsd-x64@0.27.4':
     optional: true
 
   '@esbuild/freebsd-x64@0.28.1':
@@ -12649,16 +12556,10 @@ snapshots:
   '@esbuild/freebsd-x64@0.28.2':
     optional: true
 
-  '@esbuild/linux-arm64@0.27.4':
-    optional: true
-
   '@esbuild/linux-arm64@0.28.1':
     optional: true
 
   '@esbuild/linux-arm64@0.28.2':
-    optional: true
-
-  '@esbuild/linux-arm@0.27.4':
     optional: true
 
   '@esbuild/linux-arm@0.28.1':
@@ -12667,16 +12568,10 @@ snapshots:
   '@esbuild/linux-arm@0.28.2':
     optional: true
 
-  '@esbuild/linux-ia32@0.27.4':
-    optional: true
-
   '@esbuild/linux-ia32@0.28.1':
     optional: true
 
   '@esbuild/linux-ia32@0.28.2':
-    optional: true
-
-  '@esbuild/linux-loong64@0.27.4':
     optional: true
 
   '@esbuild/linux-loong64@0.28.1':
@@ -12685,16 +12580,10 @@ snapshots:
   '@esbuild/linux-loong64@0.28.2':
     optional: true
 
-  '@esbuild/linux-mips64el@0.27.4':
-    optional: true
-
   '@esbuild/linux-mips64el@0.28.1':
     optional: true
 
   '@esbuild/linux-mips64el@0.28.2':
-    optional: true
-
-  '@esbuild/linux-ppc64@0.27.4':
     optional: true
 
   '@esbuild/linux-ppc64@0.28.1':
@@ -12703,16 +12592,10 @@ snapshots:
   '@esbuild/linux-ppc64@0.28.2':
     optional: true
 
-  '@esbuild/linux-riscv64@0.27.4':
-    optional: true
-
   '@esbuild/linux-riscv64@0.28.1':
     optional: true
 
   '@esbuild/linux-riscv64@0.28.2':
-    optional: true
-
-  '@esbuild/linux-s390x@0.27.4':
     optional: true
 
   '@esbuild/linux-s390x@0.28.1':
@@ -12721,16 +12604,10 @@ snapshots:
   '@esbuild/linux-s390x@0.28.2':
     optional: true
 
-  '@esbuild/linux-x64@0.27.4':
-    optional: true
-
   '@esbuild/linux-x64@0.28.1':
     optional: true
 
   '@esbuild/linux-x64@0.28.2':
-    optional: true
-
-  '@esbuild/netbsd-arm64@0.27.4':
     optional: true
 
   '@esbuild/netbsd-arm64@0.28.1':
@@ -12739,16 +12616,10 @@ snapshots:
   '@esbuild/netbsd-arm64@0.28.2':
     optional: true
 
-  '@esbuild/netbsd-x64@0.27.4':
-    optional: true
-
   '@esbuild/netbsd-x64@0.28.1':
     optional: true
 
   '@esbuild/netbsd-x64@0.28.2':
-    optional: true
-
-  '@esbuild/openbsd-arm64@0.27.4':
     optional: true
 
   '@esbuild/openbsd-arm64@0.28.1':
@@ -12757,16 +12628,10 @@ snapshots:
   '@esbuild/openbsd-arm64@0.28.2':
     optional: true
 
-  '@esbuild/openbsd-x64@0.27.4':
-    optional: true
-
   '@esbuild/openbsd-x64@0.28.1':
     optional: true
 
   '@esbuild/openbsd-x64@0.28.2':
-    optional: true
-
-  '@esbuild/openharmony-arm64@0.27.4':
     optional: true
 
   '@esbuild/openharmony-arm64@0.28.1':
@@ -12775,16 +12640,10 @@ snapshots:
   '@esbuild/openharmony-arm64@0.28.2':
     optional: true
 
-  '@esbuild/sunos-x64@0.27.4':
-    optional: true
-
   '@esbuild/sunos-x64@0.28.1':
     optional: true
 
   '@esbuild/sunos-x64@0.28.2':
-    optional: true
-
-  '@esbuild/win32-arm64@0.27.4':
     optional: true
 
   '@esbuild/win32-arm64@0.28.1':
@@ -12793,16 +12652,10 @@ snapshots:
   '@esbuild/win32-arm64@0.28.2':
     optional: true
 
-  '@esbuild/win32-ia32@0.27.4':
-    optional: true
-
   '@esbuild/win32-ia32@0.28.1':
     optional: true
 
   '@esbuild/win32-ia32@0.28.2':
-    optional: true
-
-  '@esbuild/win32-x64@0.27.4':
     optional: true
 
   '@esbuild/win32-x64@0.28.1':
@@ -13437,7 +13290,7 @@ snapshots:
   '@grpc/grpc-js@1.9.16':
     dependencies:
       '@grpc/proto-loader': 0.7.15
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@grpc/proto-loader@0.7.15':
     dependencies:
@@ -14137,7 +13990,7 @@ snapshots:
 
   '@npmcli/fs@5.0.0':
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.6
 
   '@npmcli/git@7.0.2':
     dependencies:
@@ -14147,7 +14000,7 @@ snapshots:
       lru-cache: 11.5.3
       npm-pick-manifest: 11.0.3
       proc-log: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       which: 6.0.1
 
   '@npmcli/installed-package-contents@4.0.0':
@@ -14164,7 +14017,7 @@ snapshots:
       hosted-git-info: 9.0.3
       json-parse-even-better-errors: 5.0.0
       proc-log: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       spdx-expression-parse: 4.0.0
 
   '@npmcli/promise-spawn@9.0.2':
@@ -14447,7 +14300,7 @@ snapshots:
       detect-libc: 2.1.2
       is-glob: 4.0.3
       node-addon-api: 7.1.1
-      picomatch: 4.0.4
+      picomatch: 4.0.7
     optionalDependencies:
       '@parcel/watcher-android-arm64': 2.6.0
       '@parcel/watcher-darwin-arm64': 2.6.0
@@ -15739,7 +15592,7 @@ snapshots:
   '@types/body-parser@1.19.6':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@types/chai@5.2.3':
     dependencies:
@@ -15748,11 +15601,11 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@types/cors@2.8.19':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@types/d3-array@3.2.2': {}
 
@@ -15890,7 +15743,7 @@ snapshots:
 
   '@types/express-serve-static-core@5.1.3':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
       '@types/qs': 6.15.1
       '@types/range-parser': 1.2.7
       '@types/send': 1.2.1
@@ -15918,7 +15771,7 @@ snapshots:
   '@types/jsonwebtoken@9.0.10':
     dependencies:
       '@types/ms': 2.1.0
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@types/katex@0.16.8': {}
 
@@ -15932,7 +15785,7 @@ snapshots:
 
   '@types/node-fetch@2.6.13':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
       form-data: 4.0.6
 
   '@types/node@18.19.130':
@@ -15967,16 +15820,16 @@ snapshots:
 
   '@types/send@1.2.1':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@types/serve-static@2.2.0':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
     optional: true
 
   '@types/sinon@22.0.2':
@@ -16012,7 +15865,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
 
   '@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)':
     dependencies:
@@ -17583,8 +17436,6 @@ snapshots:
 
   dotenv@18.0.10: {}
 
-  dotenv@18.0.8: {}
-
   dotprompt@1.1.3:
     dependencies:
       handlebars: 4.7.10
@@ -17651,7 +17502,7 @@ snapshots:
   engine.io@6.6.12:
     dependencies:
       '@types/cors': 2.8.19
-      '@types/node': 22.20.5
+      '@types/node': 26.6.6
       '@types/ws': 8.18.2
       accepts: 1.3.8
       cookie: 0.7.2
@@ -17811,35 +17662,6 @@ snapshots:
       is-symbol: 1.1.1
 
   es-toolkit@1.53.2: {}
-
-  esbuild@0.27.4:
-    optionalDependencies:
-      '@esbuild/aix-ppc64': 0.27.4
-      '@esbuild/android-arm': 0.27.4
-      '@esbuild/android-arm64': 0.27.4
-      '@esbuild/android-x64': 0.27.4
-      '@esbuild/darwin-arm64': 0.27.4
-      '@esbuild/darwin-x64': 0.27.4
-      '@esbuild/freebsd-arm64': 0.27.4
-      '@esbuild/freebsd-x64': 0.27.4
-      '@esbuild/linux-arm': 0.27.4
-      '@esbuild/linux-arm64': 0.27.4
-      '@esbuild/linux-ia32': 0.27.4
-      '@esbuild/linux-loong64': 0.27.4
-      '@esbuild/linux-mips64el': 0.27.4
-      '@esbuild/linux-ppc64': 0.27.4
-      '@esbuild/linux-riscv64': 0.27.4
-      '@esbuild/linux-s390x': 0.27.4
-      '@esbuild/linux-x64': 0.27.4
-      '@esbuild/netbsd-arm64': 0.27.4
-      '@esbuild/netbsd-x64': 0.27.4
-      '@esbuild/openbsd-arm64': 0.27.4
-      '@esbuild/openbsd-x64': 0.27.4
-      '@esbuild/openharmony-arm64': 0.27.4
-      '@esbuild/sunos-x64': 0.27.4
-      '@esbuild/win32-arm64': 0.27.4
-      '@esbuild/win32-ia32': 0.27.4
-      '@esbuild/win32-x64': 0.27.4
 
   esbuild@0.28.1:
     optionalDependencies:
@@ -18389,10 +18211,6 @@ snapshots:
     dependencies:
       websocket-driver: 0.8.0
 
-  fdir@6.5.0(picomatch@4.0.4):
-    optionalDependencies:
-      picomatch: 4.0.4
-
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
@@ -18781,7 +18599,7 @@ snapshots:
   gcp-metadata@8.1.2:
     dependencies:
       gaxios: 7.3.1
-      google-logging-utils: 1.1.3
+      google-logging-utils: 1.2.0
       json-bigint: 1.0.0
     transitivePeerDependencies:
       - supports-color
@@ -18852,10 +18670,6 @@ snapshots:
       call-bound: 1.0.4
       es-errors: 1.3.0
       get-intrinsic: 1.3.0
-
-  get-tsconfig@4.10.1:
-    dependencies:
-      resolve-pkg-maps: 1.0.0
 
   get-tsconfig@4.14.3:
     dependencies:
@@ -19623,7 +19437,7 @@ snapshots:
       '@babel/parser': 7.29.14
       '@istanbuljs/schema': 0.1.6
       istanbul-lib-coverage: 3.2.2
-      semver: 7.7.4
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -20946,7 +20760,7 @@ snapshots:
       graceful-fs: 4.2.12
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       tar: 7.5.23
       tinyglobby: 0.2.17
       undici: 7.30.2
@@ -20985,7 +20799,7 @@ snapshots:
 
   npm-install-checks@8.0.0:
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.6
 
   npm-normalize-package-bin@5.0.0: {}
 
@@ -20993,7 +20807,7 @@ snapshots:
     dependencies:
       hosted-git-info: 9.0.3
       proc-log: 6.1.0
-      semver: 7.7.4
+      semver: 7.8.6
       validate-npm-package-name: 7.0.2
 
   npm-packlist@10.0.4:
@@ -21006,7 +20820,7 @@ snapshots:
       npm-install-checks: 8.0.0
       npm-normalize-package-bin: 5.0.0
       npm-package-arg: 13.0.2
-      semver: 7.7.4
+      semver: 7.8.6
 
   npm-registry-fetch@19.1.1:
     dependencies:
@@ -22945,8 +22759,8 @@ snapshots:
 
   tinyglobby@0.2.15:
     dependencies:
-      fdir: 6.5.0(picomatch@4.0.4)
-      picomatch: 4.0.4
+      fdir: 6.5.0(picomatch@4.0.7)
+      picomatch: 4.0.7
 
   tinyglobby@0.2.17:
     dependencies:
@@ -23032,13 +22846,6 @@ snapshots:
   tslib@2.9.1: {}
 
   tsscmp@1.0.6: {}
-
-  tsx@4.21.0:
-    dependencies:
-      esbuild: 0.27.4
-      get-tsconfig: 4.10.1
-    optionalDependencies:
-      fsevents: 2.3.3
 
   tsx@4.23.15:
     dependencies:
@@ -23408,12 +23215,12 @@ snapshots:
 
   vite@7.3.7(@types/node@22.20.5)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.97.3)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
-      esbuild: 0.28.1
-      fdir: 6.5.0(picomatch@4.0.4)
-      picomatch: 4.0.4
+      esbuild: 0.28.2
+      fdir: 6.5.0(picomatch@4.0.7)
+      picomatch: 4.0.7
       postcss: 8.5.33
       rollup: 4.68.7
-      tinyglobby: 0.2.15
+      tinyglobby: 0.2.17
     optionalDependencies:
       '@types/node': 22.20.5
       fsevents: 2.3.3

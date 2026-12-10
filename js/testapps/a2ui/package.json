@@ -21,15 +21,15 @@
     "@genkit-ai/google-genai": "workspace:*",
     "@genkit-ai/middleware": "workspace:*",
     "cors": "^2.8.6",
-    "express": "^5.3.0",
+    "express": "catalog:",
     "genkit": "workspace:*"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.6",
-    "@types/node": "^22.20.5",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }
