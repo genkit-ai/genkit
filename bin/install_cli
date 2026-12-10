@@ -11,20 +11,16 @@
 :   Introduction
 : ==========================================
 
-# This script installs a versioned Genkit CLI binary into $HOME/.local/bin/genkit
-# (no sudo required) and verifies its SHA-256 checksum before installing or running it.
+# This script allows you to install the latest version of the "genkit" command
+# into $HOME/.local/bin/genkit (no sudo required) with SHA-256 verification by running:
 #
-# Recommended (download, inspect, then run):
-#
-:   curl -fsSL https://cli.genkit.dev -o install_genkit.sh
-:   less install_genkit.sh
-:   bash install_genkit.sh
+:   curl -sL cli.genkit.dev | bash
 #
 # To pin a specific version:
 #
-:   version=1.46.0 bash install_genkit.sh
+:   curl -sL cli.genkit.dev | version=1.46.0 bash
 #
-# If you prefer not to use this script, you can manually download a versioned
+# If you do not want to use this script, you can manually download a versioned
 # binary and verify its SHA-256 checksum against the GitHub Release SHA256SUMS:
 #
 # Linux (x64):
@@ -60,13 +56,15 @@
 :   Advanced Usage
 : ==========================================
 
-# The behavior of this script can be modified at runtime by passing environment
+# The behavior of this script can be modified at runtime by passing environmental
 # variables to the `bash` process.
 #
-: arg1=true arg2=false bash install_genkit.sh
+# For curl execution (environment variables):
 #
-# These arguments are optional, but explicitly setting them helps ensure
-# consistent behavior if defaults change.
+: curl -sL cli.genkit.dev | arg1=true arg2=false bash
+#
+# These arguments are optional, but be aware that explicitly setting them will help
+# ensure consistent behavior if / when defaults are changed.
 #
 
 : -----------------------------------------
@@ -77,7 +75,7 @@
 # metadata and downloads that immutable versioned binary. You can pin a specific
 # version with the "version" variable:
 #
-: version=1.46.0 bash install_genkit.sh
+: curl -sL cli.genkit.dev | version=1.46.0 bash
 #
 
 : -----------------------------------------
@@ -87,18 +85,20 @@
 # By default, this script will not replace an existing "genkit" install.
 # If you'd like to upgrade an existing install, use the upgrade option.
 #
-: upgrade=true bash install_genkit.sh
+# Curl execution:
+: curl -sL cli.genkit.dev | upgrade=true bash
 #
 # This operation could (potentially) break an existing install, so use it with caution.
 #
 
 : -----------------------------------------
-:  Uninstalling - default: false
+:  Uninstalling - default false
 : -----------------------------------------
 
 # You can remove the binary by passing the "uninstall" flag.
 #
-: uninstall=true bash install_genkit.sh
+# Curl execution:
+: curl -sL cli.genkit.dev | uninstall=true bash
 #
 # This will remove the binary file and any cached data.
 #
@@ -112,22 +112,23 @@
 #
 # You can explicitly set a custom target path:
 #
-: GENKIT_BINARY="$HOME/bin/genkit" bash install_genkit.sh
+: curl -sL cli.genkit.dev | GENKIT_BINARY="$HOME/bin/genkit" bash
 #
 # If you want a system-wide installation (e.g. /usr/local/bin/genkit),
 # explicitly elevate when running the script:
 #
-: sudo GENKIT_BINARY="/usr/local/bin/genkit" bash install_genkit.sh
+#   curl -sL cli.genkit.dev | sudo GENKIT_BINARY="/usr/local/bin/genkit" bash
 #
 
 : -----------------------------------------
-:  Analytics - default: true
+:  Analytics - default true
 : -----------------------------------------
 
 # This script reports anonymous success / failure analytics.
 # You can disable this reporting by setting the "analytics" variable to false.
 #
-: analytics=false bash install_genkit.sh
+# Curl execution:
+: curl -sL cli.genkit.dev | analytics=false bash
 #
 # By default we report all data anonymously and do not collect any information
 # except platform type (Darwin, Win, etc) in the case of an unsupported platform
@@ -311,9 +312,8 @@ if [[ -n "$EXISTING_BINARY" ]]; then
     # Skip npm check - assume binary install
     # If the user didn't pass upgrade=true, then we print the command to do an upgrade and exit
     if [ ! "$upgrade" = "true" ]; then
-        echo "Your machine has $GENKIT_NICKNAME installed at $EXISTING_BINARY."
-        echo "To upgrade, download the installer and run it with upgrade=true:"
-        echo "  curl -fsSL https://cli.genkit.dev -o install_genkit.sh && upgrade=true bash install_genkit.sh"
+        echo "Your machine has $GENKIT_NICKNAME installed."
+        echo "If you would like to upgrade your install run: curl -sL cli.genkit.dev | upgrade=true bash"
 
         send_analytics_event already_installed
         exit 0
