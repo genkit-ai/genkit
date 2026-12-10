@@ -18,9 +18,12 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
+  addRuntimeCommandOptions,
   filterActions,
   formatTable,
+  parseRuntimeCommandArgs,
   toActionSummary,
+  type RuntimeCommandOptions,
 } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -40,71 +43,81 @@ export const AGENT_LIST_JSON_FIELDS = [
   'abortable',
 ] as const;
 
-export type AgentListOptions = JsonOutputOptions;
+export type AgentListOptions = JsonOutputOptions & RuntimeCommandOptions;
 
 /** Command to list registered Genkit agents. */
-export const agentList = addJsonOutputOption(
-  new Command('list').description('List registered agents'),
-  AGENT_LIST_JSON_FIELDS
+export const agentList = addRuntimeCommandOptions(
+  addJsonOutputOption(
+    new Command('list')
+      .usage('[flags] [-- <command...>]')
+      .description('List registered agents'),
+    AGENT_LIST_JSON_FIELDS
+  )
 )
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit agent list',
       '$ genkit agent list --json --fields name,stateManagement,description',
+      '$ genkit agent list -- npm start',
     ])
   )
-  .action(async (options: AgentListOptions) => {
+  .action(async (options: AgentListOptions, cmd: Command) => {
+    const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
 
-    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
-      const actionsMap = await manager.listActions();
-      const agents = filterActions(actionsMap, { type: 'agent' }).map(
-        (action) => {
-          const summary = toActionSummary(action);
-          const meta = extractAgentMetadata(action);
-          return {
-            key: summary.key,
-            name: summary.name,
-            ...(summary.description
-              ? { description: summary.description }
-              : {}),
-            ...(meta.stateManagement
-              ? { stateManagement: meta.stateManagement }
-              : {}),
-            ...(meta.abortable !== undefined
-              ? { abortable: meta.abortable }
-              : {}),
-          };
-        }
-      );
+    await runWithManager(
+      projectRoot,
+      async (manager: BaseRuntimeManager) => {
+        const actionsMap = await manager.listActions();
+        const agents = filterActions(actionsMap, { type: 'agent' }).map(
+          (action) => {
+            const summary = toActionSummary(action);
+            const meta = extractAgentMetadata(action);
+            return {
+              key: summary.key,
+              name: summary.name,
+              ...(summary.description
+                ? { description: summary.description }
+                : {}),
+              ...(meta.stateManagement
+                ? { stateManagement: meta.stateManagement }
+                : {}),
+              ...(meta.abortable !== undefined
+                ? { abortable: meta.abortable }
+                : {}),
+            };
+          }
+        );
 
-      if (agents.length === 0) {
+        if (agents.length === 0) {
+          if (options.json) {
+            writeJsonOutput([], options);
+          } else {
+            writeStderr('No agents found.');
+          }
+          return;
+        }
+
         if (options.json) {
-          writeJsonOutput([], options);
-        } else {
-          writeStderr('No agents found.');
+          writeJsonOutput(agents, options);
+          return;
         }
-        return;
-      }
 
-      if (options.json) {
-        writeJsonOutput(agents, options);
-        return;
-      }
-
-      const table = formatTable(
-        ['NAME', 'STATE', 'ABORTABLE', 'DESCRIPTION'],
-        agents.map((a) => [
-          a.name,
-          a.stateManagement ?? '',
-          a.abortable === undefined ? '' : a.abortable ? 'yes' : 'no',
-          a.description ?? '',
-        ])
-      );
-      writeStdout(table);
-      writeStderr(
-        `\nTip: Use "genkit agent view <name>" to inspect an agent's metadata and state schema.`
-      );
-    });
+        const table = formatTable(
+          ['NAME', 'STATE', 'ABORTABLE', 'DESCRIPTION'],
+          agents.map((a) => [
+            a.name,
+            a.stateManagement ?? '',
+            a.abortable === undefined ? '' : a.abortable ? 'yes' : 'no',
+            a.description ?? '',
+          ])
+        );
+        writeStdout(table);
+        writeStderr(
+          `\nTip: Use "genkit agent view <name>" to inspect an agent's metadata and state schema.`
+        );
+      },
+      { runtimeCommand, auth: options.experimentalAuth }
+    );
   });

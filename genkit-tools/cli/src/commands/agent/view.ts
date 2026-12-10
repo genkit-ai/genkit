@@ -18,11 +18,14 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot, logger } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
+  addRuntimeCommandOptions,
   findActionByKey,
   formatActionDetail,
+  parseRuntimeCommandArgs,
   resolveActionKey,
   toActionDetail,
   type ActionDetailSection,
+  type RuntimeCommandOptions,
 } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -47,14 +50,17 @@ export const AGENT_VIEW_JSON_FIELDS = [
   'metadata',
 ] as const;
 
-export type AgentViewOptions = JsonOutputOptions;
+export type AgentViewOptions = JsonOutputOptions & RuntimeCommandOptions;
 
 /** Command to inspect a registered agent's metadata, capabilities, and state schema. */
-export const agentView = addJsonOutputOption(
-  new Command('view')
-    .description('View metadata and state schema for a registered agent')
-    .argument('<name>', 'Name of the agent to inspect'),
-  AGENT_VIEW_JSON_FIELDS
+export const agentView = addRuntimeCommandOptions(
+  addJsonOutputOption(
+    new Command('view')
+      .usage('[flags] <name> [-- <command...>]')
+      .description('View metadata and state schema for a registered agent')
+      .argument('<name>', 'Name of the agent to inspect'),
+    AGENT_VIEW_JSON_FIELDS
+  )
 )
   .addHelpText(
     'after',
@@ -62,73 +68,83 @@ export const agentView = addJsonOutputOption(
       '$ genkit agent view supportAgent',
       '$ genkit agent view supportAgent --json',
       '$ genkit agent view supportAgent --json --fields name,stateManagement,stateSchema',
+      '$ genkit agent view supportAgent -- npm start',
     ])
   )
-  .action(async (name: string, options: AgentViewOptions) => {
+  .action(async (name: string, options: AgentViewOptions, cmd: Command) => {
+    const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
     const actionKey = resolveActionKey(name, 'agent');
 
-    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
-      const actionsMap = await manager.listActions();
-      const action = findActionByKey(actionsMap, actionKey);
+    await runWithManager(
+      projectRoot,
+      async (manager: BaseRuntimeManager) => {
+        const actionsMap = await manager.listActions();
+        const action = findActionByKey(actionsMap, actionKey);
 
-      if (!action) {
-        logger.error(`Agent '${name}' not found.`);
-        process.exitCode = 1;
-        return;
+        if (!action) {
+          logger.error(`Agent '${name}' not found.`);
+          process.exitCode = 1;
+          return;
+        }
+
+        const detail = toActionDetail(action);
+        const meta = extractAgentMetadata(action);
+
+        if (options.json) {
+          writeJsonOutput(
+            {
+              ...detail,
+              ...(meta.stateManagement
+                ? { stateManagement: meta.stateManagement }
+                : {}),
+              ...(meta.abortable !== undefined
+                ? { abortable: meta.abortable }
+                : {}),
+              ...(meta.stateSchema ? { stateSchema: meta.stateSchema } : {}),
+            },
+            options
+          );
+          return;
+        }
+
+        const extraSections: ActionDetailSection[] = [];
+        if (meta.stateManagement) {
+          extraSections.push({ label: 'State', value: meta.stateManagement });
+        }
+        if (meta.abortable !== undefined) {
+          extraSections.push({
+            label: 'Abortable',
+            value: meta.abortable ? 'yes' : 'no',
+          });
+        }
+        if (meta.stateSchema) {
+          extraSections.push({
+            label: 'State Schema',
+            value: JSON.stringify(meta.stateSchema, undefined, 2),
+            multiline: true,
+          });
+        }
+
+        const remainingMetadata = detail.metadata
+          ? Object.fromEntries(
+              Object.entries(detail.metadata).filter(([k]) => k !== 'agent')
+            )
+          : undefined;
+        const displayDetail = {
+          ...detail,
+          metadata:
+            remainingMetadata && Object.keys(remainingMetadata).length > 0
+              ? remainingMetadata
+              : undefined,
+        };
+
+        writeStdout(formatActionDetail(displayDetail, extraSections));
+      },
+      {
+        runtimeCommand,
+        waitForActionKeys: [actionKey],
+        auth: options.experimentalAuth,
       }
-
-      const detail = toActionDetail(action);
-      const meta = extractAgentMetadata(action);
-
-      if (options.json) {
-        writeJsonOutput(
-          {
-            ...detail,
-            ...(meta.stateManagement
-              ? { stateManagement: meta.stateManagement }
-              : {}),
-            ...(meta.abortable !== undefined
-              ? { abortable: meta.abortable }
-              : {}),
-            ...(meta.stateSchema ? { stateSchema: meta.stateSchema } : {}),
-          },
-          options
-        );
-        return;
-      }
-
-      const extraSections: ActionDetailSection[] = [];
-      if (meta.stateManagement) {
-        extraSections.push({ label: 'State', value: meta.stateManagement });
-      }
-      if (meta.abortable !== undefined) {
-        extraSections.push({
-          label: 'Abortable',
-          value: meta.abortable ? 'yes' : 'no',
-        });
-      }
-      if (meta.stateSchema) {
-        extraSections.push({
-          label: 'State Schema',
-          value: JSON.stringify(meta.stateSchema, undefined, 2),
-          multiline: true,
-        });
-      }
-
-      const remainingMetadata = detail.metadata
-        ? Object.fromEntries(
-            Object.entries(detail.metadata).filter(([k]) => k !== 'agent')
-          )
-        : undefined;
-      const displayDetail = {
-        ...detail,
-        metadata:
-          remainingMetadata && Object.keys(remainingMetadata).length > 0
-            ? remainingMetadata
-            : undefined,
-      };
-
-      writeStdout(formatActionDetail(displayDetail, extraSections));
-    });
+    );
   });
