@@ -14,6 +14,26 @@
  * limitations under the License.
  */
 
+// Types of the generateContent data in message.metadata (grounding,
+// urlContext, citations, safetyRatings).
+export {
+  type CitationSource,
+  type GroundingChunk,
+  type GroundingChunkCustomMetadata,
+  type GroundingChunkImage,
+  type GroundingChunkMaps,
+  type GroundingChunkRetrievedContext,
+  type GroundingChunkReviewSnippet,
+  type GroundingChunkWeb,
+  type GroundingMetadata,
+  type GroundingSupport,
+  type GroundingSupportSegment,
+  type RetrievalMetadata,
+  type SafetyRating,
+  type SearchEntryPoint,
+  type UrlContextMetadata,
+  type UrlMetadata,
+} from './common/types.js';
 export {
   googleAI,
   type EmbeddingConfig,

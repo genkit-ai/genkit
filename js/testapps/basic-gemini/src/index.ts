@@ -236,7 +236,7 @@ ai.defineFlow('agentic-video-understanding', async () => {
 });
 
 ai.defineFlow('maps-grounding', async () => {
-  const { text, raw } = await ai.generate({
+  const { text, message } = await ai.generate({
     model: googleAI.model('gemini-3.1-pro-preview'),
     prompt: 'Describe some sights near me',
     config: {
@@ -256,9 +256,10 @@ ai.defineFlow('maps-grounding', async () => {
 
   return {
     text,
-    // gemini-3.1-pro-preview uses generateContent, so grounding metadata is on
-    // the candidate. (On Interactions models, citations are text annotations.)
-    groundingMetadata: (raw as any)?.candidates?.[0]?.groundingMetadata,
+    // gemini-3.1-pro-preview uses generateContent: the grounding data (places,
+    // supports, widget token) is in the message metadata. (On Interactions
+    // models, citations are annotations on the text parts.)
+    grounding: message?.metadata?.grounding,
   };
 });
 
@@ -587,9 +588,10 @@ ai.defineFlow('streaming', async (_, { sendChunk }) => {
   return poem;
 });
 
-// Search grounding
+// Search grounding. On Interactions models the citations are annotations on
+// the text parts.
 ai.defineFlow('search-grounding', async () => {
-  const { text, raw } = await ai.generate({
+  const { text, message } = await ai.generate({
     model: googleAI.model('gemini-flash-latest'),
     prompt: 'What is the weather like today in London?',
     config: {
@@ -599,15 +601,15 @@ ai.defineFlow('search-grounding', async () => {
 
   return {
     text,
-    annotations: (raw as any)?.steps
-      ?.find((step: any) => step.content?.some((c: any) => c.annotations))
-      ?.content.find((c: any) => c.annotations)?.annotations,
+    annotations: message?.content.flatMap((p): unknown[] =>
+      Array.isArray(p.metadata?.annotations) ? p.metadata.annotations : []
+    ),
   };
 });
 
 // Url context
 ai.defineFlow('url-context', async () => {
-  const { text, raw } = await ai.generate({
+  const { text, message } = await ai.generate({
     model: googleAI.model('gemini-flash-latest'),
     prompt:
       'Compare the ingredients and cooking times from the recipes at ' +
@@ -620,9 +622,9 @@ ai.defineFlow('url-context', async () => {
 
   return {
     text,
-    annotations: (raw as any)?.steps
-      ?.find((step: any) => step.content?.some((c: any) => c.annotations))
-      ?.content.find((c: any) => c.annotations)?.annotations,
+    annotations: message?.content.flatMap((p): unknown[] =>
+      Array.isArray(p.metadata?.annotations) ? p.metadata.annotations : []
+    ),
   };
 });
 
@@ -634,7 +636,7 @@ ai.defineFlow('file-search', async () => {
   await uploadBlobToFileSearchStore(storeName);
 
   // Use the file search store in your generate request
-  const { text, raw } = await ai.generate({
+  const { text, message } = await ai.generate({
     model: googleAI.model('gemini-flash-latest'),
     prompt: "What is the character's name in the story?",
     config: {
@@ -650,9 +652,9 @@ ai.defineFlow('file-search', async () => {
 
   return {
     text,
-    annotations: (raw as any)?.steps
-      ?.find((step: any) => step.content?.some((c: any) => c.annotations))
-      ?.content.find((c: any) => c.annotations)?.annotations,
+    annotations: message?.content.flatMap((p): unknown[] =>
+      Array.isArray(p.metadata?.annotations) ? p.metadata.annotations : []
+    ),
   };
 });
 
