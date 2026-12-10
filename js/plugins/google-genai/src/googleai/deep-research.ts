@@ -32,6 +32,7 @@ import {
   toInteractionTool,
 } from '../common/interaction-converters.js';
 import { InteractionTool } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { cleanSchema, isKnownKey } from '../common/utils.js';
 import {
   cancelInteraction,
@@ -88,7 +89,7 @@ export const DeepResearchConfigSchema = z
       )
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+      .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
       .describe('The modalities to be used in response.')
       .optional(),
     visualization: z

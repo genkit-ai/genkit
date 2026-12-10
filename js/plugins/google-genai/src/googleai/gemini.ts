@@ -62,6 +62,7 @@ import {
   InteractionTool,
   ModelGenerationConfig,
 } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { isKnownKey, warnDroppedConfigField } from '../common/utils.js';
 import {
   createInteraction,
@@ -78,7 +79,6 @@ import {
   GenerationConfig,
   GoogleAIPluginOptions,
   Model,
-  SafetySetting,
   Tool,
   ToolConfig,
 } from './types.js';
@@ -100,14 +100,14 @@ import {
  */
 const SafetySettingsSchema = z
   .object({
-    category: z.enum([
+    category: openEnum([
       'HARM_CATEGORY_UNSPECIFIED',
       'HARM_CATEGORY_HATE_SPEECH',
       'HARM_CATEGORY_SEXUALLY_EXPLICIT',
       'HARM_CATEGORY_HARASSMENT',
       'HARM_CATEGORY_DANGEROUS_CONTENT',
     ]),
-    threshold: z.enum([
+    threshold: openEnum([
       'BLOCK_LOW_AND_ABOVE',
       'BLOCK_MEDIUM_AND_ABOVE',
       'BLOCK_ONLY_HIGH',
@@ -122,43 +122,38 @@ const VoiceConfigSchema = z
       .object({
         // TODO: Make this an array of objects so we can also specify the description
         // for each voiceName.
-        voiceName: z
-          .union([
-            z.enum([
-              'Zephyr',
-              'Puck',
-              'Charon',
-              'Kore',
-              'Fenrir',
-              'Leda',
-              'Orus',
-              'Aoede',
-              'Callirrhoe',
-              'Autonoe',
-              'Enceladus',
-              'Iapetus',
-              'Umbriel',
-              'Algieba',
-              'Despina',
-              'Erinome',
-              'Algenib',
-              'Rasalgethi',
-              'Laomedeia',
-              'Achernar',
-              'Alnilam',
-              'Schedar',
-              'Gacrux',
-              'Pulcherrima',
-              'Achird',
-              'Zubenelgenubi',
-              'Vindemiatrix',
-              'Sadachbia',
-              'Sadaltager',
-              'Sulafat',
-            ]),
-            // To allow any new string values
-            z.string(),
-          ])
+        voiceName: openEnum([
+          'Zephyr',
+          'Puck',
+          'Charon',
+          'Kore',
+          'Fenrir',
+          'Leda',
+          'Orus',
+          'Aoede',
+          'Callirrhoe',
+          'Autonoe',
+          'Enceladus',
+          'Iapetus',
+          'Umbriel',
+          'Algieba',
+          'Despina',
+          'Erinome',
+          'Algenib',
+          'Rasalgethi',
+          'Laomedeia',
+          'Achernar',
+          'Alnilam',
+          'Schedar',
+          'Gacrux',
+          'Pulcherrima',
+          'Achird',
+          'Zubenelgenubi',
+          'Vindemiatrix',
+          'Sadachbia',
+          'Sadaltager',
+          'Sulafat',
+        ])
           .describe('Name of the preset voice to use')
           .optional(),
       })
@@ -174,14 +169,15 @@ export const GeminiConfigSchema = z.looseObject({
     .string()
     .describe('A specific version of a model family, e.g. `gemini-3.6-flash`.')
     .optional(),
+  // No range checks on these fields: limits and defaults depend on the
+  // model, so values are sent as given and the server validates them.
   temperature: z
     .number()
-    .min(0)
-    .max(2)
     .describe(
       'Controls the degree of randomness in token selection. A lower value is ' +
         'good for a more predictable response. A higher value leads to more ' +
-        'diverse or unexpected results. The default value is 1.0.'
+        'diverse or unexpected results. Usually 0.0 to 2.0; the default ' +
+        'depends on the model. Ignored on Gemini 3.6 Flash and newer.'
     )
     .optional(),
   maxOutputTokens: z
@@ -194,19 +190,18 @@ export const GeminiConfigSchema = z.looseObject({
     .optional(),
   topP: z
     .number()
-    .min(0)
-    .max(1)
     .describe(
       'Decides how many possible words to consider. A higher value means ' +
         'that the model looks at more possible words, even the less likely ' +
-        'ones, which makes the generated text more diverse. The default value is 0.95.'
+        'ones, which makes the generated text more diverse. 0.0 to 1.0; the ' +
+        'default depends on the model.'
     )
     .optional(),
   stopSequences: z
     .array(z.string())
-    .max(5)
     .describe(
-      'Set of character sequences (up to 5) that will stop output generation.'
+      'Set of character sequences (usually up to 5) that will stop output ' +
+        'generation.'
     )
     .optional(),
   apiKey: z
@@ -241,7 +236,7 @@ export const GeminiConfigSchema = z.looseObject({
     .optional(),
   functionCallingConfig: z
     .object({
-      mode: z.enum(['MODE_UNSPECIFIED', 'AUTO', 'ANY', 'NONE']).optional(),
+      mode: openEnum(['MODE_UNSPECIFIED', 'AUTO', 'ANY', 'NONE']).optional(),
       allowedFunctionNames: z.array(z.string()).optional(),
     })
     .passthrough()
@@ -255,19 +250,33 @@ export const GeminiConfigSchema = z.looseObject({
     )
     .optional(),
   responseModalities: z
-    .array(z.enum(['TEXT', 'IMAGE', 'AUDIO']))
+    .array(openEnum(['TEXT', 'IMAGE', 'AUDIO']))
     .describe('The modalities to be used in response.')
     .optional(),
-  googleSearchRetrieval: z // some models use this, some use just googleSearch
-    .union([z.boolean(), z.looseObject({})])
-    .describe(
-      'Retrieve public web data for grounding, powered by Google Search.'
-    )
-    .optional(),
   googleSearch: z
-    .union([z.boolean(), z.looseObject({})])
+    .union([
+      z.boolean(),
+      z
+        .object({
+          searchTypes: z
+            .object({
+              webSearch: z.object({}).optional(),
+              imageSearch: z.object({}).optional(),
+            })
+            // Other search types (e.g. `enterpriseWebSearch`) are sent as
+            // given.
+            .passthrough()
+            .describe(
+              'The search types to use. Web search is used if not set; ' +
+                'image search is for image generation models.'
+            )
+            .optional(),
+        })
+        .passthrough(),
+    ])
     .describe(
-      'Retrieve public web data for grounding, powered by Google Search.'
+      'Retrieve public web data for grounding, powered by Google Search. ' +
+        '`true` or `{}` for the defaults.'
     )
     .optional(),
   fileSearch: z
@@ -308,8 +317,7 @@ export const GeminiConfigSchema = z.looseObject({
     .passthrough()
     .describe('Configuration for retrieval tools.')
     .optional(),
-  serviceTier: z
-    .union([z.enum(['standard', 'flex', 'priority']), z.string()])
+  serviceTier: openEnum(['standard', 'flex', 'priority'])
     .describe('Service tier for the Gemini API.')
     .optional(),
   previousInteractionId: z
@@ -335,28 +343,16 @@ export const GeminiConfigSchema = z.looseObject({
             'thought and thoughts are available.'
         )
         .optional(),
-      thinkingBudget: z
-        .number()
-        .min(0)
-        .max(24576)
+      // thinkingBudget (Gemini 2.5 only) isn't in the schema, but it's still
+      // passed through to generateContent; the server converts it to a
+      // thinking level for the models it routes 2.5 requests to.
+      thinkingLevel: openEnum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
         .describe(
-          'For Gemini 2.5 - Indicates the thinking budget in tokens. 0 is DISABLED. ' +
-            '-1 is AUTOMATIC. The default values and allowed ranges are model ' +
-            'dependent. The thinking budget parameter gives the model guidance ' +
-            'on the number of thinking tokens it can use when generating a ' +
-            'response. A greater number of tokens is typically associated with ' +
-            'more detailed thinking, which is needed for solving more complex ' +
-            'tasks. '
-        )
-        .optional(),
-      thinkingLevel: z
-        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
-        .describe(
-          'For Gemini 3.0 and later - Indicates the thinking level. A higher ' +
-            'level is associated with more detailed thinking, which is needed ' +
-            'for solving more complex tasks. Supported levels depend on the ' +
-            'model (e.g. XHIGH on gemini-4-neon and gemini-4-hydrogen; no ' +
-            'MINIMAL on Gemini 4 models).'
+          'For Gemini 3 and later - Indicates the thinking level. A higher ' +
+            'level is associated with more detailed thinking, which is ' +
+            'needed for solving more complex tasks. The supported levels ' +
+            'depend on the model (e.g. XHIGH on gemini-4-neon and ' +
+            'gemini-4-hydrogen; no MINIMAL on Gemini 4 models).'
         )
         .optional(),
     })
@@ -395,13 +391,12 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
     .optional(),
   audioFormat: z
     .object({
-      mimeType: z
-        .union([
-          z.enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw']),
-          // Allows other formats. `string & {}` (rather than z.string()) keeps
-          // the listed ones in TypeScript autocomplete.
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      mimeType: openEnum([
+        'audio/wav',
+        'audio/l16',
+        'audio/mulaw',
+        'audio/alaw',
+      ])
         .describe(
           'Audio encoding. Defaults to audio/wav (with a header) for ' +
             'non-streamed requests and audio/l16 (raw PCM, no header) for ' +
@@ -448,7 +443,7 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
         .optional(),
       mode: z
         .union([
-          z.enum(['smart', 'verbatim']),
+          openEnum(['smart', 'verbatim']),
           z
             .object({
               type: z.literal('smart'),
@@ -465,22 +460,13 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
             .object({
               type: z.literal('verbatim'),
               timestampGranularities: z
-                .array(
-                  z.union([
-                    z.enum(['word']),
-                    z.custom<string & {}>((val) => typeof val === 'string'),
-                  ])
-                )
+                .array(openEnum(['word']))
                 .describe(
                   'Timestamps to return: ["word"] adds word start and end ' +
                     'offsets (word_info annotations).'
                 )
                 .optional(),
-              diarizationMode: z
-                .union([
-                  z.enum(['speaker']),
-                  z.custom<string & {}>((val) => typeof val === 'string'),
-                ])
+              diarizationMode: openEnum(['speaker'])
                 .describe(
                   '"speaker" labels each word with its speaker (word_info ' +
                     'annotations).'
@@ -488,7 +474,6 @@ export const GeminiTranscribeConfigSchema = GeminiConfigSchema.extend({
                 .optional(),
             })
             .passthrough(),
-          z.custom<string & {}>((val) => typeof val === 'string'),
         ])
         .describe(
           'Transcription mode. Verbatim (the default) or "smart" (removes ' +
@@ -509,53 +494,27 @@ export type GeminiTranscribeConfig =
 export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
   imageConfig: z
     .object({
-      aspectRatio: z
-        .enum([
-          '1:1',
-          '1:4',
-          '1:8',
-          '2:3',
-          '3:2',
-          '3:4',
-          '4:1',
-          '4:3',
-          '4:5',
-          '5:4',
-          '8:1',
-          '9:16',
-          '16:9',
-          '21:9',
-        ])
-        .optional(),
-      imageSize: z
-        .enum([
-          '256',
-          '256P',
-          '256PX',
-          '512',
-          '512P',
-          '512PX',
-          '1K',
-          '2K',
-          '4K',
-        ])
-        .optional(),
+      // The documented values; which ones a model supports depends on the
+      // model, and the server rejects the others.
+      aspectRatio: openEnum([
+        '1:1',
+        '1:4',
+        '1:8',
+        '2:3',
+        '3:2',
+        '3:4',
+        '4:1',
+        '4:3',
+        '4:5',
+        '5:4',
+        '8:1',
+        '9:16',
+        '16:9',
+        '21:9',
+      ]).optional(),
+      imageSize: openEnum(['512', '1K', '2K', '4K']).optional(),
     })
     .passthrough()
-    .optional(),
-  google_search: z
-    .object({
-      searchTypes: z
-        .object({
-          webSearch: z.object({}).optional(),
-          imageSearch: z.object({}).optional(),
-        })
-        .optional(),
-    })
-    .passthrough()
-    .describe(
-      'Retrieve public web data for grounding, powered by Google Search.'
-    )
     .optional(),
 });
 export type GeminiImageConfigSchemaType = typeof GeminiImageConfigSchema;
@@ -568,32 +527,18 @@ export type GeminiImageConfig = InferOutput<GeminiImageConfigSchemaType>;
 export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
   videoFormat: z
     .object({
-      aspectRatio: z
-        .union([
-          z.enum(['16:9', '9:16']),
-          // Allows other values. `string & {}` (rather than z.string()) keeps
-          // the listed ones in TypeScript autocomplete.
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      aspectRatio: openEnum(['16:9', '9:16'])
         .describe(
           'Aspect ratio of the generated video. Defaults to 16:9 (landscape).'
         )
         .optional(),
-      resolution: z
-        .union([
-          z.enum(['360p', '720p', '1080p', '4k']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      resolution: openEnum(['360p', '720p', '1080p', '4k'])
         .describe(
           'Resolution of the generated video. Defaults to 720p. 1080p and ' +
             '4k are upscaled.'
         )
         .optional(),
-      delivery: z
-        .union([
-          z.enum(['uri']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      delivery: openEnum(['uri'])
         .describe(
           'How the video is returned. By default it is returned inline. ' +
             '"uri" returns a Files API URI instead, which is recommended ' +
@@ -615,17 +560,13 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
     .optional(),
   videoConfig: z
     .object({
-      task: z
-        .union([
-          z.enum([
-            'text_to_video',
-            'image_to_video',
-            'reference_to_video',
-            'edit',
-            'extend',
-          ]),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      task: openEnum([
+        'text_to_video',
+        'image_to_video',
+        'reference_to_video',
+        'edit',
+        'extend',
+      ])
         .describe(
           'The kind of generation to perform. If not set, the model infers ' +
             'it from the prompt and inputs. Setting it adds constraints, so ' +
@@ -640,18 +581,9 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
 export type GeminiVideoConfigSchemaType = typeof GeminiVideoConfigSchema;
 export type GeminiVideoConfig = InferOutput<GeminiVideoConfigSchemaType>;
 
-export const GemmaConfigSchema = GeminiConfigSchema.extend({
-  // No range check: the accepted range depends on the model, so the value is
-  // sent as is and the server validates it.
-  temperature: z
-    .number()
-    .describe(
-      'Controls the degree of randomness in token selection. A lower value is ' +
-        'good for a more predictable response. A higher value leads to more ' +
-        'diverse or unexpected results.'
-    )
-    .optional(),
-});
+// Gemma takes the same options as Gemini. Kept as its own export so code
+// that names it keeps working.
+export const GemmaConfigSchema = GeminiConfigSchema.extend({});
 export type GemmaConfigSchemaType = typeof GemmaConfigSchema;
 export type GemmaConfig = InferOutput<GemmaConfigSchemaType>;
 
@@ -1209,8 +1141,6 @@ export function defineModel(
         version: versionFromConfig,
         toolConfig: toolConfigConfig,
         functionCallingConfig,
-        googleSearchRetrieval,
-        google_search,
         googleSearch,
         fileSearch,
         urlContext,
@@ -1251,16 +1181,9 @@ export function defineModel(
         tools.push(...(toolsFromConfig as any[]));
       }
 
-      if (googleSearchRetrieval) {
+      if (googleSearch) {
         tools.push({
-          googleSearch:
-            googleSearchRetrieval === true ? {} : googleSearchRetrieval,
-        });
-      }
-
-      if (googleSearch || google_search) {
-        tools.push({
-          google_search: google_search || googleSearch,
+          googleSearch: googleSearch === true ? {} : googleSearch,
         });
       }
 
@@ -1297,16 +1220,8 @@ export function defineModel(
             toInteractionConfigTool({ codeExecution: codeExecutionFromConfig })
           );
         }
-        if (googleSearchRetrieval) {
-          interactionsTools.push(
-            toInteractionConfigTool({ googleSearch: googleSearchRetrieval })
-          );
-        }
-        if (googleSearch || google_search) {
-          const gs = google_search || googleSearch;
-          interactionsTools.push(
-            toInteractionConfigTool({ google_search: gs })
-          );
+        if (googleSearch) {
+          interactionsTools.push(toInteractionConfigTool({ googleSearch }));
         }
         if (fileSearch) {
           interactionsTools.push(toInteractionConfigTool({ fileSearch }));
@@ -1644,7 +1559,7 @@ export function defineModel(
         toolConfig,
         safetySettings: safetySettingsFromConfig?.filter(
           (setting) => setting.category !== 'HARM_CATEGORY_UNSPECIFIED'
-        ) as SafetySetting[],
+        ),
         contents: messages.map((message) => toGeminiMessage(message, ref)),
         serviceTier,
         store: generateContentStore,

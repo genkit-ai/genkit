@@ -24,10 +24,12 @@ import {
 import { BackgroundModelAction, ModelInfo } from 'genkit/model';
 import { backgroundModel as pluginBackgroundModel } from 'genkit/plugin';
 import type { InferOutput } from 'genkit/schema';
+import { openEnum } from '../common/types.js';
 import { isKnownKey } from '../common/utils.js';
 import { veoCheckOperation, veoPredict } from './client.js';
 import {
   fromVeoOperation,
+  toVeoLocation,
   toVeoModel,
   toVeoOperationRequest,
   toVeoPredictRequest,
@@ -66,19 +68,24 @@ export const VeoConfigSchema = z
           'seed will be used each time to produce a different result. If the sample ' +
           'count is greater than 1, random seeds will be used for each sample.'
       ),
-    aspectRatio: z
-      .enum(['9:16', '16:9'])
+    aspectRatio: openEnum(['9:16', '16:9'])
       .optional()
       .describe('The aspect ratio for the generated video'),
-    resolution: z
-      .enum(['720p', '1080p'])
-      .optional()
-      .describe('The resolution for the generated video'),
-    personGeneration: z
-      .enum(['dont_allow', 'allow_adult', 'allow_all'])
+    resolution: openEnum(['720p', '1080p'])
       .optional()
       .describe(
-        'Specifies the policy for generating persons in videos, including age restrictions'
+        'The resolution for the generated video. The supported values ' +
+          'depend on the model (e.g. 4k on some models).'
+      ),
+    // The server doesn't reject unknown values: it treats them like
+    // allow_all (checked live, Dec 2026), so the description says so.
+    personGeneration: openEnum(['allow_none', 'allow_adult', 'allow_all'])
+      .optional()
+      .describe(
+        'Who may appear in the video: allow_none (no people), allow_adult ' +
+          '(adults only) or allow_all (anyone, including children). ' +
+          'dont_allow is the old name for allow_none. Leaving this out, or ' +
+          'any other value (including typos), means allow_all.'
       ),
     pubsubTopic: z
       .string()
@@ -110,12 +117,13 @@ export const VeoConfigSchema = z
       .enum(['pad', 'crop'])
       .default('pad')
       .optional()
-      .describe(
-        'Veo 3 only. The resize mode that the model uses to resize the video'
-      ),
+      .describe('The resize mode that the model uses to resize the video'),
     location: z
       .string()
-      .describe('Google Cloud region e.g. us-central1. or global')
+      .describe(
+        'Overrides the plugin-configured Google Cloud location, e.g. ' +
+          'us-central1 or global.'
+      )
       .optional(),
   })
   .passthrough();
@@ -254,8 +262,14 @@ export function defineModel(
       return fromVeoOperation(response);
     },
     async check(operation, options) {
+      // Poll the location the operation lives in (it's in the name the
+      // server returned; another location rejects the name). A location
+      // given in the call still wins. Nothing secret is read from the
+      // operation: API keys must still be passed on each call.
       const checkClientOptions = applyContextOverrides(
-        clientOptions,
+        calculateRequestOptions(clientOptions, {
+          location: toVeoLocation(operation),
+        }),
         options?.context
       );
       const response = await veoCheckOperation(

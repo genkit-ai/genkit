@@ -25,8 +25,6 @@ import {
 } from 'genkit';
 import { CandidateData, getBasicUsageStats } from 'genkit/model';
 import {
-  HarmBlockThreshold,
-  HarmCategory,
   ImagenInstance,
   ImagenParameters,
   ImagenPredictRequest,
@@ -67,8 +65,8 @@ export function toGeminiSafetySettings(
   if (!genkitSettings) return undefined;
   return genkitSettings.map((s) => {
     return {
-      category: s.category as HarmCategory,
-      threshold: s.threshold as HarmBlockThreshold,
+      category: s.category,
+      threshold: s.threshold,
     };
   });
 }
@@ -502,6 +500,23 @@ export function toVeoModel(op: Operation<GenerateResponseData>): string {
     op.id.indexOf('models/') + 7,
     op.id.indexOf('/operations/')
   );
+}
+
+/**
+ * The location in a Veo operation name
+ * (`projects/<p>/locations/<location>/publishers/...`), or undefined if the
+ * name has none.
+ *
+ * The location becomes part of the request host, and the request carries the
+ * credentials, so only a name in that exact shape, with a plain location
+ * (lower-case letters, digits, dashes), is used. Anything else (an operation
+ * passed back by an untrusted client, say) falls back to the plugin's
+ * location.
+ */
+export function toVeoLocation(
+  op: Operation<GenerateResponseData>
+): string | undefined {
+  return op.id.match(/^projects\/[^/]+\/locations\/([a-z0-9-]+)\//)?.[1];
 }
 
 export function toVeoOperationRequest(

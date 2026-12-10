@@ -67,7 +67,7 @@ import {
   InteractionTool,
   Step,
 } from '../common/interaction-types.js';
-import { isObject } from '../common/types.js';
+import { isObject, openEnum } from '../common/types.js';
 import {
   isKnownKey,
   isStringArray,
@@ -85,7 +85,6 @@ import {
   Content,
   GenerateContentRequest,
   GenerateContentResponse,
-  GoogleSearchRetrieval,
   Model,
   Tool,
   ToolConfig,
@@ -104,7 +103,7 @@ import {
 
 export const SafetySettingsSchema = z
   .object({
-    category: z.enum([
+    category: openEnum([
       /** The harm category is unspecified. */
       'HARM_CATEGORY_UNSPECIFIED',
       /** The harm category is hate speech. */
@@ -116,7 +115,7 @@ export const SafetySettingsSchema = z
       /** The harm category is sexually explicit content. */
       'HARM_CATEGORY_SEXUALLY_EXPLICIT',
     ]),
-    threshold: z.enum([
+    threshold: openEnum([
       'BLOCK_LOW_AND_ABOVE',
       'BLOCK_MEDIUM_AND_ABOVE',
       'BLOCK_ONLY_HIGH',
@@ -145,27 +144,29 @@ const VertexRetrievalSchema = z
       })
       .passthrough()
       .describe('Vertex AI Search data store details'),
-    disableAttribution: z
-      .boolean()
-      .describe(
-        'Disable using the search data in detecting grounding attribution. This ' +
-          'does not affect how the result is given to the model for generation.'
-      )
-      .optional(),
   })
   .passthrough();
 
-const GoogleSearchRetrievalSchema = z
-  .object({
-    disableAttribution: z
-      .boolean()
-      .describe(
-        'Disable using the search data in detecting grounding attribution. This ' +
-          'does not affect how the result is given to the model for generation.'
-      )
-      .optional(),
-  })
-  .passthrough();
+const GoogleSearchSchema = z.union([
+  z.boolean(),
+  z
+    .object({
+      searchTypes: z
+        .object({
+          webSearch: z.object({}).optional(),
+          imageSearch: z.object({}).optional(),
+        })
+        // Other search types (e.g. `enterpriseWebSearch`) are sent as given.
+        .passthrough()
+        .describe(
+          'The search types to use. Web search is used if not set; image ' +
+            'search is for image generation models.'
+        )
+        .optional(),
+    })
+    // Other fields, e.g. `excludeDomains`, are sent as given.
+    .passthrough(),
+]);
 
 /**
  * Zod schema of Gemini model options.
@@ -176,14 +177,15 @@ export const GeminiConfigSchema = z.looseObject({
     .string()
     .describe('A specific version of a model family, e.g. `gemini-3.6-flash`.')
     .optional(),
+  // No range checks on these fields: limits and defaults depend on the
+  // model, so values are sent as given and the server validates them.
   temperature: z
     .number()
-    .min(0.0)
-    .max(2.0)
     .describe(
       'Controls the degree of randomness in token selection. A lower value is ' +
         'good for a more predictable response. A higher value leads to more ' +
-        'diverse or unexpected results. The default value is 1.0.'
+        'diverse or unexpected results. Usually 0.0 to 2.0; the default ' +
+        'depends on the model.'
     )
     .optional(),
   maxOutputTokens: z
@@ -196,19 +198,18 @@ export const GeminiConfigSchema = z.looseObject({
     .optional(),
   topP: z
     .number()
-    .min(0)
-    .max(1.0)
     .describe(
       'Decides how many possible words to consider. A higher value means ' +
         'that the model looks at more possible words, even the less likely ' +
-        'ones, which makes the generated text more diverse. The default value is 0.95.'
+        'ones, which makes the generated text more diverse. 0.0 to 1.0; the ' +
+        'default depends on the model.'
     )
     .optional(),
   stopSequences: z
     .array(z.string())
-    .max(5)
     .describe(
-      'Set of character sequences (up to 5) that will stop output generation.'
+      'Set of character sequences (usually up to 5) that will stop output ' +
+        'generation.'
     )
     .optional(),
   apiKey: z
@@ -297,7 +298,6 @@ export const GeminiConfigSchema = z.looseObject({
    *         location: 'us-central1',
    *         collection: 'your-collection',
    *       },
-   *       disableAttribution: true,
    *     }
    *   }
    * ```
@@ -308,18 +308,17 @@ export const GeminiConfigSchema = z.looseObject({
   ).optional(),
 
   /**
-   * Google Search retrieval options.
+   * Google Search grounding.
    *
    * ```js
    *   config: {
-   *     googleSearchRetrieval: {
-   *       disableAttribution: true,
-   *     }
+   *     googleSearch: { excludeDomains: ['example.com'] },
    *   }
    * ```
    */
-  googleSearchRetrieval: GoogleSearchRetrievalSchema.describe(
-    'Retrieve public web data for grounding, powered by Google Search.'
+  googleSearch: GoogleSearchSchema.describe(
+    'Retrieve public web data for grounding, powered by Google Search. ' +
+      '`true` or `{}` for the defaults.'
   ).optional(),
 
   /**
@@ -337,7 +336,7 @@ export const GeminiConfigSchema = z.looseObject({
    */
   functionCallingConfig: z
     .object({
-      mode: z.enum(['MODE_UNSPECIFIED', 'AUTO', 'ANY', 'NONE']).optional(),
+      mode: openEnum(['MODE_UNSPECIFIED', 'AUTO', 'ANY', 'NONE']).optional(),
       allowedFunctionNames: z.array(z.string()).optional(),
       /**
        * When set to true, arguments of a single function call will be streamed out in
@@ -397,28 +396,16 @@ export const GeminiConfigSchema = z.looseObject({
             'thought and thoughts are available.'
         )
         .optional(),
-      thinkingBudget: z
-        .number()
-        .min(0)
-        .max(24576)
+      // thinkingBudget (Gemini 2.5 only) isn't in the schema, but it's still
+      // passed through to generateContent; the server converts it to a
+      // thinking level for the models it routes 2.5 requests to.
+      thinkingLevel: openEnum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
         .describe(
-          'For Gemini 2.5 - Indicates the thinking budget in tokens. 0 is DISABLED. ' +
-            '-1 is AUTOMATIC. The default values and allowed ranges are model ' +
-            'dependent. The thinking budget parameter gives the model guidance ' +
-            'on the number of thinking tokens it can use when generating a ' +
-            'response. A greater number of tokens is typically associated with ' +
-            'more detailed thinking, which is needed for solving more complex ' +
-            'tasks. '
-        )
-        .optional(),
-      thinkingLevel: z
-        .enum(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'])
-        .describe(
-          'For Gemini 3.0 and later - Indicates the thinking level. A higher ' +
-            'level is associated with more detailed thinking, which is needed ' +
-            'for solving more complex tasks. Supported levels depend on the ' +
-            'model (e.g. XHIGH on gemini-4-neon and gemini-4-hydrogen; no ' +
-            'MINIMAL on Gemini 4 models).'
+          'For Gemini 3 and later - Indicates the thinking level. A higher ' +
+            'level is associated with more detailed thinking, which is ' +
+            'needed for solving more complex tasks. The supported levels ' +
+            'depend on the model (e.g. XHIGH on gemini-4-neon and ' +
+            'gemini-4-hydrogen; no MINIMAL on Gemini 4 models).'
         )
         .optional(),
     })
@@ -463,21 +450,21 @@ export type GeminiConfig = InferOutput<GeminiConfigSchemaType>;
 export const GeminiImageConfigSchema = GeminiConfigSchema.extend({
   imageConfig: z
     .object({
-      aspectRatio: z
-        .enum([
-          '1:1',
-          '2:3',
-          '3:2',
-          '3:4',
-          '4:3',
-          '4:5',
-          '5:4',
-          '9:16',
-          '16:9',
-          '21:9',
-        ])
-        .optional(),
-      imageSize: z.enum(['512', '1K', '2K', '4K']).optional(),
+      // The documented values; which ones a model supports depends on the
+      // model, and the server rejects the others.
+      aspectRatio: openEnum([
+        '1:1',
+        '2:3',
+        '3:2',
+        '3:4',
+        '4:3',
+        '4:5',
+        '5:4',
+        '9:16',
+        '16:9',
+        '21:9',
+      ]).optional(),
+      imageSize: openEnum(['512', '1K', '2K', '4K']).optional(),
     })
     .passthrough()
     .optional(),
@@ -487,44 +474,40 @@ export type GeminiImageConfig = InferOutput<GeminiImageConfigSchemaType>;
 
 const VoiceConfigSchema = z
   .object({
-    voice: z
-      .union([
-        z.enum([
-          'Zephyr',
-          'Puck',
-          'Charon',
-          'Kore',
-          'Fenrir',
-          'Leda',
-          'Orus',
-          'Aoede',
-          'Callirrhoe',
-          'Autonoe',
-          'Enceladus',
-          'Iapetus',
-          'Umbriel',
-          'Algieba',
-          'Despina',
-          'Erinome',
-          'Algenib',
-          'Rasalgethi',
-          'Laomedeia',
-          'Achernar',
-          'Alnilam',
-          'Schedar',
-          'Gacrux',
-          'Pulcherrima',
-          'Achird',
-          'Zubenelgenubi',
-          'Vindemiatrix',
-          'Sadachbia',
-          'Sadaltager',
-          'Sulafat',
-        ]),
-        // Voice Library and custom voice IDs (e.g. `voice_...`). `string & {}`
-        // keeps the prebuilt names in TypeScript autocomplete.
-        z.custom<string & {}>((val) => typeof val === 'string'),
-      ])
+    // The prebuilt voices; Voice Library and custom voice IDs (e.g.
+    // `voice_...`) are accepted too.
+    voice: openEnum([
+      'Zephyr',
+      'Puck',
+      'Charon',
+      'Kore',
+      'Fenrir',
+      'Leda',
+      'Orus',
+      'Aoede',
+      'Callirrhoe',
+      'Autonoe',
+      'Enceladus',
+      'Iapetus',
+      'Umbriel',
+      'Algieba',
+      'Despina',
+      'Erinome',
+      'Algenib',
+      'Rasalgethi',
+      'Laomedeia',
+      'Achernar',
+      'Alnilam',
+      'Schedar',
+      'Gacrux',
+      'Pulcherrima',
+      'Achird',
+      'Zubenelgenubi',
+      'Vindemiatrix',
+      'Sadachbia',
+      'Sadaltager',
+      'Sulafat',
+    ])
       .describe(
         'A prebuilt voice name, an Extended Voice Library voice ID, or a ' +
           'custom voice ID.'
@@ -577,11 +560,12 @@ export const GeminiTtsConfigSchema = GeminiConfigSchema.extend({
     .optional(),
   audioFormat: z
     .object({
-      mimeType: z
-        .union([
-          z.enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      mimeType: openEnum([
+        'audio/wav',
+        'audio/l16',
+        'audio/mulaw',
+        'audio/alaw',
+      ])
         .describe(
           'Audio encoding. Defaults to audio/wav (with a header) for ' +
             'non-streamed requests and audio/l16 (raw PCM, no header) for ' +
@@ -601,29 +585,15 @@ export type GeminiTtsConfig = InferOutput<GeminiTtsConfigSchemaType>;
 export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
   videoFormat: z
     .object({
-      aspectRatio: z
-        .union([
-          z.enum(['16:9', '9:16']),
-          // Allows other values. `string & {}` (rather than z.string()) keeps
-          // the listed ones in TypeScript autocomplete.
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      aspectRatio: openEnum(['16:9', '9:16'])
         .describe(
           'Aspect ratio of the generated video. Defaults to 16:9 (landscape).'
         )
         .optional(),
-      resolution: z
-        .union([
-          z.enum(['360p', '720p', '1080p', '4k']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      resolution: openEnum(['360p', '720p', '1080p', '4k'])
         .describe('Resolution of the generated video. Defaults to 720p.')
         .optional(),
-      delivery: z
-        .union([
-          z.enum(['inline', 'uri']),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      delivery: openEnum(['inline', 'uri'])
         .describe(
           'How the video is returned. By default it is returned inline. ' +
             '"uri" stores it in Cloud Storage instead (set gcsUri).'
@@ -651,17 +621,13 @@ export const GeminiVideoConfigSchema = GeminiConfigSchema.extend({
     .optional(),
   videoConfig: z
     .object({
-      task: z
-        .union([
-          z.enum([
-            'text_to_video',
-            'image_to_video',
-            'reference_to_video',
-            'edit',
-            'extend',
-          ]),
-          z.custom<string & {}>((val) => typeof val === 'string'),
-        ])
+      task: openEnum([
+        'text_to_video',
+        'image_to_video',
+        'reference_to_video',
+        'edit',
+        'extend',
+      ])
         .describe(
           'The kind of generation to perform. If not set, the model infers ' +
             'it from the prompt and inputs.'
@@ -1194,19 +1160,11 @@ function toVertexInteractionTools(
   if (Array.isArray(config.tools)) {
     tools.push(...config.tools.map(toInteractionConfigTool));
   }
-  if (config.googleSearchRetrieval) {
-    const { disableAttribution, ...searchConfig } =
-      config.googleSearchRetrieval;
-    if (disableAttribution !== undefined) {
-      warnDropped('googleSearchRetrieval.disableAttribution');
-    }
-    tools.push(toInteractionGoogleSearch(searchConfig));
+  if (config.googleSearch) {
+    tools.push(toInteractionGoogleSearch(config.googleSearch));
   }
   const vertexRetrieval = config.vertexRetrieval;
   if (vertexRetrieval) {
-    if (vertexRetrieval.disableAttribution !== undefined) {
-      warnDropped('vertexRetrieval.disableAttribution');
-    }
     tools.push({
       type: 'retrieval',
       retrieval_types: ['vertex_ai_search'],
@@ -1259,7 +1217,7 @@ async function generateWithInteractions(params: {
     version: _version,
     // Converted to tools (toVertexInteractionTools).
     tools: _tools,
-    googleSearchRetrieval: _googleSearchRetrieval,
+    googleSearch: _googleSearch,
     vertexRetrieval: _vertexRetrieval,
     retrievalConfig: _retrievalConfig,
     functionCallingConfig,
@@ -1456,7 +1414,7 @@ export function defineModel(
         functionCallingConfig,
         retrievalConfig,
         version: versionFromConfig,
-        googleSearchRetrieval,
+        googleSearch,
         tools: toolsFromConfig,
         vertexRetrieval,
         location,
@@ -1578,9 +1536,9 @@ export function defineModel(
         tools.push(...(toolsFromConfig as any[]));
       }
 
-      if (googleSearchRetrieval) {
+      if (googleSearch) {
         tools.push({
-          googleSearch: googleSearchRetrieval as GoogleSearchRetrieval,
+          googleSearch: googleSearch === true ? {} : googleSearch,
         });
       }
 
@@ -1593,7 +1551,6 @@ export function defineModel(
                 clientOptions
               ),
             },
-            disableAttribution: vertexRetrieval.disableAttribution,
           },
         });
       }

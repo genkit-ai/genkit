@@ -859,15 +859,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HATE_SPEECH',
-              probability: 'NEGLIGIBLE',
-            },
-          ],
-        },
       },
     },
     {
@@ -899,10 +890,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -947,10 +934,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -991,10 +974,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1028,10 +1007,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1065,10 +1040,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1101,10 +1072,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1140,10 +1107,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1180,10 +1143,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'unknown',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: undefined,
-        },
       },
     },
     {
@@ -1198,7 +1157,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'length',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1213,7 +1171,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'blocked',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1228,7 +1185,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'blocked',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1243,7 +1199,6 @@ describe('fromGeminiCandidate', () => {
         message: { role: 'model', content: [] },
         finishReason: 'other',
         finishMessage: undefined,
-        custom: { citationMetadata: undefined, safetyRatings: undefined },
       },
     },
     {
@@ -1276,15 +1231,6 @@ describe('fromGeminiCandidate', () => {
         },
         finishReason: 'stop',
         finishMessage: undefined,
-        custom: {
-          citationMetadata: undefined,
-          safetyRatings: [
-            {
-              category: 'HARM_CATEGORY_HATE_SPEECH',
-              probability: 'NEGLIGIBLE',
-            },
-          ],
-        },
       },
     },
   ];
@@ -1693,11 +1639,9 @@ describe('toGeminiFunctionModeEnum', () => {
     });
   }
 
-  it('should throw for unsupported mode', () => {
-    assert.throws(
-      () => toGeminiFunctionModeEnum('unsupported'),
-      /unsupported function calling mode: unsupported/
-    );
+  it('passes other modes through unchanged (e.g. VALIDATED)', () => {
+    // The server decides whether it supports them.
+    assert.strictEqual(toGeminiFunctionModeEnum('VALIDATED'), 'VALIDATED');
   });
 });
 

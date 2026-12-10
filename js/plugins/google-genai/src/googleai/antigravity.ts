@@ -28,6 +28,7 @@ import {
   withBasicUsageStats,
 } from '../common/interaction-converters.js';
 import { InteractionTool } from '../common/interaction-types.js';
+import { openEnum } from '../common/types.js';
 import { isKnownKey } from '../common/utils.js';
 import { createInteraction } from './client.js';
 import {
@@ -81,22 +82,16 @@ export const AntigravityConfigSchema = z
       .describe('The environment configuration for the sandbox.')
       .optional(),
     responseModalities: z
-      .array(z.enum(['TEXT', 'IMAGE']))
+      .array(openEnum(['TEXT', 'IMAGE']))
       .describe('The modalities to be used in response.')
       .optional(),
-    model: z
-      .union([
-        z.enum([
-          'gemini-4-argon',
-          'gemini-3.8-flash',
-          'gemini-3.6-flash',
-          'gemini-3.5-flash-lite',
-        ]),
-        // Allows newer models. `string & {}` (rather than z.string()) keeps
-        // the listed names in TypeScript autocomplete: a plain `string` in the
-        // union would absorb the literals.
-        z.custom<string & {}>((val) => typeof val === 'string'),
-      ])
+    // Allows newer models too.
+    model: openEnum([
+      'gemini-4-argon',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+    ])
       .describe(
         'The Gemini model the agent runs on. The server picks a default ' +
           'if not set.'

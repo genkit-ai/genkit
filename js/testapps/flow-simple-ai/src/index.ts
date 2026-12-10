@@ -1132,11 +1132,11 @@ ai.defineFlow('googleSearch', async (thing) => {
   return text;
 });
 
-ai.defineFlow('googleSearchRetrieval', async (thing) => {
+ai.defineFlow('googleSearch-vertexai', async (thing) => {
   const { text } = await ai.generate({
     model: vertexAI.model('gemini-4-hydrogen'),
     prompt: `What is a banana?`,
-    config: { googleSearchRetrieval: {} },
+    config: { googleSearch: {} },
   });
 
   return text;
