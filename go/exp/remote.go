@@ -600,8 +600,8 @@ func (h *AgentHandle) register(g *genkit.Genkit) {
 	if d := h.Description(); d != "" {
 		metadata["description"] = d
 	}
-	genkit.RegisterAction(g, actionx.NewBidiAction(action.TypeAgent, h.name,
-		&actionx.BidiActionOptions{Metadata: metadata}, h.forwardTurns))
+	genkit.RegisterAction(g, actionx.NewBidi(action.TypeAgent, h.name,
+		&actionx.BidiOptions{Metadata: metadata}, h.forwardTurns))
 
 	st, ok := h.transport.(SnapshotTransport)
 	if !ok {

@@ -790,7 +790,7 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 
 // Agent is a bidirectional streaming agent with automatic snapshot management.
 //
-// Agent implements [actionx.AnyBidiAction], so generic transports accept it directly
+// Agent implements [actionx.AnyBidi], so generic transports accept it directly
 // (e.g. mount it with genkithttpx.AgentRoutes or genkithttp.NewHandler to serve
 // it over HTTP, one turn per request).
 // [Agent.Run], [Agent.RunText], and [Agent.Connect] are typed conveniences
@@ -803,7 +803,7 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 // itself via [Agent.Store].
 type Agent[State any] struct {
 	regBinder
-	action *actionx.BidiAction[*AgentInput, *AgentOutput[State], *AgentStreamChunk, *AgentInit[State]]
+	action *actionx.Bidi[*AgentInput, *AgentOutput[State], *AgentStreamChunk, *AgentInit[State]]
 	// Companion actions, retained so transports can serve them without a
 	// registry lookup. Nil when the corresponding capability is absent;
 	// see newSnapshotActions.
@@ -1023,15 +1023,15 @@ func (a *Agent[State]) DeleteSession(ctx context.Context, sessionID string) (boo
 	return deleter.DeleteSession(ctx, sessionID)
 }
 
-// --- actionx.AnyBidiAction implementation ---
+// --- actionx.AnyBidi implementation ---
 
-// Agent is itself an [actionx.AnyBidiAction]: transports that accept an
-// [action.Any] (or [actionx.AnyBidiAction]) take an Agent directly. The bidi
+// Agent is itself an [actionx.AnyBidi]: transports that accept an
+// [action.Any] (or [actionx.AnyBidi]) take an Agent directly. The bidi
 // methods matter beyond mere interface completeness: generic transports
-// type-assert to [actionx.AnyBidiAction] to route session init (the wire
+// type-assert to [actionx.AnyBidi] to route session init (the wire
 // counterpart of [WithSessionID], [WithSnapshotID], and [WithState]), so
 // satisfying only [action.Any] would silently break session resume.
-var _ actionx.AnyBidiAction = (*Agent[any])(nil)
+var _ actionx.AnyBidi = (*Agent[any])(nil)
 
 // register registers the agent's run action and any companion actions
 // (getSnapshot, waitForSnapshot, abort) with r. Agents defined via
@@ -1051,7 +1051,7 @@ func (a *Agent[State]) register(r *genkit.Genkit) {
 	}
 	// Register the wrapped bidi action under the agent key, the same way
 	// every other action registers itself; the registry holds a uniform
-	// actionx.AnyBidiAction that the reflection servers, ListAgents, and the route
+	// actionx.AnyBidi that the reflection servers, ListAgents, and the route
 	// builders consume without knowing about the Agent type.
 	//
 	// The companion actions register independently under their own keys, so
@@ -1118,7 +1118,7 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOp
 // provided. A typed option that disagrees with the inferred State fails at
 // compile time.
 //
-// The returned agent is a [actionx.AnyBidiAction]; mount the routes that
+// The returned agent is a [actionx.AnyBidi]; mount the routes that
 // [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns to
 // serve it (and its snapshot companion actions) over HTTP, one turn per
 // request.
@@ -1280,7 +1280,7 @@ func newCustomAgent[State any](
 ) *Agent[State] {
 	// Typed under ActionTypeAgent so agents surface as their own action
 	// kind rather than as flows (genkitx.ListAgents vs genkit.ListFlows). Built on
-	// NewBidiAction so the agent capability metadata is set at construction
+	// NewBidi so the agent capability metadata is set at construction
 	// time; actions must be immutable once registered. WithFlowContext
 	// below preserves the flow-context wrapping that makes genkit.Run work
 	// inside fn.
@@ -1295,8 +1295,8 @@ func newCustomAgent[State any](
 	}
 	key := action.KeyFromName(action.TypeAgent, name)
 	a := &Agent[State]{store: cfg.store, transform: cfg.transform}
-	a.action = actionx.NewBidiAction(action.TypeAgent, name,
-		&actionx.BidiActionOptions{Metadata: metadata},
+	a.action = actionx.NewBidi(action.TypeAgent, name,
+		&actionx.BidiOptions{Metadata: metadata},
 		func(
 			ctx context.Context,
 			in *AgentInit[State],
@@ -1349,7 +1349,7 @@ func newCustomAgent[State any](
 // It is [NewCustomAgent] followed by registration. To build an agent without
 // registering it, use [NewCustomAgent] directly.
 //
-// Like [DefineAgent], the returned agent is a [actionx.AnyBidiAction] servable
+// Like [DefineAgent], the returned agent is a [actionx.AnyBidi] servable
 // via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] (or
 // [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
 // actions on [Agent.GetSnapshotAction], [Agent.WaitForSnapshotAction], and

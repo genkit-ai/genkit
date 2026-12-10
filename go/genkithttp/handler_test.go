@@ -264,7 +264,7 @@ func TestHandler_BidiInitEnvelope(t *testing.T) {
 	type cfg struct {
 		Prefix string `json:"prefix"`
 	}
-	bidi := actionx.NewBidiAction(action.TypeCustom, "bidiEcho", nil,
+	bidi := actionx.NewBidi(action.TypeCustom, "bidiEcho", nil,
 		func(ctx context.Context, c cfg, inCh <-chan string, outCh chan<- string) (string, error) {
 			for in := range inCh {
 				outCh <- c.Prefix + in

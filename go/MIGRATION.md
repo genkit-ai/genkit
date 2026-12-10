@@ -378,7 +378,7 @@ constructors are removed, and the typed ones take their names.
 | `core.NewAction` | `core.NewActionOf` | `action.New` |
 | `core.NewStreamingAction` | `core.NewStreamingActionOf` | `action.NewStreaming` |
 | `core.NewBackgroundAction` | `core.NewBackgroundActionOf` | `action.NewBackground` |
-| `core.NewBidiAction` | `core.NewBidiActionOf` | `actionx.NewBidiAction` |
+| `core.NewBidiAction` | `core.NewBidiActionOf` | `actionx.NewBidi` |
 
 Code that already uses the typed forms only renames them. Code on the untyped
 forms adds a config parameter. `Config` is inferred from the function, and
@@ -578,7 +578,7 @@ alias (use `genkit.Tool`), the `Respond` and `Restart` methods of the v1
 For code that runs actions through `action.Any`. `RunJSON` returns an
 `action.RunResult` value, which has the output in `Output` and the run's
 `TraceID` and `SpanID`. `RunJSONWithTelemetry` and `api.ActionRunResult`,
-which it returned, are removed. `actionx.AnyBidiAction.RunBidiJSON` returns
+which it returned, are removed. `actionx.AnyBidi.RunBidiJSON` returns
 `action.RunResult` too. This applies to each action type, such as `action.Action`,
 `genkit.Flow`, and the model, embedder, and tool types.
 
@@ -595,7 +595,7 @@ out, traceID := res.Output, res.TraceID
 
 When `RunJSON` returns an error, the result still holds the trace and span
 IDs if the run started, and the output if the action returned output together
-with its error. `actionx.BidiAction.RunBidi` also returns that output with its
+with its error. `actionx.Bidi.RunBidi` also returns that output with its
 error, the same as `Run`.
 
 ## Explicit context caching is removed
@@ -685,7 +685,9 @@ plugin interfaces and application primitives live in `genkit`.
 | v1 | v2 |
 | --- | --- |
 | `api.Action` | `action.Any` |
-| `api.BidiAction` | `actionx.AnyBidiAction` |
+| `api.BidiAction` | `actionx.AnyBidi` |
+| `core.ActionOptions`, `core.BackgroundAction`, `core.BackgroundActionOptions` | `action.Options`, `action.Background`, `action.BackgroundOptions` |
+| `core.BidiAction`, `core.BidiActionOptions` | `actionx.Bidi`, `actionx.BidiOptions` |
 | `api.Plugin`, `api.DynamicPlugin` | `genkit.Plugin`, `genkit.DynamicPlugin` |
 | `api.Registry` | Removed. Use `*genkit.Genkit`. |
 | `api.ActionDesc`, `api.ActionType`, `api.ActionType*` constants | `action.Desc`, `action.Type`, `action.Type*` constants |
@@ -710,7 +712,7 @@ func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) { ... }
 ## Actions are registered through `genkit.RegisterAction`
 
 The `Register(r)` method is removed from `action.Action`, `Flow`, `action.Background`,
-`actionx.BidiAction`, the AI primitives, `genkitx.Agent`, `genkitx.AgentHandle`, and
+`actionx.Bidi`, the AI primitives, `genkitx.Agent`, `genkitx.AgentHandle`, and
 `MiddlewareDesc`. Registration goes through the Genkit instance, so the
 registry is not part of each type's API.
 

@@ -196,7 +196,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 	t.Run("carries the session across the inputs of one invocation", func(t *testing.T) {
 		// The registered agent action, as the Dev UI drives it: two inputs
 		// on one connection, each its own request to the server.
-		act := genkit.LookupAction(client, action.KeyFromName(action.TypeAgent, "echo")).(actionx.AnyBidiAction)
+		act := genkit.LookupAction(client, action.KeyFromName(action.TypeAgent, "echo")).(actionx.AnyBidi)
 		conn, err := act.ConnectJSON(ctx, nil)
 		if err != nil {
 			t.Fatalf("ConnectJSON: %v", err)

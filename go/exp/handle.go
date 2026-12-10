@@ -192,7 +192,7 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 // both is the same and the caller knows the name it asked for. Guard the
 // result, or call [AgentHandle.Run] and let its nil check report it.
 func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
-	run, ok := genkit.LookupAction(g, action.KeyFromName(action.TypeAgent, name)).(actionx.AnyBidiAction)
+	run, ok := genkit.LookupAction(g, action.KeyFromName(action.TypeAgent, name)).(actionx.AnyBidi)
 	if !ok {
 		return nil
 	}
@@ -616,7 +616,7 @@ func (h *AgentHandle) snapshotTransport(verb string) (SnapshotTransport, error) 
 // against [AgentHandle] match on status name, per [AgentTransport].
 type actionTransport struct {
 	name        string
-	run         actionx.AnyBidiAction
+	run         actionx.AnyBidi
 	getSnapshot action.Any
 	wait        action.Any
 	abort       action.Any

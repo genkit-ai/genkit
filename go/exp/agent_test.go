@@ -1532,8 +1532,8 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 	// above and the route builders do), not by asserting an interface on the
 	// agent action.
 	runAction := genkit.LookupAction(reg2, "/agent/mover")
-	if _, ok := runAction.(actionx.AnyBidiAction); !ok {
-		t.Errorf("registered agent action = %T, want an actionx.AnyBidiAction", runAction)
+	if _, ok := runAction.(actionx.AnyBidi); !ok {
+		t.Errorf("registered agent action = %T, want an actionx.AnyBidi", runAction)
 	}
 	if _, ok := runAction.(interface{ GetSnapshotAction() action.Any }); ok {
 		t.Error("registered agent action should be the bidi run action, not the Agent facade")

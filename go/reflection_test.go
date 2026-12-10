@@ -1237,8 +1237,8 @@ func TestRunActionPlainErrorResponse(t *testing.T) {
 
 // defineTestBidiAction creates and registers a bidi action in one call for
 // the reflection and server tests in this package.
-func defineTestBidiAction[In, Out, Stream, Init any](r *Genkit, atype action.Type, name string, opts *actionx.BidiActionOptions, fn actionx.BidiFunc[In, Out, Stream, Init]) *actionx.BidiAction[In, Out, Stream, Init] {
-	b := actionx.NewBidiAction(atype, name, opts, fn)
+func defineTestBidiAction[In, Out, Stream, Init any](r *Genkit, atype action.Type, name string, opts *actionx.BidiOptions, fn actionx.BidiFunc[In, Out, Stream, Init]) *actionx.Bidi[In, Out, Stream, Init] {
+	b := actionx.NewBidi(atype, name, opts, fn)
 	registerAction(r, b)
 	return b
 }

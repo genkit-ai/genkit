@@ -32,7 +32,7 @@ func TestBidiConnectionRecordedAbortWins(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
 
-	act := NewBidiAction(action.TypeCustom, "test/recorded-abort", nil,
+	act := NewBidi(action.TypeCustom, "test/recorded-abort", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}
