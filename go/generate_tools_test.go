@@ -21,14 +21,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/genkit-ai/genkit-go/v2/internal/base"
-	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
-	"github.com/genkit-ai/genkit-go/v2/status"
-	"github.com/google/go-cmp/cmp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/genkit-ai/genkit-go/v2/action"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
+	"github.com/genkit-ai/genkit-go/v2/status"
+	"github.com/google/go-cmp/cmp"
 )
 
 type conditionalToolInput struct {
@@ -1042,8 +1044,8 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		if state, _ := tracingtest.Attr(toolSpans[0], "genkit:state"); state != "error" {
 			t.Errorf("span genkit:state = %q, want error", state)
 		}
-		if subtype, _ := tracingtest.Attr(toolSpans[0], "genkit:metadata:subtype"); subtype != string(ActionTypeToolV2) {
-			t.Errorf("span subtype = %q, want %q", subtype, ActionTypeToolV2)
+		if subtype, _ := tracingtest.Attr(toolSpans[0], "genkit:metadata:subtype"); subtype != string(action.TypeToolV2) {
+			t.Errorf("span subtype = %q, want %q", subtype, action.TypeToolV2)
 		}
 	})
 
@@ -1089,8 +1091,8 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 
 		_, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(lookup),
 			WithUse(denied))
-		if !errors.Is(err, ErrToolFailed) || !IsToolFailError(err) || !strings.Contains(err.Error(), "budget exhausted") {
-			t.Errorf("err = %v, want ErrToolFailed wrapping ToolFailError carrying the hook's error", err)
+		if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "budget exhausted") {
+			t.Errorf("err = %v, want ErrToolFailed carrying the hook's error", err)
 		}
 	})
 
@@ -1187,6 +1189,64 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		assertToolError(t, innerGot, "inner boom")
 	})
 
+	t.Run("a nested Generate ToolFailError does not leak into the outer loop", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			innerScoped bool
+			outerFail   bool
+			wantHard    bool
+		}{
+			{"scoped inner Fail is soft in outer", true, false, false},
+			{"unscoped inner Fail is soft in outer", false, false, false},
+			{"outer Fail re-escalates inner failure", true, true, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := newTestRegistry(t)
+				var outerGot *Part
+				softFailModel(t, r, "outer", &outerGot)
+				defineFakeModel(t, r, fakeModelConfig{
+					name: "test/inner",
+					handler: func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+						return &ModelResponse{Request: req, Message: &Message{
+							Role:    RoleModel,
+							Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "inner", Input: map[string]any{}})},
+						}}, nil
+					},
+				})
+				inner := defineTool(r, "inner", "hard-fails", func(ctx context.Context, _ map[string]any) (string, error) {
+					var scope *base.ToolFailScope
+					if tc.innerScoped {
+						scope = base.ToolFailScopeKey.FromContext(ctx)
+					}
+					return "", &base.ToolFailError{Err: errors.New("inner fatal"), Scope: scope}
+				})
+				outer := defineTool(r, "outer", "runs a Generate", func(ctx context.Context, _ map[string]any) (string, error) {
+					resp, err := Generate(ctx, r, WithModelName("test/inner"), WithPrompt("go"), WithTools(inner))
+					if err != nil {
+						if tc.outerFail {
+							return "", &base.ToolFailError{Err: err, Scope: base.ToolFailScopeKey.FromContext(ctx)}
+						}
+						return "", err
+					}
+					return resp.Text(), nil
+				})
+
+				resp, err := Generate(testCtx, r, WithModelName("test/softFail"), WithPrompt("go"), WithTools(outer))
+				if tc.wantHard {
+					if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "inner fatal") {
+						t.Fatalf("err = %v, want ErrToolFailed wrapping inner fatal", err)
+					}
+					return
+				}
+				assertNoError(t, err)
+				if resp.Text() != "done" {
+					t.Errorf("Text() = %q, want %q", resp.Text(), "done")
+				}
+				assertToolError(t, outerGot, "inner fatal")
+			})
+		}
+	})
+
 	t.Run("a restarted tool's error answers the call by default and fails with ToolFailError or WithFailOnToolError", func(t *testing.T) {
 		r := newTestRegistry(t)
 		var got *Part
@@ -1222,8 +1282,8 @@ func TestToolErrorsReturnedToModel(t *testing.T) {
 		nextErr = &base.ToolFailError{Err: errors.New("fatal on restart")}
 		_, err = Generate(testCtx, r, WithModelName("test/softFail"), WithMessages(res.History()...), WithTools(flaky),
 			WithResume(restartPart(res.Interrupts()[0], nil, nil)))
-		if !errors.Is(err, ErrToolFailed) || !IsToolFailError(err) {
-			t.Fatalf("restart with ToolFailError err = %v, want ErrToolFailed wrapping ToolFailError", err)
+		if !errors.Is(err, ErrToolFailed) || !strings.Contains(err.Error(), "fatal on restart") {
+			t.Fatalf("restart with ToolFailError err = %v, want ErrToolFailed carrying the tool's error", err)
 		}
 	})
 

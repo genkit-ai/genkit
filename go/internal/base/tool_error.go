@@ -16,11 +16,19 @@
 
 package base
 
+// ToolFailScope identifies a single tool invocation so a [ToolFailError]
+// raised inside a nested Generate loop does not leak into an enclosing loop.
+// The non-zero field guarantees distinct allocations compare unequal.
+type ToolFailScope struct {
+	_ byte
+}
+
 // ToolFailError marks a tool error as a hard failure of the tool loop rather
 // than a soft error returned to the model. Created by tool.Fail, read by
 // generate.go, which fails the generation loop with ErrToolFailed.
 type ToolFailError struct {
-	Err error
+	Err   error
+	Scope *ToolFailScope
 }
 
 func (e *ToolFailError) Error() string { return e.Err.Error() }

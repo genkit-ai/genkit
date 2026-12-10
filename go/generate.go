@@ -1198,6 +1198,7 @@ func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 	stages := toolStages(mws)
 	if len(stages) == 0 {
 		return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
+			ctx = base.ToolFailScopeKey.NewContext(ctx, &base.ToolFailScope{})
 			resp, err := runToolRecovered(toolStageContext(ctx, tool.Name(), nil, 0), tool, req.Input)
 			return answerToolError(ctx, tool.Name(), resp, err, failOnToolError)
 		}
@@ -1240,6 +1241,7 @@ func buildToolRunner(mws []namedHooks, failOnToolError bool) toolRunnerFunc {
 		}
 	}
 	return func(ctx context.Context, tool AnyTool, req *ToolRequest) (*MultipartToolResponse, error) {
+		ctx = base.ToolFailScopeKey.NewContext(ctx, &base.ToolFailScope{})
 		var run toolRun
 		resp, err := chain(toolRunKey.NewContext(ctx, &run), &ToolParams{Request: req, Tool: tool})
 		if !run.ran {
@@ -1951,8 +1953,8 @@ func answerToolError(ctx context.Context, name string, resp *MultipartToolRespon
 // response already carries; context a hook added by wrapping stays.
 func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolError bool) *MultipartToolResponse {
 	var tie *base.ToolInterruptError
-	var fail *base.ToolFailError
-	if failOnToolError || ctx.Err() != nil || errors.As(err, &tie) || errors.As(err, &fail) {
+	scope := base.ToolFailScopeKey.FromContext(ctx)
+	if failOnToolError || ctx.Err() != nil || errors.As(err, &tie) || isToolFailError(err, scope) {
 		return nil
 	}
 	msg := err.Error()
@@ -1966,6 +1968,36 @@ func toolErrorAnswer(ctx context.Context, name string, err error, failOnToolErro
 		Output:   map[string]any{"error": msg},
 		Metadata: map[string]any{"isError": true},
 	}
+}
+
+// isToolFailError reports whether err carries a [base.ToolFailError] raised for
+// scope (or without a scope, outside any nested [Generate] boundary). Walking
+// stops at a [status.Error] classified by [ErrToolFailed] so a hard failure
+// returned from a nested [Generate] does not leak into an enclosing tool call.
+func isToolFailError(err error, scope *base.ToolFailScope) bool {
+	if err == nil {
+		return false
+	}
+	if fail, ok := err.(*base.ToolFailError); ok {
+		if fail.Scope == nil || fail.Scope == scope {
+			return true
+		}
+		return isToolFailError(fail.Err, scope)
+	}
+	if s, ok := err.(*status.Error); ok && s.Is(ErrToolFailed) {
+		return false
+	}
+	if u, ok := err.(interface{ Unwrap() error }); ok {
+		return isToolFailError(u.Unwrap(), scope)
+	}
+	if u, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, sub := range u.Unwrap() {
+			if isToolFailError(sub, scope) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // interruptedPart returns the copy of tool request p that records the

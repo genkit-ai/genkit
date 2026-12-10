@@ -117,8 +117,8 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 	ctx := context.Background()
 	c := connect(t)
 	_, err := clientTool(t, c, "fail").RunRaw(ctx, map[string]any{})
-	if err == nil || tool.IsFailError(err) || !strings.Contains(err.Error(), "no such city") {
-		t.Fatalf("RunRaw error = %v, want a soft tool error with the server's message", err)
+	if err == nil || !strings.Contains(err.Error(), "no such city") {
+		t.Fatalf("RunRaw error = %v, want an error with the server's message", err)
 	}
 
 	// In a generation, the failure answers the call for the model.

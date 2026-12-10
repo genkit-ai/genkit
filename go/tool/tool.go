@@ -31,7 +31,6 @@ package tool
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -89,10 +88,11 @@ func Interrupt(ctx context.Context, data any) error {
 // Use it for unrecoverable failures such as a lost database connection or a
 // misconfigured credential. A WrapTool hook may also return it. To fail the
 // loop on every tool error without modifying tools, pass
-// [genkit.WithFailOnToolError] to [genkit.Generate]. [IsFailError] reports
-// whether an error was made with Fail.
+// [genkit.WithFailOnToolError] to [genkit.Generate].
 //
-// ctx is the context the tool function or hook received, as for [Interrupt].
+// ctx is the context the tool function or hook received, as for [Interrupt];
+// it binds the failure to the current tool invocation so a failure inside a
+// nested generation does not escape into an enclosing tool loop.
 //
 //	rows, err := db.Query(ctx, in.SQL)
 //	if errors.Is(err, ErrLostConnection) {
@@ -103,7 +103,11 @@ func Fail(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
-	return &base.ToolFailError{Err: err}
+	var scope *base.ToolFailScope
+	if ctx != nil {
+		scope = base.ToolFailScopeKey.FromContext(ctx)
+	}
+	return &base.ToolFailError{Err: err, Scope: scope}
 }
 
 // SendChunk streams an [genkit.ModelResponseChunk] during tool execution, e.g.
@@ -218,15 +222,6 @@ func ResumeData[T any](ctx context.Context) (T, bool) {
 // not record which stage raised it, whose answer every stage reads instead.
 func Released(ctx context.Context) bool {
 	return base.ToolReleasedKey.FromContext(ctx)
-}
-
-// IsFailError reports whether err, or any error it wraps, was made with
-// [Fail]: an error the loop returns to the model as the tool's response
-// instead of failing the generation. Use it to check in a test that a tool
-// returns its error to the model.
-func IsFailError(err error) bool {
-	var fail *base.ToolFailError
-	return errors.As(err, &fail)
 }
 
 // HintsMetadataKey is the key in a tool's metadata (set with
