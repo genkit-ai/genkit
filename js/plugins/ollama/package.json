@@ -35,12 +35,12 @@
     "genkit": "workspace:^"
   },
   "dependencies": {
-    "ollama": "^0.5.9"
+    "ollama": "^0.6.4"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
+    "@types/node": "^22.20.5",
+    "rimraf": "^6.1.4",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "main": "./lib/index.js",

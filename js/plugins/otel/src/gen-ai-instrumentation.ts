@@ -494,7 +494,7 @@ export class GenAiInstrumentation implements Instrumentation {
     }
 
     // Encoded once and shared by the span and event sinks.
-    const content: Attributes = {};
+    const content: Record<string, string> = {};
     if (inputMessages) {
       content[GenAiAttr.inputMessages] = safeStringify(inputMessages.messages);
       if (inputMessages.systemInstructions.length) {
@@ -514,7 +514,7 @@ export class GenAiInstrumentation implements Instrumentation {
    * `execute_tool` span and/or the operation.details event.
    */
   private recordToolContent(span: Span, input: unknown, output: unknown): void {
-    const content: Attributes = {};
+    const content: Record<string, string> = {};
     if (input !== undefined) {
       content[GenAiAttr.toolCallArguments] = safeStringify(input);
     }
@@ -530,7 +530,7 @@ export class GenAiInstrumentation implements Instrumentation {
    * correlated to the span via the active context (EVENT_ONLY /
    * SPAN_AND_EVENT).
    */
-  private writeContent(span: Span, content: Attributes): void {
+  private writeContent(span: Span, content: Record<string, string>): void {
     if (this.captureOnSpan) span.setAttributes(content);
     if (this.captureOnEvent) {
       this.otelLogger.emit({

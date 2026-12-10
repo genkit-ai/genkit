@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-import { MistralGoogleCloud } from '@mistralai/mistralai-gcp';
+import { MistralGCP } from '@mistralai/mistralai-gcp';
 import {
   ChatCompletionChoiceFinishReason,
-  ToolTypes,
   type AssistantMessage,
   type ChatCompletionRequest,
   type ChatCompletionResponse,
@@ -214,16 +213,16 @@ export function defineModel(
 }
 
 function createClientFactory(projectId: string) {
-  const clients: Record<string, MistralGoogleCloud> = {};
+  const clients: Record<string, MistralGCP> = {};
 
-  return (region: string): MistralGoogleCloud => {
+  return (region: string): MistralGCP => {
     if (!region) {
       throw new Error('Region is required to create Mistral client');
     }
 
     try {
       if (!clients[region]) {
-        clients[region] = new MistralGoogleCloud({
+        clients[region] = new MistralGCP({
           region,
           projectId,
         });
@@ -292,7 +291,7 @@ export function toMistralRequest(
         toolCalls: [
           {
             id: toolRequest.toolRequest.ref,
-            type: ToolTypes.Function,
+            type: 'function',
             function: {
               name: functionCall.name,
               arguments: functionCall.arguments,

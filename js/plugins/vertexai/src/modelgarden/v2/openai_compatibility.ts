@@ -272,7 +272,7 @@ export function fromOpenAiToolCall(
   toolCall:
     ChatCompletionMessageToolCall | ChatCompletionChunk.Choice.Delta.ToolCall
 ): ToolRequestPart {
-  if (!toolCall.function) {
+  if (!('function' in toolCall) || !toolCall.function) {
     throw Error(
       `Unexpected openAI chunk choice. tool_calls was provided but one or more tool_calls is missing.`
     );
@@ -411,7 +411,7 @@ export function defineOpenaiCompatibleModel<
       const client = await clientFactory(request);
       const body = toRequestBody(model, request);
       if (streamingRequested) {
-        const stream = client.beta.chat.completions.stream({
+        const stream = client.chat.completions.stream({
           ...body,
           stream: true,
         });

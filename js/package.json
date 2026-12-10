@@ -21,18 +21,18 @@
     "typedoc-html": "typedoc --sortEntryPoints false --options typedoc.json"
   },
   "devDependencies": {
-    "only-allow": "^1.2.1",
-    "tsx": "^4.20.3",
-    "typedoc": "^0.28.17",
+    "only-allow": "^1.2.2",
+    "tsx": "^4.23.15",
+    "typedoc": "^0.28.20",
     "typedoc-github-theme": "^0.4.0",
-    "typedoc-plugin-markdown": "^4.10.0",
+    "typedoc-plugin-markdown": "^4.14.1",
     "typedoc-plugin-zod": "^1.4.3",
     "typescript": "^5.9.3"
   },
   "pnpm": {
     "overrides": {
       "cross-spawn": "^7.0.5",
-      "undici": "^7.30.0"
+      "undici": "^7.30.2"
     },
     "onlyBuiltDependencies": [
       "@firebase/util",

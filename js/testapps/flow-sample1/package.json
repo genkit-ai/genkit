@@ -16,12 +16,12 @@
   "license": "ISC",
   "dependencies": {
     "@valibot/to-json-schema": "^1.8.0",
-    "arktype": "^2.2.9",
+    "arktype": "^2.2.10",
     "genkit": "workspace:*",
     "valibot": "^1.5.0"
   },
   "devDependencies": {
-    "rimraf": "^6.0.1",
+    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   }
 }

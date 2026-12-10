@@ -40,14 +40,14 @@
   "license": "Apache-2.0",
   "peerDependencies": {
     "genkit": "workspace:^",
-    "@modelcontextprotocol/sdk": "^1.29.0"
+    "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
-    "get-port": "^5.1.0",
-    "express": "^5.1.0",
-    "@types/node": "^22.15.3",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
+    "get-port": "^7.2.0",
+    "express": "^5.3.0",
+    "@types/node": "^22.20.5",
+    "rimraf": "^6.1.4",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "files": [

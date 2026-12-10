@@ -34,19 +34,19 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.90.0",
-    "@anthropic-ai/vertex-sdk": "^0.16.0",
-    "@mistralai/mistralai-gcp": "^1.3.5",
-    "google-auth-library": "^9.14.2",
-    "openai": "^4.52.7"
+    "@anthropic-ai/sdk": "^0.97.1",
+    "@anthropic-ai/vertex-sdk": "^0.16.1",
+    "@mistralai/mistralai-gcp": "^2.1.0",
+    "google-auth-library": "^11.4.0",
+    "openai": "^7.60.0"
   },
   "peerDependencies": {
     "genkit": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.19.2",
+    "@types/node": "^22.20.5",
+    "rimraf": "^6.1.4",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "exports": {

@@ -22,10 +22,10 @@ import {
 } from '@opentelemetry/api';
 import {
   AlwaysOffSampler,
-  BasicTracerProvider,
   InMemorySpanExporter,
+  TracerProvider,
   type ReadableSpan,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import * as assert from 'assert';
 import type {
   GenkitSpanContext,
@@ -585,7 +585,7 @@ describe('GenAiInstrumentation', () => {
   });
 
   it('does not warn when the SDK is registered but samples the span out', async () => {
-    const sampledOut = new BasicTracerProvider({
+    const sampledOut = new TracerProvider({
       sampler: new AlwaysOffSampler(),
     }).getTracer('test');
     const inst = new GenAiInstrumentation({ tracer: sampledOut });

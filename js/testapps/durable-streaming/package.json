@@ -16,11 +16,11 @@
   "license": "ISC",
   "dependencies": {
     "@genkit-ai/firebase": "workspace:*",
-    "firebase-admin": "^13.8.0",
+    "firebase-admin": "^14.6.0",
     "genkit": "workspace:*"
   },
   "devDependencies": {
-    "rimraf": "^6.0.1",
+    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   }
 }
