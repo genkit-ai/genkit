@@ -17,7 +17,7 @@ plugin and core module to ensure there are no CommonJS/ESM interop issues.
 | `@genkit-ai/google-cloud` | Google Cloud telemetry |
 | `genkit/http`, `genkit/beta/http`, `genkit/http/node` | HTTP handlers, router, Node server |
 | `@genkit-ai/mcp` | MCP client/server/host |
-| `@genkit-ai/compat-oai` | OpenAI-compatible (OpenAI, DeepSeek, xAI) |
+| `@genkit-ai/openai` | OpenAI-compatible (OpenAI, DeepSeek, xAI) |
 | `genkitx-ollama` | Ollama |
 
 ## Setup

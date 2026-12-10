@@ -578,15 +578,15 @@ importers:
       '@genkit-ai/anthropic':
         specifier: workspace:*
         version: link:../../plugins/anthropic
-      '@genkit-ai/compat-oai':
-        specifier: workspace:*
-        version: link:../../plugins/compat-oai
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
       '@genkit-ai/middleware':
         specifier: workspace:*
         version: link:../../plugins/middleware
+      '@genkit-ai/openai':
+        specifier: workspace:*
+        version: link:../../plugins/compat-oai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -766,9 +766,6 @@ importers:
 
   testapps/cjs:
     dependencies:
-      '@genkit-ai/compat-oai':
-        specifier: workspace:*
-        version: link:../../plugins/compat-oai
       '@genkit-ai/firebase':
         specifier: workspace:*
         version: link:../../plugins/firebase
@@ -781,6 +778,9 @@ importers:
       '@genkit-ai/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
+      '@genkit-ai/openai':
+        specifier: workspace:*
+        version: link:../../plugins/compat-oai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -806,7 +806,7 @@ importers:
 
   testapps/compat-oai:
     dependencies:
-      '@genkit-ai/compat-oai':
+      '@genkit-ai/openai':
         specifier: workspace:*
         version: link:../../plugins/compat-oai
       dotenv:
@@ -934,9 +934,6 @@ importers:
 
   testapps/esm:
     dependencies:
-      '@genkit-ai/compat-oai':
-        specifier: workspace:*
-        version: link:../../plugins/compat-oai
       '@genkit-ai/firebase':
         specifier: workspace:*
         version: link:../../plugins/firebase
@@ -949,6 +946,9 @@ importers:
       '@genkit-ai/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
+      '@genkit-ai/openai':
+        specifier: workspace:*
+        version: link:../../plugins/compat-oai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai
@@ -1186,12 +1186,12 @@ importers:
 
   testapps/model-tester:
     dependencies:
-      '@genkit-ai/compat-oai':
-        specifier: workspace:*
-        version: link:../../plugins/compat-oai
       '@genkit-ai/google-genai':
         specifier: workspace:*
         version: link:../../plugins/google-genai
+      '@genkit-ai/openai':
+        specifier: workspace:*
+        version: link:../../plugins/compat-oai
       '@genkit-ai/vertexai':
         specifier: workspace:*
         version: link:../../plugins/vertexai

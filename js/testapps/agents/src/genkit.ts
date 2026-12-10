@@ -15,8 +15,8 @@
  */
 
 import { anthropic } from '@genkit-ai/anthropic';
-import { openAICompatible } from '@genkit-ai/compat-oai';
 import { googleAI } from '@genkit-ai/google-genai';
+import { openAICompatible } from '@genkit-ai/openai';
 import { vertexModelGarden } from '@genkit-ai/vertexai/modelgarden';
 import type { ModelArgument } from 'genkit';
 import { genkit } from 'genkit/beta';

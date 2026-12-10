@@ -405,7 +405,7 @@ const embedder = ((
  *
  * Example:
  * ```
- * import { openAI } from '@genkit-ai/compat-oai/openai';
+ * import { openAI } from '@genkit-ai/openai/openai';
  *
  * export default configureGenkit({
  *  plugins: [
