@@ -19,6 +19,7 @@ import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import type {
   GenerateRequest,
   GenerateResponseData,
+  GenkitSchema,
   ModelReference,
   StreamingCallback,
 } from 'genkit';
@@ -61,8 +62,9 @@ function parseRetryAfterMs(value: string): number | undefined {
 type ConfigSchemaType = AnthropicConfigSchemaType;
 
 /**
- * Model info for model names that are not in KNOWN_MODELS. Output is text
- * only, so Genkit puts any output schema into the prompt as instructions.
+ * Model info for model names that are not in KNOWN_MODELS. Output defaults to
+ * text; pass `use: [simulateConstrainedGeneration()]` to simulate constrained
+ * JSON output in the prompt when a model does not support it natively.
  */
 export const GENERIC_MODEL_INFO: ModelInfo = {
   supports: {
@@ -137,7 +139,7 @@ export function listKnownModels(
  * @param configSchema The config schema for this model (used for type inference).
  * @returns The runner that Genkit will call when the model is invoked.
  */
-export function claudeRunner<TConfigSchema extends z.ZodTypeAny>(
+export function claudeRunner<TConfigSchema extends GenkitSchema>(
   params: ClaudeRunnerParams,
   configSchema: TConfigSchema
 ) {

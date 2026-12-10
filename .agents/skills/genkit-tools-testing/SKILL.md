@@ -19,6 +19,4 @@ description: Guide for writing and reviewing Vitest unit tests (*.test.ts) in ge
 ## 2. File Layout & Shared Fixtures
 
 - **Mirror `src/` in `tests/`**: Place tests in `tests/<subpath>/<name>.test.ts` (kebab-case) mirroring `src/<subpath>/<name>.ts`.
-- **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides) and large fixture constants outside `*.test.ts` rather than embedding verbose inline objects — whether shared across files or repeated within a single suite:
-  - Use a sibling `mock_data.ts` for fixtures and builders scoped to a single test directory.
-  - Use `tests/utils/<name>.ts` (or `tests/utils.ts` in small packages) for builders and helpers shared across multiple test directories.
+- **Keep fixtures separate from test suites**: Put reusable builders (with sensible defaults + partial overrides), test helpers, and large fixture constants in `tests/fixtures/<domain>.ts` (nesting under `tests/fixtures/<domain>/` only if a single domain grows large) rather than embedding verbose inline objects in `*.test.ts`.

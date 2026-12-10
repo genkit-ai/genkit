@@ -93,7 +93,8 @@ Each sample runs with `go run .`. Start with the `basic-*` set: together they co
 | [basic‑structured](samples/basic-structured/main.go) | Typed JSON output with `GenerateData` and `GenerateDataStream` |
 | [basic‑formats](samples/basic-formats/main.go) | Output formats and how each one streams |
 | [basic‑decisions](samples/basic-decisions/main.go) | Typed decisions with calibrated probabilities from Gemini Decision 1 |
-| [basic‑media](samples/basic-media) | Image input, image generation and editing, and video generation |
+| [basic‑media](samples/basic-media) | Image input, image generation and editing |
+| [basic‑video](samples/basic-video) | Video generation with Veo on Vertex AI, polled as a background model |
 | [basic‑prompts](samples/basic-prompts) | Handlebars templates, `.prompt` files, partials, and helpers |
 | [basic‑prompt‑content](samples/basic-prompt-content/main.go) | Prompt content built in Go from your data |
 | [basic‑tools](samples/basic-tools/main.go) | A tool that streams progress and attaches a chart |

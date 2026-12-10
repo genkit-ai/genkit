@@ -16,15 +16,7 @@
 
 import { vertexAI } from '@genkit-ai/google-genai';
 import * as fs from 'fs';
-import {
-  Document,
-  genkit,
-  MessageData,
-  Operation,
-  Part,
-  StreamingCallback,
-  z,
-} from 'genkit';
+import { Document, genkit, MessageData, z } from 'genkit';
 import wav from 'wav';
 import { RpgCharacterSchema } from './types';
 
@@ -252,7 +244,7 @@ ai.defineFlow(
 // flows use 360p to keep them fast; see videoFormat for other sizes.
 ai.defineFlow('omni-text-to-video', async () => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     prompt:
       'A paper boat floating down a rain-filled gutter, continuous shot, with the sound of rain.',
     config: {
@@ -270,7 +262,7 @@ ai.defineFlow('omni-image-to-video', async () => {
   // A living room with a grey sofa in front of sheer white curtains.
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         media: {
@@ -300,7 +292,7 @@ ai.defineFlow('omni-image-to-video', async () => {
 ai.defineFlow('omni-edit-video', async () => {
   const config = { store: true, videoFormat: { resolution: '360p' } };
   const original = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     prompt: 'A woman playing violin outdoors.',
     config,
   });
@@ -309,7 +301,7 @@ ai.defineFlow('omni-edit-video', async () => {
   }
 
   const edited = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.1-flash-preview'),
+    model: vertexAI.model('gemini-omni-1.2-flash'),
     messages: [
       ...original.messages,
       {
@@ -328,8 +320,8 @@ ai.defineFlow('omni-edit-video', async () => {
   return { original: original.media, edited: edited.media };
 });
 
-// The other Omni model: fast, conversational video generation. It only
-// supports 720p (the default); other resolutions return a 400.
+// An older Omni model, still served (no shutdown date). It only supports
+// 720p (the default); other resolutions return a 400.
 ai.defineFlow('omni-flash', async () => {
   const { media } = await ai.generate({
     model: vertexAI.model('gemini-omni-flash-preview'),
@@ -428,8 +420,8 @@ ai.defineFlow('agentic-video-understanding', async () => {
   return { text, toolUseTokens: usage.custom?.toolUseTokens };
 });
 
-// Safety settings are supported on the platform (unlike the Gemini API's
-// Interactions API). The plugin sends them in the Interactions format.
+// Safety settings on an Interactions model. The plugin sends them in the
+// Interactions format.
 ai.defineFlow('safety-settings', async () => {
   const { text, finishReason } = await ai.generate({
     model: vertexAI.model('gemini-3.8-flash'),
@@ -472,16 +464,17 @@ ai.defineFlow('paygo', async () => {
   return response;
 });
 
-// thinkingLevel config
+// Gemini 4 thinkingLevel config. gemini-4-hydrogen (like gemini-4-neon)
+// supports XHIGH as well; Gemini 4 models don't support MINIMAL.
 ai.defineFlow(
   {
     name: 'thinking-level',
-    inputSchema: z.enum(['LOW', 'MEDIUM', 'HIGH']).default('LOW'),
+    inputSchema: z.enum(['LOW', 'MEDIUM', 'HIGH', 'XHIGH']).default('XHIGH'),
     outputSchema: z.any(),
   },
   async (level) => {
     const { text } = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: vertexAI.model('gemini-4-hydrogen'),
       prompt: [
         'Alice, Bob, and Carol each live in a different house on the ',
         'same street: red, green, and blue. The person who lives in the red house ',
@@ -951,26 +944,12 @@ ai.defineFlow('image-generation-text-rendering', async (_) => {
   return media;
 });
 
-async function waitForOperation(
-  operation?: Operation,
-  sendChunk?: StreamingCallback<any>
-) {
-  if (!operation) {
-    throw new Error('Expected the model to return an operation');
-  }
-
-  while (!operation.done) {
-    sendChunk?.('check status of operation ' + operation.id);
-    operation = await ai.checkOperation(operation);
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-  }
-
-  if (operation.error) {
-    sendChunk?.('Error: ' + operation.error.message);
-    throw new Error('failed to generate video: ' + operation.error.message);
-  }
-
-  return operation;
+/** Saves a generated video, until the Dev UI can play it. */
+function saveVideo(media: { url: string }) {
+  fs.writeFileSync(
+    'veo-output.mp4',
+    Buffer.from(media.url.split(',')[1], 'base64')
+  );
 }
 
 // Imagen Try-on
@@ -1004,9 +983,10 @@ ai.defineFlow('imagen-try-on', async (_) => {
   return media;
 });
 
-ai.defineFlow('veo-text-prompt', async (_, { sendChunk }) => {
-  let { operation } = await ai.generate({
+ai.defineFlow('veo-text-prompt', async () => {
+  const { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-lite-generate-001'),
+    background: true,
     prompt: [
       {
         text: 'slowly flying over a meadow in full bloom',
@@ -1018,30 +998,28 @@ ai.defineFlow('veo-text-prompt', async (_, { sendChunk }) => {
       personGeneration: 'allow_adult',
     },
   });
-
-  const doneOp = await waitForOperation(operation, sendChunk);
-
-  const mediaPart = doneOp.output?.message?.content.find(
-    (p: Part) => !!p.media
-  );
-  if (!mediaPart) {
-    throw new Error('Failed to find the generated video');
+  if (!operation) {
+    throw new Error('Expected the model to return an operation');
   }
 
-  // Download for now until we have DevUI support for video
-  const videoBuffer = Buffer.from(mediaPart.media.url.split(',')[1], 'base64');
-  fs.writeFileSync('veo-output.mp4', videoBuffer);
-
-  return mediaPart.media;
+  // Polls every 5 seconds until the video is ready. Rejects if the operation
+  // fails or finishes without a video message.
+  const { media } = await operation.wait({ timeoutMs: 10 * 60_000 });
+  if (!media) {
+    throw new Error('Failed to find the generated video');
+  }
+  saveVideo(media);
+  return media;
 });
 
 // An example of using a Veo model to make a static photo move. The photo is
 // AI generated (Veo's safety filter blocks photos of real people).
-ai.defineFlow('veo-photo-move', async (_, { sendChunk }) => {
+ai.defineFlow('veo-photo-move', async () => {
   const startingImage = fs.readFileSync('woman.png', { encoding: 'base64' });
 
-  let { operation } = await ai.generate({
+  const { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-generate-001'),
+    background: true,
     prompt: [
       {
         text: 'make the subject in the photo move',
@@ -1059,45 +1037,42 @@ ai.defineFlow('veo-photo-move', async (_, { sendChunk }) => {
       personGeneration: 'allow_adult',
     },
   });
-
-  const doneOp = await waitForOperation(operation, sendChunk);
-
-  const mediaPart = doneOp.output?.message?.content.find(
-    (p: Part) => !!p.media
-  );
-  if (!mediaPart) {
-    throw new Error('Failed to find the generated video');
+  if (!operation) {
+    throw new Error('Expected the model to return an operation');
   }
 
-  // Download for now until we have DevUI support for video
-  const videoBuffer = Buffer.from(mediaPart.media.url.split(',')[1], 'base64');
-  fs.writeFileSync('veo-output.mp4', videoBuffer);
-
-  return mediaPart.media;
+  const { media } = await operation.wait({ timeoutMs: 10 * 60_000 });
+  if (!media) {
+    throw new Error('Failed to find the generated video');
+  }
+  saveVideo(media);
+  return media;
 });
 
 // An example of overriding the region used by a Veo background model at
-// call time via config overrides, rather than relying on the
-// plugin-configured location ('global', from the plugin init above). This
-// is useful when per-request routing (e.g. picking a region closer to the
-// caller, or a region where a specific model is available) should override
-// the plugin-wide default. Because Veo is a background model, the same
-// context must be supplied on both the initial ai.generate() call and every
-// subsequent ai.checkOperation() call.
+// call time, rather than relying on the plugin-configured location
+// ('global', from the plugin init above). This is useful when per-request
+// routing (e.g. picking a region closer to the caller, or a region where a
+// specific model is available) should override the plugin-wide default.
+//
+// The operation handle remembers the context and config of the generate()
+// call, so every check (and wait()) goes to the same region. A per-call
+// `config` on check()/wait()/cancel() would still override it.
 //
 // Note: apiKey overrides can't be demonstrated with Veo on Vertex AI
 // because (a) standard (non-Express) Vertex AI mode authenticates via
 // Application Default Credentials, not an apiKey (apiKey there is only a
 // supplementary header, never a replacement for the Bearer token), and
-// (b) Vertex AI Express mode -- which *does* use an apiKey for auth --
-// does not support Veo's predictLongRunning/fetchPredictOperation methods
-// at all. Overriding location is a good stand-in to demonstrate the same
+// (b) Vertex AI Express mode, which *does* use an apiKey for auth, does not
+// support Veo's predictLongRunning/fetchPredictOperation methods at all.
+// Overriding location is a good stand-in to demonstrate the same
 // context-override mechanism working end-to-end.
 ai.defineFlow('veo-photo-move-location-override', async (_, { sendChunk }) => {
   const startingImage = fs.readFileSync('woman.png', { encoding: 'base64' });
 
   let { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-generate-001'),
+    background: true,
     prompt: [
       {
         text: 'make the subject in the photo move',
@@ -1116,52 +1091,42 @@ ai.defineFlow('veo-photo-move-location-override', async (_, { sendChunk }) => {
     },
     // The plugin is initialized with location: 'global' above; override it
     // to 'us-central1' here to prove the override takes effect. On
-    // generate(), config overrides ride in context.config.
+    // generate(), connection overrides can also ride in context.config.
     context: {
       config: {
         location: 'us-central1',
       },
     },
   });
-
   if (!operation) {
     throw new Error('Expected the model to return an operation');
   }
 
+  // Manual polling, to report progress. check() returns a new snapshot and
+  // reuses the us-central1 override.
   while (!operation.done) {
     sendChunk('check status of operation ' + operation.id);
-    // On checkOperation(), config overrides go in the top-level `config`.
-    operation = await ai.checkOperation(operation, {
-      config: { location: 'us-central1' },
-    });
     await new Promise((resolve) => setTimeout(resolve, 5000));
+    operation = await operation.check();
   }
 
-  if (operation.error) {
-    sendChunk('Error: ' + operation.error.message);
-    throw new Error('failed to generate video: ' + operation.error.message);
-  }
-
-  const mediaPart = operation.output?.message?.content.find(
-    (p: Part) => !!p.media
-  );
-  if (!mediaPart) {
+  // wait() on a done snapshot returns at once, with the same checks as
+  // generate(): it throws if the operation failed or has no message.
+  const { media } = await operation.wait();
+  if (!media) {
     throw new Error('Failed to find the generated video');
   }
-
-  // Download for now until we have DevUI support for video
-  const videoBuffer = Buffer.from(mediaPart.media.url.split(',')[1], 'base64');
-  fs.writeFileSync('veo-output.mp4', videoBuffer);
-
-  return mediaPart.media;
+  saveVideo(media);
+  return media;
 });
 
-ai.defineFlow('veo-reference-images', async (_, { sendChunk }) => {
+ai.defineFlow('veo-reference-images', async () => {
   const roomImage = fs.readFileSync('my_room.png', { encoding: 'base64' });
   const palmImage = fs.readFileSync('palm_tree.png', { encoding: 'base64' });
 
-  let { operation } = await ai.generate({
+  const { operation } = await ai.generate({
     model: vertexAI.model('veo-3.1-generate-001'),
+    background: true,
     config: { location: 'us-central1' },
     prompt: [
       {
@@ -1189,21 +1154,16 @@ ai.defineFlow('veo-reference-images', async (_, { sendChunk }) => {
       },
     ],
   });
-
-  const doneOp = await waitForOperation(operation, sendChunk);
-
-  const mediaPart = doneOp.output?.message?.content.find(
-    (p: Part) => !!p.media
-  );
-  if (!mediaPart) {
-    throw new Error('Failed to find the generated video');
+  if (!operation) {
+    throw new Error('Expected the model to return an operation');
   }
 
-  // Download for now until we have DevUI support for video
-  const videoBuffer = Buffer.from(mediaPart.media.url.split(',')[1], 'base64');
-  fs.writeFileSync('veo-output.mp4', videoBuffer);
-
-  return mediaPart.media;
+  const { media } = await operation.wait({ timeoutMs: 10 * 60_000 });
+  if (!media) {
+    throw new Error('Failed to find the generated video');
+  }
+  saveVideo(media);
+  return media;
 });
 
 // Music generation with Lyria
@@ -1238,59 +1198,55 @@ ai.defineFlow('lyria-3-music-generation', async () => {
   return response;
 });
 
-// Polls a background operation (Deep Research) until it's done. Research
-// takes several minutes, so this polls every 20 s.
-async function waitForResearch(
-  operation?: Operation,
-  sendChunk?: StreamingCallback<any>
-) {
-  if (!operation) {
-    throw new Error('Expected the model to return an operation');
-  }
-  while (!operation.done) {
-    sendChunk?.('check status of operation ' + operation.id);
-    await new Promise((resolve) => setTimeout(resolve, 20000));
-    operation = await ai.checkOperation(operation);
-  }
-  if (operation.error) {
-    throw new Error('Deep Research failed: ' + operation.error.message);
-  }
-  return operation;
-}
-
-// Deep Research is a background model: ai.generate() returns an operation to
-// poll with ai.checkOperation(). It runs on the global location.
-ai.defineFlow('deep-research', async (_, { sendChunk }) => {
+// Deep Research is a background model: ai.generate() returns an operation
+// handle, and wait() polls it until the research is done. Research takes
+// several minutes, so this polls every 20 s.
+ai.defineFlow('deep-research', async () => {
   const { operation } = await ai.generate({
     model: vertexAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       'Compare TCP and UDP in a short markdown table (reliability, connection type, speed).',
     config: { thinkingSummaries: 'AUTO' },
   });
-  const done = await waitForResearch(operation, sendChunk);
-  return done.output?.message?.content;
+  if (!operation) {
+    throw new Error('Expected the model to return an operation');
+  }
+  const response = await operation.wait({
+    intervalMs: 20_000,
+    timeoutMs: 60 * 60_000,
+  });
+  return response.message?.content;
 });
 
 // Enterprise Web Search instead of Google Search (web data with additional
 // compliance controls). Any tool given replaces the default tools.
-ai.defineFlow('deep-research-enterprise-search', async (_, { sendChunk }) => {
+ai.defineFlow('deep-research-enterprise-search', async () => {
   const { operation } = await ai.generate({
     model: vertexAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt:
       "Summarize this week's most important AI announcements in 5 bullets.",
     config: {
       tools: [{ googleSearch: { searchTypes: ['enterpriseWebSearch'] } }],
     },
   });
-  const done = await waitForResearch(operation, sendChunk);
-  return done.output?.message?.content;
+  if (!operation) {
+    throw new Error('Expected the model to return an operation');
+  }
+  const response = await operation.wait({
+    intervalMs: 20_000,
+    timeoutMs: 60 * 60_000,
+  });
+  return response.message?.content;
 });
 
-// Cancelling a running Deep Research task with ai.cancelOperation(). The
-// returned operation is done, with finishReason 'aborted'.
+// Cancelling a running Deep Research task. cancel() returns the resulting
+// snapshot, which is done, with finishReason 'aborted'.
 ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
   const { operation } = await ai.generate({
     model: vertexAI.model('deep-research-preview-04-2026'),
+    background: true,
     prompt: 'Write a detailed history of the TCP protocol.',
   });
   if (!operation) {
@@ -1300,7 +1256,7 @@ ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
   // Give the task a moment to start before cancelling it.
   await new Promise((resolve) => setTimeout(resolve, 5000));
 
-  const cancelled = await ai.cancelOperation(operation);
+  const cancelled = await operation.cancel();
   return {
     id: cancelled.id,
     done: cancelled.done,

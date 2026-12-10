@@ -1,10 +1,9 @@
 {
   "name": "@genkit-ai/firebase",
-  "description": "Genkit AI framework plugin for Firebase including Firestore trace/state store and deployment helpers for Cloud Functions for Firebase.",
+  "description": "Genkit AI framework plugin for Firebase including a Firestore session store, durable streaming, auth context and Data Connect tools.",
   "keywords": [
     "genkit",
     "genkit-plugin",
-    "genkit-tracestore",
     "genkit-statestore",
     "genkit-deploy",
     "genkit-flow",
@@ -13,15 +12,18 @@
     "genai",
     "generative-ai"
   ],
-  "version": "1.44.0",
-  "type": "commonjs",
+  "version": "1.45.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
-    "check": "tsc",
-    "compile": "tsup-node",
+    "check": "tsc --noEmit",
+    "compile": "tsc",
     "build:clean": "rimraf ./lib",
-    "build": "pnpm build:clean && pnpm check && pnpm compile",
-    "build:watch": "tsup-node --watch",
-    "test": "firebase emulators:exec 'jest --verbose' --config tests/emulator/firebase.json"
+    "build": "rimraf ./lib && tsc",
+    "build:watch": "tsc --watch",
+    "test": "firebase emulators:exec 'vitest run' --config tests/emulator/firebase.json"
   },
   "repository": {
     "type": "git",
@@ -34,7 +36,6 @@
     "@genkit-ai/google-cloud": "workspace:^"
   },
   "peerDependencies": {
-    "@google-cloud/firestore": "^7.11.0",
     "firebase": ">=11.5.0",
     "firebase-admin": ">=12.2",
     "genkit": "workspace:^"
@@ -45,104 +46,45 @@
     }
   },
   "devDependencies": {
-    "@jest/globals": "^29.7.0",
-    "@types/jest": "^29.5.12",
-    "@types/node": "^20.11.16",
+    "@types/node": "^22.15.3",
     "firebase": "^11.5.0",
     "firebase-tools": "^13.13.2",
     "genkit": "workspace:*",
-    "jest": "^29.7.0",
     "rimraf": "^6.0.1",
-    "ts-jest": "^29.1.2",
-    "tsup": "^8.3.5",
     "tsx": "^4.19.2",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.0"
   },
+  "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
     ".": {
-      "import": {
-        "types": "./lib/index.d.mts",
-        "default": "./lib/index.mjs"
-      },
-      "require": {
-        "types": "./lib/index.d.ts",
-        "default": "./lib/index.js"
-      },
+      "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
-    "./user_engagement": {
-      "import": {
-        "types": "./lib/user-engagement.d.mts",
-        "default": "./lib/user-engagement.mjs"
-      },
-      "require": {
-        "types": "./lib/user-engagement.d.ts",
-        "default": "./lib/user-engagement.js"
-      },
-      "default": "./lib/user-engagement.js"
-    },
-    "./user-engagement": {
-      "import": {
-        "types": "./lib/user-engagement.d.mts",
-        "default": "./lib/user-engagement.mjs"
-      },
-      "require": {
-        "types": "./lib/user-engagement.d.ts",
-        "default": "./lib/user-engagement.js"
-      },
-      "default": "./lib/user-engagement.js"
-    },
     "./beta/data-connect": {
-      "import": {
-        "types": "./lib/beta/data-connect.d.mts",
-        "default": "./lib/beta/data-connect.mjs"
-      },
-      "require": {
-        "types": "./lib/beta/data-connect.d.ts",
-        "default": "./lib/beta/data-connect.js"
-      },
+      "types": "./lib/beta/data-connect.d.ts",
       "default": "./lib/beta/data-connect.js"
     },
     "./beta": {
-      "import": {
-        "types": "./lib/beta.d.mts",
-        "default": "./lib/beta.mjs"
-      },
-      "require": {
-        "types": "./lib/beta.d.ts",
-        "default": "./lib/beta.js"
-      },
+      "types": "./lib/beta.d.ts",
       "default": "./lib/beta.js"
     },
     "./context": {
-      "import": {
-        "types": "./lib/context.d.mts",
-        "default": "./lib/context.mjs"
-      },
-      "require": {
-        "types": "./lib/context.d.ts",
-        "default": "./lib/context.js"
-      },
+      "types": "./lib/context.d.ts",
       "default": "./lib/context.js"
     }
   },
   "typesVersions": {
     "*": {
-      "user_engagement": [
-        "lib/user-engagement"
-      ],
-      "user-engagement": [
-        "lib/user-engagement"
-      ],
       "beta/data-connect": [
-        "lib/beta/data-connect"
+        "lib/beta/data-connect.d.ts"
       ],
       "beta": [
-        "lib/beta"
+        "lib/beta.d.ts"
       ],
       "context": [
-        "lib/context"
+        "lib/context.d.ts"
       ]
     }
   },

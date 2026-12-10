@@ -89,7 +89,7 @@ export const recommendPrompt = ai.definePrompt({
 /**
  * A flow with real logic worth testing: it asks the model (via the prompt)
  * for a structured recommendation, validates it, and derives `withinBudget`
- * itself — that derivation, not the model, is what the tests pin down.
+ * itself. That derivation, not the model, is what the tests pin down.
  */
 export const recommendDish = ai.defineFlow(
   {
@@ -98,9 +98,13 @@ export const recommendDish = ai.defineFlow(
     outputSchema: DishResultSchema,
   },
   async (input) => {
-    const { output } = await recommendPrompt(input, {
-      output: { schema: RecommendationSchema },
-    });
+    // A failed generation comes back on `error` rather than rejecting;
+    // throwIfError() turns it into a thrown error.
+    const { output } = (
+      await recommendPrompt(input, {
+        output: { schema: RecommendationSchema },
+      })
+    ).throwIfError();
     if (!output) {
       throw new Error('Model did not return a structured recommendation.');
     }
@@ -134,7 +138,7 @@ export const streamRecommendation = ai.defineFlow(
     for await (const chunk of stream) {
       sendChunk(chunk.text);
     }
-    return (await response).text;
+    return (await response).throwIfError().text;
   }
 );
 

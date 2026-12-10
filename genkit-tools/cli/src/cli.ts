@@ -31,25 +31,15 @@ import { Option, program } from 'commander';
 import { config } from './commands/config.js';
 import { devTestModel } from './commands/dev-test-model.js';
 import { docsList, docsRead, docsSearch } from './commands/docs.js';
-import { evalExtractData } from './commands/eval-extract-data.js';
-import { evalFlow } from './commands/eval-flow.js';
-import { evalRun } from './commands/eval-run.js';
 import { flowBatchRun } from './commands/flow-batch-run.js';
 import { flowRun } from './commands/flow-run.js';
-import { initAiTools } from './commands/init-ai-tools.js';
 import { logList } from './commands/log-list.js';
 import { mcp } from './commands/mcp.js';
 import { getPluginCommands, getPluginSubCommand } from './commands/plugins.js';
-import {
-  SERVER_HARNESS_COMMAND,
-  serverHarness,
-} from './commands/server-harness.js';
 import { startFlutter } from './commands/start-flutter.js';
 import { start } from './commands/start.js';
 import { traceGet } from './commands/trace-get.js';
 import { traceList } from './commands/trace-list.js';
-import { uiStart } from './commands/ui-start.js';
-import { uiStop } from './commands/ui-stop.js';
 import { warnIfLegacyGenkitContext } from './utils/legacy-context-warning.js';
 import { parseCliLogLevel } from './utils/option-parsers.js';
 import { isInteractive, isStderrTTY, writeStderr } from './utils/output.js';
@@ -64,14 +54,8 @@ import { version } from './utils/version.js';
  * exports a Command constant, then add it to the list below
  */
 const commands: Command[] = [
-  uiStart,
-  uiStop,
   flowRun,
   flowBatchRun,
-  evalExtractData,
-  evalRun,
-  evalFlow,
-  initAiTools,
   config,
   start,
   startFlutter,
@@ -126,8 +110,7 @@ export async function startCLI(): Promise<void> {
       if (
         isInteractive() &&
         commandName !== 'config' &&
-        commandName !== 'mcp' &&
-        actionCommand.name() !== SERVER_HARNESS_COMMAND
+        commandName !== 'mcp'
       ) {
         await notifyAnalyticsIfFirstRun(projectRuntime);
       }
@@ -135,10 +118,8 @@ export async function startCLI(): Promise<void> {
       if (
         isStderrTTY() &&
         !process.argv.includes('--non-interactive') &&
-        process.argv[2] !== SERVER_HARNESS_COMMAND &&
         commandName !== 'mcp' &&
-        commandName !== 'config' &&
-        commandName !== 'init:ai-tools'
+        commandName !== 'config'
       ) {
         try {
           await warnIfLegacyGenkitContext(projectRoot);
@@ -181,17 +162,8 @@ export async function startCLI(): Promise<void> {
     }
   }
 
-  // When running as a spawned UI server process, argv[1] will be '__server-harness'
-  // instead of a normal command. This allows the same binary to serve both CLI and server roles.
-  if (process.argv[2] === SERVER_HARNESS_COMMAND) {
-    program.addCommand(serverHarness);
-  }
-
-  const deprecatedCommands = new Set([uiStart, uiStop, initAiTools]);
   for (const command of commands) {
-    program.addCommand(command, {
-      hidden: deprecatedCommands.has(command),
-    });
+    program.addCommand(command);
   }
   for (const command of await getPluginCommands()) program.addCommand(command);
 

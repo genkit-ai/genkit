@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { BetaMessageStream } from '@anthropic-ai/sdk/lib/BetaMessageStream.js';
+import { BetaMessageStream } from '@anthropic-ai/sdk/lib/BetaMessageStream';
 import type {
   BetaContentBlock,
   BetaImageBlockParam,
@@ -97,7 +97,8 @@ interface BetaRunnerTypes extends RunnerTypes {
   StreamingRequestBody: BetaMessageCreateParamsStreaming;
   Tool: BetaTool;
   MessageParam: BetaMessageParam;
-  ToolResponseContent: BetaTextBlockParam | BetaImageBlockParam;
+  ToolResponseContent:
+    BetaTextBlockParam | BetaImageBlockParam | BetaRequestDocumentBlock;
   ContentBlockParam:
     | BetaTextBlockParam
     | BetaImageBlockParam
@@ -245,7 +246,7 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
       const betaResult: BetaToolResultBlockParam = {
         type: 'tool_result',
         tool_use_id: part.toolResponse.ref,
-        content: [this.toAnthropicToolResponseContent(part)],
+        content: this.toAnthropicToolResultContent(part),
       };
       return betaResult;
     }
@@ -412,7 +413,6 @@ export class BetaRunner extends BaseRunner<BetaRunnerTypes> {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
       },
-      custom: message,
       raw: message,
     };
   }

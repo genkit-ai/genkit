@@ -33,6 +33,7 @@ import {
   checkServerHealth,
   findRuntimesDir,
   findServersDir,
+  isRecord,
   isValidDevToolsInfo,
   projectNameFromGenkitFilePath,
   removeToolsInfoFile,
@@ -120,9 +121,9 @@ export abstract class BaseRuntimeManager {
   ): Promise<Record<string, Action>>;
   abstract runAction(
     input: apis.RunActionRequest,
-    streamingCallback?: StreamingCallback<any>,
+    streamingCallback?: StreamingCallback<unknown>,
     onTraceId?: (traceId: string) => void,
-    inputStream?: AsyncIterable<any>
+    inputStream?: AsyncIterable<unknown>
   ): Promise<RunActionResponse>;
   abstract cancelAction(input: {
     traceId: string;
@@ -236,7 +237,7 @@ export abstract class BaseRuntimeManager {
    */
   async streamTrace(
     input: apis.StreamTraceRequest,
-    streamingCallback: StreamingCallback<any>
+    streamingCallback: StreamingCallback<unknown>
   ): Promise<void> {
     const { traceId } = input;
 
@@ -286,7 +287,7 @@ export abstract class BaseRuntimeManager {
             const parsed = JSON.parse(jsonData);
             streamingCallback(parsed);
           } catch (err) {
-            logger.error(`Error parsing stream data: ${err}`);
+            logger.error(`Error parsing stream data: ${String(err)}`);
           }
         }
       });
@@ -327,15 +328,19 @@ export abstract class BaseRuntimeManager {
 
     if (error.response) {
       // we got a non-200 response; copy the payload and rethrow
+      const responseData = error.response.data as {
+        message?: string;
+        traceId?: string;
+      };
       newError.data = error.response.data as GenkitError;
-      newError.stack = (error.response?.data as any).message;
-      if ((error.response?.data as any).message) {
+      newError.stack = responseData.message;
+      if (responseData.message) {
         newError.data.data = {
           ...newError.data.data,
           genkitErrorMessage: message,
           genkitErrorDetails: {
-            stack: (error.response?.data as any).message,
-            traceId: (error.response?.data as any).traceId,
+            stack: responseData.message,
+            traceId: responseData.traceId ?? '',
           },
         };
       }
@@ -542,9 +547,9 @@ export class RuntimeManager extends BaseRuntimeManager {
       if ((err as AxiosError).response?.status === 404) {
         return {};
       } else if ((err as AxiosError).response?.status === 400) {
-        throw new GenkitToolsError(
-          `Bad request: ${(err as AxiosError).response?.data}`
-        );
+        const data = (err as AxiosError).response?.data;
+        const message = typeof data === 'string' ? data : JSON.stringify(data);
+        throw new GenkitToolsError(`Bad request: ${message}`);
       }
       this.httpErrorHandler(err as AxiosError, 'Error listing values.');
     }
@@ -555,9 +560,9 @@ export class RuntimeManager extends BaseRuntimeManager {
    */
   async runAction(
     input: apis.RunActionRequest,
-    streamingCallback?: StreamingCallback<any>,
+    streamingCallback?: StreamingCallback<unknown>,
     onTraceId?: (traceId: string) => void,
-    _inputStream?: AsyncIterable<any>
+    _inputStream?: AsyncIterable<unknown>
   ): Promise<RunActionResponse> {
     const runtime = input.runtimeId
       ? this.getRuntimeById(input.runtimeId)
@@ -612,7 +617,7 @@ export class RuntimeManager extends BaseRuntimeManager {
               buffer.indexOf(STREAM_DELIMITER) + STREAM_DELIMITER.length
             );
           } catch (err) {
-            logger.error(`Bad stream: ${err}`);
+            logger.error(`Bad stream: ${String(err)}`);
             break;
           }
         }
@@ -632,7 +637,7 @@ export class RuntimeManager extends BaseRuntimeManager {
           // massage the error into a shape dev ui expects
           err.data = {
             ...parsedBuffer.error,
-            stack: (parsedBuffer.error?.details as any).stack,
+            stack: parsedBuffer.error?.details?.stack,
             data: {
               genkitErrorMessage: parsedBuffer.error?.message,
               genkitErrorDetails: parsedBuffer.error?.details,
@@ -691,7 +696,7 @@ export class RuntimeManager extends BaseRuntimeManager {
               // massage the error into a shape dev ui expects
               err.data = {
                 ...responseData.error,
-                stack: (responseData.error?.details as any).stack,
+                stack: responseData.error?.details?.stack,
                 data: {
                   genkitErrorMessage: responseData.error?.message,
                   genkitErrorDetails: responseData.error?.details,
@@ -712,7 +717,9 @@ export class RuntimeManager extends BaseRuntimeManager {
             }
             resolve(parsed);
           } catch (err) {
-            reject(new GenkitToolsError(`Failed to parse response: ${err}`));
+            reject(
+              new GenkitToolsError(`Failed to parse response: ${String(err)}`)
+            );
           }
         });
 
@@ -761,8 +768,8 @@ export class RuntimeManager extends BaseRuntimeManager {
         );
         error.data = {
           message: 'Action not found or already completed',
-        } as any;
-        (error.data as any).statusCode = 404;
+        };
+        (error.data as { statusCode?: number }).statusCode = 404;
         throw error;
       }
       this.httpErrorHandler(axiosError);
@@ -787,7 +794,7 @@ export class RuntimeManager extends BaseRuntimeManager {
         logger.error(unauthorizedMessage(runtime));
         return;
       }
-      logger.error(`Failed to notify runtime ${runtime.id}: ${error}`);
+      logger.error(`Failed to notify runtime ${runtime.id}: ${String(error)}`);
     }
   }
 
@@ -941,14 +948,13 @@ export class RuntimeManager extends BaseRuntimeManager {
             runtimeInfo.id
           )
         ) {
-          if (
-            runtimeInfo.reflectionApiSpecVersion !==
-            GENKIT_REFLECTION_API_SPEC_VERSION
-          ) {
+          // Compared by value: Dart runtimes write the version as a string
+          // ("1"), which a strict comparison would report as a newer spec.
+          const specVersion = Number(runtimeInfo.reflectionApiSpecVersion);
+          if (specVersion !== GENKIT_REFLECTION_API_SPEC_VERSION) {
             if (
-              !runtimeInfo.reflectionApiSpecVersion ||
-              runtimeInfo.reflectionApiSpecVersion <
-                GENKIT_REFLECTION_API_SPEC_VERSION
+              !specVersion ||
+              specVersion < GENKIT_REFLECTION_API_SPEC_VERSION
             ) {
               logger.warn(
                 'Genkit CLI is newer than runtime library. Some feature may not be supported. ' +
@@ -1020,10 +1026,13 @@ export class RuntimeManager extends BaseRuntimeManager {
     if (
       error.response &&
       error.config?.responseType === 'stream' &&
-      (error.response.data as any).on
+      typeof (error.response.data as NodeJS.ReadableStream | undefined)?.on ===
+        'function'
     ) {
       try {
-        const body = await this.streamToString(error.response.data);
+        const body = await this.streamToString(
+          error.response.data as NodeJS.ReadableStream
+        );
         try {
           error.response.data = JSON.parse(body);
         } catch {
@@ -1046,7 +1055,7 @@ export class RuntimeManager extends BaseRuntimeManager {
   /**
    * Helper to convert a stream to string.
    */
-  private streamToString(stream: any): Promise<string> {
+  private streamToString(stream: NodeJS.ReadableStream): Promise<string> {
     return new Promise((resolve, reject) => {
       let buffer = '';
       stream.on('data', (chunk: Buffer) => {
@@ -1086,7 +1095,7 @@ export class RuntimeManager extends BaseRuntimeManager {
       const runtimeFilePath = path.join(runtimesDir, fileName);
       await fs.unlink(runtimeFilePath);
     } catch (error) {
-      logger.debug(`Failed to delete runtime file: ${error}`);
+      logger.debug(`Failed to delete runtime file: ${String(error)}`);
     }
     logger.debug(`Removed unhealthy runtime ${fileName} from manager.`);
   }
@@ -1109,7 +1118,10 @@ function unauthorizedMessage(runtime?: RuntimeInfo): string {
 /**
  * Checks if the runtime file is valid.
  */
-function isValidRuntimeInfo(data: any): data is RuntimeInfo {
+function isValidRuntimeInfo(data: unknown): data is RuntimeInfo {
+  if (!isRecord(data)) {
+    return false;
+  }
   let timestamp = '';
   // runtime filename might come with underscores due OS filename restrictions
   // revert the underscores so the timestamp gets parsed correctly
@@ -1118,8 +1130,6 @@ function isValidRuntimeInfo(data: any): data is RuntimeInfo {
   }
 
   return (
-    typeof data === 'object' &&
-    data !== null &&
     typeof data.id === 'string' &&
     typeof data.pid === 'number' &&
     typeof data.reflectionServerUrl === 'string' &&

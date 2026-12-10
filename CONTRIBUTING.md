@@ -151,34 +151,6 @@ genkit start -- tsx --watch src/index.ts
 
 Point your browser to http://localhost:4000
 
-### Run an evaluation
-
-We'll be using the `pdfQA` flow for our example.
-
-To start, let's make sure we have some context to pull from the vector store.
-
-1. Start the Developer UI
-
-```
-cd js/testapps/evals
-genkit start -- pnpm genkit:dev
-```
-
-2. Click on the `indexPdf` flow in the left nav.
-3. Input paths to pdfs you want to index. There's one checked into the directory:
-
-```
-"./docs/cat-handbook.pdf"
-```
-
-4. Run an evaluation on a sample dataset checked into the testapp
-
-```
-genkit eval:flow pdfQA --input ./data/cat_adoption_questions.json
-```
-
-5. Go to the **Evaluations** tab in the Developer UI to view the evaluation results.
-
 ## Code it
 
 FYI: `js` and `genkit-tools` are in two separate workspaces.
@@ -238,7 +210,7 @@ cd js && pnpm build && pnpm typedoc-html && open api-refs-js/index.html
 
     Examples:
 
-    - `feat(js/ai): add support for custom tool output handlers`
+    - `feat(js/genkit): add support for custom tool output handlers`
     - `fix(go/plugins/googlegenai): default ResponseModalities for image models`
     - `chore(global): update root formatting configuration`
 

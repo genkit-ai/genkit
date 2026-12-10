@@ -106,7 +106,7 @@ const MistralRequestFieldsSchema = z.object({
     .optional()
     .describe('Expected completion, used to speed up the response.'),
   guardrails: z
-    .array(z.record(z.unknown()))
+    .array(z.record(z.string(), z.unknown()))
     .optional()
     .describe("Moderation guardrails, in Mistral's `GuardrailConfig` shape."),
   prompt_cache_key: z
@@ -118,7 +118,7 @@ const MistralRequestFieldsSchema = z.object({
     .optional()
     .describe('The service tier to use for the request.'),
   metadata: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .optional()
     .describe('Metadata to attach to the request.'),
 });
@@ -137,7 +137,6 @@ const MISTRAL_REQUEST_FIELDS = Object.keys(
  */
 export const MistralChatCompletionConfigSchema =
   ChatCompletionCommonConfigSchema.omit({
-    topK: true,
     logProbs: true,
     topLogProbs: true,
   })
@@ -171,7 +170,7 @@ export const MistralChatCompletionConfigSchema =
             'Sent as `reasoning_effort`.'
         ),
     })
-    .merge(MistralRequestFieldsSchema);
+    .extend(MistralRequestFieldsSchema.shape);
 
 /**
  * Builds the parts of the request that differ from OpenAI. Mistral's request

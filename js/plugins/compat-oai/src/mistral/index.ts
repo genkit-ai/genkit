@@ -19,12 +19,13 @@ import {
   embedderActionMetadata,
   EmbedderReference,
   GenkitError,
+  GenkitSchema,
   modelActionMetadata,
   ModelReference,
   z,
 } from 'genkit';
 import type { ModelInfo } from 'genkit/model';
-import { type GenkitPluginV2 } from 'genkit/plugin';
+import { type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import { defineCompatOpenAIEmbedder } from '../embedder.js';
@@ -243,7 +244,9 @@ function createModelCatalog(canList: boolean) {
   return { list, lookupModelInfo };
 }
 
-export function mistralPlugin(options?: MistralPluginOptions): GenkitPluginV2 {
+export function mistralPlugin(
+  options?: MistralPluginOptions
+): GenkitPluginInstance {
   const apiKey = options?.apiKey ?? process.env.MISTRAL_API_KEY;
   // `apiKey: false` means no default key: every request brings its own.
   if (apiKey == null || apiKey === '') {
@@ -283,20 +286,20 @@ export function mistralPlugin(options?: MistralPluginOptions): GenkitPluginV2 {
 }
 
 export type MistralPlugin = {
-  (params?: MistralPluginOptions): GenkitPluginV2;
+  (params?: MistralPluginOptions): GenkitPluginInstance;
   model(
     name: keyof typeof SUPPORTED_MISTRAL_MODELS,
     config?: z.infer<typeof MistralChatCompletionConfigSchema>
   ): ModelReference<typeof MistralChatCompletionConfigSchema>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
   embedder(
     name: keyof typeof SUPPORTED_MISTRAL_EMBEDDERS,
     config?: z.infer<typeof MistralEmbeddingConfigSchema>
   ): EmbedderReference<typeof MistralEmbeddingConfigSchema>;
-  embedder(name: string, config?: any): EmbedderReference<z.ZodTypeAny>;
+  embedder(name: string, config?: any): EmbedderReference<GenkitSchema>;
 };
 
-const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
+const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
   return mistralModelRef({
     name,
     info: lookup(SUPPORTED_MISTRAL_MODELS, name)?.info,
@@ -307,7 +310,7 @@ const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
 const embedder = ((
   name: string,
   config?: any
-): EmbedderReference<z.ZodTypeAny> => {
+): EmbedderReference<GenkitSchema> => {
   return mistralEmbedderRef({
     name,
     info: lookup(SUPPORTED_MISTRAL_EMBEDDERS, name)?.info,

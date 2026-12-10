@@ -744,9 +744,9 @@ export declare interface CodeExecutionResult {
   outcome: Outcome;
   /**
    * Contains stdout when code execution is successful, stderr or other
-   * description otherwise.
+   * description otherwise. Left out when there is no output.
    */
-  output: string;
+  output?: string;
 }
 
 /**

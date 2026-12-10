@@ -27,4 +27,4 @@
  * @module extract
  */
 
-export { extractJson, parsePartialJson } from '@genkit-ai/ai/extract';
+export { extractJson, parsePartialJson } from './ai/extract.js';

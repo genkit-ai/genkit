@@ -35,6 +35,7 @@ import {
   isInteractionUrl,
   parseRetryAfterMs,
   processStream,
+  unwrapErrorBody,
   withoutHeaders,
 } from '../common/utils.js';
 import {
@@ -622,27 +623,17 @@ async function makeRequest(
       let errorMessage = errorText;
       let errorDetail: unknown;
       try {
-        const json = JSON.parse(errorText);
+        // The Interactions API sometimes wraps the error in a one-element
+        // array (e.g. a bad API key).
+        const json = unwrapErrorBody(JSON.parse(errorText));
         errorDetail = json;
-        if (json.error && json.error.message) {
-          errorMessage = json.error.message;
-          if (Array.isArray(json.error.details)) {
-            const detailsText = json.error.details
-              .map((d: any) => {
-                if (d.detail && typeof d.detail === 'string') {
-                  const match = d.detail.match(
-                    /\[ORIGINAL ERROR\]\s*(?:generic::[^:]+:\s*)?(.*?)(?:\s+\[|\s+\d+\s+\{|$)/
-                  );
-                  return match ? match[1].trim() : d.detail;
-                }
-                return JSON.stringify(d);
-              })
-              .filter(Boolean)
-              .join('\n');
-            if (detailsText) {
-              errorMessage += `\nDetails: ${detailsText}`;
-            }
-          }
+        const apiError = isObject(json) ? json.error : undefined;
+        if (
+          isObject(apiError) &&
+          typeof apiError.message === 'string' &&
+          apiError.message
+        ) {
+          errorMessage = apiError.message;
         }
       } catch (e) {
         // Not JSON or expected format, use the raw text

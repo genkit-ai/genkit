@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-import { GenkitError, z, type ActionContext } from 'genkit';
+import { GenkitError, type ActionContext } from 'genkit';
 import { GoogleAuth } from 'google-auth-library';
+import { type PluginNamespace } from '../common/utils.js';
 import {
   isMultiRegionalLocation,
   type ClientOptions,
@@ -35,7 +36,15 @@ export {
   extractText,
   extractVersion,
   modelName,
+  type PluginNamespace,
 } from '../common/utils.js';
+
+/**
+ * Namespace of the vertexAI plugin's actions (`vertexai/<model>`). Model and
+ * embedder functions take the namespace as a parameter so another plugin
+ * can register the same models under its own name.
+ */
+export const DEFAULT_NAMESPACE: PluginNamespace = 'vertexai';
 
 const CLOUD_PLATFORM_OAUTH_SCOPE =
   'https://www.googleapis.com/auth/cloud-platform';
@@ -43,7 +52,10 @@ const CLOUD_PLATFORM_OAUTH_SCOPE =
 function parseFirebaseProjectId(): string | undefined {
   if (!process.env.FIREBASE_CONFIG) return undefined;
   try {
-    return JSON.parse(process.env.FIREBASE_CONFIG).projectId as string;
+    const projectId: unknown = JSON.parse(
+      process.env.FIREBASE_CONFIG
+    ).projectId;
+    return typeof projectId === 'string' ? projectId : undefined;
   } catch {
     return undefined;
   }
@@ -347,23 +359,32 @@ export type RequestClientOptions = ClientOptions & {
 };
 
 /**
+ * Client option overrides that may be carried in a model request config.
+ * Other config fields are allowed and ignored; `location`/`apiKey` are
+ * validated at runtime.
+ */
+type RequestConfigOverrides = Record<string, unknown> & {
+  apiVersion?: ClientOptions['apiVersion'];
+};
+
+/**
  * If location or apiKey are present in reqConfig, they will
  * override the values in the clientOptions. The newOptions will
  * contain the clientOptions with those overrides.
  * @param clientOptions The client options
  * @param reqConfig The request config
  */
-export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
+export function calculateRequestOptions(
   clientOptions: RequestClientOptions,
-  reqConfig?: z.infer<T>
+  reqConfig?: RequestConfigOverrides
 ): RequestClientOptions;
-export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
+export function calculateRequestOptions(
   clientOptions: ClientOptions,
-  reqConfig?: z.infer<T>
+  reqConfig?: RequestConfigOverrides
 ): ClientOptions;
-export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
+export function calculateRequestOptions(
   clientOptions: RequestClientOptions | ClientOptions,
-  reqConfig?: z.infer<T>
+  reqConfig?: RequestConfigOverrides
 ): RequestClientOptions | ClientOptions {
   let newOptions = { ...clientOptions };
   if (reqConfig?.apiVersion) {
@@ -420,7 +441,8 @@ export function calculateRequestOptions<T extends z.ZodObject<any, any, any>>(
  * All other overrides (e.g. `location`, `apiVersion`) are read from
  * `context.config`, which is where `checkOperation`/`cancelOperation` fold
  * their top-level `config` option. This lets callers write
- * `ai.checkOperation(op, { config: { location } })`.
+ * `operation.check({ config: { location } })`. Operation handles returned by
+ * `generate()` already pass the original call's context and config.
  *
  * All context-derived values take precedence over whatever is already in
  * `clientOptions`.

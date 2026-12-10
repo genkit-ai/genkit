@@ -16,6 +16,7 @@
   "license": "ISC",
   "dependencies": {
     "@genkit-ai/google-genai": "workspace:*",
+    "@genkit-ai/middleware": "workspace:*",
     "@google/genai": "^1.30.0",
     "genkit": "workspace:*",
     "wav": "^1.0.2"
@@ -24,6 +25,6 @@
     "@types/wav": "^1.0.4",
     "genkit-cli": "link:../../../genkit-tools/cli",
     "tsx": "^4.21.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   }
 }

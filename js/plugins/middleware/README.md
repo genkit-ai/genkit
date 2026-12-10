@@ -331,7 +331,12 @@ console.log(response.messages.length);
 
 // Resolve the active compressed messages sent to the model:
 const activeMessages = resolveCompressedHistory(response.messages);
+
+// What the newest compression in this call did (set only when it compressed):
+console.log(response.metadata?.contextCompressionStats);
 ```
+
+When a call compresses, its response reports the newest compression's stats in `response.metadata.contextCompressionStats` (`triggered`, `inputTokensBefore`, `messagesOriginal`, `messagesAfter`, `toolResponsesSafetyCapped`, `toolResponsesDeduplicated`, `toolResponsesTruncated`, `truncationNoticeInserted`, `summarized`, `summarizationSkipped`). The report belongs to that response only: it isn't stored in the message history.
 
 #### Options
 

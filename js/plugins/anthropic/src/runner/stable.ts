@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream.js';
+import { MessageStream } from '@anthropic-ai/sdk/lib/MessageStream';
 import type {
   ContentBlock,
   DocumentBlockParam,
@@ -71,7 +71,7 @@ interface RunnerTypes extends BaseRunnerTypes {
   StreamingRequestBody: MessageCreateParamsStreaming;
   Tool: Tool;
   MessageParam: MessageParam;
-  ToolResponseContent: TextBlockParam | ImageBlockParam;
+  ToolResponseContent: TextBlockParam | ImageBlockParam | DocumentBlockParam;
   ContentBlockParam:
     | TextBlockParam
     | ImageBlockParam
@@ -202,7 +202,7 @@ export class Runner extends BaseRunner<RunnerTypes> {
       return {
         type: 'tool_result',
         tool_use_id: part.toolResponse.ref,
-        content: [this.toAnthropicToolResponseContent(part)],
+        content: this.toAnthropicToolResultContent(part),
         cache_control: part.metadata
           ?.cache_control as ToolResultBlockParam['cache_control'],
       };
@@ -479,7 +479,6 @@ export class Runner extends BaseRunner<RunnerTypes> {
             response.usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
         },
       },
-      custom: response,
       raw: response,
     };
   }
