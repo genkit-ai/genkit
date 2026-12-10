@@ -14,23 +14,39 @@
  * limitations under the License.
  */
 
-import { vertexAI } from '@genkit-ai/google-genai';
+import { googleGenAI, vertexAI } from '@genkit-ai/google-genai';
 import * as fs from 'fs';
-import { Document, genkit, MessageData, z } from 'genkit';
+import { Document, MessageData, genkit, z } from 'genkit';
 import wav from 'wav';
 import { RpgCharacterSchema } from './types';
 
 const ai = genkit({
   plugins: [
-    // Make sure your Application Default Credentials are set
-    vertexAI({ experimental_debugTraces: true, location: 'global' }),
+    // The Gemini platform API. Make sure your Application Default
+    // Credentials are set. The location defaults to global
+    // (GOOGLE_CLOUD_LOCATION, if set).
+    googleGenAI({ enterprise: true, experimental_debugTraces: true }),
+    // The deprecated plugin still works (models named vertexai/...); it logs
+    // a deprecation warning. See the deprecated-vertexai-plugin flow.
+    vertexAI(),
   ],
+});
+
+// The deprecated vertexAI plugin, next to googleGenAI: its models are still
+// named vertexai/... and it logs one deprecation warning naming
+// googleGenAI({ enterprise: true }).
+ai.defineFlow('deprecated-vertexai-plugin', async () => {
+  const { text } = await ai.generate({
+    model: vertexAI.model('gemini-3.1-flash-lite'),
+    prompt: 'Say hello in five words.',
+  });
+  return text;
 });
 
 // Basic Hi
 ai.defineFlow('basic-hi', async () => {
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-3.1-flash-lite'),
+    model: googleGenAI.model('gemini-3.1-flash-lite'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
   });
 
@@ -41,7 +57,7 @@ ai.defineFlow('basic-hi', async () => {
 // Interactions API. It's available on the global location.
 ai.defineFlow('argon-basic', async () => {
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-4-argon'),
+    model: googleGenAI.model('gemini-4-argon'),
     prompt: 'You are a helpful AI assistant named Walt, say hello.',
   });
   return text;
@@ -53,14 +69,14 @@ ai.defineFlow('argon-basic', async () => {
 // the new message is sent.
 ai.defineFlow('interactions-multi-turn-store', async () => {
   const first = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt:
       'Remember this: my cat is called Biscuit and my favorite color is green. Say hi.',
     config: { store: true },
   });
 
   const second = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     messages: first.messages,
     prompt: 'What is my cat called and what is my favorite color?',
     config: { store: true },
@@ -83,7 +99,7 @@ ai.defineFlow(
   },
   async (text) => {
     const { media } = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: [
         {
           text,
@@ -108,7 +124,7 @@ ai.defineFlow(
   },
   async () => {
     const { media } = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: 'This voice was chosen with the googleAI config shape.',
       config: {
         speechConfig: {
@@ -132,7 +148,7 @@ ai.defineFlow(
   },
   async () => {
     const { media } = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-tts'),
       prompt: [
         {
           text: "How's it going today, Jane?",
@@ -175,7 +191,7 @@ ai.defineFlow(
   },
   async (_, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt:
         'Streaming lets an app start playing speech before the whole ' +
         'sentence has been generated.',
@@ -204,27 +220,40 @@ ai.defineFlow(
 );
 
 // TTS output formats. audio/wav (default) is a complete WAV file; audio/l16 is
-// raw PCM (24 kHz); audio/mulaw and audio/alaw are telephony formats (8 kHz).
+// raw PCM; audio/mulaw and audio/alaw are telephony formats (8 kHz only).
+// audio/wav and audio/l16 take a sample rate of 24000 (the default) or 48000.
 // Only audio/wav plays in the Dev UI, so the others return their size.
 ai.defineFlow(
   {
     name: 'tts-audio-format',
     inputSchema: z
-      .enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw'])
-      .default('audio/mulaw'),
+      .object({
+        mimeType: z
+          .enum(['audio/wav', 'audio/l16', 'audio/mulaw', 'audio/alaw'])
+          .default('audio/wav'),
+        // Only used for audio/wav and audio/l16 (the telephony formats are
+        // 8 kHz only).
+        sampleRate: z.enum(['24000', '48000']).default('48000'),
+      })
+      .default({ mimeType: 'audio/wav', sampleRate: '48000' }),
     outputSchema: z.object({
       contentType: z.string().optional(),
       bytes: z.number(),
       media: z.string().optional(),
     }),
   },
-  async (mimeType) => {
+  async ({ mimeType, sampleRate }) => {
     const { media } = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: 'Thank you for calling. Please hold.',
       config: {
         speechConfig: { voiceConfig: { voice: 'Kore' } },
-        audioFormat: { mimeType },
+        audioFormat: {
+          mimeType,
+          ...(mimeType === 'audio/wav' || mimeType === 'audio/l16'
+            ? { sampleRate: Number(sampleRate) }
+            : {}),
+        },
       },
     });
     if (!media) {
@@ -244,7 +273,7 @@ ai.defineFlow(
 // flows use 360p to keep them fast; see videoFormat for other sizes.
 ai.defineFlow('omni-text-to-video', async () => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt:
       'A paper boat floating down a rain-filled gutter, continuous shot, with the sound of rain.',
     config: {
@@ -262,7 +291,7 @@ ai.defineFlow('omni-image-to-video', async () => {
   // A living room with a grey sofa in front of sheer white curtains.
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         media: {
@@ -292,7 +321,7 @@ ai.defineFlow('omni-image-to-video', async () => {
 ai.defineFlow('omni-edit-video', async () => {
   const config = { store: true, videoFormat: { resolution: '360p' } };
   const original = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: 'A woman playing violin outdoors.',
     config,
   });
@@ -301,7 +330,7 @@ ai.defineFlow('omni-edit-video', async () => {
   }
 
   const edited = await ai.generate({
-    model: vertexAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     messages: [
       ...original.messages,
       {
@@ -324,7 +353,7 @@ ai.defineFlow('omni-edit-video', async () => {
 // 720p (the default); other resolutions return a 400.
 ai.defineFlow('omni-flash', async () => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-omni-flash-preview'),
+    model: googleGenAI.model('gemini-omni-flash-preview'),
     prompt: 'A hot air balloon rising over green hills at sunrise.',
   });
   if (!media) {
@@ -339,7 +368,7 @@ ai.defineFlow('embed-multimodal', async () => {
   // AI generated portrait.
   const woman = fs.readFileSync('woman.png', { encoding: 'base64' });
   const embeddings = await ai.embed({
-    embedder: vertexAI.embedder('gemini-embedding-2'),
+    embedder: googleGenAI.embedder('gemini-embedding-2'),
     content: Document.fromParts([
       { text: 'A portrait of a woman.' },
       {
@@ -361,7 +390,7 @@ ai.defineFlow('embed-multimodal', async () => {
 // supports taskType and title.
 ai.defineFlow('embed-text', async () => {
   const embeddings = await ai.embed({
-    embedder: vertexAI.embedder('gemini-embedding-001'),
+    embedder: googleGenAI.embedder('gemini-embedding-001'),
     content: 'The CN Tower is a communications tower in Toronto.',
     options: {
       outputDimensionality: 256,
@@ -379,7 +408,7 @@ ai.defineFlow('embed-text', async () => {
 // seed, topK, logprobs, temperature or topP.
 ai.defineFlow('image-generation', async () => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-nano-banana-2.1'),
+    model: googleGenAI.model('gemini-nano-banana-2.1'),
     prompt: 'A cozy reading nook with a window seat on a rainy afternoon.',
   });
   if (!media) {
@@ -391,7 +420,7 @@ ai.defineFlow('image-generation', async () => {
 // The low-cost image model (Nano Banana 2 Lite).
 ai.defineFlow('image-generation-lite', async () => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-3.1-flash-lite-image'),
+    model: googleGenAI.model('gemini-3.1-flash-lite-image'),
     prompt: 'A simple flat icon of a coffee cup.',
   });
   if (!media) {
@@ -406,7 +435,7 @@ ai.defineFlow('image-generation-lite', async () => {
 // the default). usage.custom.toolUseTokens counts what was loaded.
 ai.defineFlow('agentic-video-understanding', async () => {
   const { text, usage } = await ai.generate({
-    model: vertexAI.model('gemini-4-argon'),
+    model: googleGenAI.model('gemini-4-argon'),
     prompt: [
       {
         media: { url: 'https://www.youtube.com/watch?v=QO30-W3b_vw' },
@@ -424,7 +453,7 @@ ai.defineFlow('agentic-video-understanding', async () => {
 // Interactions format.
 ai.defineFlow('safety-settings', async () => {
   const { text, finishReason } = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: 'Write a friendly two-line poem about autumn leaves.',
     config: {
       safetySettings: [
@@ -444,7 +473,7 @@ ai.defineFlow('safety-settings', async () => {
 
 ai.defineFlow('basic-hi-lite', async () => {
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-3.5-flash-lite'),
+    model: googleGenAI.model('gemini-3.5-flash-lite'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
   });
 
@@ -454,7 +483,7 @@ ai.defineFlow('basic-hi-lite', async () => {
 // Flex/Priority PayGo
 ai.defineFlow('paygo', async () => {
   const response = await ai.generate({
-    model: vertexAI.model('gemini-3.1-flash-lite'),
+    model: googleGenAI.model('gemini-3.1-flash-lite'),
     prompt: 'You are a helpful AI assistant named Walt, say hello.',
     config: {
       payGo: 'priority', // or priority-only, flex, flex-only.
@@ -474,7 +503,7 @@ ai.defineFlow(
   },
   async (level) => {
     const { text } = await ai.generate({
-      model: vertexAI.model('gemini-4-hydrogen'),
+      model: googleGenAI.model('gemini-4-hydrogen'),
       prompt: [
         'Alice, Bob, and Carol each live in a different house on the ',
         'same street: red, green, and blue. The person who lives in the red house ',
@@ -497,7 +526,7 @@ ai.defineFlow(
 
 ai.defineFlow('multi-regional', async () => {
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-3.5-flash'),
+    model: googleGenAI.model('gemini-3.5-flash'),
     prompt: 'You are a helpful AI assistant named Walt, say hello.',
     config: {
       location: 'us', // OR 'eu'
@@ -512,7 +541,7 @@ ai.defineFlow('multimodal-input', async () => {
   const photoBase64 = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     config: {
       location: 'global',
     },
@@ -533,7 +562,7 @@ ai.defineFlow('multimodal-input', async () => {
 // YouTube videos
 ai.defineFlow('youtube-videos', async (_, { sendChunk }) => {
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: [
       {
         text: 'transcribe this video',
@@ -567,7 +596,7 @@ export const videoUnderstanding = ai.defineFlow(
   },
   async () => {
     const llmResponse = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: googleGenAI.model('gemini-3.8-flash'),
       prompt: [
         {
           media: {
@@ -594,7 +623,7 @@ export const videoUnderstanding = ai.defineFlow(
 // streaming
 ai.defineFlow('streaming', async (_, { sendChunk }) => {
   const { stream } = ai.generateStream({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: 'Write a poem about AI.',
   });
 
@@ -623,7 +652,7 @@ function citations(message?: MessageData) {
 // googleMaps tool; retrievalConfig.latLng is copied there).
 ai.defineFlow('maps-grounding', async () => {
   const { text, message } = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: 'Describe some sights near me',
     config: {
       tools: [
@@ -648,7 +677,7 @@ ai.defineFlow('maps-grounding', async () => {
 // Search grounding
 ai.defineFlow('search-grounding', async () => {
   const { text, message } = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: 'What is the weather like today in Toronto?',
     config: {
       tools: [{ googleSearch: {} }],
@@ -664,7 +693,7 @@ ai.defineFlow('search-grounding', async () => {
 // queries) is in the message metadata.
 ai.defineFlow('search-grounding-config-field', async () => {
   const { text, message } = await ai.generate({
-    model: vertexAI.model('gemini-3.1-flash-lite'),
+    model: googleGenAI.model('gemini-3.1-flash-lite'),
     prompt: 'What is the weather like today in Toronto?',
     config: {
       googleSearch: { excludeDomains: ['weather.com'] },
@@ -672,6 +701,19 @@ ai.defineFlow('search-grounding-config-field', async () => {
   });
 
   return { text, grounding: message?.metadata?.grounding };
+});
+
+// Built-in tools set with config fields: URL context reads the page and
+// code execution counts the words.
+ai.defineFlow('built-in-tools', async () => {
+  const { text } = await ai.generate({
+    model: googleGenAI.model('gemini-3.8-flash'),
+    prompt:
+      'Read https://genkit.dev and use code to count how many words are in ' +
+      'its main heading and the paragraph below it.',
+    config: { codeExecution: true, urlContext: {} },
+  });
+  return text;
 });
 
 const getWeather = ai.defineTool(
@@ -719,7 +761,7 @@ ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: googleGenAI.model('gemini-3.8-flash'),
       config: {
         temperature: 1,
       },
@@ -744,7 +786,7 @@ ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-3.1-pro-preview'),
+      model: googleGenAI.model('gemini-3.1-pro-preview'),
       config: {
         temperature: 1,
         functionCallingConfig: {
@@ -774,7 +816,7 @@ ai.defineFlow(
   },
   async (toolChoice) => {
     const response = await ai.generate({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: googleGenAI.model('gemini-3.8-flash'),
       prompt: "What's the weather in Paris, France?",
       tools: [getWeather],
       toolChoice,
@@ -794,7 +836,7 @@ ai.defineFlow(
 // another mode it's ignored with a warning.
 ai.defineFlow('tool-choice-allowed-function-names', async () => {
   const response = await ai.generate({
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt:
       "What's the weather in Paris, France? Convert the temperature to Fahrenheit.",
     tools: [getWeather, celsiusToFahrenheit],
@@ -824,7 +866,7 @@ ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: googleGenAI.model('gemini-3.8-flash'),
       config: {
         temperature: 1,
       },
@@ -855,7 +897,7 @@ ai.defineFlow(
   },
   async (name, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: vertexAI.model('gemini-3.8-flash'),
+      model: googleGenAI.model('gemini-3.8-flash'),
       config: {
         temperature: 2, // we want creativity
       },
@@ -875,7 +917,7 @@ ai.defineFlow(
 ai.defineFlow('thinking-summaries', async (_, { sendChunk }) => {
   const { message } = await ai.generate({
     prompt: 'what is heavier, one kilo of steel or one kilo of feathers',
-    model: vertexAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     config: {
       thinkingConfig: {
         thinkingLevel: 'MEDIUM',
@@ -892,7 +934,7 @@ ai.defineFlow('thinking-summaries', async (_, { sendChunk }) => {
 ai.defineFlow('media-resolution', async (_) => {
   const plant = fs.readFileSync('palm_tree.png', { encoding: 'base64' });
   const { text } = await ai.generate({
-    model: vertexAI.model('gemini-3.1-pro-preview'),
+    model: googleGenAI.model('gemini-3.1-pro-preview'),
     prompt: [
       { text: 'What is in this picture?' },
       {
@@ -916,7 +958,7 @@ ai.defineFlow('image-editing', async (_) => {
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
 
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-nano-banana-2.1'),
+    model: googleGenAI.model('gemini-nano-banana-2.1'),
     prompt: [
       { text: 'add the plant to my room' },
       { media: { url: `data:image/png;base64,${plant}` } },
@@ -930,7 +972,7 @@ ai.defineFlow('image-editing', async (_) => {
 // Image size and aspect ratio (imageConfig)
 ai.defineFlow('image-generation-aspect-ratio-size', async (_) => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-3-pro-image'),
+    model: googleGenAI.model('gemini-3-pro-image'),
     prompt: 'Generate a picture of a sunset in the mountains by a lake',
     config: {
       imageConfig: {
@@ -946,7 +988,7 @@ ai.defineFlow('image-generation-aspect-ratio-size', async (_) => {
 // Text rendered in a generated image
 ai.defineFlow('image-generation-text-rendering', async (_) => {
   const { media } = await ai.generate({
-    model: vertexAI.model('gemini-3.1-flash-image'),
+    model: googleGenAI.model('gemini-3.1-flash-image'),
     prompt:
       'Generate an image of the CN Tower. Use words to show the current date, time and weather on the image.',
     config: {
@@ -978,7 +1020,7 @@ ai.defineFlow('imagen-try-on', async (_) => {
   });
 
   const { media } = await ai.generate({
-    model: vertexAI.model('virtual-try-on-001'),
+    model: googleGenAI.model('virtual-try-on-001'),
     prompt: [
       {
         media: {
@@ -1001,7 +1043,7 @@ ai.defineFlow('imagen-try-on', async (_) => {
 
 ai.defineFlow('veo-text-prompt', async () => {
   const { operation } = await ai.generate({
-    model: vertexAI.model('veo-3.1-lite-generate-001'),
+    model: googleGenAI.model('veo-3.1-lite-generate-001'),
     background: true,
     prompt: [
       {
@@ -1034,7 +1076,7 @@ ai.defineFlow('veo-photo-move', async () => {
   const startingImage = fs.readFileSync('woman.png', { encoding: 'base64' });
 
   const { operation } = await ai.generate({
-    model: vertexAI.model('veo-3.1-generate-001'),
+    model: googleGenAI.model('veo-3.1-generate-001'),
     background: true,
     prompt: [
       {
@@ -1087,7 +1129,7 @@ ai.defineFlow('veo-photo-move-location-override', async (_, { sendChunk }) => {
   const startingImage = fs.readFileSync('woman.png', { encoding: 'base64' });
 
   let { operation } = await ai.generate({
-    model: vertexAI.model('veo-3.1-generate-001'),
+    model: googleGenAI.model('veo-3.1-generate-001'),
     background: true,
     prompt: [
       {
@@ -1141,7 +1183,7 @@ ai.defineFlow('veo-reference-images', async () => {
   const palmImage = fs.readFileSync('palm_tree.png', { encoding: 'base64' });
 
   const { operation } = await ai.generate({
-    model: vertexAI.model('veo-3.1-generate-001'),
+    model: googleGenAI.model('veo-3.1-generate-001'),
     background: true,
     config: { location: 'us-central1' },
     prompt: [
@@ -1185,7 +1227,7 @@ ai.defineFlow('veo-reference-images', async () => {
 // Music generation with Lyria
 ai.defineFlow('lyria-music-generation', async (_) => {
   const { media } = await ai.generate({
-    model: vertexAI.model('lyria-002'),
+    model: googleGenAI.model('lyria-002'),
     config: {
       location: 'global',
     },
@@ -1206,7 +1248,7 @@ ai.defineFlow('lyria-music-generation', async (_) => {
 
 ai.defineFlow('lyria-3-music-generation', async () => {
   const response = await ai.generate({
-    model: vertexAI.model('lyria-3-clip-preview'),
+    model: googleGenAI.model('lyria-3-clip-preview'),
     prompt:
       'Create a 30-second cheerful acoustic folk song with guitar and harmonica.',
   });
@@ -1219,7 +1261,7 @@ ai.defineFlow('lyria-3-music-generation', async () => {
 // several minutes, so this polls every 20 s.
 ai.defineFlow('deep-research', async () => {
   const { operation } = await ai.generate({
-    model: vertexAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Compare TCP and UDP in a short markdown table (reliability, connection type, speed).',
@@ -1239,7 +1281,7 @@ ai.defineFlow('deep-research', async () => {
 // compliance controls). Any tool given replaces the default tools.
 ai.defineFlow('deep-research-enterprise-search', async () => {
   const { operation } = await ai.generate({
-    model: vertexAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       "Summarize this week's most important AI announcements in 5 bullets.",
@@ -1258,12 +1300,14 @@ ai.defineFlow('deep-research-enterprise-search', async () => {
 });
 
 // Cancelling a running Deep Research task. cancel() returns the resulting
-// snapshot, which is done, with finishReason 'aborted'.
+// snapshot, which is done, with finishReason 'aborted'. collaborativePlanning
+// makes the agent propose a research plan for review before it starts.
 ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
   const { operation } = await ai.generate({
-    model: vertexAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt: 'Write a detailed history of the TCP protocol.',
+    config: { collaborativePlanning: true },
   });
   if (!operation) {
     throw new Error('Expected the model to return an operation');
@@ -1291,7 +1335,7 @@ ai.defineFlow(
   },
   async (endpoint) => {
     const { text } = await ai.generate({
-      model: vertexAI.model(endpoint),
+      model: googleGenAI.model(endpoint),
       config: { location: 'us-central1' },
       prompt: 'hello tuned model',
     });

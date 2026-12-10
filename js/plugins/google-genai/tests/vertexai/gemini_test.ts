@@ -1279,6 +1279,29 @@ describe('Vertex AI Gemini', () => {
         });
       }
 
+      it('sends the TTS sampleRate, with or without a mimeType', async () => {
+        for (const audioFormat of [
+          { sampleRate: 48000 },
+          { mimeType: 'audio/wav', sampleRate: 48000 },
+        ]) {
+          mockFetchResponse(defaultApiResponse);
+          const model = defineModel('gemini-3.8-flash-tts', clientOptions);
+          await model.run({
+            messages: [{ role: 'user', content: [{ text: 'Hi' }] }],
+            config: { audioFormat },
+          });
+          const body = JSON.parse(fetchStub.lastCall.args[1].body);
+          assert.deepStrictEqual(body.generationConfig.responseFormat, [
+            {
+              audio: {
+                sampleRate: 48000,
+                ...(audioFormat.mimeType ? { mimeType: 'AUDIO_WAV' } : {}),
+              },
+            },
+          ]);
+        }
+      });
+
       it('maps tools, tool choice and generation config', async () => {
         mockFetchResponse(interactionResponse);
         const model = defineModel(interactionsModel, clientOptions);
@@ -1881,6 +1904,136 @@ describe('Vertex AI Gemini', () => {
 
   describe('defineModel - Multi-Regional Client', () => {
     runCommonTests(defaultMultiRegionalClientOptions);
+  });
+
+  // Fields of googleGenAI's combined config that this plugin's schema doesn't
+  // declare: mapped where the platform's request has a place for them,
+  // refused under googlegenai where it doesn't.
+  describe('Gemini Developer API fields', () => {
+    const interactionResponse = {
+      status: 'completed',
+      steps: [
+        { type: 'model_output', content: [{ type: 'text', text: 'Hi' }] },
+      ],
+    };
+    // generateContent: gemini-3.1-flash-lite; Interactions: gemini-3.8-flash.
+    const generateContentModel = 'gemini-3.1-flash-lite';
+    const interactionsModel = 'gemini-3.8-flash';
+
+    function lastRequestBody() {
+      return JSON.parse(fetchStub.lastCall.args[1].body);
+    }
+
+    it('sends codeExecution, urlContext and fileSearch as tools (Interactions API)', async () => {
+      mockFetchResponse(interactionResponse);
+      const model = defineModel(interactionsModel, defaultGlobalClientOptions);
+      await model.run({
+        ...minimalRequest,
+        config: {
+          codeExecution: true,
+          urlContext: {},
+          fileSearch: { fileSearchStoreNames: ['fileSearchStores/s'] },
+        },
+      });
+      const body = lastRequestBody();
+      assert.deepStrictEqual(body.tools, [
+        { type: 'code_execution' },
+        { type: 'url_context' },
+        {
+          type: 'file_search',
+          file_search_store_names: ['fileSearchStores/s'],
+        },
+      ]);
+      assert.deepStrictEqual(body.generation_config, {});
+    });
+
+    it('sends serviceTier at the top level as given (Interactions API)', async () => {
+      mockFetchResponse(interactionResponse);
+      const model = defineModel(interactionsModel, defaultGlobalClientOptions);
+      await model.run({
+        ...minimalRequest,
+        config: { serviceTier: 'deferred' },
+      });
+      const body = lastRequestBody();
+      assert.strictEqual(body.service_tier, 'deferred');
+      assert.deepStrictEqual(body.generation_config, {});
+    });
+
+    it('sends codeExecution and urlContext as tools (generateContent)', async () => {
+      mockFetchResponse(defaultApiResponse);
+      const model = defineModel(
+        generateContentModel,
+        defaultGlobalClientOptions
+      );
+      await model.run({
+        ...minimalRequest,
+        config: { codeExecution: true, urlContext: true },
+      });
+      const body: GenerateContentRequest = lastRequestBody();
+      assert.deepStrictEqual(body.tools, [
+        { codeExecution: {} },
+        { urlContext: {} },
+      ]);
+      assert.ok(!('codeExecution' in (body.generationConfig ?? {})));
+    });
+
+    for (const [field, value] of [
+      ['fileSearch', { fileSearchStoreNames: ['fileSearchStores/s'] }],
+      ['serviceTier', 'flex'],
+    ] as const) {
+      it(`refuses ${field} under googlegenai (generateContent)`, async () => {
+        const model = defineModel(
+          generateContentModel,
+          defaultGlobalClientOptions,
+          undefined,
+          'googlegenai'
+        );
+        await assert.rejects(
+          model.run({ ...minimalRequest, config: { [field]: value } }),
+          {
+            status: 'INVALID_ARGUMENT',
+            message: new RegExp(
+              `config\\.${field} is not supported on the Gemini platform API for models on generateContent`
+            ),
+          }
+        );
+        sinon.assert.notCalled(fetchStub);
+      });
+    }
+
+    for (const name of [generateContentModel, interactionsModel]) {
+      it(`refuses baseUrl under googlegenai (${name})`, async () => {
+        const model = defineModel(
+          name,
+          defaultGlobalClientOptions,
+          undefined,
+          'googlegenai'
+        );
+        await assert.rejects(
+          model.run({
+            ...minimalRequest,
+            config: { baseUrl: 'https://example.com' },
+          }),
+          {
+            status: 'INVALID_ARGUMENT',
+            message:
+              /config\.baseUrl is not supported on the Gemini platform API\. Set the location instead/,
+          }
+        );
+        sinon.assert.notCalled(fetchStub);
+      });
+    }
+
+    it('passes serviceTier through under vertexai (generateContent)', async () => {
+      mockFetchResponse(defaultApiResponse);
+      const model = defineModel(
+        generateContentModel,
+        defaultGlobalClientOptions
+      );
+      await model.run({ ...minimalRequest, config: { serviceTier: 'flex' } });
+      const body: GenerateContentRequest = lastRequestBody();
+      assert.deepStrictEqual(body.generationConfig, { serviceTier: 'flex' });
+    });
   });
 
   describe('defineModel - Interactions API', () => {

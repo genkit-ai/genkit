@@ -35,7 +35,11 @@ import {
 } from '../common/interaction-converters.js';
 import { CreateInteractionRequest } from '../common/interaction-types.js';
 import { openEnum } from '../common/types.js';
-import { isKnownKey } from '../common/utils.js';
+import {
+  GEMINI_PLATFORM_API,
+  isKnownKey,
+  refuseConfigFields,
+} from '../common/utils.js';
 import { createInteraction, lyriaPredict } from './client.js';
 import { fromLyriaResponse, toLyriaPredictRequest } from './converters.js';
 import { ClientOptions, Model, VertexPluginOptions } from './types.js';
@@ -45,7 +49,6 @@ import {
   DEFAULT_NAMESPACE,
   extractVersion,
   shouldUseLegacyEndpoint,
-  toInteractionsClientOptions,
   type PluginNamespace,
   type RequestClientOptions,
 } from './utils.js';
@@ -244,6 +247,15 @@ export function defineModel(
       configSchema: ref.configSchema,
     },
     async (request, { abortSignal }) => {
+      // A Gemini Developer API option (googleGenAI's combined config); the
+      // endpoint comes from the location.
+      refuseConfigFields(
+        namespace,
+        { baseUrl: request.config?.baseUrl },
+        GEMINI_PLATFORM_API,
+        'Set the location instead, or use the Gemini Developer API: ' +
+          'googleGenAI({ enterprise: false }).'
+      );
       const clientOpt = calculateRequestOptions(
         { ...clientOptions, signal: abortSignal },
         request.config
@@ -311,11 +323,8 @@ async function generateLyria3(
     }),
   };
 
-  // Lyria 3 is only on global: a defaulted location becomes global.
-  const response = await createInteraction(
-    req,
-    toInteractionsClientOptions(clientOpt)
-  );
+  // Lyria 3 is only on global (the default location).
+  const response = await createInteraction(req, clientOpt);
 
   return withBasicUsageStats(fromInteractionSync(response), request.messages);
 }

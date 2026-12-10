@@ -32,6 +32,7 @@ import {
   type ResolvableAction,
 } from 'genkit/plugin';
 import { type ActionType } from 'genkit/registry';
+import { warnDeprecatedPlugin } from '../common/utils.js';
 import { listModels } from './client.js';
 
 import * as deepResearch from './deep-research.js';
@@ -42,7 +43,11 @@ import * as lyria from './lyria.js';
 import * as veo from './veo.js';
 
 import { VertexPluginOptions } from './types.js';
-import { getDerivedOptions } from './utils.js';
+import {
+  DEFAULT_NAMESPACE,
+  getDerivedOptions,
+  type PluginNamespace,
+} from './utils.js';
 
 export { type DeepResearchConfig } from './deep-research.js';
 export { type EmbeddingConfig } from './embedder.js';
@@ -57,30 +62,47 @@ export { type LyriaConfig } from './lyria.js';
 export { type VertexPluginOptions } from './types.js';
 export { type VeoConfig } from './veo.js';
 
-async function initializer(pluginOptions?: VertexPluginOptions) {
+// The initializer, resolver and listActions take the namespace so the
+// googleGenAI plugin can register the same models under its own name.
+
+export async function initializer(
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   const clientOptions = await getDerivedOptions(pluginOptions);
   return [
-    ...veo.listKnownModels(clientOptions, pluginOptions),
-    ...imagen.listKnownModels(clientOptions, pluginOptions),
-    ...lyria.listKnownModels(clientOptions, pluginOptions),
-    ...gemini.listKnownModels(clientOptions, pluginOptions),
-    ...embedder.listKnownModels(clientOptions, pluginOptions),
-    ...deepResearch.listKnownModels(clientOptions, pluginOptions),
+    ...veo.listKnownModels(clientOptions, pluginOptions, namespace),
+    ...imagen.listKnownModels(clientOptions, pluginOptions, namespace),
+    ...lyria.listKnownModels(clientOptions, pluginOptions, namespace),
+    ...gemini.listKnownModels(clientOptions, pluginOptions, namespace),
+    ...embedder.listKnownModels(clientOptions, pluginOptions, namespace),
+    ...deepResearch.listKnownModels(clientOptions, pluginOptions, namespace),
   ];
 }
 
-async function resolver(
+export async function resolver(
   actionType: ActionType,
   actionName: string,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): Promise<ResolvableAction | undefined> {
   const clientOptions = await getDerivedOptions(pluginOptions);
   switch (actionType) {
     case 'model':
       if (lyria.isLyriaModelName(actionName)) {
-        return lyria.defineModel(actionName, clientOptions, pluginOptions);
+        return lyria.defineModel(
+          actionName,
+          clientOptions,
+          pluginOptions,
+          namespace
+        );
       } else if (imagen.isImagenModelName(actionName)) {
-        return imagen.defineModel(actionName, clientOptions, pluginOptions);
+        return imagen.defineModel(
+          actionName,
+          clientOptions,
+          pluginOptions,
+          namespace
+        );
       } else if (
         veo.isVeoModelName(actionName) ||
         deepResearch.isDeepResearchModelName(actionName)
@@ -90,37 +112,56 @@ async function resolver(
         // (with a hint) instead of defining them as Gemini models.
         return undefined;
       } else {
-        return gemini.defineModel(actionName, clientOptions, pluginOptions);
+        return gemini.defineModel(
+          actionName,
+          clientOptions,
+          pluginOptions,
+          namespace
+        );
       }
       break;
     case 'background-model':
       if (veo.isVeoModelName(actionName)) {
-        return veo.defineModel(actionName, clientOptions, pluginOptions);
+        return veo.defineModel(
+          actionName,
+          clientOptions,
+          pluginOptions,
+          namespace
+        );
       } else if (deepResearch.isDeepResearchModelName(actionName)) {
         return deepResearch.defineModel(
           actionName,
           clientOptions,
-          pluginOptions
+          pluginOptions,
+          namespace
         );
       }
       break;
     case 'embedder':
-      return embedder.defineEmbedder(actionName, clientOptions, pluginOptions);
+      return embedder.defineEmbedder(
+        actionName,
+        clientOptions,
+        pluginOptions,
+        namespace
+      );
       break;
   }
   return undefined;
 }
 
-async function listActions(options?: VertexPluginOptions) {
+export async function listActions(
+  options?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   try {
     const clientOptions = await getDerivedOptions(options);
     const models = await listModels(clientOptions);
     return [
-      ...gemini.listActions(models),
-      ...imagen.listActions(models),
-      ...lyria.listActions(models),
-      ...veo.listActions(models),
-      ...deepResearch.listActions(models),
+      ...gemini.listActions(models, namespace),
+      ...imagen.listActions(models, namespace),
+      ...lyria.listActions(models, namespace),
+      ...veo.listActions(models, namespace),
+      ...deepResearch.listActions(models, namespace),
       // We don't list embedders here
     ];
   } catch (e: unknown) {
@@ -131,8 +172,11 @@ async function listActions(options?: VertexPluginOptions) {
 
 /**
  * Add Google Cloud Vertex AI to Genkit. Includes Gemini and Imagen models and text embedder.
+ *
+ * @deprecated Use `googleGenAI({ enterprise: true })`.
  */
 function vertexAIPlugin(options?: VertexPluginOptions): GenkitPluginInstance {
+  warnDeprecatedPlugin('vertexAI');
   let listActionsCache: ActionMetadata[] | undefined;
   return genkitPlugin({
     name: 'vertexai',
@@ -183,6 +227,7 @@ function model(
 ): ModelReference<deepResearch.DeepResearchConfigSchemaType>;
 function model(name: string, config?: any): ModelReference<GenkitSchema>;
 function model(name: string, config?: any): ModelReference<GenkitSchema> {
+  warnDeprecatedPlugin('vertexAI');
   if (imagen.isImagenModelName(name)) {
     return imagen.model(name, config);
   }
@@ -203,12 +248,16 @@ function embedderRef(
   name: embedder.KnownModels | (embedder.EmbedderModelName & {}),
   config?: embedder.EmbeddingConfig
 ): EmbedderReference<embedder.EmbeddingConfigSchemaType> {
+  warnDeprecatedPlugin('vertexAI');
   return embedder.model(name, config);
 }
 
 /**
  * Google Cloud Vertex AI plugin for Genkit.
  * Includes Gemini and Imagen models and text embedder.
+ *
+ * @deprecated Use `googleGenAI({ enterprise: true })` (models are named
+ * `googlegenai/...`).
  */
 export const vertexAI = Object.assign(vertexAIPlugin, {
   model,

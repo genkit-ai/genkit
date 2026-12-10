@@ -140,6 +140,27 @@ describe('Vertex AI Lyria', () => {
       );
       assert.strictEqual(action.__action.name, 'googlegenai/lyria-002');
     });
+
+    it('refuses the Gemini Developer API baseUrl under googlegenai', async () => {
+      const action = defineModel(
+        'lyria-3-pro-preview',
+        defaultRegionalClientOptions,
+        undefined,
+        'googlegenai'
+      );
+      await assert.rejects(
+        action.run({
+          messages: [{ role: 'user', content: [{ text: 'A song' }] }],
+          config: { baseUrl: 'https://example.com' },
+        }),
+        {
+          status: 'INVALID_ARGUMENT',
+          message:
+            /config\.baseUrl is not supported on the Gemini platform API/,
+        }
+      );
+      sinon.assert.notCalled(fetchStub);
+    });
   });
 
   describe('defineModel()', () => {

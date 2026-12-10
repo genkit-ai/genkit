@@ -14,7 +14,11 @@
  * limitations under the License.
  */
 
-import { googleAI, type UrlCitation } from '@genkit-ai/google-genai';
+import {
+  googleAI,
+  googleGenAI,
+  type UrlCitation,
+} from '@genkit-ai/google-genai';
 import { fallback, retry } from '@genkit-ai/middleware';
 import * as fs from 'fs';
 import { Document, OperationSchema, genkit, z, type MediaPart } from 'genkit';
@@ -29,14 +33,29 @@ import { RpgCharacterSchema } from './types.js';
 
 const ai = genkit({
   plugins: [
-    // Provide the key via the GOOGLE_GENAI_API_KEY environment variable or arg { apiKey: 'yourkey'}
-    googleAI({ experimental_debugTraces: true }),
+    // The Gemini Developer API (the default backend). Provide the key via the
+    // GEMINI_API_KEY environment variable or { apiKey: 'yourkey' }.
+    googleGenAI({ experimental_debugTraces: true }),
+    // The deprecated plugin still works (models named googleai/...); it logs
+    // a deprecation warning. See the deprecated-googleai-plugin flow.
+    googleAI(),
   ],
+});
+
+// The deprecated googleAI plugin, next to googleGenAI: its models are still
+// named googleai/... and it logs one deprecation warning naming
+// googleGenAI().
+ai.defineFlow('deprecated-googleai-plugin', async () => {
+  const { text } = await ai.generate({
+    model: googleAI.model('gemini-3.8-flash'),
+    prompt: 'Say hello in five words.',
+  });
+  return text;
 });
 
 ai.defineFlow('deep-research-visualization', async (_, { sendChunk }) => {
   let { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Analyze global semiconductor market trends. Include graphics showing market share changes.',
@@ -62,7 +81,7 @@ ai.defineFlow('deep-research-visualization', async (_, { sendChunk }) => {
 
 ai.defineFlow('deep-research-code-execution', async () => {
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Start with 1. Add 3, then divide by 2. Take that answer, and continue ' +
@@ -117,7 +136,7 @@ ai.defineFlow(
     const allowedTools = input?.allowedTools ?? ['analyze_data'];
 
     const { operation } = await ai.generate({
-      model: googleAI.model('deep-research-preview-04-2026'),
+      model: googleGenAI.model('deep-research-preview-04-2026'),
       background: true,
       prompt,
       config: {
@@ -160,7 +179,7 @@ ai.defineFlow(
     const tools = input?.tools ?? ['analyze_data'];
 
     const { operation } = await ai.generate({
-      model: googleAI.model('deep-research-preview-04-2026'),
+      model: googleGenAI.model('deep-research-preview-04-2026'),
       background: true,
       prompt,
       config: {
@@ -187,7 +206,7 @@ ai.defineFlow(
 ai.defineFlow('multi-turn-previous-interaction', async () => {
   // Turn 1: Explicitly opt in to store: true
   const turn1 = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: 'My secret code is BLUE-BANANA-42. Remember this secret code.',
     config: {
       store: true, // This is required if you want an interactionId
@@ -196,7 +215,7 @@ ai.defineFlow('multi-turn-previous-interaction', async () => {
 
   // Turn 2: Pass turn1.messages! previousInteractionId is automatically extracted from message metadata
   const turn2 = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     messages: turn1.messages,
     prompt: 'What was my secret code?',
     config: {
@@ -221,7 +240,7 @@ ai.defineFlow('multi-turn-previous-interaction', async () => {
 // follow-up turns; usage.custom.toolUseTokens counts what was loaded.
 ai.defineFlow('agentic-video-understanding', async () => {
   const { text, usage } = await ai.generate({
-    model: googleAI.model('gemini-4-argon'),
+    model: googleGenAI.model('gemini-4-argon'),
     prompt: [
       {
         media: { url: 'https://www.youtube.com/watch?v=QO30-W3b_vw' },
@@ -237,7 +256,7 @@ ai.defineFlow('agentic-video-understanding', async () => {
 
 ai.defineFlow('maps-grounding', async () => {
   const { text, message } = await ai.generate({
-    model: googleAI.model('gemini-3.1-pro-preview'),
+    model: googleGenAI.model('gemini-3.1-pro-preview'),
     prompt: 'Describe some sights near me',
     config: {
       tools: [
@@ -265,7 +284,7 @@ ai.defineFlow('maps-grounding', async () => {
 
 ai.defineFlow('combine tools and builtins', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-3.6-flash'),
+    model: googleGenAI.model('gemini-3.6-flash'),
     prompt:
       'What is the southernmost city in Canada? What is the weather like there today? Use the getWeather tool.',
     config: {
@@ -292,7 +311,7 @@ function isUrlCitation(annotation: unknown): annotation is UrlCitation {
 // the final text part.
 ai.defineFlow('streaming-google-search', async (_, { sendChunk }) => {
   const { stream, response } = ai.generateStream({
-    model: googleAI.model('gemini-3.6-flash'),
+    model: googleGenAI.model('gemini-3.6-flash'),
     prompt:
       'Who won the most recent Nobel Prize in Physics, and what was it for? ' +
       'Use Google Search and cite your sources.',
@@ -344,7 +363,7 @@ const flakyLookup = ai.defineTool(
 
 ai.defineFlow('tool-failure-on-response', async () => {
   const res = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: 'What time is it in Tokyo? Use the flakyLookup tool.',
     tools: [flakyLookup],
   });
@@ -371,7 +390,7 @@ ai.defineFlow('tool-failure-throw', async () => {
 
 ai.defineFlow('basic-hi', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-3.6-flash'),
+    model: googleGenAI.model('gemini-3.6-flash'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
   });
 
@@ -383,7 +402,7 @@ ai.defineFlow('basic-hi', async () => {
 // block_none there).
 ai.defineFlow('safety-settings', async () => {
   const { text, finishReason } = await ai.generate({
-    model: googleAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: 'Write a friendly two-line poem about autumn leaves.',
     config: {
       safetySettings: [
@@ -405,12 +424,15 @@ ai.defineFlow('safety-settings', async () => {
   return { text, finishReason };
 });
 
+// Request-level options: the service tier, and labels with your own
+// metadata (e.g. for cost tracking).
 ai.defineFlow('basic-hi-flex-tier', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-lite-latest'),
+    model: googleGenAI.model('gemini-flash-lite-latest'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
     config: {
       serviceTier: 'flex', // or 'standard' or 'priority'
+      labels: { team: 'genkit-testapp' },
     },
   });
 
@@ -419,7 +441,7 @@ ai.defineFlow('basic-hi-flex-tier', async () => {
 
 ai.defineFlow('basic-hi-with-retry', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-pro-latest'),
+    model: googleGenAI.model('gemini-pro-latest'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
     use: [
       retry({
@@ -434,11 +456,11 @@ ai.defineFlow('basic-hi-with-retry', async () => {
 
 ai.defineFlow('basic-hi-with-fallback', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-something-that-does-not-exist'),
+    model: googleGenAI.model('gemini-something-that-does-not-exist'),
     prompt: 'You are a helpful AI assistant named Walt, say hello',
     use: [
       fallback({
-        models: [googleAI.model('gemini-flash-latest')],
+        models: [googleGenAI.model('gemini-flash-latest')],
         // A model that doesn't exist fails with NOT_FOUND.
         statuses: ['NOT_FOUND', 'UNKNOWN'],
       }),
@@ -456,7 +478,7 @@ ai.defineFlow(
   },
   async (level) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-3-flash-preview'),
+      model: googleGenAI.model('gemini-3-flash-preview'),
       prompt: [
         'Alice, Bob, and Carol each live in a different house on the ',
         'same street: red, green, and blue. The person who lives in the red house ',
@@ -485,7 +507,7 @@ ai.defineFlow(
       'Which is larger, 9.11 or 9.9? Explain your reasoning step by step.';
 
     const { stream, response } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       prompt,
       config: {
         thinkingConfig: {
@@ -514,7 +536,7 @@ ai.defineFlow('multimodal-input', async () => {
   const photoBase64 = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: [
       { text: 'describe this photo' },
       {
@@ -537,7 +559,7 @@ ai.defineFlow('word-document-input', async () => {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt: [
       { text: 'Summarize this document in three sentences.' },
       {
@@ -555,7 +577,7 @@ ai.defineFlow('word-document-input', async () => {
 // YouTube videos
 ai.defineFlow('youtube-videos', async (_, { sendChunk }) => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: [
       {
         text: 'transcribe this video',
@@ -575,7 +597,7 @@ ai.defineFlow('youtube-videos', async (_, { sendChunk }) => {
 // streaming
 ai.defineFlow('streaming', async (_, { sendChunk }) => {
   const { stream } = ai.generateStream({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: 'Write a poem about AI.',
   });
 
@@ -592,7 +614,7 @@ ai.defineFlow('streaming', async (_, { sendChunk }) => {
 // the text parts.
 ai.defineFlow('search-grounding', async () => {
   const { text, message } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: 'What is the weather like today in London?',
     config: {
       tools: [{ googleSearch: {} }],
@@ -610,7 +632,7 @@ ai.defineFlow('search-grounding', async () => {
 // Url context
 ai.defineFlow('url-context', async () => {
   const { text, message } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt:
       'Compare the ingredients and cooking times from the recipes at ' +
       'https://www.foodnetwork.com/recipes/ina-garten/perfect-roast-chicken-recipe-1940592 ' +
@@ -637,7 +659,7 @@ ai.defineFlow('file-search', async () => {
 
   // Use the file search store in your generate request
   const { text, message } = await ai.generate({
-    model: googleAI.model('gemini-flash-latest'),
+    model: googleGenAI.model('gemini-flash-latest'),
     prompt: "What is the character's name in the story?",
     config: {
       fileSearch: {
@@ -705,7 +727,8 @@ const celsiusToFahrenheit = ai.defineTool(
     description: 'Converts Celsius to Fahrenheit',
   },
   async ({ celsius }) => {
-    return (celsius * 9) / 5 + 32;
+    // A named field makes clear what the number is.
+    return { fahrenheit: (celsius * 9) / 5 + 32 };
   }
 );
 
@@ -741,7 +764,8 @@ const getRecentScores = ai.defineTool(
   }
 );
 
-// Streaming tool calling test
+// Streaming tool calling. streamFunctionCallArguments streams the long tool
+// call's arguments in pieces (models on the Interactions API).
 ai.defineFlow(
   {
     name: 'streaming-tool-calling',
@@ -751,9 +775,10 @@ ai.defineFlow(
   },
   async (promptText, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       config: {
         temperature: 1,
+        functionCallingConfig: { streamFunctionCallArguments: true },
       },
       tools: [getCharacterName],
       prompt: `${promptText} Please call the getCharacterName tool with a very long story of at least 300 words in the longText field, and some nested array items. Then modify the original story to suit the new main character name, and give me the final story.`,
@@ -777,7 +802,7 @@ ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       config: {
         temperature: 1,
       },
@@ -804,7 +829,7 @@ ai.defineFlow(
   },
   async (toolChoice) => {
     const response = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash'),
+      model: googleGenAI.model('gemini-3.8-flash'),
       prompt: "What's the weather in Paris, France?",
       tools: [getWeather],
       toolChoice,
@@ -824,7 +849,7 @@ ai.defineFlow(
 // another mode it's ignored with a warning.
 ai.defineFlow('tool-choice-allowed-function-names', async () => {
   const response = await ai.generate({
-    model: googleAI.model('gemini-3.8-flash'),
+    model: googleGenAI.model('gemini-3.8-flash'),
     prompt:
       "What's the weather in Paris, France? Convert the temperature to Fahrenheit.",
     tools: [getWeather, celsiusToFahrenheit],
@@ -848,7 +873,7 @@ ai.defineFlow(
   },
   async (_, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-pro-latest'),
+      model: googleGenAI.model('gemini-pro-latest'),
       config: {
         temperature: 1,
       },
@@ -873,7 +898,7 @@ ai.defineFlow(
   },
   async (player, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       tools: [getRecentScores],
       prompt: `Get the recent scores for player ${player}, calculate the average score, and give me a summary.`,
     });
@@ -901,7 +926,7 @@ ai.defineFlow(
   },
   async (location, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       config: {
         temperature: 1,
       },
@@ -932,7 +957,7 @@ ai.defineFlow(
   },
   async (name, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-flash-latest'),
+      model: googleGenAI.model('gemini-flash-latest'),
       config: {
         temperature: 2, // we want creativity
       },
@@ -952,7 +977,7 @@ ai.defineFlow(
 ai.defineFlow('media-resolution', async (_) => {
   const plant = fs.readFileSync('palm_tree.png', { encoding: 'base64' });
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-3.1-pro-preview'),
+    model: googleGenAI.model('gemini-3.1-pro-preview'),
     prompt: [
       { text: 'What is in this picture?' },
       {
@@ -979,7 +1004,7 @@ ai.defineFlow('image-editing', async (_) => {
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
 
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-nano-banana-2.1'),
+    model: googleGenAI.model('gemini-nano-banana-2.1'),
     prompt: [
       { text: 'add the plant to my room' },
       { media: { url: `data:image/png;base64,${plant}` } },
@@ -998,7 +1023,7 @@ ai.defineFlow('image-editing', async (_) => {
 // Image aspect ratio and size
 ai.defineFlow('image-config', async (_) => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-3-pro-image'),
+    model: googleGenAI.model('gemini-3-pro-image'),
     prompt: 'Generate a picture of a sunset in the mountains by a lake',
     config: {
       imageConfig: {
@@ -1018,7 +1043,7 @@ ai.defineFlow('image-config', async (_) => {
 // for the docs example (checked Oct 2026; reported). Move to 2.1 once fixed.
 ai.defineFlow('image-search-grounding', async (_) => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-3.1-flash-image'),
+    model: googleGenAI.model('gemini-3.1-flash-image'),
     prompt:
       'Generate an accurate image of the CN Tower. Use webSearch to determine the date, weather and current time in Toronto. The weather and time should be reflected in the image (day, night, rainy, sunny, snowy etc). Also use words to show the date, time and weather on the image.',
     config: {
@@ -1043,7 +1068,7 @@ ai.defineFlow('image-search-grounding', async (_) => {
 // Image generation with thought summaries.
 ai.defineFlow('image-thinking', async (_) => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-3.1-flash-lite-image'),
+    model: googleGenAI.model('gemini-3.1-flash-lite-image'),
     prompt: 'Generate an image of the CN Tower. ',
     config: {
       imageConfig: {
@@ -1064,7 +1089,7 @@ ai.defineFlow('image-thinking', async (_) => {
 // A simple example of image generation.
 ai.defineFlow('image-generation', async (_) => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-nano-banana-2.1'),
+    model: googleGenAI.model('gemini-nano-banana-2.1'),
     prompt: `generate an image of a banana riding a bicycle`,
   });
 
@@ -1085,7 +1110,7 @@ ai.defineFlow(
   },
   async (prompt) => {
     const { media } = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       config: {
         // For all available options see https://ai.google.dev/gemini-api/docs/speech-generation
         speechConfig: {
@@ -1117,7 +1142,7 @@ ai.defineFlow(
   },
   async (prompt) => {
     const { media } = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-tts'),
       prompt,
     });
     if (!media) {
@@ -1136,7 +1161,7 @@ async function makeSpeechForTranscription(): Promise<{
   contentType: string;
 }> {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-3.8-flash-tts'),
+    model: googleGenAI.model('gemini-3.8-flash-tts'),
     config: {
       speechConfig: {
         multiSpeakerVoiceConfig: {
@@ -1176,7 +1201,7 @@ async function makeSpeechForTranscription(): Promise<{
 ai.defineFlow('transcribe-speech', async () => {
   const audio = await makeSpeechForTranscription();
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-3.5-transcribe'),
+    model: googleGenAI.model('gemini-3.5-transcribe'),
     prompt: [{ media: audio }],
     config: {
       transcriptionConfig: {
@@ -1191,7 +1216,7 @@ ai.defineFlow('transcribe-speech', async () => {
 ai.defineFlow('transcribe-speakers-and-timestamps', async () => {
   const audio = await makeSpeechForTranscription();
   const { text, message } = await ai.generate({
-    model: googleAI.model('gemini-3.5-transcribe'),
+    model: googleGenAI.model('gemini-3.5-transcribe'),
     prompt: [{ media: audio }],
     config: {
       transcriptionConfig: {
@@ -1221,7 +1246,7 @@ ai.defineFlow(
   },
   async () => {
     const { media } = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-tts'),
       prompt: [
         {
           text:
@@ -1259,7 +1284,9 @@ ai.defineFlow(
 
 // TTS through the Interactions API (gemini-3.8 TTS models). These return a
 // complete WAV file, so the media URL can be used directly (no toWav()).
-// Turn-level `style` is set via part metadata and requires a voice.
+// Turn-level `style` is set via part metadata and requires a voice. The voice
+// uses the Gemini platform API shape (`voice`), which works on both backends;
+// the other flows use `prebuiltVoiceConfig.voiceName`.
 ai.defineFlow(
   {
     name: 'tts-interactions-voice-and-style',
@@ -1268,7 +1295,7 @@ ai.defineFlow(
   },
   async (text) => {
     const { media } = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: [
         {
           text,
@@ -1276,9 +1303,7 @@ ai.defineFlow(
         },
       ],
       config: {
-        speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } },
-        },
+        speechConfig: { voiceConfig: { voice: 'Puck' } },
       },
     });
     if (!media) {
@@ -1297,7 +1322,7 @@ ai.defineFlow(
   },
   async () => {
     const { media } = await ai.generate({
-      model: googleAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: [
         {
           text: "How's it going today, Jane?",
@@ -1344,7 +1369,7 @@ ai.defineFlow(
   },
   async (_, { sendChunk }) => {
     const { response, stream } = ai.generateStream({
-      model: googleAI.model('gemini-3.8-flash-lite-tts'),
+      model: googleGenAI.model('gemini-3.8-flash-lite-tts'),
       prompt: [
         {
           text: "How's it going today, Jane?",
@@ -1396,7 +1421,7 @@ ai.defineFlow(
 // see videoFormat for other sizes.
 ai.defineFlow('omni-text-to-video', async () => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt:
       'A paper boat floating down a rain-filled gutter, continuous shot, with the sound of rain.',
     config: {
@@ -1420,7 +1445,7 @@ ai.defineFlow('omni-image-to-video', async () => {
   // A living room with a grey sofa in front of sheer white curtains.
   const room = fs.readFileSync('my_room.png', { encoding: 'base64' });
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: [
       {
         media: {
@@ -1450,7 +1475,7 @@ ai.defineFlow('omni-image-to-video', async () => {
 ai.defineFlow('omni-edit-video', async () => {
   const config = { store: true, videoFormat: { resolution: '360p' } };
   const original = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: 'A woman playing violin outdoors.',
     config,
   });
@@ -1459,7 +1484,7 @@ ai.defineFlow('omni-edit-video', async () => {
   }
 
   const edited = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     messages: [
       ...original.messages,
       {
@@ -1483,7 +1508,7 @@ ai.defineFlow('omni-edit-video', async () => {
 // become ACTIVE, and downloading it needs the API key.
 ai.defineFlow('omni-uri-delivery', async () => {
   const { media } = await ai.generate({
-    model: googleAI.model('gemini-omni-1.2-flash'),
+    model: googleGenAI.model('gemini-omni-1.2-flash'),
     prompt: 'A beautiful sunset over a calm ocean, with gentle waves.',
     config: {
       store: true,
@@ -1559,7 +1584,7 @@ async function downloadVideo(video: MediaPart, path: string) {
 
 ai.defineFlow('video-to-image-generation', async () => {
   const response = await ai.generate({
-    model: googleAI.model('gemini-nano-banana-2.1'),
+    model: googleGenAI.model('gemini-nano-banana-2.1'),
     prompt: [
       {
         media: {
@@ -1583,7 +1608,7 @@ ai.defineFlow('video-to-image-generation', async () => {
 // An image passed by external URL (sent as a fileUri, not downloaded).
 ai.defineFlow('external-image-url', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('gemini-3-flash-preview'),
+    model: googleGenAI.model('gemini-3-flash-preview'),
     prompt: [
       { text: 'Describe this image.' },
       {
@@ -1607,7 +1632,7 @@ ai.defineFlow(
   },
   async (level) => {
     const { text } = await ai.generate({
-      model: googleAI.model('gemini-4-neon'),
+      model: googleGenAI.model('gemini-4-neon'),
       prompt: [
         'Alice, Bob, and Carol each live in a different house on the ',
         'same street: red, green, and blue. The person who lives in the red house ',
@@ -1631,7 +1656,7 @@ ai.defineFlow(
 // Embed text
 ai.defineFlow('embed-text', async () => {
   const embeddings = await ai.embed({
-    embedder: googleAI.embedder('gemini-embedding-001'),
+    embedder: googleGenAI.embedder('gemini-embedding-001'),
     content: 'Albert Einstein was a German-born theoretical physicist.',
     options: {
       outputDimensionality: 256,
@@ -1645,7 +1670,7 @@ ai.defineFlow('embed-text', async () => {
 
 ai.defineFlow('antigravity', async () => {
   const { message } = await ai.generate({
-    model: googleAI.model('antigravity-preview-09-2026'),
+    model: googleGenAI.model('antigravity-preview-09-2026'),
     prompt: 'Read Hacker News, summarize the top 10 stories.',
     config: {
       environment: 'remote',
@@ -1657,7 +1682,7 @@ ai.defineFlow('antigravity', async () => {
 
 ai.defineFlow('antigravity-tools', async () => {
   const { message } = await ai.generate({
-    model: googleAI.model('antigravity-preview-09-2026'),
+    model: googleGenAI.model('antigravity-preview-09-2026'),
     prompt: 'Read Hacker News, summarize the top 10 stories.',
     config: {
       environment: 'remote',
@@ -1669,7 +1694,7 @@ ai.defineFlow('antigravity-tools', async () => {
 
 ai.defineFlow('antigravity-multi-turn', async () => {
   const response1 = await ai.generate({
-    model: googleAI.model('antigravity-preview-09-2026'),
+    model: googleGenAI.model('antigravity-preview-09-2026'),
     prompt: 'Create a simple python script to print hello world.',
     config: {
       environment: 'remote',
@@ -1681,7 +1706,7 @@ ai.defineFlow('antigravity-multi-turn', async () => {
   const environmentId = response1.message?.metadata?.environmentId as string;
 
   const response2 = await ai.generate({
-    model: googleAI.model('antigravity-preview-09-2026'),
+    model: googleGenAI.model('antigravity-preview-09-2026'),
     prompt: 'Now modify the script to print it backwards and run it.',
     config: {
       environment: environmentId,
@@ -1697,7 +1722,7 @@ ai.defineFlow('antigravity-multi-turn', async () => {
 // The tool result is sent as a continuation of the stored interaction.
 ai.defineFlow('antigravity-function-tools', async () => {
   const { text } = await ai.generate({
-    model: googleAI.model('antigravity-preview-09-2026'),
+    model: googleGenAI.model('antigravity-preview-09-2026'),
     prompt:
       'Use the getWeather tool to get the weather in Tokyo, then tell me in one sentence.',
     tools: [getWeather],
@@ -1714,7 +1739,7 @@ ai.defineFlow('embed-multimodal', async () => {
   const photoBase64 = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const embeddings = await ai.embed({
-    embedder: googleAI.embedder('gemini-embedding-2'),
+    embedder: googleGenAI.embedder('gemini-embedding-2'),
     content: Document.fromParts([
       { text: 'A picture of Albert Einstein.' },
       {
@@ -1735,7 +1760,7 @@ ai.defineFlow('embed-multimodal', async () => {
 // Deep research example
 ai.defineFlow('deep-research', async () => {
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
@@ -1763,7 +1788,7 @@ ai.defineFlow('deep-research', async () => {
 // when calling it.
 const compareProtocolsPrompt = ai.definePrompt({
   name: 'compareProtocols',
-  model: googleAI.model('deep-research-preview-04-2026'),
+  model: googleGenAI.model('deep-research-preview-04-2026'),
   input: {
     schema: z.object({ a: z.string(), b: z.string() }),
   },
@@ -1791,7 +1816,7 @@ ai.defineFlow('deep-research-prompt', async () => {
 // context of the ai.generate() call, so its checks use the same key.
 ai.defineFlow('deep-research-apikey-override', async () => {
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
@@ -1817,7 +1842,7 @@ ai.defineFlow(
   { name: 'deep-research-start', outputSchema: OperationSchema },
   async () => {
     const { operation } = await ai.generate({
-      model: googleAI.model('deep-research-preview-04-2026'),
+      model: googleGenAI.model('deep-research-preview-04-2026'),
       background: true,
       prompt:
         'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
@@ -1845,7 +1870,7 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
   // 1. First turn: Initial comparison with specific requirements
   sendChunk('--- Turn 1: Initial Research ---');
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     messages: [
       {
@@ -1878,7 +1903,7 @@ ai.defineFlow('deep-research-multi-turn', async (_, { sendChunk }) => {
   const interactionId = operation.id;
 
   const { operation: op2 } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     messages: [
       {
@@ -1909,7 +1934,7 @@ ai.defineFlow('deep-research-combined-tools', async () => {
   await uploadBlobToFileSearchStore(storeName);
 
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Analyze the differences between the character in the provided document and modern quantum computing principles. Create a chart to visualize the comparison.',
@@ -1939,7 +1964,7 @@ ai.defineFlow('deep-research-combined-tools', async () => {
 ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
   sendChunk('--- Turn 1: Requesting a Plan ---');
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt: 'I want to research the history of artificial intelligence.',
     config: {
@@ -1960,7 +1985,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
   // A stored interaction can only be continued by the agent that created it
   // (the server returns 400 "belongs to a different agent" otherwise).
   const { operation: op2 } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt: 'Looks great! Proceed with the research.',
     config: {
@@ -1979,7 +2004,7 @@ ai.defineFlow('deep-research-collaboration', async (_, { sendChunk }) => {
 // Deep research cancel example
 ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
   const { operation } = await ai.generate({
-    model: googleAI.model('deep-research-preview-04-2026'),
+    model: googleGenAI.model('deep-research-preview-04-2026'),
     background: true,
     prompt:
       'Compare the differences between TCP and UDP protocols. Provide the answer in a markdown table focusing on reliability, connection type, and speed.',
@@ -2004,7 +2029,7 @@ ai.defineFlow('deep-research-cancel', async (_, { sendChunk }) => {
 // Lyria music generation
 ai.defineFlow('lyria-instrumental-clip', async () => {
   const response = await ai.generate({
-    model: googleAI.model('lyria-3-clip-preview'),
+    model: googleGenAI.model('lyria-3-clip-preview'),
     prompt:
       'A bright chiptune melody in C Major, retro 8-bit video game style. Instrumental only, no vocals.',
   });
@@ -2014,7 +2039,7 @@ ai.defineFlow('lyria-instrumental-clip', async () => {
 
 ai.defineFlow('lyria-music-generation', async () => {
   const { media, text } = await ai.generate({
-    model: googleAI.model('lyria-3-clip-preview'),
+    model: googleGenAI.model('lyria-3-clip-preview'),
     prompt:
       'Create a 30-second cheerful acoustic folk song with guitar and harmonica.',
   });
@@ -2032,7 +2057,7 @@ ai.defineFlow('lyria-music-generation', async () => {
 
 ai.defineFlow('lyria-full-length-song', async () => {
   const response = await ai.generate({
-    model: googleAI.model('lyria-3.5'),
+    model: googleGenAI.model('lyria-3.5'),
     prompt:
       'An epic cinematic orchestral piece about a journey home. Starts with a solo piano intro, builds through sweeping strings, and climaxes with a massive wall of sound.',
   });
@@ -2044,7 +2069,7 @@ ai.defineFlow('lyria-from-image', async () => {
   const photoBase64 = fs.readFileSync('photo.jpg', { encoding: 'base64' });
 
   const response = await ai.generate({
-    model: googleAI.model('lyria-3-pro-preview'),
+    model: googleGenAI.model('lyria-3-pro-preview'),
     prompt: [
       {
         text: 'An atmospheric ambient track inspired by the mood and colors in this image.',
@@ -2085,7 +2110,7 @@ dancing through the autumn leaves.
 `;
 
   const response = await ai.generate({
-    model: googleAI.model('lyria-3-pro-preview'),
+    model: googleGenAI.model('lyria-3-pro-preview'),
     prompt,
   });
 
@@ -2101,7 +2126,7 @@ ai.defineFlow('lyria-custom-timing', async () => {
 `;
 
   const response = await ai.generate({
-    model: googleAI.model('lyria-3-pro-preview'),
+    model: googleGenAI.model('lyria-3-pro-preview'),
     prompt,
   });
 
@@ -2110,7 +2135,7 @@ ai.defineFlow('lyria-custom-timing', async () => {
 
 ai.defineFlow('lyria-foreign-language', async () => {
   const response = await ai.generate({
-    model: googleAI.model('lyria-3-pro-preview'),
+    model: googleGenAI.model('lyria-3-pro-preview'),
     prompt:
       'Crée une chanson pop romantique en français sur un coucher de soleil à Paris. Utilise du piano et de la guitare acoustique.',
   });
@@ -2121,7 +2146,7 @@ ai.defineFlow('lyria-foreign-language', async () => {
 // Gemma with thinkingConfig
 ai.defineFlow('gemma-thinking', async (_, { sendChunk }) => {
   const { text, message } = await ai.generate({
-    model: googleAI.model('gemma-4-31b-it'),
+    model: googleGenAI.model('gemma-4-31b-it'),
     system: 'You are a physics tutor who loves cats. Use cat analogies.',
     prompt: 'Explain relativity to a 10 year old',
     config: {
@@ -2142,7 +2167,7 @@ ai.defineFlow('gemma-multi-turn', async (_, { sendChunk }) => {
   // First turn
   sendChunk('--- Turn 1 ---');
   const response1 = await ai.generate({
-    model: googleAI.model('gemma-4-26b-a4b-it'),
+    model: googleGenAI.model('gemma-4-26b-a4b-it'),
     messages: [
       {
         role: 'user',
@@ -2165,7 +2190,7 @@ ai.defineFlow('gemma-multi-turn', async (_, { sendChunk }) => {
   // but the plugin should strip the reasoning before sending to the API.
   sendChunk('\n--- Turn 2 ---');
   const response2 = await ai.generate({
-    model: googleAI.model('gemma-4-26b-a4b-it'),
+    model: googleGenAI.model('gemma-4-26b-a4b-it'),
     messages: [
       {
         role: 'user',
