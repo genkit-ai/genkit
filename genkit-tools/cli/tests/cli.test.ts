@@ -83,6 +83,21 @@ vi.mock('../src/commands/plugins.js', () => ({
   getPluginSubCommand: vi.fn(() => Promise.resolve(undefined)),
 }));
 
+async function runAndCaptureStderr(run: () => Promise<void>, argv: string[]) {
+  let stderr = '';
+  vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    stderr += String(chunk);
+    return true;
+  });
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
+    throw new Error('process.exit');
+  });
+  process.argv = argv;
+
+  await expect(run()).rejects.toThrow('process.exit');
+  return { stderr, exitSpy };
+}
+
 describe('startCLI', () => {
   const originalArgv = process.argv;
   const origLogLevelEnv = process.env.GENKIT_LOG_LEVEL;
@@ -336,23 +351,8 @@ describe('startCLI', () => {
     expect(mockLoadDocs).toHaveBeenCalledOnce();
   });
 
-  async function runAndCaptureStderr(argv: string[]) {
-    let stderr = '';
-    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      stderr += String(chunk);
-      return true;
-    });
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
-      throw new Error('process.exit');
-    });
-    process.argv = argv;
-
-    await expect(startCLI()).rejects.toThrow('process.exit');
-    return { stderr, exitSpy };
-  }
-
   it('exits 1 with scoped unknown-command output on unknown root commands', async () => {
-    const { stderr, exitSpy } = await runAndCaptureStderr([
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
       'node',
       'genkit',
       'unknown-cmd',
@@ -363,7 +363,7 @@ describe('startCLI', () => {
   });
 
   it('exits 1 with scoped unknown-command output on unknown subcommands', async () => {
-    const { stderr, exitSpy } = await runAndCaptureStderr([
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
       'node',
       'genkit',
       'config',
