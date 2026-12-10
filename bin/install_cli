@@ -553,7 +553,7 @@ case ":$PATH:" in
 esac
 
 # Warn if an older installation at a different path (e.g. /usr/local/bin/genkit) still exists.
-if [[ -n "$EXISTING_BINARY" && "$EXISTING_BINARY" != "$GENKIT_BINARY" && -e "$EXISTING_BINARY" ]]; then
+if [[ -n "$EXISTING_BINARY" && "$EXISTING_BINARY" != "$GENKIT_BINARY" && -e "$EXISTING_BINARY" && ! "$EXISTING_BINARY" -ef "$GENKIT_BINARY" ]]; then
     echo ""
     echo "Note: An existing genkit binary is still present at $EXISTING_BINARY and may shadow $GENKIT_BINARY on your PATH."
     echo "To remove the old binary, run: rm -f -- \"$EXISTING_BINARY\" (or with sudo if it is in a system directory)."
