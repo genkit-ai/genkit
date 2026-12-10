@@ -61,23 +61,23 @@ func TestPluginResolvesToolsByName(t *testing.T) {
 		t.Errorf("listed actions (-want +got):\n%s", diff)
 	}
 
-	tool := genkit.LookupTool(g, "mcp/fx_echo")
+	tool := g.LookupTool("mcp/fx_echo")
 	if tool == nil {
 		t.Fatal(`LookupTool("mcp/fx_echo") = nil`)
 	}
 	if out, err := runText(ctx, tool, map[string]any{"text": "a"}); err != nil || out != "echo: a" {
 		t.Errorf("mcp/fx_echo = %v, %v", out, err)
 	}
-	if genkit.LookupTool(g, "mcp/fx_fail") != nil {
+	if g.LookupTool("mcp/fx_fail") != nil {
 		t.Error("a filtered-out tool resolved")
 	}
 
 	// A .prompt file names the tool; the model sees its bare name.
 	scriptedModel(t, g, "fx_echo", map[string]any{"text": "from a prompt"})
-	p, err := genkit.LoadPromptFromSource(g, "---\nmodel: test/scripted\ntools: [mcp/fx_echo]\n---\nRepeat something.", "repeat", "")
-	if err != nil {
+	if err := g.LoadPromptFromSource("---\nmodel: test/scripted\ntools: [mcp/fx_echo]\n---\nRepeat something.", "repeat"); err != nil {
 		t.Fatal(err)
 	}
+	p := g.LookupPrompt("repeat")
 	got, _, err := p.Execute(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestPluginConnectAndShutdown(t *testing.T) {
 	if _, err := m.ListActions(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if genkit.LookupTool(g, "mcp/late_echo") == nil {
+	if g.LookupTool("mcp/late_echo") == nil {
 		t.Error("tool of a server connected after Init did not resolve")
 	}
 	if _, err := m.Connect(ctx, "late", tr); err == nil {
@@ -177,7 +177,7 @@ func TestPluginToolNameCollisionAfterInit(t *testing.T) {
 		t.Error("the server whose tools collided stayed connected")
 	}
 	waitFor(t, func() bool { return bSessions()[0].Ping(ctx, nil) != nil })
-	if tl := genkit.LookupTool(g, "mcp/echo"); tl == nil {
+	if tl := g.LookupTool("mcp/echo"); tl == nil {
 		t.Error("the connected server's tool no longer resolves")
 	}
 	if _, err := m.Connect(ctx, "b", b); err != nil {
@@ -206,7 +206,7 @@ func TestPluginToolInGenerateByName(t *testing.T) {
 	tr, _ := serving(t, newFixtureServer())
 	g, _ := initWithPlugin(t, map[string]ServerConfig{"fx": {Transport: tr}})
 	scriptedModel(t, g, "fx_echo", map[string]any{"text": "by name"})
-	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(genkit.ToolName("mcp/fx_echo")))
+	got, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(genkit.ToolName("mcp/fx_echo")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,11 +225,11 @@ func TestPluginAsToolset(t *testing.T) {
 	})
 	// Resolve one tool via registry first, then pass *MCP as a toolset:
 	// there must be no conflict and models see bare names.
-	if genkit.LookupTool(g, "mcp/a_echo") == nil {
+	if g.LookupTool("mcp/a_echo") == nil {
 		t.Fatal("LookupTool(mcp/a_echo) = nil")
 	}
 	scriptedModel(t, g, "a_echo", map[string]any{"text": "via toolset"})
-	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(m))
+	got, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(m))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestPluginDisconnectAndReconnectUpdatesResolvedTool(t *testing.T) {
 	tr2, _ := serving(t, srv2)
 
 	g, m := initWithPlugin(t, map[string]ServerConfig{"svc": {Transport: tr1}})
-	tl := genkit.LookupTool(g, "mcp/svc_who")
+	tl := g.LookupTool("mcp/svc_who")
 	if tl == nil {
 		t.Fatal("LookupTool = nil")
 	}
@@ -271,7 +271,7 @@ func TestPluginDisconnectAndReconnectUpdatesResolvedTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The tool already registered in Genkit's registry routes to the new server.
-	if out, err := runText(ctx, genkit.LookupTool(g, "mcp/svc_who"), map[string]any{}); err != nil || out != "second" {
+	if out, err := runText(ctx, g.LookupTool("mcp/svc_who"), map[string]any{}); err != nil || out != "second" {
 		t.Errorf("after reconnect = %q, %v; want second", out, err)
 	}
 }
@@ -289,9 +289,9 @@ func TestPluginListChangedUpdatesResolveAction(t *testing.T) {
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "new"}}}, nil, nil
 	})
 	waitFor(t, func() bool {
-		return genkit.LookupTool(g, "mcp/dyn_added") != nil
+		return g.LookupTool("mcp/dyn_added") != nil
 	})
-	out, err := runText(ctx, genkit.LookupTool(g, "mcp/dyn_added"), map[string]any{})
+	out, err := runText(ctx, g.LookupTool("mcp/dyn_added"), map[string]any{})
 	if err != nil || out != "new" {
 		t.Errorf("added tool = %q, %v", out, err)
 	}

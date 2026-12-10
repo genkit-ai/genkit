@@ -141,7 +141,7 @@ func main() {
 	// The name and description are all the model knows about a tool, beside
 	// the schemas inferred from the types. They are prompt, so they are worth
 	// writing as carefully as one.
-	deployService := genkit.DefineTool(g, "deployService",
+	deployService := g.DefineTool("deployService",
 		"Deploys a service to an environment and reports how the rollout went.",
 		func(ctx context.Context, input Deploy) (*Rollout, error) {
 			// A wrong name is a mistake the model can fix, so it answers the
@@ -176,10 +176,9 @@ func main() {
 			}, nil
 		})
 
-	genkit.DefineStreamingFlow(g, "deployFlow",
+	g.DefineStreamingFlow("deployFlow",
 		func(ctx context.Context, input DeployRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			for val, err := range genkit.GenerateStream(ctx, g,
-				genkit.WithModel(model),
+			for val, err := range g.GenerateStream(ctx, genkit.WithModel(model),
 				genkit.WithSystem("You are a release assistant. Deploy what the user asks for, then report the outcome and what the latency chart shows, in two sentences."),
 				genkit.WithPrompt(input.Request),
 				genkit.WithTools(deployService),
@@ -208,7 +207,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

@@ -387,7 +387,7 @@ func (o *OpenAICompatible) clientForKey(key string) *openai.Client {
 // than silently dropped.
 //
 // The model is not registered: return it from a plugin's Init for the
-// framework to register, or register it with [genkit.RegisterAction].
+// framework to register, or register it with [genkit.Genkit.RegisterActions].
 func (o *OpenAICompatible) NewModel(id string, opts genkit.ModelOptions) *genkit.Model {
 	o.checkInitted()
 	return newSDKModel(o, id, opts)
@@ -468,7 +468,7 @@ func rejectManagedConfig(config *openai.ChatCompletionNewParams) error {
 // empty label is derived from the plugin's provider and the name.
 //
 // Return the model from the plugin's Init for the framework to register, or
-// register it with [genkit.RegisterAction].
+// register it with [genkit.Genkit.RegisterActions].
 func NewChatModel[Config ChatConfig](o *OpenAICompatible, id string, opts genkit.ModelOptions) *genkit.Model {
 	o.checkInitted()
 	if opts.Label == "" {
@@ -546,7 +546,7 @@ func forwardEmbeddingExtra(params *openai.EmbeddingNewParams, extra map[string]a
 // per-request config; a config carrying a request API key is served by a
 // request-scoped client. The embedder is not registered: return it from a
 // plugin's Init for the framework to register, or register it with
-// [genkit.RegisterAction].
+// [genkit.Genkit.RegisterActions].
 func (o *OpenAICompatible) NewEmbedder(id string, embedOpts *genkit.EmbedderOptions) *genkit.Embedder {
 	return o.newEmbedder(o.Provider, id, embedOpts)
 }
@@ -568,7 +568,7 @@ func (o *OpenAICompatible) newEmbedder(provider, id string, embedOpts *genkit.Em
 // empty label is derived from the plugin's provider and the name.
 //
 // Return the embedder from the plugin's Init for the framework to register,
-// or register it with [genkit.RegisterAction].
+// or register it with [genkit.Genkit.RegisterActions].
 func NewEmbedderWithConfig[Config EmbedderConfig](o *OpenAICompatible, id string, opts genkit.EmbedderOptions) *genkit.Embedder {
 	if opts.Label == "" {
 		opts.Label = providerLabel(o.Provider, id)

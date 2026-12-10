@@ -207,7 +207,7 @@ func newEntry[State any](a *genkitx.Agent[State], onInterrupt InterruptHandler) 
 
 // InterruptHandler resolves a single tool interrupt into a resume part. It
 // receives the interrupted tool-request part (read its typed payload with
-// genkit.InterruptAs) and a Prompter for asking the user questions through
+// Part.InterruptAs) and a Prompter for asking the user questions through
 // the CLI's input stream. It returns one of:
 //
 //   - a restart part (InterruptedCall.Restart) to re-run the tool with resume data,

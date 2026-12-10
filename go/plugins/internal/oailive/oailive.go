@@ -51,8 +51,7 @@ func Run(t *testing.T, g *genkit.Genkit, s Suite) {
 				return ""
 			},
 			Run: func(t *testing.T) {
-				resp, err := genkit.Generate(t.Context(), g,
-					genkit.WithModel(s.Model),
+				resp, err := g.Generate(t.Context(), genkit.WithModel(s.Model),
 					genkit.WithConfig(s.ExtraConfig),
 					genkit.WithPrompt("What is the capital of France? Reply with just the city name."),
 				)

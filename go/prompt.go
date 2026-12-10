@@ -51,13 +51,13 @@ type AnyPrompt interface {
 //
 // In is the input type, Out is the type Execute returns, and Stream is the
 // type of a streamed chunk. The constructor fixes Stream, so it is never
-// written by hand: [DefinePrompt] makes a [TextPrompt], whose output is the
-// response text, and [DefineDataPrompt] makes a [DataPrompt], whose output is
+// written by hand: [Genkit.DefinePrompt] makes a [TextPrompt], whose output is the
+// response text, and [Genkit.DefineDataPrompt] makes a [DataPrompt], whose output is
 // parsed into Out. A prompt whose In is an interface type, such as the
-// *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
+// *TextPrompt[any] that [Genkit.LookupPrompt] returns, accepts any input value.
 type Prompt[In, Out, Stream any] struct {
 	regBinder
-	action *action.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
+	action *action.Action[any, *GenerateActionRequest, struct{}] // named, not embedded; see Model
 	opts   promptOptions                                         // what the prompt was defined with
 	g      *Genkit
 }
@@ -69,7 +69,7 @@ var _ AnyPrompt = (*Prompt[any, any, any])(nil)
 // newPromptHandle returns a Prompt over act, which may be nil until
 // definePrompt sets it, resolving through r. Registering the prompt registers
 // act.
-func newPromptHandle[In, Out, Stream any](act *action.Action[any, *GenerateActionOptions, struct{}], g *Genkit) *Prompt[In, Out, Stream] {
+func newPromptHandle[In, Out, Stream any](act *action.Action[any, *GenerateActionRequest, struct{}], g *Genkit) *Prompt[In, Out, Stream] {
 	p := &Prompt[In, Out, Stream]{action: act, g: g}
 	p.regBinder = base.NewRegisterBinder(p, func(reg any) { registerAction(reg.(*Genkit), p.action) })
 	return p
@@ -77,23 +77,23 @@ func newPromptHandle[In, Out, Stream any](act *action.Action[any, *GenerateActio
 
 // TextPrompt is a prompt that produces text. Execute returns the response
 // text, and ExecuteStream yields each [ModelResponseChunk] as the model sends
-// it. [DefinePrompt] and [LookupPrompt] return it.
+// it. [Genkit.DefinePrompt] and [Genkit.LookupPrompt] return it.
 type TextPrompt[In any] = Prompt[In, string, *ModelResponseChunk]
 
 // DataPrompt is a prompt that produces structured output of type Out. Execute
 // returns the parsed output, and ExecuteStream yields the output parsed so
-// far. [DefineDataPrompt] and [LookupDataPrompt] return it.
+// far. [Genkit.DefineDataPrompt] and [Genkit.LookupDataPrompt] return it.
 type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 
 // DefinePrompt defines a prompt with input type In and text output, registers
 // it on g as an [action.Action] of type [action.TypeExecutablePrompt], and returns a
 // [TextPrompt]. The input schema is inferred from In unless an input schema
 // option is given; an interface type such as any leaves the input untyped.
-// Use [DefineDataPrompt] for structured output instead.
+// Use [Genkit.DefineDataPrompt] for structured output instead.
 //
 // Run the prompt directly with [Prompt.Execute] or [Prompt.ExecuteStream], or
-// render it into [GenerateActionOptions] with [Prompt.Render] and pass the
-// result to [GenerateWithRequest].
+// render it into [GenerateActionRequest] with [Prompt.Render] and pass the
+// result to [Genkit.GenerateWithRequest].
 //
 // # Options
 //
@@ -125,7 +125,7 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //		Country string `json:"country"`
 //	}
 //
-//	capitalPrompt := genkit.DefinePrompt[GeoInput](g, "findCapital",
+//	capitalPrompt := g.DefinePrompt[GeoInput]("findCapital",
 //		genkit.WithDescription("Finds the capital of a country."),
 //		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithSystem("You are a helpful geography assistant."),
@@ -137,7 +137,7 @@ type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 //		log.Fatal(err)
 //	}
 //	fmt.Println(text)
-func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPrompt[In] {
+func (g *Genkit) DefinePrompt[In any](name string, opts ...PromptOption) *TextPrompt[In] {
 	return definePrompt[In, string, *ModelResponseChunk]("DefinePrompt", g, name, opts)
 }
 
@@ -147,7 +147,7 @@ func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPro
 // the matching schema option is given. An interface type such as any leaves
 // that side untyped.
 //
-// DefineDataPrompt accepts the same options as [DefinePrompt].
+// DefineDataPrompt accepts the same options as [Genkit.DefinePrompt].
 //
 // Example:
 //
@@ -158,7 +158,7 @@ func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPro
 //		Capital string `json:"capital"`
 //	}
 //
-//	capitalPrompt := genkit.DefineDataPrompt[GeoInput, GeoOutput](g, "findCapital",
+//	capitalPrompt := g.DefineDataPrompt[GeoInput, GeoOutput]("findCapital",
 //		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithSystem("You are a helpful geography assistant."),
 //		genkit.WithPrompt("What is the capital of {{country}}?"),
@@ -169,11 +169,11 @@ func DefinePrompt[In any](g *Genkit, name string, opts ...PromptOption) *TextPro
 //		log.Fatal(err)
 //	}
 //	fmt.Printf("Capital: %s\n", output.Capital)
-func DefineDataPrompt[In, Out any](g *Genkit, name string, opts ...PromptOption) *DataPrompt[In, Out] {
+func (g *Genkit) DefineDataPrompt[In, Out any](name string, opts ...PromptOption) *DataPrompt[In, Out] {
 	return definePrompt[In, Out, Out]("DefineDataPrompt", g, name, opts)
 }
 
-// definePrompt is the shared body of [DefinePrompt] and [DefineDataPrompt].
+// definePrompt is the shared body of [Genkit.DefinePrompt] and [Genkit.DefineDataPrompt].
 func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts []PromptOption) *Prompt[In, Out, Stream] {
 	if name == "" {
 		panic(ctor + ": name is required")
@@ -286,7 +286,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 
 // promptToolsPrefix keys the registry values that hold the tools a prompt was
 // defined with, when some are tool values or toolsets rather than names, so
-// that a handle from [LookupPrompt] executes with them too: the prompt's
+// that a handle from [Genkit.LookupPrompt] executes with them too: the prompt's
 // rendered request names its tools, and a toolset or an unregistered tool
 // cannot be resolved by name.
 const promptToolsPrefix = "/promptTools/"
@@ -296,7 +296,7 @@ const promptToolsPrefix = "/promptTools/"
 const promptResourcesPrefix = "/promptResources/"
 
 // definedTools returns the tools the prompt was defined with: those of the
-// handle [DefinePrompt] returned, or those it recorded for a lookup.
+// handle [Genkit.DefinePrompt] returned, or those it recorded for a lookup.
 func (p *Prompt[In, Out, Stream]) definedTools() []ToolArg {
 	if len(p.opts.Tools) > 0 {
 		return p.opts.Tools
@@ -306,7 +306,7 @@ func (p *Prompt[In, Out, Stream]) definedTools() []ToolArg {
 }
 
 // definedResources returns the resources the prompt was defined with: those of
-// the handle [DefinePrompt] returned, or those it recorded for a lookup.
+// the handle [Genkit.DefinePrompt] returned, or those it recorded for a lookup.
 func (p *Prompt[In, Out, Stream]) definedResources() []ResourceArg {
 	if len(p.opts.Resources) > 0 {
 		return p.opts.Resources
@@ -338,7 +338,7 @@ func requirePromptInput[In any](ctor, name string) {
 	panic(fmt.Sprintf("%s %q: input type %v must be a struct, a pointer to one, or a map with string keys", ctor, name, reflect.TypeFor[In]()))
 }
 
-// promptFallbackPrefix keys the registry values that let [LookupPrompt] find a
+// promptFallbackPrefix keys the registry values that let [Genkit.LookupPrompt] find a
 // prompt loaded from a subdirectory by its file name alone.
 const promptFallbackPrefix = "/promptFallback/"
 
@@ -348,17 +348,17 @@ type promptFallback struct {
 	warn sync.Once // warns the first time a lookup uses the fallback
 }
 
-// LookupPrompt looks up a prompt registered by [DefinePrompt] or
-// [DefineDataPrompt], or loaded from a .prompt file. The prompt it returns is
+// LookupPrompt looks up a prompt registered by [Genkit.DefinePrompt] or
+// [Genkit.DefineDataPrompt], or loaded from a .prompt file. The prompt it returns is
 // untyped: it accepts any input and returns the response text. Use
-// [LookupDataPrompt] to look a prompt up with static types instead.
+// [Genkit.LookupDataPrompt] to look a prompt up with static types instead.
 // It returns nil if the prompt was not defined.
 //
-// A prompt that [LoadPromptDirFromFS] loaded from a subdirectory is named after
+// A prompt that [Genkit.LoadPromptDir] loaded from a subdirectory is named after
 // its path, such as "support/main". LookupPrompt also finds it by its file name
 // alone, "main", when no other prompt has that name. That fallback logs a
 // warning and goes away in the next major version.
-func LookupPrompt(g *Genkit, name string) *TextPrompt[any] {
+func (g *Genkit) LookupPrompt(name string) *TextPrompt[any] {
 	act := lookupPromptAction(g, name)
 	if act == nil {
 		return nil
@@ -367,9 +367,9 @@ func LookupPrompt(g *Genkit, name string) *TextPrompt[any] {
 }
 
 // lookupPromptAction resolves the action of the prompt named name, with the
-// file-name fallback [LookupPrompt] describes, or returns nil.
-func lookupPromptAction(g *Genkit, name string) *action.Action[any, *GenerateActionOptions, struct{}] {
-	act := resolveActionFor[any, *GenerateActionOptions, struct{}](g, action.TypeExecutablePrompt, name)
+// file-name fallback [Genkit.LookupPrompt] describes, or returns nil.
+func lookupPromptAction(g *Genkit, name string) *action.Action[any, *GenerateActionRequest, struct{}] {
+	act := resolveActionFor[any, *GenerateActionRequest, struct{}](g, action.TypeExecutablePrompt, name)
 	if act == nil {
 		f, ok := g.reg.lookupValue(promptFallbackPrefix + name).(*promptFallback)
 		if !ok {
@@ -378,19 +378,19 @@ func lookupPromptAction(g *Genkit, name string) *action.Action[any, *GenerateAct
 		f.warn.Do(func() {
 			slog.Warn("prompt looked up by its file name; use its full name, the file-name fallback is removed in the next major version", "name", name, "prompt", f.name)
 		})
-		if act = resolveActionFor[any, *GenerateActionOptions, struct{}](g, action.TypeExecutablePrompt, f.name); act == nil {
+		if act = resolveActionFor[any, *GenerateActionRequest, struct{}](g, action.TypeExecutablePrompt, f.name); act == nil {
 			return nil
 		}
 	}
 	return act
 }
 
-// LookupDataPrompt looks up a prompt by name, as [LookupPrompt] does, and gives
+// LookupDataPrompt looks up a prompt by name, as [Genkit.LookupPrompt] does, and gives
 // it static input and output types. It is how a prompt loaded from a .prompt
 // file is used with Go types. The types are not checked against the schemas
 // the prompt declares; the input is validated when the prompt runs.
 // It returns nil if the prompt was not defined.
-func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] {
+func (g *Genkit) LookupDataPrompt[In, Out any](name string) *DataPrompt[In, Out] {
 	act := lookupPromptAction(g, name)
 	if act == nil {
 		return nil
@@ -405,8 +405,8 @@ func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] 
 // A nil input on a prompt whose In is an interface or pointer type renders
 // with the default input from [WithInputType], if the prompt has one.
 //
-// A [TextPrompt] returns the response text as [GenerateText] does. A
-// [DataPrompt] follows [GenerateData]: a refusal is an error, the output is
+// A [TextPrompt] returns the response text as [Genkit.GenerateText] does. A
+// [DataPrompt] follows [Genkit.GenerateData]: a refusal is an error, the output is
 // the zero value of Out and the error is [ErrGenerationBlocked], carrying the
 // provider's explanation. The output is also the zero value, with no error,
 // when generation ended failed, aborted, interrupted, or other, or when the
@@ -415,7 +415,7 @@ func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] 
 // resp.Interrupts(), and resp.ToolRequests() to handle them.
 //
 // A generation failure returns its error alongside the partial response
-// [Generate] documents, with a zero-value output.
+// [Genkit.Generate] documents, with a zero-value output.
 //
 // # Options
 //
@@ -454,8 +454,8 @@ func isTextPrompt[Stream any]() bool {
 }
 
 // promptOutput extracts the output of a finished response. A [TextPrompt]
-// takes the text as [GenerateText] does, and a [DataPrompt] parses it as
-// [GenerateData] does.
+// takes the text as [Genkit.GenerateText] does, and a [DataPrompt] parses it as
+// [Genkit.GenerateData] does.
 func promptOutput[Out, Stream any](resp *ModelResponse) (Out, error) {
 	if isTextPrompt[Stream]() {
 		return any(resp.Text()).(Out), nil
@@ -463,7 +463,7 @@ func promptOutput[Out, Stream any](resp *ModelResponse) (Out, error) {
 
 	// A refusal cannot produce the value a data prompt promises, so it is
 	// reported rather than handed back as a zero value that reads as success.
-	// [Generate] still returns the response unwrapped.
+	// [Genkit.Generate] still returns the response unwrapped.
 	if resp.FinishReason == FinishReasonBlocked {
 		return base.Zero[Out](), blockedError(resp)
 	}
@@ -476,7 +476,7 @@ func promptOutput[Out, Stream any](resp *ModelResponse) (Out, error) {
 		return base.Zero[Out](), nil
 	}
 
-	return extractTypedOutput[Out](resp)
+	return resp.OutputAs[Out]()
 }
 
 // execute renders the prompt with input and runs the generate request,
@@ -647,7 +647,7 @@ func (p *Prompt[In, Out, Stream]) execute(ctx context.Context, input In, opts []
 // Otherwise the Chunk field holds a streamed chunk: the raw
 // [ModelResponseChunk] for a [TextPrompt], or the output parsed so far for a
 // [DataPrompt], which skips chunks that do not parse yet. Parsed chunks are
-// provisional, for the reason given on [GenerateDataStream]: the Done value is
+// provisional, for the reason given on [Genkit.GenerateDataStream]: the Done value is
 // the authoritative one.
 func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, opts ...PromptExecuteOption) iter.Seq2[*GenerateStreamValue[Out, Stream], error] {
 	return func(yield func(*GenerateStreamValue[Out, Stream], error) bool) {
@@ -715,9 +715,9 @@ func (p *Prompt[In, Out, Stream]) ExecuteStream(ctx context.Context, input In, o
 }
 
 // Render renders the prompt template with input and returns the
-// [GenerateActionOptions] to pass to [GenerateWithRequest]. A nil input
+// [GenerateActionRequest] to pass to [Genkit.GenerateWithRequest]. A nil input
 // renders with the default input from [WithInputType], if the prompt has one.
-func (p *Prompt[In, Out, Stream]) Render(ctx context.Context, input In) (*GenerateActionOptions, error) {
+func (p *Prompt[In, Out, Stream]) Render(ctx context.Context, input In) (*GenerateActionRequest, error) {
 	if p == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Prompt.Render: prompt is nil")
 	}
@@ -740,7 +740,7 @@ func (p *Prompt[In, Out, Stream]) Name() string {
 }
 
 // RunJSON renders the prompt from JSON-encoded input and returns the
-// JSON-encoded [GenerateActionOptions]. The framework calls it to serve the
+// JSON-encoded [GenerateActionRequest]. The framework calls it to serve the
 // prompt; application code calls [Prompt.Execute] or [Prompt.Render].
 func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	return p.action.RunJSON(ctx, input, cb)
@@ -840,9 +840,9 @@ fieldLoop:
 	return m, nil
 }
 
-// buildRequest prepares a [GenerateActionOptions] based on the prompt,
+// buildRequest prepares a [GenerateActionRequest] based on the prompt,
 // using the input variables and other information in the [Prompt].
-func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (*GenerateActionOptions, error) {
+func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (*GenerateActionRequest, error) {
 	// Only the text options need template variables; content functions receive
 	// the raw input.
 	var m map[string]any
@@ -913,7 +913,7 @@ func (p *Prompt[In, Out, Stream]) buildRequest(ctx context.Context, input any) (
 		docs = slices.Concat(docs, computed)
 	}
 
-	return &GenerateActionOptions{
+	return &GenerateActionRequest{
 		Model:              modelName,
 		Config:             config,
 		ToolChoice:         p.opts.ToolChoice,
@@ -1214,28 +1214,11 @@ func convertToPartPointers(parts []dotprompt.Part) ([]*Part, error) {
 	return result, nil
 }
 
-// LoadPromptDirFromFS loads all .prompt files under dir in fsys (for
-// example, an [embed.FS]) into g with the optional namespace prefix. Files
-// starting with "_" register as partials rather than executable prompts.
-//
-// A prompt at "sub/name.prompt" registers as "sub/name" (or
-// "namespace/sub/name"). Partials at "sub/_name.prompt" register under
-// "sub/name" and also "name" if untaken (root-level partials load first).
-// Returns the first read or parse error; files loaded before it remain
-// registered. See [LoadPromptDir] for OS directories and [WithPromptFS] to
-// load during [Init].
-//
-// Example:
-//
-//	//go:embed prompts/*
-//	var promptsFS embed.FS
-//
-//	if err := genkit.LoadPromptDirFromFS(g, promptsFS, "prompts", "myApp"); err != nil {
-//		log.Fatal(err)
-//	}
-func LoadPromptDirFromFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
+// loadPromptDirFS loads all .prompt files under dir in fsys into g with the
+// optional namespace prefix.
+func loadPromptDirFS(g *Genkit, fsys fs.FS, dir, namespace string) error {
 	if fsys == nil {
-		return errors.New("LoadPromptDirFromFS: no prompt filesystem provided")
+		return errors.New("LoadPromptDir: no prompt filesystem provided")
 	}
 
 	if _, err := fs.Stat(fsys, dir); err != nil {
@@ -1306,27 +1289,6 @@ func loadPromptDirFromFS(g *Genkit, fsys fs.FS, root, subdir, namespace string, 
 	return nil
 }
 
-// LoadPromptFromFS loads a single prompt from a filesystem into g and returns
-// the resulting untyped [TextPrompt].
-// The fsys parameter should be an fs.FS implementation (e.g., embed.FS or os.DirFS).
-// The filePath parameter specifies the path to the prompt file within fsys.
-//
-// The prompt is named after the file alone, as with [LoadPrompt]: namespace
-// "myApp" and filePath "prompts/support/greeting.prompt" result in prompt name
-// "myApp/greeting". The directories in filePath do not become part of the
-// name, because LoadPromptFromFS cannot tell which of them is the prompt root.
-// To name prompts after their path below a root, as "support/greeting", load
-// the root with [LoadPromptDirFromFS].
-func LoadPromptFromFS(g *Genkit, fsys fs.FS, filePath, namespace string) (*TextPrompt[any], error) {
-	dir, filename := path.Split(filePath)
-	if dir == "" {
-		dir = "."
-	} else {
-		dir = path.Clean(dir)
-	}
-	return loadPromptFromFS(g, fsys, dir, filename, namespace)
-}
-
 func loadPromptFromFS(g *Genkit, fsys fs.FS, dir, filename, namespace string) (*TextPrompt[any], error) {
 	name := strings.TrimSuffix(filename, ".prompt")
 
@@ -1336,7 +1298,7 @@ func loadPromptFromFS(g *Genkit, fsys fs.FS, dir, filename, namespace string) (*
 		return nil, fmt.Errorf("failed to read prompt file %q: %w", sourceFile, err)
 	}
 
-	p, err := LoadPromptFromSource(g, string(source), name, namespace)
+	p, err := loadPromptFromSource(g, string(source), name, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load prompt file %q: %w", sourceFile, err)
 	}
@@ -1345,7 +1307,7 @@ func loadPromptFromFS(g *Genkit, fsys fs.FS, dir, filename, namespace string) (*
 	return p, nil
 }
 
-// registerPromptFallback lets [LookupPrompt] find the prompt named name by
+// registerPromptFallback lets [Genkit.LookupPrompt] find the prompt named name by
 // shortName, unless another fallback already has that name. A prompt actually
 // named shortName always wins at lookup.
 func registerPromptFallback(g *Genkit, name, shortName string) {
@@ -1356,17 +1318,15 @@ func registerPromptFallback(g *Genkit, name, shortName string) {
 	g.reg.registerValue(promptFallbackPrefix+shortName, &promptFallback{name: name})
 }
 
-// LoadPromptFromSource loads a prompt from raw `.prompt` file content (frontmatter + template)
-// into g and returns the resulting untyped [TextPrompt].
+// LoadPromptFromSource loads a prompt from raw `.prompt` file content
+// (frontmatter + template) and registers it on g. Look up the registered prompt
+// with [Genkit.LookupPrompt] or [Genkit.LookupDataPrompt].
 //
-// The `source` parameter should contain the complete `.prompt` file text, including
+// The `source` parameter contains the complete `.prompt` file text, including
 // the YAML frontmatter (delimited by `---`) and the template body.
 // The `name` parameter is the prompt name, which may include a variant suffix
-// (e.g., "greeting" or "greeting.formal").
-// The `namespace` acts as a prefix to the prompt name. Use an empty string for no namespace.
-//
-// This is useful for loading prompts from sources other than the filesystem,
-// such as databases, environment variables, or embedded strings.
+// (e.g., "greeting" or "greeting.formal"). Use [WithPromptNamespace] to prefix
+// the registered name.
 //
 // Example:
 //
@@ -1379,14 +1339,26 @@ func registerPromptFallback(g *Genkit, name, shortName string) {
 //	Hello, {{name}}!
 //	`
 //
-//	prompt, err := genkit.LoadPromptFromSource(g, promptSource, "greeting", "myApp")
-//	if err != nil {
+//	if err := g.LoadPromptFromSource(promptSource, "greeting", genkit.WithPromptNamespace("myApp")); err != nil {
 //		log.Fatalf("Failed to load prompt: %v", err)
 //	}
-//
+//	prompt := g.LookupPrompt("myApp/greeting")
 //	text, _, err := prompt.Execute(ctx, map[string]any{"name": "World"})
-//	// ...
-func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPrompt[any], error) {
+func (g *Genkit) LoadPromptFromSource(source, name string, opts ...PromptNamespaceOption) error {
+	lOpts := &loadPromptOptions{}
+	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
+		if err := opt.applyLoadPrompt(lOpts); err != nil {
+			return err
+		}
+	}
+	_, err := loadPromptFromSource(g, source, name, lOpts.namespace)
+	return err
+}
+
+func loadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPrompt[any], error) {
 	name, variant := splitVariant(name)
 
 	dp := g.reg.cloneDotprompt()
@@ -1507,7 +1479,7 @@ func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 
 	key := promptKey(name, variant, namespace)
 
-	prompt := DefinePrompt[any](g, key, opts, WithMessagesTemplate(parsedPrompt.Template))
+	prompt := g.DefinePrompt[any](key, opts, WithMessagesTemplate(parsedPrompt.Template))
 
 	return prompt, nil
 }
@@ -1570,58 +1542,69 @@ func parseDotpromptResources(raw any) ([]ResourceArg, error) {
 	return resources, nil
 }
 
-// LoadPromptDir loads all `.prompt` files from the specified directory `dir`
-// into g, associating them with the given `namespace`.
-// Files starting with `_` are treated as partials and are not registered as
-// executable prompts but can be included in other prompts.
+// LoadPromptDir loads all `.prompt` files under dir into g. Files starting with
+// `_` register as partials rather than executable prompts.
 //
-// If `dir` is empty, it defaults to "./prompts". If the directory doesn't exist,
-// it logs a debug message (if using the default) or returns an error (if
-// specified). It also returns an error for the first prompt or partial file
-// that cannot be read or parsed.
-// The `namespace` acts as a prefix to the prompt name (e.g., namespace "myApp" and
-// file "greeting.prompt" results in prompt name "myApp/greeting"). Use an empty
-// string for no namespace. A file in a subdirectory is named after its path:
-// "support/greeting.prompt" results in "myApp/support/greeting".
+// A prompt at "sub/name.prompt" registers as "sub/name" (or
+// "namespace/sub/name" with [WithPromptNamespace]). Partials at
+// "sub/_name.prompt" register under "sub/name" and also "name" if untaken
+// (root-level partials load first). Returns the first read or parse error;
+// files loaded before it remain registered.
 //
-// This function is often called implicitly by [Init] using the directory specified
-// by [WithPromptDir], but can be called explicitly to load prompts from other
-// locations or with different namespaces.
-func LoadPromptDir(g *Genkit, dir string, namespace string) error {
-	return loadPromptDirOS(g, dir, namespace)
+// Pass [WithPromptFS] to load from an [fs.FS] (such as an [embed.FS]) instead
+// of the OS filesystem. When loading from the OS filesystem, an empty dir
+// defaults to "./prompts" and is skipped if missing.
+func (g *Genkit) LoadPromptDir(dir string, opts ...LoadPromptOption) error {
+	lOpts, err := applyLoadPromptOptions(opts)
+	if err != nil {
+		return err
+	}
+	if lOpts.fsSet {
+		return loadPromptDirFS(g, lOpts.fsys, dir, lOpts.namespace)
+	}
+	return loadPromptDirOS(g, dir, lOpts.namespace)
 }
 
-// LoadPrompt loads a single `.prompt` file specified by `filePath` into g,
-// associating it with the given `namespace`, and returns the resulting
-// untyped [TextPrompt].
+// LoadPrompt loads a single `.prompt` file at filePath and registers it on g.
+// Look up the registered prompt with [Genkit.LookupPrompt] or
+// [Genkit.LookupDataPrompt].
 //
-// The `filePath` should be the full path to the `.prompt` file.
-// The `namespace` acts as a prefix to the prompt name (e.g., namespace "myApp" and
-// path "/path/to/greeting.prompt" results in prompt name "myApp/greeting"). Use an
-// empty string for no namespace.
+// The prompt is named after the file alone (with any [WithPromptNamespace]
+// prefix): "prompts/support/greeting.prompt" with namespace "myApp" registers
+// as "myApp/greeting". To name prompts after their path below a root, load the
+// root with [Genkit.LoadPromptDir].
 //
-// This provides a way to load specific prompt files programmatically, outside of the
-// automatic loading done by [Init] or [LoadPromptDir].
+// Pass [WithPromptFS] to load from an [fs.FS] instead of the OS filesystem.
 //
 // Example:
 //
-//	// Load a specific prompt file with a namespace
-//	customPrompt, err := genkit.LoadPrompt(g, "./prompts/analyzer.prompt", "analysis")
-//	if err != nil {
+//	if err := g.LoadPrompt("./prompts/analyzer.prompt", genkit.WithPromptNamespace("analysis")); err != nil {
 //		log.Fatalf("loading the analyzer prompt: %v", err)
 //	}
-//
-//	// Execute the loaded prompt
-//	text, _, err := customPrompt.Execute(ctx, map[string]any{"text": "some data"})
-//	// ... handle response and error ...
-func LoadPrompt(g *Genkit, filePath, namespace string) (*TextPrompt[any], error) {
+//	p := g.LookupPrompt("analysis/analyzer")
+func (g *Genkit) LoadPrompt(filePath string, opts ...LoadPromptOption) error {
+	lOpts, err := applyLoadPromptOptions(opts)
+	if err != nil {
+		return err
+	}
+	if lOpts.fsSet {
+		dir, filename := path.Split(filePath)
+		if dir == "" {
+			dir = "."
+		} else {
+			dir = path.Clean(dir)
+		}
+		_, err := loadPromptFromFS(g, lOpts.fsys, dir, filename, lOpts.namespace)
+		return err
+	}
 	dir, filename := filepath.Split(filePath)
 	if dir == "" {
 		dir = "."
 	} else {
 		dir = filepath.Clean(dir)
 	}
-	return loadPromptFromFS(g, os.DirFS(dir), ".", filename, namespace)
+	_, err = loadPromptFromFS(g, os.DirFS(dir), ".", filename, lOpts.namespace)
+	return err
 }
 
 // splitVariant splits a prompt name such as "support/main.casual" into its name
@@ -1715,7 +1698,7 @@ func withPromptHistory(ctx context.Context, messages []*Message) context.Context
 // [Prompt.Render] call to place, and is what [HistoryFromContext] reads back.
 //
 // [Prompt.Execute] does this itself, so its callers never need it. It is for
-// code that drives a prompt by hand, pairing Render with [GenerateWithRequest],
+// code that drives a prompt by hand, pairing Render with [Genkit.GenerateWithRequest],
 // and still wants the prompt to decide where the conversation goes. The agent
 // runtime is the main example.
 //

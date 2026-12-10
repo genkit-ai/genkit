@@ -94,7 +94,7 @@ func TestModelConfigSchema(t *testing.T) {
 	a := &Anthropic{}
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
-	m := genkit.LookupModel(g, "anthropic/claude-haiku-4-5-20251001")
+	m := g.LookupModel("anthropic/claude-haiku-4-5-20251001")
 	if m == nil {
 		t.Fatal("claude-haiku-4-5-20251001 not registered by Init")
 	}
@@ -167,10 +167,9 @@ func TestThinkingBudgetFloorRejected(t *testing.T) {
 	plugin := &Anthropic{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
-			Thinking: &ThinkingConfig{Type: "enabled", BudgetTokens: 512},
-		})),
+	_, err := g.Generate(ctx, genkit.WithModel(ModelRef("claude-haiku-4-5-20251001", &ChatConfig{
+		Thinking: &ThinkingConfig{Type: "enabled", BudgetTokens: 512},
+	})),
 		genkit.WithPrompt("hi"),
 	)
 	if err == nil {
@@ -194,8 +193,7 @@ func TestDocumentRejected(t *testing.T) {
 	plugin := &Anthropic{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModel(ModelRef("claude-sonnet-4-6", nil)),
+	_, err := g.Generate(ctx, genkit.WithModel(ModelRef("claude-sonnet-4-6", nil)),
 		genkit.WithMessages(genkit.NewUserMessage(
 			genkit.NewTextPart("Summarize this."),
 			genkit.NewMediaPart("application/pdf", "data:application/pdf;base64,JVBERi0xLjQ="),
@@ -232,7 +230,7 @@ func TestUncuratedModelResolves(t *testing.T) {
 	g := genkit.MustInit(context.Background(), genkit.WithPlugins(a))
 
 	for _, name := range []string{"claude-something-new", "anthropic/claude-something-new"} {
-		m := genkit.LookupModel(g, "anthropic/"+strings.TrimPrefix(name, "anthropic/"))
+		m := g.LookupModel("anthropic/" + strings.TrimPrefix(name, "anthropic/"))
 		if m == nil {
 			t.Fatalf("LookupModel(%q) = nil, want the model resolved on demand", name)
 		}
@@ -316,8 +314,7 @@ func TestDynamicListingAndResolution(t *testing.T) {
 	}
 	mu.Unlock()
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("anthropic/claude-brand-new"),
+	resp, err := g.Generate(ctx, genkit.WithModelName("anthropic/claude-brand-new"),
 		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
@@ -364,8 +361,7 @@ func TestPluginConfigPrecedence(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
 	plugin.ListActions(ctx)
-	if _, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
+	if _, err := g.Generate(ctx, genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
 		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -409,8 +405,7 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx, genkit.WithPlugins(&Anthropic{}))
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
+	_, err := g.Generate(ctx, genkit.WithModelName("anthropic/claude-haiku-4-5-20251001"),
 		genkit.WithPrompt("hi"),
 		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{"type": "enabled", "budgetTokens": 2048},

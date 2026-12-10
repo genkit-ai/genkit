@@ -112,7 +112,7 @@ func TestPluginConfigPrecedenceAndAttribution(t *testing.T) {
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("openrouter/anthropic/claude-sonnet-4.5"))
 
-	if _, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi")); err != nil {
+	if _, err := g.Generate(ctx, genkit.WithPrompt("hi")); err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
 
@@ -159,7 +159,7 @@ func TestVendorPrefixedModelIDs(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(openrouter.ModelRef(id, nil)), genkit.WithPrompt("hi"))
+	resp, err := g.Generate(ctx, genkit.WithModel(openrouter.ModelRef(id, nil)), genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -287,8 +287,7 @@ func TestConfigConstraintsRejected(t *testing.T) {
 		"unknown data collection": {map[string]any{"provider": map[string]any{"dataCollection": "maybe"}}, "dataCollection"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := genkit.Generate(ctx, g,
-				genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
+			_, err := g.Generate(ctx, genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
 				genkit.WithConfig(tc.config),
 				genkit.WithPrompt("hi"),
 			)
@@ -322,27 +321,26 @@ func TestGatewayControlsReachTheWire(t *testing.T) {
 	deny := false
 	topK := 40
 	minP := 0.05
-	if _, err := genkit.Generate(ctx, g,
-		genkit.WithModel(openrouter.ModelRef("anthropic/claude-sonnet-4.5", &openrouter.ChatConfig{
-			TopK:       &topK,
-			MinP:       &minP,
-			Models:     []string{"openai/gpt-5", "google/gemini-3-pro"},
-			Transforms: []string{"middle-out"},
-			Plugins:    []map[string]any{{"id": "web", "max_results": 3}},
-			SessionID:  "session-42",
-			Metadata:   map[string]string{"tenant": "acme"},
-			Provider: &openrouter.ProviderRouting{
-				Order:          []string{"anthropic", "google-vertex"},
-				AllowFallbacks: &deny,
-				Sort:           openrouter.ProviderSortThroughput,
-				DataCollection: openrouter.DataCollectionDeny,
-				MaxPrice:       &openrouter.MaxPrice{Prompt: openai.Ptr(3.0)},
-			},
-			Reasoning: &openrouter.ReasoningConfig{
-				Effort:    openrouter.ReasoningEffortHigh,
-				MaxTokens: 2048,
-			},
-		})),
+	if _, err := g.Generate(ctx, genkit.WithModel(openrouter.ModelRef("anthropic/claude-sonnet-4.5", &openrouter.ChatConfig{
+		TopK:       &topK,
+		MinP:       &minP,
+		Models:     []string{"openai/gpt-5", "google/gemini-3-pro"},
+		Transforms: []string{"middle-out"},
+		Plugins:    []map[string]any{{"id": "web", "max_results": 3}},
+		SessionID:  "session-42",
+		Metadata:   map[string]string{"tenant": "acme"},
+		Provider: &openrouter.ProviderRouting{
+			Order:          []string{"anthropic", "google-vertex"},
+			AllowFallbacks: &deny,
+			Sort:           openrouter.ProviderSortThroughput,
+			DataCollection: openrouter.DataCollectionDeny,
+			MaxPrice:       &openrouter.MaxPrice{Prompt: openai.Ptr(3.0)},
+		},
+		Reasoning: &openrouter.ReasoningConfig{
+			Effort:    openrouter.ReasoningEffortHigh,
+			MaxTokens: 2048,
+		},
+	})),
 		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() error = %v", err)
@@ -397,8 +395,7 @@ func TestExtraWinsOverDeclaredRouting(t *testing.T) {
 	plugin := &openrouter.OpenRouter{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	if _, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
+	if _, err := g.Generate(ctx, genkit.WithModelName("openrouter/anthropic/claude-sonnet-4.5"),
 		genkit.WithConfig(map[string]any{
 			"provider": map[string]any{"sort": "price"},
 			"extra": map[string]any{
@@ -471,7 +468,7 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 		Reasoning: &openrouter.ReasoningConfig{Effort: openrouter.ReasoningEffortHigh},
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("hi"))
+	resp, err := g.Generate(ctx, genkit.WithModel(model), genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -483,7 +480,7 @@ func TestReasoningReachesTheCaller(t *testing.T) {
 	}
 
 	var streamed strings.Builder
-	resp, err = genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("hi"),
+	resp, err = g.Generate(ctx, genkit.WithModel(model), genkit.WithPrompt("hi"),
 		genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 			for _, part := range chunk.Content {
 				if part.IsReasoning() {
@@ -572,8 +569,7 @@ func TestDynamicCapabilitiesAndOverride(t *testing.T) {
 
 	// The narrowed entry is enforced, not just advertised: Genkit refuses the
 	// media locally rather than paying for the upstream rejection.
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("openrouter/mistralai/mistral-7b-instruct"),
+	_, err := g.Generate(ctx, genkit.WithModelName("openrouter/mistralai/mistral-7b-instruct"),
 		genkit.WithMessages(genkit.NewUserMessage(genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))),
 	)
 	if err == nil {

@@ -90,7 +90,7 @@ func defineBankerAgent(g *genkit.Genkit) *genkitx.Agent[any] {
 	// result, it can pause (tool.Interrupt) to get the user's approval. Its
 	// third parameter (*Confirmation) is the resume payload: nil on the first
 	// call, populated when the client resumes.
-	transferMoney = genkit.DefineResumableTool(g, "transferMoney",
+	transferMoney = g.DefineResumableTool("transferMoney",
 		"Transfers money to another account. Use when the user wants to send money.",
 		func(ctx context.Context, input TransferInput, confirm *Confirmation) (*TransferOutput, error) {
 			if input.Amount <= 0 {
@@ -155,7 +155,7 @@ func handleTransferInterrupt(p *Prompter, part *genkit.Part) (*genkit.Part, erro
 		// Not our tool's interrupt; let the CLI report it as unresolved.
 		return nil, nil
 	}
-	meta, ok := genkit.InterruptAs[TransferInterrupt](part)
+	meta, ok := part.InterruptAs[TransferInterrupt]()
 	if !ok {
 		// The tool's interrupt, but not a payload this handler can ask
 		// about; let the CLI report it as unresolved rather than decline a

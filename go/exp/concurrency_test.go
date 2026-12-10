@@ -39,7 +39,7 @@ func TestAgentConcurrentSessionsAndToolLoops(t *testing.T) {
 		Turns int `json:"turns"`
 	}
 
-	tl := genkit.DefineTool(g, "reverseTag", "prefixes a session token",
+	tl := g.DefineTool("reverseTag", "prefixes a session token",
 		func(ctx context.Context, in struct {
 			Token string `json:"token"`
 		}) (string, error) {
@@ -83,8 +83,7 @@ func TestAgentConcurrentSessionsAndToolLoops(t *testing.T) {
 	agent := genkitx.DefineCustomAgent(g, "concurrent-agent",
 		func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[sessionState]) (*genkitx.AgentResult, error) {
 			err := sess.Run(ctx, func(ctx context.Context, in *genkitx.AgentInput) (*genkitx.TurnResult, error) {
-				out, err := genkit.Generate(ctx, g,
-					genkit.WithModel(model),
+				out, err := g.Generate(ctx, genkit.WithModel(model),
 					genkit.WithTools(tl),
 					genkit.WithMessages(sess.Messages()...),
 				)

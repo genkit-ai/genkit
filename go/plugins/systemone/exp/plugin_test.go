@@ -56,8 +56,7 @@ func TestGenerateData(t *testing.T) {
 	// questions ride on the output schema, so no format is named.
 	fake := &systemonetest.Server{}
 	g := newGenkit(t, fake)
-	out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-		genkit.WithModelName("typesafe/jev-1.13.0"),
+	out, resp, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("typesafe/jev-1.13.0"),
 		genkit.WithPrompt("I was charged twice and need the duplicate refunded today."))
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +122,7 @@ func TestStateShapes(t *testing.T) {
 	decide := func(t *testing.T, opts ...genkit.GenerateOption) any {
 		t.Helper()
 		opts = append(opts, genkit.WithModelName(model), genkit.WithOutputType(triage{}))
-		if _, err := genkit.Generate(t.Context(), g, opts...); err != nil {
+		if _, err := g.Generate(t.Context(), opts...); err != nil {
 			t.Fatal(err)
 		}
 		_, body := fake.Last(t)
@@ -198,7 +197,7 @@ func TestStateShapes(t *testing.T) {
 		}
 	})
 	t.Run("document with media", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
+		_, err := g.Generate(t.Context(), genkit.WithModelName(model), genkit.WithOutputType(triage{}),
 			genkit.WithPrompt("Is this the product?"),
 			genkit.WithDocs(&genkit.Document{Content: []*genkit.Part{genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA")}}))
 		if err == nil || !strings.Contains(err.Error(), "media") {
@@ -227,7 +226,7 @@ func TestRefusals(t *testing.T) {
 	const model = "typesafe/jev-latest"
 
 	t.Run("no output type", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithPrompt("hi"))
+		_, err := g.Generate(t.Context(), genkit.WithModelName(model), genkit.WithPrompt("hi"))
 		if err == nil || !strings.Contains(err.Error(), "output type") {
 			t.Errorf("error = %v", err)
 		}
@@ -236,7 +235,7 @@ func TestRefusals(t *testing.T) {
 		type mood struct {
 			Mood string `json:"mood" jsonschema_description:"How does the customer feel?"`
 		}
-		_, _, err := genkit.GenerateData[mood](t.Context(), g, genkit.WithModelName(model), genkit.WithPrompt("hi"))
+		_, _, err := g.GenerateData[mood](t.Context(), genkit.WithModelName(model), genkit.WithPrompt("hi"))
 		if err == nil || !strings.Contains(err.Error(), "not a question") {
 			t.Errorf("error = %v", err)
 		}
@@ -245,14 +244,14 @@ func TestRefusals(t *testing.T) {
 		}
 	})
 	t.Run("media", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
+		_, err := g.Generate(t.Context(), genkit.WithModelName(model), genkit.WithOutputType(triage{}),
 			genkit.WithMessages(genkit.NewUserMessage(genkit.NewMediaPart("image/png", "data:image/png;base64,AAAA"))))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("error = %v", err)
 		}
 	})
 	t.Run("stateJSON on prose", func(t *testing.T) {
-		_, err := genkit.Generate(t.Context(), g, genkit.WithModelName(model), genkit.WithOutputType(triage{}),
+		_, err := g.Generate(t.Context(), genkit.WithModelName(model), genkit.WithOutputType(triage{}),
 			genkit.WithPrompt("not json"), genkit.WithConfig(&Config{StateJSON: true}))
 		if err == nil || !strings.Contains(err.Error(), "not JSON") {
 			t.Errorf("error = %v", err)
@@ -266,8 +265,7 @@ func TestEnumFormat(t *testing.T) {
 
 	// The enum option carries no description, so the question gets the
 	// default instructions.
-	resp, err := genkit.Generate(t.Context(), g,
-		genkit.WithModelName("typesafe/jev-latest"),
+	resp, err := g.Generate(t.Context(), genkit.WithModelName("typesafe/jev-latest"),
 		genkit.WithOutputEnums("technical", "billing"),
 		genkit.WithPrompt("My card was charged twice."))
 	if err != nil {
@@ -283,8 +281,7 @@ func TestEnumFormat(t *testing.T) {
 	}
 
 	// A schema with a description names the instructions.
-	if _, err := genkit.Generate(t.Context(), g,
-		genkit.WithModelName("typesafe/jev-latest"),
+	if _, err := g.Generate(t.Context(), genkit.WithModelName("typesafe/jev-latest"),
 		genkit.WithOutputSchema(map[string]any{"description": "Which team should handle this?", "enum": []string{"technical", "billing"}}),
 		genkit.WithOutputFormat(genkit.OutputFormatEnum),
 		genkit.WithPrompt("My card was charged twice.")); err != nil {
@@ -297,8 +294,7 @@ func TestEnumFormat(t *testing.T) {
 	}
 
 	// The system message is the question, and it leaves the state alone.
-	if _, err := genkit.Generate(t.Context(), g,
-		genkit.WithModelName("typesafe/jev-latest"),
+	if _, err := g.Generate(t.Context(), genkit.WithModelName("typesafe/jev-latest"),
 		genkit.WithSystem("Which team should handle this?"),
 		genkit.WithOutputEnums("technical", "billing"),
 		genkit.WithPrompt("My card was charged twice.")); err != nil {
@@ -320,8 +316,7 @@ func TestSystemMessageIsInstructions(t *testing.T) {
 	const model = "typesafe/jev-latest"
 
 	t.Run("preamble on every question", func(t *testing.T) {
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g,
-			genkit.WithModelName(model),
+		if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName(model),
 			genkit.WithSystem("The state is a support ticket."),
 			genkit.WithPrompt("My card was charged twice.")); err != nil {
 			t.Fatal(err)
@@ -338,16 +333,14 @@ func TestSystemMessageIsInstructions(t *testing.T) {
 		}
 	})
 	t.Run("system alone is not state", func(t *testing.T) {
-		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			genkit.WithModelName(model),
+		_, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName(model),
 			genkit.WithMessages(genkit.NewSystemMessage(genkit.NewTextPart("The state is a support ticket."))))
 		if err == nil || !strings.Contains(err.Error(), "no state") {
 			t.Errorf("error = %v", err)
 		}
 	})
 	t.Run("system is text only", func(t *testing.T) {
-		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			genkit.WithModelName(model),
+		_, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName(model),
 			genkit.WithMessages(
 				genkit.NewSystemMessage(genkit.NewDataPart(map[string]any{"tier": "business"})),
 				genkit.NewUserMessage(genkit.NewTextPart("hi"))))
@@ -370,8 +363,7 @@ func TestRuntimeQuestionsThroughGenerate(t *testing.T) {
 	for _, tool := range tools {
 		options = append(options, ChoiceOption{Name: tool.name, Criteria: tool.description})
 	}
-	answers, _, err := genkit.GenerateData[map[string]Answer](t.Context(), g,
-		genkit.WithModelName("typesafe/jev-latest"),
+	answers, _, err := g.GenerateData[map[string]Answer](t.Context(), genkit.WithModelName("typesafe/jev-latest"),
 		genkit.WithOutputSchema(Schema(map[string]Question{
 			"tool":     ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},
 			"personal": NoulQuestion{Instructions: "Does the request involve the user's own data?"},
@@ -398,7 +390,7 @@ func TestListActions(t *testing.T) {
 	names := func(g *genkit.Genkit) []string {
 		var names []string
 		// A failed listing still returns the configured models.
-		gotDescs, _ := genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context())
+		gotDescs, _ := g.LookupPlugin("typesafe").(*SystemOne).ListActions(t.Context())
 		for _, desc := range gotDescs {
 			if desc.Type != action.TypeModel {
 				t.Errorf("listed a %s action", desc.Type)
@@ -455,7 +447,7 @@ func TestListActions(t *testing.T) {
 	})
 	t.Run("resolves any id", func(t *testing.T) {
 		g := newGenkit(t, &systemonetest.Server{})
-		if m := genkit.LookupModel(g, "typesafe/jev-9.9.9"); m == nil {
+		if m := g.LookupModel("typesafe/jev-9.9.9"); m == nil {
 			t.Error("an unlisted version did not resolve")
 		}
 		if ref := TypeSafe().ModelRef("jev-latest", nil); ref.Name() != "typesafe/jev-latest" || ref.Config() != nil {
@@ -505,7 +497,7 @@ func TestGenericServer(t *testing.T) {
 		&SystemOne{Provider: "whole", BaseURL: srv.URL + "/endpoint", Path: "/"},
 	))
 
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/vendor/d1"), genkit.WithPrompt("hi")); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("local/vendor/d1"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	req, body := fake.Last(t)
@@ -520,7 +512,7 @@ func TestGenericServer(t *testing.T) {
 	}
 
 	// A server's ID is kept whole, even one that starts with the provider.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/local/clef"), genkit.WithPrompt("hi")); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("local/local/clef"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := fake.Last(t); body["model"] != "local/clef" {
@@ -528,7 +520,7 @@ func TestGenericServer(t *testing.T) {
 	}
 
 	// A path without a leading slash still joins the base URL.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("custom/d1"), genkit.WithPrompt("hi")); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("custom/d1"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := fake.Last(t); req.URL.Path != "/decide" {
@@ -536,7 +528,7 @@ func TestGenericServer(t *testing.T) {
 	}
 
 	// A path of "/" posts to the base URL itself.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("whole/d1"), genkit.WithPrompt("hi")); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("whole/d1"), genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
 	if req, _ := fake.Last(t); req.URL.Path != "/endpoint" {
@@ -568,7 +560,7 @@ func TestWireHooks(t *testing.T) {
 		},
 	}))
 
-	out, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("wrapped/d1"), genkit.WithPrompt("hi"))
+	out, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("wrapped/d1"), genkit.WithPrompt("hi"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -588,8 +580,7 @@ func TestExtraCannotReplaceTheRequest(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGenkit(t, fake)
 	for _, field := range []string{"model", "state", "questions", "images", "audio", "videos"} {
-		_, _, err := genkit.GenerateData[triage](t.Context(), g,
-			genkit.WithModelName("typesafe/jev-latest"),
+		_, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("typesafe/jev-latest"),
 			genkit.WithPrompt("hi"),
 			genkit.WithConfig(&Config{Extra: map[string]any{field: "x"}}))
 		if err == nil || !strings.Contains(err.Error(), field) {
@@ -634,9 +625,9 @@ The state is a support ticket.
 	g := genkit.MustInit(t.Context(),
 		genkit.WithPlugins(testTypeSafe(srv.URL)),
 		genkit.WithPromptDir(dir))
-	genkit.DefineSchemasFor(g, ticketInput{}, triage{})
+	g.RegisterSchemasFor(ticketInput{}, triage{})
 
-	prompt := genkit.LookupPrompt(g, "triage")
+	prompt := g.LookupPrompt("triage")
 	if prompt == nil {
 		t.Fatal("triage.prompt was not loaded")
 	}
@@ -644,8 +635,8 @@ The state is a support ticket.
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out triage
-	if err := resp.Output(&out); err != nil {
+	out, err := resp.OutputAs[triage]()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if out.Department.Choice != "billing" || out.Frustration.Score != 1.3 {
@@ -676,7 +667,7 @@ func TestOpenRouter(t *testing.T) {
 
 	// Any ID OpenRouter serves goes out as it is, alias marks included.
 	for _, id := range []string{"liquid/d1", "~typesafe/jev-latest"} {
-		_, resp, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("openrouter-decisions/"+id), genkit.WithPrompt("hi"))
+		_, resp, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("openrouter-decisions/"+id), genkit.WithPrompt("hi"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -692,7 +683,7 @@ func TestOpenRouter(t *testing.T) {
 	// Its models are text only, so an image is refused before sending.
 	calls := fake.Calls()
 	for _, id := range []string{"cloudflare/clef-flash", "liquid/d1"} {
-		_, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("openrouter-decisions/"+id),
+		_, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("openrouter-decisions/"+id),
 			genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("hi"), genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))))
 		if err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("%s: error = %v, want the image refused", id, err)
@@ -768,7 +759,7 @@ func TestMedia(t *testing.T) {
 
 	// A model with no description on a plugin that takes images is sent
 	// the image, ahead of the state.
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/vision-model"), photo); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("local/vision-model"), photo); err != nil {
 		t.Fatal(err)
 	}
 	_, body := fake.Last(t)
@@ -778,7 +769,7 @@ func TestMedia(t *testing.T) {
 
 	// A model described as text only refuses it before sending.
 	calls := fake.Calls()
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/text-model"), photo); err == nil || !strings.Contains(err.Error(), "media") {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("local/text-model"), photo); err == nil || !strings.Contains(err.Error(), "media") {
 		t.Errorf("text-only model: error = %v, want the image refused", err)
 	}
 	if fake.Calls() != calls {
@@ -788,11 +779,11 @@ func TestMedia(t *testing.T) {
 	// By default a plugin refuses images, for every model but the ones
 	// that opt in; an entry that only sets a label keeps the default.
 	for _, model := range []string{"proxy/new-model", "proxy/labeled"} {
-		if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName(model), photo); err == nil || !strings.Contains(err.Error(), "media") {
+		if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName(model), photo); err == nil || !strings.Contains(err.Error(), "media") {
 			t.Errorf("%s: error = %v, want the image refused", model, err)
 		}
 	}
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("proxy/vision-model"), photo); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("proxy/vision-model"), photo); err != nil {
 		t.Errorf("model that opts in: %v", err)
 	}
 
@@ -801,13 +792,13 @@ func TestMedia(t *testing.T) {
 	// refuses them.
 	const wav, mp4 = "data:audio/wav;base64,UklGRg==", "data:video/mp4;base64,AAAAIGZ0eXA="
 	clip := genkit.WithMessages(genkit.NewUserMessage(genkit.NewTextPart("Is the fan running?"), genkit.NewMediaPart("audio/wav", wav), genkit.NewMediaPart("video/mp4", mp4)))
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/omni-model"), clip); err != nil {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("local/omni-model"), clip); err != nil {
 		t.Fatal(err)
 	}
 	if _, body = fake.Last(t); !reflect.DeepEqual(body["audio"], []any{wav}) || !reflect.DeepEqual(body["videos"], []any{mp4}) || body["images"] != nil {
 		t.Errorf("body = %v, want the audio and the video in their own fields", body)
 	}
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g, genkit.WithModelName("local/vision-model"), clip); err == nil || !strings.Contains(err.Error(), "audio/wav media") {
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("local/vision-model"), clip); err == nil || !strings.Contains(err.Error(), "audio/wav media") {
 		t.Errorf("audio to a vision model: error = %v, want it refused", err)
 	}
 }

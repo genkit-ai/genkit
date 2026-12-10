@@ -109,13 +109,13 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn func(context.Context,
 }
 
 // Run runs fn as a traced step of the current flow and returns what fn returns.
-// It returns an error if called outside an active flow (see [DefineFlow] and
-// [DefineStreamingFlow]).
+// It returns an error if called outside an active flow (see [Genkit.DefineFlow] and
+// [Genkit.DefineStreamingFlow]).
 //
 // Pass the context supplied to fn into any nested calls so their spans nest
 // under this step rather than beside it:
 //
-//	genkit.DefineFlow(g, "describe",
+//	g.DefineFlow("describe",
 //		func(ctx context.Context, path string) (string, error) {
 //			data, err := genkit.Run(ctx, "load-file", func(ctx context.Context) (string, error) {
 //				return loadFile(ctx, path)
@@ -123,7 +123,7 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn func(context.Context,
 //			if err != nil {
 //				return "", err
 //			}
-//			return genkit.GenerateText(ctx, g, genkit.WithPrompt("Summarize: %s", data))
+//			return g.GenerateText(ctx, genkit.WithPrompt("Summarize: %s", data))
 //		},
 //	)
 func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {

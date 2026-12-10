@@ -40,7 +40,7 @@ import (
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithPrompt("what is the weather in Paris?"),
 //	    genkit.WithTools(weatherTool),
 //	    genkit.WithUse(&middleware.SoftToolErrors{}),

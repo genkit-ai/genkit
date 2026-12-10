@@ -145,7 +145,7 @@ func main() {
 
 	// Read-only hints travel to clients as MCP tool annotations. Clients that
 	// trust this server can auto-approve or filter read-only tools.
-	searchBooks := genkit.DefineTool(g, "searchBooks", "Searches the library catalog by title, author, or topic.",
+	searchBooks := g.DefineTool("searchBooks", "Searches the library catalog by title, author, or topic.",
 		func(ctx context.Context, in SearchInput) (SearchOutput, error) {
 			catalogMu.Lock()
 			defer catalogMu.Unlock()
@@ -169,7 +169,7 @@ func main() {
 
 	// reserveBook mutates state, so it does not claim ReadOnly. Recoverable
 	// errors use tool.Fail so the client's model sees the reason and can react.
-	reserveBook := genkit.DefineTool(g, "reserveBook", "Reserves one copy of a book by ID.",
+	reserveBook := g.DefineTool("reserveBook", "Reserves one copy of a book by ID.",
 		func(ctx context.Context, in ReserveInput) (ReserveOutput, error) {
 			catalogMu.Lock()
 			defer catalogMu.Unlock()
@@ -193,7 +193,7 @@ func main() {
 	)
 
 	// Any Genkit flow can be exposed as an MCP tool with mcp.ExposeFlows.
-	catalogSummary := genkit.DefineFlow(g, "catalogSummary", func(ctx context.Context, _ struct{}) (CatalogSummary, error) {
+	catalogSummary := g.DefineFlow("catalogSummary", func(ctx context.Context, _ struct{}) (CatalogSummary, error) {
 		catalogMu.Lock()
 		defer catalogMu.Unlock()
 
@@ -205,13 +205,13 @@ func main() {
 	})
 
 	// Prompts exposed over MCP let clients reuse server-authored templates.
-	recommendReading := genkit.DefinePrompt[RecommendInput](g, "recommendReading",
+	recommendReading := g.DefinePrompt[RecommendInput]("recommendReading",
 		genkit.WithDescription("Recommends books from the library catalog for a topic."),
 		genkit.WithPrompt("Recommend books from the library catalog about {{topic}}{{#if level}} for a {{level}} reader{{/if}}. "+
 			"Search the catalog first and mention which titles are currently available."),
 	)
 
-	hours := genkit.DefineResource(g, "hours", "library://hours",
+	hours := g.DefineResource("hours", "library://hours",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			return &genkit.ResourceOutput{
 				Content: []*genkit.Part{genkit.NewTextPart("Open Monday to Saturday, 09:00 to 18:00. Closed Sunday.")},
@@ -220,7 +220,7 @@ func main() {
 		genkit.WithDescription("Library opening hours."),
 	)
 
-	book := genkit.DefineResourceTemplate(g, "book", "library://books/{id}",
+	book := g.DefineResourceTemplate("book", "library://books/{id}",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			catalogMu.Lock()
 			defer catalogMu.Unlock()

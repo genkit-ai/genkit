@@ -121,13 +121,13 @@ func TestContextCompressionLive(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{APIKey: apiKey}))
 
-	searchReports := genkit.DefineTool(g, "searchReports", "Searches for report IDs about a topic.",
+	searchReports := g.DefineTool("searchReports", "Searches for report IDs about a topic.",
 		func(ctx context.Context, in struct {
 			Topic string `json:"topic"`
 		}) ([]string, error) {
 			return []string{"report-101", "report-102", "report-103"}, nil
 		})
-	fetchReport := genkit.DefineTool(g, "fetchReport", "Fetches the full text of one report by ID.",
+	fetchReport := g.DefineTool("fetchReport", "Fetches the full text of one report by ID.",
 		func(ctx context.Context, in struct {
 			ReportID string `json:"reportId"`
 		}) (map[string]any, error) {
@@ -136,8 +136,7 @@ func TestContextCompressionLive(t *testing.T) {
 
 	t.Run("research loop compresses mid-run and keeps the history", func(t *testing.T) {
 		rec := &viewRecorder{}
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModelName(liveModel),
+		resp, err := g.Generate(ctx, genkit.WithModelName(liveModel),
 			genkit.WithSystem(researchSystem),
 			genkit.WithPrompt("Investigate Project Alpha."),
 			genkit.WithTools(searchReports, fetchReport),
@@ -184,8 +183,7 @@ func TestContextCompressionLive(t *testing.T) {
 	t.Run("streaming tool loop keeps the history", func(t *testing.T) {
 		rec := &viewRecorder{}
 		chunks := 0
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModelName(liveModel),
+		resp, err := g.Generate(ctx, genkit.WithModelName(liveModel),
 			genkit.WithSystem(researchSystem),
 			genkit.WithPrompt("Investigate Project Alpha."),
 			genkit.WithTools(searchReports, fetchReport),
@@ -220,7 +218,7 @@ func TestContextCompressionLive(t *testing.T) {
 		type approval struct {
 			Approved bool `json:"approved"`
 		}
-		publish := genkit.DefineResumableTool(g, "publish", "Publishes a one-line summary of the reports. Needs approval.",
+		publish := g.DefineResumableTool("publish", "Publishes a one-line summary of the reports. Needs approval.",
 			func(ctx context.Context, in struct {
 				Summary string `json:"summary"`
 			}, ok *approval) (string, error) {
@@ -235,7 +233,7 @@ func TestContextCompressionLive(t *testing.T) {
 		}
 		rec := &viewRecorder{}
 		opts := []genkit.GenerateOption{genkit.WithModelName(liveModel), genkit.WithTools(fetchReport, publish), genkit.WithMaxTurns(10), genkit.WithUse(mw, rec.middleware())}
-		resp, err := genkit.Generate(ctx, g, append(opts,
+		resp, err := g.Generate(ctx, append(opts,
 			genkit.WithSystem("Fetch report-101, report-102 and report-103 with fetchReport, one call per turn. Then call publish once with a one-line summary, and reply with one word when it is published."),
 			genkit.WithPrompt("Go."))...)
 		if err != nil {
@@ -250,7 +248,7 @@ func TestContextCompressionLive(t *testing.T) {
 			t.Fatalf("interrupt %v is not a publish call", interrupts[0].ToolRequest.Name)
 		}
 		paused := len(rec.views)
-		resp, err = genkit.Generate(ctx, g, append(opts, genkit.WithMessages(resp.History()...), genkit.WithResume(call.Restart(approval{Approved: true})))...)
+		resp, err = g.Generate(ctx, append(opts, genkit.WithMessages(resp.History()...), genkit.WithResume(call.Restart(approval{Approved: true})))...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,7 +356,7 @@ func TestContextCompressionLive(t *testing.T) {
 		history = append(history, userMsg("What is my project codename? Answer with the codename only."))
 
 		rec := &viewRecorder{}
-		resp, err := genkit.Generate(ctx, g, genkit.WithModelName(liveModel), genkit.WithMessages(history...), genkit.WithUse(mw, rec.middleware()))
+		resp, err := g.Generate(ctx, genkit.WithModelName(liveModel), genkit.WithMessages(history...), genkit.WithUse(mw, rec.middleware()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -377,7 +375,7 @@ func TestContextCompressionLive(t *testing.T) {
 		// The next call continues from the stamped history.
 		next := append(resp.History(), userMsg("Spell the codename backwards."))
 		rec.views = nil
-		if _, err := genkit.Generate(ctx, g, genkit.WithModelName(liveModel), genkit.WithMessages(next...), genkit.WithUse(mw, rec.middleware())); err != nil {
+		if _, err := g.Generate(ctx, genkit.WithModelName(liveModel), genkit.WithMessages(next...), genkit.WithUse(mw, rec.middleware())); err != nil {
 			t.Fatal(err)
 		}
 		if !hasMessageFlag(rec.views[0][0], ccSummaryMessage) {
@@ -389,7 +387,7 @@ func TestContextCompressionLive(t *testing.T) {
 	// tracks progress itself and serves the next page whatever cursor the
 	// model passes.
 	var pagesRead int
-	readPage := genkit.DefineTool(g, "readPage", "Reads the next page of the Project Alpha audit.",
+	readPage := g.DefineTool("readPage", "Reads the next page of the Project Alpha audit.",
 		func(ctx context.Context, in struct {
 			Cursor int `json:"cursor"`
 		}) (map[string]any, error) {
@@ -402,8 +400,7 @@ func TestContextCompressionLive(t *testing.T) {
 
 	t.Run("message cap keeps a valid tool conversation", func(t *testing.T) {
 		rec := &viewRecorder{}
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModelName(liveModel),
+		resp, err := g.Generate(ctx, genkit.WithModelName(liveModel),
 			genkit.WithSystem("Read the audit with readPage, one call per turn, until it reports no more pages. Then reply with one sentence about the audit."),
 			genkit.WithPrompt("Read the Project Alpha audit."),
 			genkit.WithTools(readPage),

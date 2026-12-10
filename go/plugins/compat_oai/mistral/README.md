@@ -42,7 +42,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 ## Models
@@ -92,7 +92,7 @@ Models take a typed `mistral.ChatConfig`, carried with the model ID by
 `mistral.ModelRef`:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(mistral.ModelRef("mistral-large-4", &mistral.ChatConfig{
         ReasoningEffort: mistral.ReasoningEffortHigh,
         MaxOutputTokens: 1024,
@@ -148,7 +148,7 @@ to 3072) are registered; other embedders do not resolve on demand. They take a
 as Mistral's `output_dimension`, for models that let you choose it:
 
 ```go
-res, err := genkit.Embed(ctx, g,
+res, err := g.Embed(ctx,
     genkit.WithEmbedder(mistral.EmbedderRef("codestral-embed", &mistral.EmbedConfig{
         Dimensions: 256,
     })),

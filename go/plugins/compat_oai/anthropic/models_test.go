@@ -123,12 +123,7 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			resp, err := genkit.Generate(ctx, g,
-				// Temperature stays unset: it is deprecated on Claude 4.7 and
-				// later and returns 400 when set. A model that thinks by
-				// default can use the whole budget before any text, so a stop
-				// at the output limit counts as servable.
-				genkit.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
+			resp, err := g.Generate(ctx, genkit.WithModel(ModelRef(id, &ChatConfig{MaxOutputTokens: 1024})),
 				genkit.WithPrompt("Reply with the single word: ok"))
 			if err != nil {
 				t.Fatalf("%s is curated but not servable: %v", id, err)

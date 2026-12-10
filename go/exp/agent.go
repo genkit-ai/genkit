@@ -1036,7 +1036,7 @@ var _ actionx.AnyBidi = (*Agent[any])(nil)
 // register registers the agent's run action and any companion actions
 // (getSnapshot, waitForSnapshot, abort) with r. Agents defined via
 // [DefineAgent] or [DefineCustomAgent] are already registered; an agent built
-// with [NewCustomAgent] registers through genkit.RegisterAction, so it can
+// with [NewCustomAgent] registers through (*genkit.Genkit).RegisterActions, so it can
 // travel to another registry as a unit. An inline-defined prompt does not
 // travel: the agent holds it directly, so execution is unaffected, but the
 // prompt action stays in the registry it was defined in.
@@ -1057,10 +1057,10 @@ func (a *Agent[State]) register(r *genkit.Genkit) {
 	// The companion actions register independently under their own keys, so
 	// registry consumers recover them by key (genkit.LookupAction) rather
 	// than by reaching through the agent action; see newSnapshotActions.
-	genkit.RegisterAction(r, a.action)
+	r.RegisterActions(a.action)
 	for _, companion := range []action.Any{a.getSnapshot, a.wait, a.abort} {
 		if companion != nil {
-			genkit.RegisterAction(r, companion)
+			r.RegisterActions(companion)
 		}
 	}
 }
@@ -1103,7 +1103,7 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOp
 // persistence automatically.
 //
 // The prompt is an [InlinePrompt], a list of [genkit.PromptOption] values that
-// accepts every option [genkit.DefinePrompt] does, and is registered under the
+// accepts every option [genkit.Genkit.DefinePrompt] does, and is registered under the
 // agent's name. Each turn renders it, appends conversation history, calls the
 // model with streaming, and updates session state. To back the agent with a
 // prompt already in the registry (e.g. one from a .prompt file), use
@@ -1147,7 +1147,7 @@ func DefineAgent[State any](
 	opts ...AgentOption[State],
 ) *Agent[State] {
 	requireExperimental(g, "DefineAgent")
-	p := genkit.DefinePrompt[any](g, name, prompt...)
+	p := g.DefinePrompt[any](name, prompt...)
 	return DefineCustomAgent(g, name, agentLoop[State](g, p, nil), opts...)
 }
 
@@ -1167,7 +1167,7 @@ func genkitContextSeed(g *genkit.Genkit) func(context.Context) context.Context {
 // and updates session state, exactly like [DefineAgent].
 //
 // By default the agent uses the prompt registered under its own name (e.g. one
-// defined via [genkit.DefinePrompt] or loaded from a .prompt file), so no source
+// defined via [genkit.Genkit.DefinePrompt] or loaded from a .prompt file), so no source
 // option is required. Pass [WithNamedPrompt] to reference a differently named
 // prompt and supply its render input from code, so a single prompt can back
 // many agents.
@@ -1226,7 +1226,7 @@ func DefinePromptAgent[State any](
 	if promptName == "" {
 		promptName = name // default: the prompt registered under the agent's own name
 	}
-	prompt := genkit.LookupPrompt(g, promptName)
+	prompt := g.LookupPrompt(promptName)
 	if prompt == nil {
 		panic(fmt.Sprintf("DefinePromptAgent %q: prompt %q not found", name, promptName))
 	}
@@ -1240,7 +1240,7 @@ func DefinePromptAgent[State any](
 }
 
 // NewCustomAgent creates an agent with full control over the conversation
-// loop without registering it. Register it later with genkit.RegisterAction,
+// loop without registering it. Register it later with (*genkit.Genkit).RegisterActions,
 // which also registers its companion actions. fn receives a [Responder] for
 // streaming output and a
 // [SessionRunner] for turn and state management; call [SessionRunner.Run]
@@ -1375,7 +1375,7 @@ func newCustomAgent[State any](
 //			var lastMessage *genkit.Message
 //			err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
 //				var reason genkitx.AgentFinishReason
-//				for result, err := range genkit.GenerateStream(ctx, g,
+//				for result, err := range g.GenerateStream(ctx,
 //					genkit.WithModelName("googleai/gemini-3-flash-preview"),
 //					genkit.WithMessages(sess.Messages()...),
 //				) {
@@ -2023,7 +2023,7 @@ func clientSafeError(e *status.Error) *status.Error {
 // the HTTP mapping in [status]. Persisting that as an aborted row would tell a
 // client the run stopped on request when a provider dropped it, which is the
 // class a retry loop is most likely to leave alone. Same rule as
-// [genkit.Generate]'s, so the snapshot status and the partial's finish reason
+// [genkit.Genkit.Generate]'s, so the snapshot status and the partial's finish reason
 // agree on who ended the run.
 func callerStopped(ctxErr error, cause error) bool {
 	return ctxErr != nil ||
@@ -3458,13 +3458,13 @@ func agentLoop[State any](r *genkit.Genkit, prompt *genkit.TextPrompt[any], defa
 				}
 			}
 
-			modelResp, err := genkit.GenerateWithRequest(ctx, r, actionOpts,
-				func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
+			modelResp, err := r.GenerateWithRequest(ctx, actionOpts,
+				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					resp.SendModelChunk(chunk)
 					return nil
-				},
+				}),
 			)
-			// A refusal is a failed turn. [genkit.Generate] hands a blocked
+			// A refusal is a failed turn. [genkit.Genkit.Generate] hands a blocked
 			// response back as data, but a turn that ends on one has no
 			// answer to commit, and continuing from it would send the model
 			// its own refusal.
@@ -3476,7 +3476,7 @@ func agentLoop[State any](r *genkit.Genkit, prompt *genkit.TextPrompt[any], defa
 			}
 			if err != nil {
 				// The partial's history ends at a turn seam (see
-				// [genkit.Generate]), so it is a conversation the caller can
+				// [genkit.Genkit.Generate]), so it is a conversation the caller can
 				// continue. Fold it into the session and commit the turn as a
 				// resume point: the [TurnResult] beside the error is what says
 				// so; see [SessionRunner.Run]. Without a partial the call
@@ -3794,7 +3794,7 @@ func (c *AgentConnection[State]) Custom() (State, error) {
 //
 // A run the caller stopped returns both: the error that stopped it, and an
 // [AgentOutput] with [AgentFinishReasonAborted] naming the same resume point,
-// the way [genkit.Generate] hands back a partial response beside its error. Check
+// the way [genkit.Genkit.Generate] hands back a partial response beside its error. Check
 // the output even when the error is non-nil, or the work up to the stop is
 // stranded. It is nil when the invocation never started (a rejected init
 // payload), and when an agent function that ignores its context has not
@@ -3844,7 +3844,7 @@ func (c *AgentConnection[State]) Done() <-chan struct{} {
 // caller has explicitly opted in. fn is the name of the calling constructor and
 // is woven into the panic message to make it actionable.
 func requireExperimental(g *genkit.Genkit, fn string) {
-	if enabled, _ := genkit.LookupValue(g, base.ExperimentalKey).(bool); enabled {
+	if enabled, _ := g.LookupValue(base.ExperimentalKey).(bool); enabled {
 		return
 	}
 	panic(fmt.Sprintf(
@@ -3867,10 +3867,10 @@ func requireExperimental(g *genkit.Genkit, fn string) {
 //		genkitx.WithSessionStore(store),
 //	)
 //
-// Any option [genkit.DefinePrompt] accepts is valid here; see its documentation
+// Any option [genkit.Genkit.DefinePrompt] accepts is valid here; see its documentation
 // for the full list. To give the template a default render input, include
 // [genkit.WithInputType] among the options. For an agent backed by a prompt already
-// in the registry (e.g. one defined via [genkit.DefinePrompt] or loaded from a
+// in the registry (e.g. one defined via [genkit.Genkit.DefinePrompt] or loaded from a
 // .prompt file), use [DefinePromptAgent] instead, which takes no InlinePrompt.
 //
 // The options are registered as a prompt whose definition is visible as JSON

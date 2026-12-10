@@ -180,10 +180,10 @@ func TestToolWithMetadata(t *testing.T) {
 
 func TestLookupTool(t *testing.T) {
 	r := newTestRegistry(t)
-	if got := LookupTool(r, ""); got != nil {
+	if got := r.LookupTool(""); got != nil {
 		t.Errorf("LookupTool(\"\") = %v, want nil", got)
 	}
-	if got := LookupTool(r, "nonexistent/tool"); got != nil {
+	if got := r.LookupTool("nonexistent/tool"); got != nil {
 		t.Errorf("LookupTool(nonexistent) = %v, want nil", got)
 	}
 }
@@ -243,7 +243,7 @@ func TestWithStrictSchema(t *testing.T) {
 			func(ctx context.Context, input struct{}) (string, error) { return "", nil },
 			WithStrictSchema(true),
 		)
-		found := LookupTool(r, "strict/lookup-true")
+		found := r.LookupTool("strict/lookup-true")
 		if found == nil {
 			t.Fatal("LookupTool returned nil")
 		}
@@ -259,7 +259,7 @@ func TestWithStrictSchema(t *testing.T) {
 		check(false)(t, tl)
 
 		registerAction(r, tl)
-		found := LookupTool(r, "strict/dynamic-false")
+		found := r.LookupTool("strict/dynamic-false")
 		if found == nil {
 			t.Fatal("LookupTool returned nil")
 		}
@@ -629,7 +629,7 @@ func TestInterruptMetadata(t *testing.T) {
 			"recipient": "Bob",
 		}}
 
-		meta, ok := InterruptAs[ConfirmMeta](part)
+		meta, ok := part.InterruptAs[ConfirmMeta]()
 		if !ok {
 			t.Fatal("InterruptMetadata() ok = false, want true")
 		}
@@ -647,14 +647,15 @@ func TestInterruptMetadata(t *testing.T) {
 	t.Run("returns false for non-interrupt part", func(t *testing.T) {
 		part := NewTextPart("not an interrupt")
 
-		_, ok := InterruptAs[ConfirmMeta](part)
+		_, ok := part.InterruptAs[ConfirmMeta]()
 		if ok {
 			t.Error("InterruptMetadata() ok = true for text part, want false")
 		}
 	})
 
 	t.Run("returns false for nil part", func(t *testing.T) {
-		_, ok := InterruptAs[ConfirmMeta](nil)
+		var part *Part
+		_, ok := part.InterruptAs[ConfirmMeta]()
 		if ok {
 			t.Error("InterruptMetadata() ok = true for nil, want false")
 		}
@@ -664,7 +665,7 @@ func TestInterruptMetadata(t *testing.T) {
 		part := NewToolRequestPart(&ToolRequest{Name: "test"})
 		part.Interrupt = &ToolInterrupt{} // bare interrupt, no data
 
-		_, ok := InterruptAs[ConfirmMeta](part)
+		_, ok := part.InterruptAs[ConfirmMeta]()
 		if ok {
 			t.Error("InterruptMetadata() ok = true for a bare interrupt, want false")
 		}
@@ -1149,8 +1150,7 @@ func TestToolsetGenerate(t *testing.T) {
 
 	var chunkNames []string
 	ctx := context.WithValue(testCtx, ctxKey{}, "v")
-	resp, err := Generate(ctx, r,
-		WithModelName("test/toolsetModel"),
+	resp, err := r.Generate(ctx, WithModelName("test/toolsetModel"),
 		WithPrompt("hi"),
 		WithTools(ts),
 		WithStreaming(func(ctx context.Context, c *ModelResponseChunk) error {
@@ -1238,7 +1238,7 @@ func TestToolsetErrors(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Generate(testCtx, r, WithModelName("test/toolsetErrModel"), WithPrompt("hi"), WithTools(tc.tools...))
+			_, err := r.Generate(testCtx, WithModelName("test/toolsetErrModel"), WithPrompt("hi"), WithTools(tc.tools...))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Generate error = %v, want it to contain %q", err, tc.want)
 			}
@@ -1259,8 +1259,7 @@ func TestBareToolNamesKeepFullNameOnCollision(t *testing.T) {
 		},
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/collisionModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/collisionModel"),
 		WithPrompt("hi"),
 		WithTools(newEchoTool("a/search"), newEchoTool("b/search"), newEchoTool("x/lookup"), newEchoTool("plain")),
 	)
@@ -1281,13 +1280,13 @@ func TestPromptWithToolset(t *testing.T) {
 	ts := NewToolset("srv", func(ctx context.Context) ([]AnyTool, error) {
 		return []AnyTool{newEchoTool("srv/echo")}, nil
 	})
-	p := DefinePrompt[any](r, "withToolset",
+	p := r.DefinePrompt[any]("withToolset",
 		WithModelName("test/promptToolsetModel"),
 		WithPrompt("hi"),
 		WithTools(ts),
 	)
 	// The handle a lookup returns executes with the toolset too.
-	for name, p := range map[string]*TextPrompt[any]{"defined": p, "looked up": LookupPrompt(r, "withToolset")} {
+	for name, p := range map[string]*TextPrompt[any]{"defined": p, "looked up": r.LookupPrompt("withToolset")} {
 		out, _, err := p.Execute(testCtx, nil)
 		if err != nil {
 			t.Fatalf("%s: Execute: %v", name, err)
@@ -1310,8 +1309,7 @@ func TestToolsetRegisteredTools(t *testing.T) {
 		return []AnyTool{reg}, nil
 	})
 
-	resp, err := Generate(testCtx, r,
-		WithModelName("test/regToolsetModel"),
+	resp, err := r.Generate(testCtx, WithModelName("test/regToolsetModel"),
 		WithPrompt("hi"),
 		WithTools(ts),
 	)
@@ -1338,8 +1336,7 @@ func TestEmbeddedToolsetNilTool(t *testing.T) {
 	r := newTestRegistry(t)
 	defineFakeModel(t, r, fakeModelConfig{name: "test/nilToolModel"})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/nilToolModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/nilToolModel"),
 		WithPrompt("hi"),
 		WithTools(embeddedNilToolset{}),
 	)
@@ -1367,7 +1364,7 @@ func TestPromptWithDuplicateToolsetNames(t *testing.T) {
 	ts2 := NewToolset("github", func(ctx context.Context) ([]AnyTool, error) {
 		return []AnyTool{newEchoTool("github_b")}, nil
 	})
-	p := DefinePrompt[any](r, "dupToolsets",
+	p := r.DefinePrompt[any]("dupToolsets",
 		WithModelName("test/dupToolsetPromptModel"),
 		WithPrompt("hi"),
 		WithTools(ts1, ts2),

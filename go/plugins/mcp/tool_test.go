@@ -124,7 +124,7 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 	// In a generation, the failure answers the call for the model.
 	g := genkit.MustInit(ctx)
 	scriptedModel(t, g, "fx_fail", map[string]any{})
-	got, err := genkit.GenerateText(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c))
+	got, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestToolProgressStreams(t *testing.T) {
 
 	var progress []string
 	var closed bool
-	for v, err := range genkit.GenerateStream(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c)) {
+	for v, err := range g.GenerateStream(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("go"), genkit.WithTools(c)) {
 		if err != nil {
 			t.Fatal(err)
 		}

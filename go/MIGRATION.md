@@ -53,14 +53,89 @@ Notable renames from the package consolidation:
 | `ai.Operation` / `core.Operation[Out]` | `action.Operation[Out]` (`genkit.ModelOperation` is an alias for `action.Operation[*genkit.ModelResponse]`) |
 | `ai.IsToolInterruptError` | `genkit.IsInterruptError(err) bool` + `genkit.InterruptErrorAs[T](err) (T, bool)` |
 | `ai.IsToolFailError`, `ai.ToolHints`, `ai.ToolHintsMetadataKey` | `tool.IsFailError`, `tool.Hints`, `tool.HintsMetadataKey` |
-| `api.Registry` | Removed. Pass `*genkit.Genkit` directly. |
-| `ai.LoadPrompt(r, dir, file, ns)` | `genkit.LoadPrompt(g, path, ns)` |
-| `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `genkit.LoadPromptFromFS(g, fsys, path, ns)` |
+| `api.Registry` | Removed. Use `*genkit.Genkit` methods directly. |
+| `ai.LoadPrompt(r, dir, file, ns)` | `g.LoadPrompt(path, genkit.WithPromptNamespace(ns))` |
+| `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `g.LoadPrompt(path, genkit.WithPromptFS(fsys), genkit.WithPromptNamespace(ns))` |
 | `ai.ConfigureFormats`, `ai.DefineGenerateAction`, `ai.DEFAULT_FORMATS` | Unexported; handled automatically by `genkit.Init`. |
 
 v1 and v2 are different modules, so one binary can import both while you
 migrate. They do not share a registry: an action defined with one is not
 visible to the other.
+
+## Requires Go 1.27; operations on `Genkit`, responses, and parts are methods
+
+Genkit Go v2 requires Go 1.27 or newer and uses generic methods so that
+operations on `*genkit.Genkit`, `*genkit.ModelResponse`,
+`*genkit.ModelResponseChunk`, and `*genkit.Part` are methods on their receiver
+rather than package-level functions.
+
+- Every function in `package genkit` that took `g *Genkit` is now a method on
+  `*genkit.Genkit`:
+  - Generation and embedding: `g.Generate`, `g.GenerateText`,
+    `g.GenerateData[Out]`, `g.GenerateStream`, `g.GenerateDataStream[Out]`,
+    `g.GenerateWithRequest`, `g.GenerateOperation`, `g.CheckOperation[Out]`
+    (infers `Out` from `op`; replaces `CheckModelOperation`), `g.Embed`.
+  - Action definition (`Define*` creates and registers an action and returns
+    its handle): `g.DefineFlow`, `g.DefineStreamingFlow`, `g.DefineTool`,
+    `g.DefineResumableTool`, `g.DefineModel`, `g.DefineBackgroundModel`,
+    `g.DefineEmbedder`, `g.DefinePrompt[In]`, `g.DefineDataPrompt[In, Out]`,
+    `g.DefineResource`, `g.DefineResourceTemplate`.
+  - Registration (`Register*` stores existing actions, formatters, middleware
+    descriptors, schemas, partials, helpers, or values): `g.RegisterActions`,
+    `g.RegisterFormatters`, `g.RegisterMiddlewares` (with `NewMiddlewareDesc`),
+    `g.RegisterSchema`, `g.RegisterSchemasFor`, `g.RegisterSchemaFor[T]`,
+    `g.RegisterPartial`, `g.RegisterHelper`, `g.RegisterValue`,
+    `g.RegisterValueIfAbsent`.
+  - Prompt loading: `g.LoadPrompt`, `g.LoadPromptDir`, and
+    `g.LoadPromptFromSource` (all return `error`, using `WithPromptFS` and
+    `WithPromptNamespace` instead of `LoadPromptFromFS` and
+    `LoadPromptDirFromFS`).
+  - Lookup and listing: `g.LookupAction`, `g.LookupModel`,
+    `g.LookupBackgroundModel`, `g.LookupEmbedder`, `g.LookupTool`,
+    `g.LookupPrompt`, `g.LookupDataPrompt[In, Out]`, `g.LookupMiddleware`,
+    `g.LookupFormatter` (replaces `IsDefinedFormat`), `g.LookupResource`,
+    `g.MatchResource` (renamed from `FindMatchingResource`), `g.LookupPlugin`,
+    `g.LookupValue`, `g.ListActions`, `g.ListFlows`, `g.ListTools`,
+    `g.ListPrompts`, `g.ListResources`, `g.ListValues` (`LookupBackgroundAction`
+    is removed).
+- `(*genkit.ModelResponse).OutputAs[Out]()` and
+  `(*genkit.ModelResponseChunk).OutputAs[Out]()` replace both the untyped
+  `Output(v any) error` method and `ai.OutputFrom[Out](resp)`:
+
+  ```go
+  // v1
+  var joke Joke
+  err := resp.Output(&joke)
+  // or: joke := ai.OutputFrom[Joke](resp)
+
+  // v2
+  joke, err := resp.OutputAs[Joke]()
+  ```
+
+- `(*genkit.Part).InterruptAs[T]()` decodes interrupt data on the part directly:
+
+  ```go
+  // v2
+  meta, ok := part.InterruptAs[TransferInterrupt]()
+  ```
+
+- Experimental functions in `exp` (`genkitx.DefineAgent`, `genkitx.LookupAgent`,
+  `genkitx.ListAgents`, etc.) and plugin helpers stay package-level functions
+  taking `g *genkit.Genkit`.
+
+```go
+// v1
+flow := genkit.DefineFlow(g, "joke", func(ctx context.Context, topic string) (Joke, error) {
+	joke, _, err := genkit.GenerateData[Joke](ctx, g, ai.WithPrompt("Tell a joke about %s", topic))
+	return *joke, err
+})
+
+// v2
+flow := g.DefineFlow("joke", func(ctx context.Context, topic string) (Joke, error) {
+	joke, _, err := g.GenerateData[Joke](ctx, genkit.WithPrompt("Tell a joke about %s", topic))
+	return joke, err
+})
+```
 
 ## Retrievers, indexers, and rerankers are removed
 
@@ -96,12 +171,12 @@ Changed plugins:
   and the distance strategies are removed. For AlloyDB, connect with
   `postgresql.WithPool`.
 
-`genkit.Document`, `genkit.Embed`, `genkit.WithDocs`, `genkit.WithTextDocs`, and
+`genkit.Document`, `(*genkit.Genkit).Embed`, `genkit.WithDocs`, `genkit.WithTextDocs`, and
 `genkit.WithDocsFn` stay. To ground a prompt in your own search, fetch the
 documents in `WithDocsFn`:
 
 ```go
-genkit.DefinePrompt(g, "answer",
+g.DefinePrompt[Question]("answer",
 	genkit.WithDocsFn(func(ctx context.Context, in Question) ([]*genkit.Document, error) {
 		return myStore.Search(ctx, in.Text, 5)
 	}),
@@ -120,8 +195,8 @@ replaces a `ModelMiddleware`, and it can also hook the generate loop
 | --- | --- |
 | `ai.ModelMiddleware` | `genkit.Middleware` with a `WrapModel` hook |
 | `ai.WithMiddleware(mw)` | `genkit.WithUse(mw)` |
-| `ai.GenerateWithRequest(ctx, r, opts, mw, cb)` | `genkit.GenerateWithRequest(ctx, g, opts, cb)`, with middleware in `opts.Use` |
-| `genkit.GenerateWithRequest(ctx, g, opts, mw, cb)` | `genkit.GenerateWithRequest(ctx, g, opts, cb)` |
+| `ai.GenerateWithRequest(ctx, r, opts, mw, cb)` | `g.GenerateWithRequest(ctx, req, genkit.WithStreaming(cb))` (`req` is `*genkit.GenerateActionRequest`, with middleware in `req.Use`) |
+| `genkit.GenerateWithRequest(ctx, g, opts, mw, cb)` | `g.GenerateWithRequest(ctx, req, genkit.WithStreaming(cb))` |
 | `ai.DownloadRequestMedia(&ai.DownloadMediaOptions{...})` | `&middleware.DownloadRequestMedia{...}` from `middleware` |
 | `ai.AugmentWithContextOptions` | removed; models add context documents to the prompt when they do not support them natively |
 
@@ -146,12 +221,13 @@ logRequests := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, e
 		},
 	}, nil
 })
-resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("hi"), genkit.WithUse(logRequests))
+resp, err := g.Generate(ctx, genkit.WithPrompt("hi"), genkit.WithUse(logRequests))
 ```
 
 To make a middleware available by name to the Developer UI and to prompt
-files, define it as a struct and register it with `genkit.DefineMiddleware` or
-a plugin's `Middlewares` method.
+files, define it as a struct and register it with
+`g.RegisterMiddlewares(genkit.NewMiddlewareDesc(...))` or a plugin's `Middlewares`
+method.
 
 ## Errors come from `status` only
 
@@ -228,14 +304,17 @@ if err != nil {
 g := genkit.MustInit(ctx, genkit.WithPlugins(&googlegenai.GoogleAI{}))
 ```
 
-The prompt loaders also return errors now:
+The prompt loaders are consolidated to three methods that return `error` and
+take `WithPromptFS` and `WithPromptNamespace` options (`WithPromptNamespace`
+also works on `Init`):
 
 | v1 | v2 |
 | --- | --- |
-| `genkit.LoadPromptDir(g, dir, ns)` | `err := genkit.LoadPromptDir(g, dir, ns)` |
-| `genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` | `err := genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` |
-| `p := genkit.LoadPrompt(g, path, ns)` (nil on failure) | `p, err := genkit.LoadPrompt(g, path, ns)` |
-| `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `p, err := genkit.LoadPromptFromFS(g, fsys, filePath, ns)` |
+| `genkit.LoadPromptDir(g, dir, ns)` | `err := g.LoadPromptDir(dir, genkit.WithPromptNamespace(ns))` |
+| `genkit.LoadPromptDirFromFS(g, fsys, dir, ns)` | `err := g.LoadPromptDir(dir, genkit.WithPromptFS(fsys), genkit.WithPromptNamespace(ns))` |
+| `p := genkit.LoadPrompt(g, path, ns)` (nil on failure) | `err := g.LoadPrompt(path, genkit.WithPromptNamespace(ns))` |
+| `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `err := g.LoadPrompt(filePath, genkit.WithPromptFS(fsys), genkit.WithPromptNamespace(ns))` |
+| `p, err := genkit.LoadPromptFromSource(g, src, name, ns)` | `err := g.LoadPromptFromSource(src, name, genkit.WithPromptNamespace(ns))` |
 
 A prompt or partial file that cannot be read or parsed used to be logged and
 skipped. Now the directory loaders, and so `Init`, stop and return an error
@@ -367,9 +446,9 @@ constructors are removed, and the typed ones take their names.
 
 | v1 (removed) | v1 typed form | v2 |
 | --- | --- | --- |
-| `genkit.DefineModel` | `genkit.DefineModelAction` | `genkit.DefineModel` |
-| `genkit.DefineBackgroundModel` | `genkit.DefineBackgroundModelAction` | `genkit.DefineBackgroundModel` |
-| `genkit.DefineEmbedder` | `genkit.DefineEmbedderAction` | `genkit.DefineEmbedder` |
+| `genkit.DefineModel` | `genkit.DefineModelAction` | `(*genkit.Genkit).DefineModel` |
+| `genkit.DefineBackgroundModel` | `genkit.DefineBackgroundModelAction` | `(*genkit.Genkit).DefineBackgroundModel` |
+| `genkit.DefineEmbedder` | `genkit.DefineEmbedderAction` | `(*genkit.Genkit).DefineEmbedder` |
 | `ai.NewModel` | `ai.NewModelAction` | `genkit.NewModel` |
 | `ai.NewBackgroundModel` | `ai.NewBackgroundModelAction` | `genkit.NewBackgroundModel` |
 | `ai.NewEmbedder` | `ai.NewEmbedderAction` | `genkit.NewEmbedder` |
@@ -394,13 +473,13 @@ genkit.DefineModel(g, "acme/echo", nil,
 	})
 
 // v2, config untyped as before
-genkit.DefineModel(g, "acme/echo", nil,
+g.DefineModel("acme/echo", nil,
 	func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		...
 	})
 
 // v2, config typed and validated against its schema
-genkit.DefineModel(g, "acme/echo", nil,
+g.DefineModel("acme/echo", nil,
 	func(ctx context.Context, req *genkit.ModelRequest, cfg EchoConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		...
 	})
@@ -452,10 +531,10 @@ type genkit.DataPrompt[In, Out any] = genkit.Prompt[In, Out, Out]
 
 | v1 | v2 |
 | --- | --- |
-| `genkit.DefinePrompt(g, name, ...)` returns `ai.Prompt` | `genkit.DefinePrompt[In](g, name, ...)` returns `*genkit.TextPrompt[In]` |
-| `genkit.LookupPrompt(g, name)` returns `ai.Prompt` | returns `*genkit.TextPrompt[any]` |
-| `genkit.LoadPrompt`, `genkit.LoadPromptFromSource` return `ai.Prompt` | return `*genkit.TextPrompt[any]` |
-| `ai.AsDataPrompt[In, Out](p)` | `genkit.LookupDataPrompt[In, Out](g, name)` |
+| `genkit.DefinePrompt(g, name, ...)` returns `ai.Prompt` | `g.DefinePrompt[In](name, ...)` returns `*genkit.TextPrompt[In]` |
+| `genkit.LookupPrompt(g, name)` returns `ai.Prompt` | `g.LookupPrompt(name)` returns `*genkit.TextPrompt[any]` |
+| `genkit.LoadPrompt`, `genkit.LoadPromptFromSource` return `ai.Prompt` | `g.LoadPrompt`, `g.LoadPromptFromSource` return `error`; look up with `g.LookupPrompt` or `g.LookupDataPrompt[In, Out]` |
+| `ai.AsDataPrompt[In, Out](p)` | `g.LookupDataPrompt[In, Out](name)` |
 | `ai.WithInput(v)` | the `input` parameter of `Execute`, `ExecuteStream`, and `Render` |
 
 The input is a parameter, and `Execute` returns the output first, for every
@@ -471,7 +550,7 @@ resp, err := p.Execute(ctx, ai.WithInput(Greeting{Name: "Ana", Style: "formal"})
 fmt.Println(resp.Text())
 
 // v2
-p := genkit.DefinePrompt[Greeting](g, "greeting",
+p := g.DefinePrompt[Greeting]("greeting",
 	genkit.WithPrompt("Write a {{style}} greeting for {{name}}."),
 )
 text, resp, err := p.Execute(ctx, Greeting{Name: "Ana", Style: "formal"})
@@ -516,7 +595,7 @@ genkit.DefineTool(g, "getWeather", "Gets the weather",
 	func(ctx *ai.ToolContext, in WeatherInput) (string, error) { ... })
 
 // v2
-genkit.DefineTool(g, "getWeather", "Gets the weather",
+g.DefineTool("getWeather", "Gets the weather",
 	func(ctx context.Context, in WeatherInput) (string, error) { ... })
 ```
 
@@ -525,9 +604,9 @@ Inside a tool:
 | v1 | v2 |
 | --- | --- |
 | `ctx.Interrupt(&ai.InterruptOptions{Metadata: m})`, `ai.InterruptWith(ctx, v)` | `tool.Interrupt(ctx, v)` |
-| `ctx.IsResumed()`, `ctx.Resumed`, `ai.IsToolResumed(ctx)` | `resume, ok := tool.ResumeData[T](ctx)`, or a resume parameter with `genkit.DefineResumableTool` |
-| `ai.ResumedValue[T](ctx, key)` | `tool.ResumeData[T](ctx)` with a struct that names the fields |
-| `ctx.OriginalInput`, `ai.OriginalInputAs[T](ctx)` | `tool.OriginalInput[T](ctx)` |
+| `ctx.IsResumed()`, `ctx.Resumed`, `ai.IsToolResumed(ctx)` | `resume, ok := tool.ResumeDataAs[T](ctx)`, or a resume parameter with `(*genkit.Genkit).DefineResumableTool` |
+| `ai.ResumedValue[T](ctx, key)` | `tool.ResumeDataAs[T](ctx)` with a struct that names the fields |
+| `ctx.OriginalInput`, `ai.OriginalInputAs[T](ctx)` | `tool.OriginalInputAs[T](ctx)` |
 | a `*ai.MultipartToolResponse` from `genkit.DefineMultipartTool` | `tool.AttachParts(ctx, parts...)` and `tool.AttachMetadata(ctx, m)` from any tool |
 
 `tool.AttachMetadata` is new. It sets the response metadata that a multipart
@@ -546,7 +625,7 @@ genkit.DefineMultipartTool(g, "chart", "Draws a chart",
 	})
 
 // v2
-genkit.DefineTool(g, "chart", "Draws a chart",
+g.DefineTool("chart", "Draws a chart",
 	func(ctx context.Context, in ChartInput) (string, error) {
 		tool.AttachParts(ctx, genkit.NewMediaPart("image/png", png))
 		tool.AttachMetadata(ctx, map[string]any{"source": "plotter"})
@@ -625,7 +704,7 @@ with `INVALID_ARGUMENT`.
 
 The primitives are exported structs with the plain names, and the interfaces
 of the same names are removed. Constructors and lookups return the structs.
-Each one implements `action.Any`, so it goes to `genkit.RegisterAction` or a
+Each one implements `action.Any`, so it goes to `g.RegisterActions` or a
 plugin's `Init` result without a type assertion.
 
 | v1 interface | v1 concrete type | v2 |
@@ -639,7 +718,7 @@ plugin's `Init` result without a type assertion.
 
 `Tool` and `ResumableTool` are generic, so a list of tools with different
 types needs a view without type parameters. That view is the `genkit.AnyTool`
-interface. `genkit.LookupTool`, `genkit.ListTools`, `genkit.Hooks.Tools`, and
+interface. `(*genkit.Genkit).LookupTool`, `(*genkit.Genkit).ListTools`, `genkit.Hooks.Tools`, and
 `genkit.ToolParams.Tool` use it. `AnyTool` has no `Register` method. A tool
 from a lookup is registered already, and generation registers the tools passed
 to `genkit.WithTools` and `genkit.Hooks.Tools` itself.
@@ -650,7 +729,7 @@ var m ai.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
 action, ok := m.(api.Action)
 
 // v2
-var m *genkit.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
+var m *genkit.Model = g.LookupModel("googleai/gemini-flash-latest")
 var act action.Any = m // no assertion needed
 ```
 
@@ -695,7 +774,7 @@ plugin interfaces and application primitives live in `genkit`.
 | `api.KeyFromName`, `api.NewKey`, `api.ParseKey`, `api.NewName`, `api.ParseName` | Same names in `action` |
 | `api.RunResult` | `action.RunResult` |
 | `api.BidiJSONOptions`, `api.BidiJSONConnection` | Same names in `action/exp` (`actionx`) |
-| `api.Registerable` | Removed. `genkit.RegisterAction` takes an `action.Any`. |
+| `api.Registerable` | Removed. `(*genkit.Genkit).RegisterActions` takes `...action.Any`. |
 | `api.Environment`, `api.CurrentEnvironment`, `api.EnvironmentDev`, `api.EnvironmentProd` | Removed. Read the `GENKIT_ENV` environment variable: `os.Getenv("GENKIT_ENV") == "dev"`. |
 | `api.DefaultModelKey`, `api.PromptDirKey`, `api.ExperimentalKey` | Removed. Use `genkit.WithDefaultModel`, `genkit.WithPromptDir`, and `genkit.WithExperimental`. |
 
@@ -710,7 +789,7 @@ import "github.com/genkit-ai/genkit-go/v2/action"
 func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) { ... }
 ```
 
-## Actions are registered through `genkit.RegisterAction`
+## Actions are registered through `(*genkit.Genkit).RegisterActions`
 
 The `Register(r)` method is removed from `action.Action`, `Flow`, `action.Background`,
 `actionx.Bidi`, the AI primitives, `genkitx.Agent`, `genkitx.AgentHandle`, and
@@ -723,19 +802,20 @@ model := ai.NewModel("myplugin/model", opts, fn)
 model.Register(r) // r is an api.Registry
 // v2
 model := genkit.NewModel("myplugin/model", opts, fn)
-genkit.RegisterAction(g, model)
+g.RegisterActions(model)
 ```
 
 A middleware descriptor is not an action. Register one with
-`genkit.DefineMiddleware`, or return it from a plugin's `Middlewares` method.
+`g.RegisterMiddlewares(genkit.NewMiddlewareDesc(...))`, or return it from a
+plugin's `Middlewares` method.
 
-`genkit.RegisterAction` panics for a type of your own that embeds a Genkit
+`g.RegisterActions` panics for a type of your own that embeds a Genkit
 primitive, such as a struct that embeds a `*genkit.Flow` to override `RunJSON`.
 In v1 the promoted `Register` registered the embedded primitive and dropped the
 type's own methods without an error. Register the primitive itself, or
 implement `action.Any` without embedding one.
 
-An agent from `genkitx.NewCustomAgent` goes to `genkit.RegisterAction`, which also
+An agent from `genkitx.NewCustomAgent` goes to `g.RegisterActions`, which also
 registers its snapshot companions and makes the instance available to the
 agent through `genkit.FromContext`. Register a remote agent with
 `genkitx.DefineRemoteAgent(g, name, url, ...)` instead of
@@ -747,8 +827,8 @@ These other changes make the action API smaller:
 - `core.Middleware`, `core.Middlewares`, and `core.ChainMiddleware` are
   removed. Wrap the function yourself, or use `genkit.Middleware` for model calls.
 - `core.ResolveActionFor` and `core.ResolveBidiActionFor` are removed. Use a
-  typed lookup such as `genkit.LookupModel`, which also resolves an action
-  that a dynamic plugin has not loaded yet. `genkit.LookupAction` with a key
+  typed lookup such as `g.LookupModel`, which also resolves an action
+  that a dynamic plugin has not loaded yet. `g.LookupAction` with a key
   from `action.KeyFromName` finds only actions that are registered already.
 
 ## Resources use split static/template constructors and functional options
@@ -768,19 +848,20 @@ genkit.DefineResource(g, "page", &ai.ResourceOptions{
 }, fn)
 
 // v2
-genkit.DefineResource(g, "about", "app://about", fn, genkit.WithDescription("About this app."))
-genkit.DefineResourceTemplate(g, "page", "app://pages/{id}", fn)
+g.DefineResource("about", "app://about", fn, genkit.WithDescription("About this app."))
+g.DefineResourceTemplate("page", "app://pages/{id}", fn)
 ```
 
 Other resource changes:
 
-- `genkit.FindMatchingResource` returns `*genkit.Resource` (`nil` when none
-  matches) instead of `(*ai.Resource, *ai.ResourceInput, error)`, because
+- `g.MatchResource(uri)` (renamed from `genkit.FindMatchingResource`) returns
+  `*genkit.Resource` (`nil` when none matches) instead of
+  `(*ai.Resource, *ai.ResourceInput, error)`, because
   `(*genkit.Resource).Execute` now validates the URI and extracts template
   variables automatically.
 - `(*genkit.Resource).ExtractVariables` returns `(map[string]string, bool)` instead
   of `(map[string]string, error)`.
-- `genkit.LookupResource` is added, `genkit.ListResources` returns resources
+- `g.LookupResource` is added, `g.ListResources` returns resources
   sorted by name, and `*genkit.Resource` exposes `URI()`, `Template()`, and
   `Description()`.
 - `genkit.WithResources` accepts `...genkit.ResourceArg` (`*genkit.Resource`,
@@ -831,15 +912,15 @@ the replacement that the deprecation notice gave.
 
 | Removed | Use |
 | --- | --- |
-| `genkit.DefineFormat(g, name, f)` | `genkit.DefineFormats(g, f)`, which takes the name from `f.Name()` |
+| `genkit.DefineFormat(g, name, f)` | `g.RegisterFormatters(f)`, which takes the name from `f.Name()` |
 | `core.ActionDef`, `core.BackgroundActionDef` | `action.Action`, `action.Background` |
-| `core.LookupActionFor` | `genkit.LookupAction(g, action.KeyFromName(typ, name))` with a type assertion, or a typed lookup such as `genkit.LookupModel` |
+| `core.LookupActionFor` | `g.LookupAction(action.KeyFromName(typ, name))` with a type assertion, or a typed lookup such as `g.LookupModel` |
 | `tracing.TracerProvider()`, `tracing.Tracer()` | Your own OpenTelemetry setup: `otel.SetTracerProvider`, `otel.GetTracerProvider().Tracer(...)` |
 | `tracing.WriteTelemetryImmediate`, `WriteTelemetryBatch`, `WriteTelemetryRealtime` | `tracing.SetInstrumentation(&tracing.OTelInstrumentation{}, tracing.NewDirectTelemetryInstrumentation(client))` |
 | `(*anthropic.Anthropic).DefineModel`, `(*compat_oai/anthropic.Anthropic).DefineModel`, `(*openai.OpenAI).DefineModel`, `(*googlegenai.GoogleAI).DefineModel`, `(*googlegenai.VertexAI).DefineModel` | An entry in the plugin's `Models` field |
 | `(*openai.OpenAI).DefineEmbedder`, `(*googlegenai.GoogleAI).DefineEmbedder`, `(*googlegenai.VertexAI).DefineEmbedder` | An entry in the plugin's `Embedders` field |
-| `anthropic.Model`, `(*compat_oai/anthropic.Anthropic).Model`, `(*openai.OpenAI).Model`, `(*compat_oai.OpenAICompatible).Model`, `googlegenai.GoogleAIModel`, `googlegenai.VertexAIModel` | `genkit.WithModelName("provider/id")`, the plugin's `ModelRef`, or `genkit.LookupModel` |
-| `(*openai.OpenAI).Embedder`, `(*compat_oai.OpenAICompatible).Embedder`, `googlegenai.GoogleAIEmbedder`, `googlegenai.VertexAIEmbedder` | `genkit.WithEmbedderName("provider/id")`, `openai.NewEmbedderRef`, or `genkit.LookupEmbedder` |
+| `anthropic.Model`, `(*compat_oai/anthropic.Anthropic).Model`, `(*openai.OpenAI).Model`, `(*compat_oai.OpenAICompatible).Model`, `googlegenai.GoogleAIModel`, `googlegenai.VertexAIModel` | `genkit.WithModelName("provider/id")`, the plugin's `ModelRef`, or `g.LookupModel` |
+| `(*openai.OpenAI).Embedder`, `(*compat_oai.OpenAICompatible).Embedder`, `googlegenai.GoogleAIEmbedder`, `googlegenai.VertexAIEmbedder` | `genkit.WithEmbedderName("provider/id")`, `openai.NewEmbedderRef`, or `g.LookupEmbedder` |
 | `anthropic.IsDefinedModel`, `(*compat_oai.OpenAICompatible).IsDefinedModel`, `IsDefinedEmbedder`, `(*googlegenai.GoogleAI).IsDefinedEmbedder`, `(*googlegenai.VertexAI).IsDefinedEmbedder` | Nothing. Configure capabilities through `Models` and `Embedders`. |
 | `googlegenai.GoogleAIModelRef(id, cfg)`, `googlegenai.VertexAIModelRef(id, cfg)` | `googlegenai.ModelRef("googleai/"+id, cfg)`, `googlegenai.ModelRef("vertexai/"+id, cfg)` |
 | `openai.EmbedderRef` (struct) | `openai.NewEmbedderRef(id, cfg)` |
@@ -969,7 +1050,7 @@ keeps its schema until it moves to `schema.Provider`.
 | `(status.Error).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
 | `(ai.ModelRef).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
 | `(ollama.ThinkOption).JSONSchema() *jsonschema.Schema` | Returns `map[string]any` |
-| `api.Registry.Dotprompt()` | Removed. Register partials and helpers with `genkit.DefinePartial` and `genkit.DefineHelper`. |
+| `api.Registry.Dotprompt()` | Removed. Register partials and helpers with `g.RegisterPartial` and `g.RegisterHelper`. |
 
 ## `GenerateData` returns its output by value
 
@@ -982,7 +1063,7 @@ itself, so `GenerateData[Joke]` returns a `Joke`, not a `*Joke`.
 joke, _, err := genkit.GenerateData[Joke](ctx, g, ai.WithPrompt("Tell a joke."))
 fmt.Println(joke.Text) // joke is a *Joke, nil when there was no output
 // v2
-joke, _, err := genkit.GenerateData[Joke](ctx, g, genkit.WithPrompt("Tell a joke."))
+joke, _, err := g.GenerateData[Joke](ctx, genkit.WithPrompt("Tell a joke."))
 fmt.Println(joke.Text) // joke is a Joke, the zero value when there was no output
 ```
 
@@ -1003,19 +1084,20 @@ or carried a wire format only Genkit's own tools read.
 | --- | --- |
 | `genkit.Reflection*Params`, `genkit.Reflection*Response` | Unexported. They are the reflection API's wire format. |
 | `ai.ActionMetadata`, `ai.ModelInfo`, `ai.ModelReference`, `ai.PathMetadata`, `ai.TraceMetadata` | Removed. Nothing in Go built or read them. |
-| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | `genkit.GenerateOperation(ctx, g, ...)` |
+| `ai.GenerateOperation(ctx, r *registry.Registry, ...)` | `g.GenerateOperation(ctx, ...)` |
 | `ai.DefineGenerateAction(ctx, r)` | Unexported. `genkit.Init` calls it. |
 | `tracing.NewHTTPTelemetryClient(url)` | Unexported. |
-| `ai.OutputFrom[Out](resp) Out` | `genkit.OutputAs[Out](resp) (Out, error)` |
+| `ai.OutputFrom[Out](resp) Out` | `resp.OutputAs[Out]() (Out, error)` |
 
 `OutputFrom` returned the zero value when the output did not parse.
-`OutputAs` returns the parse error:
+`(*genkit.ModelResponse).OutputAs` and `(*genkit.ModelResponseChunk).OutputAs`
+return the typed value and the parse error:
 
 ```go
 // v1
 joke := ai.OutputFrom[Joke](resp)
 // v2
-joke, err := genkit.OutputAs[Joke](resp)
+joke, err := resp.OutputAs[Joke]()
 ```
 
 ## Operation errors are `*status.Error`
@@ -1033,7 +1115,7 @@ encoded as `{}`.
 | `ai.Operation`, `ai.OperationError` | Removed (`ModelResponse.Operation` is `*genkit.ModelOperation`) |
 
 ```go
-op, err := genkit.GenerateOperation(ctx, g, genkit.WithModelName(model), genkit.WithPrompt(p))
+op, err := g.GenerateOperation(ctx, genkit.WithModelName(model), genkit.WithPrompt(p))
 // ...
 if errors.Is(op.Error, status.ErrInvalidArgument) {
 	// The provider rejected the request.
@@ -1121,15 +1203,15 @@ the Genkit headers.
 
 `action.WithContextValue(ctx, name, v)` adds `v` to the action context,
 where the Dev UI and CLI `--context` also put values. Flows read it with
-`action.ContextValue[T](ctx, name)`, which also converts the decoded JSON
+`action.ContextValueAs[T](ctx, name)`, which also converts the decoded JSON
 that a Dev UI run holds in place of your Go type. Dotprompt templates read it
 as `{{@name}}`, addressing a struct's fields by their JSON names
 (`{{@auth.uid}}`). For a value that only Go code reads, use plain
 `context.WithValue`.
 
 ```go
-flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (string, error) {
-	user, ok := action.ContextValue[User](ctx, "auth")
+flow := g.DefineFlow("greet", func(ctx context.Context, _ string) (string, error) {
+	user, ok := action.ContextValueAs[User](ctx, "auth")
 	if !ok {
 		return "", status.PublicErrorf(status.ErrUnauthenticated, "sign in required")
 	}
@@ -1186,7 +1268,7 @@ handler an empty body. Move a check on the input into the flow, where the
 input is typed:
 
 ```go
-genkit.DefineFlow(g, "getOrder", func(ctx context.Context, in OrderRequest) (*Order, error) {
+g.DefineFlow("getOrder", func(ctx context.Context, in OrderRequest) (*Order, error) {
 	auth, ok := firebase.AuthFromContext(ctx)
 	if !ok || auth.UID != in.UserID {
 		return nil, status.PublicErrorf(status.ErrPermissionDenied, "not your order")
@@ -1252,7 +1334,7 @@ the interaction and continue it on the next turn.
 - **The action context is read and written one value at a time.**
   `core.FromContext`, `core.WithActionContext`, and the `core.ActionContext`
   map type are removed. Add a value with `action.WithContextValue` and
-  read one with `action.ContextValue[T]`; `action.ContextValue[any]`
+  read one with `action.ContextValueAs[T]`; `action.ContextValueAs[any]`
   returns a value as stored. `core.FromContext` returned the stored map, so a
   flow that wrote to it changed the values its caller's context held.
 - **`WithPlugins` accumulates.** A second `genkit.WithPlugins` option adds to
@@ -1266,7 +1348,7 @@ the interaction and continue it on the next turn.
   `Out`. `RunRaw` stays for a tool looked up by name.
 - **`(*ai.Tool).IsMultipart` is removed.** No Go tool is multipart, so it
   always returned false.
-- **`genkit.ListFlows` returns `[]genkit.AnyFlow`.** `genkit.ListFlows(g)`
+- **`(*genkit.Genkit).ListFlows` returns `[]genkit.AnyFlow`.** `g.ListFlows()`
   returns `[]genkit.AnyFlow` instead of `[]api.Action`. `AnyFlow` embeds
   `action.Any`, so range loops over the slice need no change, while explicit
   `[]api.Action` or `[]action.Any` slice types must change to
@@ -1338,7 +1420,7 @@ genkithttp.NewHandler(countdown, genkithttpx.WithStreamManager(
 
 ## `genkitx.DefineStreamingFlow` is removed
 
-The channel-based streaming flow is removed. Use `genkit.DefineStreamingFlow`,
+The channel-based streaming flow is removed. Use `(*genkit.Genkit).DefineStreamingFlow`,
 which streams through a callback:
 
 ```go
@@ -1351,7 +1433,7 @@ genkitx.DefineStreamingFlow(g, "countdown",
 		return "liftoff", nil
 	})
 // v2
-genkit.DefineStreamingFlow(g, "countdown",
+g.DefineStreamingFlow("countdown",
 	func(ctx context.Context, n int, send func(context.Context, int) error) (string, error) {
 		for i := n; i > 0; i-- {
 			if err := send(ctx, i); err != nil {

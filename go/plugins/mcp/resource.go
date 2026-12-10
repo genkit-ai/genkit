@@ -125,7 +125,7 @@ func isMethodNotFound(err error) bool {
 // which read through the client. Pass the client itself to [genkit.WithResources]
 // so that resource parts in a prompt are filled in with their contents:
 //
-//	genkit.Generate(ctx, g,
+//	g.Generate(ctx,
 //		genkit.WithPromptParts(genkit.NewTextPart("Summarize:"), genkit.NewResourcePart("docs://readme")),
 //		genkit.WithResources(docs),
 //	)

@@ -32,7 +32,7 @@ import (
 func ExampleNewHandler() {
 	g := genkit.MustInit(context.Background())
 
-	helloFlow := genkit.DefineFlow(g, "hello", func(ctx context.Context, name string) (string, error) {
+	helloFlow := g.DefineFlow("hello", func(ctx context.Context, name string) (string, error) {
 		return "Hello, " + name, nil
 	})
 
@@ -55,7 +55,7 @@ type userKey struct{}
 func ExampleWriteError() {
 	g := genkit.MustInit(context.Background())
 
-	whoamiFlow := genkit.DefineFlow(g, "whoami", func(ctx context.Context, _ struct{}) (string, error) {
+	whoamiFlow := g.DefineFlow("whoami", func(ctx context.Context, _ struct{}) (string, error) {
 		user, _ := ctx.Value(userKey{}).(string)
 		return user, nil
 	})

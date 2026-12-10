@@ -192,7 +192,7 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 // both is the same and the caller knows the name it asked for. Guard the
 // result, or call [AgentHandle.Run] and let its nil check report it.
 func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
-	run, ok := genkit.LookupAction(g, action.KeyFromName(action.TypeAgent, name)).(actionx.AnyBidi)
+	run, ok := g.LookupAction(action.KeyFromName(action.TypeAgent, name)).(actionx.AnyBidi)
 	if !ok {
 		return nil
 	}
@@ -202,9 +202,9 @@ func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
 		transport: &actionTransport{
 			name:        name,
 			run:         run,
-			getSnapshot: genkit.LookupAction(g, action.KeyFromName(action.TypeAgentSnapshot, name)),
-			wait:        genkit.LookupAction(g, action.KeyFromName(action.TypeAgentWait, name)),
-			abort:       genkit.LookupAction(g, action.KeyFromName(action.TypeAgentAbort, name)),
+			getSnapshot: g.LookupAction(action.KeyFromName(action.TypeAgentSnapshot, name)),
+			wait:        g.LookupAction(action.KeyFromName(action.TypeAgentWait, name)),
+			abort:       g.LookupAction(action.KeyFromName(action.TypeAgentAbort, name)),
 		},
 	}
 }
@@ -215,7 +215,7 @@ func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
 // app's credentials.
 func ListAgents(g *genkit.Genkit) []action.Any {
 	agents := []action.Any{}
-	for _, act := range genkit.ListActions(g) {
+	for _, act := range g.ListActions() {
 		if act.Desc().Type == action.TypeAgent {
 			agents = append(agents, act)
 		}

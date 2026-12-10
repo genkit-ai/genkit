@@ -155,16 +155,16 @@ func main() {
 	// Registering schemas lets a .prompt file reference one by name, as in
 	// "schema: JokeRequest". The alternative is writing the shape out inline in
 	// the file's frontmatter.
-	genkit.DefineSchemasFor(g, JokeRequest{}, Joke{}, RecipeRequest{}, Recipe{}, AssistantRequest{}, ChatRequest{})
+	g.RegisterSchemasFor(JokeRequest{}, Joke{}, RecipeRequest{}, Recipe{}, AssistantRequest{}, ChatRequest{})
 
 	// A partial is a template fragment and a helper is a Go function, both
 	// living on the Genkit instance rather than on one prompt: "chefPersona"
 	// backs both recipe prompts below. Register them before those prompts.
-	genkit.DefinePartial(g, "chefPersona", "You are an experienced chef who specializes in {{uppercase cuisine}} cooking. Come up with easy, creative recipes.")
+	g.RegisterPartial("chefPersona", "You are an experienced chef who specializes in {{uppercase cuisine}} cooking. Come up with easy, creative recipes.")
 
 	// A helper receives the value at the Go type the input arrived as, so prefer
 	// scalars: a slice arrives as []string from a struct but []any from a map.
-	genkit.DefineHelper(g, "uppercase", strings.ToUpper)
+	g.RegisterHelper("uppercase", strings.ToUpper)
 
 	DefineSimpleJokeWithInlinePrompt(g)
 	DefineSimpleJokeWithDotprompt(g)
@@ -179,7 +179,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -190,15 +190,15 @@ func main() {
 // DefineSimpleJokeWithInlinePrompt defines a prompt in code with DefinePrompt.
 // The type parameter is the input type; the output is always text.
 func DefineSimpleJokeWithInlinePrompt(g *genkit.Genkit) {
-	jokePrompt := genkit.DefinePrompt[JokeRequest](
-		g, "joke.code",
+	jokePrompt := g.DefinePrompt[JokeRequest](
+		"joke.code",
 		genkit.WithModel(model),
 		// WithInputType's values override the defaults in the jsonschema tags.
 		genkit.WithInputType(JokeRequest{Topic: "rush hour traffic"}),
 		genkit.WithPrompt("Share a long joke about {{topic}}."),
 	)
 
-	genkit.DefineStreamingFlow(g, "simpleJokePromptFlow",
+	g.DefineStreamingFlow("simpleJokePromptFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			// Forwarding every chunk is all this flow does, so WithStreaming
 			// says it in one option; ExecuteStream is for a flow that has to act
@@ -219,9 +219,9 @@ func DefineSimpleJokeWithInlinePrompt(g *genkit.Genkit) {
 // DefineSimpleJokeWithDotprompt looks up the same prompt loaded from a .prompt
 // file at startup, where the model, input schema, and defaults now live.
 func DefineSimpleJokeWithDotprompt(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "simpleJokeDotpromptFlow",
+	g.DefineStreamingFlow("simpleJokeDotpromptFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			jokePrompt := genkit.LookupPrompt(g, "joke")
+			jokePrompt := g.LookupPrompt("joke")
 			// A looked-up prompt is untyped, so a map is one way to pass input.
 			joke, _, err := jokePrompt.Execute(ctx,
 				map[string]any{"topic": input.Topic},
@@ -240,13 +240,13 @@ func DefineSimpleJokeWithDotprompt(g *genkit.Genkit) {
 // DefineStructuredJokeWithInlinePrompt uses DefineDataPrompt, whose type
 // parameters set the input and output schemas and the JSON output format.
 func DefineStructuredJokeWithInlinePrompt(g *genkit.Genkit) {
-	jokePrompt := genkit.DefineDataPrompt[JokeRequest, Joke](
-		g, "structured-joke.code",
+	jokePrompt := g.DefineDataPrompt[JokeRequest, Joke](
+		"structured-joke.code",
 		genkit.WithModel(model),
 		genkit.WithPrompt("Share a long joke about {{topic}}."),
 	)
 
-	genkit.DefineStreamingFlow(g, "structuredJokePromptFlow",
+	g.DefineStreamingFlow("structuredJokePromptFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[Joke]) (Joke, error) {
 			for val, err := range jokePrompt.ExecuteStream(ctx, input) {
 				if err != nil {
@@ -266,9 +266,9 @@ func DefineStructuredJokeWithInlinePrompt(g *genkit.Genkit) {
 // DefineStructuredJokeWithDotprompt wraps a .prompt file in the same Go types
 // with LookupDataPrompt.
 func DefineStructuredJokeWithDotprompt(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "structuredJokeDotpromptFlow",
+	g.DefineStreamingFlow("structuredJokeDotpromptFlow",
 		func(ctx context.Context, input JokeRequest, sendChunk genkit.StreamCallback[Joke]) (Joke, error) {
-			jokePrompt := genkit.LookupDataPrompt[JokeRequest, Joke](g, "structured-joke")
+			jokePrompt := g.LookupDataPrompt[JokeRequest, Joke]("structured-joke")
 			for val, err := range jokePrompt.ExecuteStream(ctx, input) {
 				if err != nil {
 					return Joke{}, fmt.Errorf("could not generate joke: %w", err)
@@ -286,8 +286,8 @@ func DefineStructuredJokeWithDotprompt(g *genkit.Genkit) {
 // DefineRecipeWithInlinePrompt adds nested types and Handlebars conditionals
 // and loops, and streams ingredients as they arrive.
 func DefineRecipeWithInlinePrompt(g *genkit.Genkit) {
-	recipePrompt := genkit.DefineDataPrompt[RecipeRequest, Recipe](
-		g, "recipe.code",
+	recipePrompt := g.DefineDataPrompt[RecipeRequest, Recipe](
+		"recipe.code",
 		genkit.WithModel(model),
 		// {{> chefPersona}} pulls in the partial registered in main, which
 		// calls the uppercase helper. A partial is compiled against the same
@@ -297,7 +297,7 @@ func DefineRecipeWithInlinePrompt(g *genkit.Genkit) {
 			"{{#if dietaryRestrictions}}Dietary restrictions: {{#each dietaryRestrictions}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.{{/if}}"),
 	)
 
-	genkit.DefineStreamingFlow(g, "recipePromptFlow",
+	g.DefineStreamingFlow("recipePromptFlow",
 		func(ctx context.Context, input RecipeRequest, sendChunk genkit.StreamCallback[Ingredient]) (Recipe, error) {
 			// Not required, but it shows the flow choosing what to stream.
 			filterNew := newIngredientFilter()
@@ -320,10 +320,10 @@ func DefineRecipeWithInlinePrompt(g *genkit.Genkit) {
 // DefineRecipeWithDotprompt is the same prompt in a .prompt file, which writes
 // its system and user turns out as a multi-message template.
 func DefineRecipeWithDotprompt(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "recipeDotpromptFlow",
+	g.DefineStreamingFlow("recipeDotpromptFlow",
 		func(ctx context.Context, input RecipeRequest, sendChunk genkit.StreamCallback[Ingredient]) (Recipe, error) {
 			filterNew := newIngredientFilter()
-			recipePrompt := genkit.LookupDataPrompt[RecipeRequest, Recipe](g, "recipe")
+			recipePrompt := g.LookupDataPrompt[RecipeRequest, Recipe]("recipe")
 			for val, err := range recipePrompt.ExecuteStream(ctx, input) {
 				if err != nil {
 					return Recipe{}, fmt.Errorf("could not generate recipe: %w", err)
@@ -358,8 +358,8 @@ func newIngredientFilter() func([]Ingredient) []Ingredient {
 // DefineAssistantWithInlinePrompt attaches middleware (Retry, Fallback,
 // Filesystem, Skills) to the prompt itself, so every execution gets it.
 func DefineAssistantWithInlinePrompt(g *genkit.Genkit) {
-	assistantPrompt := genkit.DefinePrompt[AssistantRequest](
-		g, "assistant.code",
+	assistantPrompt := g.DefinePrompt[AssistantRequest](
+		"assistant.code",
 		genkit.WithModel(model),
 		genkit.WithPrompt("{{query}}"),
 		genkit.WithUse(
@@ -377,7 +377,7 @@ func DefineAssistantWithInlinePrompt(g *genkit.Genkit) {
 		),
 	)
 
-	genkit.DefineStreamingFlow(g, "assistantPromptFlow",
+	g.DefineStreamingFlow("assistantPromptFlow",
 		func(ctx context.Context, input AssistantRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			answer, _, err := assistantPrompt.Execute(ctx, input,
 				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
@@ -395,10 +395,10 @@ func DefineAssistantWithInlinePrompt(g *genkit.Genkit) {
 // DefineAssistantWithDotprompt configures the same middleware in the .prompt
 // file's YAML frontmatter instead.
 func DefineAssistantWithDotprompt(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "assistantDotpromptFlow",
+	g.DefineStreamingFlow("assistantDotpromptFlow",
 		func(ctx context.Context, input AssistantRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
 			// The "assistant" prompt file includes all middleware in its frontmatter.
-			assistantPrompt := genkit.LookupPrompt(g, "assistant")
+			assistantPrompt := g.LookupPrompt("assistant")
 			answer, _, err := assistantPrompt.Execute(ctx, input,
 				genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
 					return sendChunk(ctx, chunk.Text())
@@ -416,14 +416,14 @@ func DefineAssistantWithDotprompt(g *genkit.Genkit) {
 // conversation, so the messages passed to Execute fill the middle of the
 // request, between the system message and the user prompt.
 func DefineChatWithInlinePrompt(g *genkit.Genkit) {
-	chatPrompt := genkit.DefinePrompt[ChatRequest](
-		g, "chat.code",
+	chatPrompt := g.DefinePrompt[ChatRequest](
+		"chat.code",
 		genkit.WithModel(model),
 		genkit.WithSystem("You are a helpful AI assistant named Walt. Keep replies to a few sentences."),
 		genkit.WithPrompt("{{question}}"),
 	)
 
-	genkit.DefineStreamingFlow(g, "chatPromptFlow",
+	g.DefineStreamingFlow("chatPromptFlow",
 		func(ctx context.Context, session ChatSession, sendChunk genkit.StreamCallback[string]) (string, error) {
 			answer, _, err := chatPrompt.Execute(ctx,
 				ChatRequest{Question: session.Question},
@@ -447,9 +447,9 @@ func DefineChatWithInlinePrompt(g *genkit.Genkit) {
 // the slot means placing it, so a template without the marker drops the
 // caller's messages.
 func DefineChatWithDotprompt(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "chatDotpromptFlow",
+	g.DefineStreamingFlow("chatDotpromptFlow",
 		func(ctx context.Context, session ChatSession, sendChunk genkit.StreamCallback[string]) (string, error) {
-			chatPrompt := genkit.LookupPrompt(g, "chat")
+			chatPrompt := g.LookupPrompt("chat")
 			answer, _, err := chatPrompt.Execute(ctx,
 				ChatRequest{Question: session.Question},
 				genkit.WithMessages(chatMessages(session.History)...),

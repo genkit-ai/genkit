@@ -98,7 +98,7 @@ func TestPromptAgent_NamedPromptSharedAcrossAgents(t *testing.T) {
 
 	// One shared prompt with a personality variable, registered under a name
 	// that matches no agent.
-	genkit.DefinePrompt[any](reg, "sharedChat",
+	reg.DefinePrompt[any]("sharedChat",
 		genkit.WithModelName("test/capture"),
 		genkit.WithInputType(personaInput{}),
 		genkit.WithSystem("You are {{personality}}."),
@@ -160,11 +160,11 @@ func TestDefinePromptAgent_DefaultAndNamed(t *testing.T) {
 
 	// A same-named prompt for the default lookup, and a shared parameterized
 	// prompt for the WithNamedPrompt override.
-	genkit.DefinePrompt[any](reg, "chef",
+	reg.DefinePrompt[any]("chef",
 		genkit.WithModelName("test/capture"),
 		genkit.WithSystem("You are a chef."),
 	)
-	genkit.DefinePrompt[any](reg, "sharedChat",
+	reg.DefinePrompt[any]("sharedChat",
 		genkit.WithModelName("test/capture"),
 		genkit.WithInputType(personaInput{}),
 		genkit.WithSystem("You are {{personality}}."),
@@ -206,7 +206,7 @@ func TestDefinePromptAgent_DefaultAndNamed(t *testing.T) {
 // earlier one rather than panicking.
 func TestDefinePromptAgent_Panics(t *testing.T) {
 	reg := setupPromptTestRegistry(t)
-	genkit.DefinePrompt[any](reg, "present", genkit.WithModelName("test/echo"))
+	reg.DefinePrompt[any]("present", genkit.WithModelName("test/echo"))
 
 	t.Run("missing prompt", func(t *testing.T) {
 		defer func() {
@@ -230,7 +230,7 @@ func TestPromptAgent_Basic(t *testing.T) {
 	ctx := context.Background()
 	reg := setupPromptTestRegistry(t)
 
-	genkit.DefinePrompt[any](reg, "testPrompt",
+	reg.DefinePrompt[any]("testPrompt",
 		genkit.WithModelName("test/echo"),
 		genkit.WithSystem("You are a test assistant."),
 	)
@@ -305,7 +305,7 @@ func TestPromptAgent_MultiTurnHistory(t *testing.T) {
 		},
 	)
 
-	genkit.DefinePrompt[any](reg, "historyPrompt",
+	reg.DefinePrompt[any]("historyPrompt",
 		genkit.WithModelName("test/history"),
 		genkit.WithSystem("system prompt"),
 	)
@@ -379,7 +379,7 @@ func TestPromptAgent_SnapshotResumePreservesHistory(t *testing.T) {
 	reg := setupPromptTestRegistry(t)
 	store := newTestInMemStore[testState]()
 
-	genkit.DefinePrompt[any](reg, "snapPrompt",
+	reg.DefinePrompt[any]("snapPrompt",
 		genkit.WithModelName("test/echo"),
 		genkit.WithSystem("You are a test assistant."),
 	)
@@ -501,7 +501,7 @@ func TestPromptAgent_ToolLoopMessages(t *testing.T) {
 		},
 	)
 
-	genkit.DefinePrompt[any](reg, "toolPrompt",
+	reg.DefinePrompt[any]("toolPrompt",
 		genkit.WithModelName("test/toolmodel"),
 		genkit.WithSystem("You are a test assistant."),
 		genkit.WithTools(genkit.ToolName("greet"), genkit.ToolName("farewell")),
@@ -775,7 +775,7 @@ func TestPromptAgent_RunText(t *testing.T) {
 	ctx := context.Background()
 	reg := setupPromptTestRegistry(t)
 
-	genkit.DefinePrompt[any](reg, "runTextPrompt",
+	reg.DefinePrompt[any]("runTextPrompt",
 		genkit.WithModelName("test/echo"),
 		genkit.WithSystem("You are a test assistant."),
 	)
@@ -811,7 +811,7 @@ func TestPromptAgent_RejectsInvalidInputMessage(t *testing.T) {
 			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("unexpected")}, nil
 		},
 	)
-	genkit.DefinePrompt[any](reg, "rejectPrompt", genkit.WithModelName("test/reject"))
+	reg.DefinePrompt[any]("rejectPrompt", genkit.WithModelName("test/reject"))
 	af := DefinePromptAgent[testState](reg, "rejectPrompt")
 
 	tests := []struct {
@@ -1132,7 +1132,7 @@ func TestPromptAgent_RejectsResumeForUnrequestedTool(t *testing.T) {
 			modelCalls.Add(1)
 			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("hello")}, nil
 		})
-	genkit.DefinePrompt[any](reg, "plainPrompt", genkit.WithModelName("test/plain"))
+	reg.DefinePrompt[any]("plainPrompt", genkit.WithModelName("test/plain"))
 
 	af := DefinePromptAgent[testState](reg, "plainPrompt")
 
@@ -1188,7 +1188,7 @@ func TestPromptAgent_ForwardsFinishReason(t *testing.T) {
 			}, nil
 		},
 	)
-	genkit.DefinePrompt[any](reg, "lengthPrompt", genkit.WithModelName("test/length"))
+	reg.DefinePrompt[any]("lengthPrompt", genkit.WithModelName("test/length"))
 
 	af := DefinePromptAgent[testState](reg, "lengthPrompt")
 
@@ -1233,7 +1233,7 @@ func TestPromptAgent_ForwardsInterruptedFinishReason(t *testing.T) {
 				},
 			}, nil
 		})
-	genkit.DefinePrompt[any](reg, "interruptPrompt",
+	reg.DefinePrompt[any]("interruptPrompt",
 		genkit.WithModelName("test/interrupt"),
 		genkit.WithTools(interruptTool),
 	)
@@ -1306,7 +1306,7 @@ func TestPromptAgent_RestartInterruptsAgain_CommitsAsInterrupted(t *testing.T) {
 				},
 			}, nil
 		})
-	genkit.DefinePrompt[any](reg, "interruptPrompt",
+	reg.DefinePrompt[any]("interruptPrompt",
 		genkit.WithModelName("test/interrupt"),
 		genkit.WithTools(interruptTool),
 	)

@@ -46,18 +46,18 @@ func withAnyConfig(fn untypedModelFunc) genkit.ModelFunc[any] {
 
 func defineTestModel(r *genkit.Genkit, name string, opts *genkit.ModelOptions, fn untypedModelFunc) *genkit.Model {
 	m := genkit.NewModel(name, opts, withAnyConfig(fn))
-	genkit.RegisterAction(r, m)
+	r.RegisterActions(m)
 	return m
 }
 
 func defineTestTool[In, Out any](r *genkit.Genkit, name, description string, fn genkit.ToolFunc[In, Out], opts ...genkit.ToolOption) *genkit.Tool[In, Out] {
 	t := genkit.NewTool(name, description, fn, opts...)
-	genkit.RegisterAction(r, t)
+	r.RegisterActions(t)
 	return t
 }
 
 func resolveTestAction[In, Out, Stream any](g *genkit.Genkit, atype action.Type, name string) *action.Action[In, Out, Stream] {
-	a := genkit.LookupAction(g, action.KeyFromName(atype, name))
+	a := g.LookupAction(action.KeyFromName(atype, name))
 	if a == nil {
 		return nil
 	}

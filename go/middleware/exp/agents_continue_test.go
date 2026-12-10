@@ -109,8 +109,7 @@ func seedDeadKeeperTask(t *testing.T, g *genkit.Genkit, store genkitx.SessionSto
 		genkitx.InlinePrompt{genkit.WithModel(keeperModel)},
 		genkitx.WithSessionStore[any](store),
 	)
-	first, err := genkit.Generate(ctx, g,
-		genkit.WithModel(delegateOnceModel(t, g, "test/seed", "delegate_to_keeper", "start X")),
+	first, err := g.Generate(ctx, genkit.WithModel(delegateOnceModel(t, g, "test/seed", "delegate_to_keeper", "start X")),
 		genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
@@ -198,7 +197,7 @@ func TestAgentsContinueRetriesFailedTask(t *testing.T) {
 	orch := delegateThenResumeModel(t, g, "test/orch", "delegate_to_flaky", "continue_task", "try X", "")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +245,7 @@ func TestAgentsContinueWithInstructionsSteersRetry(t *testing.T) {
 	orch := delegateThenResumeModel(t, g, "test/orch", "delegate_to_flaky", "continue_task", "try X", "skip the flaky source")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +307,7 @@ func TestAgentsContinueCompletedTask(t *testing.T) {
 	// refusal in between must return the one it reserved.
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "helper"}}, MaxDelegations: 2}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +352,7 @@ func TestAgentsContinueCarriesLabel(t *testing.T) {
 		return toolReqResp(req, &genkit.ToolRequest{Name: "delegate_to_flaky",
 			Input: map[string]any{"task": "try X", "name": "second-try"}}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}}))
 	if err != nil {
 		t.Fatal(err)
@@ -381,7 +380,7 @@ func TestAgentsContinueCountsAgainstCap(t *testing.T) {
 	orch := delegateThenResumeModel(t, g, "test/orch", "delegate_to_flaky", "continue_task", "try X", "")
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}, MaxDelegations: 1}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +410,7 @@ func TestAgentsContinueExpiredRecoversCommittedProgress(t *testing.T) {
 		return toolReqResp(req, &genkit.ToolRequest{Name: "continue_task",
 			Input: map[string]any{"taskId": deadTask, "instructions": "continue"}}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
@@ -469,7 +468,7 @@ func TestAgentsContinueExpiredWithNothingSavedRefused(t *testing.T) {
 		}
 		return toolReqResp(req, &genkit.ToolRequest{Name: "continue_task", Input: map[string]any{"taskId": deadTask}}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +515,7 @@ func TestAgentsContinueExpiredFinishedParentRequiresInstructions(t *testing.T) {
 		}
 		return toolReqResp(req, &genkit.ToolRequest{Name: "continue_task", Input: map[string]any{"taskId": deadTask}}), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
@@ -554,7 +553,7 @@ func TestAgentsContinueInBackground(t *testing.T) {
 	})
 	mw := &Agents{Agents: []genkitx.AgentRef{{Name: "flaky"}}, Async: true}
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("go"), genkit.WithUse(mw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +605,7 @@ func TestAgentsContinueExpiredFenceFailureRefusesAndRefunds(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
@@ -663,7 +662,7 @@ func TestAgentsContinueExpiredDeadEndsKeepTheSlot(t *testing.T) {
 				}
 				return textResp(req, "done"), nil
 			})
-			resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+			resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 				genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 			if err != nil {
 				t.Fatal(err)
@@ -709,7 +708,7 @@ func TestAgentsContinueParentReadBlipRefundsSlot(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
@@ -763,7 +762,7 @@ func TestAgentsContinueExpiredWindingDownRefusesAndRefunds(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
@@ -810,7 +809,7 @@ func TestAgentsContinueExpiredCompletedFinalizeGetsInstructionsGate(t *testing.T
 		}
 		return textResp(req, "done"), nil
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(deadTask)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}}))
 	if err != nil {
 		t.Fatal(err)
@@ -866,7 +865,7 @@ func TestAgentsAbortingTaskReportsAndRefusesContinue(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithMessages(launchMessages(task)...), genkit.WithPrompt("go"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithMessages(launchMessages(task)...), genkit.WithPrompt("go"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "keeper"}}, Async: true, MaxDelegations: 1}))
 	if err != nil {
 		t.Fatal(err)
@@ -939,7 +938,7 @@ func TestAgentsInterruptedTaskNotContinuable(t *testing.T) {
 			return textResp(req, "done"), nil
 		}
 	})
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(orch), genkit.WithPrompt("research X"),
+	resp, err := g.Generate(ctx, genkit.WithModel(orch), genkit.WithPrompt("research X"),
 		genkit.WithUse(&Agents{Agents: []genkitx.AgentRef{{Name: "researcher"}}, Async: true}))
 	if err != nil {
 		t.Fatal(err)

@@ -66,7 +66,7 @@ func newCCFixture(t *testing.T, reply replyFunc) *ccFixture {
 // defineModel defines a model that appends each request to *requests.
 func (f *ccFixture) defineModel(name string, reply replyFunc, requests *[]*genkit.ModelRequest) *genkit.Model {
 	var mu sync.Mutex
-	return genkit.DefineModel(f.g, name, &genkit.ModelOptions{
+	return f.g.DefineModel(name, &genkit.ModelOptions{
 		Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true, Media: true},
 	}, func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		mu.Lock()
@@ -95,7 +95,7 @@ func (f *ccFixture) defineSummarizer(name, text string) (genkit.ModelRef, *[]str
 func (f *ccFixture) generate(t *testing.T, mw *ContextCompression, msgs []*genkit.Message, opts ...genkit.GenerateOption) *genkit.ModelResponse {
 	t.Helper()
 	opts = append([]genkit.GenerateOption{genkit.WithModel(f.model), genkit.WithMessages(msgs...), genkit.WithUse(mw)}, opts...)
-	resp, err := genkit.Generate(context.Background(), f.g, opts...)
+	resp, err := f.g.Generate(context.Background(), opts...)
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestContextCompressionTruncatesOlderToolResponsesInToolLoop(t *testing.T) {
 			return &genkit.ModelResponse{Message: modelMsg("finished"), Usage: &genkit.GenerationUsage{InputTokens: 100}}
 		}
 	})
-	heavy := genkit.DefineTool(f.g, "heavyTool", "returns large data",
+	heavy := f.g.DefineTool("heavyTool", "returns large data",
 		func(ctx context.Context, in struct {
 			Query string `json:"query"`
 		}) (string, error) {
@@ -271,7 +271,7 @@ func TestContextCompressionCapsOversizedToolResponses(t *testing.T) {
 		}
 		return &genkit.ModelResponse{Message: modelMsg("done"), Usage: &genkit.GenerationUsage{InputTokens: 100}}
 	})
-	huge := genkit.DefineTool(f.g, "hugeTool", "returns large data",
+	huge := f.g.DefineTool("hugeTool", "returns large data",
 		func(ctx context.Context, in struct{}) (string, error) { return strings.Repeat("x", 1000), nil })
 
 	f.generate(t, &ContextCompression{MaxInputTokens: 100, MaxToolResponseChars: 100},
@@ -648,7 +648,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 				}
 				return &genkit.ModelResponse{Message: modelMsg("finished"), Usage: &genkit.GenerationUsage{InputTokens: 100}}
 			})
-			search := genkit.DefineTool(f.g, "search", "search tool",
+			search := f.g.DefineTool("search", "search tool",
 				func(ctx context.Context, in struct {
 					Query string `json:"query"`
 				}) (string, error) {
@@ -674,7 +674,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 			}
 			return &genkit.ModelResponse{Message: modelMsg("finished"), Usage: &genkit.GenerationUsage{InputTokens: 100}}
 		})
-		search := genkit.DefineTool(f.g, "search", "search tool",
+		search := f.g.DefineTool("search", "search tool",
 			func(ctx context.Context, in struct {
 				Query string `json:"query"`
 			}) (string, error) {
@@ -846,7 +846,7 @@ func TestContextCompressionSummarizes(t *testing.T) {
 		return &genkit.ModelResponse{Message: modelMsg("all done"), Usage: &genkit.GenerationUsage{InputTokens: 200}}
 	})
 	summarizer, _ := f.defineSummarizer("test/summarizer", "Summary of past events: steps were executed.")
-	step := genkit.DefineTool(f.g, "step", "step",
+	step := f.g.DefineTool("step", "step",
 		func(ctx context.Context, in struct {
 			Step int `json:"step"`
 		}) (string, error) {
@@ -1222,7 +1222,7 @@ func TestContextCompressionReportsNewestStats(t *testing.T) {
 		}
 		return &genkit.ModelResponse{Message: modelMsg("done"), Usage: &genkit.GenerationUsage{InputTokens: 50}}
 	})
-	big := genkit.DefineTool(f.g, "big", "returns large data", func(ctx context.Context, in struct{}) (string, error) {
+	big := f.g.DefineTool("big", "returns large data", func(ctx context.Context, in struct{}) (string, error) {
 		return strings.Repeat("N", 300), nil
 	})
 	// Both iterations exceed the budget and truncate a tool response.
@@ -1516,8 +1516,8 @@ func TestContextCompressionSummarizerCall(t *testing.T) {
 	f.defineModel("test/summarizer", func(_ int, req *genkit.ModelRequest) *genkit.ModelResponse {
 		return &genkit.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: genkit.FinishReasonStop}
 	}, &requests)
-	genkit.DefineModel(f.g, "test/authSummarizer", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
-		gotAuth, _ = action.ContextValue[any](ctx, "auth")
+	f.g.DefineModel("test/authSummarizer", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+		gotAuth, _ = action.ContextValueAs[any](ctx, "auth")
 		return &genkit.ModelResponse{Message: modelMsg("Valid summary"), FinishReason: genkit.FinishReasonStop}, nil
 	})
 
@@ -1533,8 +1533,7 @@ func TestContextCompressionSummarizerCall(t *testing.T) {
 
 	// The summarizer runs with the caller's action context.
 	ctx := action.WithContextValue(context.Background(), "auth", map[string]any{"uid": "user-123"})
-	if _, err := genkit.Generate(ctx, f.g,
-		genkit.WithModel(f.model),
+	if _, err := f.g.Generate(ctx, genkit.WithModel(f.model),
 		genkit.WithMessages(userMsg("u1 "+strings.Repeat("X", 200)), modelMsg("m1 "+strings.Repeat("X", 200)), userMsg("u2")),
 		genkit.WithUse(&ContextCompression{
 			MaxInputTokens: 20,
@@ -1584,12 +1583,11 @@ func TestContextCompressionPropagatesCancellation(t *testing.T) {
 	f := newCCFixture(t, textReply("done", 10))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	genkit.DefineModel(f.g, "test/cancellingSummarizer", nil, func(ctx context.Context, _ *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+	f.g.DefineModel("test/cancellingSummarizer", nil, func(ctx context.Context, _ *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		cancel()
 		return nil, ctx.Err()
 	})
-	_, err := genkit.Generate(ctx, f.g,
-		genkit.WithModel(f.model),
+	_, err := f.g.Generate(ctx, genkit.WithModel(f.model),
 		genkit.WithMessages(fiveMessageHistory()...),
 		genkit.WithUse(&ContextCompression{
 			MaxInputTokens: 200,
@@ -1705,7 +1703,7 @@ func TestContextCompressionDropsMessagesWhenStrategiesFreeTooLittle(t *testing.T
 
 func TestContextCompressionCountsResumedTurnOnce(t *testing.T) {
 	f := newCCFixture(t, textReply("done", 50))
-	approve := genkit.DefineTool(f.g, "approve", "Asks for approval.",
+	approve := f.g.DefineTool("approve", "Asks for approval.",
 		func(ctx context.Context, in struct{}) (string, error) { return "", tool.Interrupt(ctx, nil) })
 	pending := toolCallMsg(&genkit.ToolRequest{Name: "approve", Ref: "r1", Input: map[string]any{}})
 	pending.Content[0].Interrupt = &genkit.ToolInterrupt{}
@@ -1875,7 +1873,7 @@ func TestContextCompressionToleratesNilParts(t *testing.T) {
 
 	f := newCCFixture(t, textReply("done", 50))
 	rec := &viewRecorder{}
-	_, err := genkit.Generate(context.Background(), f.g, genkit.WithModel(f.model), genkit.WithMessages(history...), genkit.WithUse(&ContextCompression{
+	_, err := f.g.Generate(context.Background(), genkit.WithModel(f.model), genkit.WithMessages(history...), genkit.WithUse(&ContextCompression{
 		MaxMessages:           6,
 		MaxToolResponseChars:  1000,
 		DedupeToolResponses:   &CompressionDedupe{},
@@ -1930,7 +1928,7 @@ func TestContextCompressionStats(t *testing.T) {
 			}
 			return &genkit.ModelResponse{Message: modelMsg("done"), Usage: &genkit.GenerationUsage{InputTokens: 100}}
 		})
-		step := genkit.DefineTool(f.g, "step", "step", func(ctx context.Context, in struct{}) (string, error) { return "tool result", nil })
+		step := f.g.DefineTool("step", "step", func(ctx context.Context, in struct{}) (string, error) { return "tool result", nil })
 		resp := f.generate(t, &ContextCompression{
 			MaxInputTokens:        200,
 			TruncateToolResponses: &CompressionToolTruncation{MaxChars: 5, PreserveRecent: -1},
@@ -1951,7 +1949,7 @@ func TestContextCompressionStats(t *testing.T) {
 		var wg sync.WaitGroup
 		for i, h := range histories {
 			wg.Go(func() {
-				resp, err := genkit.Generate(context.Background(), f.g, genkit.WithModel(f.model), genkit.WithMessages(h...), genkit.WithUse(mw))
+				resp, err := f.g.Generate(context.Background(), genkit.WithModel(f.model), genkit.WithMessages(h...), genkit.WithUse(mw))
 				if err != nil {
 					t.Error(err)
 				}
@@ -1984,7 +1982,7 @@ func TestContextCompressionStats(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 4 {
 			wg.Go(func() {
-				if _, err := genkit.Generate(context.Background(), f.g, genkit.WithModel(f.model), genkit.WithMessages(history...), genkit.WithUse(mw)); err != nil {
+				if _, err := f.g.Generate(context.Background(), genkit.WithModel(f.model), genkit.WithMessages(history...), genkit.WithUse(mw)); err != nil {
 					t.Error(err)
 				}
 			})
@@ -2123,7 +2121,7 @@ func TestContextCompressionRestoresHistoryUnderRetry(t *testing.T) {
 	long := strings.Repeat("Z", 500)
 	failures := 1
 	f := &ccFixture{g: genkit.MustInit(context.Background())}
-	f.model = genkit.DefineModel(f.g, "test/flaky", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true}},
+	f.model = f.g.DefineModel("test/flaky", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true, Tools: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			f.requests = append(f.requests, req)
 			if failures > 0 {
@@ -2142,8 +2140,7 @@ func TestContextCompressionRestoresHistoryUnderRetry(t *testing.T) {
 			return resp, err
 		}}, nil
 	})
-	resp, err := genkit.Generate(context.Background(), f.g,
-		genkit.WithModel(f.model),
+	resp, err := f.g.Generate(context.Background(), genkit.WithModel(f.model),
 		genkit.WithMessages(userMsg("q"), toolCallMsg(&genkit.ToolRequest{Name: "big", Input: map[string]any{}}), toolResultMsg(&genkit.ToolResponse{Name: "big", Output: long})),
 		genkit.WithUse(retry, &ContextCompression{MaxToolResponseChars: 100}),
 	)
@@ -2170,7 +2167,7 @@ func TestContextCompressionJSONDispatch(t *testing.T) {
 	f.model = f.defineModel("test/main", textReply("done", 50), &requests)
 	f.defineSummarizer("test/summarizer", "JSON SUMMARY")
 
-	resp, err := genkit.GenerateWithRequest(context.Background(), g, &genkit.GenerateActionOptions{
+	resp, err := g.GenerateWithRequest(context.Background(), &genkit.GenerateActionRequest{
 		Model: "test/main",
 		Messages: []*genkit.Message{
 			userMsg("u1 " + strings.Repeat("X", 200)), modelMsg("m1 " + strings.Repeat("X", 200)), userMsg("u2"),
@@ -2182,7 +2179,7 @@ func TestContextCompressionJSONDispatch(t *testing.T) {
 				"summarize":      map[string]any{"model": "test/summarizer", "preserveRecent": 1},
 			},
 		}},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2277,11 +2274,11 @@ func TestContextCompressionValidation(t *testing.T) {
 func genkitContext(t *testing.T, g *genkit.Genkit) context.Context {
 	t.Helper()
 	var seeded context.Context
-	m := genkit.DefineModel(g, "test/seed", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+	m := g.DefineModel("test/seed", nil, func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 		seeded = ctx
 		return &genkit.ModelResponse{Message: modelMsg("ok")}, nil
 	})
-	if _, err := genkit.Generate(context.Background(), g, genkit.WithModel(m), genkit.WithPrompt("seed")); err != nil {
+	if _, err := g.Generate(context.Background(), genkit.WithModel(m), genkit.WithPrompt("seed")); err != nil {
 		t.Fatal(err)
 	}
 	return seeded

@@ -27,8 +27,8 @@ import (
 
 // BackgroundModel is a model that runs long operations in the background,
 // backed by registry actions. Create one with [NewBackgroundModel], or
-// [DefineBackgroundModel] in an application, and find a registered one with
-// [LookupBackgroundModel]. Return it from a plugin's Init for the framework
+// [Genkit.DefineBackgroundModel] in an application, and find a registered one with
+// [Genkit.LookupBackgroundModel]. Return it from a plugin's Init for the framework
 // to register.
 //
 // It implements [action.Any], which lets a plugin resolver return the whole
@@ -135,9 +135,9 @@ type BackgroundModelOptions struct {
 
 // LookupBackgroundModel looks up a registered [BackgroundModel] by name.
 // It returns nil if the background model was not found.
-func LookupBackgroundModel(g *Genkit, name string) *BackgroundModel {
+func (g *Genkit) LookupBackgroundModel(name string) *BackgroundModel {
 	key := action.KeyFromName(action.TypeBackgroundModel, name)
-	act := LookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
+	act := lookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
 	if act == nil {
 		return nil
 	}
@@ -146,8 +146,8 @@ func LookupBackgroundModel(g *Genkit, name string) *BackgroundModel {
 
 // NewBackgroundModel creates an unregistered [BackgroundModel]:
 // return it from a plugin's Init for the framework to register, or register it
-// with [RegisterAction]. Applications should define background models with
-// [DefineBackgroundModel].
+// with [Genkit.RegisterActions]. Applications should define background models with
+// [Genkit.DefineBackgroundModel].
 //
 // Config is the model's typed configuration; it is usually inferred from
 // startFn's signature. See [NewModel] for how the request's config
@@ -236,13 +236,13 @@ func NewBackgroundModel[Config any](
 
 // GenerateOperation starts a long-running background model generation using
 // [GenerateOption] arguments and returns a [ModelOperation]. Poll the returned
-// operation with [CheckModelOperation] until Done is true.
+// operation with [Genkit.CheckOperation] until Done is true.
 //
-// GenerateOperation accepts the same options as [Generate].
+// GenerateOperation accepts the same options as [Genkit.Generate].
 //
 // Example:
 //
-//	op, err := genkit.GenerateOperation(ctx, g,
+//	op, err := g.GenerateOperation(ctx,
 //		genkit.WithModelName("vertexai/veo-3.1-generate-001"),
 //		genkit.WithPrompt("A banana riding a bicycle."),
 //	)
@@ -251,7 +251,7 @@ func NewBackgroundModel[Config any](
 //	}
 //	for !op.Done {
 //		time.Sleep(5 * time.Second)
-//		op, err = genkit.CheckModelOperation(ctx, g, op)
+//		op, err = g.CheckOperation(ctx, op)
 //		if err != nil {
 //			log.Fatal(err)
 //		}
@@ -260,18 +260,13 @@ func NewBackgroundModel[Config any](
 //		log.Fatal(op.Error)
 //	}
 //	fmt.Println(op.Output.Media())
-func GenerateOperation(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelOperation, error) {
-	resp, err := Generate(ctx, g, opts...)
+func (g *Genkit) GenerateOperation(ctx context.Context, opts ...GenerateOption) (*ModelOperation, error) {
+	resp, err := g.Generate(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}
 
 	return modelOpFromResponse(resp)
-}
-
-// CheckModelOperation checks the status of a background model operation by looking up the model and calling its Check method.
-func CheckModelOperation(ctx context.Context, g *Genkit, op *ModelOperation) (*ModelOperation, error) {
-	return CheckOperation[*ModelRequest](ctx, g, op)
 }
 
 // backgroundModelToModelFn wraps a background model start function into a [modelFunc] for middleware compatibility.

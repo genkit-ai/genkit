@@ -48,7 +48,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain constitutional AI."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain constitutional AI."))
 ```
 
 Claude's thinking output is returned as Genkit reasoning parts, available
@@ -89,7 +89,7 @@ import (
     "github.com/genkit-ai/genkit-go/plugins/anthropic"
 )
 
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(anthropic.ModelRef("claude-opus-4-5", &sdk.MessageNewParams{
         MaxTokens: 1024,
     })),

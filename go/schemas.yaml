@@ -402,7 +402,8 @@ packages:
         doc: ModelStage indicates the development stage of a model.
 
       GenerateActionOptions:
-        doc: GenerateActionOptions holds configuration for a generate action request.
+        name: GenerateActionRequest
+        doc: GenerateActionRequest holds configuration for a generate action request.
         fields:
           background:
             doc: |-

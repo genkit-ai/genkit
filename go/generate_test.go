@@ -304,8 +304,7 @@ func TestGenerate(t *testing.T) {
 		}
 
 		streamText := ""
-		res, err := Generate(context.Background(), r,
-			WithModel(bananaModel),
+		res, err := r.Generate(context.Background(), WithModel(bananaModel),
 			WithSystem("You are a helpful assistant."),
 			WithMessages(
 				NewUserTextMessage("How many bananas are there?"),
@@ -376,8 +375,7 @@ func TestGenerate(t *testing.T) {
 				}, nil
 			})
 
-		res, err := Generate(context.Background(), r,
-			WithModel(interruptModel),
+		res, err := r.Generate(context.Background(), WithModel(interruptModel),
 			WithPrompt("trigger interrupt"),
 			WithTools(interruptTool),
 		)
@@ -460,8 +458,7 @@ func TestGenerate(t *testing.T) {
 				}, nil
 			})
 
-		res, err := Generate(context.Background(), r,
-			WithModel(parallelModel),
+		res, err := r.Generate(context.Background(), WithModel(parallelModel),
 			WithPrompt("trigger parallel tools"),
 			WithTools(gablorkenTool),
 		)
@@ -525,8 +522,7 @@ func TestGenerate(t *testing.T) {
 				}, nil
 			})
 
-		res, err := Generate(context.Background(), r,
-			WithModel(multiRoundModel),
+		res, err := r.Generate(context.Background(), WithModel(multiRoundModel),
 			WithPrompt("trigger multiple rounds"),
 			WithTools(gablorkenTool),
 			WithMaxTurns(2),
@@ -567,8 +563,7 @@ func TestGenerate(t *testing.T) {
 				}, nil
 			})
 
-		_, err := Generate(context.Background(), r,
-			WithModel(infiniteModel),
+		_, err := r.Generate(context.Background(), WithModel(infiniteModel),
 			WithPrompt("trigger infinite loop"),
 			WithTools(gablorkenTool),
 			WithMaxTurns(2),
@@ -599,7 +594,7 @@ func TestGenerate(t *testing.T) {
 		)
 
 		// Verify the tool is not in the global registry
-		if LookupTool(r, "dynamicTestTool") != nil {
+		if r.LookupTool("dynamicTestTool") != nil {
 			t.Fatal("dynamicTestTool should not be registered in global registry")
 		}
 
@@ -652,8 +647,7 @@ func TestGenerate(t *testing.T) {
 			})
 
 		// Use Generate with the dynamic tool - this should trigger the dynamic registration
-		res, err := Generate(context.Background(), r,
-			WithModel(toolCallModel),
+		res, err := r.Generate(context.Background(), WithModel(toolCallModel),
 			WithPrompt("call the dynamic tool"),
 			WithTools(dynamicTool),
 		)
@@ -673,7 +667,7 @@ func TestGenerate(t *testing.T) {
 		}
 
 		// Verify the tool is still not in the global registry (it was registered in a child)
-		if LookupTool(r, "dynamicTestTool") != nil {
+		if r.LookupTool("dynamicTestTool") != nil {
 			t.Error("dynamicTestTool should not be registered in global registry after generation")
 		}
 	})
@@ -692,8 +686,7 @@ func TestGenerate(t *testing.T) {
 		)
 
 		// Using both tools should result in an error
-		_, err := Generate(context.Background(), r,
-			WithModel(echoModel),
+		_, err := r.Generate(context.Background(), WithModel(echoModel),
 			WithPrompt("test duplicate tools"),
 			WithTools(dynamicTool1, dynamicTool2),
 		)
@@ -733,8 +726,7 @@ func TestGenerateKeepsToolOrder(t *testing.T) {
 	want := append(slices.Clone(names), "mw")
 
 	for range 5 {
-		if _, err := Generate(context.Background(), r,
-			WithModel(m),
+		if _, err := r.Generate(context.Background(), WithModel(m),
 			WithPrompt("go"),
 			WithTools(tools...),
 			WithUse(mw),
@@ -770,8 +762,7 @@ func TestGenerateWithOutputSchemaName(t *testing.T) {
 	})
 
 	t.Run("Valid Schema", func(t *testing.T) {
-		resp, err := Generate(context.Background(), r,
-			WithModel(model),
+		resp, err := r.Generate(context.Background(), WithModel(model),
 			WithPrompt("test"),
 			WithOutputSchemaName("FooSchema"),
 		)
@@ -794,8 +785,7 @@ func TestGenerateWithOutputSchemaName(t *testing.T) {
 	})
 
 	t.Run("Missing Schema", func(t *testing.T) {
-		_, err := Generate(context.Background(), r,
-			WithModel(model),
+		_, err := r.Generate(context.Background(), WithModel(model),
 			WithPrompt("test"),
 			WithOutputSchemaName("MissingSchema"),
 		)
@@ -810,8 +800,7 @@ func TestGenerateWithOutputSchemaName(t *testing.T) {
 
 func TestModelVersion(t *testing.T) {
 	t.Run("valid version", func(t *testing.T) {
-		_, err := Generate(context.Background(), r,
-			WithModel(echoModel),
+		_, err := r.Generate(context.Background(), WithModel(echoModel),
 			WithConfig(&testGenConfig{
 				Temperature: 1,
 				Version:     "echo-001",
@@ -822,8 +811,7 @@ func TestModelVersion(t *testing.T) {
 		}
 	})
 	t.Run("invalid version", func(t *testing.T) {
-		_, err := Generate(context.Background(), r,
-			WithModel(echoModel),
+		_, err := r.Generate(context.Background(), WithModel(echoModel),
 			WithConfig(&testGenConfig{
 				Temperature: 1,
 				Version:     "echo-im-not-a-version",
@@ -837,12 +825,12 @@ func TestModelVersion(t *testing.T) {
 
 func TestLookupModel(t *testing.T) {
 	t.Run("should return model", func(t *testing.T) {
-		if LookupModel(r, "test/"+modelName) == nil {
+		if r.LookupModel("test/"+modelName) == nil {
 			t.Errorf("LookupModel did not return model")
 		}
 	})
 	t.Run("should return nil", func(t *testing.T) {
-		if LookupModel(r, "foo/bar") != nil {
+		if r.LookupModel("foo/bar") != nil {
 			t.Errorf("LookupModel did not return nil")
 		}
 	})
@@ -865,7 +853,7 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 	// as a non-nil ModelArg. It must read as no model, not be called.
 	t.Run("a model a lookup did not find is no model", func(t *testing.T) {
 		r := newTestRegistry(t)
-		_, err := Generate(testCtx, r, WithModel(LookupModel(r, "test/missing")), WithPrompt("hi"))
+		_, err := r.Generate(testCtx, WithModel(r.LookupModel("test/missing")), WithPrompt("hi"))
 		if !errors.Is(err, status.ErrInvalidArgument) {
 			t.Errorf("err = %v, want INVALID_ARGUMENT for a missing model", err)
 		}
@@ -883,7 +871,7 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := Generate(testCtx, r, WithModel(scripted("scripted")), WithPrompt("hi"), WithUse(mw))
+		resp, err := r.Generate(testCtx, WithModel(scripted("scripted")), WithPrompt("hi"), WithUse(mw))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -896,7 +884,7 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 		if u := resp.TotalUsage; u == nil || u.InputTokens != 2 || u.OutputTokens != 3 {
 			t.Errorf("TotalUsage = %+v, want InputTokens 2, OutputTokens 3", u)
 		}
-		if LookupModel(r, "test/scripted") != nil {
+		if r.LookupModel("test/scripted") != nil {
 			t.Error("Generate registered the model")
 		}
 	})
@@ -905,7 +893,7 @@ func TestGenerateUnregisteredModel(t *testing.T) {
 		r := newTestRegistry(t)
 		registerAction(r, scripted("registered"))
 
-		resp, err := Generate(testCtx, r, WithModel(scripted("passed")), WithPrompt("hi"))
+		resp, err := r.Generate(testCtx, WithModel(scripted("passed")), WithPrompt("hi"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1019,16 +1007,16 @@ func TestModelResponseOutput(t *testing.T) {
 			},
 		}
 
-		var result struct {
+		type person struct {
 			Name string `json:"name"`
 			Age  int    `json:"age"`
 		}
-		err := mr.Output(&result)
+		result, err := mr.OutputAs[person]()
 		if err != nil {
-			t.Fatalf("Output() error = %v", err)
+			t.Fatalf("OutputAs() error = %v", err)
 		}
 		if result.Name != "Alice" || result.Age != 30 {
-			t.Errorf("Output() = %+v, want {Alice 30}", result)
+			t.Errorf("OutputAs() = %+v, want {Alice 30}", result)
 		}
 	})
 
@@ -1042,19 +1030,19 @@ func TestModelResponseOutput(t *testing.T) {
 			},
 		}
 
-		var result []struct {
+		type item struct {
 			ID int `json:"id"`
 		}
-		err := mr.Output(&result)
+		result, err := mr.OutputAs[[]item]()
 		if err != nil {
-			t.Fatalf("Output() error = %v", err)
+			t.Fatalf("OutputAs() error = %v", err)
 		}
 		if len(result) != 3 {
-			t.Fatalf("Output() got %d items, want 3", len(result))
+			t.Fatalf("OutputAs() got %d items, want 3", len(result))
 		}
 		for i, item := range result {
 			if item.ID != i+1 {
-				t.Errorf("Output()[%d].ID = %d, want %d", i, item.ID, i+1)
+				t.Errorf("OutputAs()[%d].ID = %d, want %d", i, item.ID, i+1)
 			}
 		}
 	})
@@ -1069,15 +1057,15 @@ func TestModelResponseOutput(t *testing.T) {
 			},
 		}
 
-		var result struct {
+		type val struct {
 			Value int `json:"value"`
 		}
-		err := mr.Output(&result)
+		result, err := mr.OutputAs[val]()
 		if err != nil {
-			t.Fatalf("Output() error = %v", err)
+			t.Fatalf("OutputAs() error = %v", err)
 		}
 		if result.Value != 42 {
-			t.Errorf("Output().Value = %d, want 42", result.Value)
+			t.Errorf("OutputAs().Value = %d, want 42", result.Value)
 		}
 	})
 
@@ -1089,10 +1077,8 @@ func TestModelResponseOutput(t *testing.T) {
 			},
 		}
 
-		var result any
-		err := mr.Output(&result)
-		if err == nil {
-			t.Error("Output() expected error for empty content")
+		if _, err := mr.OutputAs[any](); err == nil {
+			t.Error("OutputAs() expected error for empty content")
 		}
 	})
 
@@ -1101,10 +1087,8 @@ func TestModelResponseOutput(t *testing.T) {
 			Message: nil,
 		}
 
-		var result any
-		err := mr.Output(&result)
-		if err == nil {
-			t.Error("Output() expected error for nil message")
+		if _, err := mr.OutputAs[any](); err == nil {
+			t.Error("OutputAs() expected error for nil message")
 		}
 	})
 
@@ -1118,10 +1102,8 @@ func TestModelResponseOutput(t *testing.T) {
 			},
 		}
 
-		var result any
-		err := mr.Output(&result)
-		if err == nil {
-			t.Error("Output() expected error when no JSON found")
+		if _, err := mr.OutputAs[any](); err == nil {
+			t.Error("OutputAs() expected error when no JSON found")
 		}
 	})
 
@@ -1152,15 +1134,15 @@ func TestModelResponseOutput(t *testing.T) {
 			formatHandler: streamingHandler,
 		}
 
-		var result []struct {
+		type lineItem struct {
 			Line int `json:"line"`
 		}
-		err = mr.Output(&result)
+		result, err := mr.OutputAs[[]lineItem]()
 		if err != nil {
-			t.Fatalf("Output() error = %v", err)
+			t.Fatalf("OutputAs() error = %v", err)
 		}
 		if len(result) != 2 || result[0].Line != 1 || result[1].Line != 2 {
-			t.Errorf("Output() = %+v, want [{1} {2}]", result)
+			t.Errorf("OutputAs() = %+v, want [{1} {2}]", result)
 		}
 	})
 
@@ -1191,15 +1173,15 @@ func TestModelResponseOutput(t *testing.T) {
 			formatHandler: streamingHandler,
 		}
 
-		var result []struct {
+		type elem struct {
 			Item string `json:"item"`
 		}
-		err = mr.Output(&result)
+		result, err := mr.OutputAs[[]elem]()
 		if err != nil {
-			t.Fatalf("Output() error = %v", err)
+			t.Fatalf("OutputAs() error = %v", err)
 		}
 		if len(result) != 2 || result[0].Item != "a" || result[1].Item != "b" {
-			t.Errorf("Output() = %+v, want [{a} {b}]", result)
+			t.Errorf("OutputAs() = %+v, want [{a} {b}]", result)
 		}
 	})
 
@@ -1227,15 +1209,15 @@ func TestModelResponseOutput(t *testing.T) {
 			formatHandler: streamingHandler,
 		}
 
-		var result struct {
+		type kv struct {
 			Key string `json:"key"`
 		}
-		err = mr.Output(&result)
+		result, err := mr.OutputAs[kv]()
 		if err != nil {
-			t.Fatalf("Output() error = %v", err)
+			t.Fatalf("OutputAs() error = %v", err)
 		}
 		if result.Key != "value" {
-			t.Errorf("Output().Key = %q, want %q", result.Key, "value")
+			t.Errorf("OutputAs().Key = %q, want %q", result.Key, "value")
 		}
 	})
 }
@@ -1251,8 +1233,7 @@ func TestGenerateText(t *testing.T) {
 	})
 
 	t.Run("returns text from model", func(t *testing.T) {
-		text, err := GenerateText(context.Background(), r,
-			WithModel(echoModel),
+		text, err := r.GenerateText(context.Background(), WithModel(echoModel),
 			WithPrompt("hello"),
 		)
 		if err != nil {
@@ -1283,8 +1264,7 @@ func TestGenerateData(t *testing.T) {
 	})
 
 	t.Run("returns typed data from model", func(t *testing.T) {
-		output, _, err := GenerateData[TestOutput](context.Background(), r,
-			WithModel(jsonModel),
+		output, _, err := r.GenerateData[TestOutput](context.Background(), WithModel(jsonModel),
 			WithPrompt("get value"),
 		)
 		if err != nil {
@@ -1307,8 +1287,7 @@ func TestGenerateData(t *testing.T) {
 			}, nil
 		})
 
-		output, _, err := GenerateData[int](context.Background(), r,
-			WithModel(scalarModel),
+		output, _, err := r.GenerateData[int](context.Background(), WithModel(scalarModel),
 			WithPrompt("get value"),
 		)
 		if err != nil {
@@ -1353,8 +1332,7 @@ func TestGenerateDataCallerSchemaOverride(t *testing.T) {
 		},
 	}
 
-	output, _, err := GenerateData[TestOutput](context.Background(), r,
-		WithModel(model),
+	output, _, err := r.GenerateData[TestOutput](context.Background(), WithModel(model),
 		WithPrompt("get value"),
 		WithOutputSchema(customSchema),
 	)
@@ -1576,7 +1554,7 @@ func TestModelResponseMedia(t *testing.T) {
 	})
 }
 
-func TestOutputAs(t *testing.T) {
+func TestModelResponseOutputTyped(t *testing.T) {
 	type TestData struct {
 		Name  string `json:"name"`
 		Count int    `json:"count"`
@@ -1587,7 +1565,7 @@ func TestOutputAs(t *testing.T) {
 			Message: NewModelTextMessage(`{"name": "test", "count": 5}`),
 		}
 
-		output, err := OutputAs[TestData](resp)
+		output, err := resp.OutputAs[TestData]()
 		if err != nil {
 			t.Fatalf("OutputAs() error = %v", err)
 		}
@@ -1599,9 +1577,140 @@ func TestOutputAs(t *testing.T) {
 	t.Run("returns the parse error", func(t *testing.T) {
 		resp := &ModelResponse{Message: NewModelTextMessage("not json")}
 
-		output, err := OutputAs[TestData](resp)
+		output, err := resp.OutputAs[TestData]()
 		if err == nil {
 			t.Fatalf("OutputAs() = %+v, want an error", output)
+		}
+	})
+
+	t.Run("string output without format handler", func(t *testing.T) {
+		resp := &ModelResponse{Message: NewModelTextMessage("plain text")}
+		got, err := resp.OutputAs[string]()
+		if err != nil {
+			t.Fatalf("OutputAs[string]() error = %v", err)
+		}
+		if got != "plain text" {
+			t.Errorf("OutputAs[string]() = %q, want %q", got, "plain text")
+		}
+	})
+
+	t.Run("string output with textFormatter", func(t *testing.T) {
+		h, err := (textFormatter{}).Handler(nil)
+		if err != nil {
+			t.Fatalf("Handler() error = %v", err)
+		}
+		resp := &ModelResponse{
+			Message:       NewModelTextMessage("formatted text"),
+			formatHandler: h,
+		}
+		got, err := resp.OutputAs[string]()
+		if err != nil {
+			t.Fatalf("OutputAs[string]() error = %v", err)
+		}
+		if got != "formatted text" {
+			t.Errorf("OutputAs[string]() = %q, want %q", got, "formatted text")
+		}
+	})
+
+	t.Run("string output with enumFormatter trims whitespace", func(t *testing.T) {
+		h, err := (enumFormatter{}).Handler(map[string]any{"enum": []any{"RED", "BLUE"}})
+		if err != nil {
+			t.Fatalf("Handler() error = %v", err)
+		}
+		resp := &ModelResponse{
+			Message:       NewModelTextMessage("  RED \n"),
+			formatHandler: h,
+		}
+		got, err := resp.OutputAs[string]()
+		if err != nil {
+			t.Fatalf("OutputAs[string]() error = %v", err)
+		}
+		if got != "RED" {
+			t.Errorf("OutputAs[string]() = %q, want %q", got, "RED")
+		}
+	})
+
+	t.Run("nil and empty responses fail consistently for string and struct", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			resp *ModelResponse
+		}{
+			{"nil response", nil},
+			{"nil message", &ModelResponse{}},
+			{"empty content", &ModelResponse{Message: &Message{}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := tc.resp.OutputAs[string](); err == nil {
+					t.Error("OutputAs[string]() = nil error, want error")
+				}
+				if _, err := tc.resp.OutputAs[TestData](); err == nil {
+					t.Error("OutputAs[TestData]() = nil error, want error")
+				}
+			})
+		}
+	})
+}
+
+func TestModelResponseChunkOutput(t *testing.T) {
+	type TestData struct {
+		Name string `json:"name"`
+	}
+
+	t.Run("string output without format handler returns chunk text", func(t *testing.T) {
+		chunk := &ModelResponseChunk{Content: []*Part{NewTextPart("hello")}}
+		got, err := chunk.OutputAs[string]()
+		if err != nil {
+			t.Fatalf("OutputAs[string]() error = %v", err)
+		}
+		if got != "hello" {
+			t.Errorf("OutputAs[string]() = %q, want %q", got, "hello")
+		}
+	})
+
+	t.Run("non-string output without format handler returns error", func(t *testing.T) {
+		chunk := &ModelResponseChunk{Content: []*Part{NewTextPart(`{"name":"a"}`)}}
+		if _, err := chunk.OutputAs[TestData](); err == nil {
+			t.Fatal("OutputAs[TestData]() = nil error, want error")
+		}
+	})
+
+	t.Run("nil chunk returns error", func(t *testing.T) {
+		var chunk *ModelResponseChunk
+		if _, err := chunk.OutputAs[string](); err == nil {
+			t.Fatal("OutputAs[string]() on nil chunk = nil error, want error")
+		}
+	})
+
+	t.Run("string output with textFormatter accumulates chunks", func(t *testing.T) {
+		h, err := (textFormatter{}).Handler(nil)
+		if err != nil {
+			t.Fatalf("Handler() error = %v", err)
+		}
+		c1 := &ModelResponseChunk{Content: []*Part{NewTextPart("hel")}, formatHandler: h}
+		if got, err := c1.OutputAs[string](); err != nil || got != "hel" {
+			t.Fatalf("chunk 1 Output[string]() = %q, %v; want %q, nil", got, err, "hel")
+		}
+		c2 := &ModelResponseChunk{Content: []*Part{NewTextPart("lo")}, formatHandler: h}
+		if got, err := c2.OutputAs[string](); err != nil || got != "hello" {
+			t.Fatalf("chunk 2 Output[string]() = %q, %v; want %q, nil", got, err, "hello")
+		}
+	})
+
+	t.Run("struct output with jsonFormatter parses partial json", func(t *testing.T) {
+		h, err := (jsonFormatter{}).Handler(nil)
+		if err != nil {
+			t.Fatalf("Handler() error = %v", err)
+		}
+		chunk := &ModelResponseChunk{
+			Content:       []*Part{NewTextPart(`{"name":"genkit"}`)},
+			formatHandler: h,
+		}
+		got, err := chunk.OutputAs[TestData]()
+		if err != nil {
+			t.Fatalf("OutputAs[TestData]() error = %v", err)
+		}
+		if want := (TestData{Name: "genkit"}); got != want {
+			t.Errorf("OutputAs[TestData]() = %+v, want %+v", got, want)
 		}
 	})
 }
@@ -1639,8 +1748,7 @@ func TestGenerateWithMarkdownJSON(t *testing.T) {
 	}
 
 	t.Run("Standard Markdown JSON", func(t *testing.T) {
-		resp, err := Generate(context.Background(), r,
-			WithModel(markdownModel),
+		resp, err := r.Generate(context.Background(), WithModel(markdownModel),
 			WithPrompt("get data"),
 			WithOutputType(OutputData{}),
 		)
@@ -1648,8 +1756,8 @@ func TestGenerateWithMarkdownJSON(t *testing.T) {
 			t.Fatalf("Generate failed: %v", err)
 		}
 
-		var out OutputData
-		if err := resp.Output(&out); err != nil {
+		out, err := resp.OutputAs[OutputData]()
+		if err != nil {
 			t.Fatalf("Output unmarshal failed: %v", err)
 		}
 
@@ -1659,8 +1767,7 @@ func TestGenerateWithMarkdownJSON(t *testing.T) {
 	})
 
 	t.Run("Loose Markdown JSON", func(t *testing.T) {
-		resp, err := Generate(context.Background(), r,
-			WithModel(looseMarkdownModel),
+		resp, err := r.Generate(context.Background(), WithModel(looseMarkdownModel),
 			WithPrompt("get data"),
 			WithOutputType(OutputData{}),
 		)
@@ -1668,8 +1775,8 @@ func TestGenerateWithMarkdownJSON(t *testing.T) {
 			t.Fatalf("Generate failed: %v", err)
 		}
 
-		var out OutputData
-		if err := resp.Output(&out); err != nil {
+		out, err := resp.OutputAs[OutputData]()
+		if err != nil {
 			t.Fatalf("Output unmarshal failed: %v", err)
 		}
 
@@ -1861,10 +1968,9 @@ func TestGenerateSpanRecordsAccumulatedMessages(t *testing.T) {
 	t.Run("through Generate", func(t *testing.T) {
 		r, spans := setup(t)
 
-		_, err := Generate(testCtx, r,
-			WithModelName("test/loopModel"),
+		_, err := r.Generate(testCtx, WithModelName("test/loopModel"),
 			WithPrompt("start"),
-			WithTools(LookupTool(r, "myTool")),
+			WithTools(r.LookupTool("myTool")),
 		)
 		assertNoError(t, err)
 
@@ -1885,7 +1991,7 @@ func TestGenerateSpanRecordsAccumulatedMessages(t *testing.T) {
 		r, spans := setup(t)
 		action := defineGenerateAction(r)
 
-		_, err := action.Run(testCtx, &GenerateActionOptions{
+		_, err := action.Run(testCtx, &GenerateActionRequest{
 			Model:    "test/loopModel",
 			Messages: []*Message{NewUserTextMessage("start")},
 			Tools:    []string{"myTool"},
@@ -1925,10 +2031,9 @@ func TestGenerateTotalUsage(t *testing.T) {
 
 	t.Run("sums every model call while Usage stays the last call's", func(t *testing.T) {
 		r := setup(t, 2)
-		resp, err := Generate(testCtx, r,
-			WithModelName("test/usageModel"),
+		resp, err := r.Generate(testCtx, WithModelName("test/usageModel"),
 			WithPrompt("start"),
-			WithTools(LookupTool(r, "myTool")),
+			WithTools(r.LookupTool("myTool")),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -1956,8 +2061,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 				},
 			}, nil
 		})
-		resp, err := Generate(testCtx, r,
-			WithModelName("test/usageModel"),
+		resp, err := r.Generate(testCtx, WithModelName("test/usageModel"),
 			WithPrompt("start"),
 			WithUse(retry),
 		)
@@ -1996,8 +2100,7 @@ func TestGenerateTotalUsage(t *testing.T) {
 				},
 			}, nil
 		})
-		resp, err := Generate(testCtx, r,
-			WithModelName("test/usageModel"),
+		resp, err := r.Generate(testCtx, WithModelName("test/usageModel"),
 			WithPrompt("start"),
 			WithUse(fallback),
 		)
@@ -2025,14 +2128,13 @@ func TestGenerateTotalUsage(t *testing.T) {
 		})
 		summarize := defineTool(r, "summarize", "Summarizes with another model",
 			func(ctx context.Context, in map[string]any) (string, error) {
-				resp, err := Generate(ctx, r, WithModelName("test/backup"), WithPrompt("summarize"))
+				resp, err := r.Generate(ctx, WithModelName("test/backup"), WithPrompt("summarize"))
 				if err != nil {
 					return "", err
 				}
 				return resp.Text(), nil
 			})
-		resp, err := Generate(testCtx, r,
-			WithModelName("test/usageModel"),
+		resp, err := r.Generate(testCtx, WithModelName("test/usageModel"),
 			WithPrompt("start"),
 			WithTools(summarize),
 		)
@@ -2062,10 +2164,9 @@ func TestGenerateTotalUsage(t *testing.T) {
 				},
 			}, nil
 		})
-		resp, err := Generate(testCtx, r,
-			WithModelName("test/usageModel"),
+		resp, err := r.Generate(testCtx, WithModelName("test/usageModel"),
 			WithPrompt("start"),
-			WithTools(LookupTool(r, "myTool")),
+			WithTools(r.LookupTool("myTool")),
 			WithUse(budget),
 		)
 		if !errors.Is(err, ErrBudgetExceeded) {
@@ -2142,7 +2243,7 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got = nil
 			opts := append([]GenerateOption{WithModel(m), WithPrompt("hi")}, tc.opts...)
-			Generate(context.Background(), r, opts...) // only the request matters
+			r.Generate(context.Background(), opts...) // only the request matters
 			if got == nil {
 				t.Fatal("the model was not called")
 			}
@@ -2166,7 +2267,7 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 	t.Run("json with explicit instructions", func(t *testing.T) {
 		got = nil
 		custom := "Reply with a JSON object."
-		GenerateWithRequest(context.Background(), r, &GenerateActionOptions{
+		r.GenerateWithRequest(context.Background(), &GenerateActionRequest{
 			Model:    m.Name(),
 			Messages: []*Message{NewUserTextMessage("hi")},
 			Output: &GenerateActionOutputConfig{
@@ -2175,7 +2276,7 @@ func TestGenerateConstrainedFormatInstructions(t *testing.T) {
 				Constrained:  true,
 				Instructions: &custom,
 			},
-		}, nil) // only the request matters
+		}) // only the request matters
 		if got == nil {
 			t.Fatal("the model was not called")
 		}
@@ -2241,7 +2342,7 @@ type specSuite struct {
 
 type testCase struct {
 	Name           string                  `yaml:"name"`
-	Input          *GenerateActionOptions  `yaml:"input"`
+	Input          *GenerateActionRequest  `yaml:"input"`
 	StreamChunks   [][]*ModelResponseChunk `yaml:"streamChunks,omitempty"`
 	ModelResponses []*ModelResponse        `yaml:"modelResponses"`
 	ExpectResponse *ModelResponse          `yaml:"expectResponse,omitempty"`

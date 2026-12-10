@@ -72,8 +72,7 @@ func TestPluginLive(t *testing.T) {
 	// deprecated and does nothing, so the only check that the accounting
 	// still arrives is against the real API.
 	t.Run("cost reported", func(t *testing.T) {
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(openrouter.ModelRef(chatModel, nil)),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(openrouter.ModelRef(chatModel, nil)),
 			genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 		)
 		if err != nil {
@@ -101,7 +100,7 @@ func TestPluginLive(t *testing.T) {
 				opts = append(opts, genkit.WithStreaming(
 					func(context.Context, *genkit.ModelResponseChunk) error { return nil }))
 			}
-			resp, err := genkit.Generate(t.Context(), g, opts...)
+			resp, err := g.Generate(t.Context(), opts...)
 			if err == nil {
 				t.Fatalf("Generate(streaming %v) error = nil, want the request refused (response %+v)", streaming, resp)
 			}
@@ -144,8 +143,7 @@ func TestPluginLive(t *testing.T) {
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
-				resp, err := genkit.Generate(t.Context(), g,
-					genkit.WithModel(openrouter.ModelRef(chatModel, config)),
+				resp, err := g.Generate(t.Context(), genkit.WithModel(openrouter.ModelRef(chatModel, config)),
 					genkit.WithPrompt("Name one primary color. Answer with the word alone."),
 				)
 				if err != nil {

@@ -43,7 +43,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 GLM's `reasoning_content` output is returned as Genkit reasoning parts and is
@@ -74,7 +74,7 @@ its own controls (`thinking`, `reasoningEffort`, `doSample`). `zai.ModelRef`
 carries the config with the model ID:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(zai.ModelRef("glm-5.1", &zai.ChatConfig{
         Thinking: &zai.ThinkingConfig{Type: zai.ThinkingTypeDisabled},
     })),

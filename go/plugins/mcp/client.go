@@ -61,7 +61,7 @@ var ErrClosed = errors.New("mcp: client is closed")
 //	}
 //	defer fs.Close()
 //
-//	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("What is in notes.txt?"), genkit.WithTools(fs))
+//	resp, err := g.Generate(ctx, genkit.WithPrompt("What is in notes.txt?"), genkit.WithTools(fs))
 //
 // A Client is safe for concurrent use. When its connection is lost, for
 // example because a server process exited, the next call connects again; the

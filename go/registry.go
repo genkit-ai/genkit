@@ -321,9 +321,9 @@ func resolveActionFor[In, Out, Stream any](g *Genkit, atype action.Type, name st
 	return a.(*action.Action[In, Out, Stream])
 }
 
-// LookupBackgroundAction looks up a background action by key (which includes
+// lookupBackgroundAction looks up a background action by key (which includes
 // the action type, provider, and name).
-func LookupBackgroundAction[In, Out any](g *Genkit, key string) *action.Background[In, Out] {
+func lookupBackgroundAction[In, Out any](g *Genkit, key string) *action.Background[In, Out] {
 	a := g.resolveAction(key)
 	if a == nil {
 		return nil
@@ -335,9 +335,14 @@ func LookupBackgroundAction[In, Out any](g *Genkit, key string) *action.Backgrou
 	return b
 }
 
+// opChecker matches any *action.Background[In, Out] for a fixed Out regardless of In.
+type opChecker[Out any] interface {
+	Check(ctx context.Context, op *action.Operation[Out]) (*action.Operation[Out], error)
+}
+
 // CheckOperation checks the status of a background operation by looking up the
 // action and calling its Check method.
-func CheckOperation[In, Out any](ctx context.Context, g *Genkit, op *action.Operation[Out]) (*action.Operation[Out], error) {
+func (g *Genkit) CheckOperation[Out any](ctx context.Context, op *action.Operation[Out]) (*action.Operation[Out], error) {
 	if op == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: operation is nil")
 	}
@@ -346,9 +351,9 @@ func CheckOperation[In, Out any](ctx context.Context, g *Genkit, op *action.Oper
 		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: operation is missing original request information")
 	}
 
-	m := LookupBackgroundAction[In, Out](g, op.Action)
-	if m == nil {
-		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: failed to resolve background model %q from original request", op.Action)
+	m, ok := g.resolveAction(op.Action).(opChecker[Out])
+	if !ok {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: failed to resolve background action %q from original request", op.Action)
 	}
 
 	return m.Check(ctx, op)

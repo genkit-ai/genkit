@@ -68,9 +68,8 @@ func streamTextAs(t *testing.T, contentType, body string, opts ...option.Request
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL, Opts: opts}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("testprovider/m"),
+	g.RegisterActions(o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
+	resp, err := g.Generate(ctx, genkit.WithModelName("testprovider/m"),
 		genkit.WithPrompt("hi"),
 		genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }),
 	)
@@ -278,10 +277,9 @@ func TestStreamingStaysIncremental(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
+	g.RegisterActions(o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
 	chunks := 0
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("testprovider/m"),
+	resp, err := g.Generate(ctx, genkit.WithModelName("testprovider/m"),
 		genkit.WithPrompt("hi"),
 		genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error {
 			if chunks++; chunks == 1 {
@@ -428,9 +426,8 @@ func TestStreamingUnlabelledStreamAfterRetry(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "k", BaseURL: server.URL, Opts: []option.RequestOption{option.WithMaxRetries(1)}}
 	o.Init(ctx)
 	g := genkit.MustInit(ctx)
-	genkit.RegisterAction(g, o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("testprovider/m"),
+	g.RegisterActions(o.NewModel("m", genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}}))
+	resp, err := g.Generate(ctx, genkit.WithModelName("testprovider/m"),
 		genkit.WithPrompt("hi"),
 		genkit.WithStreaming(func(context.Context, *genkit.ModelResponseChunk) error { return nil }),
 	)

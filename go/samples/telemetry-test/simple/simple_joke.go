@@ -44,10 +44,9 @@ func main() {
 	}
 
 	// Define a simple joke flow
-	genkit.DefineFlow(g, "jokeFlow", func(ctx context.Context, topic string) (string, error) {
+	g.DefineFlow("jokeFlow", func(ctx context.Context, topic string) (string, error) {
 		// Generate a joke using Gemini
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModelName("googleai/gemini-flash-latest"),
+		resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
 			genkit.WithConfig(&genai.GenerateContentConfig{
 				Temperature: genai.Ptr[float32](1.0),
 			}),
@@ -67,7 +66,7 @@ func main() {
 	fmt.Println(`curl -X POST http://localhost:3400/jokeFlow -H 'Content-Type: application/json' -d '{"data": "cats"}'`)
 
 	mux := http.NewServeMux()
-	for _, flow := range genkit.ListFlows(g) {
+	for _, flow := range g.ListFlows() {
 		fmt.Printf("Registered flow: %s\n", flow.Name())
 		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}

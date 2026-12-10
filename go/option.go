@@ -77,7 +77,7 @@ type docsFn = func(context.Context, any) ([]*Document, error)
 // API (Dev UI, flows over HTTP) and the default recorded by [WithInputType]
 // both arrive as map[string]any. Converting here means content functions see
 // the same type whichever way they were reached. A nil raw value yields the
-// zero value of In, which is what [Generate] passes.
+// zero value of In, which is what [Genkit.Generate] passes.
 func coerceFn[In, Out any](option string, fn func(context.Context, In) (Out, error)) func(context.Context, any) (Out, error) {
 	return func(ctx context.Context, raw any) (Out, error) {
 		in, err := base.ConvertToExact[In](raw)
@@ -241,12 +241,12 @@ func WithMessages(messages ...*Message) CommonGenOption {
 // [WithMessages] or [WithMessagesFn], which never compile it.
 //
 // The template is the whole conversation, so nothing else can contribute to it:
-// passing this in the same [DefinePrompt] call as [WithMessages] or
+// passing this in the same [Genkit.DefinePrompt] call as [WithMessages] or
 // [WithMessagesFn] panics. Write those messages as {{role}} blocks instead.
 // Repeating this option alone fills one slot, so the last one set wins.
 //
 // Compiling needs a prompt, so this is a [PromptOption]: passing it to
-// [Generate] or [Prompt.Execute] does not compile. Use [WithMessages] there.
+// [Genkit.Generate] or [Prompt.Execute] does not compile. Use [WithMessages] there.
 func WithMessagesTemplate(text string, args ...any) PromptOption {
 	text = sprintfText(text, args)
 	return &promptOptions{commonGenOptions: commonGenOptions{MessagesText: &text}}
@@ -257,7 +257,7 @@ func WithMessagesTemplate(text string, args ...any) PromptOption {
 // mixing the two) appends the produced messages in call order.
 //
 // fn receives the prompt's input converted to In, or the zero value of In when
-// there is none, as at [Generate]. Its messages are used verbatim, as with
+// there is none, as at [Genkit.Generate]. Its messages are used verbatim, as with
 // [WithMessages].
 //
 // Those messages are the conversation the prompt declares, so messages supplied
@@ -413,7 +413,7 @@ func WithInputSchema(schema map[string]any) InputSchemaOption {
 
 // WithInputSchemaName sets a pre-registered schema by name for the input.
 // The schema is resolved from the registry at execution time; register it with
-// [DefineSchema], [DefineSchemaFor], or [DefineSchemasFor].
+// [Genkit.RegisterSchema], [Genkit.RegisterSchemaFor], or [Genkit.RegisterSchemasFor].
 func WithInputSchemaName(name string) InputSchemaOption {
 	return &inputOptions{InputSchema: schema.Ref(name)}
 }
@@ -429,8 +429,8 @@ type promptOptions struct {
 	Metadata    map[string]any // Arbitrary metadata.
 }
 
-// PromptOption is an option for defining a prompt with [DefinePrompt] or
-// [DefineDataPrompt].
+// PromptOption is an option for defining a prompt with [Genkit.DefinePrompt] or
+// [Genkit.DefineDataPrompt].
 type PromptOption interface {
 	applyPrompt(*promptOptions)
 }
@@ -451,10 +451,12 @@ func (o *promptOptions) applyPrompt(opts *promptOptions) {
 	}
 }
 
-// DescriptionOption sets the description of a prompt or a resource.
+// DescriptionOption sets the description of a prompt, a resource, or a
+// middleware descriptor.
 type DescriptionOption interface {
 	PromptOption
 	ResourceOption
+	MiddlewareOption
 }
 
 type descriptionOption string
@@ -471,17 +473,25 @@ func (d descriptionOption) applyResource(opts *resourceOptions) {
 	}
 }
 
-// WithDescription sets the description of a prompt or a resource. Repeating
-// this option takes the last description set.
+func (d descriptionOption) applyMiddleware(opts *middlewareOptions) {
+	if d != "" {
+		opts.Description = string(d)
+	}
+}
+
+// WithDescription sets the description of a prompt, a resource, or a
+// middleware descriptor. Repeating this option takes the last description set.
 func WithDescription(description string) DescriptionOption {
 	return descriptionOption(description)
 }
 
-// MetadataOption sets the metadata of a prompt, a tool, or a resource.
+// MetadataOption sets the metadata of a prompt, a tool, a resource, or a
+// middleware descriptor.
 type MetadataOption interface {
 	PromptOption
 	ToolOption
 	ResourceOption
+	MiddlewareOption
 }
 
 type metadataOption map[string]any
@@ -504,14 +514,36 @@ func (m metadataOption) applyResource(opts *resourceOptions) {
 	}
 }
 
-// WithMetadata sets arbitrary metadata for a prompt, a tool, or a resource.
-// Repeating this option replaces the metadata rather than merging it.
+func (m metadataOption) applyMiddleware(opts *middlewareOptions) {
+	if m != nil {
+		opts.Metadata = m
+	}
+}
+
+// WithMetadata sets arbitrary metadata for a prompt, a tool, a resource, or a
+// middleware descriptor. Repeating this option replaces the metadata rather
+// than merging it.
 //
 // A tool's metadata is on its action and on [ToolDefinition.Metadata], where
 // middleware can read it, for example to decide which calls need approval.
 // The keys the framework sets win over the same keys given here.
 func WithMetadata(metadata map[string]any) MetadataOption {
 	return metadataOption(metadata)
+}
+
+// middlewareOptions holds configuration options for constructing a [MiddlewareDesc].
+type middlewareOptions struct {
+	Description string         // Human-readable description of the middleware.
+	Metadata    map[string]any // Arbitrary metadata attached to the descriptor.
+}
+
+// MiddlewareOption is an option for constructing a [MiddlewareDesc], accepted
+// by [NewMiddlewareDesc].
+//
+//   - [WithDescription]: Set a human-readable description
+//   - [WithMetadata]: Attach arbitrary metadata to the descriptor
+type MiddlewareOption interface {
+	applyMiddleware(*middlewareOptions)
 }
 
 // resourceOptions holds configuration options for defining resources.
@@ -521,7 +553,7 @@ type resourceOptions struct {
 }
 
 // ResourceOption is an option for defining a resource, accepted by
-// [DefineResource], [DefineResourceTemplate], [NewResource], and
+// [Genkit.DefineResource], [Genkit.DefineResourceTemplate], [NewResource], and
 // [NewResourceTemplate].
 //
 //   - [WithDescription]: Set a human-readable description
@@ -543,8 +575,8 @@ type promptingOptions struct {
 }
 
 // PromptingOption is an option for the system and user prompts of a prompt or
-// generate request. It applies to [DefinePrompt], [DefineDataPrompt], and
-// [Generate] (and its variants).
+// generate request. It applies to [Genkit.DefinePrompt], [Genkit.DefineDataPrompt], and
+// [Genkit.Generate] (and its variants).
 type PromptingOption interface {
 	PromptOption
 	GenerateOption
@@ -584,7 +616,7 @@ func sprintfText(text string, args []any) string {
 // WithSystem sets the system prompt message.
 // The system prompt is always the first message in the list.
 //
-// With [DefinePrompt], the text is compiled as a dotprompt template against the
+// With [Genkit.DefinePrompt], the text is compiled as a dotprompt template against the
 // prompt's input, so it may reference input fields such as {{name}}. args, if
 // given, are applied with [fmt.Sprintf] first.
 //
@@ -599,7 +631,7 @@ func WithSystem(text string, args ...any) PromptingOption {
 // The system prompt is always the first message in the list.
 //
 // fn receives the prompt's input converted to In, or the zero value of In when
-// there is none, as at [Generate]. Its string is used verbatim, never compiled
+// there is none, as at [Genkit.Generate]. Its string is used verbatim, never compiled
 // as a template, so it may safely hold user content and literal braces. Use
 // [WithSystemPartsFn] to return non-text content.
 //
@@ -638,7 +670,7 @@ func WithSystemPartsFn[In any](fn func(context.Context, In) ([]*Part, error)) Pr
 // WithPrompt sets the user prompt message.
 // The user prompt is always the last message in the list.
 //
-// With [DefinePrompt], the text is compiled as a dotprompt template against the
+// With [Genkit.DefinePrompt], the text is compiled as a dotprompt template against the
 // prompt's input, so it may reference input fields such as {{name}}. args, if
 // given, are applied with [fmt.Sprintf] first.
 //
@@ -653,7 +685,7 @@ func WithPrompt(text string, args ...any) PromptingOption {
 // The user prompt is always the last message in the list.
 //
 // fn receives the prompt's input converted to In, or the zero value of In when
-// there is none, as at [Generate]. Its string is used verbatim, never compiled
+// there is none, as at [Genkit.Generate]. Its string is used verbatim, never compiled
 // as a template, so it may safely hold user content and literal braces. Use
 // [WithPromptPartsFn] to return non-text content.
 //
@@ -671,7 +703,7 @@ func WithPromptFn[In any](fn func(context.Context, In) (string, error)) Promptin
 // a template. Use [WithPromptPartsFn] when the content depends on the prompt's
 // input.
 //
-//	genkit.Generate(ctx, g,
+//	g.Generate(ctx,
 //		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithPromptParts(
 //			genkit.NewTextPart("What is in this image?"),
@@ -706,7 +738,7 @@ type outputOptions struct {
 }
 
 // OutputOption is an option for the output of a prompt or generate request.
-// It applies to [DefinePrompt], [DefineDataPrompt], and [Generate] (and its
+// It applies to [Genkit.DefinePrompt], [Genkit.DefineDataPrompt], and [Genkit.Generate] (and its
 // variants).
 type OutputOption interface {
 	PromptOption
@@ -729,7 +761,7 @@ type OutputSchemaOption interface {
 // applyOutput applies the option to the output options. The schema, format,
 // and instructions are independent single-value slots, so the last option to
 // set each one wins. This is what lets a caller-supplied [WithOutputSchema]
-// override the schema [GenerateData] injects while still using JSON output.
+// override the schema [Genkit.GenerateData] injects while still using JSON output.
 func (o *outputOptions) applyOutput(opts *outputOptions) {
 	if o.OutputSchema != nil {
 		opts.OutputSchema = o.OutputSchema
@@ -775,8 +807,8 @@ func WithOutputSchema(schema map[string]any) OutputSchemaOption {
 }
 
 // WithOutputSchemaName sets the schema name that will be resolved at execution time.
-// Register the schema with [DefineSchema], [DefineSchemaFor], or
-// [DefineSchemasFor].
+// Register the schema with [Genkit.RegisterSchema], [Genkit.RegisterSchemaFor], or
+// [Genkit.RegisterSchemasFor].
 func WithOutputSchemaName(name string) OutputSchemaOption {
 	return &outputOptions{
 		OutputSchema: schema.Ref(name),
@@ -834,8 +866,8 @@ type executionOptions struct {
 }
 
 // ExecutionOption is an option for the execution of a prompt or generate
-// request. It applies to [Generate] (and its variants), [Prompt.Execute], and
-// [Prompt.ExecuteStream].
+// request. It applies to [Genkit.Generate] (and its variants),
+// [Genkit.GenerateWithRequest], [Prompt.Execute], and [Prompt.ExecuteStream].
 type ExecutionOption interface {
 	GenerateOption
 	PromptExecuteOption
@@ -871,7 +903,7 @@ func (o *executionOptions) applyPromptExecute(opts *promptExecutionOptions) {
 // WithStreaming sets the stream callback for the generate request.
 // A callback is a function that is called with each chunk of the generated response before the final response is returned.
 // Repeating this option takes the last callback set. The stream-returning
-// APIs ([GenerateStream], [Prompt.ExecuteStream], and their typed variants)
+// APIs ([Genkit.GenerateStream], [Prompt.ExecuteStream], and their typed variants)
 // attach their own iterator callback without displacing one set here; both
 // receive every chunk.
 func WithStreaming(callback ModelStreamCallback) ExecutionOption {
@@ -895,7 +927,7 @@ type documentOptions struct {
 }
 
 // DocumentOption is an option for providing context or input documents.
-// It applies to [DefinePrompt], [Generate], [Prompt.Execute], and [Embed].
+// It applies to [Genkit.DefinePrompt], [Genkit.Generate], [Prompt.Execute], and [Genkit.Embed].
 type DocumentOption interface {
 	PromptOption
 	GenerateOption
@@ -943,7 +975,7 @@ func WithDocs(docs ...*Document) DocumentOption {
 }
 
 // WithDocsFn sets the function that selects the context documents for a prompt,
-// such as by searching a vector store. It applies only to [DefinePrompt], since
+// such as by searching a vector store. It applies only to [Genkit.DefinePrompt], since
 // only a prompt has input to give it.
 //
 // fn receives the prompt's input converted to In.
@@ -963,7 +995,7 @@ type embedderOptions struct {
 }
 
 // EmbedderOption is an option for configuring an embedder request.
-// It applies only to [Embed].
+// It applies only to [Genkit.Embed].
 type EmbedderOption interface {
 	applyEmbedder(*embedderOptions)
 }
@@ -1013,9 +1045,9 @@ type generateOptions struct {
 	pausedParts  []*Part // Still-interrupted parts given to WithResume; Generate rejects them.
 }
 
-// GenerateOption is an option for model generation, accepted by [Generate],
-// [GenerateText], [GenerateData], [GenerateStream], [GenerateDataStream], and
-// [GenerateOperation].
+// GenerateOption is an option for model generation, accepted by [Genkit.Generate],
+// [Genkit.GenerateText], [Genkit.GenerateData], [Genkit.GenerateStream], [Genkit.GenerateDataStream], and
+// [Genkit.GenerateOperation].
 type GenerateOption interface {
 	applyGenerate(*generateOptions)
 }
@@ -1050,7 +1082,7 @@ func (o *generateOptions) applyGenerate(genOpts *generateOptions) {
 // tool requests, so an interrupt left unanswered fails it the same way a
 // partial resume does, rather than reaching the model.
 //
-//	resp, err = genkit.Generate(ctx, g,
+//	resp, err = g.Generate(ctx,
 //		genkit.WithMessages(resp.History()...),
 //		genkit.WithTools(transferMoney),
 //		genkit.WithResume(parts...),
@@ -1078,8 +1110,8 @@ type toolOptions struct {
 	Metadata     map[string]any // The tool's own metadata.
 }
 
-// ToolOption is an option for defining a tool, accepted by [DefineTool],
-// [DefineResumableTool], [NewTool], and [NewResumableTool]. An explicit schema
+// ToolOption is an option for defining a tool, accepted by [Genkit.DefineTool],
+// [Genkit.DefineResumableTool], [NewTool], and [NewResumableTool]. An explicit schema
 // stands in for a type parameter, so the input options require In to be any
 // and the output options require Out to be any; any other type panics at
 // definition.

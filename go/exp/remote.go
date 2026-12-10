@@ -600,7 +600,7 @@ func (h *AgentHandle) register(g *genkit.Genkit) {
 	if d := h.Description(); d != "" {
 		metadata["description"] = d
 	}
-	genkit.RegisterAction(g, actionx.NewBidi(action.TypeAgent, h.name,
+	g.RegisterActions(actionx.NewBidi(action.TypeAgent, h.name,
 		&actionx.BidiOptions{Metadata: metadata}, h.forwardTurns))
 
 	st, ok := h.transport.(SnapshotTransport)
@@ -608,14 +608,14 @@ func (h *AgentHandle) register(g *genkit.Genkit) {
 		return
 	}
 	if meta == nil || meta.StateManagement == AgentStateManagementServer {
-		genkit.RegisterAction(g, action.New(action.TypeAgentSnapshot, h.name, nil,
+		g.RegisterActions(action.New(action.TypeAgentSnapshot, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkGetSnapshotRequest(req); err != nil {
 					return nil, err
 				}
 				return st.GetSnapshot(ctx, req)
 			}))
-		genkit.RegisterAction(g, action.New(action.TypeAgentWait, h.name, nil,
+		g.RegisterActions(action.New(action.TypeAgentWait, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkWaitRequest(req); err != nil {
 					return nil, err
@@ -624,7 +624,7 @@ func (h *AgentHandle) register(g *genkit.Genkit) {
 			}))
 	}
 	if meta == nil || meta.Abortable {
-		genkit.RegisterAction(g, action.New(action.TypeAgentAbort, h.name, nil,
+		g.RegisterActions(action.New(action.TypeAgentAbort, h.name, nil,
 			func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 				if err := checkAbortRequest(req); err != nil {
 					return nil, err

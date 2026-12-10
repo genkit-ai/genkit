@@ -196,7 +196,7 @@ func setupHarness(t *testing.T) *harness {
 	// resumed metadata (resume.restart).
 	restartTool := defineTestTool(reg, "restartTool", "A tool that requires confirmation before executing",
 		func(tc context.Context, in restartIn) (restartOut, error) {
-			if _, resumed := tool.ResumeData[map[string]any](tc); !resumed {
+			if _, resumed := tool.ResumeDataAs[map[string]any](tc); !resumed {
 				return restartOut{}, tool.Interrupt(tc, map[string]any{"requiresConfirmation": true})
 			}
 			return restartOut{Result: "confirmed: " + in.Action}, nil
@@ -1270,12 +1270,12 @@ func toFloat(v any) float64 {
 // the removed registry-taking genkit.Define* helpers.
 func defineTestModel(r *genkit.Genkit, name string, opts *genkit.ModelOptions, fn untypedModelFunc) *genkit.Model {
 	m := genkit.NewModel(name, opts, withAnyConfig(fn))
-	genkit.RegisterAction(r, m)
+	r.RegisterActions(m)
 	return m
 }
 
 func defineTestTool[In, Out any](r *genkit.Genkit, name, description string, fn genkit.ToolFunc[In, Out], opts ...genkit.ToolOption) *genkit.Tool[In, Out] {
 	t := genkit.NewTool(name, description, fn, opts...)
-	genkit.RegisterAction(r, t)
+	r.RegisterActions(t)
 	return t
 }

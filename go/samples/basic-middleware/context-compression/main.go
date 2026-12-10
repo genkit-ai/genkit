@@ -101,14 +101,14 @@ func main() {
 		log.Fatal(err)
 	}
 
-	searchReports := genkit.DefineTool(g, "searchReports", "Searches for the IDs of reports about a project.",
+	searchReports := g.DefineTool("searchReports", "Searches for the IDs of reports about a project.",
 		func(ctx context.Context, input struct {
 			Project string `json:"project"`
 		}) ([]string, error) {
 			return []string{"report-101", "report-102", "report-103"}, nil
 		})
 
-	fetchReport := genkit.DefineTool(g, "fetchReport", "Fetches the full text of one report by ID.",
+	fetchReport := g.DefineTool("fetchReport", "Fetches the full text of one report by ID.",
 		func(ctx context.Context, input struct {
 			ReportID string `json:"reportId"`
 		}) (Report, error) {
@@ -122,7 +122,7 @@ func main() {
 			return r, nil
 		})
 
-	genkit.DefineFlow(g, "researchFlow", func(ctx context.Context, input ResearchRequest) (*ResearchResult, error) {
+	g.DefineFlow("researchFlow", func(ctx context.Context, input ResearchRequest) (*ResearchResult, error) {
 		// lastView records what the model received on its latest call. Listed
 		// after ContextCompression, it sees the compressed view.
 		var lastView []*genkit.Message
@@ -133,8 +133,7 @@ func main() {
 			}}, nil
 		})
 
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModelName("googleai/gemini-flash-latest"),
+		resp, err := g.Generate(ctx, genkit.WithModelName("googleai/gemini-flash-latest"),
 			genkit.WithSystem("You are an investigative research assistant. Search for reports first, "+
 				"then fetch every report, one fetchReport call per turn, and finish with a short summary of the findings."),
 			genkit.WithPrompt("Investigate %s.", input.Project),
@@ -178,7 +177,7 @@ func main() {
 	})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

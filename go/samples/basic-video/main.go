@@ -128,7 +128,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -138,14 +138,14 @@ func main() {
 
 // DefineAnimate turns the picture into a video. Video generation runs far longer
 // than a request should wait, so the model is a background one: GenerateOperation
-// starts the work and returns a handle, and CheckModelOperation asks whether it
+// starts the work and returns a handle, and CheckOperation asks whether it
 // has finished.
 //
 // Polling in a streaming flow is what makes the wait visible: each check sends a
 // chunk, so a caller watching the stream sees progress instead of a stalled
 // request.
 func DefineAnimate(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "animateFlow",
+	g.DefineStreamingFlow("animateFlow",
 		func(ctx context.Context, input AnimateRequest, sendChunk genkit.StreamCallback[Progress]) (*Video, error) {
 			// Veo reads the first frame from the bytes it is given, so the
 			// picture is inlined as a data: URI.
@@ -154,8 +154,7 @@ func DefineAnimate(g *genkit.Genkit) {
 				return nil, err
 			}
 
-			op, err := genkit.GenerateOperation(ctx, g,
-				genkit.WithModel(videoModel),
+			op, err := g.GenerateOperation(ctx, genkit.WithModel(videoModel),
 				genkit.WithPromptParts(
 					genkit.NewTextPart(input.Motion),
 					genkit.NewMediaPart(imageType, image),
@@ -200,7 +199,7 @@ func awaitVideo(ctx context.Context, g *genkit.Genkit, op *genkit.ModelOperation
 			case <-time.After(pollInterval):
 			}
 			var err error
-			if op, err = genkit.CheckModelOperation(ctx, g, op); err != nil {
+			if op, err = g.CheckOperation(ctx, op); err != nil {
 				return nil, fmt.Errorf("could not check the video: %w", err)
 			}
 			sendChunk(ctx, Progress{

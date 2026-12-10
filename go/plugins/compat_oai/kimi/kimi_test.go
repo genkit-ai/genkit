@@ -159,7 +159,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		"kimi-k2.7-code":           false,
 		"kimi-k2.7-code-highspeed": false,
 	} {
-		m := genkit.LookupModel(g, "kimi/"+model)
+		m := g.LookupModel("kimi/" + model)
 		if m == nil {
 			t.Errorf("LookupModel(%q) = nil", model)
 			continue
@@ -176,21 +176,21 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 		"kimi-k2.7-code",
 		"kimi-k2.7-code-highspeed",
 	} {
-		action := genkit.LookupModel(g, "kimi/"+model)
+		action := g.LookupModel("kimi/" + model)
 		modelMetadata := action.Desc().Metadata["model"].(map[string]any)
 		supports := modelMetadata["supports"].(map[string]any)
 		if got := supports["media"]; got != true {
 			t.Errorf("%s media support = %v, want true", model, got)
 		}
 	}
-	k25Metadata := genkit.LookupModel(g, "kimi/kimi-k2.5").
+	k25Metadata := g.LookupModel("kimi/kimi-k2.5").
 		Desc().Metadata["model"].(map[string]any)
 	if got := k25Metadata["stage"]; got != genkit.ModelStageDeprecated {
 		t.Errorf("%s stage = %v, want %q", "kimi-k2.5", got, genkit.ModelStageDeprecated)
 	}
 
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Solve this."))
+		resp, err := g.Generate(ctx, genkit.WithPrompt("Solve this."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -209,9 +209,8 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
-		resp, err := genkit.Generate(
+		resp, err := g.Generate(
 			ctx,
-			g,
 			genkit.WithPrompt("Solve this."),
 			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				for _, part := range chunk.Content {
@@ -348,8 +347,7 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("kimi/kimi-k3"),
 	)
-	lookup := genkit.DefineTool(
-		g,
+	lookup := g.DefineTool(
 		"lookup",
 		"Looks up a value.",
 		func(_ context.Context, input struct {
@@ -359,9 +357,8 @@ func TestPluginPreservesReasoningAndConfigAcrossToolCalls(t *testing.T) {
 		},
 	)
 
-	resp, err := genkit.Generate(
+	resp, err := g.Generate(
 		ctx,
-		g,
 		genkit.WithPrompt("Use the lookup tool."),
 		genkit.WithTools(lookup),
 		genkit.WithToolChoice(genkit.ToolChoiceRequired),
@@ -414,8 +411,7 @@ func TestExtraPassthroughRidesTheWire(t *testing.T) {
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("kimi/kimi-k3"),
+	_, err := g.Generate(ctx, genkit.WithModelName("kimi/kimi-k3"),
 		genkit.WithPrompt("hi"),
 		genkit.WithConfig(map[string]any{
 			"thinking": map[string]any{"type": "disabled"},
@@ -453,7 +449,7 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 	ctx := context.Background()
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
-	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
+	lookup := g.DefineTool("lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
@@ -461,8 +457,7 @@ func TestToolChoiceRejectedOnK2Generation(t *testing.T) {
 		})
 
 	for _, model := range []string{"kimi-k2.5", "kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"} {
-		if _, err := genkit.Generate(ctx, g,
-			genkit.WithModelName("kimi/"+model),
+		if _, err := g.Generate(ctx, genkit.WithModelName("kimi/"+model),
 			genkit.WithPrompt("Use the lookup tool."),
 			genkit.WithTools(lookup),
 			genkit.WithToolChoice(genkit.ToolChoiceRequired),
@@ -485,8 +480,7 @@ func TestStopSequenceLengthRejected(t *testing.T) {
 	plugin := &kimi.Kimi{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL + "/v1")}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	_, err := genkit.Generate(ctx, g,
-		genkit.WithModelName("kimi/kimi-k3"),
+	_, err := g.Generate(ctx, genkit.WithModelName("kimi/kimi-k3"),
 		genkit.WithPrompt("Say OK."),
 		genkit.WithConfig(map[string]any{"stopSequences": []string{strings.Repeat("x", 33)}}),
 	)

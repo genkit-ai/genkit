@@ -107,7 +107,7 @@ func TestFilesystemListFilesNonRecursive(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestFilesystemListFilesRecursive(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestFilesystemReadFileInjectsUserMessage(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,7 +259,7 @@ func TestFilesystemReadFileInjectsImageAsMedia(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 	if len(*seen) < 2 {
@@ -322,8 +322,7 @@ func TestFilesystemStreamsInjectedFileContents(t *testing.T) {
 	registerTestMiddleware(r, "filesystem", fs)
 
 	var chunks []*genkit.ModelResponseChunk
-	if _, err := genkit.Generate(ctx, r,
-		genkit.WithModel(m),
+	if _, err := r.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithUse(fs),
 		genkit.WithStreaming(func(_ context.Context, c *genkit.ModelResponseChunk) error {
@@ -421,7 +420,7 @@ func TestFilesystemWriteFileCreatesAndOverwrites(t *testing.T) {
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -461,7 +460,7 @@ func TestFilesystemEditFile(t *testing.T) {
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -504,7 +503,7 @@ func TestFilesystemEditFileNotFound(t *testing.T) {
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +575,7 @@ func TestFilesystemRejectsTraversal(t *testing.T) {
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -642,7 +641,7 @@ func TestFilesystemRespectsConfigOverride(t *testing.T) {
 
 	// Invoke GenerateWithRequest with a config override — simulating the Dev
 	// UI sending different config JSON.
-	actionOpts := &genkit.GenerateActionOptions{
+	actionOpts := &genkit.GenerateActionRequest{
 		Model:    m.Name(),
 		Messages: []*genkit.Message{genkit.NewUserTextMessage("go")},
 		Use: []*genkit.MiddlewareRef{{
@@ -651,7 +650,7 @@ func TestFilesystemRespectsConfigOverride(t *testing.T) {
 		}},
 	}
 
-	if _, err := genkit.GenerateWithRequest(ctx, r, actionOpts, nil); err != nil {
+	if _, err := r.GenerateWithRequest(ctx, actionOpts); err != nil {
 		t.Fatal(err)
 	}
 	if len(*seen) < 2 {
@@ -684,7 +683,7 @@ func TestFilesystemMissingRootDirIsAnError(t *testing.T) {
 	fs := &Filesystem{}
 	registerTestMiddleware(r, "filesystem", fs)
 
-	_, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
+	_, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err == nil {
 		t.Fatal("expected an error when RootDir is unset")
 	}
@@ -709,7 +708,7 @@ func TestFilesystemListFilesIncludesSize(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	resp, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
+	resp, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -770,7 +769,7 @@ func TestFilesystemReadFileIncludesLineMetadata(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -829,7 +828,7 @@ func TestFilesystemEditFileRequiresPriorRead(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -896,7 +895,7 @@ func TestFilesystemEditFileDetectsExternalModification(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -930,7 +929,7 @@ func TestFilesystemReadFileDedupsUnchanged(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -990,7 +989,7 @@ func TestFilesystemWriteFileRequiresReadOnOverwrite(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root, AllowWriteAccess: true}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1023,7 +1022,7 @@ func TestFilesystemReadFileOffsetLimit(t *testing.T) {
 
 	fs := &Filesystem{RootDir: root}
 	registerTestMiddleware(r, "filesystem", fs)
-	if _, err := genkit.Generate(ctx, r, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
+	if _, err := r.Generate(ctx, genkit.WithModel(m), genkit.WithPrompt("go"), genkit.WithUse(fs)); err != nil {
 		t.Fatal(err)
 	}
 

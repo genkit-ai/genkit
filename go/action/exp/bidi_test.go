@@ -381,7 +381,7 @@ func TestBidiActionInterfaceDetection(t *testing.T) {
 			return "done", nil
 		})
 
-	plain := genkit.LookupAction(r, "/custom/plain")
+	plain := r.LookupAction("/custom/plain")
 	if plain == nil {
 		t.Fatal("plain action not registered")
 	}
@@ -389,7 +389,7 @@ func TestBidiActionInterfaceDetection(t *testing.T) {
 		t.Error("plain action must not satisfy actionx.AnyBidi")
 	}
 
-	bidi := genkit.LookupAction(r, "/custom/bidi")
+	bidi := r.LookupAction("/custom/bidi")
 	if bidi == nil {
 		t.Fatal("bidi action not registered")
 	}
@@ -958,7 +958,7 @@ func TestBidiActionRegistration(t *testing.T) {
 	}
 
 	// Verify registered in registry.
-	if genkit.LookupAction(r, desc.Key) == nil {
+	if r.LookupAction(desc.Key) == nil {
 		t.Error("expected action to be registered")
 	}
 }
@@ -1735,7 +1735,7 @@ func TestResolveBidiActionFor(t *testing.T) {
 			return out, nil
 		})
 
-	resolved, ok := genkit.LookupAction(r, action.KeyFromName(action.TypeCustom, "resolvable-bidi")).(*actionx.Bidi[string, string, string, Config])
+	resolved, ok := r.LookupAction(action.KeyFromName(action.TypeCustom, "resolvable-bidi")).(*actionx.Bidi[string, string, string, Config])
 	if !ok || resolved == nil {
 		t.Fatal("genkit.LookupAction returned nil or wrong type")
 	}
@@ -1747,19 +1747,19 @@ func TestResolveBidiActionFor(t *testing.T) {
 		t.Errorf("output = %q, want %q", got, ">> hello")
 	}
 
-	if missing := genkit.LookupAction(r, action.KeyFromName(action.TypeCustom, "nope")); missing != nil {
+	if missing := r.LookupAction(action.KeyFromName(action.TypeCustom, "nope")); missing != nil {
 		t.Errorf("expected nil for missing action, got %v", missing)
 	}
 }
 
 func defineAction[In, Out any](r *genkit.Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.Func[In, Out]) *action.Action[In, Out, struct{}] {
 	a := action.New(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
-	genkit.RegisterAction(r, a)
+	r.RegisterActions(a)
 	return a
 }
 
 func defineTestBidiAction[In, Out, Stream, Init any](r *genkit.Genkit, atype action.Type, name string, opts *actionx.BidiOptions, fn actionx.BidiFunc[In, Out, Stream, Init]) *actionx.Bidi[In, Out, Stream, Init] {
 	b := actionx.NewBidi(atype, name, opts, fn)
-	genkit.RegisterAction(r, b)
+	r.RegisterActions(b)
 	return b
 }

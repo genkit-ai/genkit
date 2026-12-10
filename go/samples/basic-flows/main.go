@@ -47,7 +47,7 @@ func main() {
 	}
 
 	// basic: two sequential steps, output of the first feeds the second.
-	genkit.DefineFlow(g, "basic", func(ctx context.Context, subject string) (string, error) {
+	g.DefineFlow("basic", func(ctx context.Context, subject string) (string, error) {
 		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "subject: " + subject, nil
 		})
@@ -60,7 +60,7 @@ func main() {
 	})
 
 	// parent: calls another flow's function inline.
-	genkit.DefineFlow(g, "parent", func(ctx context.Context, _ struct{}) (string, error) {
+	g.DefineFlow("parent", func(ctx context.Context, _ struct{}) (string, error) {
 		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "subject: foo", nil
 		})
@@ -73,7 +73,7 @@ func main() {
 	})
 
 	// multiSteps: several steps of varying output shapes.
-	genkit.DefineFlow(g, "multiSteps", func(ctx context.Context, input string) (int, error) {
+	g.DefineFlow("multiSteps", func(ctx context.Context, input string) (int, error) {
 		out1, err := genkit.Run(ctx, "step1", func(ctx context.Context) (string, error) {
 			return fmt.Sprintf("Hello, %s! step 1", input), nil
 		})
@@ -101,7 +101,7 @@ func main() {
 	})
 
 	// throwy: fails partway, so a step succeeds and the flow span records the error.
-	genkit.DefineFlow(g, "throwy", func(ctx context.Context, subject string) (string, error) {
+	g.DefineFlow("throwy", func(ctx context.Context, subject string) (string, error) {
 		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			return "subject: " + subject, nil
 		})
@@ -118,7 +118,7 @@ func main() {
 
 	// throwy2: the failure originates inside the step, so the step span is the
 	// failure source and the error propagates through the flow span.
-	genkit.DefineFlow(g, "throwy2", func(ctx context.Context, subject string) (string, error) {
+	g.DefineFlow("throwy2", func(ctx context.Context, subject string) (string, error) {
 		foo, err := genkit.Run(ctx, "call-llm", func(ctx context.Context) (string, error) {
 			if subject != "" {
 				return "", errors.New(subject)
@@ -135,7 +135,7 @@ func main() {
 
 	// flowMultiStepCaughtError: a step fails but the flow recovers, so only the
 	// failing step span carries the error while the flow span succeeds.
-	genkit.DefineFlow(g, "flowMultiStepCaughtError", func(ctx context.Context, input string) (string, error) {
+	g.DefineFlow("flowMultiStepCaughtError", func(ctx context.Context, input string) (string, error) {
 		i := 1
 		result1, err := genkit.Run(ctx, "step1", func(ctx context.Context) (string, error) {
 			r := fmt.Sprintf("%s %d,", input, i)
@@ -165,7 +165,7 @@ func main() {
 	})
 
 	// streamy: streams a running count, then returns a summary.
-	genkit.DefineStreamingFlow(g, "streamy",
+	g.DefineStreamingFlow("streamy",
 		func(ctx context.Context, count int, stream genkit.StreamCallback[int]) (string, error) {
 			i := 0
 			for ; i < count; i++ {
@@ -180,7 +180,7 @@ func main() {
 		})
 
 	// streamyThrowy: streams a few chunks, then fails.
-	genkit.DefineStreamingFlow(g, "streamyThrowy",
+	g.DefineStreamingFlow("streamyThrowy",
 		func(ctx context.Context, count int, stream genkit.StreamCallback[int]) (string, error) {
 			i := 0
 			for ; i < count; i++ {
@@ -198,7 +198,7 @@ func main() {
 		})
 
 	mux := http.NewServeMux()
-	for _, flow := range genkit.ListFlows(g) {
+	for _, flow := range g.ListFlows() {
 		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 	fmt.Println("Starting server on http://127.0.0.1:8080 ...")

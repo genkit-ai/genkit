@@ -32,7 +32,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -89,7 +88,7 @@ func configureLogging(reflectionOn bool) {
 
 // FromContext returns the [*Genkit] instance stored in the context.
 // This is set automatically by every generation, whether it starts from
-// [Generate] and related functions, a prompt's Execute, or the generate action
+// [Genkit.Generate] and related functions, a prompt's Execute, or the generate action
 // that the Dev UI runs, and in each agent turn by the agent constructors in
 // [github.com/genkit-ai/genkit-go/v2/exp]. Middleware implementations can
 // use this to access the Genkit instance during generation.
@@ -137,11 +136,12 @@ func (g *Genkit) isChild() bool {
 
 // genkitOptions are options for configuring the Genkit instance.
 type genkitOptions struct {
-	DefaultModel string   // Default model to use if no other model is specified.
-	PromptDir    string   // Directory where dotprompts are stored. Will be loaded automatically on initialization.
-	PromptFS     fs.FS    // Embedded filesystem containing prompts (alternative to PromptDir).
-	Plugins      []Plugin // Plugin to initialize automatically.
-	Experimental bool     // Whether the experimental genkitx surface is allowed to be used.
+	DefaultModel    string   // Default model to use if no other model is specified.
+	PromptDir       string   // Directory where dotprompts are stored. Will be loaded automatically on initialization.
+	PromptFS        fs.FS    // Embedded filesystem containing prompts (alternative to PromptDir).
+	PromptNamespace string   // Namespace prefix for prompts loaded during initialization.
+	Plugins         []Plugin // Plugin to initialize automatically.
+	Experimental    bool     // Whether the experimental genkitx surface is allowed to be used.
 	// ReflectionPort is the exact reflection API port; nil means unset (probe
 	// from 3100) and 0 lets the OS pick. A pointer so that 0 is not mistaken
 	// for unset. See [WithReflectionPort].
@@ -151,6 +151,98 @@ type genkitOptions struct {
 // InitOption configures a [Genkit] instance created with [Init] or [MustInit].
 type InitOption interface {
 	apply(g *genkitOptions) error
+}
+
+type loadPromptOptions struct {
+	fsys      fs.FS
+	fsSet     bool
+	namespace string
+}
+
+// LoadPromptOption configures [Genkit.LoadPrompt] and [Genkit.LoadPromptDir].
+type LoadPromptOption interface {
+	applyLoadPrompt(opts *loadPromptOptions) error
+}
+
+// PromptFSOption sets the prompt filesystem for [Init], [Genkit.LoadPrompt],
+// and [Genkit.LoadPromptDir].
+type PromptFSOption interface {
+	InitOption
+	LoadPromptOption
+	promptFSOption()
+}
+
+// PromptNamespaceOption sets the prompt namespace prefix for [Init],
+// [Genkit.LoadPrompt], [Genkit.LoadPromptDir], and [Genkit.LoadPromptFromSource].
+type PromptNamespaceOption interface {
+	InitOption
+	LoadPromptOption
+	promptNamespaceOption()
+}
+
+type promptFSOption struct {
+	fsys fs.FS
+}
+
+func (promptFSOption) promptFSOption() {}
+
+func (o promptFSOption) apply(gOpts *genkitOptions) error {
+	if o.fsys != nil {
+		if gOpts.PromptFS != nil {
+			return errors.New("cannot set prompt filesystem more than once (WithPromptFS)")
+		}
+		gOpts.PromptFS = o.fsys
+	}
+	return nil
+}
+
+func (o promptFSOption) applyLoadPrompt(lOpts *loadPromptOptions) error {
+	if lOpts.fsSet {
+		return errors.New("cannot set prompt filesystem more than once (WithPromptFS)")
+	}
+	if o.fsys == nil {
+		return errors.New("WithPromptFS: no prompt filesystem provided")
+	}
+	lOpts.fsys = o.fsys
+	lOpts.fsSet = true
+	return nil
+}
+
+type promptNamespaceOption string
+
+func (promptNamespaceOption) promptNamespaceOption() {}
+
+func (o promptNamespaceOption) apply(gOpts *genkitOptions) error {
+	if o != "" {
+		if gOpts.PromptNamespace != "" {
+			return errors.New("cannot set prompt namespace more than once (WithPromptNamespace)")
+		}
+		gOpts.PromptNamespace = string(o)
+	}
+	return nil
+}
+
+func (o promptNamespaceOption) applyLoadPrompt(lOpts *loadPromptOptions) error {
+	if o != "" {
+		if lOpts.namespace != "" {
+			return errors.New("cannot set prompt namespace more than once (WithPromptNamespace)")
+		}
+		lOpts.namespace = string(o)
+	}
+	return nil
+}
+
+func applyLoadPromptOptions(opts []LoadPromptOption) (*loadPromptOptions, error) {
+	lOpts := &loadPromptOptions{}
+	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
+		if err := opt.applyLoadPrompt(lOpts); err != nil {
+			return nil, err
+		}
+	}
+	return lOpts, nil
 }
 
 // apply applies the options to the Genkit options.
@@ -167,13 +259,6 @@ func (o *genkitOptions) apply(gOpts *genkitOptions) error {
 			return errors.New("cannot set prompt directory more than once (WithPromptDir)")
 		}
 		gOpts.PromptDir = o.PromptDir
-	}
-
-	if o.PromptFS != nil {
-		if gOpts.PromptFS != nil {
-			return errors.New("cannot set prompt filesystem more than once (WithPromptFS)")
-		}
-		gOpts.PromptFS = o.PromptFS
 	}
 
 	// Plugins accumulate, so a helper can add to a base option list.
@@ -207,7 +292,7 @@ func WithPlugins(plugins ...Plugin) InitOption {
 // formatted as "<provider>/<model-id>" (for example,
 // "googleai/gemini-flash-latest").
 //
-// The name may refer to a model registered via [DefineModel] or one
+// The name may refer to a model registered via [Genkit.DefineModel] or one
 // resolved on demand by a dynamic plugin via its provider prefix. This option
 // can only be applied once.
 func WithDefaultModel(model string) InitOption {
@@ -232,9 +317,9 @@ func WithPromptDir(dir string) InitOption {
 // This is useful for embedding prompts directly into the binary using Go's [embed] package,
 // eliminating the need to distribute prompt files separately.
 //
-// The `fsys` parameter should be an [fs.FS] implementation (e.g., [embed.FS]).
-// Use [WithPromptDir] to specify the root directory within the filesystem where
-// prompts are located (defaults to "prompts").
+// In [Init], use [WithPromptDir] to specify the root directory within the filesystem where
+// prompts are located (defaults to "prompts"). In [Genkit.LoadPrompt] and
+// [Genkit.LoadPromptDir], paths are resolved within fsys instead of the OS filesystem.
 //
 // Example:
 //
@@ -254,8 +339,16 @@ func WithPromptDir(dir string) InitOption {
 //	}
 //
 // A prompt file that cannot be read or parsed makes [Init] return an error.
-func WithPromptFS(fsys fs.FS) InitOption {
-	return &genkitOptions{PromptFS: fsys}
+func WithPromptFS(fsys fs.FS) PromptFSOption {
+	return promptFSOption{fsys: fsys}
+}
+
+// WithPromptNamespace sets a namespace prefix for loaded prompts (for example,
+// namespace "myApp" registers "greeting.prompt" as "myApp/greeting").
+// Works with [Init], [Genkit.LoadPrompt], [Genkit.LoadPromptDir], and
+// [Genkit.LoadPromptFromSource].
+func WithPromptNamespace(namespace string) PromptNamespaceOption {
+	return promptNamespaceOption(namespace)
 }
 
 // WithExperimental opts the Genkit instance into the experimental APIs in
@@ -377,9 +470,7 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 			if err != nil {
 				return nil, fmt.Errorf("Init: plugin %q Middlewares failed: %w", plugin.Name(), err)
 			}
-			for _, d := range descs {
-				r.registerValue(base.MiddlewareRegistryPrefix+d.Name, d)
-			}
+			g.RegisterMiddlewares(descs...)
 		}
 		logger.Debug(ctx, "initialized plugin",
 			"plugin", plugin.Name(),
@@ -394,10 +485,10 @@ func Init(ctx context.Context, opts ...InitOption) (g *Genkit, err error) {
 		if dir == "" {
 			dir = "prompts"
 		}
-		if err := LoadPromptDirFromFS(g, gOpts.PromptFS, dir, ""); err != nil {
+		if err := g.LoadPromptDir(dir, WithPromptFS(gOpts.PromptFS), WithPromptNamespace(gOpts.PromptNamespace)); err != nil {
 			return nil, fmt.Errorf("Init: %w", err)
 		}
-	} else if err := loadPromptDirOS(g, gOpts.PromptDir, ""); err != nil {
+	} else if err := loadPromptDirOS(g, gOpts.PromptDir, gOpts.PromptNamespace); err != nil {
 		return nil, fmt.Errorf("Init: %w", err)
 	}
 
@@ -509,22 +600,24 @@ func pluginNames(plugins []Plugin) []string {
 	return names
 }
 
-// RegisterAction registers an [action.Any] created with a New* constructor
-// (such as [NewModel], [NewTool], or [NewFlow]). A Genkit primitive also
-// registers its companion keys (for example, a background model's check and
-// cancel actions). A custom [action.Any] implementation is registered under its
-// descriptor's key.
+// RegisterActions registers one or more [action.Any] values created with New*
+// constructors (such as [NewModel], [NewTool], or [NewFlow]). A Genkit
+// primitive also registers its companion keys (for example, a background
+// model's check and cancel actions). A custom [action.Any] implementation is
+// registered under its descriptor's key.
 //
-// It panics if an action is already registered under the same key, or if
+// It panics if an action is already registered under the same key, or if an
 // action is a custom type that embeds a Genkit primitive: register the
 // primitive itself, or implement [action.Any] without embedding one.
 //
 // Example:
 //
 //	model := genkit.NewModel(...)
-//	genkit.RegisterAction(g, model)
-func RegisterAction(g *Genkit, act action.Any) {
-	registerAction(g, act)
+//	g.RegisterActions(model)
+func (g *Genkit) RegisterActions(acts ...action.Any) {
+	for _, act := range acts {
+		registerAction(g, act)
+	}
 }
 
 // LookupAction returns the action registered with g under key, or nil if
@@ -534,47 +627,47 @@ func RegisterAction(g *Genkit, act action.Any) {
 // by action.KeyFromName(action.TypeAgentSnapshot, agentName).
 //
 // This is the generic, type-agnostic lookup. Prefer a typed accessor
-// ([LookupModel], [LookupPrompt], etc.) when one exists for the kind of
+// ([Genkit.LookupModel], [Genkit.LookupPrompt], etc.) when one exists for the kind of
 // action you need.
-func LookupAction(g *Genkit, key string) action.Any {
+func (g *Genkit) LookupAction(key string) action.Any {
 	return g.reg.lookupAction(key)
 }
 
 // ListActions returns all actions registered with g.
-func ListActions(g *Genkit) []action.Any {
+func (g *Genkit) ListActions() []action.Any {
 	return g.reg.listActions()
 }
 
-// DefineValue records an arbitrary value in the registry under name. Values
+// RegisterValue records an arbitrary value in the registry under name. Values
 // are namespaced by convention with a "/type/name" key so tooling can list
 // them by type (for example, the Dev UI's GET /api/values?type=). It panics if
-// name is already registered; use [DefineValueIfAbsent] for idempotent
-// registration and [LookupValue] or [ListValues] to read values back.
+// name is already registered; use [Genkit.RegisterValueIfAbsent] for idempotent
+// registration and [Genkit.LookupValue] or [Genkit.ListValues] to read values back.
 //
-//	genkit.DefineValue(g, "/catalog/widgets", catalog)
-func DefineValue(g *Genkit, name string, value any) {
+//	g.RegisterValue("/catalog/widgets", catalog)
+func (g *Genkit) RegisterValue(name string, value any) {
 	g.reg.registerValue(name, value)
 }
 
-// DefineValueIfAbsent registers value under name only if nothing is already
+// RegisterValueIfAbsent registers value under name only if nothing is already
 // registered under it in g's own registry, returning true if the value was
-// stored and false if an entry already existed. Unlike [DefineValue] it never
+// stored and false if an entry already existed. Unlike [Genkit.RegisterValue] it never
 // panics on a duplicate, so it is safe for concurrent register-if-absent
 // callers (e.g. plugins seeding a shared resource) racing on the same key.
-func DefineValueIfAbsent(g *Genkit, name string, value any) bool {
+func (g *Genkit) RegisterValueIfAbsent(name string, value any) bool {
 	return g.reg.registerValueIfAbsent(name, value)
 }
 
 // LookupValue returns the value registered with g under name, or nil if none
 // is registered. It checks the current registry then falls back to the parent
 // hierarchy.
-func LookupValue(g *Genkit, name string) any {
+func (g *Genkit) LookupValue(name string) any {
 	return g.reg.lookupValue(name)
 }
 
 // ListValues returns all values registered with g, keyed by their registration
 // name. This includes values from the parent registry hierarchy.
-func ListValues(g *Genkit) map[string]any {
+func (g *Genkit) ListValues() map[string]any {
 	return g.reg.listValues()
 }
 
@@ -587,13 +680,13 @@ func ListValues(g *Genkit) map[string]any {
 //
 // Example:
 //
-//	greetFlow := genkit.DefineFlow(g, "greet",
+//	greetFlow := g.DefineFlow("greet",
 //		func(ctx context.Context, name string) (string, error) {
 //			return fmt.Sprintf("Hello, %s!", name), nil
 //		},
 //	)
 //	result, err := greetFlow.Run(ctx, "World")
-func DefineFlow[In, Out any](g *Genkit, name string, fn func(context.Context, In) (Out, error)) *Flow[In, Out, struct{}] {
+func (g *Genkit) DefineFlow[In, Out any](name string, fn func(context.Context, In) (Out, error)) *Flow[In, Out, struct{}] {
 	f := NewFlow(name, fn)
 	registerAction(g, f)
 	return f
@@ -609,7 +702,7 @@ func DefineFlow[In, Out any](g *Genkit, name string, fn func(context.Context, In
 //
 // Example:
 //
-//	counterFlow := genkit.DefineStreamingFlow(g, "counter",
+//	counterFlow := g.DefineStreamingFlow("counter",
 //		func(ctx context.Context, limit int, sendChunk genkit.StreamCallback[int]) (string, error) {
 //			for i := 1; i <= limit; i++ {
 //				if err := sendChunk(ctx, i); err != nil {
@@ -630,7 +723,7 @@ func DefineFlow[In, Out any](g *Genkit, name string, fn func(context.Context, In
 //			fmt.Println("Chunk:", result.Chunk)
 //		}
 //	}
-func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error)) *Flow[In, Out, Stream] {
+func (g *Genkit) DefineStreamingFlow[In, Out, Stream any](name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error)) *Flow[In, Out, Stream] {
 	f := NewStreamingFlow(name, fn)
 	registerAction(g, f)
 	return f
@@ -640,7 +733,7 @@ func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn func(co
 // flows registered with the Genkit instance `g`.
 // This is useful for introspection or for dynamically exposing flow endpoints,
 // for example, in an HTTP or MCP server.
-func ListFlows(g *Genkit) []AnyFlow {
+func (g *Genkit) ListFlows() []AnyFlow {
 	acts := listActions(g)
 	flows := []AnyFlow{}
 	for _, act := range acts {
@@ -657,7 +750,7 @@ func ListFlows(g *Genkit) []AnyFlow {
 // with the Genkit instance `g`. This is useful for introspection and for
 // exposing tools to external systems like MCP servers. Each tool appears once,
 // sorted by name.
-func ListTools(g *Genkit) []AnyTool {
+func (g *Genkit) ListTools() []AnyTool {
 	tools := []AnyTool{}
 	seen := map[string]bool{}
 	for _, desc := range listActions(g) {
@@ -670,7 +763,7 @@ func ListTools(g *Genkit) []AnyTool {
 			continue
 		}
 		seen[desc.Name] = true
-		if tool := LookupTool(g, desc.Name); tool != nil {
+		if tool := g.LookupTool(desc.Name); tool != nil {
 			tools = append(tools, tool)
 		}
 	}
@@ -688,7 +781,7 @@ func ListTools(g *Genkit) []AnyTool {
 //
 // Example:
 //
-//	echoModel := genkit.DefineModel(g, "custom/echo",
+//	echoModel := g.DefineModel("custom/echo",
 //		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 //		func(ctx context.Context, req *genkit.ModelRequest, cfg any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 //			text := req.Messages[len(req.Messages)-1].Text()
@@ -703,8 +796,7 @@ func ListTools(g *Genkit) []AnyTool {
 //			}, nil
 //		},
 //	)
-func DefineModel[Config any](
-	g *Genkit,
+func (g *Genkit) DefineModel[Config any](
 	name string,
 	opts *ModelOptions,
 	fn ModelFunc[Config],
@@ -716,8 +808,8 @@ func DefineModel[Config any](
 
 // DefineBackgroundModel defines a long-running model, registers it on g along
 // with its check (and optional cancel) actions, and returns the
-// [BackgroundModel]. Callers start operations with [GenerateOperation] and poll
-// them with [CheckModelOperation].
+// [BackgroundModel]. Callers start operations with [Genkit.GenerateOperation] and poll
+// them with [Genkit.CheckOperation].
 //
 // name identifies the model (e.g. "myProvider/videoGen"), startFn initiates an
 // operation, and checkFn returns its updated status. Set
@@ -727,7 +819,7 @@ func DefineModel[Config any](
 //
 // Example:
 //
-//	genkit.DefineBackgroundModel(g, "custom/async",
+//	g.DefineBackgroundModel("custom/async",
 //		&genkit.BackgroundModelOptions{},
 //		func(ctx context.Context, req *genkit.ModelRequest, cfg any) (*genkit.ModelOperation, error) {
 //			return &genkit.ModelOperation{ID: "op-1", Done: false}, nil
@@ -740,8 +832,7 @@ func DefineModel[Config any](
 //			}, nil
 //		},
 //	)
-func DefineBackgroundModel[Config any](
-	g *Genkit,
+func (g *Genkit) DefineBackgroundModel[Config any](
 	name string,
 	opts *BackgroundModelOptions,
 	startFn BackgroundModelFunc[Config],
@@ -761,22 +852,22 @@ func DefineBackgroundModel[Config any](
 // verbs (tool.AttachParts, tool.SendChunk, tool.Fail).
 //
 // For tools that pause generation and resume with typed caller data, use
-// [DefineResumableTool]. For unregistered tools passed directly to [WithTools],
+// [Genkit.DefineResumableTool]. For unregistered tools passed directly to [WithTools],
 // use [NewTool]. See [ToolOption] for available options.
 //
 // Example:
 //
-//	weatherTool := genkit.DefineTool(g, "getWeather", "Fetches the weather for a city",
+//	weatherTool := g.DefineTool("getWeather", "Fetches the weather for a city",
 //		func(ctx context.Context, city string) (string, error) {
 //			return "Sunny, 25°C", nil
 //		},
 //	)
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //		genkit.WithPrompt("What's the weather in Paris?"),
 //		genkit.WithTools(weatherTool),
 //	)
-func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
+func (g *Genkit) DefineTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts ...ToolOption) *Tool[In, Out] {
 	t := NewTool(name, description, fn, opts...)
 	registerAction(g, t)
 	return t
@@ -809,7 +900,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //		Approved bool `json:"approved"`
 //	}
 //
-//	transferMoney := genkit.DefineResumableTool(g, "transferMoney",
+//	transferMoney := g.DefineResumableTool("transferMoney",
 //		"Transfers money to another account.",
 //		func(ctx context.Context, input TransferInput, confirm *Confirmation) (string, error) {
 //			if confirm == nil && input.Amount > 100 {
@@ -822,7 +913,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //		},
 //	)
 //
-//	resp, _ := genkit.Generate(ctx, g,
+//	resp, _ := g.Generate(ctx,
 //		genkit.WithPrompt("Transfer $200 to Alice"),
 //		genkit.WithTools(transferMoney),
 //	)
@@ -835,27 +926,25 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 //		}
 //	}
 //	if len(parts) > 0 {
-//		resp, _ = genkit.Generate(ctx, g,
+//		resp, _ = g.Generate(ctx,
 //			genkit.WithMessages(resp.History()...),
 //			genkit.WithTools(transferMoney),
 //			genkit.WithResume(parts...),
 //		)
 //	}
-func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, fn ResumableToolFunc[In, Out, Res], opts ...ToolOption) *ResumableTool[In, Out, Res] {
+func (g *Genkit) DefineResumableTool[In, Out, Res any](name, description string, fn ResumableToolFunc[In, Out, Res], opts ...ToolOption) *ResumableTool[In, Out, Res] {
 	t := NewResumableTool(name, description, fn, opts...)
 	registerAction(g, t)
 	return t
 }
 
-// DefineMiddleware registers a middleware descriptor on g so it appears in the
-// Dev UI and can be dispatched by name from JSON (for example, .prompt files).
-// Plugins should instead return [NewMiddleware] descriptors from
-// [MiddlewarePlugin.Middlewares].
+// RegisterMiddlewares registers middleware descriptors (created with
+// [NewMiddlewareDesc]) on g so they appear in the Dev UI and can be dispatched
+// by name from JSON (for example, .prompt files). Plugins should instead return
+// [NewMiddlewareDesc] descriptors from [MiddlewarePlugin.Middlewares].
 //
-// prototype supplies the registered name ([Middleware.Name]), the config schema,
-// and any unexported plugin-level state copied into each JSON-dispatched call
-// (see [Middleware]). Pure-Go callers may pass any [Middleware] directly to
-// [WithUse] without registering it, or use [MiddlewareFunc] for inline hooks.
+// Pure-Go callers may pass any [Middleware] directly to [WithUse] without
+// registering it, or use [MiddlewareFunc] for inline hooks.
 //
 // Example:
 //
@@ -874,22 +963,22 @@ func DefineResumableTool[In, Out, Res any](g *Genkit, name, description string, 
 //		}, nil
 //	}
 //
-//	genkit.DefineMiddleware(g, "logs model call latency", Trace{})
-//	resp, err := genkit.Generate(ctx, g,
+//	g.RegisterMiddlewares(genkit.NewMiddlewareDesc(Trace{}, genkit.WithDescription("logs model call latency")))
+//	resp, err := g.Generate(ctx,
 //		genkit.WithPrompt("hello"),
 //		genkit.WithUse(Trace{Label: "debug"}),
 //	)
-func DefineMiddleware[M Middleware](g *Genkit, description string, prototype M) *MiddlewareDesc {
-	d := NewMiddleware(description, prototype)
-	g.reg.registerValue(base.MiddlewareRegistryPrefix+d.Name, d)
-	return d
+func (g *Genkit) RegisterMiddlewares(descs ...*MiddlewareDesc) {
+	for _, d := range descs {
+		g.reg.registerValue(base.MiddlewareRegistryPrefix+d.Name, d)
+	}
 }
 
 // ListPrompts returns the prompts registered with g, defined with
-// [DefinePrompt] or loaded from .prompt files, sorted by name. Like
-// [LookupPrompt], it returns them untyped. This is useful for exposing
+// [Genkit.DefinePrompt] or loaded from .prompt files, sorted by name. Like
+// [Genkit.LookupPrompt], it returns them untyped. This is useful for exposing
 // prompts to external systems like MCP servers.
-func ListPrompts(g *Genkit) []*TextPrompt[any] {
+func (g *Genkit) ListPrompts() []*TextPrompt[any] {
 	var names []string
 	for _, a := range g.reg.listActions() {
 		if desc := a.Desc(); desc.Type == action.TypeExecutablePrompt {
@@ -899,14 +988,14 @@ func ListPrompts(g *Genkit) []*TextPrompt[any] {
 	slices.Sort(names)
 	prompts := make([]*TextPrompt[any], 0, len(names))
 	for _, name := range names {
-		if p := LookupPrompt(g, name); p != nil {
+		if p := g.LookupPrompt(name); p != nil {
 			prompts = append(prompts, p)
 		}
 	}
 	return prompts
 }
 
-// DefineSchema defines a named JSON schema and registers it in the registry.
+// RegisterSchema registers a named JSON schema in the registry.
 //
 // Registered schemas can be referenced by name in prompts (both `.prompt` files
 // and programmatic definitions) to define input or output structures.
@@ -914,7 +1003,7 @@ func ListPrompts(g *Genkit) []*TextPrompt[any] {
 //
 // Example:
 //
-//	genkit.DefineSchema(g, "User", map[string]any{
+//	g.RegisterSchema("User", map[string]any{
 //	    "type": "object",
 //	    "properties": map[string]any{
 //	        "name": map[string]any{"type": "string"},
@@ -923,18 +1012,18 @@ func ListPrompts(g *Genkit) []*TextPrompt[any] {
 //	    "required": []string{"name"}
 //	})
 //
-//	genkit.Generate(ctx, g, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
-func DefineSchema(g *Genkit, name string, schema map[string]any) {
+//	g.Generate(ctx, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
+func (g *Genkit) RegisterSchema(name string, schema map[string]any) {
 	g.reg.registerSchema(name, schema)
 }
 
-// DefineSchemasFor defines named JSON schemas derived from the given values'
-// Go types and registers them, each under its type's name.
+// RegisterSchemasFor registers named JSON schemas derived from the given
+// values' Go types, each under its type's name.
 //
-// This is an alternative to [DefineSchema] for schemas that mirror existing Go
+// This is an alternative to [Genkit.RegisterSchema] for schemas that mirror existing Go
 // types. Applications commonly register several schemas up front for `.prompt`
 // files to reference, so it takes one or many in a single call. It panics if a
-// value is a map, nil, or of an unnamed type; use [DefineSchema] to register a
+// value is a map, nil, or of an unnamed type; use [Genkit.RegisterSchema] to register a
 // raw JSON schema under an explicit name.
 //
 // Example:
@@ -944,16 +1033,16 @@ func DefineSchema(g *Genkit, name string, schema map[string]any) {
 //	    Age int `json:"age"`
 //	}
 //
-//	genkit.DefineSchemasFor(g, User{}, Order{})
+//	g.RegisterSchemasFor(User{}, Order{})
 //
-//	genkit.Generate(ctx, g, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
-func DefineSchemasFor(g *Genkit, values ...any) {
-	defineSchemasFor(g, "genkit.DefineSchemasFor", values...)
+//	g.Generate(ctx, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
+func (g *Genkit) RegisterSchemasFor(values ...any) {
+	registerSchemasFor(g, "Genkit.RegisterSchemasFor", values...)
 }
 
-// defineSchemasFor implements [DefineSchemasFor]; fnName attributes the guard
-// panics to the exported function the caller actually used.
-func defineSchemasFor(g *Genkit, fnName string, values ...any) {
+// registerSchemasFor implements [Genkit.RegisterSchemasFor]; fnName attributes the guard
+// panics to the exported method the caller actually used.
+func registerSchemasFor(g *Genkit, fnName string, values ...any) {
 	for _, v := range values {
 		t := reflect.TypeOf(v)
 		for t != nil && t.Kind() == reflect.Ptr {
@@ -961,20 +1050,20 @@ func defineSchemasFor(g *Genkit, fnName string, values ...any) {
 		}
 		switch {
 		case t != nil && t.Kind() == reflect.Map:
-			panic(fnName + ": got a map; use DefineSchema(name, schema) to register a raw JSON schema")
+			panic(fnName + ": got a map; use RegisterSchema(name, schema) to register a raw JSON schema")
 		case t == nil || t.Name() == "":
-			panic(fnName + ": value must be of a named type; use DefineSchema(name, schema) to name it explicitly")
+			panic(fnName + ": value must be of a named type; use RegisterSchema(name, schema) to name it explicitly")
 		}
 		g.reg.registerSchema(t.Name(), schema.Infer(v))
 	}
 }
 
-// DefineSchemaFor defines a named JSON schema derived from a Go type
-// and registers it under that type's name.
+// RegisterSchemaFor registers a named JSON schema derived from a Go type
+// under that type's name.
 //
-// It is the single-type form of [DefineSchemasFor], for when naming the type is
+// It is the single-type form of [Genkit.RegisterSchemasFor], for when naming the type is
 // more natural than constructing a value of it. Both register the same schema
-// under the same name; prefer [DefineSchemasFor] when registering several.
+// under the same name; prefer [Genkit.RegisterSchemasFor] when registering several.
 //
 // Example:
 //
@@ -983,17 +1072,17 @@ func defineSchemasFor(g *Genkit, fnName string, values ...any) {
 //	    Age int `json:"age"`
 //	}
 //
-//	genkit.DefineSchemaFor[User](g)
+//	g.RegisterSchemaFor[User]()
 //
-//	genkit.Generate(ctx, g, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
-func DefineSchemaFor[T any](g *Genkit) {
+//	g.Generate(ctx, genkit.WithOutputSchemaName("User"), genkit.WithPrompt("What is your name?"))
+func (g *Genkit) RegisterSchemaFor[T any]() {
 	var v T
-	defineSchemasFor(g, "genkit.DefineSchemaFor", v)
+	registerSchemasFor(g, "Genkit.RegisterSchemaFor", v)
 }
 
 // DefineEmbedder defines a custom embedder, registers it on g as an [action.Action]
 // of type [action.TypeEmbedder], and returns the [Embedder]. Embedders convert
-// [Document] inputs into vector embeddings (see [Embed]).
+// [Document] inputs into vector embeddings (see [Genkit.Embed]).
 //
 // name identifies the embedder (e.g. "myProvider/embed-v1") and fn processes
 // an [EmbedRequest] into an [EmbedResponse]. Config is usually inferred from
@@ -1002,7 +1091,7 @@ func DefineSchemaFor[T any](g *Genkit) {
 //
 // Example:
 //
-//	embedder := genkit.DefineEmbedder(g, "custom/embed", nil,
+//	embedder := g.DefineEmbedder("custom/embed", nil,
 //		func(ctx context.Context, req *genkit.EmbedRequest, cfg any) (*genkit.EmbedResponse, error) {
 //			embeddings := make([]*genkit.Embedding, len(req.Input))
 //			for i := range req.Input {
@@ -1011,9 +1100,8 @@ func DefineSchemaFor[T any](g *Genkit) {
 //			return &genkit.EmbedResponse{Embeddings: embeddings}, nil
 //		},
 //	)
-//	resp, err := genkit.Embed(ctx, g, genkit.WithEmbedder(embedder), genkit.WithTextDocs("hello"))
-func DefineEmbedder[Config any](
-	g *Genkit,
+//	resp, err := g.Embed(ctx, genkit.WithEmbedder(embedder), genkit.WithTextDocs("hello"))
+func (g *Genkit) DefineEmbedder[Config any](
 	name string,
 	opts *EmbedderOptions,
 	fn EmbedderFunc[Config],
@@ -1026,7 +1114,7 @@ func DefineEmbedder[Config any](
 // LookupPlugin retrieves a registered [Plugin] by name, or nil if not found.
 // Plugins are registered during [Init] via [WithPlugins]. Type-assert the
 // returned value to access plugin-specific methods.
-func LookupPlugin(g *Genkit, name string) Plugin {
+func (g *Genkit) LookupPlugin(name string) Plugin {
 	return g.reg.lookupPlugin(name)
 }
 
@@ -1056,42 +1144,29 @@ func loadPromptDirOS(g *Genkit, dir, namespace string) error {
 		return nil
 	}
 
-	return LoadPromptDirFromFS(g, os.DirFS(absPath), ".", namespace)
+	return loadPromptDirFS(g, os.DirFS(absPath), ".", namespace)
 }
 
-// DefinePartial registers a reusable Dotprompt partial template under name.
+// RegisterPartial registers a reusable Dotprompt partial template under name.
 // Include it in prompt templates with {{>partialName}}.
 //
 // Example:
 //
-//	genkit.DefinePartial(g, "disclaimer", "Responses may contain mistakes.")
+//	g.RegisterPartial("disclaimer", "Responses may contain mistakes.")
 //	// In a prompt template: "{{>disclaimer}}\nAnswer: {{question}}"
-func DefinePartial(g *Genkit, name string, source string) {
+func (g *Genkit) RegisterPartial(name string, source string) {
 	g.reg.registerPartial(name, source)
 }
 
-// DefineHelper registers a custom Handlebars helper function under name for
+// RegisterHelper registers a custom Handlebars helper function under name for
 // use in Dotprompt templates.
 //
 // Example:
 //
-//	genkit.DefineHelper(g, "uppercase", strings.ToUpper)
+//	g.RegisterHelper("uppercase", strings.ToUpper)
 //	// In a prompt template: {{uppercase name}}
-func DefineHelper(g *Genkit, name string, fn any) {
+func (g *Genkit) RegisterHelper(name string, fn any) {
 	g.reg.registerHelper(name, fn)
-}
-
-// IsDefinedFormat checks if a formatter with the given name is registered in
-// the registry. The name may optionally carry the "/format/" prefix.
-func IsDefinedFormat(g *Genkit, name string) bool {
-	return g.reg.lookupValue("/format/"+formatName(name)) != nil
-}
-
-// formatName normalizes a caller-supplied format name to its bare form. Before
-// custom formats resolved correctly, passing an already-prefixed name was the
-// only way to make one work, so both spellings have to keep resolving.
-func formatName(name string) string {
-	return strings.TrimPrefix(name, "/format/")
 }
 
 // DefineResource defines a static URI resource and registers it with the
@@ -1099,7 +1174,7 @@ func formatName(name string) string {
 // via [NewResourcePart].
 //
 // For resources that match a URI pattern with variables, use
-// [DefineResourceTemplate]. For unregistered resources passed per call via
+// [Genkit.DefineResourceTemplate]. For unregistered resources passed per call via
 // [WithResources], use [NewResource].
 //
 // # Options
@@ -1109,7 +1184,7 @@ func formatName(name string) string {
 //
 // Example:
 //
-//	genkit.DefineResource(g, "company-docs", "file:///docs/handbook.txt",
+//	g.DefineResource("company-docs", "file:///docs/handbook.txt",
 //		func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 //			content, err := os.ReadFile("/docs/handbook.txt")
 //			if err != nil {
@@ -1121,7 +1196,7 @@ func formatName(name string) string {
 //		},
 //		genkit.WithDescription("Company handbook"),
 //	)
-func DefineResource(g *Genkit, name, uri string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+func (g *Genkit) DefineResource(name, uri string, fn ResourceFunc, opts ...ResourceOption) *Resource {
 	res := NewResource(name, uri, fn, opts...)
 	registerAction(g, res)
 	return res
@@ -1136,7 +1211,7 @@ func DefineResource(g *Genkit, name, uri string, fn ResourceFunc, opts ...Resour
 //
 // Example:
 //
-//	genkit.DefineResourceTemplate(g, "user-profile", "user://profile/{id}",
+//	g.DefineResourceTemplate("user-profile", "user://profile/{id}",
 //		func(ctx context.Context, input *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 //			id := input.Variables["id"]
 //			return &genkit.ResourceOutput{
@@ -1145,14 +1220,14 @@ func DefineResource(g *Genkit, name, uri string, fn ResourceFunc, opts ...Resour
 //		},
 //		genkit.WithDescription("Looks up a user profile by ID"),
 //	)
-func DefineResourceTemplate(g *Genkit, name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
+func (g *Genkit) DefineResourceTemplate(name, template string, fn ResourceFunc, opts ...ResourceOption) *Resource {
 	res := NewResourceTemplate(name, template, fn, opts...)
 	registerAction(g, res)
 	return res
 }
 
 // ListResources returns all registered resources, sorted by name.
-func ListResources(g *Genkit) []*Resource {
+func (g *Genkit) ListResources() []*Resource {
 	var names []string
 	for _, act := range g.reg.listActions() {
 		if desc := act.Desc(); desc.Type == action.TypeResource {
@@ -1162,7 +1237,7 @@ func ListResources(g *Genkit) []*Resource {
 	slices.Sort(names)
 	resources := make([]*Resource, 0, len(names))
 	for _, name := range names {
-		if resource := LookupResource(g, name); resource != nil {
+		if resource := g.LookupResource(name); resource != nil {
 			resources = append(resources, resource)
 		}
 	}
@@ -1190,7 +1265,7 @@ func Version() string {
 // initialized.
 type Plugin interface {
 	// Name returns the unique identifier for the plugin, used for registration
-	// and [LookupPlugin].
+	// and [Genkit.LookupPlugin].
 	Name() string
 	// Init initializes the plugin and returns the actions to register. It is
 	// called once during [Init], which fails with any error it returns.
@@ -1250,7 +1325,7 @@ var (
 	// ErrMaxTurnsExceeded means the tool-calling loop hit its turn limit before
 	// the model produced a final response. Raise the limit with WithMaxTurns, or
 	// look for a tool the model keeps retrying. The loop's partial
-	// [ModelResponse] rides alongside this error (see [Generate]).
+	// [ModelResponse] rides alongside this error (see [Genkit.Generate]).
 	ErrMaxTurnsExceeded = status.ErrAborted.Subtype("max turns exceeded")
 
 	// ErrBudgetExceeded means a limit on what the run may consume, such as a
@@ -1264,7 +1339,7 @@ var (
 	// not match its declared schema. The tool's own error is wrapped, so
 	// errors.Is and errors.As still reach it; the status is INTERNAL because a
 	// tool's failure is not a failure of the caller's request. The loop's
-	// partial [ModelResponse] rides alongside this error (see [Generate]).
+	// partial [ModelResponse] rides alongside this error (see [Genkit.Generate]).
 	//
 	// A tool that stopped because the call's context ended is not a tool
 	// failure: that error carries CANCELLED instead, so the partial response
@@ -1292,10 +1367,10 @@ var (
 
 	// ErrGenerationBlocked means the provider refused to generate, which is
 	// usually a safety filter firing. Only the typed helpers report it
-	// ([GenerateData], [GenerateDataStream], [DataPrompt.Execute],
+	// ([Genkit.GenerateData], [Genkit.GenerateDataStream], [DataPrompt.Execute],
 	// [DataPrompt.ExecuteStream]): a refusal cannot produce the value they
 	// promise, so returning a zero value with no error would read as success.
-	// [Generate] still hands the response back unwrapped, so read
+	// [Genkit.Generate] still hands the response back unwrapped, so read
 	// FinishReason there. The status is FAILED_PRECONDITION, matching the
 	// GenerationBlockedError that JS and Python raise on the same event.
 	ErrGenerationBlocked = status.ErrFailedPrecondition.Subtype("generation blocked")

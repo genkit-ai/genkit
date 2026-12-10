@@ -1,6 +1,6 @@
 module github.com/genkit-ai/genkit-go/plugins/postgresql
 
-go 1.25.0
+go 1.27.0
 
 require (
 	cloud.google.com/go/cloudsqlconn v1.17.2

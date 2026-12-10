@@ -342,7 +342,7 @@ func main() {
 
 	// The prompt file names its input and output schemas; the decision type
 	// is registered like any other, and keeps its questions.
-	genkit.DefineSchemasFor(g, TicketRequest{}, Triage{})
+	g.RegisterSchemasFor(TicketRequest{}, Triage{})
 
 	DefineTriage(g)
 	DefineTriageFromPrompt(g)
@@ -354,7 +354,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -368,9 +368,8 @@ func main() {
 // question, which is where context shared by the questions belongs. The
 // route is decided in code from the answers.
 func DefineTriage(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "triageFlow", func(ctx context.Context, input TicketRequest) (TriageResult, error) {
-		decision, resp, err := genkit.GenerateData[Triage](ctx, g,
-			genkit.WithModelName(model),
+	g.DefineFlow("triageFlow", func(ctx context.Context, input TicketRequest) (TriageResult, error) {
+		decision, resp, err := g.GenerateData[Triage](ctx, genkit.WithModelName(model),
 			genkit.WithSystem("The state is a support ticket from a customer of an online store; accountTier is the customer's plan."),
 			genkit.WithPromptParts(genkit.NewDataPart(input)),
 		)
@@ -395,11 +394,11 @@ func triageResult(decision Triage, resp *genkit.ModelResponse) TriageResult {
 // same policy routes them; what moved into the file is the model, the
 // preamble, and how the input becomes the state.
 func DefineTriageFromPrompt(g *genkit.Genkit) {
-	prompt := genkit.LookupDataPrompt[TicketRequest, Triage](g, "triage")
+	prompt := g.LookupDataPrompt[TicketRequest, Triage]("triage")
 	if prompt == nil {
 		log.Fatal("prompts/triage.prompt was not loaded")
 	}
-	genkit.DefineFlow(g, "triagePromptFlow", func(ctx context.Context, input TicketRequest) (TriageResult, error) {
+	g.DefineFlow("triagePromptFlow", func(ctx context.Context, input TicketRequest) (TriageResult, error) {
 		decision, resp, err := prompt.Execute(ctx, input)
 		if err != nil {
 			return TriageResult{}, fmt.Errorf("could not triage: %w", err)
@@ -435,9 +434,8 @@ const (
 // a verdict. A probability near 0.5 is "could not tell", which is exactly
 // the case the review branch exists for.
 func DefineScreen(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "screenFlow", func(ctx context.Context, input ScreenRequest) (ScreenResult, error) {
-		decision, _, err := genkit.GenerateData[Screen](ctx, g,
-			genkit.WithModelName(model),
+	g.DefineFlow("screenFlow", func(ctx context.Context, input ScreenRequest) (ScreenResult, error) {
+		decision, _, err := g.GenerateData[Screen](ctx, genkit.WithModelName(model),
 			genkit.WithPrompt(input.Message),
 		)
 		if err != nil {
@@ -459,7 +457,7 @@ func DefineScreen(g *genkit.Genkit) {
 // a time, and orders the shortlist: passages that pass the floors first, by
 // how directly they answer.
 func DefineRank(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "rankFlow", func(ctx context.Context, input RankRequest) ([]RankedPassage, error) {
+	g.DefineFlow("rankFlow", func(ctx context.Context, input RankRequest) ([]RankedPassage, error) {
 		passages := input.Passages
 		if len(passages) == 0 {
 			passages = defaultPassages
@@ -473,8 +471,7 @@ func DefineRank(g *genkit.Genkit) {
 			wg.Go(func() {
 				inFlight <- struct{}{}
 				defer func() { <-inFlight }()
-				relevance, _, err := genkit.GenerateData[Relevance](ctx, g,
-					genkit.WithModelName(model),
+				relevance, _, err := g.GenerateData[Relevance](ctx, genkit.WithModelName(model),
 					genkit.WithPromptParts(genkit.NewDataPart(map[string]any{"query": input.Query, "passage": passage})),
 				)
 				if err != nil {
@@ -517,9 +514,8 @@ const heavyLine = 1.5
 // milliseconds, and the code picks the model: most queries go to the light one, and the ones that
 // need it go to the heavy one with thinking on.
 func DefineAsk(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "askFlow", func(ctx context.Context, input AskRequest) (AskResult, error) {
-		routing, _, err := genkit.GenerateData[Routing](ctx, g,
-			genkit.WithModelName(model),
+	g.DefineFlow("askFlow", func(ctx context.Context, input AskRequest) (AskResult, error) {
+		routing, _, err := g.GenerateData[Routing](ctx, genkit.WithModelName(model),
 			genkit.WithPrompt(input.Query),
 		)
 		if err != nil {
@@ -529,8 +525,7 @@ func DefineAsk(g *genkit.Genkit) {
 		if routing.Complexity.Score >= heavyLine {
 			answerer = proModel
 		}
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModel(answerer),
+		resp, err := g.Generate(ctx, genkit.WithModel(answerer),
 			genkit.WithPrompt(input.Query),
 		)
 		if err != nil {
@@ -545,9 +540,8 @@ func DefineAsk(g *genkit.Genkit) {
 // the option itself is the text. What it does not give is a probability per
 // option; triageFlow gets that from a Choice field.
 func DefineTeam(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "teamFlow", func(ctx context.Context, input TicketRequest) (Dept, error) {
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithModelName(model),
+	g.DefineFlow("teamFlow", func(ctx context.Context, input TicketRequest) (Dept, error) {
+		resp, err := g.Generate(ctx, genkit.WithModelName(model),
 			genkit.WithSystem("Which team should handle this ticket?"),
 			genkit.WithOutputEnums(Billing, Technical, Sales),
 			genkit.WithPrompt(input.Ticket),
@@ -568,15 +562,14 @@ const toolFloor = 0.7
 // rather than from a type, and the answer comes back as a systemonex.Answer.
 // A "none" option lets the model say no tool fits.
 func DefineToolPick(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "toolFlow", func(ctx context.Context, input ToolRequest) (ToolPick, error) {
+	g.DefineFlow("toolFlow", func(ctx context.Context, input ToolRequest) (ToolPick, error) {
 		options := make([]systemonex.ChoiceOption, 0, len(agentTools)+1)
 		for _, t := range agentTools {
 			options = append(options, systemonex.ChoiceOption{Name: t.name, Criteria: t.description})
 		}
 		options = append(options, systemonex.ChoiceOption{Name: "none", Criteria: "No tool fits; the assistant answers from what it knows"})
 
-		answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
-			genkit.WithModelName(model),
+		answers, _, err := g.GenerateData[map[string]systemonex.Answer](ctx, genkit.WithModelName(model),
 			genkit.WithSystem("The state is a request a user made to an assistant."),
 			genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 				"tool": systemonex.ChoiceQuestion{Instructions: "Which tool does the assistant need to fulfil the request?", Options: options},

@@ -21,7 +21,7 @@ import (
 )
 
 func setup01(g *genkit.Genkit, m *genkit.Model) error {
-	genkit.DefinePrompt[any](g, "s01_vanillaPrompt",
+	g.DefinePrompt[any]("s01_vanillaPrompt",
 		genkit.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer
 questions about the food available on the menu at Walt's Burgers.
@@ -30,7 +30,7 @@ Customer says: {{question}}`),
 		genkit.WithInputType(menuQuestionInput{Question: "What's on the menu?"}),
 	)
 
-	genkit.DefinePrompt[any](g, "s01_staticMenuDotPrompt",
+	g.DefinePrompt[any]("s01_staticMenuDotPrompt",
 		genkit.WithPrompt(`
 You are acting as a helpful AI assistant named "Walt" that can answer
 questions about the food available on the menu at Walt's Burgers.

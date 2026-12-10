@@ -31,7 +31,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
-// A Document is a piece of data that can be embedded (see [Embed]) or passed
+// A Document is a piece of data that can be embedded (see [Genkit.Embed]) or passed
 // as context to a model (see [WithDocs]). It can contain multiple parts and
 // optional metadata.
 type Document struct {
@@ -72,7 +72,7 @@ type Part struct {
 // set the field and leave the metadata map to user and plugin metadata, so
 // the key is not on Metadata in process. A part assembled with the key
 // instead of the field reads as the same state through [Part.IsInterrupt],
-// [InterruptAs] and [ResumableTool.Interrupted], while its field
+// [Part.InterruptAs] and [ResumableTool.Interrupted], while its field
 // stays nil, so read the state through those rather than through the field.
 type ToolInterrupt struct {
 	// Data is the payload the tool interrupted with, e.g. the question it
@@ -87,7 +87,7 @@ type ToolInterrupt struct {
 	// middleware's name (suffixed "#n" when the name repeats in the chain), and
 	// is empty when the tool itself did. A restart answers the stage named
 	// here: the hook reads the payload with
-	// [github.com/genkit-ai/genkit-go/v2/tool.ResumeData] and the tool then runs
+	// [github.com/genkit-ai/genkit-go/v2/tool.ResumeDataAs] and the tool then runs
 	// as a fresh call, while [ResumableTool.Interrupted] claims only
 	// the tool's own interrupts. Carried on the wire as "interruptedBy".
 	RaisedBy string

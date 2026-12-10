@@ -969,7 +969,7 @@ func (bananaHandler) Config() ModelOutputConfig {
 
 func TestDefineFormatsCustom(t *testing.T) {
 	r := childRegistry(t)
-	DefineFormats(r, bananaFormatter{})
+	r.RegisterFormatters(bananaFormatter{})
 
 	t.Run("resolves a custom format by its name", func(t *testing.T) {
 		formatter, err := resolveFormat(r, nil, "banana")
@@ -982,8 +982,7 @@ func TestDefineFormatsCustom(t *testing.T) {
 	})
 
 	t.Run("generates with a custom format", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(echoModel),
+		res, err := r.Generate(context.Background(), WithModel(echoModel),
 			WithPrompt("generate bananas"),
 			WithOutputFormat("banana"),
 		)
@@ -1193,8 +1192,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 	})
 
 	t.Run("native constrained mode sends schema to model", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(formatModel),
+		res, err := r.Generate(context.Background(), WithModel(formatModel),
 			WithPrompt("generate json"),
 			WithOutputType(FooBar{}),
 		)
@@ -1214,8 +1212,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 	})
 
 	t.Run("simulated constrained mode injects instructions", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(formatModel),
+		res, err := r.Generate(context.Background(), WithModel(formatModel),
 			WithPrompt("generate json"),
 			WithOutputType(FooBar{}),
 			WithCustomConstrainedOutput(),
@@ -1245,8 +1242,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 	})
 
 	t.Run("empty output instructions disables injection", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(formatModel),
+		res, err := r.Generate(context.Background(), WithModel(formatModel),
 			WithPrompt("generate json"),
 			WithOutputType(FooBar{}),
 			WithOutputInstructions(""),
@@ -1270,8 +1266,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 	t.Run("custom output instructions are used", func(t *testing.T) {
 		customInstructions := "Please respond with valid JSON matching the schema"
 
-		res, err := Generate(context.Background(), r,
-			WithModel(formatModel),
+		res, err := r.Generate(context.Background(), WithModel(formatModel),
 			WithPrompt("generate json"),
 			WithOutputType(FooBar{}),
 			WithOutputInstructions(customInstructions),
@@ -1294,8 +1289,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 	})
 
 	t.Run("parsed output is available", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(formatModel),
+		res, err := r.Generate(context.Background(), WithModel(formatModel),
 			WithPrompt("generate json"),
 			WithOutputType(FooBar{}),
 		)
@@ -1303,8 +1297,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		var output FooBar
-		err = res.Output(&output)
+		output, err := res.OutputAs[FooBar]()
 		if err != nil {
 			t.Fatalf("Output() error = %v", err)
 		}
@@ -1315,8 +1308,7 @@ func TestConstrainedGenerateWithFormats(t *testing.T) {
 	})
 
 	t.Run("the message keeps the model's text", func(t *testing.T) {
-		res, err := Generate(context.Background(), r,
-			WithModel(formatModel),
+		res, err := r.Generate(context.Background(), WithModel(formatModel),
 			WithPrompt("generate json"),
 			WithOutputType(FooBar{}),
 		)

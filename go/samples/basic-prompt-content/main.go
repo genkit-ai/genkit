@@ -134,7 +134,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -148,8 +148,8 @@ func main() {
 func DefineSupportAnswer(g *genkit.Genkit) {
 	// The type parameter is the input type, so every content function and
 	// every Execute call works with a SupportRequest.
-	supportPrompt := genkit.DefinePrompt[SupportRequest](
-		g, "support",
+	supportPrompt := g.DefinePrompt[SupportRequest](
+		"support",
 		genkit.WithModel(model),
 
 		// WithInputType supplies the defaults for a run with no input.
@@ -213,7 +213,7 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 		}),
 	)
 
-	genkit.DefineStreamingFlow(g, "supportFlow",
+	g.DefineStreamingFlow("supportFlow",
 		func(ctx context.Context, ticket SupportTicket, sendChunk genkit.StreamCallback[string]) (string, error) {
 			answer, _, err := supportPrompt.Execute(ctx, ticket.Request,
 
@@ -240,8 +240,8 @@ func DefineSupportAnswer(g *genkit.Genkit) {
 // only values vary, so one multi-turn template carries a worked example and
 // marks where the real conversation goes.
 func DefineTriage(g *genkit.Genkit) {
-	triagePrompt := genkit.DefineDataPrompt[SupportRequest, Triage](
-		g, "triage",
+	triagePrompt := g.DefineDataPrompt[SupportRequest, Triage](
+		"triage",
 		genkit.WithModel(model),
 
 		// System and user text are compiled against the input, so they can
@@ -260,7 +260,7 @@ func DefineTriage(g *genkit.Genkit) {
 		genkit.WithPrompt("{{question}}"),
 	)
 
-	genkit.DefineFlow(g, "triageFlow",
+	g.DefineFlow("triageFlow",
 		func(ctx context.Context, ticket SupportTicket) (Triage, error) {
 			triage, _, err := triagePrompt.Execute(ctx, ticket.Request,
 				genkit.WithMessages(toMessages(ticket.History)...))

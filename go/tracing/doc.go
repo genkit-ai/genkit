@@ -37,7 +37,7 @@ Use [genkit.Run] within flows to create traced sub-steps:
 			return result, err
 		},
 	)
-	genkit.RegisterAction(g, flow)
+	g.RegisterActions(flow)
 
 # OpenTelemetry Integration
 

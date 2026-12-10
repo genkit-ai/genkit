@@ -147,7 +147,7 @@ func (p *pathLocks) lock(path string) func() {
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithModel(m),
 //	    genkit.WithPrompt("summarise docs/ and save the summary to out.md"),
 //	    genkit.WithUse(&middleware.Filesystem{

@@ -39,7 +39,7 @@ import (
 //
 // Usage:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithModel(thirdPartyModel),
 //	    genkit.WithTools(screenshotTool),
 //	    genkit.WithUse(&middleware.FoldToolResponseContent{}),

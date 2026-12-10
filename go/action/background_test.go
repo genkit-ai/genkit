@@ -73,7 +73,7 @@ func TestBackgroundActionLifecycle(t *testing.T) {
 			action.KeyFromName(action.TypeCheckOperation, "test/full/check"),
 			action.KeyFromName(action.TypeCancelOperation, "test/full/cancel"),
 		} {
-			if genkit.LookupAction(r, key) == nil {
+			if r.LookupAction(key) == nil {
 				t.Errorf("action %q not registered", key)
 			}
 		}
@@ -110,7 +110,7 @@ func TestBackgroundActionLifecycle(t *testing.T) {
 		if ba.SupportsCancel() {
 			t.Error("SupportsCancel() = true, want false")
 		}
-		if genkit.LookupAction(r, action.KeyFromName(action.TypeCancelOperation, "test/nocancel/cancel")) != nil {
+		if r.LookupAction(action.KeyFromName(action.TypeCancelOperation, "test/nocancel/cancel")) != nil {
 			t.Error("cancel action should not be registered")
 		}
 		op, err := ba.Start(context.Background(), "input")
@@ -145,7 +145,7 @@ func TestBackgroundActionLifecycle(t *testing.T) {
 	})
 }
 
-func TestLookupBackgroundActionAndCheckOperation(t *testing.T) {
+func TestCheckOperation(t *testing.T) {
 	r := genkit.MustInit(context.Background())
 	ba := defineBackgroundAction(r, "test/checkop", action.TypeCustom, nil,
 		func(ctx context.Context, input string) (*action.Operation[string], error) {
@@ -159,29 +159,15 @@ func TestLookupBackgroundActionAndCheckOperation(t *testing.T) {
 	nonBg := action.New(action.TypeCustom, "test/plain", nil, func(ctx context.Context, in string) (string, error) {
 		return in, nil
 	})
-	genkit.RegisterAction(r, nonBg)
-
-	found := genkit.LookupBackgroundAction[string, string](r, action.KeyFromName(action.TypeCustom, "test/checkop"))
-	if found == nil || found.Name() != "test/checkop" {
-		t.Fatalf("genkit.LookupBackgroundAction = %v, want test/checkop", found)
-	}
-	if missing := genkit.LookupBackgroundAction[string, string](r, action.KeyFromName(action.TypeCustom, "test/nonexistent")); missing != nil {
-		t.Errorf("genkit.LookupBackgroundAction(missing) = %v, want nil", missing)
-	}
-	if wrongKind := genkit.LookupBackgroundAction[string, string](r, nonBg.Desc().Key); wrongKind != nil {
-		t.Errorf("genkit.LookupBackgroundAction(non-background) = %v, want nil", wrongKind)
-	}
-	if wrongType := genkit.LookupBackgroundAction[int, string](r, ba.Desc().Key); wrongType != nil {
-		t.Errorf("genkit.LookupBackgroundAction(mismatched type) = %v, want nil", wrongType)
-	}
+	r.RegisterActions(nonBg)
 
 	op, err := ba.Start(context.Background(), "input")
 	if err != nil {
 		t.Fatalf("Start error: %v", err)
 	}
-	checked, err := genkit.CheckOperation[string, string](context.Background(), r, op)
+	checked, err := r.CheckOperation(context.Background(), op)
 	if err != nil {
-		t.Fatalf("genkit.CheckOperation error: %v", err)
+		t.Fatalf("CheckOperation error: %v", err)
 	}
 	if !checked.Done || checked.Output != "checked" {
 		t.Errorf("unexpected checked op: %+v", checked)
@@ -197,16 +183,23 @@ func TestLookupBackgroundActionAndCheckOperation(t *testing.T) {
 		{"non-background action", &action.Operation[string]{ID: "op-1", Action: nonBg.Desc().Key}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := genkit.CheckOperation[string, string](context.Background(), r, tc.op); !errors.Is(err, status.ErrInvalidArgument) {
-				t.Errorf("genkit.CheckOperation(%s) error = %v, want %v", tc.name, err, status.ErrInvalidArgument)
+			if _, err := r.CheckOperation(context.Background(), tc.op); !errors.Is(err, status.ErrInvalidArgument) {
+				t.Errorf("CheckOperation(%s) error = %v, want %v", tc.name, err, status.ErrInvalidArgument)
 			}
 		})
 	}
+
+	t.Run("mismatched output type", func(t *testing.T) {
+		wrongOut := &action.Operation[int]{ID: op.ID, Action: ba.Desc().Key}
+		if _, err := r.CheckOperation(context.Background(), wrongOut); !errors.Is(err, status.ErrInvalidArgument) {
+			t.Errorf("CheckOperation(mismatched output type) error = %v, want %v", err, status.ErrInvalidArgument)
+		}
+	})
 }
 
 func defineBackgroundAction[In, Out any](r *genkit.Genkit, name string, atype action.Type, metadata map[string]any, startFn action.StartOpFunc[In, Out], checkFn action.CheckOpFunc[Out], cancelFn action.CancelOpFunc[Out]) *action.Background[In, Out] {
 	a := newBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
-	genkit.RegisterAction(r, a)
+	r.RegisterActions(a)
 	return a
 }
 

@@ -148,37 +148,37 @@ func TestAttachParts_Concurrent(t *testing.T) {
 	}
 }
 
-func TestOriginalInput_RoundTrip(t *testing.T) {
+func TestOriginalInputAs_RoundTrip(t *testing.T) {
 	type in struct {
 		City string `json:"city"`
 	}
 	ctx := base.ToolOriginalInputKey.NewContext(context.Background(), map[string]any{"city": "Paris"})
-	got, ok := OriginalInput[in](ctx)
+	got, ok := OriginalInputAs[in](ctx)
 	if !ok || got.City != "Paris" {
-		t.Errorf("OriginalInput = %+v, %v; want {Paris}, true", got, ok)
+		t.Errorf("OriginalInputAs = %+v, %v; want {Paris}, true", got, ok)
 	}
-	if _, ok := OriginalInput[in](context.Background()); ok {
-		t.Error("OriginalInput without a stored value must report ok=false")
+	if _, ok := OriginalInputAs[in](context.Background()); ok {
+		t.Error("OriginalInputAs without a stored value must report ok=false")
 	}
 }
 
-func TestResumeData_RoundTrip(t *testing.T) {
+func TestResumeDataAs_RoundTrip(t *testing.T) {
 	type confirmation struct {
 		Approved bool `json:"approved"`
 	}
 	ctx := base.ToolResumeKey.NewContext(context.Background(), map[string]any{"approved": true})
-	got, ok := ResumeData[confirmation](ctx)
+	got, ok := ResumeDataAs[confirmation](ctx)
 	if !ok || !got.Approved {
-		t.Errorf("ResumeData = %+v, %v; want {true}, true", got, ok)
+		t.Errorf("ResumeDataAs = %+v, %v; want {true}, true", got, ok)
 	}
 	// A bare restart carries an empty payload: the call is still a resumption,
 	// and the data decodes to the zero value.
 	bare := base.ToolResumeKey.NewContext(context.Background(), map[string]any{})
-	if got, ok := ResumeData[confirmation](bare); !ok || got.Approved {
-		t.Errorf("ResumeData on a bare restart = %+v, %v; want {false}, true", got, ok)
+	if got, ok := ResumeDataAs[confirmation](bare); !ok || got.Approved {
+		t.Errorf("ResumeDataAs on a bare restart = %+v, %v; want {false}, true", got, ok)
 	}
-	if _, ok := ResumeData[confirmation](context.Background()); ok {
-		t.Error("ResumeData outside a resumed call must report ok=false")
+	if _, ok := ResumeDataAs[confirmation](context.Background()); ok {
+		t.Error("ResumeDataAs outside a resumed call must report ok=false")
 	}
 }
 

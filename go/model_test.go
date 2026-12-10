@@ -587,7 +587,7 @@ func TestModelActionFillsTheCallersRequest(t *testing.T) {
 		return &ModelResponse{Message: NewModelTextMessage("hi")}, nil
 	})
 	registerAction(r, m)
-	resp, err := Generate(t.Context(), r, WithModel(m), WithSystem("Be brief."), WithPrompt("hello"))
+	resp, err := r.Generate(t.Context(), WithModel(m), WithSystem("Be brief."), WithPrompt("hello"))
 	if err != nil {
 		t.Fatal(err)
 	}

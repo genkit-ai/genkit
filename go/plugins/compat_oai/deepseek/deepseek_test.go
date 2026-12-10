@@ -158,7 +158,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	}
 
 	for _, modelID := range []string{"deepseek-v4-flash", "deepseek-v4-pro"} {
-		model := genkit.LookupModel(g, "deepseek/"+modelID)
+		model := g.LookupModel("deepseek/" + modelID)
 		if model == nil {
 			t.Errorf("LookupModel(%q) = nil", modelID)
 			continue
@@ -185,7 +185,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 	// reasoning_effort DeepSeek reads.
 	config := map[string]any{"reasoningEffort": "max", "thinking": map[string]any{"type": "enabled"}}
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Say hi."), genkit.WithConfig(config))
+		resp, err := g.Generate(ctx, genkit.WithPrompt("Say hi."), genkit.WithConfig(config))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
 		}
@@ -199,8 +199,7 @@ func TestPluginRegistersModelsAndHandlesReasoning(t *testing.T) {
 
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithPrompt("Say hi, streamed."),
+		resp, err := g.Generate(ctx, genkit.WithPrompt("Say hi, streamed."),
 			genkit.WithConfig(config),
 			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
 				reasoning.WriteString(chunk.Reasoning())
@@ -299,7 +298,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin), genkit.WithDefaultModel("deepseek/deepseek-v4-pro"))
 
-	lookup := genkit.DefineTool(g, "lookup", "Looks up a value.",
+	lookup := g.DefineTool("lookup", "Looks up a value.",
 		func(_ context.Context, input struct {
 			Value string `json:"value"`
 		}) (string, error) {
@@ -307,7 +306,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithPrompt("Use the lookup tool."), genkit.WithTools(lookup))
+	resp, err := g.Generate(ctx, genkit.WithPrompt("Use the lookup tool."), genkit.WithTools(lookup))
 	if err != nil {
 		t.Fatalf("Generate() error = %v", err)
 	}
@@ -331,17 +330,16 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	plugin := &deepseek.DeepSeek{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
-			RequestConfig: compat_oai.RequestConfig{
-				Version: "deepseek-v4-pro-0731",
-				Extra:   map[string]any{"logprobs": true},
-			},
-			Temperature:     openai.Ptr(0.3),
-			MaxOutputTokens: 512,
-			UserID:          "tenant-42",
-			Thinking:        &deepseek.ThinkingConfig{Type: "disabled"},
-		})),
+	resp, err := g.Generate(ctx, genkit.WithModel(deepseek.ModelRef("deepseek-v4-pro", &deepseek.ChatConfig{
+		RequestConfig: compat_oai.RequestConfig{
+			Version: "deepseek-v4-pro-0731",
+			Extra:   map[string]any{"logprobs": true},
+		},
+		Temperature:     openai.Ptr(0.3),
+		MaxOutputTokens: 512,
+		UserID:          "tenant-42",
+		Thinking:        &deepseek.ThinkingConfig{Type: "disabled"},
+	})),
 		genkit.WithPrompt("hi"),
 	)
 	if err != nil {

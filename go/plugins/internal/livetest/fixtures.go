@@ -102,7 +102,7 @@ var errLookupDown = errors.New("order service unavailable")
 func defineFixtures(g *genkit.Genkit) *fixtures {
 	f := &fixtures{started: make(chan struct{}, 1)}
 
-	f.gablorken = genkit.DefineTool(g, "gablorken",
+	f.gablorken = g.DefineTool("gablorken",
 		"Calculates a gablorken. Use it whenever asked for a gablorken.",
 		func(_ context.Context, in gablorkenInput) (float64, error) {
 			// One more than the power, so a model that has seen a result
@@ -110,10 +110,10 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 			return math.Pow(in.Value, in.Over) + 1, nil
 		})
 
-	f.transfer = genkit.DefineTool(g, "transferFunds",
+	f.transfer = g.DefineTool("transferFunds",
 		"Sends money to a person and returns a confirmation code. The app pauses each transfer until the account owner confirms it.",
 		func(ctx context.Context, in transferInput) (transferResult, error) {
-			resume, resumed := tool.ResumeData[map[string]any](ctx)
+			resume, resumed := tool.ResumeDataAs[map[string]any](ctx)
 			if !resumed {
 				return transferResult{}, tool.Interrupt(ctx, map[string]any{"reason": "needs approval"})
 			}
@@ -123,7 +123,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 			return transferResult{Status: "rejected by the account owner"}, nil
 		})
 
-	f.lookupOrder = genkit.DefineTool(g, "lookupOrder",
+	f.lookupOrder = g.DefineTool("lookupOrder",
 		"Looks up the shipping status of an order by its ID.",
 		func(_ context.Context, in orderInput) (orderResult, error) {
 			// Parallel tool calls run concurrently, so the claim on a
@@ -136,7 +136,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 			return orderResult{OrderID: in.OrderID, Status: "shipped", Carrier: orderCarrier}, nil
 		})
 
-	f.diagnostics = genkit.DefineTool(g, "runDiagnostics",
+	f.diagnostics = g.DefineTool("runDiagnostics",
 		"Runs a diagnostic scan on a target system and returns its report.",
 		func(tc context.Context, _ diagnosticsInput) (string, error) {
 			if !f.holdDiagnostics.Load() {
@@ -154,7 +154,7 @@ func defineFixtures(g *genkit.Genkit) *fixtures {
 			}
 		})
 
-	f.swatch = genkit.DefineTool(g, "fetchSwatch",
+	f.swatch = g.DefineTool("fetchSwatch",
 		"Fetches the color swatch with the given name as an image.",
 		func(ctx context.Context, _ swatchInput) (map[string]any, error) {
 			tool.AttachParts(ctx, genkit.NewMediaPart("image/png", RedImage))

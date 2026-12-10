@@ -74,7 +74,7 @@ type ToolsetFunc = func(ctx context.Context) ([]AnyTool, error)
 // with that generation's context, rather than when the generation is
 // configured. Pass it to [WithTools] like a single tool:
 //
-//	genkit.Generate(ctx, g, genkit.WithPrompt("..."), genkit.WithTools(files, search))
+//	g.Generate(ctx, genkit.WithPrompt("..."), genkit.WithTools(files, search))
 //
 // A toolset suits tools that come from somewhere else and can change: the
 // tools of an MCP server, or registered tools chosen for the user who makes
@@ -83,7 +83,7 @@ type ToolsetFunc = func(ctx context.Context) ([]AnyTool, error)
 // registered tool.
 //
 // A prompt defined with a toolset executes with it, also from the handle
-// [LookupPrompt] returns. A request that names its tools, such as the one the
+// [Genkit.LookupPrompt] returns. A request that names its tools, such as the one the
 // Developer UI sends when it runs a prompt, cannot reach a toolset, which has
 // no registered name: for that, register the tools, as the MCP plugin does.
 //
@@ -175,7 +175,7 @@ func newResumableToolHandle[In, Out, Res any](act action.Any, reg *registry) *Re
 
 // Tool is the tool type [NewTool] returns: a [ResumableTool]
 // whose resume payload is an untyped map, which the tool reads with
-// [github.com/genkit-ai/genkit-go/v2/tool.ResumeData]. Every method of
+// [github.com/genkit-ai/genkit-go/v2/tool.ResumeDataAs]. Every method of
 // [ResumableTool] is available on it, with [InterruptedCall.Restart]
 // taking a map[string]any.
 type Tool[In, Out any] = ResumableTool[In, Out, map[string]any]
@@ -188,8 +188,8 @@ var (
 )
 
 // AnyTool is the type-erased view of a tool: what a model can call, what
-// [Generate] accepts through [WithTools] and [Hooks.Tools], and what
-// [LookupTool] finds by name. [Tool] and [ResumableTool] are generic, so a
+// [Genkit.Generate] accepts through [WithTools] and [Hooks.Tools], and what
+// [Genkit.LookupTool] finds by name. [Tool] and [ResumableTool] are generic, so a
 // list of tools with different input and output types holds them as AnyTool.
 // The result of every constructor satisfies it.
 //
@@ -207,7 +207,7 @@ type AnyTool interface {
 	RunRawMultipart(ctx context.Context, input any) (*MultipartToolResponse, error)
 	// registerTool registers the tool with the given registry. Generation uses it
 	// to make a tool passed to [WithTools] or [Hooks.Tools] reachable for the
-	// call; a tool from [LookupTool] is registered already.
+	// call; a tool from [Genkit.LookupTool] is registered already.
 	registerTool(g *Genkit)
 	// toolAction returns the underlying action, so generation can tell when a
 	// toolset returns a tool that is already registered.
@@ -216,7 +216,7 @@ type AnyTool interface {
 
 // IsInterruptError reports whether err is an interrupt raised by a tool
 // call (see [github.com/genkit-ai/genkit-go/v2/tool.Interrupt]). It is for
-// code that runs a tool outside of [Generate], such as a WrapTool hook or a
+// code that runs a tool outside of [Genkit.Generate], such as a WrapTool hook or a
 // transport; inside the loop, interrupts surface through
 // [ModelResponse.Interrupts]. Use [InterruptErrorAs] to decode the interrupt
 // payload.
@@ -227,8 +227,8 @@ func IsInterruptError(err error) bool {
 
 // InterruptErrorAs extracts and decodes the payload of an interrupt error
 // raised by [github.com/genkit-ai/genkit-go/v2/tool.Interrupt] into T. It is
-// the error counterpart to [InterruptAs] for code that runs a tool outside of
-// [Generate], such as a WrapTool hook or unit test. Returns the zero value and
+// the error counterpart to [Part.InterruptAs] for code that runs a tool outside of
+// [Genkit.Generate], such as a WrapTool hook or unit test. Returns the zero value and
 // false if err is not an interrupt, the interrupt carries no data, or the data
 // does not decode into T.
 func InterruptErrorAs[T any](err error) (T, bool) {
@@ -255,9 +255,9 @@ func InterruptErrorAs[T any](err error) (T, bool) {
 // carries no data, or the data does not decode into T.
 //
 //	for _, part := range resp.Interrupts() {
-//		reason, ok := genkit.InterruptAs[TransferInterrupt](part)
+//		reason, ok := part.InterruptAs[TransferInterrupt]()
 //	}
-func InterruptAs[T any](p *Part) (T, bool) {
+func (p *Part) InterruptAs[T any]() (T, bool) {
 	var zero T
 	it := p.interruptState()
 	if it == nil || it.Resolved || it.Data == nil {
@@ -322,7 +322,7 @@ func requireObjectTypeParam[T any](ctor, name, what string) {
 	}
 }
 
-// NewTool creates a new [Tool]. It can be passed directly to [Generate].
+// NewTool creates a new [Tool]. It can be passed directly to [Genkit.Generate].
 // The options it accepts are listed on [ToolOption]. Inside the function,
 // [github.com/genkit-ai/genkit-go/v2/tool.AttachParts] adds content parts (e.g.
 // media) to the response and
@@ -337,7 +337,7 @@ func NewTool[In, Out any](name, description string, fn ToolFunc[In, Out], opts .
 
 // NewResumableTool creates a new unregistered [ResumableTool]: a
 // tool that can pause generation to ask the caller something and resume with
-// the caller's answer, typed as Res. It can be passed directly to [Generate],
+// the caller's answer, typed as Res. It can be passed directly to [Genkit.Generate],
 // which registers it for the duration of the call.
 // The options it accepts are listed on [ToolOption].
 //
@@ -744,7 +744,7 @@ func (e *toolCallError) Unwrap() error { return e.err }
 // Since the types are not known at lookup time, it returns a type-erased tool;
 // an interrupt it raised is resolved on the part, with [Part.ToToolRestart] and
 // [Part.ToToolResponse].
-func LookupTool(g *Genkit, name string) AnyTool {
+func (g *Genkit) LookupTool(name string) AnyTool {
 	if name == "" {
 		return nil
 	}
@@ -780,7 +780,7 @@ func LookupTool(g *Genkit, name string) AnyTool {
 // JSON object, so nothing here can fail: each verb returns the part that
 // resumes generation through [WithResume].
 //
-// Read the data the stage sent when it paused, if any, with [InterruptAs] on
+// Read the data the stage sent when it paused, if any, with [Part.InterruptAs] on
 // Part.
 type InterruptedCall[In, Out, Res any] struct {
 	// Part is the interrupted tool request, as received.
@@ -888,7 +888,7 @@ func isStageOf(stage, name string) bool {
 
 // Restart returns the part that re-executes the tool with resume delivered to
 // the stage that paused it: the tool's resume parameter, or, for a hold, the WrapTool hook that raised it, which reads it with
-// [github.com/genkit-ai/genkit-go/v2/tool.ResumeData] before the tool runs as
+// [github.com/genkit-ai/genkit-go/v2/tool.ResumeDataAs] before the tool runs as
 // a fresh call. A nil map is a bare restart: the part carries the
 // bare marker and the tool re-executes with an empty payload, so restarting
 // is itself the approval for a tool that keys on the presence of a resume. A
@@ -905,7 +905,7 @@ func (c *InterruptedCall[In, Out, Res]) Restart(resume Res) *Part {
 // by input, for a person who revised the request before approving it. The tool
 // re-executes with the new input, whatever its value (a nil pointer or map is
 // sent as JSON null), and the original stays on [ToolRestart.OriginalInput],
-// where [github.com/genkit-ai/genkit-go/v2/tool.OriginalInput] reads it.
+// where [github.com/genkit-ai/genkit-go/v2/tool.OriginalInputAs] reads it.
 func (c *InterruptedCall[In, Out, Res]) RestartWithInput(input In, resume Res) *Part {
 	return buildRestartPart(c.Part, resume, input, true)
 }
@@ -929,7 +929,7 @@ func (c *InterruptedCall[In, Out, Res]) Respond(output Out) *Part {
 // reads it by its JSON shape, validated against its
 // resume schema (see [ResumableTool.Definition]), unless it is
 // already a value of that type; or the WrapTool hook that held the
-// call, which reads it with [github.com/genkit-ai/genkit-go/v2/tool.ResumeData],
+// call, which reads it with [github.com/genkit-ai/genkit-go/v2/tool.ResumeDataAs],
 // after which the tool runs as a fresh call. It must serialize to a JSON object
 // (a struct or a map). nil is a bare restart, an empty object. For the tool's
 // own interrupt, restarting is itself the approval when the tool keys on the
@@ -1068,7 +1068,7 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 				if err := add(name); err != nil {
 					return nil, nil, err
 				}
-				if existing := LookupTool(g, name); existing != nil {
+				if existing := g.LookupTool(name); existing != nil {
 					if existing.toolAction() == tool.toolAction() {
 						continue
 					}
@@ -1083,7 +1083,7 @@ func resolveUniqueTools(ctx context.Context, g *Genkit, toolRefs []ToolArg) (too
 		if err := add(name); err != nil {
 			return nil, nil, err
 		}
-		if LookupTool(g, name) == nil {
+		if g.LookupTool(name) == nil {
 			if tool, ok := toolRef.(AnyTool); ok {
 				newTools = append(newTools, tool)
 			}

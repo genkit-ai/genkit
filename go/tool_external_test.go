@@ -62,7 +62,7 @@ func newToolTestRegistry(t *testing.T) *genkit.Genkit {
 // genkit.DefineModel fuses for an application.
 func defineTestModel(reg *genkit.Genkit, name string, opts *genkit.ModelOptions, fn untypedModelFunc) *genkit.Model {
 	m := genkit.NewModel(name, opts, withAnyConfig(fn))
-	genkit.RegisterAction(reg, m)
+	reg.RegisterActions(m)
 	return m
 }
 
@@ -70,7 +70,7 @@ func defineTestModel(reg *genkit.Genkit, name string, opts *genkit.ModelOptions,
 // genkit.DefineTool fuses for an application.
 func defineTestTool[In, Out any](reg *genkit.Genkit, name, description string, fn genkit.ToolFunc[In, Out]) *genkit.Tool[In, Out] {
 	tl := genkit.NewTool(name, description, fn)
-	genkit.RegisterAction(reg, tl)
+	reg.RegisterActions(tl)
 	return tl
 }
 
@@ -78,7 +78,7 @@ func defineTestTool[In, Out any](reg *genkit.Genkit, name, description string, f
 // two steps genkit.DefineResumableTool fuses for an application.
 func defineTestResumableTool[In, Out, Res any](reg *genkit.Genkit, name, description string, fn genkit.ResumableToolFunc[In, Out, Res], opts ...genkit.ToolOption) *genkit.ResumableTool[In, Out, Res] {
 	tl := genkit.NewResumableTool(name, description, fn, opts...)
-	genkit.RegisterAction(reg, tl)
+	reg.RegisterActions(tl)
 	return tl
 }
 
@@ -167,7 +167,7 @@ func progressChunk(text string) *genkit.ModelResponseChunk {
 func toolTexts(t *testing.T, reg *genkit.Genkit, opts ...genkit.GenerateOption) []string {
 	t.Helper()
 	var texts []string
-	for val, err := range genkit.GenerateStream(context.Background(), reg, opts...) {
+	for val, err := range reg.GenerateStream(context.Background(), opts...) {
 		if err != nil {
 			t.Fatalf("GenerateStream: %v", err)
 		}
@@ -236,7 +236,7 @@ func singleInterrupt(t *testing.T, resp *genkit.ModelResponse) *genkit.Part {
 
 // TestTool_InterruptAndResumeData covers the verbs from a tool with no resume
 // type: it interrupts with tool.Interrupt and, when restarted, reads the typed
-// answer with tool.ResumeData off its context.
+// answer with tool.ResumeDataAs off its context.
 func TestTool_InterruptAndResumeData(t *testing.T) {
 	reg := newToolTestRegistry(t)
 	defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{
@@ -249,7 +249,7 @@ func TestTool_InterruptAndResumeData(t *testing.T) {
 	)
 	gate := defineTestTool(reg, "gate", "interrupts once, then reads its resume data",
 		func(ctx context.Context, in transferIn) (string, error) {
-			res, ok := tool.ResumeData[confirmation](ctx)
+			res, ok := tool.ResumeDataAs[confirmation](ctx)
 			if !ok {
 				return "", tool.Interrupt(ctx, transferInterrupt{Reason: "confirm", Amount: in.Amount})
 			}
@@ -257,18 +257,16 @@ func TestTool_InterruptAndResumeData(t *testing.T) {
 			return "ok", nil
 		})
 
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(gate))
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(gate))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	interrupt := singleInterrupt(t, resp)
-	meta, ok := genkit.InterruptAs[transferInterrupt](interrupt)
+	meta, ok := interrupt.InterruptAs[transferInterrupt]()
 	if !ok || meta.Reason != "confirm" || meta.Amount != 200 {
 		t.Fatalf("InterruptAs = %+v, %v; want the typed interrupt data", meta, ok)
 	}
-	resp, err = genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
+	resp, err = reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
 		genkit.WithTools(gate), genkit.WithResume(approve(t, gate, interrupt)))
 	if err != nil {
 		t.Fatalf("resume: %v", err)
@@ -277,7 +275,7 @@ func TestTool_InterruptAndResumeData(t *testing.T) {
 		t.Errorf("final text = %q, want %q", got, "done")
 	}
 	if !gotOK || !gotResume.Approved {
-		t.Errorf("ResumeData = %+v, %v; want {true}, true", gotResume, gotOK)
+		t.Errorf("ResumeDataAs = %+v, %v; want {true}, true", gotResume, gotOK)
 	}
 }
 
@@ -298,8 +296,7 @@ func TestInterruptAs_DecodesIntoAnyMatchingType(t *testing.T) {
 		func(ctx context.Context, in transferIn) (string, error) {
 			return "", tool.Interrupt(ctx, transferInterrupt{Reason: "large_amount", Amount: in.Amount})
 		})
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(transfer))
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(transfer))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -308,11 +305,11 @@ func TestInterruptAs_DecodesIntoAnyMatchingType(t *testing.T) {
 	if _, ok := interrupt.Interrupt.Data.(map[string]any); !ok {
 		t.Errorf("Interrupt.Data = %T, want the JSON object the tool's struct serializes to", interrupt.Interrupt.Data)
 	}
-	view, ok := genkit.InterruptAs[transferInterruptView](interrupt)
+	view, ok := interrupt.InterruptAs[transferInterruptView]()
 	if !ok || view.Reason != "large_amount" || view.Amount != 200 {
 		t.Errorf("InterruptAs[view] = (%+v, %v), want the payload decoded", view, ok)
 	}
-	same, ok := genkit.InterruptAs[transferInterrupt](interrupt)
+	same, ok := interrupt.InterruptAs[transferInterrupt]()
 	if !ok || same.Reason != "large_amount" {
 		t.Errorf("InterruptAs[same type] = (%+v, %v), want the payload decoded", same, ok)
 	}
@@ -344,8 +341,7 @@ func TestInterrupt_NonObjectData_ReturnsClearError(t *testing.T) {
 			tl := tc.define(reg)
 			defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "bad", Input: map[string]any{}}))
 
-			_, err := genkit.Generate(context.Background(), reg,
-				genkit.WithModelName("test/model"),
+			_, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 				genkit.WithPrompt("go"),
 				genkit.WithTools(tl))
 			if err == nil {
@@ -386,15 +382,14 @@ func TestSendChunk_StreamsFromARestartedTool(t *testing.T) {
 	defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "progressTool", Ref: "r1", Input: map[string]any{}}))
 	progress := defineTestTool(reg, "progressTool", "streams progress after approval",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			if _, ok := tool.ResumeData[confirmation](ctx); !ok {
+			if _, ok := tool.ResumeDataAs[confirmation](ctx); !ok {
 				return "", tool.Interrupt(ctx, nil)
 			}
 			tool.SendChunk(ctx, progressChunk("halfway"))
 			return "complete", nil
 		})
 
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(progress))
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(progress))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -437,8 +432,7 @@ func TestConcurrentStreamingTools_NoDataRace(t *testing.T) {
 	defineTestTool(reg, "toolA", "streams", streamer)
 	defineTestTool(reg, "toolB", "streams", streamer)
 
-	for _, err := range genkit.GenerateStream(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	for _, err := range reg.GenerateStream(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(genkit.ToolName("toolA"), genkit.ToolName("toolB"))) {
 		if err != nil {
@@ -470,8 +464,7 @@ func TestAttachParts_FromWrapToolHook(t *testing.T) {
 		}, nil
 	})
 
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(shot),
 		genkit.WithUse(attach))
@@ -499,19 +492,17 @@ func restartThen(t *testing.T, reg *genkit.Genkit, then func(ctx context.Context
 	t.Helper()
 	outer := defineTestTool(reg, "outer", "outer",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			if _, ok := tool.ResumeData[confirmation](ctx); !ok {
+			if _, ok := tool.ResumeDataAs[confirmation](ctx); !ok {
 				return "", tool.Interrupt(ctx, nil)
 			}
 			return then(ctx)
 		})
 	defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "outer", Input: map[string]any{}}))
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(outer))
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(outer))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
-	resp, err = genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
+	resp, err = reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
 		genkit.WithTools(outer), genkit.WithResume(approve(t, outer, singleInterrupt(t, resp))))
 	if err != nil {
 		t.Fatalf("resume: %v", err)
@@ -537,7 +528,7 @@ func TestToolCall_NestedGenerateAnswersNoRestart(t *testing.T) {
 	innerResumed, modelResumed := false, false
 	inner := defineTestTool(reg, "inner", "inner",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			if _, ok := tool.ResumeData[map[string]any](ctx); ok {
+			if _, ok := tool.ResumeDataAs[map[string]any](ctx); ok {
 				innerResumed = true
 				return "ran", nil
 			}
@@ -546,7 +537,7 @@ func TestToolCall_NestedGenerateAnswersNoRestart(t *testing.T) {
 	defineTestModel(reg, "test/inner",
 		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, Tools: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
-			if _, ok := tool.ResumeData[map[string]any](ctx); ok {
+			if _, ok := tool.ResumeDataAs[map[string]any](ctx); ok {
 				modelResumed = true
 			}
 			return &genkit.ModelResponse{
@@ -558,8 +549,7 @@ func TestToolCall_NestedGenerateAnswersNoRestart(t *testing.T) {
 		})
 
 	out := restartThen(t, reg, func(ctx context.Context) (string, error) {
-		resp, err := genkit.Generate(ctx, reg,
-			genkit.WithModelName("test/inner"), genkit.WithPrompt("go"), genkit.WithTools(inner))
+		resp, err := reg.Generate(ctx, genkit.WithModelName("test/inner"), genkit.WithPrompt("go"), genkit.WithTools(inner))
 		if err != nil {
 			return "", err
 		}
@@ -584,7 +574,7 @@ func TestToolCall_DirectRunIsItsOwnCall(t *testing.T) {
 	chartResumed := false
 	chart := defineTestTool(reg, "chart", "chart",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			_, chartResumed = tool.ResumeData[map[string]any](ctx)
+			_, chartResumed = tool.ResumeDataAs[map[string]any](ctx)
 			tool.AttachParts(ctx, genkit.NewMediaPart("image/png", "chart"))
 			return "chart", nil
 		})
@@ -622,7 +612,7 @@ func TestToolCall_RetriedToolStageKeepsTheRestart(t *testing.T) {
 	var runs []bool
 	tl := defineTestTool(reg, "outer", "outer",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			res, ok := tool.ResumeData[confirmation](ctx)
+			res, ok := tool.ResumeDataAs[confirmation](ctx)
 			if !ok {
 				return "", tool.Interrupt(ctx, nil)
 			}
@@ -630,13 +620,11 @@ func TestToolCall_RetriedToolStageKeepsTheRestart(t *testing.T) {
 			return "ok", nil
 		})
 	defineToolThenFinishModel(reg, genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "outer", Input: map[string]any{}}))
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(tl), genkit.WithUse(retry))
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(tl), genkit.WithUse(retry))
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
-	if _, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
+	if _, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
 		genkit.WithTools(tl), genkit.WithUse(retry), genkit.WithResume(approve(t, tl, singleInterrupt(t, resp)))); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
@@ -652,7 +640,7 @@ func pauseOnce(t *testing.T, reg *genkit.Genkit) (*genkit.Tool[transferIn, strin
 	var got *confirmation
 	tl := defineTestTool(reg, "transfer", "transfers money",
 		func(ctx context.Context, in transferIn) (string, error) {
-			res, ok := tool.ResumeData[confirmation](ctx)
+			res, ok := tool.ResumeDataAs[confirmation](ctx)
 			if !ok {
 				return "", tool.Interrupt(ctx, transferInterrupt{Reason: "large_amount", Amount: in.Amount})
 			}
@@ -698,7 +686,7 @@ func gate(log *[]string) genkit.MiddlewareFunc {
 					*log = append(*log, "released")
 					return next(ctx, p)
 				}
-				if answer, ok := tool.ResumeData[map[string]any](ctx); ok {
+				if answer, ok := tool.ResumeDataAs[map[string]any](ctx); ok {
 					*log = append(*log, "answered")
 					if answer["ok"] == true {
 						return next(ctx, p)
@@ -747,16 +735,14 @@ func TestRestart_AnswersTheStageThatInterrupted(t *testing.T) {
 			var log []string
 			hold := gate(&log)
 			resume := func(history []*genkit.Message, part *genkit.Part) (*genkit.ModelResponse, error) {
-				return genkit.Generate(context.Background(), reg,
-					genkit.WithModelName("test/model"),
+				return reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 					genkit.WithMessages(tc.hop(t, history)...),
 					genkit.WithTools(transfer),
 					genkit.WithUse(hold),
 					genkit.WithResume(part))
 			}
 
-			resp, err := genkit.Generate(context.Background(), reg,
-				genkit.WithModelName("test/model"),
+			resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 				genkit.WithPrompt("transfer 200"),
 				genkit.WithTools(transfer),
 				genkit.WithUse(hold))
@@ -813,7 +799,7 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 	var logA, logB []string
 	a, b := gate(&logA), gate(&logB)
 	generate := func(opts ...genkit.GenerateOption) (*genkit.ModelResponse, error) {
-		return genkit.Generate(context.Background(), reg, append([]genkit.GenerateOption{
+		return reg.Generate(context.Background(), append([]genkit.GenerateOption{
 			genkit.WithModelName("test/model"), genkit.WithTools(transfer), genkit.WithUse(a, b),
 		}, opts...)...)
 	}
@@ -884,7 +870,7 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 		var log []string
 		a := gate(&log)
 		generate := func(opts ...genkit.GenerateOption) (*genkit.ModelResponse, error) {
-			return genkit.Generate(context.Background(), reg, append([]genkit.GenerateOption{
+			return reg.Generate(context.Background(), append([]genkit.GenerateOption{
 				genkit.WithModelName("test/model"), genkit.WithTools(transfer), genkit.WithUse(a),
 			}, opts...)...)
 		}
@@ -908,8 +894,7 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 		reg, transfer, a, _, resp, asked := setup(t)
 		var logB []string
 		b := gate(&logB)
-		out, err := genkit.Generate(context.Background(), reg,
-			genkit.WithModelName("test/model"), genkit.WithMessages(viaJSON(t, resp.History())...),
+		out, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithMessages(viaJSON(t, resp.History())...),
 			genkit.WithTools(transfer), genkit.WithUse(a, b),
 			genkit.WithResume(restartWith(t, asked, map[string]any{"approved": true})))
 		if err != nil || out.FinishReason != genkit.FinishReasonInterrupted {
@@ -922,8 +907,7 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 
 	t.Run("a replaced input faces the gate again", func(t *testing.T) {
 		reg, transfer, a, log, resp, asked := setup(t)
-		out, err := genkit.Generate(context.Background(), reg,
-			genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
+		out, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithMessages(resp.History()...),
 			genkit.WithTools(transfer), genkit.WithUse(a),
 			genkit.WithResume(restartWithInput(t, asked, transferIn{Amount: 5000}, map[string]any{"approved": true})))
 		if err != nil || out.FinishReason != genkit.FinishReasonInterrupted {
@@ -1004,8 +988,7 @@ func TestResumableTool_OutputSchemaSurvivesLookup(t *testing.T) {
 	report := defineTestResumableTool(reg, "report", "builds a report",
 		func(ctx context.Context, _ weatherIn, _ *confirmation) (reportOut, error) { return reportOut{}, nil })
 
-	if _, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	if _, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("report"),
 		genkit.WithTools(report)); err != nil {
 		t.Fatalf("Generate: %v", err)
@@ -1040,7 +1023,7 @@ func TestResumableTool_ResumeSchemaAdvertised(t *testing.T) {
 		tool genkit.AnyTool
 	}{
 		{"defined", transfer},
-		{"looked up", genkit.LookupTool(reg, "transfer")},
+		{"looked up", reg.LookupTool("transfer")},
 	} {
 		if diff := cmp.Diff(want, tc.tool.Definition().Metadata["resumeSchema"]); diff != "" {
 			t.Errorf("%s: resumeSchema mismatch (-want +got):\n%s", tc.name, diff)
@@ -1097,7 +1080,7 @@ func interruptOnce(t *testing.T, reg *genkit.Genkit) (
 				return transferOut{}, tool.Interrupt(ctx, transferInterrupt{Reason: "large_amount", Amount: in.Amount})
 			}
 			gotResume, gotInput = res, in
-			if orig, ok := tool.OriginalInput[transferIn](ctx); ok {
+			if orig, ok := tool.OriginalInputAs[transferIn](ctx); ok {
 				gotOriginal = orig
 			}
 			if !res.Approved {
@@ -1112,8 +1095,7 @@ func interruptOnce(t *testing.T, reg *genkit.Genkit) (
 // single interrupt part.
 func generateUntilInterrupt(t *testing.T, reg *genkit.Genkit, tl genkit.ToolArg) (*genkit.ModelResponse, *genkit.Part) {
 	t.Helper()
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("transfer 200"),
 		genkit.WithTools(tl))
 	if err != nil {
@@ -1130,8 +1112,7 @@ func generateUntilInterrupt(t *testing.T, reg *genkit.Genkit, tl genkit.ToolArg)
 // response parts and returns the final text.
 func resumeWith(t *testing.T, reg *genkit.Genkit, resp *genkit.ModelResponse, tl genkit.ToolArg, opt genkit.GenerateOption) string {
 	t.Helper()
-	resp2, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resp2, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(tl),
 		opt)
@@ -1204,7 +1185,7 @@ func TestResumableTool_TypedRestart(t *testing.T) {
 	if call.Part == nil || !call.Part.IsInterrupt() {
 		t.Errorf("call.Part = %+v, want the interrupted part", call.Part)
 	}
-	meta, ok := genkit.InterruptAs[transferInterrupt](call.Part)
+	meta, ok := call.Part.InterruptAs[transferInterrupt]()
 	if !ok {
 		t.Fatal("InterruptAs failed to decode the typed interrupt data")
 	}
@@ -1264,7 +1245,7 @@ func TestResumableTool_RestartWithInput(t *testing.T) {
 	}
 	orig, ok := gotOriginal.(transferIn)
 	if !ok || orig.Amount != 200 {
-		t.Errorf("tool.OriginalInput = %+v (%T), want transferIn{200}", gotOriginal, gotOriginal)
+		t.Errorf("tool.OriginalInputAs = %+v (%T), want transferIn{200}", gotOriginal, gotOriginal)
 	}
 }
 
@@ -1288,7 +1269,7 @@ func TestResumableTool_RestartWithInputAmendsHistory(t *testing.T) {
 			return transferOut{Status: "completed"}, nil
 		})
 	generate := func(opts ...genkit.GenerateOption) (*genkit.ModelResponse, error) {
-		return genkit.Generate(context.Background(), reg, append([]genkit.GenerateOption{
+		return reg.Generate(context.Background(), append([]genkit.GenerateOption{
 			genkit.WithModelName("test/model"), genkit.WithTools(transfer),
 		}, opts...)...)
 	}
@@ -1409,7 +1390,7 @@ func TestResumableTool_QuestionPattern(t *testing.T) {
 	if call.Input.Text != "proceed?" {
 		t.Errorf("call.Input = %+v, want the question the model asked", call.Input)
 	}
-	if _, ok := genkit.InterruptAs[map[string]any](interrupt); ok {
+	if _, ok := interrupt.InterruptAs[map[string]any](); ok {
 		t.Error("a question tool's interrupt must carry no data of its own")
 	}
 
@@ -1417,8 +1398,7 @@ func TestResumableTool_QuestionPattern(t *testing.T) {
 		t.Errorf("final text after respond = %q, want %q", got, "done")
 	}
 
-	out, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	out, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(askUser),
 		genkit.WithResume(call.Restart(struct{}{})))
@@ -1437,8 +1417,7 @@ func TestWithResume_MixedKinds(t *testing.T) {
 	transfer, recorded := interruptOnce(t, reg)
 	askUser := newQuestionTool(reg)
 
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(transfer, askUser))
 	if err != nil {
@@ -1462,8 +1441,7 @@ func TestWithResume_MixedKinds(t *testing.T) {
 		t.Fatalf("claimed %d parts, want each interrupt claimed by exactly one tool", len(parts))
 	}
 
-	resumed, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resumed, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(transfer, askUser),
 		genkit.WithResume(parts...))
@@ -1486,8 +1464,7 @@ func TestWithResume_RejectsPausedPart(t *testing.T) {
 	transfer, recorded := interruptOnce(t, reg)
 	resp, _ := generateUntilInterrupt(t, reg, transfer)
 
-	_, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	_, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(transfer),
 		genkit.WithResume(resp.Interrupts()...))
@@ -1508,8 +1485,7 @@ func TestWithResume_Empty(t *testing.T) {
 	transfer, _ := interruptOnce(t, reg)
 	resp, _ := generateUntilInterrupt(t, reg, transfer)
 
-	_, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	_, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(transfer),
 		genkit.WithResume())
@@ -1517,8 +1493,7 @@ func TestWithResume_Empty(t *testing.T) {
 		t.Errorf("unanswered interrupt: err = %v, want ErrUnresolvedToolRequest", err)
 	}
 
-	if _, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	if _, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(transfer),
 		genkit.WithResume()); err != nil {
@@ -1680,8 +1655,7 @@ func TestResume_ReadByJSONShape(t *testing.T) {
 				reg := newTransferTestRegistry(t)
 				var seen any
 				tl := define(reg, func(v any) { seen = v })
-				resp, err := genkit.Generate(context.Background(), reg,
-					genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(tl))
+				resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithPrompt("go"), genkit.WithTools(tl))
 				if err != nil {
 					t.Fatalf("Generate: %v", err)
 				}
@@ -1691,8 +1665,7 @@ func TestResume_ReadByJSONShape(t *testing.T) {
 					history = hop.fn(t, history)
 					part = hop.fn(t, []*genkit.Message{{Role: genkit.RoleTool, Content: []*genkit.Part{part}}})[0].Content[0]
 				}
-				if _, err := genkit.Generate(context.Background(), reg,
-					genkit.WithModelName("test/model"), genkit.WithMessages(history...),
+				if _, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"), genkit.WithMessages(history...),
 					genkit.WithTools(tl), genkit.WithResume(part)); err != nil {
 					t.Fatalf("resume: %v", err)
 				}
@@ -1786,8 +1759,7 @@ func TestRestart_ResumeDataValidated(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ToToolRestart: %v", err)
 			}
-			_, err = genkit.Generate(context.Background(), reg,
-				genkit.WithModelName("test/model"),
+			_, err = reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 				genkit.WithMessages(resp.History()...),
 				genkit.WithTools(transfer),
 				genkit.WithResume(restart))
@@ -1819,8 +1791,7 @@ func TestResumableTool_UnregisteredViaWithTools(t *testing.T) {
 			return reportOut{}, nil
 		})
 
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("weather"),
 		genkit.WithTools(tl))
 	if err != nil {
@@ -1836,7 +1807,7 @@ func TestResumableTool_UnregisteredViaWithTools(t *testing.T) {
 
 // TestResume_PayloadReachesEveryReaderAlike pins that one restart reads the
 // same through every reader: a map restarted in process keeps its Go types
-// in the tool's resume parameter and in tool.ResumeData, rather than widening
+// in the tool's resume parameter and in tool.ResumeDataAs, rather than widening
 // to float64 in one of them.
 func TestResume_PayloadReachesEveryReaderAlike(t *testing.T) {
 	reg := newToolTestRegistry(t)
@@ -1851,13 +1822,12 @@ func TestResume_PayloadReachesEveryReaderAlike(t *testing.T) {
 				return "", tool.Interrupt(ctx, nil)
 			}
 			paramType = fmt.Sprintf("%T", (*res)["n"])
-			rd, _ := tool.ResumeData[map[string]any](ctx)
+			rd, _ := tool.ResumeDataAs[map[string]any](ctx)
 			dataType = fmt.Sprintf("%T", rd["n"])
 			return "ok", nil
 		})
 
-	resp, err := genkit.Generate(context.Background(), reg,
-		genkit.WithModelName("test/model"),
+	resp, err := reg.Generate(context.Background(), genkit.WithModelName("test/model"),
 		genkit.WithPrompt("count"),
 		genkit.WithTools(count))
 	if err != nil {
@@ -1872,6 +1842,6 @@ func TestResume_PayloadReachesEveryReaderAlike(t *testing.T) {
 		t.Errorf("Text() = %q, want done", got)
 	}
 	if paramType != "int" || dataType != "int" {
-		t.Errorf("resume parameter saw %s, tool.ResumeData saw %s; want int, int", paramType, dataType)
+		t.Errorf("resume parameter saw %s, tool.ResumeDataAs saw %s; want int, int", paramType, dataType)
 	}
 }

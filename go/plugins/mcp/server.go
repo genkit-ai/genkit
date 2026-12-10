@@ -101,8 +101,8 @@ func ExposeFlows(flows ...genkit.AnyFlow) ServerOption {
 	return serverOptionFunc(func(o *serverOptions) { o.flows = append(o.flows, flows...) })
 }
 
-// ExposePrompts serves prompts, as [genkit.DefinePrompt],
-// [genkit.DefineDataPrompt], or [genkit.LookupPrompt] return them, as MCP
+// ExposePrompts serves prompts, as [genkit.Genkit.DefinePrompt],
+// [genkit.Genkit.DefineDataPrompt], or [genkit.Genkit.LookupPrompt] return them, as MCP
 // prompts. Their input fields become the prompt's arguments, which MCP
 // clients send as strings: they are converted to the field's type.
 func ExposePrompts(prompts ...genkit.AnyPrompt) ServerOption {
@@ -183,17 +183,17 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 		if g == nil {
 			return nil, errors.New("mcp: ExposeAll requires a non-nil Genkit instance")
 		}
-		for _, t := range genkit.ListTools(g) {
+		for _, t := range g.ListTools() {
 			if strings.HasPrefix(t.Name(), provider+"/") {
 				continue
 			}
 			o.tools = append(o.tools, t)
 		}
-		o.flows = append(o.flows, genkit.ListFlows(g)...)
-		for _, p := range genkit.ListPrompts(g) {
+		o.flows = append(o.flows, g.ListFlows()...)
+		for _, p := range g.ListPrompts() {
 			o.prompts = append(o.prompts, p)
 		}
-		o.resources = append(o.resources, genkit.ListResources(g)...)
+		o.resources = append(o.resources, g.ListResources()...)
 	}
 
 	// The SDK logs each session's lifecycle at info level; only its problems
@@ -247,7 +247,7 @@ func NewServer(g *genkit.Genkit, name string, opts ...ServerOption) (*Server, er
 				errs = append(errs, fmt.Errorf("mcp: cannot look up tool %q with a nil Genkit instance", arg.Name()))
 				continue
 			}
-			t := genkit.LookupTool(g, arg.Name())
+			t := g.LookupTool(arg.Name())
 			if t == nil {
 				errs = append(errs, fmt.Errorf("mcp: no tool named %q is registered", arg.Name()))
 				continue
@@ -709,7 +709,7 @@ func promptHandler(p genkit.AnyPrompt) (*sdk.Prompt, sdk.PromptHandler) {
 		if err != nil {
 			return nil, fmt.Errorf("rendering prompt %q: %w", p.Name(), err)
 		}
-		var rendered genkit.GenerateActionOptions
+		var rendered genkit.GenerateActionRequest
 		if err := json.Unmarshal(res.Output, &rendered); err != nil {
 			return nil, fmt.Errorf("rendering prompt %q: %w", p.Name(), err)
 		}

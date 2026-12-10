@@ -44,7 +44,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 Kimi's `reasoning_content` output is returned as Genkit reasoning parts and is
@@ -78,7 +78,7 @@ accepts plus the Kimi-specific controls (`thinking`, `reasoningEffort`).
 thinking can be disabled per request:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(kimi.ModelRef("kimi-k2.6", &kimi.ChatConfig{
         Thinking: &kimi.ThinkingConfig{Type: kimi.ThinkingTypeDisabled},
     })),

@@ -16,7 +16,7 @@
 
 // Package tool provides the runtime verbs called from inside a running tool
 // function or WrapTool hook: [Interrupt], [Fail], [AttachParts],
-// [AttachMetadata], [SendChunk], [ResumeData], [OriginalInput], and, in a hook,
+// [AttachMetadata], [SendChunk], [ResumeDataAs], [OriginalInputAs], and, in a hook,
 // [Released]. They take the [context.Context] the tool function receives, so
 // they work in every tool.
 //
@@ -26,7 +26,7 @@
 // [genkit.ResumableTool.Interrupted] and use the verbs of the
 // [genkit.InterruptedCall], or, holding only the part, use [genkit.Part.ToToolRestart]
 // and [genkit.Part.ToToolResponse]. Read the interrupt data itself with
-// [genkit.InterruptAs].
+// [genkit.Part.InterruptAs].
 package tool
 
 import (
@@ -42,7 +42,7 @@ import (
 // send data to the caller. The interrupted tool request surfaces in
 // [genkit.ModelResponse.Interrupts]; the caller claims it with
 // [genkit.ResumableTool.Interrupted], reads the data with
-// [genkit.InterruptAs], and restarts the tool with [genkit.InterruptedCall.Restart] or
+// [genkit.Part.InterruptAs], and restarts the tool with [genkit.InterruptedCall.Restart] or
 // answers it with [genkit.InterruptedCall.Respond]. Middleware returns it from a
 // WrapTool hook to hold a tool call without executing it.
 //
@@ -56,7 +56,7 @@ import (
 // ctx is the context the tool function or hook received. It names the stage
 // raising the interrupt, and the restart that answers it reaches that stage
 // alone: for a tool function, its resume parameter; for a WrapTool hook,
-// [ResumeData] in that hook, after which the tool runs as a fresh call and may
+// [ResumeDataAs] in that hook, after which the tool runs as a fresh call and may
 // interrupt on its own (see [Released]).
 //
 // data must serialize to a JSON object (a struct or a map): it lands on the
@@ -161,12 +161,12 @@ func AttachMetadata(ctx context.Context, metadata map[string]any) {
 	sink.AddMetadata(metadata)
 }
 
-// OriginalInput extracts the typed original input if the caller provided a new
+// OriginalInputAs extracts the typed original input if the caller provided a new
 // one when restarting the call (via [genkit.InterruptedCall.RestartWithInput] or
 // [genkit.Part.ToToolRestartWithInput]). Returns the zero value
 // and false if no new input was provided, the tool is not being resumed, or the
 // type doesn't match.
-func OriginalInput[In any](ctx context.Context) (In, bool) {
+func OriginalInputAs[In any](ctx context.Context) (In, bool) {
 	v := base.ToolOriginalInputKey.FromContext(ctx)
 	if v == nil {
 		var zero In
@@ -175,7 +175,7 @@ func OriginalInput[In any](ctx context.Context) (In, bool) {
 	return base.ConvertTo[In](v)
 }
 
-// ResumeData extracts typed resume data (sent via [genkit.InterruptedCall.Restart]
+// ResumeDataAs extracts typed resume data (sent via [genkit.InterruptedCall.Restart]
 // or [genkit.Part.ToToolRestart]) from the context of a restarted tool call, in
 // the stage the restart answers: the tool function when the tool interrupted,
 // or the WrapTool hook that raised the interrupt. Returns the zero value and
@@ -189,7 +189,7 @@ func OriginalInput[In any](ctx context.Context) (In, bool) {
 // Tool functions created with [genkit.NewResumableTool] receive the resume
 // data as a parameter and don't need this; it is for middleware (e.g. a
 // WrapTool hook deciding whether the call it held was approved).
-func ResumeData[T any](ctx context.Context) (T, bool) {
+func ResumeDataAs[T any](ctx context.Context) (T, bool) {
 	var zero T
 	v := base.ToolResumeKey.FromContext(ctx)
 	if v == nil {
@@ -210,7 +210,7 @@ func ResumeData[T any](ctx context.Context) (T, bool) {
 // and the interrupted call records that this hook let it through (see
 // [genkit.ToolInterrupt.ReleasedBy]). A hook that holds calls for approval passes
 // such a restart on rather than holding it again. False in a fresh call, in
-// the hook the restart answers (see [ResumeData]), in a hook the interrupted
+// the hook the restart answers (see [ResumeDataAs]), in a hook the interrupted
 // call does not record, such as one added to the chain since, in every hook
 // when the restart replaced the call's input, and for an interrupt that does
 // not record which stage raised it, whose answer every stage reads instead.

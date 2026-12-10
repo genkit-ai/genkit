@@ -69,8 +69,7 @@ func TestMiddlewareConcurrentSharedInstances(t *testing.T) {
 
 		genkittest.Parallel(t, 24, func(id int) error {
 			tag := fmt.Sprintf("req-%d", id)
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModel(primary),
+			resp, err := g.Generate(t.Context(), genkit.WithModel(primary),
 				genkit.WithPrompt(tag),
 				genkit.WithUse(fallbackMW, retryMW),
 			)
@@ -164,8 +163,7 @@ func TestMiddlewareConcurrentSharedInstances(t *testing.T) {
 
 		genkittest.Parallel(t, 16, func(id int) error {
 			fileName := fmt.Sprintf("doc-%d.txt", id%8)
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(t.Context(), genkit.WithModel(model),
 				genkit.WithPrompt(fileName),
 				genkit.WithUse(skillsMW, fsMW),
 			)

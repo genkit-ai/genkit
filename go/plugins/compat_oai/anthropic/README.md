@@ -53,7 +53,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain constitutional AI."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain constitutional AI."))
 ```
 
 ## Models
@@ -82,7 +82,7 @@ penalties, `logprobs`, `seed`). `temperature` runs 0 to 1, where the endpoint
 caps it. `anthropic.ModelRef` carries the config with the model ID:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(anthropic.ModelRef("claude-haiku-4-5-20251001", &anthropic.ChatConfig{
         MaxOutputTokens: 2048,
         Thinking:        &anthropic.ThinkingConfig{Type: "enabled", BudgetTokens: 2000},

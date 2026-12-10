@@ -80,8 +80,8 @@ type ModelStreamCallback = func(context.Context, *ModelResponseChunk) error
 type modelMiddleware = func(modelFunc) modelFunc
 
 // Model is a generative model backed by a registry action. Create one with
-// [NewModel], or [DefineModel] in an application, and find a registered one
-// with [LookupModel]. Pass it to [WithModel] to use it for generation, or
+// [NewModel], or [Genkit.DefineModel] in an application, and find a registered one
+// with [Genkit.LookupModel]. Pass it to [WithModel] to use it for generation, or
 // return it from a plugin's Init for the framework to register.
 //
 // It implements [action.Any].
@@ -134,7 +134,7 @@ type result[T any] struct {
 
 // resumeOptionOutput is the return type for resolveResumeOption.
 type resumeOptionOutput struct {
-	revisedRequest      *GenerateActionOptions
+	revisedRequest      *GenerateActionRequest
 	interruptedResponse *ModelResponse
 	toolMessage         *Message
 	// failedMessage is the revised last message of a resume whose tool
@@ -167,11 +167,11 @@ type ModelOptions struct {
 }
 
 // DefineGenerateAction defines and registers the "generate" utility action,
-// which runs a [GenerateActionOptions] request through the generate loop.
+// which runs a [GenerateActionRequest] request through the generate loop.
 // [genkit.Init] defines it.
-func defineGenerateAction(g *Genkit) *action.Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk] {
+func defineGenerateAction(g *Genkit) *action.Action[*GenerateActionRequest, *ModelResponse, *ModelResponseChunk] {
 	a := action.NewStreaming(action.TypeUtil, "generate", nil,
-		func(ctx context.Context, actionOpts *GenerateActionOptions, cb ModelStreamCallback) (resp *ModelResponse, err error) {
+		func(ctx context.Context, actionOpts *GenerateActionRequest, cb ModelStreamCallback) (resp *ModelResponse, err error) {
 			// The action's own span records the request and response, and
 			// stands in for the first turn's: opening one would nest a
 			// duplicate "generate" span directly inside it.
@@ -182,8 +182,8 @@ func defineGenerateAction(g *Genkit) *action.Action[*GenerateActionOptions, *Mod
 }
 
 // NewModel creates an unregistered [Model]: return it from a plugin's Init for
-// the framework to register, or register it with [RegisterAction]. Applications
-// should define models with [DefineModel].
+// the framework to register, or register it with [Genkit.RegisterActions]. Applications
+// should define models with [Genkit.DefineModel].
 //
 // Config is the model's typed configuration; it is usually inferred from fn's
 // signature. The framework deserializes the request's raw config into Config
@@ -274,10 +274,10 @@ func modelActionMetadata(actionType action.Type, opts *ModelOptions, configSchem
 // LookupModel retrieves a registered [Model] by its "<provider>/<model-id>"
 // name (for example, "googleai/gemini-flash-latest"). It returns the model
 // instance if found, or nil if no model with the given identifier is
-// registered (e.g., via [DefineModel] or a plugin). It will try to
+// registered (e.g., via [Genkit.DefineModel] or a plugin). It will try to
 // resolve the model dynamically by matching the provider prefix; this does not
 // necessarily mean the model ID is valid.
-func LookupModel(g *Genkit, name string) *Model {
+func (g *Genkit) LookupModel(name string) *Model {
 	act := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](g, action.TypeModel, name)
 	if act == nil {
 		return nil
@@ -339,7 +339,7 @@ func checkOutput(ctx context.Context, model string, h FormatHandler, resp *Model
 
 // blockedError reports a refusal as [ErrGenerationBlocked], carrying the
 // provider's explanation when there is one. Only the typed helpers call it:
-// they promise a value that a refusal cannot produce, whereas [Generate]
+// they promise a value that a refusal cannot produce, whereas [Genkit.Generate]
 // hands the response back and lets the caller read FinishReason.
 func blockedError(resp *ModelResponse) error {
 	if resp.FinishMessage == "" {
@@ -429,38 +429,45 @@ func failurePartial(ctx context.Context, base *ModelResponse, req *ModelRequest,
 	return &p
 }
 
-// GenerateWithRequest performs a model generation request using explicitly provided
-// [GenerateActionOptions]. It is the generation implementation that [Generate],
-// [Prompt.Execute], and the generate action share. It is typically used with
-// prompts defined via [DefinePrompt], where [Prompt.Render] produces the
-// options. It allows fine-grained control over the request sent to the model.
+// GenerateWithRequest performs a model generation request using an explicitly
+// provided [GenerateActionRequest]. It is the generation implementation that
+// [Genkit.Generate], [Prompt.Execute], and the generate action share. It is
+// typically used with prompts defined via [Genkit.DefinePrompt], where
+// [Prompt.Render] produces the request. It allows fine-grained control over
+// the request sent to the model.
 //
-// Middleware comes from opts.Use (see [Middleware] and [WithUse]). The optional
-// streaming callback (cb) receives response chunks as they arrive. Failures
-// follow the partial-response contract documented on [Generate].
+// Middleware comes from req.Use (see [Middleware] and [WithUse]). Pass
+// [WithStreaming] in opts to receive response chunks as they arrive. Failures
+// follow the partial-response contract documented on [Genkit.Generate].
 //
 // [Prompt.Execute] attaches the conversation for the render; pairing Render
-// with this function does not, so a prompt that places the conversation itself
+// with this method does not, so a prompt that places the conversation itself
 // sees none unless the render context carries one. Pass it with
 // [NewHistoryContext], which is how the agent runtime drives a prompt.
 //
-// Example (using options rendered from a prompt):
+// Example (using a request rendered from a prompt):
 //
-//	myPrompt := genkit.LookupPrompt(g, "myDefinedPrompt")
-//	actionOpts, err := myPrompt.Render(ctx, map[string]any{"topic": "go programming"})
+//	myPrompt := g.LookupPrompt("myDefinedPrompt")
+//	req, err := myPrompt.Render(ctx, map[string]any{"topic": "go programming"})
 //	if err != nil {
 //		// handle error
 //	}
 //
-//	// Optional: Modify actionOpts here if needed (config is provider-specific)
+//	// Optional: Modify req here if needed (config is provider-specific)
 //
-//	resp, err := genkit.GenerateWithRequest(ctx, g, actionOpts, nil) // No streaming
+//	resp, err := g.GenerateWithRequest(ctx, req)
 //	if err != nil {
 //		// handle error
 //	}
 //	fmt.Println(resp.Text())
-func GenerateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOptions, cb ModelStreamCallback) (*ModelResponse, error) {
-	return generateWithRequest(ctx, g, opts, nil, nil, cb, true /* spanTurnZero */)
+func (g *Genkit) GenerateWithRequest(ctx context.Context, req *GenerateActionRequest, opts ...ExecutionOption) (*ModelResponse, error) {
+	execOpts := &executionOptions{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyExecution(execOpts)
+		}
+	}
+	return generateWithRequest(ctx, g, req, nil, nil, execOpts.Stream, true /* spanTurnZero */)
 }
 
 // withoutToolCall returns ctx without the state of a tool call it may run
@@ -485,7 +492,7 @@ func withoutToolCall(ctx context.Context) context.Context {
 // opts.Resources names registered resources. spanTurnZero reports whether the
 // first turn opens its own "generate" span; the generate action passes false
 // because its own span already serves as that one.
-func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOptions, model ModelArg, extraResources []ResourceArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
+func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionRequest, model ModelArg, extraResources []ResourceArg, cb ModelStreamCallback, spanTurnZero bool) (*ModelResponse, error) {
 	// Every path into the loop (genkit.Generate, Prompt.Execute, the generate
 	// action the Dev UI runs) puts the *genkit.Genkit backing r on the
 	// context, so middleware that resolves other actions through
@@ -531,7 +538,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 			return nil, status.Errorf(status.ErrInvalidArgument, "GenerateWithRequest: duplicate tool %q", t)
 		}
 
-		tool := LookupTool(g, t)
+		tool := g.LookupTool(t)
 		if tool == nil {
 			return nil, status.Errorf(ErrToolNotFound, "GenerateWithRequest: tool %q not found", t)
 		}
@@ -892,7 +899,7 @@ func generateWithRequest(ctx context.Context, g *Genkit, opts *GenerateActionOpt
 		spanInput.Messages = params.Request.Messages
 
 		return tracing.RunInNewSpan(ctx, spanMetadata, spanInput,
-			func(ctx context.Context, _ *GenerateActionOptions) (*ModelResponse, error) {
+			func(ctx context.Context, _ *GenerateActionRequest) (*ModelResponse, error) {
 				return runTurn(ctx, params)
 			})
 	}
@@ -993,7 +1000,7 @@ func SumUsage(usages ...*GenerationUsage) *GenerationUsage {
 // turnOptions returns a per-turn copy of opts for the WrapGenerate hooks and
 // the turn's span. Messages and Resume are the fields the loop reads back, so
 // the copy detaches both; everything else is shared.
-func turnOptions(opts *GenerateActionOptions) *GenerateActionOptions {
+func turnOptions(opts *GenerateActionRequest) *GenerateActionRequest {
 	turn := *opts
 	if turn.Resume != nil {
 		resume := *turn.Resume
@@ -1285,8 +1292,8 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 }
 
 // Generate runs a model generation request configured with [GenerateOption]
-// arguments. See [GenerateText], [GenerateData], [GenerateStream], and
-// [GenerateDataStream] for convenience wrappers.
+// arguments. See [Genkit.GenerateText], [Genkit.GenerateData], [Genkit.GenerateStream], and
+// [Genkit.GenerateDataStream] for convenience wrappers.
 //
 // # Options
 //
@@ -1295,7 +1302,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //   - [WithModelName]: Specify model by name (e.g. "googleai/gemini-flash-latest")
 //   - [WithConfig]: Set provider-specific generation parameters
 //
-// Prompting (nothing is templated here; use [DefinePrompt] for templates and
+// Prompting (nothing is templated here; use [Genkit.DefinePrompt] for templates and
 // input-driven prompts, and [WithMessagesTemplate] for multi-turn templates):
 //   - [WithPrompt], [WithPromptFn], [WithPromptParts], [WithPromptPartsFn]
 //   - [WithSystem], [WithSystemFn], [WithSystemParts], [WithSystemPartsFn]
@@ -1322,7 +1329,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //
 // Example:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithPrompt("Write a short poem about clouds."),
 //	)
@@ -1354,7 +1361,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 //     return to the model as a [Part.IsToolError] response and do not stop the
 //     loop. Panics in tools or WrapTool hooks are caught and reported as
 //     [ErrToolFailed] ("tool panicked") while logging the stack trace.
-func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelResponse, error) {
+func (g *Genkit) Generate(ctx context.Context, opts ...GenerateOption) (*ModelResponse, error) {
 	genOpts := &generateOptions{}
 	for _, opt := range opts {
 		opt.applyGenerate(genOpts)
@@ -1438,7 +1445,7 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 		}
 	}
 
-	actionOpts := &GenerateActionOptions{
+	actionOpts := &GenerateActionRequest{
 		Model:              modelName,
 		Messages:           messages,
 		Tools:              toolNames,
@@ -1483,26 +1490,26 @@ func Generate(ctx context.Context, g *Genkit, opts ...GenerateOption) (*ModelRes
 	return generateWithRequest(ctx, g, actionOpts, genOpts.Model, genOpts.Resources, genOpts.Stream, true /* spanTurnZero */)
 }
 
-// GenerateText performs a model generation request similar to [Generate], but
+// GenerateText performs a model generation request similar to [Genkit.Generate], but
 // directly returns the generated text content as a string. It's a convenience
 // wrapper for cases where only the textual output is needed. On error, the
-// text of the partial response (see [Generate]), usually empty, is returned
+// text of the partial response (see [Genkit.Generate]), usually empty, is returned
 // with the error.
 //
-// GenerateText accepts the same options as [Generate]. See [Generate] for the full
+// GenerateText accepts the same options as [Genkit.Generate]. See [Genkit.Generate] for the full
 // list of available options.
 //
 // Example:
 //
-//	joke, err := genkit.GenerateText(ctx, g,
+//	joke, err := g.GenerateText(ctx,
 //		genkit.WithPrompt("Tell me a funny programming joke."),
 //	)
 //	if err != nil {
 //		log.Fatalf("GenerateText failed: %v", err)
 //	}
 //	fmt.Println(joke)
-func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (string, error) {
-	res, err := Generate(ctx, g, opts...)
+func (g *Genkit) GenerateText(ctx context.Context, opts ...GenerateOption) (string, error) {
+	res, err := g.Generate(ctx, opts...)
 	return res.Text(), err
 }
 
@@ -1510,14 +1517,14 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (strin
 // Out is the type of the output itself, so pass a struct type, not a pointer
 // to one: GenerateData[BookInfo] returns a BookInfo.
 //
-// GenerateData accepts the same options as [Generate]. See [Generate] for the full
+// GenerateData accepts the same options as [Genkit.Generate]. See [Genkit.Generate] for the full
 // list of available options.
 //
 // A refusal is an error: when the response finished blocked, the output is the
 // zero value of Out and the error is [ErrGenerationBlocked], carrying the
 // provider's explanation. The response is still returned alongside it. A
 // generation failure likewise returns its error alongside the partial response
-// [Generate] documents, with the zero value.
+// [Genkit.Generate] documents, with the zero value.
 //
 // Every other finish that yields nothing to extract is not an error. If the
 // response carries no text (tool requests or interrupts instead), or ended
@@ -1539,7 +1546,7 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (strin
 //		Year   int    `json:"year"`
 //	}
 //
-//	book, _, err := genkit.GenerateData[BookInfo](ctx, g,
+//	book, _, err := g.GenerateData[BookInfo](ctx,
 //		genkit.WithPrompt("Tell me about 'The Hitchhiker's Guide to the Galaxy'."),
 //	)
 //	if err != nil {
@@ -1547,7 +1554,7 @@ func GenerateText(ctx context.Context, g *Genkit, opts ...GenerateOption) (strin
 //	}
 //
 //	log.Printf("Book: %+v\n", book) // Output: Book: {Title:The Hitchhiker's Guide to the Galaxy Author:Douglas Adams Year:1979}
-func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) (Out, *ModelResponse, error) {
+func (g *Genkit) GenerateData[Out any](ctx context.Context, opts ...GenerateOption) (Out, *ModelResponse, error) {
 	var value Out
 	// Prepend the inferred output type so an explicit WithOutputSchema or
 	// WithOutputSchemaName passed by the caller wins the schema slot (last set
@@ -1555,14 +1562,14 @@ func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...GenerateOptio
 	// output keeps working whether or not the caller overrode the schema.
 	opts = append([]GenerateOption{WithOutputType(value)}, opts...)
 
-	resp, err := Generate(ctx, g, opts...)
+	resp, err := g.Generate(ctx, opts...)
 	if err != nil {
 		return value, resp, err
 	}
 
 	// A refusal cannot produce the value this helper promises, so it is
 	// reported rather than handed back as a zero value that reads as success.
-	// [Generate] still returns the response unwrapped.
+	// [Genkit.Generate] still returns the response unwrapped.
 	if resp.FinishReason == FinishReasonBlocked {
 		return value, resp, blockedError(resp)
 	}
@@ -1577,10 +1584,11 @@ func GenerateData[Out any](ctx context.Context, g *Genkit, opts ...GenerateOptio
 
 	// A failed parse can leave value partly filled, so it returns the zero
 	// value instead.
-	if err := resp.Output(&value); err != nil {
+	out, err := resp.OutputAs[Out]()
+	if err != nil {
 		return base.Zero[Out](), resp, err
 	}
-	return value, resp, nil
+	return out, resp, nil
 }
 
 // GenerateStreamValue is either a streamed chunk or the final response of a generate request.
@@ -1600,7 +1608,7 @@ type ModelStreamValue = GenerateStreamValue[struct{}, *ModelResponseChunk]
 //
 // If the yield function is passed a non-nil error, generation has failed with that
 // error; the yield function will not be called again. The value beside it is
-// still Done and still carries the partial Response, the same pair [Generate]
+// still Done and still carries the partial Response, the same pair [Genkit.Generate]
 // returns, so a consumer that streamed a tool loop reads the conversation it
 // can send again.
 //
@@ -1610,12 +1618,12 @@ type ModelStreamValue = GenerateStreamValue[struct{}, *ModelResponseChunk]
 //
 // Otherwise the Chunk field of the passed [ModelStreamValue] holds a streamed chunk.
 //
-// GenerateStream accepts the same options as [Generate]. See [Generate] for the full
+// GenerateStream accepts the same options as [Genkit.Generate]. See [Genkit.Generate] for the full
 // list of available options.
 //
 // Example:
 //
-//	for result, err := range genkit.GenerateStream(ctx, g,
+//	for result, err := range g.GenerateStream(ctx,
 //		genkit.WithPrompt("Tell me a story about a brave knight."),
 //	) {
 //		if err != nil {
@@ -1627,7 +1635,7 @@ type ModelStreamValue = GenerateStreamValue[struct{}, *ModelResponseChunk]
 //			fmt.Print(result.Chunk.Text())
 //		}
 //	}
-func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*ModelStreamValue, error] {
+func (g *Genkit) GenerateStream(ctx context.Context, opts ...GenerateOption) iter.Seq2[*ModelStreamValue, error] {
 	return func(yield func(*ModelStreamValue, error) bool) {
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
@@ -1648,12 +1656,12 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 		// WithStreaming still receives every chunk.
 		allOpts := append(slices.Clone(opts), withChainedStreaming(cb))
 
-		resp, err := Generate(ctx, g, allOpts...)
+		resp, err := g.Generate(ctx, allOpts...)
 		if done || errors.Is(err, errStop) {
 			return
 		}
 		// A failure yields its partial beside the error, the same pair
-		// [Generate] returns, so a consumer that streamed a tool loop can
+		// [Genkit.Generate] returns, so a consumer that streamed a tool loop can
 		// still read the conversation it should send again.
 		yield(&ModelStreamValue{Done: true, Response: resp}, err)
 	}
@@ -1665,7 +1673,7 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 // If the yield function is passed a non-nil error, generation has failed with that
 // error; the yield function will not be called again. The value beside it is
 // still Done and still carries the partial Response (Output stays zero, since
-// a failed call produced no value), the same pair [GenerateData] returns.
+// a failed call produced no value), the same pair [Genkit.GenerateData] returns.
 //
 // If the yield function's [GenerateStreamValue] argument has Done == true, the value's
 // Output and Response fields contain the final typed output and response; the yield function
@@ -1673,12 +1681,12 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 //
 // Otherwise the Chunk field of the passed [GenerateStreamValue] holds a streamed chunk.
 //
-// GenerateDataStream accepts the same options as [Generate]. See [Generate] for the full
+// GenerateDataStream accepts the same options as [Genkit.Generate]. See [Genkit.Generate] for the full
 // list of available options.
 //
-// Like [GenerateData], the output format is JSON with a schema inferred from
+// Like [Genkit.GenerateData], the output format is JSON with a schema inferred from
 // Out; overriding the format with a non-JSON [WithOutputFormat] or
-// [WithOutputEnums] breaks typed extraction. Also like [GenerateData], a
+// [WithOutputEnums] breaks typed extraction. Also like [Genkit.GenerateData], a
 // blocked response fails with [ErrGenerationBlocked], while a response with no
 // text output or one that ended aborted, interrupted, or other yields
 // zero-value Output and no error; check Response.FinishReason, Interrupts(),
@@ -1696,7 +1704,7 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 //		Content string `json:"content"`
 //	}
 //
-//	for result, err := range genkit.GenerateDataStream[Story](ctx, g,
+//	for result, err := range g.GenerateDataStream[Story](ctx,
 //		genkit.WithPrompt("Write a short story about a brave knight."),
 //	) {
 //		if err != nil {
@@ -1708,7 +1716,7 @@ func GenerateStream(ctx context.Context, g *Genkit, opts ...GenerateOption) iter
 //			fmt.Print(result.Chunk.Title)
 //		}
 //	}
-func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...GenerateOption) iter.Seq2[*GenerateStreamValue[Out, Out], error] {
+func (g *Genkit) GenerateDataStream[Out any](ctx context.Context, opts ...GenerateOption) iter.Seq2[*GenerateStreamValue[Out, Out], error] {
 	return func(yield func(*GenerateStreamValue[Out, Out], error) bool) {
 		done := false
 		cb := func(ctx context.Context, chunk *ModelResponseChunk) error {
@@ -1742,12 +1750,12 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 		allOpts := append([]GenerateOption{WithOutputType(value)}, opts...)
 		allOpts = append(allOpts, withChainedStreaming(cb))
 
-		resp, err := Generate(ctx, g, allOpts...)
+		resp, err := g.Generate(ctx, allOpts...)
 		if done || errors.Is(err, errStop) {
 			return
 		}
 		if err != nil {
-			// The partial rides along, as on [Generate]; Output stays zero,
+			// The partial rides along, as on [Genkit.Generate]; Output stays zero,
 			// since a failed call produced no value to extract.
 			yield(&GenerateStreamValue[Out, Out]{Done: true, Response: resp}, err)
 			return
@@ -1755,7 +1763,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 
 		// A refusal cannot produce the value this helper promises, so it is
 		// reported rather than handed back as a zero value that reads as success.
-		// [Generate] still returns the response unwrapped.
+		// [Genkit.Generate] still returns the response unwrapped.
 		if resp.FinishReason == FinishReasonBlocked {
 			yield(nil, blockedError(resp))
 			return
@@ -1770,7 +1778,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 			return
 		}
 
-		output, err := extractTypedOutput[Out](resp)
+		output, err := resp.OutputAs[Out]()
 		if err != nil {
 			yield(&GenerateStreamValue[Out, Out]{Done: true, Response: resp}, err)
 			return
@@ -1805,7 +1813,7 @@ func resolveModel(g *Genkit, name string, arg ModelArg) (*Model, *BackgroundMode
 			return nil, v
 		}
 	}
-	return LookupModel(g, name), LookupBackgroundModel(g, name)
+	return g.LookupModel(name), g.LookupBackgroundModel(name)
 }
 
 // supportsConstrained returns whether the model supports constrained output.
@@ -1991,7 +1999,7 @@ func toolErrorAnswer(ctx context.Context, name string, err error, fromTool bool)
 // interrupt raised for it, carrying the interrupt's data (nil for a bare
 // interrupt) as typed state; the wire marker is written when the part is
 // marshaled. The data is stored as the JSON object it serializes to, the
-// shape it has after a wire hop, so a reader such as [InterruptAs] sees one
+// shape it has after a wire hop, so a reader such as [Part.InterruptAs] sees one
 // shape wherever the part came from. tool.Interrupt already normalized it;
 // the conversion here covers an error built with a struct directly. The
 // stage that raised the interrupt is recorded with it, for the restart to
@@ -2104,7 +2112,7 @@ func handleToolRequests(ctx context.Context, g *Genkit, req *ModelRequest, resp 
 				res.value = resp
 			}
 
-			tool := LookupTool(g, p.ToolRequest.Name)
+			tool := g.LookupTool(p.ToolRequest.Name)
 			if tool == nil {
 				err := status.Errorf(ErrToolNotFound, "tool %q not found", toolReq.Name)
 				if resp := toolErrorAnswer(ctx, toolReq.Name, err, true); resp != nil {
@@ -2273,10 +2281,27 @@ func (mr *ModelResponse) Reasoning() string {
 	return sb.String()
 }
 
-// Output parses the structured output from the response and unmarshals it into v.
-// If a format handler is set, it uses the handler's ParseMessage method.
-// Otherwise, it falls back to parsing the response text as JSON.
-func (mr *ModelResponse) Output(v any) error {
+// OutputAs parses the structured output from the response into a value of type
+// Out and returns it. If a format handler is set, it uses the handler's
+// ParseMessage method. Otherwise, a string Out returns the response text as it
+// is, and any other type falls back to parsing the response text as JSON.
+//
+//	joke, err := resp.OutputAs[Joke]()
+func (mr *ModelResponse) OutputAs[Out any]() (Out, error) {
+	var out Out
+	if mr != nil && mr.Message != nil && len(mr.Message.Content) > 0 && mr.formatHandler == nil {
+		if _, ok := any(out).(string); ok {
+			return any(mr.Text()).(Out), nil
+		}
+	}
+	if err := mr.output(&out); err != nil {
+		return base.Zero[Out](), err
+	}
+	return out, nil
+}
+
+// output parses the structured output from the response and unmarshals it into v.
+func (mr *ModelResponse) output(v any) error {
 	if mr == nil || mr.Message == nil || len(mr.Message.Content) == 0 {
 		return errors.New("no content in response")
 	}
@@ -2362,7 +2387,7 @@ func (mr *ModelResponse) MediaParts() []*Part {
 // Text returns the text content of the ModelResponseChunk as a string,
 // concatenating its text parts and skipping every other kind, as
 // [Message.Text] does. It returns an empty string if the chunk has none.
-// For the parsed structured output, use [ModelResponseChunk.Output] instead.
+// For the parsed structured output, use [ModelResponseChunk.OutputAs] instead.
 func (c *ModelResponseChunk) Text() string {
 	if c == nil {
 		return ""
@@ -2427,14 +2452,23 @@ func (c *ModelResponseChunk) ToolResponses() []*Part {
 	return parts
 }
 
-// Output parses the chunk using the format handler and unmarshals the result into v.
-// Returns an error if the format handler is not set or does not support parsing chunks.
-func (c *ModelResponseChunk) Output(v any) error {
-	_, err := c.parseOutput(v)
-	return err
+// OutputAs parses the chunk into a value of type Out and returns it. If a
+// format handler is set, it uses the handler's ParseChunk method. Otherwise, a
+// string Out returns the chunk's text, and any other type returns an error.
+func (c *ModelResponseChunk) OutputAs[Out any]() (Out, error) {
+	var out Out
+	if c != nil && c.formatHandler == nil {
+		if _, ok := any(out).(string); ok {
+			return any(c.Text()).(Out), nil
+		}
+	}
+	if _, err := c.parseOutput(&out); err != nil {
+		return base.Zero[Out](), err
+	}
+	return out, nil
 }
 
-// parseOutput is [ModelResponseChunk.Output] that also reports whether the
+// parseOutput is [ModelResponseChunk.OutputAs] that also reports whether the
 // chunk had any output to parse. A chunk that has none yet, such as one that
 // ends inside the first JSON value, leaves v as it is and reports false.
 func (c *ModelResponseChunk) parseOutput(v any) (bool, error) {
@@ -2464,56 +2498,17 @@ func (c *ModelResponseChunk) parseOutput(v any) (bool, error) {
 }
 
 // chunkOutput returns the typed output of a streamed chunk, and false when the
-// chunk has none yet. A string Out takes the chunk's own text, as
-// [extractTypedOutput] does, and is never skipped.
+// chunk has none yet. A string Out takes the chunk's own text and is never skipped.
 func chunkOutput[Out any](c *ModelResponseChunk) (Out, bool, error) {
 	var output Out
 	if _, isString := any(output).(string); isString {
-		output, err := extractTypedOutput[Out](c)
-		return output, err == nil, err
+		return any(c.Text()).(Out), true, nil
 	}
 	ok, err := c.parseOutput(&output)
 	if err != nil {
 		return base.Zero[Out](), false, err
 	}
 	return output, ok, nil
-}
-
-// outputer is an interface for types that can unmarshal structured output.
-type outputer interface {
-	// Text returns the contents of the output as a string.
-	Text() string
-	// Output parses the structured output from the response and unmarshals it into value.
-	Output(value any) error
-}
-
-// OutputAs parses the structured output of a [ModelResponse] or
-// [ModelResponseChunk] into a value of type Out and returns it. A string Out
-// takes the text as it is. It is [ModelResponse.Output] that returns the value
-// instead of filling a pointer:
-//
-//	joke, err := genkit.OutputAs[Joke](resp)
-func OutputAs[Out any, S *ModelResponse | *ModelResponseChunk](src S) (Out, error) {
-	return extractTypedOutput[Out](any(src).(outputer))
-}
-
-// extractTypedOutput extracts the typed output from a model response.
-// It supports string output by calling Text() and returning the result.
-func extractTypedOutput[Out any](o outputer) (Out, error) {
-	var output Out
-
-	switch any(output).(type) {
-	case string:
-		text := o.Text()
-		// Type assertion to convert string to Out (which we know is string).
-		result := any(text).(Out)
-		return result, nil
-	default:
-		if err := o.Output(&output); err != nil {
-			return base.Zero[Out](), fmt.Errorf("failed to parse output: %w", err)
-		}
-		return output, nil
-	}
 }
 
 // Text returns the textual contents of a [Message] as a string, concatenating
@@ -2570,11 +2565,11 @@ func (m *Message) MediaParts() []*Part {
 }
 
 // NewResume constructs a [GenerateActionResume] from Part slices.
-// This is useful when building [GenerateActionOptions] directly (e.g., from a
+// This is useful when building [GenerateActionRequest] directly (e.g., from a
 // rendered prompt) and need to set the Resume field from [*Part] values
 // produced by [InterruptedCall.Restart] and [InterruptedCall.Respond], or
 // [Part.ToToolRestart] and [Part.ToToolResponse]. [WithResume] is the
-// same for [Generate].
+// same for [Genkit.Generate].
 func NewResume(restarts, responds []*Part) *GenerateActionResume {
 	return &GenerateActionResume{
 		Restart: restarts,
@@ -2678,7 +2673,7 @@ type resumeStep struct {
 // schema, a restart whose resume data is not a JSON object, and a restart
 // payload for the tool that does not match its resume schema. A rejected
 // resume thus leaves no tool half-run next to it.
-func planResumedToolRequest(g *Genkit, genOpts *GenerateActionOptions, p *Part) (*resumeStep, error) {
+func planResumedToolRequest(g *Genkit, genOpts *GenerateActionRequest, p *Part) (*resumeStep, error) {
 	if p == nil || !p.IsToolRequest() {
 		return nil, status.Errorf(ErrInvalidPart, "handleResumedToolRequest: part is not a tool request")
 	}
@@ -2713,7 +2708,7 @@ func planResumedToolRequest(g *Genkit, genOpts *GenerateActionOptions, p *Part) 
 		return nil, status.Errorf(ErrUnresolvedToolRequest, "unresolved tool request %q was not handled by the Resume argument; you must supply Respond or Restart directives, or ensure there is pending output from a previous tool call.%s", refStr, hint)
 	}
 
-	tool := LookupTool(g, toolReq.Name)
+	tool := g.LookupTool(toolReq.Name)
 	if tool == nil {
 		// Not answered under a soft-failure policy: the caller named this
 		// tool in the resume, not the model.
@@ -2945,7 +2940,7 @@ func restartedToolResponse(ctx context.Context, tool AnyTool, p, restartPart *Pa
 // tool requests, whose every request must then be resolved, by a pending
 // output, for the resume to go through. An empty resume over any other
 // conversation is a no-op, so a caller may pass one on every turn.
-func resumeRequested(opts *GenerateActionOptions) bool {
+func resumeRequested(opts *GenerateActionRequest) bool {
 	if opts.Resume == nil {
 		return false
 	}
@@ -2961,7 +2956,7 @@ func resumeRequested(opts *GenerateActionOptions) bool {
 
 // handleResumeOption amends message history to handle `resume` arguments.
 // It returns the amended history.
-func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionOptions, runTool toolRunnerFunc, cb ModelStreamCallback) (*resumeOptionOutput, error) {
+func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionRequest, runTool toolRunnerFunc, cb ModelStreamCallback) (*resumeOptionOutput, error) {
 	if !resumeRequested(genOpts) {
 		return &resumeOptionOutput{revisedRequest: genOpts}, nil
 	}
@@ -2987,7 +2982,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 	}
 
 	for _, t := range genOpts.Tools {
-		if LookupTool(g, t) == nil {
+		if g.LookupTool(t) == nil {
 			return nil, status.Errorf(ErrToolNotFound, "handleResumeOption: tool %q not found", t)
 		}
 	}
@@ -3150,7 +3145,7 @@ func handleResumeOption(ctx context.Context, g *Genkit, genOpts *GenerateActionO
 	revisedMessages = append(revisedMessages, toolMessage)
 
 	// Copied rather than rebuilt field by field, so that a field added to
-	// GenerateActionOptions carries through a resume without being listed here.
+	// GenerateActionRequest carries through a resume without being listed here.
 	revised := *genOpts
 	revised.Messages = revisedMessages
 	revised.Resume = nil // These directives have now been applied.

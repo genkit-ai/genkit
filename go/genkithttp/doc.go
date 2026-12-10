@@ -30,7 +30,7 @@ Mount one handler per action, at the path of your choice:
 
 	mux := http.NewServeMux()
 	mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
-	for _, flow := range genkit.ListFlows(g) {
+	for _, flow := range g.ListFlows() {
 		mux.Handle("POST /api/"+flow.Name(), genkithttp.NewHandler(flow))
 	}
 	log.Fatal(http.ListenAndServe(":8080", mux))
@@ -52,7 +52,7 @@ with [WriteError] so clients get the same error shape as from the handler.
 Add a value with [github.com/genkit-ai/genkit-go/v2/action.WithContextValue]
 to also make it available to Dotprompt templates, which read it as {{@name}},
 the same place the Dev UI and CLI --context put values. Flows and tools read
-it with [github.com/genkit-ai/genkit-go/v2/action.ContextValue].
+it with [github.com/genkit-ai/genkit-go/v2/action.ContextValueAs].
 
 # CORS
 

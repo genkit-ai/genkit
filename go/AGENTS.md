@@ -4,7 +4,7 @@
 
 As an AI developer working on this codebase, you MUST adhere to these operational protocols:
 
-* **Registry-First Thinking**: Genkit is built around a central registry. Always use `genkit.DefineX` (e.g., `DefineFlow`, `DefineTool`) for any component that should be discoverable by tools or the Dev UI.
+* **Registry-First Thinking**: Genkit is built around a central registry. Always use `g.DefineX` (e.g., `g.DefineFlow`, `g.DefineTool`) for any component that should be discoverable by tools or the Dev UI.
 * **Context is Mandatory**: Every Genkit function and tool execution requires a `context.Context`. Pass it through faithfully; never use `context.Background()` inside an implementation unless it is the entry point.
 * **Schema Strictness**: When defining input/output types for Flows or Tools, use clear, JSON-tagged Go structs. The model uses these tags and types to understand the interface.
 * **Search Before Implementing**: Many common utilities exist in `internal/base` or the root `genkit` package. Check there before implementing new JSON parsing or string manipulation logic.
@@ -22,16 +22,18 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
   * `middleware` and `middleware/exp`: Reusable generation middleware implementations.
   * `plugins`: Independent Go modules for providers (Google AI, Vertex AI, Anthropic, Ollama, etc.).
   * `internal`: Private implementations, shared utilities, and development tools (`base`, `cmd`, `metrics`, `wire`, `fakeembedder`).
-* **Constructors**:
-  * **`DefineX`** (e.g., `DefineFlow`, `DefineTool`): Creates **and registers** a component with a `*Genkit` instance. Use this for components that should be discoverable by the reflection API (and thus the Dev UI).
-  * **`NewX`** (e.g., `NewTool`): Creates a component **without registering it**. Use this for plugins, dynamic creation, or testing.
+* **Constructors & Registration**:
+  * **`DefineX`** (e.g., `g.DefineFlow`, `g.DefineTool`): Creates **and registers** a Genkit action with a `*Genkit` instance and returns its handle. Use this for actions that should be discoverable by the reflection API (and thus the Dev UI).
+  * **`NewX`** (e.g., `genkit.NewTool`, `genkit.NewMiddlewareDesc`): Creates a component **without registering it**. Use this for plugins, dynamic creation, or testing.
+  * **`RegisterX`** (e.g., `g.RegisterActions`, `g.RegisterFormatters`, `g.RegisterMiddlewares`, `g.RegisterSchema`): Registers existing actions, extensions, schemas, templates, or values on `*Genkit`.
+  * **`*As[T]`** (e.g., `resp.OutputAs[T]()`, `part.InterruptAs[T]()`, `tool.ResumeDataAs[T](ctx)`, `action.ContextValueAs[T](ctx, name)`): Generic extractors that decode or return a value as `T`.
 * **Options Pattern**:
   * Use functional options (e.g., `genkit.WithModel`, `genkit.WithPlugins`) for optional configuration parameters in constructors and method calls. This maintains API stability while allowing for expansion.
 
 ## Canonical Coding Patterns
 
 ### Defining a Flow
-Use `genkit.DefineFlow` for orchestration tasks. Use typed structs for input and output to ensure schema generation.
+Use `g.DefineFlow` for orchestration tasks. Use typed structs for input and output to ensure schema generation.
 
 ```go
 type OrderInput struct {
@@ -43,7 +45,7 @@ type OrderOutput struct {
 }
 
 // Define the flow
-var GetOrderStatusFlow = genkit.DefineFlow(g, "getOrderStatus",
+var GetOrderStatusFlow = g.DefineFlow("getOrderStatus",
 	func(ctx context.Context, input *OrderInput) (*OrderOutput, error) {
 		// Use genkit.Run to create a trace span for a specific step
 		status, err := genkit.Run(ctx, "lookup-db", func(ctx context.Context) (string, error) {
@@ -65,7 +67,7 @@ type WeatherInput struct {
 	Location string `json:"location"`
 }
 
-var WeatherTool = genkit.DefineTool(g, "getWeather", "fetches current weather for a location",
+var WeatherTool = g.DefineTool("getWeather", "fetches current weather for a location",
 	func(ctx context.Context, input *WeatherInput) (string, error) {
 		// Implementation logic
 		return "Sunny", nil
@@ -74,7 +76,7 @@ var WeatherTool = genkit.DefineTool(g, "getWeather", "fetches current weather fo
 ```
 
 ### Generation with Typed Data
-Use `genkit.GenerateData` to get structured output from a model directly into a Go struct.
+Use `g.GenerateData` to get structured output from a model directly into a Go struct.
 
 ```go
 type Recipe struct {
@@ -82,7 +84,7 @@ type Recipe struct {
 	Ingredients []string `json:"ingredients"`
 }
 
-recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
+recipe, _, err := g.GenerateData[Recipe](ctx,
 	genkit.WithModelName("googleai/gemini-flash-latest"),
 	genkit.WithPrompt("Suggest a pancake recipe"),
 )
@@ -137,7 +139,7 @@ recipe, _, err := genkit.GenerateData[Recipe](ctx, g,
 
 ### Target Environment
 
-* **Go Version**: Target Go 1.24 or newer.
+* **Go Version**: Target Go 1.27 or newer.
 * **Environment**: Use `go mod` for dependency management.
 
 ### Typing & Style

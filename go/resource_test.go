@@ -82,9 +82,9 @@ func TestStaticResource(t *testing.T) {
 		t.Errorf("registered resource should not have dynamic marker")
 	}
 
-	found := FindMatchingResource(r, "file:///test.txt")
+	found := r.MatchResource("file:///test.txt")
 	if found == nil {
-		t.Fatal("FindMatchingResource returned nil")
+		t.Fatal("MatchResource returned nil")
 	}
 
 	output, err := found.Execute(context.Background(), &ResourceInput{URI: "file:///test.txt"})
@@ -287,7 +287,7 @@ func TestResourceConstructorPanics(t *testing.T) {
 	}
 }
 
-func TestFindMatchingResourcePrecedence(t *testing.T) {
+func TestMatchResourcePrecedence(t *testing.T) {
 	r := newTestRegistry(t)
 
 	defineResourceTemplate(r, "aaa-template", "docs://pages/{name}",
@@ -300,16 +300,16 @@ func TestFindMatchingResourcePrecedence(t *testing.T) {
 		})
 
 	// Static URI must win over template even when template sorts first by name.
-	got := FindMatchingResource(r, "docs://pages/index")
+	got := r.MatchResource("docs://pages/index")
 	if got == nil || got.Name() != "zzz-static" {
-		t.Fatalf("FindMatchingResource(index) = %v, want zzz-static", got)
+		t.Fatalf("MatchResource(index) = %v, want zzz-static", got)
 	}
-	got = FindMatchingResource(r, "docs://pages/about")
+	got = r.MatchResource("docs://pages/about")
 	if got == nil || got.Name() != "aaa-template" {
-		t.Fatalf("FindMatchingResource(about) = %v, want aaa-template", got)
+		t.Fatalf("MatchResource(about) = %v, want aaa-template", got)
 	}
-	if got := FindMatchingResource(r, "docs://other"); got != nil {
-		t.Errorf("FindMatchingResource(other) = %v, want nil", got)
+	if got := r.MatchResource("docs://other"); got != nil {
+		t.Errorf("MatchResource(other) = %v, want nil", got)
 	}
 }
 
@@ -322,8 +322,7 @@ func TestResourceInGeneration(t *testing.T) {
 			return &ResourceOutput{Content: []*Part{NewTextPart("POLICY_CONTENT")}}, nil
 		})
 
-	resp, err := Generate(context.Background(), r,
-		WithModelName("test"),
+	resp, err := r.Generate(context.Background(), WithModelName("test"),
 		WithPromptParts(
 			NewTextPart("Read:"),
 			NewResourcePart("file:///policy.txt"),
@@ -354,8 +353,7 @@ func TestWithResourcesOverrideAndResourceSet(t *testing.T) {
 
 	// Explicit WithResources beats registered resource, and repeating the same
 	// resource does not panic.
-	resp, err := Generate(context.Background(), r,
-		WithModelName("test"),
+	resp, err := r.Generate(context.Background(), WithModelName("test"),
 		WithPromptParts(NewResourcePart("app://policy")),
 		WithResources(override, override),
 	)
@@ -377,8 +375,7 @@ func TestWithResourcesOverrideAndResourceSet(t *testing.T) {
 		}, nil
 	})
 
-	if _, err := Generate(context.Background(), r,
-		WithModelName("test"),
+	if _, err := r.Generate(context.Background(), WithModelName("test"),
 		WithPrompt("plain text"),
 		WithResources(set),
 	); err != nil {
@@ -388,8 +385,7 @@ func TestWithResourcesOverrideAndResourceSet(t *testing.T) {
 		t.Errorf("ResourceSet called %d times when no resource part present, want 0", calls)
 	}
 
-	resp, err = Generate(context.Background(), r,
-		WithModelName("test"),
+	resp, err = r.Generate(context.Background(), WithModelName("test"),
 		WithPromptParts(NewResourcePart("docs://page/7")),
 		WithResources(set),
 	)
@@ -406,8 +402,7 @@ func TestResourceErrorsInGeneration(t *testing.T) {
 	echoPartsModel(r, "test")
 
 	// Missing ResourceName fails fast even without resource parts.
-	_, err := Generate(context.Background(), r,
-		WithModelName("test"),
+	_, err := r.Generate(context.Background(), WithModelName("test"),
 		WithPrompt("hello"),
 		WithResources(ResourceName("does-not-exist")),
 	)
@@ -417,8 +412,7 @@ func TestResourceErrorsInGeneration(t *testing.T) {
 
 	// Nil *Resource returns ErrInvalidArgument instead of panicking.
 	var nilRes *Resource
-	_, err = Generate(context.Background(), r,
-		WithModelName("test"),
+	_, err = r.Generate(context.Background(), WithModelName("test"),
 		WithPrompt("hello"),
 		WithResources(nilRes),
 	)
@@ -427,8 +421,7 @@ func TestResourceErrorsInGeneration(t *testing.T) {
 	}
 
 	// Malformed PartResource with nil Resource returns ErrInvalidPart.
-	_, err = Generate(context.Background(), r,
-		WithModelName("test"),
+	_, err = r.Generate(context.Background(), WithModelName("test"),
 		WithMessages(NewUserMessage(&Part{Kind: PartResource})),
 	)
 	if !errors.Is(err, ErrInvalidPart) {
@@ -436,8 +429,7 @@ func TestResourceErrorsInGeneration(t *testing.T) {
 	}
 
 	// Missing URI returns ErrResourceNotFound.
-	_, err = Generate(context.Background(), r,
-		WithModelName("test"),
+	_, err = r.Generate(context.Background(), WithModelName("test"),
 		WithPromptParts(NewResourcePart("missing://doc")),
 	)
 	if !errors.Is(err, ErrResourceNotFound) {
@@ -454,11 +446,11 @@ func TestGenerateWithRequestProcessesResources(t *testing.T) {
 			return &ResourceOutput{Content: []*Part{NewTextPart("HANDBOOK")}}, nil
 		})
 
-	resp, err := GenerateWithRequest(context.Background(), r, &GenerateActionOptions{
+	resp, err := r.GenerateWithRequest(context.Background(), &GenerateActionRequest{
 		Model:     "test",
 		Resources: []string{"handbook"},
 		Messages:  []*Message{NewUserMessage(NewResourcePart("file:///handbook.txt"))},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("GenerateWithRequest failed: %v", err)
 	}
@@ -467,11 +459,11 @@ func TestGenerateWithRequestProcessesResources(t *testing.T) {
 	}
 
 	// Unknown resource name in actionOpts.Resources fails with ErrResourceNotFound.
-	_, err = GenerateWithRequest(context.Background(), r, &GenerateActionOptions{
+	_, err = r.GenerateWithRequest(context.Background(), &GenerateActionRequest{
 		Model:     "test",
 		Resources: []string{"missing"},
 		Messages:  []*Message{NewUserTextMessage("hi")},
-	}, nil)
+	})
 	if !errors.Is(err, ErrResourceNotFound) {
 		t.Errorf("unknown actionOpts.Resources err = %v, want ErrResourceNotFound", err)
 	}
@@ -489,7 +481,7 @@ func TestPromptWithResources(t *testing.T) {
 		}, nil
 	})
 
-	p := DefinePrompt[any](r, "ask-faq",
+	p := r.DefinePrompt[any]("ask-faq",
 		WithModelName("test"),
 		WithPromptParts(NewTextPart("FAQ:"), NewResourcePart("kb://faq")),
 		WithResources(set),
@@ -514,7 +506,7 @@ func TestPromptWithResources(t *testing.T) {
 	}
 
 	// Execute on a looked-up handle preserves the prompt's ResourceSet too.
-	lookedUp := LookupPrompt(r, "ask-faq")
+	lookedUp := r.LookupPrompt("ask-faq")
 	text, _, err = lookedUp.Execute(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("LookupPrompt.Execute failed: %v", err)
@@ -552,10 +544,10 @@ resources:
 ---
 Hello!
 `
-	p, err := LoadPromptFromSource(r, source, "withRes", "")
-	if err != nil {
+	if err := r.LoadPromptFromSource(source, "withRes"); err != nil {
 		t.Fatalf("LoadPromptFromSource failed: %v", err)
 	}
+	p := r.LookupPrompt("withRes")
 	rendered, err := p.Render(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("Render failed: %v", err)
@@ -575,7 +567,7 @@ func TestLookupResource(t *testing.T) {
 			WithDescription("lookup desc"),
 		)
 
-		found := LookupResource(r, "test/lookup")
+		found := r.LookupResource("test/lookup")
 		if found == nil {
 			t.Fatal("LookupResource returned nil")
 		}
@@ -586,7 +578,7 @@ func TestLookupResource(t *testing.T) {
 
 	t.Run("returns nil for non-existent resource", func(t *testing.T) {
 		r := newTestRegistry(t)
-		if found := LookupResource(r, "test/nonexistent"); found != nil {
+		if found := r.LookupResource("test/nonexistent"); found != nil {
 			t.Errorf("LookupResource returned %v, want nil", found)
 		}
 	})
@@ -598,7 +590,7 @@ func TestLookupResource(t *testing.T) {
 				return &ResourceOutput{Content: []*Part{NewTextPart("item " + input.Variables["id"])}}, nil
 			})
 
-		found := LookupResource(r, "test/template")
+		found := r.LookupResource("test/template")
 		if found == nil {
 			t.Fatal("LookupResource returned nil")
 		}

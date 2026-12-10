@@ -37,7 +37,7 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 	r := genkittest.MustInit(t)
 	ctx := context.Background()
 
-	convertTempTool := genkit.DefineTool(r, "convertTemp", "converts temperature",
+	convertTempTool := r.DefineTool("convertTemp", "converts temperature",
 		func(ctx context.Context, input struct {
 			From        string
 			To          string
@@ -106,8 +106,7 @@ func TestStreamingChunksHaveRoleAndIndex(t *testing.T) {
 	})
 
 	var chunks []*genkit.ModelResponseChunk
-	_, err := genkit.Generate(ctx, r,
-		genkit.WithModel(toolModel),
+	_, err := r.Generate(ctx, genkit.WithModel(toolModel),
 		genkit.WithMessages(genkit.NewUserTextMessage("convert 20 c to f")),
 		genkit.WithTools(convertTempTool),
 		genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
@@ -183,8 +182,7 @@ func TestGenerateStream(t *testing.T) {
 		var receivedChunks []*genkit.ModelResponseChunk
 		var finalResponse *genkit.ModelResponse
 
-		for val, err := range genkit.GenerateStream(context.Background(), r,
-			genkit.WithModel(streamModel),
+		for val, err := range r.GenerateStream(context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("test streaming"),
 		) {
 			if err != nil {
@@ -229,8 +227,7 @@ func TestGenerateStream(t *testing.T) {
 		var finalResponse *genkit.ModelResponse
 		chunkCount := 0
 
-		for val, err := range genkit.GenerateStream(context.Background(), r,
-			genkit.WithModel(noStreamModel),
+		for val, err := range r.GenerateStream(context.Background(), genkit.WithModel(noStreamModel),
 			genkit.WithPrompt("test no stream"),
 		) {
 			if err != nil {
@@ -264,8 +261,7 @@ func TestGenerateStream(t *testing.T) {
 		})
 
 		var receivedErr error
-		for _, err := range genkit.GenerateStream(context.Background(), r,
-			genkit.WithModel(errorModel),
+		for _, err := range r.GenerateStream(context.Background(), genkit.WithModel(errorModel),
 			genkit.WithPrompt("test error"),
 		) {
 			if err != nil {
@@ -307,8 +303,7 @@ func TestGenerateStream(t *testing.T) {
 
 		chunksReceived := 0
 		var receivedErr error
-		for val, err := range genkit.GenerateStream(ctx, r,
-			genkit.WithModel(streamModel),
+		for val, err := range r.GenerateStream(ctx, genkit.WithModel(streamModel),
 			genkit.WithPrompt("test cancel"),
 		) {
 			if err != nil {
@@ -348,7 +343,7 @@ func TestGenerateStream(t *testing.T) {
 			}, nil
 		})
 
-		for _, err := range genkit.GenerateStream(t.Context(), r, genkit.WithModel(streamModel)) {
+		for _, err := range r.GenerateStream(t.Context(), genkit.WithModel(streamModel)) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -388,8 +383,7 @@ func TestGenerateDataStream(t *testing.T) {
 		var finalOutput streamingTestData
 		var finalResponse *genkit.ModelResponse
 
-		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel),
+		for val, err := range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("test typed streaming"),
 		) {
 			if err != nil {
@@ -430,9 +424,7 @@ func TestGenerateDataStream(t *testing.T) {
 		})
 
 		var chunks []streamingTestData
-		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel), genkit.WithPrompt("go"),
-		) {
+		for val, err := range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel), genkit.WithPrompt("go")) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -465,8 +457,7 @@ func TestGenerateDataStream(t *testing.T) {
 		var finalOutput streamingTestData
 		var gotFinal bool
 
-		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel),
+		for val, err := range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("test final typed"),
 		) {
 			if err != nil {
@@ -505,8 +496,7 @@ func TestGenerateDataStream(t *testing.T) {
 			}, nil
 		})
 
-		for range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel),
+		for range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("test auto output type"),
 		) {
 		}
@@ -520,7 +510,7 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("handles tool interrupts", func(t *testing.T) {
-		interruptTool := genkit.DefineTool(r, "streamInterruptor", "always interrupts",
+		interruptTool := r.DefineTool("streamInterruptor", "always interrupts",
 			func(ctx context.Context, input any) (any, error) {
 				return nil, tool.Interrupt(ctx, map[string]any{
 					"reason": "needs confirmation",
@@ -557,8 +547,7 @@ func TestGenerateDataStream(t *testing.T) {
 		var finalResponse *genkit.ModelResponse
 		var gotError error
 
-		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel),
+		for val, err := range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("trigger interrupt"),
 			genkit.WithTools(interruptTool),
 		) {
@@ -586,7 +575,7 @@ func TestGenerateDataStream(t *testing.T) {
 	})
 
 	t.Run("handles returnToolRequests", func(t *testing.T) {
-		greetTool := genkit.DefineTool(r, "streamGreeter", "greets",
+		greetTool := r.DefineTool("streamGreeter", "greets",
 			func(ctx context.Context, input any) (any, error) {
 				return "hello", nil
 			},
@@ -616,8 +605,7 @@ func TestGenerateDataStream(t *testing.T) {
 		var finalResponse *genkit.ModelResponse
 		var gotError error
 
-		for val, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel),
+		for val, err := range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("greet"),
 			genkit.WithTools(greetTool),
 			genkit.WithReturnToolRequests(true),
@@ -661,8 +649,7 @@ func TestGenerateDataStream(t *testing.T) {
 		})
 
 		var receivedErr error
-		for _, err := range genkit.GenerateDataStream[streamingTestData](context.Background(), r,
-			genkit.WithModel(streamModel),
+		for _, err := range r.GenerateDataStream[streamingTestData](context.Background(), genkit.WithModel(streamModel),
 			genkit.WithPrompt("test parse error"),
 		) {
 			if err != nil {
@@ -697,7 +684,7 @@ func TestGenerateDataStream(t *testing.T) {
 			}, nil
 		})
 
-		for _, err := range genkit.GenerateDataStream[streamingTestData](t.Context(), r, genkit.WithModel(streamModel)) {
+		for _, err := range r.GenerateDataStream[streamingTestData](t.Context(), genkit.WithModel(streamModel)) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -783,8 +770,7 @@ func TestGenerateDataStream(t *testing.T) {
 		})
 
 		var got [][]item
-		for val, err := range genkit.GenerateDataStream[[]item](context.Background(), r,
-			genkit.WithModel(model), genkit.WithPrompt("go"), genkit.WithOutputFormat(genkit.OutputFormatJSONL)) {
+		for val, err := range r.GenerateDataStream[[]item](context.Background(), genkit.WithModel(model), genkit.WithPrompt("go"), genkit.WithOutputFormat(genkit.OutputFormatJSONL)) {
 			if err != nil {
 				t.Fatalf("GenerateDataStream error: %v", err)
 			}
@@ -802,7 +788,7 @@ func collectStream[Out any](t *testing.T, r *genkit.Genkit, model *genkit.Model)
 	t.Helper()
 	var chunks []Out
 	var final Out
-	for val, err := range genkit.GenerateDataStream[Out](context.Background(), r, genkit.WithModel(model), genkit.WithPrompt("go")) {
+	for val, err := range r.GenerateDataStream[Out](context.Background(), genkit.WithModel(model), genkit.WithPrompt("go")) {
 		if err != nil {
 			t.Fatalf("GenerateDataStream error: %v", err)
 		}
@@ -846,8 +832,7 @@ func TestGenerateStreamChainsUserCallback(t *testing.T) {
 	}
 
 	var iterChunks []string
-	for v, err := range genkit.GenerateStream(context.Background(), r,
-		genkit.WithModel(model),
+	for v, err := range r.GenerateStream(context.Background(), genkit.WithModel(model),
 		genkit.WithPrompt("count"),
 		genkit.WithStreaming(userCB),
 	) {
@@ -921,8 +906,7 @@ func TestGenerateDataStreamBlockedAfterChunks(t *testing.T) {
 				gotErr error
 				done   bool
 			)
-			for v, err := range genkit.GenerateDataStream[Report](context.Background(), r,
-				genkit.WithModel(model), genkit.WithPrompt("please respond")) {
+			for v, err := range r.GenerateDataStream[Report](context.Background(), genkit.WithModel(model), genkit.WithPrompt("please respond")) {
 				if err != nil {
 					gotErr = err
 					break
@@ -959,14 +943,14 @@ func TestGenerateNoGoroutineLeak(t *testing.T) {
 
 	done := make(chan struct{})
 
-	slowTool := genkit.DefineTool(r, "slow", "slow",
+	slowTool := r.DefineTool("slow", "slow",
 		func(context.Context, any) (any, error) {
 			<-done
 			return nil, nil
 		},
 	)
 
-	failTool := genkit.DefineTool(r, "fail", "fail",
+	failTool := r.DefineTool("fail", "fail",
 		func(context.Context, any) (any, error) {
 			return nil, errors.New("boom")
 		},
@@ -994,8 +978,7 @@ func TestGenerateNoGoroutineLeak(t *testing.T) {
 
 	before := runtime.NumGoroutine()
 
-	if _, err := genkit.Generate(t.Context(), r,
-		genkit.WithModel(testModel),
+	if _, err := r.Generate(t.Context(), genkit.WithModel(testModel),
 		genkit.WithTools(slowTool, failTool),
 	); err == nil {
 		t.Fatal("expected tool error")

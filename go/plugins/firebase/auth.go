@@ -81,7 +81,7 @@ func (a authContextValue) MarshalJSON() ([]byte, error) {
 // SDK decodes a token: the standard claims fill the token's fields and the
 // rest go into Claims. ok is false when ctx carries no auth object.
 func AuthFromContext(ctx context.Context) (token AuthContext, ok bool) {
-	v, _ := action.ContextValue[any](ctx, authContextName)
+	v, _ := action.ContextValueAs[any](ctx, authContextName)
 	switch v := v.(type) {
 	case authContextValue:
 		return v.token, v.token != nil

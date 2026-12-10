@@ -75,7 +75,7 @@ func main() {
     }
     defer g.Close()
 
-    answer, err := genkit.GenerateText(ctx, g,
+    answer, err := g.GenerateText(ctx,
         genkit.WithModelName("googleai/gemini-flash-latest"),
         genkit.WithPrompt("Why is Go a great language for AI applications?"),
     )
@@ -327,7 +327,7 @@ chatAgent := genkitx.DefinePromptAgent(g, "chat",
 chatAgent := genkitx.DefineCustomAgent(g, "chat",
     func(ctx context.Context, resp genkitx.Responder, sess *genkitx.SessionRunner[any]) (*genkitx.AgentResult, error) {
         err := sess.Run(ctx, func(ctx context.Context, input *genkitx.AgentInput) (*genkitx.TurnResult, error) {
-            for chunk, err := range genkit.GenerateStream(ctx, g,
+            for chunk, err := range g.GenerateStream(ctx,
                 genkit.WithModelName("googleai/gemini-flash-latest"),
                 genkit.WithMessages(sess.Messages()...),
             ) {
@@ -428,13 +428,13 @@ Genkit Go gives you everything you need to build AI applications with confidence
 `Generate` returns the whole response. `GenerateStream` takes the same options and yields the response chunk by chunk:
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Write a short story about a robot learning to paint."),
 )
 fmt.Println(resp.Text())
 
-for result, err := range genkit.GenerateStream(ctx, g, /* same options */) {
+for result, err := range g.GenerateStream(ctx, /* same options */) {
     if result.Done {
         break // result.Response holds the same *genkit.ModelResponse as Generate
     }
@@ -442,7 +442,7 @@ for result, err := range genkit.GenerateStream(ctx, g, /* same options */) {
 }
 ```
 
-`genkit.GenerateText` returns only the string, as in the [Quick Start](#quick-start). To stream to a callback instead of a loop, pass `genkit.WithStreaming(cb)` to any of them.
+`g.GenerateText` returns only the string, as in the [Quick Start](#quick-start). To stream to a callback instead of a loop, pass `genkit.WithStreaming(cb)` to any of them.
 
 [Docs](https://genkit.dev/docs/go/models/#streaming) &middot; [Example](samples/basic-tools/main.go)
 
@@ -457,13 +457,13 @@ type Recipe struct {
 }
 
 // The output schema is inferred from Recipe, and the reply is decoded into a *Recipe.
-recipe, resp, err := genkit.GenerateData[Recipe](ctx, g,
+recipe, resp, err := g.GenerateData[Recipe](ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Create a recipe for chocolate chip cookies."),
 )
 fmt.Println(recipe.Title)
 
-for result, err := range genkit.GenerateDataStream[Recipe](ctx, g, /* same options */) {
+for result, err := range g.GenerateDataStream[Recipe](ctx, /* same options */) {
     if result.Done {
         break // result.Output is the final Recipe
     }
@@ -478,7 +478,7 @@ for result, err := range genkit.GenerateDataStream[Recipe](ctx, g, /* same optio
 A format decides how the model's text is parsed and what each streamed chunk holds. With `jsonl`, every item arrives once, as soon as it is complete:
 
 ```go
-for result, err := range genkit.GenerateDataStream[[]Character](ctx, g,
+for result, err := range g.GenerateDataStream[[]Character](ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Invent four characters for a heist movie."),
     genkit.WithOutputFormat(genkit.OutputFormatJSONL),
@@ -489,7 +489,7 @@ for result, err := range genkit.GenerateDataStream[[]Character](ctx, g,
 }
 
 // WithOutputEnums selects the enum format and limits the answer to these labels.
-rating, resp, err := genkit.GenerateData[Rating](ctx, g,
+rating, resp, err := g.GenerateData[Rating](ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Which audience is this story for? %s", story),
     genkit.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
@@ -499,9 +499,9 @@ rating, resp, err := genkit.GenerateData[Rating](ctx, g,
 Built in: `json` (the default for typed output, where each chunk is the whole value so far), `jsonl` and `array` for lists, `enum`, and `text`. To add your own, implement `genkit.Formatter`, which gives each request an `genkit.FormatHandler` that writes the model instructions and parses the output:
 
 ```go
-genkit.DefineFormats(g, csvFormatter{})
+g.RegisterFormatters(csvFormatter{})
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("List three colors."),
     genkit.WithOutputFormat("csv"), // the name that csvFormatter.Name returns
@@ -521,14 +521,14 @@ type WeatherInput struct {
 
 // *genkit.Tool[WeatherInput, string].
 // The model sees a JSON schema inferred from WeatherInput.
-weatherTool := genkit.DefineTool(g, "getWeather",
+weatherTool := g.DefineTool("getWeather",
     "Gets the current weather for a location",
     func(ctx context.Context, input WeatherInput) (string, error) {
         return fmt.Sprintf("Weather in %s: 72°F and sunny", input.Location), nil
     },
 )
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("What's the weather like in San Francisco?"),
     genkit.WithTools(weatherTool),
@@ -557,7 +557,7 @@ Pause a tool for a person's approval, then resume with their answer:
 ```go
 // *genkit.ResumableTool[TransferInput, string, Approval].
 // The third type is the answer that the tool resumes with.
-transfer := genkit.DefineResumableTool(g, "transfer", "Transfers money.",
+transfer := g.DefineResumableTool("transfer", "Transfers money.",
     func(ctx context.Context, input TransferInput, approval *Approval) (string, error) {
         if approval == nil {
             return "", tool.Interrupt(ctx, nil) // pause and ask
@@ -569,7 +569,7 @@ transfer := genkit.DefineResumableTool(g, "transfer", "Transfers money.",
     },
 )
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Transfer $5000 to account ABC123"),
     genkit.WithTools(transfer),
@@ -584,7 +584,7 @@ for _, part := range resp.Interrupts() {
     }
 }
 
-resp, err = genkit.Generate(ctx, g,
+resp, err = g.Generate(ctx,
     genkit.WithMessages(resp.History()...),
     genkit.WithTools(transfer),
     genkit.WithResume(answers...),
@@ -608,7 +608,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Explain quantum computing."),
     genkit.WithUse(
@@ -643,7 +643,7 @@ fs, err := mcp.Connect(ctx, "fs",
 )
 defer fs.Close()
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("What is in notes.txt?"),
     genkit.WithTools(fs),
@@ -667,7 +667,7 @@ http.Handle("/mcp", srv.Handler(nil))
 Create reusable prompts with Handlebars templates and typed input and output:
 
 ```go
-jokePrompt := genkit.DefineDataPrompt[JokeRequest, Joke](g, "joke",
+jokePrompt := g.DefineDataPrompt[JokeRequest, Joke]("joke",
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Tell a joke about {{topic}}."),
 )
@@ -676,7 +676,7 @@ joke, resp, err := jokePrompt.Execute(ctx, JokeRequest{Topic: "cats"})
 fmt.Println(joke.Punchline)
 ```
 
-`ExecuteStream` streams typed chunks of the output. `genkit.DefinePrompt[In]` is the text form, returning the response text.
+`ExecuteStream` streams typed chunks of the output. `g.DefinePrompt[In]` is the text form, returning the response text.
 
 [Docs](https://genkit.dev/docs/go/dotprompt/#defining-prompts-in-code) &middot; [Example](samples/basic-prompts)
 
@@ -685,7 +685,7 @@ fmt.Println(joke.Punchline)
 Fill any part of a prompt with a Go function instead of a template. What it returns is sent as written, so user text never needs escaping:
 
 ```go
-supportPrompt := genkit.DefinePrompt[Ticket](g, "support",
+supportPrompt := g.DefinePrompt[Ticket]("support",
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPromptPartsFn(func(ctx context.Context, t Ticket) ([]*genkit.Part, error) {
         return []*genkit.Part{
@@ -732,9 +732,9 @@ g, err := genkit.Init(ctx,
 if err != nil {
     log.Fatal(err)
 }
-genkit.DefineSchemasFor(g, RecipeRequest{}, Recipe{})
+g.RegisterSchemasFor(RecipeRequest{}, Recipe{})
 
-recipePrompt := genkit.LookupDataPrompt[RecipeRequest, *Recipe](g, "recipe")
+recipePrompt := g.LookupDataPrompt[RecipeRequest, *Recipe]("recipe")
 recipe, resp, err := recipePrompt.Execute(ctx, RecipeRequest{
     Dish:        "tacos",
     Cuisine:     "Mexican",
@@ -743,7 +743,7 @@ recipe, resp, err := recipePrompt.Execute(ctx, RecipeRequest{
 fmt.Println(recipe.Title)
 ```
 
-Without `genkit.WithPromptFS`, prompts load from the `prompts` directory on disk. `genkit.DefinePartial` and `genkit.DefineHelper` add partials and helpers that every prompt shares.
+Without `genkit.WithPromptFS`, prompts load from the `prompts` directory on disk. `g.RegisterPartial` and `g.RegisterHelper` add partials and helpers that every prompt shares.
 
 [Docs](https://genkit.dev/docs/go/dotprompt/) &middot; [Example](samples/basic-prompts)
 
@@ -754,9 +754,9 @@ A flow is a typed, traced function that you can test in the Dev UI and serve as 
 ```go
 // *genkit.Flow[string, string, string].
 // The input, output, and stream types come from the function.
-storyFlow := genkit.DefineStreamingFlow(g, "story",
+storyFlow := g.DefineStreamingFlow("story",
     func(ctx context.Context, topic string, send genkit.StreamCallback[string]) (string, error) {
-        return genkit.GenerateText(ctx, g,
+        return g.GenerateText(ctx,
             genkit.WithModelName("googleai/gemini-flash-latest"),
             genkit.WithPrompt("Write a story about %s", topic),
             genkit.WithStreaming(func(ctx context.Context, chunk *genkit.ModelResponseChunk) error {
@@ -784,7 +784,7 @@ curl -N "http://localhost:8080/story?stream=true" -H "Content-Type: application/
 Every flow, model call, and tool call is traced. `genkit.Run` adds your own steps, and `logger` attaches logs to the span that wrote them:
 
 ```go
-genkit.DefineFlow(g, "summarize",
+g.DefineFlow("summarize",
     func(ctx context.Context, doc string) (string, error) {
         logger.Info(ctx, "summarizing", "bytes", len(doc))
 
@@ -792,7 +792,7 @@ genkit.DefineFlow(g, "summarize",
         clean, err := genkit.Run(ctx, "clean", func(ctx context.Context) (string, error) {
             return strings.TrimSpace(doc), nil
         })
-        return genkit.GenerateText(ctx, g,
+        return g.GenerateText(ctx,
             genkit.WithModelName("googleai/gemini-flash-latest"),
             genkit.WithPrompt("Summarize: %s", clean),
         )
@@ -809,7 +809,7 @@ Set `GENKIT_LOG_LEVEL=debug` to see Genkit's own model and tool detail in the te
 Genkit classifies its failures with sentinels, so you branch with `errors.Is` instead of matching message text:
 
 ```go
-text, err := genkit.GenerateText(ctx, g,
+text, err := g.GenerateText(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Summarize this."),
 )
@@ -885,7 +885,7 @@ if err != nil {
 Use `genkit.WithModelName` for simple cases, or pair a model with provider-specific config using `ModelRef`:
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
         Temperature:     genai.Ptr(float32(0.7)),
         MaxOutputTokens: 1000,

@@ -36,7 +36,7 @@ func Example() {
 	g := genkit.MustInit(ctx)
 
 	// Define a simple flow
-	greetFlow := genkit.DefineFlow(g, "greet",
+	greetFlow := g.DefineFlow("greet",
 		func(ctx context.Context, name string) (string, error) {
 			return fmt.Sprintf("Hello, %s!", name), nil
 		},
@@ -52,12 +52,12 @@ func Example() {
 }
 
 // This example demonstrates defining a simple non-streaming flow.
-func ExampleDefineFlow() {
+func ExampleGenkit_DefineFlow() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
 	// Define a flow that processes input
-	uppercaseFlow := genkit.DefineFlow(g, "uppercase",
+	uppercaseFlow := g.DefineFlow("uppercase",
 		func(ctx context.Context, input string) (string, error) {
 			return strings.ToUpper(input), nil
 		},
@@ -74,12 +74,12 @@ func ExampleDefineFlow() {
 
 // This example demonstrates defining a streaming flow that sends
 // chunks to the caller as they are produced.
-func ExampleDefineStreamingFlow() {
+func ExampleGenkit_DefineStreamingFlow() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
 	// Define a streaming flow that counts down
-	countdownFlow := genkit.DefineStreamingFlow(g, "countdown",
+	countdownFlow := g.DefineStreamingFlow("countdown",
 		func(ctx context.Context, start int, sendChunk func(context.Context, int) error) (string, error) {
 			for i := start; i > 0; i-- {
 				if err := sendChunk(ctx, i); err != nil {
@@ -115,7 +115,7 @@ func ExampleRun() {
 	g := genkit.MustInit(ctx)
 
 	// Define a flow with traced sub-steps
-	pipelineFlow := genkit.DefineFlow(g, "pipeline",
+	pipelineFlow := g.DefineFlow("pipeline",
 		func(ctx context.Context, input string) (string, error) {
 			// Each Run call creates a traced step visible in the Dev UI
 			upper, err := genkit.Run(ctx, "uppercase", func(ctx context.Context) (string, error) {
@@ -142,12 +142,12 @@ func ExampleRun() {
 
 // This example demonstrates defining a tool that models can call
 // during generation.
-func ExampleDefineTool() {
+func ExampleGenkit_DefineTool() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
 	// Define a tool that adds two numbers
-	_ = genkit.DefineTool(g, "add",
+	_ = g.DefineTool("add",
 		"Adds two numbers together",
 		func(ctx context.Context, input struct {
 			A float64 `json:"a" jsonschema_description:"First number"`
@@ -164,7 +164,7 @@ func ExampleDefineTool() {
 }
 
 // This example demonstrates defining a reusable prompt with a template.
-func ExampleDefinePrompt() {
+func ExampleGenkit_DefinePrompt() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -175,7 +175,7 @@ func ExampleDefinePrompt() {
 
 	// Define a prompt with Handlebars template syntax. The type parameter is
 	// the input type, from which the input schema comes.
-	prompt := genkit.DefinePrompt[Greeting](g, "greeting",
+	prompt := g.DefinePrompt[Greeting]("greeting",
 		genkit.WithPrompt("Say hello to {{name}} in a {{style}} way."),
 	)
 
@@ -190,7 +190,7 @@ func ExampleDefinePrompt() {
 }
 
 // This example demonstrates registering Go types as named schemas.
-func ExampleDefineSchemasFor() {
+func ExampleGenkit_RegisterSchemasFor() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -202,7 +202,7 @@ func ExampleDefineSchemasFor() {
 
 	// Register the schema - this makes it available for .prompt files
 	// that reference it by name (e.g., "output: { schema: Person }")
-	genkit.DefineSchemasFor(g, Person{})
+	g.RegisterSchemasFor(Person{})
 
 	fmt.Println("Schema registered: Person")
 	// Output: Schema registered: Person
@@ -210,16 +210,16 @@ func ExampleDefineSchemasFor() {
 
 // This example demonstrates creating an HTTP server that exposes
 // all registered flows as endpoints.
-func ExampleListFlows_httpServer() {
+func ExampleGenkit_ListFlows_httpServer() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
 	// Define some flows
-	genkit.DefineFlow(g, "echo", func(ctx context.Context, s string) (string, error) {
+	g.DefineFlow("echo", func(ctx context.Context, s string) (string, error) {
 		return s, nil
 	})
 
-	genkit.DefineFlow(g, "reverse", func(ctx context.Context, s string) (string, error) {
+	g.DefineFlow("reverse", func(ctx context.Context, s string) (string, error) {
 		runes := []rune(s)
 		for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
 			runes[i], runes[j] = runes[j], runes[i]
@@ -229,7 +229,7 @@ func ExampleListFlows_httpServer() {
 
 	// Create HTTP handlers for all flows
 	mux := http.NewServeMux()
-	for _, flow := range genkit.ListFlows(g) {
+	for _, flow := range g.ListFlows() {
 		mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))
 		fmt.Println("POST /" + flow.Name())
 	}
@@ -245,7 +245,7 @@ func Example_httpHandler() {
 	g := genkit.MustInit(ctx)
 
 	// Define a flow
-	greetFlow := genkit.DefineFlow(g, "greet",
+	greetFlow := g.DefineFlow("greet",
 		func(ctx context.Context, name string) (string, error) {
 			return fmt.Sprintf("Hello, %s!", name), nil
 		},
@@ -263,7 +263,7 @@ func Example_httpHandler() {
 
 // This example demonstrates using type-safe data prompts with
 // strongly-typed input and output.
-func ExampleDefineDataPrompt() {
+func ExampleGenkit_DefineDataPrompt() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -279,7 +279,7 @@ func ExampleDefineDataPrompt() {
 
 	// Define a type-safe prompt
 	// Note: In production, you'd also set genkit.WithModel(...)
-	_ = genkit.DefineDataPrompt[JokeRequest, *Joke](g, "joke",
+	_ = g.DefineDataPrompt[JokeRequest, *Joke]("joke",
 		genkit.WithPrompt("Tell a joke about {{topic}}. Return JSON with setup and punchline."),
 	)
 
@@ -297,7 +297,7 @@ func ExampleDefineDataPrompt() {
 
 // This example demonstrates looking up a prompt that was loaded
 // from a .prompt file.
-func ExampleLookupPrompt() {
+func ExampleGenkit_LookupPrompt() {
 	ctx := context.Background()
 
 	// In production, you would initialize with a prompt directory:
@@ -306,12 +306,12 @@ func ExampleLookupPrompt() {
 	g := genkit.MustInit(ctx)
 
 	// Define a prompt programmatically (simulating a loaded prompt)
-	genkit.DefinePrompt[any](g, "greeting",
+	g.DefinePrompt[any]("greeting",
 		genkit.WithPrompt("Hello {{name}}!"),
 	)
 
 	// Look up the prompt by name
-	prompt := genkit.LookupPrompt(g, "greeting")
+	prompt := g.LookupPrompt("greeting")
 	if prompt == nil {
 		log.Fatal("Prompt not found")
 	}
@@ -513,7 +513,7 @@ func ExampleInit() {
 	}
 	defer g.Close()
 
-	genkit.DefineModel(g, "custom/echo", nil,
+	g.DefineModel("custom/echo", nil,
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			return &genkit.ModelResponse{
 				Message:      genkit.NewModelTextMessage(req.Messages[len(req.Messages)-1].Text()),
@@ -522,7 +522,7 @@ func ExampleInit() {
 		},
 	)
 
-	text, err := genkit.GenerateText(ctx, g, genkit.WithPrompt("Hello, Genkit!"))
+	text, err := g.GenerateText(ctx, genkit.WithPrompt("Hello, Genkit!"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -531,11 +531,11 @@ func ExampleInit() {
 }
 
 // This example defines a custom model and calls it with Generate.
-func ExampleDefineModel() {
+func ExampleGenkit_DefineModel() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	echo := genkit.DefineModel(g, "custom/echo",
+	echo := g.DefineModel("custom/echo",
 		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if len(req.Messages) == 0 {
@@ -554,8 +554,7 @@ func ExampleDefineModel() {
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(echo),
+	resp, err := g.Generate(ctx, genkit.WithModel(echo),
 		genkit.WithPrompt("ping"),
 	)
 	if err != nil {
@@ -566,12 +565,12 @@ func ExampleDefineModel() {
 }
 
 // This example defines a background model, starts an operation with
-// GenerateOperation, and checks it with CheckModelOperation.
-func ExampleDefineBackgroundModel() {
+// GenerateOperation, and checks it with CheckOperation.
+func ExampleGenkit_DefineBackgroundModel() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	genkit.DefineBackgroundModel(g, "custom/async", &genkit.BackgroundModelOptions{},
+	g.DefineBackgroundModel("custom/async", &genkit.BackgroundModelOptions{},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any) (*genkit.ModelOperation, error) {
 			return &genkit.ModelOperation{ID: "job-1", Done: false}, nil
 		},
@@ -584,14 +583,13 @@ func ExampleDefineBackgroundModel() {
 		},
 	)
 
-	op, err := genkit.GenerateOperation(ctx, g,
-		genkit.WithModelName("custom/async"),
+	op, err := g.GenerateOperation(ctx, genkit.WithModelName("custom/async"),
 		genkit.WithPrompt("render clip"),
 	)
 	if err != nil {
 		log.Fatal(err)
 	}
-	op, err = genkit.CheckModelOperation(ctx, g, op)
+	op, err = g.CheckOperation(ctx, op)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -600,7 +598,7 @@ func ExampleDefineBackgroundModel() {
 }
 
 // This example generates a response from a model.
-func ExampleGenerate() {
+func ExampleGenkit_Generate() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -613,8 +611,7 @@ func ExampleGenerate() {
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(model),
+	resp, err := g.Generate(ctx, genkit.WithModel(model),
 		genkit.WithPrompt("Say hello"),
 	)
 	if err != nil {
@@ -625,7 +622,7 @@ func ExampleGenerate() {
 }
 
 // This example generates plain text directly with GenerateText.
-func ExampleGenerateText() {
+func ExampleGenkit_GenerateText() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -638,8 +635,7 @@ func ExampleGenerateText() {
 		},
 	)
 
-	text, err := genkit.GenerateText(ctx, g,
-		genkit.WithModel(model),
+	text, err := g.GenerateText(ctx, genkit.WithModel(model),
 		genkit.WithPrompt("What is the answer?"),
 	)
 	if err != nil {
@@ -650,7 +646,7 @@ func ExampleGenerateText() {
 }
 
 // This example generates structured output into a Go struct with GenerateData.
-func ExampleGenerateData() {
+func ExampleGenkit_GenerateData() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -669,8 +665,7 @@ func ExampleGenerateData() {
 		},
 	)
 
-	book, _, err := genkit.GenerateData[Book](ctx, g,
-		genkit.WithModel(model),
+	book, _, err := g.GenerateData[Book](ctx, genkit.WithModel(model),
 		genkit.WithPrompt("Name a sci-fi classic."),
 	)
 	if err != nil {
@@ -681,7 +676,7 @@ func ExampleGenerateData() {
 }
 
 // This example streams chunks from a model with GenerateStream.
-func ExampleGenerateStream() {
+func ExampleGenkit_GenerateStream() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -701,8 +696,7 @@ func ExampleGenerateStream() {
 		},
 	)
 
-	for result, err := range genkit.GenerateStream(ctx, g,
-		genkit.WithModel(model),
+	for result, err := range g.GenerateStream(ctx, genkit.WithModel(model),
 		genkit.WithPrompt("Greet the world."),
 	) {
 		if err != nil {
@@ -718,7 +712,7 @@ func ExampleGenerateStream() {
 
 // This example defines a resumable tool that pauses for confirmation and
 // resumes with a typed answer via WithResume.
-func ExampleDefineResumableTool() {
+func ExampleGenkit_DefineResumableTool() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -729,7 +723,7 @@ func ExampleDefineResumableTool() {
 		Approved bool `json:"approved"`
 	}
 
-	transfer := genkit.DefineResumableTool(g, "transfer", "Transfers funds",
+	transfer := g.DefineResumableTool("transfer", "Transfers funds",
 		func(ctx context.Context, in TransferInput, res *Approval) (string, error) {
 			if res == nil {
 				return "", tool.Interrupt(ctx, nil)
@@ -764,8 +758,7 @@ func ExampleDefineResumableTool() {
 		},
 	)
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(model),
+	resp, err := g.Generate(ctx, genkit.WithModel(model),
 		genkit.WithPrompt("Transfer 200"),
 		genkit.WithTools(transfer),
 	)
@@ -780,8 +773,7 @@ func ExampleDefineResumableTool() {
 		}
 	}
 
-	resp, err = genkit.Generate(ctx, g,
-		genkit.WithModel(model),
+	resp, err = g.Generate(ctx, genkit.WithModel(model),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(transfer),
 		genkit.WithResume(resumeParts...),
@@ -813,11 +805,11 @@ func ExampleNewToolset() {
 }
 
 // This example defines a custom embedder and calls it via Embed.
-func ExampleDefineEmbedder() {
+func ExampleGenkit_DefineEmbedder() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	embedder := genkit.DefineEmbedder(g, "custom/len", nil,
+	embedder := g.DefineEmbedder("custom/len", nil,
 		func(ctx context.Context, req *genkit.EmbedRequest, _ any) (*genkit.EmbedResponse, error) {
 			out := make([]*genkit.Embedding, len(req.Input))
 			for i, doc := range req.Input {
@@ -831,8 +823,7 @@ func ExampleDefineEmbedder() {
 		},
 	)
 
-	resp, err := genkit.Embed(ctx, g,
-		genkit.WithEmbedder(embedder),
+	resp, err := g.Embed(ctx, genkit.WithEmbedder(embedder),
 		genkit.WithTextDocs("hello"),
 	)
 	if err != nil {
@@ -843,11 +834,11 @@ func ExampleDefineEmbedder() {
 }
 
 // This example defines a static resource and expands it in a prompt.
-func ExampleDefineResource() {
+func ExampleGenkit_DefineResource() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	genkit.DefineResource(g, "handbook", "docs://handbook",
+	g.DefineResource("handbook", "docs://handbook",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			return &genkit.ResourceOutput{
 				Content: []*genkit.Part{genkit.NewTextPart("Be kind.")},
@@ -865,8 +856,7 @@ func ExampleDefineResource() {
 		},
 	)
 
-	text, err := genkit.GenerateText(ctx, g,
-		genkit.WithModel(model),
+	text, err := g.GenerateText(ctx, genkit.WithModel(model),
 		genkit.WithPromptParts(
 			genkit.NewTextPart("Rule: "),
 			genkit.NewResourcePart("docs://handbook"),
@@ -880,11 +870,11 @@ func ExampleDefineResource() {
 }
 
 // This example defines a URI template resource and extracts template variables.
-func ExampleDefineResourceTemplate() {
+func ExampleGenkit_DefineResourceTemplate() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	res := genkit.DefineResourceTemplate(g, "user-profile", "user://profile/{id}",
+	res := g.DefineResourceTemplate("user-profile", "user://profile/{id}",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			return &genkit.ResourceOutput{
 				Content: []*genkit.Part{genkit.NewTextPart("User " + in.Variables["id"])},
@@ -900,12 +890,12 @@ func ExampleDefineResourceTemplate() {
 	// Output: User 42
 }
 
-// This example defines a raw JSON schema by name.
-func ExampleDefineSchema() {
+// This example registers a raw JSON schema by name.
+func ExampleGenkit_RegisterSchema() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	genkit.DefineSchema(g, "User", map[string]any{
+	g.RegisterSchema("User", map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"name": map[string]any{"type": "string"},
@@ -917,8 +907,8 @@ func ExampleDefineSchema() {
 	// Output: Schema registered: User
 }
 
-// This example defines a named schema from a Go type parameter.
-func ExampleDefineSchemaFor() {
+// This example registers a named schema from a Go type parameter.
+func ExampleGenkit_RegisterSchemaFor() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -926,21 +916,21 @@ func ExampleDefineSchemaFor() {
 		Name string `json:"name"`
 	}
 
-	genkit.DefineSchemaFor[User](g)
+	g.RegisterSchemaFor[User]()
 	fmt.Println("Schema registered: User")
 	// Output: Schema registered: User
 }
 
 // This example registers a partial template and includes it in a prompt.
-func ExampleDefinePartial() {
+func ExampleGenkit_RegisterPartial() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	genkit.DefinePartial(g, "salutation", "Hello")
+	g.RegisterPartial("salutation", "Hello")
 
-	p := genkit.DefinePrompt[struct {
+	p := g.DefinePrompt[struct {
 		Name string `json:"name"`
-	}](g, "greet", genkit.WithPrompt("{{>salutation}}, {{name}}!"))
+	}]("greet", genkit.WithPrompt("{{>salutation}}, {{name}}!"))
 
 	rendered, err := p.Render(ctx, struct {
 		Name string `json:"name"`
@@ -953,15 +943,15 @@ func ExampleDefinePartial() {
 }
 
 // This example registers a Handlebars helper and calls it from a prompt template.
-func ExampleDefineHelper() {
+func ExampleGenkit_RegisterHelper() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	genkit.DefineHelper(g, "shout", strings.ToUpper)
+	g.RegisterHelper("shout", strings.ToUpper)
 
-	p := genkit.DefinePrompt[struct {
+	p := g.DefinePrompt[struct {
 		Word string `json:"word"`
-	}](g, "shout", genkit.WithPrompt("{{shout word}}!"))
+	}]("shout", genkit.WithPrompt("{{shout word}}!"))
 
 	rendered, err := p.Render(ctx, struct {
 		Word string `json:"word"`
@@ -974,7 +964,7 @@ func ExampleDefineHelper() {
 }
 
 // This example loads a prompt from raw Dotprompt source and renders it.
-func ExampleLoadPromptFromSource() {
+func ExampleGenkit_LoadPromptFromSource() {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
@@ -985,10 +975,10 @@ input:
 ---
 Hello, {{name}}!`
 
-	p, err := genkit.LoadPromptFromSource(g, source, "greeting", "demo")
-	if err != nil {
+	if err := g.LoadPromptFromSource(source, "greeting", genkit.WithPromptNamespace("demo")); err != nil {
 		log.Fatal(err)
 	}
+	p := g.LookupPrompt("demo/greeting")
 
 	rendered, err := p.Render(ctx, map[string]any{"name": "World"})
 	if err != nil {

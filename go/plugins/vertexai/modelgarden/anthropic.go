@@ -85,14 +85,14 @@ func (a *Anthropic) Init(ctx context.Context) ([]action.Any, error) {
 // AnthropicModel returns the [genkit.Model] with the given id.
 // It returns nil if the model was not defined
 func AnthropicModel(g *genkit.Genkit, id string) *genkit.Model {
-	return genkit.LookupModel(g, action.NewName(provider, id))
+	return g.LookupModel(action.NewName(provider, id))
 }
 
 // DefineModel builds a Model Garden Claude model and returns it. It does not
 // register the model: generation resolves a model from its name, so passing
 // the result to genkit.WithModel contributes only that name and serves the request
 // with a model resolved from it instead. Pass the result to
-// [genkit.RegisterAction] to make these capabilities the ones used.
+// [genkit.Genkit.RegisterActions] to make these capabilities the ones used.
 func (a *Anthropic) DefineModel(name string, opts *genkit.ModelOptions) (*genkit.Model, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

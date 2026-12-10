@@ -166,7 +166,7 @@ type CompressionSummarizer struct {
 // add, and before Retry and Fallback, so retried and fallback calls receive
 // the compressed view:
 //
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //	    genkit.WithPrompt("Research this topic thoroughly."),
 //	    genkit.WithTools(searchTool),
 //	    genkit.WithUse(
@@ -431,7 +431,7 @@ func (c ContextCompression) newCompressor(ctx context.Context) (*compressor, err
 		// A missing summarizer can be resolved now or never, so it fails the
 		// call before the first model turn rather than at the first
 		// compaction. Without an instance, the lookup happens then instead.
-		if g := genkit.FromContext(ctx); g != nil && genkit.LookupModel(g, name) == nil {
+		if g := genkit.FromContext(ctx); g != nil && g.LookupModel(name) == nil {
 			return nil, status.Errorf(genkit.ErrModelNotFound, "contextCompression: summarize.model %q not found", name)
 		}
 		cfg.summarize = true
@@ -1035,8 +1035,7 @@ func (r *compressionRun) writeSummary(ctx context.Context, msgs []*genkit.Messag
 		prompt += "\n\nConversation to summarize:\n" + conversation
 	}
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(r.summaryModel),
+	resp, err := g.Generate(ctx, genkit.WithModel(r.summaryModel),
 		genkit.WithPromptParts(genkit.NewTextPart(prompt)),
 	)
 	if err != nil {

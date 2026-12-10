@@ -47,7 +47,7 @@ func WithElicitation(handler ElicitationHandler) ClientOption {
 //			restarts = append(restarts, el.Accept(answer))
 //		}
 //	}
-//	resp, err = genkit.Generate(ctx, g, genkit.WithMessages(resp.History()...), genkit.WithTools(srv), genkit.WithResume(restarts...))
+//	resp, err = g.Generate(ctx, genkit.WithMessages(resp.History()...), genkit.WithTools(srv), genkit.WithResume(restarts...))
 //
 // Nothing waits meanwhile, so the answer can come from another process,
 // hours later: the interrupt carries all the server needs to continue.
@@ -126,7 +126,7 @@ func ElicitationFrom(part *genkit.Part) (*Elicitation, bool) {
 	if part == nil || !part.IsInterrupt() {
 		return nil, false
 	}
-	data, ok := genkit.InterruptAs[elicitationInterrupt](part)
+	data, ok := part.InterruptAs[elicitationInterrupt]()
 	if !ok || data.MCPElicitation == nil || len(data.MCPElicitation.Requests) == 0 {
 		return nil, false
 	}

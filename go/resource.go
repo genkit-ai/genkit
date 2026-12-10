@@ -61,7 +61,7 @@ type ResourceSetFunc = func(ctx context.Context) ([]*Resource, error)
 // expands a resource part, with that generation's context. Pass it to
 // [WithResources] like a single resource:
 //
-//	genkit.Generate(ctx, g,
+//	g.Generate(ctx,
 //		genkit.WithPromptParts(genkit.NewTextPart("Summarize:"), genkit.NewResourcePart("docs://readme")),
 //		genkit.WithResources(docs),
 //	)
@@ -125,8 +125,8 @@ type ResourceFunc = func(context.Context, *ResourceInput) (*ResourceOutput, erro
 
 // Resource is a URI-addressed content provider backed by a registry action.
 // Create one with [NewResource] or [NewResourceTemplate], or with
-// [DefineResource] and [DefineResourceTemplate] in an application, and find a
-// registered one with [LookupResource] or [FindMatchingResource]. Pass it to
+// [Genkit.DefineResource] and [Genkit.DefineResourceTemplate] in an application, and find a
+// registered one with [Genkit.LookupResource] or [Genkit.MatchResource]. Pass it to
 // [WithResources] to make it available during generation ahead of registered
 // resources.
 //
@@ -226,9 +226,9 @@ func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(c
 }
 
 // NewResource creates an unregistered [Resource] for a static URI.
-// Register it later with [RegisterAction], or pass it per call via
+// Register it later with [Genkit.RegisterActions], or pass it per call via
 // [WithResources]. Applications should define registered resources with
-// [DefineResource].
+// [Genkit.DefineResource].
 //
 // # Options
 //
@@ -249,8 +249,8 @@ func NewResource(name, uri string, fn ResourceFunc, opts ...ResourceOption) *Res
 
 // NewResourceTemplate creates an unregistered [Resource] matching an RFC 6570
 // URI template (for example "user://profile/{id}"). Register it later with
-// [RegisterAction], or pass it per call via [WithResources]. Applications
-// should define registered resources with [DefineResourceTemplate].
+// [Genkit.RegisterActions], or pass it per call via [WithResources]. Applications
+// should define registered resources with [Genkit.DefineResourceTemplate].
 //
 // It panics if template is empty or not a valid RFC 6570 URI template.
 //
@@ -413,10 +413,10 @@ func (r *Resource) Execute(ctx context.Context, input *ResourceInput) (*Resource
 	return r.action.Run(ctx, input, nil)
 }
 
-// FindMatchingResource finds a registered resource matching uri, or returns nil
+// MatchResource finds a registered resource matching uri, or returns nil
 // if none matches. Static URI matches take precedence over URI template
 // matches; ties are broken by resource name.
-func FindMatchingResource(g *Genkit, uri string) *Resource {
+func (g *Genkit) MatchResource(uri string) *Resource {
 	var staticMatches, templateMatches []*Resource
 	for _, a := range g.reg.listActions() {
 		act, ok := a.(*action.Action[*ResourceInput, *ResourceOutput, struct{}])
@@ -450,7 +450,7 @@ func FindMatchingResource(g *Genkit, uri string) *Resource {
 
 // LookupResource looks up a registered [Resource] by name and returns it, or
 // nil if none is registered.
-func LookupResource(g *Genkit, name string) *Resource {
+func (g *Genkit) LookupResource(name string) *Resource {
 	act := resolveActionFor[*ResourceInput, *ResourceOutput, struct{}](g, action.TypeResource, name)
 	if act == nil {
 		return nil
@@ -482,7 +482,7 @@ func validateResourceArgs(g *Genkit, args []ResourceArg) ([]resourceEntry, error
 		case *Resource:
 			entries = append(entries, resourceEntry{res: v})
 		case ResourceName:
-			res := LookupResource(g, string(v))
+			res := g.LookupResource(string(v))
 			if res == nil {
 				return nil, status.Errorf(ErrResourceNotFound, "resource %q not found", v)
 			}
@@ -571,7 +571,7 @@ func processResources(ctx context.Context, g *Genkit, messages []*Message, args 
 			uri := part.Resource.URI
 			res := matchExplicitResource(explicit, uri)
 			if res == nil {
-				res = FindMatchingResource(g, uri)
+				res = g.MatchResource(uri)
 			}
 			if res == nil {
 				return nil, status.Errorf(ErrResourceNotFound, "no resource found for URI %q", uri)

@@ -42,7 +42,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain reinforcement learning."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain reinforcement learning."))
 ```
 
 Grok's `reasoning_content` output is returned as Genkit reasoning parts and is
@@ -71,7 +71,7 @@ its own controls (`reasoningEffort`, `serviceTier`, `promptCacheKey`).
 `xai.ModelRef` carries the config with the model ID:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(xai.ModelRef("grok-4.6", &xai.ChatConfig{
         ReasoningEffort: xai.ReasoningEffortHigh,
     })),

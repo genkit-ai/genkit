@@ -449,7 +449,7 @@ func ParseName(name string) (string, string) {
 // HTTP middleware uses it to pass request values, such as the caller's
 // verified identity, to flows and to Dotprompt templates, which read them
 // as {{@name}}. A struct value is read by its JSON field names
-// ({{@auth.uid}}). Flows read it with [ContextValue]. For a value that
+// ({{@auth.uid}}). Flows read it with [ContextValueAs]. For a value that
 // only Go code reads, use [context.WithValue].
 func WithContextValue(ctx context.Context, name string, value any) context.Context {
 	m := maps.Clone(base.ActionContextFrom(ctx))
@@ -460,17 +460,17 @@ func WithContextValue(ctx context.Context, name string, value any) context.Conte
 	return base.WithActionContext(ctx, m)
 }
 
-// ContextValue returns the action context value under name as a T. It
+// ContextValueAs returns the action context value under name as a T. It
 // reports false when the value is missing, nil, or does not convert to T.
 //
 // HTTP middleware stores Go values, but the Dev UI and the CLI (--context)
 // store decoded JSON, so a value that is not already a T (or a *T) is
 // converted through JSON: an object becomes a struct, and a number becomes an
-// int. A struct of another type is not converted. ContextValue[any]
+// int. A struct of another type is not converted. ContextValueAs[any]
 // returns the value as stored.
 //
-//	user, ok := action.ContextValue[User](ctx, "auth")
-func ContextValue[T any](ctx context.Context, name string) (T, bool) {
+//	user, ok := action.ContextValueAs[User](ctx, "auth")
+func ContextValueAs[T any](ctx context.Context, name string) (T, bool) {
 	v, ok := base.ActionContextFrom(ctx)[name]
 	if !ok || v == nil {
 		var zero T

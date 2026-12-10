@@ -63,40 +63,40 @@ func newGenkitApp(t *testing.T) *genkitApp {
 	t.Helper()
 	g := genkit.MustInit(context.Background())
 	a := &genkitApp{g: g}
-	a.addNote = genkit.DefineTool(g, "notes/add", "Adds a note.", func(ctx context.Context, in noteIn) (noteOut, error) {
+	a.addNote = g.DefineTool("notes/add", "Adds a note.", func(ctx context.Context, in noteIn) (noteOut, error) {
 		return noteOut{ID: 7, Title: in.Title}, nil
 	})
-	a.shout = genkit.DefineTool(g, "shout", "Shouts.", func(ctx context.Context, in string) (string, error) {
+	a.shout = g.DefineTool("shout", "Shouts.", func(ctx context.Context, in string) (string, error) {
 		return strings.ToUpper(in), nil
 	}, genkit.WithMetadata(map[string]any{tool.HintsMetadataKey: tool.Hints{ReadOnly: true}}))
-	a.draw = genkit.DefineTool(g, "draw", "Draws.", func(ctx context.Context, _ struct{}) (string, error) {
+	a.draw = g.DefineTool("draw", "Draws.", func(ctx context.Context, _ struct{}) (string, error) {
 		tool.AttachParts(ctx, genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))
 		return "a drawing", nil
 	})
-	a.broken = genkit.DefineTool(g, "broken", "Breaks.", func(ctx context.Context, _ struct{}) (string, error) {
+	a.broken = g.DefineTool("broken", "Breaks.", func(ctx context.Context, _ struct{}) (string, error) {
 		return "", errors.New("disk full")
 	})
-	a.hidden = genkit.DefineTool(g, "hidden", "Not exposed.", func(ctx context.Context, _ struct{}) (string, error) {
+	a.hidden = g.DefineTool("hidden", "Not exposed.", func(ctx context.Context, _ struct{}) (string, error) {
 		return "secret", nil
 	})
-	a.summarize = genkit.DefineFlow(g, "summarize", func(ctx context.Context, in string) (string, error) {
+	a.summarize = g.DefineFlow("summarize", func(ctx context.Context, in string) (string, error) {
 		if err := NotifyProgress(ctx, 1, 1, "summarized"); err != nil {
 			return "", err
 		}
 		return "summary of " + in, nil
 	})
-	a.review = genkit.DefinePrompt[reviewIn](g, "review",
+	a.review = g.DefinePrompt[reviewIn]("review",
 		genkit.WithDescription("Reviews a topic."),
 		genkit.WithSystem("You review things."),
 		genkit.WithPrompt("Review {{topic}} at depth {{depth}}."),
 	)
-	a.readme = genkit.DefineResource(g, "readme", "app://readme",
+	a.readme = g.DefineResource("readme", "app://readme",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("Read me.")}}, nil
 		},
 		genkit.WithDescription("The readme."),
 	)
-	a.page = genkit.DefineResourceTemplate(g, "page", "app://pages/{id}",
+	a.page = g.DefineResourceTemplate("page", "app://pages/{id}",
 		func(ctx context.Context, in *genkit.ResourceInput) (*genkit.ResourceOutput, error) {
 			return &genkit.ResourceOutput{Content: []*genkit.Part{genkit.NewTextPart("Page " + in.Variables["id"])}}, nil
 		},
@@ -194,7 +194,7 @@ func TestServerTools(t *testing.T) {
 func TestServerToolFailMessage(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
-	picky := genkit.DefineTool(g, "picky", "Rejects input.", func(ctx context.Context, _ struct{}) (string, error) {
+	picky := g.DefineTool("picky", "Rejects input.", func(ctx context.Context, _ struct{}) (string, error) {
 		return "", tool.Fail(ctx, errors.New("bad input"))
 	})
 	srv, err := NewServer(g, "app", ExposeTools(picky))
@@ -223,7 +223,7 @@ func TestServerToolFailMessage(t *testing.T) {
 func TestServerNilObjectOutput(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
-	find := genkit.DefineTool(g, "find", "Finds a note.", func(ctx context.Context, _ struct{}) (*noteOut, error) {
+	find := g.DefineTool("find", "Finds a note.", func(ctx context.Context, _ struct{}) (*noteOut, error) {
 		return nil, nil
 	})
 	srv, err := NewServer(g, "app", ExposeTools(find))
@@ -288,12 +288,12 @@ func TestServerPromptsAndResources(t *testing.T) {
 	// The client itself is an genkit.ResourceSet and fills in resource parts of a generation.
 	g := genkit.MustInit(ctx)
 	var sent string
-	genkit.DefineModel(g, "test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
+	g.DefineModel("test/echo", &genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			sent = req.Messages[0].Text()
 			return &genkit.ModelResponse{Message: genkit.NewModelTextMessage("ok")}, nil
 		})
-	_, err = genkit.Generate(ctx, g, genkit.WithModelName("test/echo"),
+	_, err = g.Generate(ctx, genkit.WithModelName("test/echo"),
 		genkit.WithPromptParts(genkit.NewTextPart("Summarize: "), genkit.NewResourcePart("app://pages/9")),
 		genkit.WithResources(c))
 	if err != nil {
@@ -353,7 +353,7 @@ func TestNewServerErrors(t *testing.T) {
 		{"typed nil tool", []ServerOption{ExposeTools(nilTool)}, "nil tool"},
 		{"typed nil flow", []ServerOption{ExposeFlows(nilFlow)}, "nil flow"},
 		{"typed nil prompt", []ServerOption{ExposePrompts(nilPrompt)}, "nil prompt"},
-		{"same MCP name", []ServerOption{ExposeTools(a.shout), ExposeFlows(genkit.DefineFlow(a.g, "shout", func(ctx context.Context, in string) (string, error) { return in, nil }))}, `both served as the MCP tool "shout"`},
+		{"same MCP name", []ServerOption{ExposeTools(a.shout), ExposeFlows(a.g.DefineFlow("shout", func(ctx context.Context, in string) (string, error) { return in, nil }))}, `both served as the MCP tool "shout"`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -567,12 +567,12 @@ func TestServerExposeAllSkipsMCPClientTools(t *testing.T) {
 	ctx := context.Background()
 	upstreamTr, _ := serving(t, newFixtureServer())
 	g, _ := initWithPlugin(t, map[string]ServerConfig{"fx": {Transport: upstreamTr}})
-	localTool := genkit.DefineTool(g, "local", "Local tool.", func(ctx context.Context, _ struct{}) (string, error) {
+	localTool := g.DefineTool("local", "Local tool.", func(ctx context.Context, _ struct{}) (string, error) {
 		return "local", nil
 	})
 	_ = localTool
 	// Resolve an upstream MCP tool into g's registry before calling NewServer.
-	if genkit.LookupTool(g, "mcp/fx_echo") == nil {
+	if g.LookupTool("mcp/fx_echo") == nil {
 		t.Fatal("LookupTool(mcp/fx_echo) = nil")
 	}
 

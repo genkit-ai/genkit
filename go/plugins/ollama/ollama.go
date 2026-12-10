@@ -238,18 +238,18 @@ func (o *Ollama) DefineModel(g *genkit.Genkit, model ModelDefinition, opts *genk
 		headers:       o.headers,
 		media:         meta.Supports != nil && meta.Supports.Media,
 	}
-	return genkit.DefineModel(g, action.NewName(provider, model.Name), meta, gen.generateAny)
+	return g.DefineModel(action.NewName(provider, model.Name), meta, gen.generateAny)
 }
 
 // IsDefinedModel reports whether a model is defined.
 func IsDefinedModel(g *genkit.Genkit, name string) bool {
-	return genkit.LookupModel(g, action.NewName(provider, name)) != nil
+	return g.LookupModel(action.NewName(provider, name)) != nil
 }
 
 // Model returns the [genkit.Model] with the given name.
 // It returns nil if the model was not configured.
 func Model(g *genkit.Genkit, name string) *genkit.Model {
-	return genkit.LookupModel(g, action.NewName(provider, name))
+	return g.LookupModel(action.NewName(provider, name))
 }
 
 // ModelDefinition represents a model with its name and api.

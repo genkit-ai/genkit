@@ -115,8 +115,7 @@ func TestArtifactsSystemPromptListing(t *testing.T) {
 					Name:  "notes.md",
 					Parts: []*genkit.Part{genkit.NewTextPart("some notes here")},
 				})
-				if _, err := genkit.Generate(ctx, g,
-					genkit.WithModel(capture),
+				if _, err := g.Generate(ctx, genkit.WithModel(capture),
 					genkit.WithMessages(input.Message),
 					genkit.WithUse(&Artifacts{}),
 				); err != nil {
@@ -160,7 +159,7 @@ func TestArtifactsNoSession(t *testing.T) {
 		return toolReqResp(req, &genkit.ToolRequest{Name: "read_artifact", Input: map[string]any{"name": "x"}}), nil
 	})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("read x"), genkit.WithUse(&Artifacts{}))
+	resp, err := g.Generate(ctx, genkit.WithModel(model), genkit.WithPrompt("read x"), genkit.WithUse(&Artifacts{}))
 	if err != nil {
 		t.Fatal(err)
 	}

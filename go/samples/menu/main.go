@@ -68,7 +68,7 @@ func main() {
 	}
 	defer g.Close()
 
-	model := genkit.LookupModel(g, "vertexai/gemini-flash-latest")
+	model := g.LookupModel("vertexai/gemini-flash-latest")
 
 	if err := setup01(g, model); err != nil {
 		log.Fatal(err)

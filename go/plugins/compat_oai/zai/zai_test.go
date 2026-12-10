@@ -197,7 +197,7 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		{models: visionModels, wantMedia: true},
 	} {
 		for _, modelName := range group.models {
-			model := genkit.LookupModel(g, "zai/"+modelName)
+			model := g.LookupModel("zai/" + modelName)
 			if model == nil {
 				t.Errorf("LookupModel(%q) = nil", modelName)
 				continue
@@ -225,9 +225,8 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		},
 	}
 	t.Run("complete", func(t *testing.T) {
-		resp, err := genkit.Generate(
+		resp, err := g.Generate(
 			ctx,
-			g,
 			genkit.WithPrompt("Reply with a short confirmation."),
 			genkit.WithConfig(config),
 		)
@@ -244,9 +243,8 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 
 	t.Run("streaming", func(t *testing.T) {
 		var reasoning, text strings.Builder
-		resp, err := genkit.Generate(
+		resp, err := g.Generate(
 			ctx,
-			g,
 			genkit.WithPrompt("Reply with a short streaming confirmation."),
 			genkit.WithConfig(config),
 			genkit.WithStreaming(func(_ context.Context, chunk *genkit.ModelResponseChunk) error {
@@ -362,8 +360,7 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 		genkit.WithPlugins(plugin),
 		genkit.WithDefaultModel("zai/glm-5.1"),
 	)
-	lookup := genkit.DefineTool(
-		g,
+	lookup := g.DefineTool(
 		"lookup",
 		"Looks up a value.",
 		func(_ context.Context, input struct {
@@ -373,9 +370,8 @@ func TestPluginPreservesReasoningAcrossToolCalls(t *testing.T) {
 		},
 	)
 
-	resp, err := genkit.Generate(
+	resp, err := g.Generate(
 		ctx,
-		g,
 		genkit.WithPrompt("Use the lookup tool."),
 		genkit.WithTools(lookup),
 		genkit.WithConfig(map[string]any{
@@ -539,7 +535,7 @@ func TestPluginShapesJSONAndVisionRequests(t *testing.T) {
 				genkit.WithModelName("zai/" + test.model),
 			}, test.options...)
 
-			resp, err := genkit.Generate(ctx, g, options...)
+			resp, err := g.Generate(ctx, options...)
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)
 			}
@@ -575,9 +571,8 @@ func TestPluginRejectsUnsupportedToolChoice(t *testing.T) {
 		genkit.WithDefaultModel("zai/glm-5.1"),
 	)
 
-	_, err := genkit.Generate(
+	_, err := g.Generate(
 		ctx,
-		g,
 		genkit.WithPrompt("Use a tool."),
 		genkit.WithToolChoice(genkit.ToolChoiceRequired),
 	)
@@ -603,15 +598,14 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 	plugin := &zai.ZAI{APIKey: "test-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
-			RequestConfig:   compat_oai.RequestConfig{Version: "glm-5-20260101"},
-			Temperature:     openai.Ptr(0.3),
-			MaxOutputTokens: 512,
-			Thinking:        &zai.ThinkingConfig{Type: "enabled"},
-			ReasoningEffort: zai.ReasoningEffortLow,
-			DoSample:        openai.Ptr(true),
-		})),
+	resp, err := g.Generate(ctx, genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+		RequestConfig:   compat_oai.RequestConfig{Version: "glm-5-20260101"},
+		Temperature:     openai.Ptr(0.3),
+		MaxOutputTokens: 512,
+		Thinking:        &zai.ThinkingConfig{Type: "enabled"},
+		ReasoningEffort: zai.ReasoningEffortLow,
+		DoSample:        openai.Ptr(true),
+	})),
 		genkit.WithPrompt("hi"),
 	)
 	if err != nil {
@@ -647,17 +641,15 @@ func TestPerRequestAPIKey(t *testing.T) {
 	plugin := &zai.ZAI{APIKey: "plugin-key", Opts: []option.RequestOption{option.WithBaseURL(server.URL)}}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	if _, err := genkit.Generate(ctx, g,
-		genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
-			RequestConfig: compat_oai.RequestConfig{APIKey: "override-key"},
-		})),
+	if _, err := g.Generate(ctx, genkit.WithModel(zai.ModelRef("glm-5", &zai.ChatConfig{
+		RequestConfig: compat_oai.RequestConfig{APIKey: "override-key"},
+	})),
 		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() with override error = %v", err)
 	}
 
-	if _, err := genkit.Generate(ctx, g,
-		genkit.WithModel(zai.ModelRef("glm-5", nil)),
+	if _, err := g.Generate(ctx, genkit.WithModel(zai.ModelRef("glm-5", nil)),
 		genkit.WithPrompt("hi"),
 	); err != nil {
 		t.Fatalf("Generate() without override error = %v", err)

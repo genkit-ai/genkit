@@ -43,7 +43,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-response, err := genkit.Generate(ctx, g, genkit.WithPrompt("Explain mixture-of-experts models."))
+response, err := g.Generate(ctx, genkit.WithPrompt("Explain mixture-of-experts models."))
 ```
 
 DeepSeek's `reasoning_content` output is returned as Genkit reasoning parts and
@@ -67,7 +67,7 @@ accepts plus its thinking controls, `thinking` for the mode and
 default, so turning it off is the common case:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(deepseek.ModelRef("deepseek-v4-flash", &deepseek.ChatConfig{
         Thinking: &deepseek.ThinkingConfig{Type: deepseek.ThinkingTypeDisabled},
     })),
@@ -93,7 +93,7 @@ to partition that cache per end user, so users neither read nor evict each
 other's cached prefixes:
 
 ```go
-response, err := genkit.Generate(ctx, g,
+response, err := g.Generate(ctx,
     genkit.WithModel(deepseek.ModelRef("deepseek-v4-flash", &deepseek.ChatConfig{
         UserID: "tenant-42",
     })),

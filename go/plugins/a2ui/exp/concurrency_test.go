@@ -34,7 +34,7 @@ func TestSurfaces_ConcurrentGenerate(t *testing.T) {
 	t.Cleanup(func() { _ = g.Close() })
 
 	catalog := a2uix.BasicCatalog()
-	model := genkit.DefineModel(g, "test/a2ui-concurrent",
+	model := g.DefineModel("test/a2ui-concurrent",
 		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Multiturn: true, SystemRole: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			var prompt string
@@ -65,8 +65,7 @@ func TestSurfaces_ConcurrentGenerate(t *testing.T) {
 			defer wg.Done()
 			<-start
 			tag := fmt.Sprintf("w-%d", id)
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(ctx, genkit.WithModel(model),
 				genkit.WithPrompt(tag),
 				genkit.WithUse(surfaces),
 			)

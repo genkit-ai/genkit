@@ -64,7 +64,7 @@ func decodeWireError(t *testing.T, body []byte) wire.Error {
 
 func TestNewHandler_PanicsOnInvalidArgs(t *testing.T) {
 	g := genkit.MustInit(context.Background())
-	flow := genkit.DefineFlow(g, "validFlow", func(ctx context.Context, in string) (string, error) {
+	flow := g.DefineFlow("validFlow", func(ctx context.Context, in string) (string, error) {
 		return in, nil
 	})
 
@@ -91,10 +91,10 @@ func TestNewHandler_PanicsOnInvalidArgs(t *testing.T) {
 func TestHandler_RequestDecodingAndHTTPCompliance(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	echoFlow := genkit.DefineFlow(g, "echo", func(ctx context.Context, in string) (string, error) {
+	echoFlow := g.DefineFlow("echo", func(ctx context.Context, in string) (string, error) {
 		return "echo:" + in, nil
 	})
-	emptyFlow := genkit.DefineFlow(g, "empty", func(ctx context.Context, _ struct{}) (string, error) {
+	emptyFlow := g.DefineFlow("empty", func(ctx context.Context, _ struct{}) (string, error) {
 		return "ok", nil
 	})
 
@@ -348,7 +348,7 @@ func (t *trackingResponseWriter) SetWriteDeadline(d time.Time) error {
 func TestHandler_SSEStreaming(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	streamFlow := genkit.DefineStreamingFlow(g, "letters",
+	streamFlow := g.DefineStreamingFlow("letters",
 		func(ctx context.Context, input string, cb func(context.Context, string) error) (string, error) {
 			for _, r := range input {
 				if err := cb(ctx, string(r)); err != nil {
@@ -447,7 +447,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 	})
 
 	t.Run("heartbeats emitted during slow execution without races", func(t *testing.T) {
-		slowFlow := genkit.DefineStreamingFlow(g, "slowHeartbeats",
+		slowFlow := g.DefineStreamingFlow("slowHeartbeats",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				time.Sleep(80 * time.Millisecond)
 				if err := cb(ctx, "chunk1"); err != nil {
@@ -475,7 +475,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 		type strictInput struct {
 			Age int `json:"age"`
 		}
-		strictFlow := genkit.DefineStreamingFlow(g, "strictStream",
+		strictFlow := g.DefineStreamingFlow("strictStream",
 			func(ctx context.Context, in strictInput, cb func(context.Context, string) error) (string, error) {
 				return "", status.PublicErrorf(status.ErrPermissionDenied, "not allowed")
 			})
@@ -507,7 +507,7 @@ func TestHandler_SSEStreaming(t *testing.T) {
 	t.Run("mid-stream error emits SSE error frame and invokes OnError", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
 		sentinel := errors.New("secret database credentials failed")
-		failFlow := genkit.DefineStreamingFlow(g, "midStreamFail",
+		failFlow := g.DefineStreamingFlow("midStreamFail",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				_ = cb(ctx, "partial")
 				return "", sentinel
@@ -545,15 +545,15 @@ func TestHandler_SSEStreaming(t *testing.T) {
 func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	providerFlow := genkit.DefineFlow(g, "leakProvider", func(ctx context.Context, _ string) (string, error) {
+	providerFlow := g.DefineFlow("leakProvider", func(ctx context.Context, _ string) (string, error) {
 		return "", status.Errorf(status.Base(status.FromHTTPCode(429)),
 			"googleapi: Error 429: Quota exceeded for project 12345678, model projects/acme-prod/locations/us/models/x")
 	})
-	outputFlow := genkit.DefineFlow(g, "leakOutput", func(ctx context.Context, _ string) (string, error) {
+	outputFlow := g.DefineFlow("leakOutput", func(ctx context.Context, _ string) (string, error) {
 		return "", status.Errorf(status.ErrInvalidOutput,
 			"invalid output: - ssn: Invalid type")
 	})
-	unclassifiedFlow := genkit.DefineFlow(g, "leakUnclassified", func(ctx context.Context, _ string) (string, error) {
+	unclassifiedFlow := g.DefineFlow("leakUnclassified", func(ctx context.Context, _ string) (string, error) {
 		return "", errors.New("dial tcp 10.0.0.7:5432: connection refused")
 	})
 
@@ -600,7 +600,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 
 	t.Run("public error preserves status, message, and details; non-public details are redacted in prod", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
-		publicWithDetails := genkit.DefineStreamingFlow(g, "publicDetails",
+		publicWithDetails := g.DefineStreamingFlow("publicDetails",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				if cb != nil {
 					_ = cb(ctx, "part")
@@ -608,7 +608,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 				return "", status.PublicErrorf(status.ErrPermissionDenied, "upgrade to pro plan").
 					WithDetails(map[string]any{"plan": "pro"})
 			})
-		nonPublicWithDetails := genkit.DefineFlow(g, "privateDetails",
+		nonPublicWithDetails := g.DefineFlow("privateDetails",
 			func(ctx context.Context, _ string) (string, error) {
 				return "", status.Errorf(status.ErrResourceExhausted, "quota exceeded").
 					WithDetails(map[string]any{"internalHost": "10.0.0.9"})
@@ -644,7 +644,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 
 	t.Run("dev environment preserves full internal message and details", func(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "dev")
-		detailFlow := genkit.DefineFlow(g, "devDetails", func(ctx context.Context, _ string) (string, error) {
+		detailFlow := g.DefineFlow("devDetails", func(ctx context.Context, _ string) (string, error) {
 			return "", status.Errorf(status.ErrInternal, "dial tcp 10.0.0.7:5432").
 				WithDetails(map[string]any{"host": "10.0.0.7"})
 		})
@@ -733,7 +733,7 @@ func TestHandler_ClientDisconnectLogging(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
 	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) action.Any {
-		return genkit.DefineStreamingFlow(g, name,
+		return g.DefineStreamingFlow(name,
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				if cb != nil {
 					if err := cb(ctx, "chunk"); err != nil {
@@ -852,7 +852,7 @@ func TestHandler_ErrorLogLevel(t *testing.T) {
 			slog.SetDefault(slog.New(rec))
 			t.Cleanup(func() { slog.SetDefault(prev) })
 
-			flow := genkit.DefineStreamingFlow(g, fmt.Sprintf("logLevel%d", i),
+			flow := g.DefineStreamingFlow(fmt.Sprintf("logLevel%d", i),
 				func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 					if cb != nil {
 						if err := cb(ctx, "chunk"); err != nil {
@@ -915,7 +915,7 @@ func (m *tenantStreamManager) Subscribe(ctx context.Context, streamID string) (<
 func TestHandler_DurableStreaming(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	streamingFlow := genkit.DefineStreamingFlow(g, "durableFlow",
+	streamingFlow := g.DefineStreamingFlow("durableFlow",
 		func(ctx context.Context, input string, cb func(context.Context, string) error) (string, error) {
 			for _, c := range input {
 				if err := cb(ctx, string(c)); err != nil {
@@ -993,7 +993,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		}
 
 		// Different action sharing the same StreamManager cannot hijack the stream -> 204.
-		otherFlow := genkit.DefineStreamingFlow(g, "otherDurableFlow",
+		otherFlow := g.DefineStreamingFlow("otherDurableFlow",
 			func(ctx context.Context, input string, cb func(context.Context, string) error) (string, error) {
 				return input, nil
 			})
@@ -1028,7 +1028,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 
 	t.Run("rejects X-Genkit-Stream-Id with 501 when durable streaming is disabled", func(t *testing.T) {
 		var runs atomic.Int32
-		f := genkit.DefineStreamingFlow(g, "noDurableFlow",
+		f := g.DefineStreamingFlow("noDurableFlow",
 			func(ctx context.Context, in string, cb func(context.Context, string) error) (string, error) {
 				runs.Add(1)
 				return in, nil
@@ -1047,7 +1047,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 	})
 
 	t.Run("WithStreamTimeout does not cut off a connected client and starts only on disconnect", func(t *testing.T) {
-		slowConnected := genkit.DefineStreamingFlow(g, "slowConnectedDurable",
+		slowConnected := g.DefineStreamingFlow("slowConnectedDurable",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				if err := cb(ctx, "first"); err != nil {
 					return "", err
@@ -1076,7 +1076,7 @@ func TestHandler_DurableStreaming(t *testing.T) {
 		var timedOut atomic.Bool
 		finished := make(chan struct{})
 
-		hangingFlow := genkit.DefineStreamingFlow(g, "hangingDurable",
+		hangingFlow := g.DefineStreamingFlow("hangingDurable",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				defer close(finished)
 				_ = cb(ctx, "started")
@@ -1205,7 +1205,7 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
 	t.Run("pre-stream panic returns 500 JSON and reports ErrPanic", func(t *testing.T) {
-		panicking := genkit.DefineStreamingFlow(g, "panickingDurablePre",
+		panicking := g.DefineStreamingFlow("panickingDurablePre",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				panic("boom")
 			})
@@ -1236,7 +1236,7 @@ func TestHandler_DurableStreamingPanic(t *testing.T) {
 	})
 
 	t.Run("mid-stream panic emits SSE error frame and reports ErrPanic", func(t *testing.T) {
-		panicking := genkit.DefineStreamingFlow(g, "panickingDurableMid",
+		panicking := g.DefineStreamingFlow("panickingDurableMid",
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				_ = cb(ctx, "before")
 				panic("boom")
@@ -1320,9 +1320,9 @@ func TestHandler_ContextPropagation(t *testing.T) {
 		UID string `json:"uid"`
 	}
 
-	tool := genkit.DefineTool(g, "readCtxTool", "reads context values",
+	tool := g.DefineTool("readCtxTool", "reads context values",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			u, ok := action.ContextValue[user](ctx, "auth")
+			u, ok := action.ContextValueAs[user](ctx, "auth")
 			if !ok {
 				return "", errors.New("missing auth in the action context")
 			}
@@ -1330,7 +1330,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 			return u.UID + ":" + plain, nil
 		})
 
-	flow := genkit.DefineFlow(g, "ctxFlow", func(ctx context.Context, _ string) (string, error) {
+	flow := g.DefineFlow("ctxFlow", func(ctx context.Context, _ string) (string, error) {
 		return tool.Run(ctx, struct{}{})
 	})
 

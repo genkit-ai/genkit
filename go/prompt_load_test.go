@@ -45,9 +45,11 @@ input:
 	}
 
 	reg := &Genkit{reg: newRegistry()}
-	LoadPromptFromFS(reg, os.DirFS(tempDir), "snake.prompt", "snake-namespace")
+	if err := reg.LoadPrompt("snake.prompt", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("snake-namespace")); err != nil {
+		t.Fatal(err)
+	}
 
-	prompt := LookupPrompt(reg, "snake-namespace/snake")
+	prompt := reg.LookupPrompt("snake-namespace/snake")
 	if prompt == nil {
 		t.Fatalf("prompt was not registered")
 	}
@@ -93,12 +95,14 @@ func TestLoadPrompt_FileNotFound(t *testing.T) {
 	// Initialize a mock registry
 	reg := &Genkit{reg: newRegistry()}
 
-	// Call loadPrompt with a non-existent file in a valid temp directory
+	// Call LoadPrompt with a non-existent file in a valid temp directory
 	tempDir := t.TempDir()
-	LoadPromptFromFS(reg, os.DirFS(tempDir), "missing.prompt", "test-namespace")
+	if err := reg.LoadPrompt("missing.prompt", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("test-namespace")); err == nil {
+		t.Fatal("expected error for missing file")
+	}
 
 	// Verify that the prompt was not registered
-	prompt := LookupPrompt(reg, "missing")
+	prompt := reg.LookupPrompt("missing")
 	if prompt != nil {
 		t.Fatalf("Prompt should not have been registered for a missing file")
 	}
@@ -119,11 +123,11 @@ func TestLoadPrompt_InvalidPromptFile(t *testing.T) {
 	// Initialize a mock registry
 	reg := &Genkit{reg: newRegistry()}
 
-	// Call loadPrompt
-	LoadPromptFromFS(reg, os.DirFS(tempDir), "invalid.prompt", "test-namespace")
+	// Call LoadPrompt
+	_ = reg.LoadPrompt("invalid.prompt", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("test-namespace"))
 
 	// Verify that the prompt was not registered
-	prompt := LookupPrompt(reg, "invalid")
+	prompt := reg.LookupPrompt("invalid")
 	if prompt != nil {
 		t.Fatalf("Prompt should not have been registered for an invalid file")
 	}
@@ -150,11 +154,13 @@ Hello, {{name}}!
 	// Initialize a mock registry
 	reg := &Genkit{reg: newRegistry()}
 
-	// Call loadPrompt
-	LoadPromptFromFS(reg, os.DirFS(tempDir), "example.variant.prompt", "test-namespace")
+	// Call LoadPrompt
+	if err := reg.LoadPrompt("example.variant.prompt", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("test-namespace")); err != nil {
+		t.Fatal(err)
+	}
 
 	// Verify that the prompt was registered correctly
-	prompt := LookupPrompt(reg, "test-namespace/example.variant")
+	prompt := reg.LookupPrompt("test-namespace/example.variant")
 	if prompt == nil {
 		t.Fatalf("Prompt was not registered")
 	}
@@ -217,19 +223,19 @@ Hello, {{name}}!
 	// Initialize a mock registry
 	reg := &Genkit{reg: newRegistry()}
 
-	// Call LoadPromptFolder
-	if err := LoadPromptDirFromFS(reg, os.DirFS(tempDir), ".", "test-namespace"); err != nil {
+	// Call LoadPromptDir
+	if err := reg.LoadPromptDir(".", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("test-namespace")); err != nil {
 		t.Fatal(err)
 	}
 
 	// Verify that the prompt was registered correctly
-	prompt := LookupPrompt(reg, "test-namespace/example")
+	prompt := reg.LookupPrompt("test-namespace/example")
 	if prompt == nil {
 		t.Fatalf("Prompt was not registered")
 	}
 
 	// Verify the prompt in the subdirectory was registered correctly
-	subPrompt := LookupPrompt(reg, "test-namespace/subdir/sub_example")
+	subPrompt := reg.LookupPrompt("test-namespace/subdir/sub_example")
 	if subPrompt == nil {
 		t.Fatalf("Prompt in subdirectory was not registered")
 	}
@@ -242,13 +248,13 @@ func TestLoadPromptFolder_EmptyDirectory(t *testing.T) {
 	// Create an empty temp directory
 	tempDir := t.TempDir()
 
-	// Call LoadPromptFolder with an empty directory
-	if err := LoadPromptDirFromFS(reg, os.DirFS(tempDir), ".", "test-namespace"); err != nil {
+	// Call LoadPromptDir with an empty directory
+	if err := reg.LoadPromptDir(".", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("test-namespace")); err != nil {
 		t.Fatal(err)
 	}
 
 	// Verify that no prompts were registered
-	if prompt := LookupPrompt(reg, "example"); prompt != nil {
+	if prompt := reg.LookupPrompt("example"); prompt != nil {
 		t.Fatalf("Prompt should not have been registered for an empty directory")
 	}
 }
@@ -281,16 +287,16 @@ Hello, {{name}}!
 
 	reg := &Genkit{reg: newRegistry()}
 
-	if err := LoadPromptDirFromFS(reg, fsys, "prompts", "test-namespace"); err != nil {
+	if err := reg.LoadPromptDir("prompts", WithPromptFS(fsys), WithPromptNamespace("test-namespace")); err != nil {
 		t.Fatal(err)
 	}
 
-	prompt := LookupPrompt(reg, "test-namespace/example")
+	prompt := reg.LookupPrompt("test-namespace/example")
 	if prompt == nil {
 		t.Fatalf("Prompt 'test-namespace/example' was not registered")
 	}
 
-	nestedPrompt := LookupPrompt(reg, "test-namespace/sub/nested")
+	nestedPrompt := reg.LookupPrompt("test-namespace/sub/nested")
 	if nestedPrompt == nil {
 		t.Fatalf("Nested prompt 'test-namespace/sub/nested' was not registered")
 	}
@@ -301,16 +307,17 @@ func TestLoadPromptDirFromFS_NestedPrompts(t *testing.T) {
 		return &fstest.MapFile{Data: []byte("---\nmodel: test/chat\n---\n" + text)}
 	}
 	fsys := fstest.MapFS{
-		"prompts/main.prompt":           file("root main"),
-		"prompts/a/main.prompt":         file("a main"),
-		"prompts/a/chat.prompt":         file("a chat"),
-		"prompts/a/chat.casual.prompt":  file("a chat casual"),
-		"prompts/b/chat.prompt":         file("b chat"),
-		"prompts/v1.0/greet.fun.prompt": file("v1.0 greet fun"),
+		"prompts/main.prompt":                    file("root main"),
+		"prompts/a/main.prompt":                  file("a main"),
+		"prompts/a/chat.prompt":                  file("a chat"),
+		"prompts/a/chat.casual.prompt":           file("a chat casual"),
+		"prompts/b/chat.prompt":                  file("b chat"),
+		"prompts/v1.0/greet.fun.prompt":          file("v1.0 greet fun"),
+		"prompts/main/sales/sales-prompt.prompt": file("deep sales"),
 	}
 
 	reg := &Genkit{reg: newRegistry()}
-	if err := LoadPromptDirFromFS(reg, fsys, "prompts", "ns"); err != nil {
+	if err := reg.LoadPromptDir("prompts", WithPromptFS(fsys), WithPromptNamespace("ns")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -318,16 +325,17 @@ func TestLoadPromptDirFromFS_NestedPrompts(t *testing.T) {
 		lookup   string
 		wantName string
 	}{
-		{"ns/main", "ns/main"},                     // a root prompt keeps its name
-		{"ns/a/main", "ns/a/main"},                 // full names always resolve
-		{"ns/b/chat", "ns/b/chat"},                 // same file name, no collision
-		{"ns/chat", "ns/a/chat"},                   // file name falls back to the first nested prompt
-		{"ns/chat.casual", "ns/a/chat.casual"},     // fallback keeps the variant
-		{"ns/v1.0/greet.fun", "ns/v1.0/greet.fun"}, // a dot in a directory is not a variant
+		{"ns/main", "ns/main"},                                       // a root prompt keeps its name
+		{"ns/a/main", "ns/a/main"},                                   // full names always resolve
+		{"ns/b/chat", "ns/b/chat"},                                   // same file name, no collision
+		{"ns/chat", "ns/a/chat"},                                     // file name falls back to the first nested prompt
+		{"ns/chat.casual", "ns/a/chat.casual"},                       // fallback keeps the variant
+		{"ns/v1.0/greet.fun", "ns/v1.0/greet.fun"},                   // a dot in a directory is not a variant
+		{"ns/main/sales/sales-prompt", "ns/main/sales/sales-prompt"}, // multi-level subdirectories stay in the key
 	}
 	for _, tc := range tests {
 		t.Run(tc.lookup, func(t *testing.T) {
-			p := LookupPrompt(reg, tc.lookup)
+			p := reg.LookupPrompt(tc.lookup)
 			if p == nil {
 				t.Fatalf("LookupPrompt(%q) = nil, want %q", tc.lookup, tc.wantName)
 			}
@@ -338,7 +346,7 @@ func TestLoadPromptDirFromFS_NestedPrompts(t *testing.T) {
 	}
 
 	// The stored metadata must split the variant the same way as the name.
-	meta := LookupPrompt(reg, "ns/v1.0/greet.fun").Desc().Metadata["prompt"].(map[string]any)
+	meta := reg.LookupPrompt("ns/v1.0/greet.fun").Desc().Metadata["prompt"].(map[string]any)
 	if meta["name"] != "ns/v1.0/greet" || meta["variant"] != "fun" {
 		t.Errorf("metadata name, variant = %q, %q, want %q, %q", meta["name"], meta["variant"], "ns/v1.0/greet", "fun")
 	}
@@ -355,11 +363,11 @@ func TestLoadPromptDirFromFS_NestedPartials(t *testing.T) {
 	}
 
 	reg := &Genkit{reg: newRegistry()}
-	if err := LoadPromptDirFromFS(reg, fsys, "prompts", ""); err != nil {
+	if err := reg.LoadPromptDir("prompts", WithPromptFS(fsys)); err != nil {
 		t.Fatal(err)
 	}
 
-	p := LookupPrompt(reg, "main")
+	p := reg.LookupPrompt("main")
 	if p == nil {
 		t.Fatal("prompt \"main\" was not registered")
 	}
@@ -391,11 +399,11 @@ Hello from variant!
 
 	reg := &Genkit{reg: newRegistry()}
 
-	if err := LoadPromptDirFromFS(reg, fsys, "prompts", ""); err != nil {
+	if err := reg.LoadPromptDir("prompts", WithPromptFS(fsys)); err != nil {
 		t.Fatal(err)
 	}
 
-	prompt := LookupPrompt(reg, "greeting.experimental")
+	prompt := reg.LookupPrompt("greeting.experimental")
 	if prompt == nil {
 		t.Fatalf("Prompt with variant 'greeting.experimental' was not registered")
 	}
@@ -404,8 +412,11 @@ Hello from variant!
 func TestLoadPromptFS_NilFS(t *testing.T) {
 	reg := &Genkit{reg: newRegistry()}
 
-	if err := LoadPromptDirFromFS(reg, nil, "prompts", "test-namespace"); err == nil {
+	if err := reg.LoadPromptDir("prompts", WithPromptFS(nil), WithPromptNamespace("test-namespace")); err == nil {
 		t.Error("Expected an error for nil filesystem")
+	}
+	if err := reg.LoadPrompt("prompts/a.prompt", WithPromptFS(nil)); err == nil {
+		t.Error("Expected an error for nil filesystem on LoadPrompt")
 	}
 }
 
@@ -416,7 +427,7 @@ func TestLoadPromptFS_InvalidRoot(t *testing.T) {
 
 	reg := &Genkit{reg: newRegistry()}
 
-	if err := LoadPromptDirFromFS(reg, fsys, "nonexistent", "test-namespace"); err == nil {
+	if err := reg.LoadPromptDir("nonexistent", WithPromptFS(fsys), WithPromptNamespace("test-namespace")); err == nil {
 		t.Error("Expected an error for invalid root directory")
 	}
 }
@@ -436,11 +447,11 @@ Test content
 
 	reg := &Genkit{reg: newRegistry()}
 
-	if _, err := LoadPromptFromFS(reg, fsys, "prompts/single.prompt", "ns"); err != nil {
+	if err := reg.LoadPrompt("prompts/single.prompt", WithPromptFS(fsys), WithPromptNamespace("ns")); err != nil {
 		t.Fatal(err)
 	}
 
-	lookedUp := LookupPrompt(reg, "ns/single")
+	lookedUp := reg.LookupPrompt("ns/single")
 	if lookedUp == nil {
 		t.Fatalf("Prompt 'ns/single' was not registered")
 	}
@@ -463,16 +474,12 @@ input:
 ---
 Hello, {{name}}!
 `
-		prompt, err := LoadPromptFromSource(reg, source, "rawPrompt", "test-ns")
-		if err != nil {
+		if err := reg.LoadPromptFromSource(source, "rawPrompt", WithPromptNamespace("test-ns")); err != nil {
 			t.Fatalf("LoadPromptFromRaw failed: %v", err)
 		}
-		if prompt == nil {
-			t.Fatal("LoadPromptFromRaw returned nil prompt")
-		}
 
-		lookedUp := LookupPrompt(reg, "test-ns/rawPrompt")
-		if lookedUp == nil {
+		prompt := reg.LookupPrompt("test-ns/rawPrompt")
+		if prompt == nil {
 			t.Fatal("Prompt 'test-ns/rawPrompt' was not registered")
 		}
 
@@ -498,15 +505,11 @@ description: A variant prompt
 ---
 Formal greeting
 `
-		prompt, err := LoadPromptFromSource(reg, source, "greeting.formal", "")
-		if err != nil {
+		if err := reg.LoadPromptFromSource(source, "greeting.formal"); err != nil {
 			t.Fatalf("LoadPromptFromRaw failed: %v", err)
 		}
-		if prompt == nil {
-			t.Fatal("LoadPromptFromRaw returned nil prompt")
-		}
 
-		lookedUp := LookupPrompt(reg, "greeting.formal")
+		lookedUp := reg.LookupPrompt("greeting.formal")
 		if lookedUp == nil {
 			t.Fatal("Prompt 'greeting.formal' was not registered")
 		}
@@ -531,15 +534,11 @@ model: test/chat
 ---
 Simple prompt
 `
-		prompt, err := LoadPromptFromSource(reg, source, "simple", "")
-		if err != nil {
+		if err := reg.LoadPromptFromSource(source, "simple"); err != nil {
 			t.Fatalf("LoadPromptFromRaw failed: %v", err)
 		}
-		if prompt == nil {
-			t.Fatal("LoadPromptFromRaw returned nil prompt")
-		}
 
-		lookedUp := LookupPrompt(reg, "simple")
+		lookedUp := reg.LookupPrompt("simple")
 		if lookedUp == nil {
 			t.Fatal("Prompt 'simple' was not registered")
 		}
@@ -566,12 +565,12 @@ output:
 ---
 Generate something
 `
-		prompt, err := LoadPromptFromSource(reg, source, "outputSchemaPrompt", "")
-		if err != nil {
+		if err := reg.LoadPromptFromSource(source, "outputSchemaPrompt"); err != nil {
 			t.Fatalf("LoadPromptFromRaw failed: %v", err)
 		}
+		prompt := reg.LookupPrompt("outputSchemaPrompt")
 		if prompt == nil {
-			t.Fatal("LoadPromptFromRaw returned nil prompt")
+			t.Fatal("Prompt 'outputSchemaPrompt' was not registered")
 		}
 
 		actionOpts, err := prompt.Render(context.Background(), nil)
@@ -622,8 +621,7 @@ func TestDefinePartialAndHelper(t *testing.T) {
 		return strings.ToUpper(s)
 	})
 
-	p := DefinePrompt[any](
-		reg,
+	p := reg.DefinePrompt[any](
 		"test",
 		WithPrompt(`{{> header}} {{uppercase greeting}}`),
 		WithModel(model))
@@ -672,10 +670,10 @@ Generate a recipe for {{food}}.
 	})
 
 	// this should succeed and create a placeholder schema in the registry
-	prompt, err := LoadPrompt(reg, filepath.Join(tempDir, "deferred.prompt"), "test")
-	if err != nil {
+	if err := reg.LoadPrompt(filepath.Join(tempDir, "deferred.prompt"), WithPromptNamespace("test")); err != nil {
 		t.Fatal(err)
 	}
+	prompt := reg.LookupPrompt("test/deferred")
 
 	// verify the prompt is loaded with a schema reference
 	// the internal representation stores the schema with $ref for lazy resolution
@@ -780,12 +778,12 @@ Generate a recipe.
 		}, nil
 	})
 
-	prompt, err := LoadPrompt(reg, filepath.Join(tempDir, "deferred_missing.prompt"), "test")
-	if err != nil {
+	if err := reg.LoadPrompt(filepath.Join(tempDir, "deferred_missing.prompt"), WithPromptNamespace("test")); err != nil {
 		t.Fatal(err)
 	}
+	prompt := reg.LookupPrompt("test/deferred_missing")
 
-	_, _, err = prompt.Execute(context.Background(), nil)
+	_, _, err := prompt.Execute(context.Background(), nil)
 	if err == nil {
 		t.Fatal("Expected error when executing prompt with missing schema")
 	}
@@ -814,10 +812,11 @@ Hello {{name}}, welcome to {{place}}!
 			t.Fatalf("Failed to create mock prompt file: %v", err)
 		}
 
-		prompt, err := LoadPrompt(&Genkit{reg: newRegistry()}, filepath.Join(tempDir, "greeting.prompt"), "template-var-test")
-		if err != nil {
+		reg := &Genkit{reg: newRegistry()}
+		if err := reg.LoadPrompt(filepath.Join(tempDir, "greeting.prompt"), WithPromptNamespace("template-var-test")); err != nil {
 			t.Fatal(err)
 		}
+		prompt := reg.LookupPrompt("template-var-test/greeting")
 
 		// Test with first set of input values
 		actionOpts1, err := prompt.Render(context.Background(), map[string]any{
@@ -889,10 +888,11 @@ Hello {{name}}, please help me with {{task}}.
 			t.Fatalf("Failed to create mock prompt file: %v", err)
 		}
 
-		prompt, err := LoadPrompt(&Genkit{reg: newRegistry()}, filepath.Join(tempDir, "handlebars_role.prompt"), "handlebars-role-test")
-		if err != nil {
+		reg := &Genkit{reg: newRegistry()}
+		if err := reg.LoadPrompt(filepath.Join(tempDir, "handlebars_role.prompt"), WithPromptNamespace("handlebars-role-test")); err != nil {
 			t.Fatal(err)
 		}
+		prompt := reg.LookupPrompt("handlebars-role-test/handlebars_role")
 
 		// Test with first set of input values
 		actionOpts1, err := prompt.Render(context.Background(), map[string]any{
@@ -1042,12 +1042,12 @@ hello
 	defineFakeModel(t, reg, fakeModelConfig{})
 
 	var modelCalls int32
-	registerMiddleware(reg, NewMiddleware("counter", counterConfig{sharedModelCalls: &modelCalls}))
+	reg.RegisterMiddlewares(NewMiddlewareDesc(counterConfig{sharedModelCalls: &modelCalls}, WithDescription("counter")))
 
-	p, err := LoadPromptFromSource(reg, promptSource, "withuse", "")
-	if err != nil {
+	if err := reg.LoadPromptFromSource(promptSource, "withuse"); err != nil {
 		t.Fatalf("LoadPromptFromSource: %v", err)
 	}
+	p := reg.LookupPrompt("withuse")
 
 	if _, _, err := p.Execute(context.Background(), nil); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -1070,10 +1070,10 @@ hi
 	reg := newTestRegistry(t)
 	defineFakeModel(t, reg, fakeModelConfig{})
 
-	p, err := LoadPromptFromSource(reg, promptSource, "missingmw", "")
-	if err != nil {
+	if err := reg.LoadPromptFromSource(promptSource, "missingmw"); err != nil {
 		t.Fatalf("LoadPromptFromSource: %v", err)
 	}
+	p := reg.LookupPrompt("missingmw")
 
 	if _, _, err := p.Execute(context.Background(), nil); err == nil {
 		t.Fatal("expected NOT_FOUND error for unregistered middleware referenced from `use:`")
@@ -1088,7 +1088,7 @@ use: "not-a-list"
 hi
 `
 	reg := newTestRegistry(t)
-	if _, err := LoadPromptFromSource(reg, promptSource, "badshape", ""); err == nil {
+	if err := reg.LoadPromptFromSource(promptSource, "badshape"); err == nil {
 		t.Fatal("expected error for non-list `use:`")
 	}
 }
@@ -1107,10 +1107,10 @@ hello
 	reg := newTestRegistry(t)
 	defineFakeModel(t, reg, fakeModelConfig{})
 
-	p, err := LoadPromptFromSource(reg, promptSource, "withusemetadata", "")
-	if err != nil {
+	if err := reg.LoadPromptFromSource(promptSource, "withusemetadata"); err != nil {
 		t.Fatalf("LoadPromptFromSource: %v", err)
 	}
+	p := reg.LookupPrompt("withusemetadata")
 
 	promptMetadata, ok := p.Desc().Metadata["prompt"].(map[string]any)
 	if !ok {

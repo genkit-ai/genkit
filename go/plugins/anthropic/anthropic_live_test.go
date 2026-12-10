@@ -50,8 +50,7 @@ func TestPluginLive(t *testing.T) {
 	// only in a field the SDK does not model, which the plugin reads to keep
 	// the two disjoint.
 	t.Run("usage with thinking", func(t *testing.T) {
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(reasoningModel),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(reasoningModel),
 			genkit.WithPrompt("A bat and a ball cost 1.10 in total. The bat costs 1.00 more than the ball. How much is the ball?"))
 		if err != nil {
 			t.Fatalf("generate() error = %v", err)

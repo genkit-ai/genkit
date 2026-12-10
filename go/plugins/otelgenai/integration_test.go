@@ -38,7 +38,7 @@ import (
 // defineToolCallingModel defines a model that requests the getWeather tool on
 // its first turn and answers on the second.
 func defineToolCallingModel(g *genkit.Genkit) *genkit.Model {
-	return genkit.DefineModel(g, "test/weather-bot",
+	return g.DefineModel("test/weather-bot",
 		&genkit.ModelOptions{Supports: &genkit.ModelSupports{Tools: true, Multiturn: true}},
 		func(ctx context.Context, req *genkit.ModelRequest, _ any, _ genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			last := req.Messages[len(req.Messages)-1]
@@ -65,11 +65,11 @@ func TestGenkitToolAndModel(t *testing.T) {
 	ctx := context.Background()
 	g := genkit.MustInit(ctx)
 
-	tool := genkit.DefineTool(g, "getWeather", "gets the weather",
+	tool := g.DefineTool("getWeather", "gets the weather",
 		func(ctx context.Context, city string) (string, error) { return "sunny in " + city, nil })
 	model := defineToolCallingModel(g)
 
-	if _, err := genkit.Generate(ctx, g, genkit.WithModel(model), genkit.WithPrompt("weather?"), genkit.WithTools(tool)); err != nil {
+	if _, err := g.Generate(ctx, genkit.WithModel(model), genkit.WithPrompt("weather?"), genkit.WithTools(tool)); err != nil {
 		t.Fatal(err)
 	}
 

@@ -101,7 +101,7 @@ func (c *Client) GetPrompt(ctx context.Context, name string, args map[string]str
 // server's prompt each time it renders, with its input as the arguments.
 // Arguments that are not strings are passed as their JSON encoding.
 //
-//	genkit.DefinePrompt[map[string]any](g, "review",
+//	g.DefinePrompt[map[string]any]("review",
 //		genkit.WithModelName("googleai/gemini-flash-latest"),
 //		genkit.WithMessagesFn(github.PromptMessages("code_review")),
 //	)

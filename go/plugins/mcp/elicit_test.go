@@ -35,7 +35,7 @@ func TestElicitationInterrupts(t *testing.T) {
 	scriptedModel(t, g, "fx_ask", map[string]any{})
 	c := connect(t, WithElicitationInterrupts())
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("greet me"), genkit.WithTools(c))
+	resp, err := g.Generate(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("greet me"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +76,7 @@ func TestElicitationInterrupts(t *testing.T) {
 		t.Fatal("ElicitationFrom of the decoded interrupt = false")
 	}
 
-	got, err := genkit.GenerateText(ctx, g,
-		genkit.WithModelName("test/scripted"),
+	got, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"),
 		genkit.WithMessages(history...),
 		genkit.WithTools(c),
 		genkit.WithResume(el.Accept(map[string]any{"name": "Ada"})),
@@ -186,7 +185,7 @@ func TestURLElicitationInterrupts(t *testing.T) {
 	g := genkit.MustInit(ctx)
 	scriptedModel(t, g, "shop_pay", map[string]any{})
 
-	resp, err := genkit.Generate(ctx, g, genkit.WithModelName("test/scripted"), genkit.WithPrompt("pay"), genkit.WithTools(c))
+	resp, err := g.Generate(ctx, genkit.WithModelName("test/scripted"), genkit.WithPrompt("pay"), genkit.WithTools(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,8 +202,7 @@ func TestURLElicitationInterrupts(t *testing.T) {
 	}
 
 	// Decline sends a tool failure back to the model.
-	declined, err := genkit.GenerateText(ctx, g,
-		genkit.WithModelName("test/scripted"),
+	declined, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(c),
 		genkit.WithResume(el.Decline()),
@@ -218,8 +216,7 @@ func TestURLElicitationInterrupts(t *testing.T) {
 
 	// Accept after completing out-of-band auth retries the tool call cleanly.
 	authorized.Store(true)
-	got, err := genkit.GenerateText(ctx, g,
-		genkit.WithModelName("test/scripted"),
+	got, err := g.GenerateText(ctx, genkit.WithModelName("test/scripted"),
 		genkit.WithMessages(resp.History()...),
 		genkit.WithTools(c),
 		genkit.WithResume(el.Accept(nil)),

@@ -58,7 +58,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-out, resp, err := genkit.GenerateData[Triage](ctx, g,
+out, resp, err := g.GenerateData[Triage](ctx,
 	genkit.WithModelName("typesafe/jev-1.13.0"),
 	genkit.WithPrompt(ticket))
 if err != nil {
@@ -137,7 +137,7 @@ values are the options of one choice question, the system message is the
 question, and `resp.Text()` is the option.
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
 	genkit.WithModelName("typesafe/jev-1.13.0"),
 	genkit.WithSystem("Which team should handle this ticket?"),
 	genkit.WithOutputEnums(Billing, Technical, Sales),
@@ -160,7 +160,7 @@ options := make([]systemonex.ChoiceOption, 0, len(tools))
 for _, tool := range tools {
 	options = append(options, systemonex.ChoiceOption{Name: tool.Name, Criteria: tool.Description})
 }
-answers, _, err := genkit.GenerateData[map[string]systemonex.Answer](ctx, g,
+answers, _, err := g.GenerateData[map[string]systemonex.Answer](ctx,
 	genkit.WithModelName("typesafe/jev-1.13.0"),
 	genkit.WithOutputSchema(systemonex.Schema(map[string]systemonex.Question{
 		"tool": systemonex.ChoiceQuestion{Instructions: "Which tool serves the request?", Options: options},
@@ -229,7 +229,7 @@ an HTTPS URL that it fetches itself, and it gets media as content blocks; see
 [Gemini API](#gemini-api).
 
 ```go
-damage, _, err := genkit.GenerateData[Damage](ctx, g,
+damage, _, err := g.GenerateData[Damage](ctx,
 	genkit.WithModelName("liquid/d1"),
 	genkit.WithMessages(genkit.NewUserMessage(
 		genkit.NewTextPart("Customer's note: arrived like this."),
@@ -253,7 +253,7 @@ else. How much media a request takes, and how large, is the server's to say.
 The decision type is a registered schema, so a prompt file can name it:
 
 ```go
-genkit.DefineSchemasFor(g, TicketInput{}, Triage{})
+g.RegisterSchemasFor(TicketInput{}, Triage{})
 ```
 
 ```yaml
@@ -304,7 +304,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-out, resp, err := genkit.GenerateData[Triage](ctx, g,
+out, resp, err := g.GenerateData[Triage](ctx,
 	genkit.WithModelName("typesafe/jev-1.13.0"),
 	genkit.WithPrompt(ticket))
 ```
@@ -321,7 +321,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-out, resp, err := genkit.GenerateData[Triage](ctx, g,
+out, resp, err := g.GenerateData[Triage](ctx,
 	genkit.WithModelName("openrouter-decisions/liquid/d1"),
 	genkit.WithPrompt(ticket))
 if err != nil {
@@ -348,7 +348,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-damage, _, err := genkit.GenerateData[Damage](ctx, g,
+damage, _, err := g.GenerateData[Damage](ctx,
 	genkit.WithModelName("ollama-decisions/clef"),
 	genkit.WithMessages(genkit.NewUserMessage(
 		genkit.NewTextPart("Customer's note: arrived like this."), // Ollama needs text beside images
@@ -365,7 +365,7 @@ the only version that serves it.
 ```go
 g := genkit.Init(ctx, genkit.WithPlugins(systemonex.GoogleAI())) // GEMINI_API_KEY
 
-out, resp, err := genkit.GenerateData[Triage](ctx, g,
+out, resp, err := g.GenerateData[Triage](ctx,
 	ai.WithModelName("googleai-decisions/gemini-decision-1"),
 	ai.WithPrompt(ticket))
 ```
@@ -398,7 +398,7 @@ types are the same as for every other server:
   model the request named.
 
 ```go
-invoice, _, err := genkit.GenerateData[Invoice](ctx, g,
+invoice, _, err := g.GenerateData[Invoice](ctx,
 	ai.WithModelName("googleai-decisions/gemini-decision-1"),
 	ai.WithConfig(&systemonex.Config{MediaResolution: "low"}),
 	ai.WithMessages(ai.NewUserMessage(
@@ -431,12 +431,12 @@ if err != nil {
     log.Fatal(err)
 }
 
-out, _, err := genkit.GenerateData[Triage](ctx, g,
+out, _, err := g.GenerateData[Triage](ctx,
 	genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-flash"),
 	genkit.WithPrompt(ticket))
 
 // Clef-omni hears and sees: audio and video go beside the text.
-check, _, err := genkit.GenerateData[FanCheck](ctx, g,
+check, _, err := g.GenerateData[FanCheck](ctx,
 	genkit.WithModelName("cloudflare-decisions/@cf/cloudflare/clef-omni"),
 	genkit.WithMessages(genkit.NewUserMessage(
 		genkit.NewTextPart("Clip from the server room."),
@@ -474,7 +474,7 @@ if err != nil {
     log.Fatal(err)
 }
 
-out, resp, err := genkit.GenerateData[Triage](ctx, g,
+out, resp, err := g.GenerateData[Triage](ctx,
 	genkit.WithModelName("cloudflare-decisions/typesafe/jev"),
 	genkit.WithUse(&middleware.Fallback{Models: []genkit.ModelRef{
 		or.ModelRef("typesafe/jev-1.13", nil),

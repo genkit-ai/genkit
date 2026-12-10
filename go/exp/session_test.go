@@ -796,7 +796,7 @@ func TestSessionUsageFromContext(t *testing.T) {
 						} else {
 							seen = append(seen, 0)
 						}
-						_, err := genkit.Generate(ctx, reg, genkit.WithModelName("test/usage"), genkit.WithPrompt("go"))
+						_, err := reg.Generate(ctx, genkit.WithModelName("test/usage"), genkit.WithPrompt("go"))
 						return nil, err
 					})
 				}, tc.opts...)

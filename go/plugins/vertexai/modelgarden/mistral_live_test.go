@@ -46,8 +46,7 @@ func TestMistralLive(t *testing.T) {
 			if m == nil {
 				t.Fatalf("MistralModel(%q) = nil, want the registered model", id)
 			}
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModel(m),
+			resp, err := g.Generate(t.Context(), genkit.WithModel(m),
 				genkit.WithPrompt("Reply with the single word: ok."))
 			if err != nil {
 				t.Fatalf("Generate() error = %v", err)

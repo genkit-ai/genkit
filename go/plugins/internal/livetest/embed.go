@@ -49,7 +49,7 @@ func RunEmbedder(t *testing.T, g *genkit.Genkit, s EmbedderSuite) {
 			"Stock markets fell sharply today.",
 			"A kitten rested on the rug.",
 		}
-		res, err := genkit.Embed(ctx, g, genkit.WithEmbedder(s.Embedder), genkit.WithTextDocs(docs...))
+		res, err := g.Embed(ctx, genkit.WithEmbedder(s.Embedder), genkit.WithTextDocs(docs...))
 		if err != nil {
 			t.Fatalf("Embed() error = %v", err)
 		}

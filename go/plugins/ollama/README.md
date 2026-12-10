@@ -101,7 +101,7 @@ func main() {
  // ... Init genkit with ollama plugin and define "tinyllama" ...
 
  m := ollama.Model(g, "tinyllama")
- resp, err := genkit.Generate(ctx, g,
+ resp, err := g.Generate(ctx,
   genkit.WithModel(m),
   genkit.WithPrompt("Explain how neural networks learn in simple terms."),
  )
@@ -124,7 +124,7 @@ The plugin provides an `ollama.Ptr` helper function to easily initialize optiona
 ```go
 import "github.com/genkit-ai/genkit-go/plugins/ollama"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
  genkit.WithModel(m),
  genkit.WithPrompt("Write a poem about the sea."),
  genkit.WithConfig(&ollama.GenerateContentConfig{
@@ -152,13 +152,13 @@ o.DefineModel(g, ollama.ModelDefinition{
 m := ollama.Model(g, "llama3.1")
 
 // Define a tool
-weatherTool := genkit.DefineTool(g, "getWeather", "gets the weather",
+weatherTool := g.DefineTool("getWeather", "gets the weather",
  func(ctx context.Context, input *WeatherInput) (*WeatherOutput, error) {
   return &WeatherOutput{Temp: 72}, nil
  },
 )
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
  genkit.WithModel(m),
  genkit.WithPrompt("What is the weather in New York?"),
  genkit.WithTools(weatherTool),
@@ -180,7 +180,7 @@ that does not, become a text note in the tool message.
 The plugin supports models with reasoning capabilities (like `deepseek-r1`).
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
  genkit.WithModel(m),
  genkit.WithPrompt("What is heavier, one kilo of steel or one kilo of feathers?"),
  genkit.WithConfig(&ollama.GenerateContentConfig{
@@ -215,7 +215,7 @@ m := ollama.Model(g, "llava")
 // Using inline data (base64)
 imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
  genkit.WithModel(m),
  genkit.WithMessages(
   genkit.NewUserMessage(
@@ -246,7 +246,7 @@ embedder := ollama.Embedder(g, "nomic-embed-text")
 ### Usage
 
 ```go
-res, err := genkit.Embed(ctx, g,
+res, err := g.Embed(ctx,
  genkit.WithEmbedder(embedder),
  genkit.WithTextDocs("Machine learning models process data to make predictions."),
 )

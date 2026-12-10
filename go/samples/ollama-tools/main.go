@@ -60,7 +60,7 @@ func main() {
 		nil)
 
 	// Define tools
-	weatherTool := genkit.DefineTool(g, "weather", "Get current weather for a location",
+	weatherTool := g.DefineTool("weather", "Get current weather for a location",
 		func(ctx context.Context, input WeatherInput) (WeatherData, error) {
 			// Get weather data (simulated)
 			return simulateWeather(input.Location), nil
@@ -78,8 +78,7 @@ func main() {
 	// Generate response with tools
 	fmt.Println("Generating response with weather tool...")
 
-	resp, err := genkit.Generate(ctx, g,
-		genkit.WithModel(model),
+	resp, err := g.Generate(ctx, genkit.WithModel(model),
 		genkit.WithMessages(systemMsg, userMsg),
 		genkit.WithTools(weatherTool),
 		genkit.WithToolChoice(genkit.ToolChoiceAuto),

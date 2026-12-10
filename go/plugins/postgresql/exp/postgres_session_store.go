@@ -226,7 +226,7 @@ func newPostgresSessionStore[State any](ctx context.Context, pool *pgxpool.Pool,
 // registered with g, mirroring how the Firebase plugin's features share its
 // Firestore client.
 func resolvePool(g *genkit.Genkit) (*pgxpool.Pool, error) {
-	plugin := genkit.LookupPlugin(g, pluginName)
+	plugin := g.LookupPlugin(pluginName)
 	if plugin == nil {
 		return nil, errors.New("PostgreSQL plugin not found.\n" +
 			"  Pass the PostgreSQL plugin to genkit.Init():\n" +

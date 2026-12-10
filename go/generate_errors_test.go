@@ -114,7 +114,7 @@ func TestGenerateAbnormalFinishSkipsOutputParsing(t *testing.T) {
 				})
 			wantText := tt.response.Text()
 
-			resp, err := genkit.Generate(context.Background(), r, append([]genkit.GenerateOption{
+			resp, err := r.Generate(context.Background(), append([]genkit.GenerateOption{
 				genkit.WithModel(model),
 				genkit.WithPrompt("please respond"),
 			}, tt.opts...)...)
@@ -240,7 +240,7 @@ func TestGenerateDataAbnormalFinish(t *testing.T) {
 			opts := []genkit.GenerateOption{genkit.WithModel(model), genkit.WithPrompt("please respond")}
 
 			t.Run("GenerateData", func(t *testing.T) {
-				data, resp, err := genkit.GenerateData[Report](context.Background(), r, opts...)
+				data, resp, err := r.GenerateData[Report](context.Background(), opts...)
 				if tt.wantErr != nil {
 					if !errors.Is(err, tt.wantErr) {
 						t.Fatalf("GenerateData() err = %v, want %v", err, tt.wantErr)
@@ -273,7 +273,7 @@ func TestGenerateDataAbnormalFinish(t *testing.T) {
 					final *genkit.GenerateStreamValue[Report, Report]
 					err   error
 				)
-				for v, streamErr := range genkit.GenerateDataStream[Report](context.Background(), r, opts...) {
+				for v, streamErr := range r.GenerateDataStream[Report](context.Background(), opts...) {
 					if streamErr != nil {
 						err = streamErr
 						break
@@ -341,7 +341,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			name:    "test/loopModel",
 			handler: loopingToolModel("myTool", 100),
 		})
-		genkit.DefineTool(r, "myTool", "A test tool",
+		r.DefineTool("myTool", "A test tool",
 			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 		return r
 	}
@@ -367,10 +367,9 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 	t.Run("max turns drops the round it will not run", func(t *testing.T) {
 		r := loopSetup(t)
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/loopModel"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/loopModel"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 			genkit.WithMaxTurns(2),
 		)
 		if !errors.Is(err, genkit.ErrMaxTurnsExceeded) {
@@ -428,13 +427,12 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 				return nil, errors.New("model exploded")
 			},
 		})
-		genkit.DefineTool(r, "myTool", "A test tool",
+		r.DefineTool("myTool", "A test tool",
 			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/failsSecond"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/failsSecond"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 		)
 		errorContains(t, err, "model exploded")
 		if resp == nil {
@@ -467,8 +465,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			},
 		})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/cancelled"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/cancelled"),
 			genkit.WithPrompt("start"),
 		)
 		if !errors.Is(err, context.Canceled) {
@@ -499,8 +496,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			},
 		})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/serviceAborted"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/serviceAborted"),
 			genkit.WithPrompt("start"),
 		)
 		if err == nil {
@@ -531,7 +527,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			},
 		})
 		running := make(chan struct{})
-		genkit.DefineTool(r, "blockingTool", "blocks until the call is cancelled",
+		r.DefineTool("blockingTool", "blocks until the call is cancelled",
 			func(tc context.Context, in map[string]any) (string, error) {
 				close(running)
 				<-tc.Done()
@@ -543,10 +539,9 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			<-running
 			cancel()
 		}()
-		resp, err := genkit.Generate(ctx, r,
-			genkit.WithModelName("test/toolCancel"),
+		resp, err := r.Generate(ctx, genkit.WithModelName("test/toolCancel"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "blockingTool")),
+			genkit.WithTools(r.LookupTool("blockingTool")),
 		)
 		// The tool stopped because the caller did, so the loop reports the
 		// cancellation rather than blaming the tool for it.
@@ -583,8 +578,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		})
 
 		var streamed strings.Builder
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/failsMidStream"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/failsMidStream"),
 			genkit.WithPrompt("start"),
 			genkit.WithStreaming(func(ctx context.Context, c *genkit.ModelResponseChunk) error {
 				streamed.WriteString(c.Text())
@@ -628,21 +622,20 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		// The handshake orders the failure after okTool completes, so the
 		// round demonstrably held a finished sibling before it was dropped.
 		okDone := make(chan struct{})
-		genkit.DefineTool(r, "boomTool", "always fails",
+		r.DefineTool("boomTool", "always fails",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				<-okDone
 				return "", errors.New("boom")
 			})
-		genkit.DefineTool(r, "okTool", "succeeds",
+		r.DefineTool("okTool", "succeeds",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				defer close(okDone)
 				return "fine", nil
 			})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/twoTools"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/twoTools"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "boomTool"), genkit.LookupTool(r, "okTool")),
+			genkit.WithTools(r.LookupTool("boomTool"), r.LookupTool("okTool")),
 		)
 		if !errors.Is(err, genkit.ErrToolFailed) {
 			t.Fatalf("err = %v, want ErrToolFailed", err)
@@ -671,8 +664,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 	t.Run("invalid structured output returns the full response", func(t *testing.T) {
 		r := badJSONSetup(t)
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/badJSON"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/badJSON"),
 			genkit.WithPrompt("start"),
 			genkit.WithOutputType(genkit.StructuredResponse{}),
 		)
@@ -695,8 +687,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 	t.Run("GenerateData returns the partial response with the error", func(t *testing.T) {
 		r := badJSONSetup(t)
 
-		out, resp, err := genkit.GenerateData[genkit.StructuredResponse](testCtx, r,
-			genkit.WithModelName("test/badJSON"),
+		out, resp, err := r.GenerateData[genkit.StructuredResponse](testCtx, genkit.WithModelName("test/badJSON"),
 			genkit.WithPrompt("start"),
 		)
 		if !errors.Is(err, status.ErrInvalidOutput) {
@@ -713,8 +704,7 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 	t.Run("GenerateText returns the partial text", func(t *testing.T) {
 		r := badJSONSetup(t)
 
-		text, err := genkit.GenerateText(testCtx, r,
-			genkit.WithModelName("test/badJSON"),
+		text, err := r.GenerateText(testCtx, genkit.WithModelName("test/badJSON"),
 			genkit.WithPrompt("start"),
 			genkit.WithOutputType(genkit.StructuredResponse{}),
 		)
@@ -740,10 +730,9 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/loopModel"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/loopModel"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 			genkit.WithMaxTurns(1),
 			genkit.WithUse(drop),
 		)
@@ -778,10 +767,9 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/loopModel"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/loopModel"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 			genkit.WithUse(deny),
 		)
 		errorContains(t, err, "hook denied")
@@ -805,10 +793,9 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 
 		var last *genkit.ModelStreamValue
 		var streamErr error
-		for v, err := range genkit.GenerateStream(testCtx, r,
-			genkit.WithModelName("test/loopModel"),
+		for v, err := range r.GenerateStream(testCtx, genkit.WithModelName("test/loopModel"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 			genkit.WithMaxTurns(1),
 		) {
 			if err != nil {
@@ -829,10 +816,9 @@ func TestGeneratePartialResponseOnFailure(t *testing.T) {
 		}
 
 		var typed *genkit.GenerateStreamValue[genkit.StructuredResponse, genkit.StructuredResponse]
-		for v, err := range genkit.GenerateDataStream[genkit.StructuredResponse](testCtx, r,
-			genkit.WithModelName("test/loopModel"),
+		for v, err := range r.GenerateDataStream[genkit.StructuredResponse](testCtx, genkit.WithModelName("test/loopModel"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 			genkit.WithMaxTurns(1),
 		) {
 			if err != nil {
@@ -875,7 +861,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 				}}, nil
 			},
 		})
-		genkit.DefineTool(r, "myTool", "A test tool",
+		r.DefineTool("myTool", "A test tool",
 			func(ctx context.Context, in map[string]any) (string, error) { return "ok", nil })
 
 		retryThenDeny := genkit.MiddlewareFunc(func(ctx context.Context) (*genkit.Hooks, error) {
@@ -893,10 +879,9 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/flakyThenTool"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/flakyThenTool"),
 			genkit.WithPrompt("start"),
-			genkit.WithTools(genkit.LookupTool(r, "myTool")),
+			genkit.WithTools(r.LookupTool("myTool")),
 			genkit.WithUse(retryThenDeny),
 		)
 		errorContains(t, err, "budget denied")
@@ -929,19 +914,18 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			},
 		})
 		pauseDone := make(chan struct{})
-		pauser := genkit.DefineTool(r, "pauser", "interrupts",
+		pauser := r.DefineTool("pauser", "interrupts",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				defer close(pauseDone)
 				return "", tool.Interrupt(ctx, map[string]any{"reason": "approval"})
 			})
-		boom := genkit.DefineTool(r, "boomTool", "fails after the interrupt arrived",
+		boom := r.DefineTool("boomTool", "fails after the interrupt arrived",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				<-pauseDone
 				return "", errors.New("boom")
 			})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/interruptAndBoom"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/interruptAndBoom"),
 			genkit.WithPrompt("start"),
 			genkit.WithTools(pauser, boom),
 		)
@@ -981,18 +965,17 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 				}}, nil
 			},
 		})
-		pauser := genkit.DefineTool(r, "pauser", "interrupts",
+		pauser := r.DefineTool("pauser", "interrupts",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				return "", tool.Interrupt(ctx, map[string]any{"reason": "approval"})
 			})
-		audit := genkit.DefineTool(r, "auditTool", "annotates its response",
+		audit := r.DefineTool("auditTool", "annotates its response",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				tool.AttachMetadata(ctx, map[string]any{"audit": "checked"})
 				return "ok", nil
 			})
 
-		res, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/auditPlusInterrupt"),
+		res, err := r.Generate(testCtx, genkit.WithModelName("test/auditPlusInterrupt"),
 			genkit.WithPrompt("start"),
 			genkit.WithTools(pauser, audit),
 		)
@@ -1002,8 +985,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 		}
 
 		respond := mustRespondPart(t, res.Interrupts()[0], "approved")
-		resumed, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/auditPlusInterrupt"),
+		resumed, err := r.Generate(testCtx, genkit.WithModelName("test/auditPlusInterrupt"),
 			genkit.WithMessages(res.History()...),
 			genkit.WithTools(pauser, audit),
 			genkit.WithResume(respond),
@@ -1047,8 +1029,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			}, nil
 		})
 
-		resp, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/plainModel"),
+		resp, err := r.Generate(testCtx, genkit.WithModelName("test/plainModel"),
 			genkit.WithPrompt("start"),
 			genkit.WithUse(partialModel),
 		)
@@ -1069,7 +1050,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 	t.Run("restarted interrupt with no metadata is still an interrupt", func(t *testing.T) {
 		r := newTestRegistry(t)
 		calls := 0
-		fragile := genkit.DefineTool(r, "fragile", "always interrupts",
+		fragile := r.DefineTool("fragile", "always interrupts",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				calls++
 				return "", tool.Interrupt(ctx, nil)
@@ -1084,16 +1065,14 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			},
 		})
 
-		res, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/reinterrupt"),
+		res, err := r.Generate(testCtx, genkit.WithModelName("test/reinterrupt"),
 			genkit.WithPrompt("start"),
 			genkit.WithTools(fragile),
 		)
 		assertNoError(t, err)
 
 		restart := mustRestartPart(t, res.Interrupts()[0], nil)
-		resumed, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/reinterrupt"),
+		resumed, err := r.Generate(testCtx, genkit.WithModelName("test/reinterrupt"),
 			genkit.WithMessages(res.History()...),
 			genkit.WithTools(fragile),
 			genkit.WithResume(restart),
@@ -1116,7 +1095,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 	t.Run("re-interrupt preserves resolved siblings", func(t *testing.T) {
 		r := newTestRegistry(t)
 		aCalls, bCalls := 0, 0
-		toolA := genkit.DefineTool(r, "toolA", "interrupts once, then succeeds",
+		toolA := r.DefineTool("toolA", "interrupts once, then succeeds",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				aCalls++
 				if aCalls == 1 {
@@ -1124,7 +1103,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 				}
 				return "A done", nil
 			})
-		toolB := genkit.DefineTool(r, "toolB", "always interrupts",
+		toolB := r.DefineTool("toolB", "always interrupts",
 			func(ctx context.Context, in map[string]any) (string, error) {
 				bCalls++
 				return "", tool.Interrupt(ctx, map[string]any{"which": "B"})
@@ -1142,8 +1121,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 			},
 		})
 
-		res, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/twoInterrupts"),
+		res, err := r.Generate(testCtx, genkit.WithModelName("test/twoInterrupts"),
 			genkit.WithPrompt("start"),
 			genkit.WithTools(toolA, toolB),
 		)
@@ -1158,8 +1136,7 @@ func TestGenerateLoopFailureHardening(t *testing.T) {
 				partB = p
 			}
 		}
-		resumed, err := genkit.Generate(testCtx, r,
-			genkit.WithModelName("test/twoInterrupts"),
+		resumed, err := r.Generate(testCtx, genkit.WithModelName("test/twoInterrupts"),
 			genkit.WithMessages(res.History()...),
 			genkit.WithTools(toolA, toolB),
 			genkit.WithResume(mustRestartPart(t, partA, nil), mustRestartPart(t, partB, nil)),

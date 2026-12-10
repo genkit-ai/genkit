@@ -204,7 +204,7 @@ func TestModelsOverrideConformance(t *testing.T) {
 		"zai/glm-5.1",
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := genkit.LookupModel(g, name)
+			m := g.LookupModel(name)
 			if m == nil {
 				t.Fatalf("%s not registered by Init", name)
 			}

@@ -115,7 +115,7 @@ func TestLookupAgent(t *testing.T) {
 			t.Errorf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
 
-		genkit.RegisterAction(reg, action.New(action.TypeAgent, "impostor", nil,
+		reg.RegisterActions(action.New(action.TypeAgent, "impostor", nil,
 			func(ctx context.Context, in string) (string, error) { return in, nil },
 		))
 		if h := LookupAgent(reg, "impostor"); h != nil {

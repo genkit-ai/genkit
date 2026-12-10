@@ -81,9 +81,9 @@ func TestInputFormat(t *testing.T) {
 			var p *TextPrompt[any]
 
 			if test.inputType != nil {
-				p = DefinePrompt[any](reg, test.name, WithPrompt(test.templateText), WithInputType(test.inputType))
+				p = reg.DefinePrompt[any](test.name, WithPrompt(test.templateText), WithInputType(test.inputType))
 			} else {
-				p = DefinePrompt[any](reg, test.name, WithPrompt(test.templateText))
+				p = reg.DefinePrompt[any](test.name, WithPrompt(test.templateText))
 			}
 
 			req, err := p.Render(context.Background(), test.input)
@@ -583,7 +583,7 @@ func TestValidPrompt(t *testing.T) {
 				opts = append(opts, WithPromptFn(test.promptFn))
 			}
 
-			p := DefinePrompt[any](reg, test.name, opts...)
+			p := reg.DefinePrompt[any](test.name, opts...)
 
 			_, output, err := p.Execute(context.Background(), test.input, test.executeOptions...)
 			if err != nil {
@@ -634,7 +634,7 @@ func TestOptionsPatternExecute(t *testing.T) {
 	testModel := defineModel(reg, "options/test", nil, testGenerate)
 
 	t.Run("Streaming", func(t *testing.T) {
-		p := DefinePrompt[any](reg, "TestExecute", WithInputType(InputOutput{}), WithPrompt("TestExecute"))
+		p := reg.DefinePrompt[any]("TestExecute", WithInputType(InputOutput{}), WithPrompt("TestExecute"))
 
 		streamText := ""
 		_, resp, err := p.Execute(
@@ -660,7 +660,7 @@ func TestOptionsPatternExecute(t *testing.T) {
 	})
 
 	t.Run("WithModelName", func(t *testing.T) {
-		p := DefinePrompt[any](reg, "TestModelname", WithInputType(InputOutput{}), WithPrompt("TestModelname"))
+		p := reg.DefinePrompt[any]("TestModelname", WithInputType(InputOutput{}), WithPrompt("TestModelname"))
 
 		_, resp, err := p.Execute(
 			context.Background(),
@@ -677,7 +677,7 @@ func TestOptionsPatternExecute(t *testing.T) {
 	})
 
 	t.Run("WithModel unregistered", func(t *testing.T) {
-		p := DefinePrompt[any](reg, "TestUnregisteredModel", WithInputType(InputOutput{}), WithPrompt("TestUnregisteredModel"))
+		p := reg.DefinePrompt[any]("TestUnregisteredModel", WithInputType(InputOutput{}), WithPrompt("TestUnregisteredModel"))
 
 		_, resp, err := p.Execute(
 			context.Background(),
@@ -807,7 +807,7 @@ func TestDefaultsOverride(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			p := DefinePrompt[any](reg, test.name, test.define...)
+			p := reg.DefinePrompt[any](test.name, test.define...)
 
 			_, output, err := p.Execute(
 				context.Background(),
@@ -848,9 +848,9 @@ func assertResponse(t *testing.T, resp *ModelResponse, want string) {
 func TestDefinePrompt_WithVariant(t *testing.T) {
 	reg := &Genkit{reg: newRegistry()}
 
-	DefinePrompt[any](reg, "example.code", WithPrompt("Hello, {{name}}!"))
+	reg.DefinePrompt[any]("example.code", WithPrompt("Hello, {{name}}!"))
 
-	prompt := LookupPrompt(reg, "example.code")
+	prompt := reg.LookupPrompt("example.code")
 	if prompt == nil {
 		t.Fatalf("Prompt was not registered")
 	}
@@ -870,9 +870,9 @@ func TestDefinePrompt_WithVariant(t *testing.T) {
 func TestDefinePrompt_WithoutVariant(t *testing.T) {
 	reg := &Genkit{reg: newRegistry()}
 
-	DefinePrompt[any](reg, "simple", WithPrompt("Hello, world!"))
+	reg.DefinePrompt[any]("simple", WithPrompt("Hello, world!"))
 
-	prompt := LookupPrompt(reg, "simple")
+	prompt := reg.LookupPrompt("simple")
 	if prompt == nil {
 		t.Fatalf("Prompt was not registered")
 	}
@@ -893,9 +893,9 @@ func TestDefinePrompt_WithMiddlewareMetadata(t *testing.T) {
 	reg := &Genkit{reg: newRegistry()}
 
 	mw := middlewareRefArg{name: "test/mw", config: map[string]any{"foo": "bar"}}
-	DefinePrompt[any](reg, "test-mw", WithUse(mw))
+	reg.DefinePrompt[any]("test-mw", WithUse(mw))
 
-	prompt := LookupPrompt(reg, "test-mw")
+	prompt := reg.LookupPrompt("test-mw")
 	if prompt == nil {
 		t.Fatalf("Prompt was not registered")
 	}
@@ -936,7 +936,7 @@ func TestDefinePrompt_WithMiddlewareFunc(t *testing.T) {
 			},
 		}, nil
 	})
-	p := DefinePrompt[any](reg, "test-mwfunc", WithModel(m), WithPrompt("hello"), WithUse(mw))
+	p := reg.DefinePrompt[any]("test-mwfunc", WithModel(m), WithPrompt("hello"), WithUse(mw))
 
 	// The prompt action's output (the rendered request) is encoded for
 	// validation, so a closure in it must encode too.
@@ -974,7 +974,7 @@ func TestPromptExecute_WithUseAddsToPromptMiddleware(t *testing.T) {
 			}, nil
 		})
 	}
-	p := DefinePrompt[any](reg, "test-mw-order", WithModel(m), WithPrompt("hello"), WithUse(record("prompt")))
+	p := reg.DefinePrompt[any]("test-mw-order", WithModel(m), WithPrompt("hello"), WithUse(record("prompt")))
 
 	if _, _, err := p.Execute(testCtx, nil, WithUse(record("execute"))); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -1010,10 +1010,10 @@ Hello!
 	configureFormats(reg)
 	definePromptModel(reg)
 
-	prompt, err := LoadPromptFromFS(reg, os.DirFS(tempDir), "example.prompt", "multi-namespace")
-	if err != nil {
+	if err := reg.LoadPrompt("example.prompt", WithPromptFS(os.DirFS(tempDir)), WithPromptNamespace("multi-namespace")); err != nil {
 		t.Fatal(err)
 	}
+	prompt := reg.LookupPrompt("multi-namespace/example")
 
 	_, result, err := prompt.Execute(context.Background(), nil)
 	if err != nil {
@@ -1066,7 +1066,7 @@ func TestWithOutputSchemaName_DefinePrompt(t *testing.T) {
 	})
 
 	// Define prompt using WithOutputSchemaName
-	prompt := DefinePrompt[any](reg, "testPrompt",
+	prompt := reg.DefinePrompt[any]("testPrompt",
 		WithModelName("test-model"),
 		WithPrompt("test"),
 		WithOutputSchemaName("FooSchema"),
@@ -1096,7 +1096,7 @@ func TestWithOutputSchemaName_DefinePrompt_Missing(t *testing.T) {
 	})
 
 	// Define prompt using WithOutputSchemaName, but Schema is missing
-	prompt := DefinePrompt[any](reg, "testPromptMissing",
+	prompt := reg.DefinePrompt[any]("testPromptMissing",
 		WithModelName("test-model"),
 		WithPrompt("test"),
 		WithOutputSchemaName("MissingSchema"),
@@ -1120,7 +1120,7 @@ func TestActionContextInTemplate(t *testing.T) {
 		UID     string `json:"uid"`
 		Expires int64  `json:"exp"`
 	}
-	p := DefinePrompt[any](r, "actionContextPrompt",
+	p := r.DefinePrompt[any]("actionContextPrompt",
 		WithPrompt("Hello {{@auth.uid}} until {{@auth.exp}}, tenant {{@tenant}}"))
 
 	ctx := action.WithContextValue(context.Background(), "auth", &user{UID: "ada", Expires: 1733265000})
@@ -1157,7 +1157,7 @@ func TestSessionStateInjection(t *testing.T) {
 		})
 
 		// Create a prompt that uses {{@state.name}} syntax
-		p := DefinePrompt[any](r, "sessionStatePrompt",
+		p := r.DefinePrompt[any]("sessionStatePrompt",
 			WithModel(testModel),
 			WithPrompt("Hello {{@state.name}}, your theme is {{@state.preferences.theme}}"),
 		)
@@ -1196,7 +1196,7 @@ func TestSessionStateInjection(t *testing.T) {
 		})
 
 		// Create a prompt that uses regular input variables (not session state)
-		p := DefinePrompt[any](r, "noSessionPrompt",
+		p := r.DefinePrompt[any]("noSessionPrompt",
 			WithModel(testModel),
 			WithPrompt("Hello {{name}}"),
 			WithInputType(struct {
@@ -1231,7 +1231,7 @@ func TestSessionStateInjection(t *testing.T) {
 		})
 
 		// Create a prompt that uses both input and session state
-		p := DefinePrompt[any](r, "mixedPrompt",
+		p := r.DefinePrompt[any]("mixedPrompt",
 			WithModel(testModel),
 			WithPrompt("User {{@state.name}} asks: {{question}}"),
 			WithInputType(struct {
@@ -1272,7 +1272,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		tool := defineFakeTool(t, r, "testTool", "a test tool")
 
 		// Define with ToolChoiceAuto
-		p := DefinePrompt[any](r, "toolChoicePrompt",
+		p := r.DefinePrompt[any]("toolChoicePrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(tool),
@@ -1303,7 +1303,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		tool := defineFakeTool(t, r, "testTool2", "a test tool")
 
 		// Define with ToolChoiceRequired
-		p := DefinePrompt[any](r, "toolChoiceNoOverridePrompt",
+		p := r.DefinePrompt[any]("toolChoiceNoOverridePrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(tool),
@@ -1351,7 +1351,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		tool := defineFakeTool(t, r, "maxTurnsTool", "a tool for max turns test")
 
 		// Define with MaxTurns 5
-		p := DefinePrompt[any](r, "maxTurnsPrompt",
+		p := r.DefinePrompt[any]("maxTurnsPrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(tool),
@@ -1395,7 +1395,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		tool := defineFakeTool(t, r, "returnToolReqsTool", "tool for return requests test")
 
 		// Define with ReturnToolRequests false (default)
-		p := DefinePrompt[any](r, "returnToolReqsPrompt",
+		p := r.DefinePrompt[any]("returnToolReqsPrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(tool),
@@ -1436,7 +1436,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		toolC := defineFakeTool(t, r, "toolC", "tool C")
 
 		// Define with tools A and B
-		p := DefinePrompt[any](r, "toolsReplacePrompt",
+		p := r.DefinePrompt[any]("toolsReplacePrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(toolA, toolB),
@@ -1471,7 +1471,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		toolB := defineFakeTool(t, r, "toolInheritB", "tool B")
 
 		// Define with tools A and B
-		p := DefinePrompt[any](r, "toolsInheritPrompt",
+		p := r.DefinePrompt[any]("toolsInheritPrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithTools(toolA, toolB),
@@ -1497,7 +1497,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		})
 
 		// Define without docs
-		p := DefinePrompt[any](r, "docsPrompt",
+		p := r.DefinePrompt[any]("docsPrompt",
 			WithModel(model),
 			WithPrompt("test"),
 		)
@@ -1524,7 +1524,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		})
 
 		// Define with Temperature and TopK
-		p := DefinePrompt[any](r, "configReplacePrompt",
+		p := r.DefinePrompt[any]("configReplacePrompt",
 			WithModel(model),
 			WithPrompt("test"),
 			WithConfig(&testGenConfig{Temperature: 0.5, TopK: 10}),
@@ -1574,7 +1574,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		})
 
 		// Define with defineModel
-		p := DefinePrompt[any](r, "modelOverridePrompt",
+		p := r.DefinePrompt[any]("modelOverridePrompt",
 			WithModel(defineModel),
 			WithPrompt("test"),
 		)
@@ -1600,7 +1600,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		})
 
 		// Define with system and user prompt
-		p := DefinePrompt[any](r, "messagesFnPrompt",
+		p := r.DefinePrompt[any]("messagesFnPrompt",
 			WithModel(model),
 			WithSystem("system instruction"),
 			WithPrompt("user question"),
@@ -1640,7 +1640,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 		// Create ModelRef with embedded config
 		modelRef := NewModelRef("test/modelRefConfigModel", &testGenConfig{Temperature: 0.7})
 
-		p := DefinePrompt[any](r, "modelRefConfigPrompt",
+		p := r.DefinePrompt[any]("modelRefConfigPrompt",
 			WithModel(modelRef),
 			WithPrompt("test"),
 		)
@@ -1669,7 +1669,7 @@ func TestDefineExecuteOptionInteractions(t *testing.T) {
 
 		modelRef := NewModelRef("test/modelRefOverrideModel", &testGenConfig{Temperature: 0.7})
 
-		p := DefinePrompt[any](r, "modelRefOverridePrompt",
+		p := r.DefinePrompt[any]("modelRefOverridePrompt",
 			WithModel(modelRef),
 			WithPrompt("test"),
 		)
@@ -1696,7 +1696,7 @@ func TestPromptErrorPaths(t *testing.T) {
 	t.Run("DefinePrompt with empty name panics", func(t *testing.T) {
 		r := newTestRegistry(t)
 		assertPanic(t, func() {
-			DefinePrompt[any](r, "")
+			r.DefinePrompt[any]("")
 		}, "name is required")
 	})
 
@@ -1737,7 +1737,7 @@ func TestPromptErrorPaths(t *testing.T) {
 func TestLookupPromptCoverage(t *testing.T) {
 	t.Run("returns nil for non-existent prompt", func(t *testing.T) {
 		r := newTestRegistry(t)
-		p := LookupPrompt(r, "nonexistent")
+		p := r.LookupPrompt("nonexistent")
 		if p != nil {
 			t.Error("expected nil for non-existent prompt")
 		}
@@ -1745,8 +1745,8 @@ func TestLookupPromptCoverage(t *testing.T) {
 
 	t.Run("returns prompt for existing prompt", func(t *testing.T) {
 		r := newTestRegistry(t)
-		DefinePrompt[any](r, "existingPrompt", WithPrompt("hello"))
-		p := LookupPrompt(r, "existingPrompt")
+		r.DefinePrompt[any]("existingPrompt", WithPrompt("hello"))
+		p := r.LookupPrompt("existingPrompt")
 		if p == nil {
 			t.Error("expected prompt, got nil")
 		}
@@ -1937,10 +1937,10 @@ Analyze the image.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			reg := &Genkit{reg: newRegistry()}
-			p, err := LoadPromptFromSource(reg, source, "analyze", "")
-			if err != nil {
+			if err := reg.LoadPromptFromSource(source, "analyze"); err != nil {
 				t.Fatalf("LoadPromptFromSource failed: %v", err)
 			}
+			p := reg.LookupPrompt("analyze")
 
 			actionOpts, err := p.Render(context.Background(), map[string]any{"image": tt.url})
 			if err != nil {
@@ -1973,7 +1973,7 @@ func TestDefineDataPromptPanics(t *testing.T) {
 	t.Run("empty name panics", func(t *testing.T) {
 		r := newTestRegistry(t)
 		assertPanic(t, func() {
-			DefineDataPrompt[map[string]any, string](r, "")
+			r.DefineDataPrompt[map[string]any, string]("")
 		}, "name is required")
 	})
 
@@ -1982,7 +1982,7 @@ func TestDefineDataPromptPanics(t *testing.T) {
 	t.Run("scalar input type panics", func(t *testing.T) {
 		r := newTestRegistry(t)
 		assertPanic(t, func() {
-			DefineDataPrompt[string, string](r, "scalarInput")
+			r.DefineDataPrompt[string, string]("scalarInput")
 		}, "must be a struct, a pointer to one, or a map")
 	})
 }
@@ -2005,7 +2005,7 @@ func TestTextPrompt(t *testing.T) {
 			return &ModelResponse{Request: req, Message: NewModelTextMessage(req.Messages[len(req.Messages)-1].Text())}, nil
 		},
 	})
-	p := DefinePrompt[greetingInput](r, "typedGreeting", WithModel(m), WithPrompt("hello {{name}}"))
+	p := r.DefinePrompt[greetingInput]("typedGreeting", WithModel(m), WithPrompt("hello {{name}}"))
 
 	props, _ := p.Desc().InputSchema["properties"].(map[string]any)
 	if _, ok := props["name"]; !ok {
@@ -2038,7 +2038,7 @@ func TestTextPrompt(t *testing.T) {
 
 	// With no schema to reject it, only the guard stops an option from being
 	// rendered as template variables.
-	untyped := DefinePrompt[any](r, "untypedGreeting", WithModel(m), WithPrompt("hello"))
+	untyped := r.DefinePrompt[any]("untypedGreeting", WithModel(m), WithPrompt("hello"))
 	_, _, err = untyped.Execute(context.Background(), WithConfig(map[string]any{}))
 	if !errors.Is(err, status.ErrInvalidArgument) {
 		t.Errorf("Execute with an option as the input: err = %v, want ErrInvalidArgument", err)

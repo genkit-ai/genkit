@@ -41,8 +41,7 @@ func Run(t *testing.T, g *genkit.Genkit, s livetest.Suite) {
 			// tokens written, not max_tokens, so this costs a short answer.
 			Name: "large max_tokens without streaming",
 			Run: func(t *testing.T) {
-				resp, err := genkit.Generate(t.Context(), g,
-					genkit.WithModel(s.Model),
+				resp, err := g.Generate(t.Context(), genkit.WithModel(s.Model),
 					genkit.WithConfig(&anthropic.MessageNewParams{MaxTokens: 32000}),
 					genkit.WithPrompt("What is the capital of France? Reply with just the city name."),
 				)

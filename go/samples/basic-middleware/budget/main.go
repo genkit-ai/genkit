@@ -83,7 +83,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	openBox := genkit.DefineTool(g, "openBox", "Opens a numbered box and says what is inside.",
+	openBox := g.DefineTool("openBox", "Opens a numbered box and says what is inside.",
 		func(ctx context.Context, in struct {
 			Box int `json:"box"`
 		}) (string, error) {
@@ -95,9 +95,8 @@ func main() {
 
 	const hunt = "Find the treasure: open box 1 and follow the notes. Then say what it is."
 
-	genkit.DefineFlow(g, "huntFlow", func(ctx context.Context, in HuntRequest) (string, error) {
-		resp, err := genkit.Generate(ctx, g,
-			genkit.WithPrompt(hunt),
+	g.DefineFlow("huntFlow", func(ctx context.Context, in HuntRequest) (string, error) {
+		resp, err := g.Generate(ctx, genkit.WithPrompt(hunt),
 			genkit.WithTools(openBox),
 			genkit.WithUse(&middlewarex.Budget{Limit: genkit.GenerationUsage{TotalTokens: in.MaxTokens}}),
 		)
@@ -114,10 +113,10 @@ func main() {
 		return resp.Text(), nil
 	})
 
-	genkit.DefineFlow(g, "huntWithApprovalFlow", func(ctx context.Context, in HuntRequest) (string, error) {
+	g.DefineFlow("huntWithApprovalFlow", func(ctx context.Context, in HuntRequest) (string, error) {
 		budget := &middlewarex.Budget{Limit: genkit.GenerationUsage{TotalTokens: in.MaxTokens}, Interrupt: true}
 
-		resp, err := genkit.Generate(ctx, g, genkit.WithPrompt(hunt), genkit.WithTools(openBox), genkit.WithUse(budget))
+		resp, err := g.Generate(ctx, genkit.WithPrompt(hunt), genkit.WithTools(openBox), genkit.WithUse(budget))
 		for range in.Approvals {
 			if err != nil || resp.FinishReason != genkit.FinishReasonInterrupted {
 				break
@@ -127,13 +126,12 @@ func main() {
 			var approvals []*genkit.Part
 			for _, part := range resp.Interrupts() {
 				if call, ok := middlewarex.BudgetInterrupted(part); ok {
-					hold, _ := genkit.InterruptAs[middlewarex.BudgetExceeded](call.Part)
+					hold, _ := call.Part.InterruptAs[middlewarex.BudgetExceeded]()
 					log.Printf("%s, approving more", hold.Message)
 					approvals = append(approvals, call.Restart(middlewarex.BudgetDecision{Approved: true}))
 				}
 			}
-			resp, err = genkit.Generate(ctx, g,
-				genkit.WithMessages(resp.History()...),
+			resp, err = g.Generate(ctx, genkit.WithMessages(resp.History()...),
 				genkit.WithResume(approvals...),
 				genkit.WithTools(openBox),
 				genkit.WithUse(budget),
@@ -149,7 +147,7 @@ func main() {
 	})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))

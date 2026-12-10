@@ -40,7 +40,7 @@ func TestBudgetAndCompressionConcurrentIsolation(t *testing.T) {
 		t.Parallel()
 		g := genkittest.MustInit(t)
 
-		tl := genkit.DefineTool(g, "step", "returns a step tag",
+		tl := g.DefineTool("step", "returns a step tag",
 			func(ctx context.Context, in struct {
 				N int `json:"n"`
 			}) (string, error) {
@@ -84,8 +84,7 @@ func TestBudgetAndCompressionConcurrentIsolation(t *testing.T) {
 		}
 
 		genkittest.Parallel(t, 16, func(id int) error {
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(t.Context(), genkit.WithModel(model),
 				genkit.WithTools(tl),
 				genkit.WithPrompt(fmt.Sprintf("run-%d", id)),
 				genkit.WithUse(sharedBudget),
@@ -149,8 +148,7 @@ func TestBudgetAndCompressionConcurrentIsolation(t *testing.T) {
 
 		genkittest.Parallel(t, 16, func(id int) error {
 			prompt := fmt.Sprintf("ask-%d", id)
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModel(model),
+			resp, err := g.Generate(t.Context(), genkit.WithModel(model),
 				genkit.WithMessages(sharedHistory...),
 				genkit.WithPrompt(prompt),
 				genkit.WithUse(sharedCompression),

@@ -110,7 +110,7 @@ func main() {
 
 	// Serve every flow over HTTP.
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -121,13 +121,12 @@ func main() {
 // DefineCharacterWithJSON demonstrates the json format, which every typed
 // generation gets by default.
 func DefineCharacterWithJSON(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "characterFlow",
+	g.DefineStreamingFlow("characterFlow",
 		// Asking for a value rather than a pointer means every chunk is usable
 		// as it lands: a half-filled Character reads the same as one whose
 		// fields have not arrived yet, so there is nothing to nil-check.
 		func(ctx context.Context, input StoryRequest, sendChunk genkit.StreamCallback[Character]) (Character, error) {
-			for val, err := range genkit.GenerateDataStream[Character](ctx, g,
-				genkit.WithModel(model),
+			for val, err := range g.GenerateDataStream[Character](ctx, genkit.WithModel(model),
 				genkit.WithSystem("You are a children's book author. Invent memorable, gentle characters."),
 				genkit.WithPrompt("Invent one character for a story about %s.", input.Premise),
 			) {
@@ -150,10 +149,9 @@ func DefineCharacterWithJSON(g *genkit.Genkit) {
 // the output is a list. The Out type has to be a slice: the format parses one
 // item per line, so it needs an array schema to work from.
 func DefineCastWithJSONL(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "castFlow",
+	g.DefineStreamingFlow("castFlow",
 		func(ctx context.Context, input StoryRequest, sendChunk genkit.StreamCallback[Character]) ([]Character, error) {
-			for val, err := range genkit.GenerateDataStream[[]Character](ctx, g,
-				genkit.WithModel(model),
+			for val, err := range g.GenerateDataStream[[]Character](ctx, genkit.WithModel(model),
 				// The schema comes from the type parameter either way; this
 				// changes only how the model is asked to write it out.
 				genkit.WithOutputFormat(genkit.OutputFormatJSONL),
@@ -182,10 +180,9 @@ func DefineCastWithJSONL(g *genkit.Genkit) {
 // schema and the format together, so the model answers with the bare label
 // rather than with JSON wrapping it.
 func DefineRatingWithEnum(g *genkit.Genkit) {
-	genkit.DefineFlow(g, "ratingFlow",
+	g.DefineFlow("ratingFlow",
 		func(ctx context.Context, input StoryRequest) (Rating, error) {
-			rating, _, err := genkit.GenerateData[Rating](ctx, g,
-				genkit.WithModel(model),
+			rating, _, err := g.GenerateData[Rating](ctx, genkit.WithModel(model),
 				genkit.WithOutputEnums(RatingAllAges, RatingYoungAdult, RatingAdult),
 				genkit.WithPrompt("Which audience is a story about %s written for?", input.Premise),
 			)

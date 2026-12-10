@@ -73,18 +73,29 @@ func (c counterConfig) New(ctx context.Context) (*Hooks, error) {
 
 // --- core descriptor tests ---
 
-func TestNewMiddleware_NameFromPrototype(t *testing.T) {
-	desc := NewMiddleware("tracks calls", counterConfig{})
+func TestNewMiddlewareDesc_Options(t *testing.T) {
+	desc := NewMiddlewareDesc(counterConfig{},
+		WithDescription("tracks calls"),
+		WithMetadata(map[string]any{"category": "observability"}),
+	)
 	if desc.Name != "test/counter" {
 		t.Errorf("got name %q, want %q", desc.Name, "test/counter")
 	}
 	if desc.Description != "tracks calls" {
 		t.Errorf("got description %q, want %q", desc.Description, "tracks calls")
 	}
+	if desc.Metadata["category"] != "observability" {
+		t.Errorf("got metadata %v, want category=observability", desc.Metadata)
+	}
+
+	minimal := NewMiddlewareDesc(counterConfig{})
+	if minimal.Description != "" || minimal.Metadata != nil {
+		t.Errorf("minimal desc = {Description:%q Metadata:%v}, want empty", minimal.Description, minimal.Metadata)
+	}
 }
 
 func TestBuildFromJSON(t *testing.T) {
-	desc := NewMiddleware("desc", counterConfig{})
+	desc := NewMiddlewareDesc(counterConfig{}, WithDescription("desc"))
 	mw, err := desc.buildFromJSON(testCtx, []byte(`{"label": "custom"}`))
 	if err != nil {
 		t.Fatalf("buildFromJSON failed: %v", err)
@@ -95,7 +106,7 @@ func TestBuildFromJSON(t *testing.T) {
 }
 
 func TestBuildFromJSON_InvalidJSON(t *testing.T) {
-	desc := NewMiddleware("desc", counterConfig{})
+	desc := NewMiddlewareDesc(counterConfig{}, WithDescription("desc"))
 	_, err := desc.buildFromJSON(testCtx, []byte(`not-json`))
 	if err == nil {
 		t.Fatal("expected error from invalid JSON")
@@ -109,20 +120,20 @@ func TestPluginStateCarriedThroughPrototype(t *testing.T) {
 	// an "expensive client" (here, a shared counter). JSON dispatch must
 	// preserve this plugin-level state across invocations.
 	var shared int32
-	desc := NewMiddleware("desc", counterConfig{sharedModelCalls: &shared})
+	desc := NewMiddlewareDesc(counterConfig{sharedModelCalls: &shared}, WithDescription("desc"))
 
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{})
-	registerMiddleware(r, desc)
+	r.RegisterMiddlewares(desc)
 
 	// Simulate Dev UI JSON dispatch: ref.Config is a map, not a typed config.
 	refs := []*MiddlewareRef{{Name: "test/counter", Config: map[string]any{"label": "dev-ui"}}}
 	for i := 0; i < 3; i++ {
-		_, err := GenerateWithRequest(testCtx, r, &GenerateActionOptions{
+		_, err := r.GenerateWithRequest(testCtx, &GenerateActionRequest{
 			Model:    m.Name(),
 			Messages: []*Message{NewUserTextMessage("go")},
 			Use:      refs,
-		}, nil)
+		})
 		assertNoError(t, err)
 	}
 	if got := atomic.LoadInt32(&shared); got != 3 {
@@ -165,7 +176,7 @@ func (c isolationConfig) New(ctx context.Context) (*Hooks, error) {
 	return &Hooks{}, nil
 }
 
-// Registering by value is the documented shape, but [NewMiddleware] accepts
+// Registering by value is the documented shape, but [NewMiddlewareDesc] accepts
 // any [Middleware], so a pointer prototype has to isolate just the same.
 func forEachPrototypeShape(t *testing.T, run func(t *testing.T, desc *MiddlewareDesc, log *isolationLog, snapshot func() isolationConfig)) {
 	t.Helper()
@@ -174,11 +185,11 @@ func forEachPrototypeShape(t *testing.T, run func(t *testing.T, desc *Middleware
 		build func(isolationConfig) (*MiddlewareDesc, func() isolationConfig)
 	}{
 		{"value prototype", func(p isolationConfig) (*MiddlewareDesc, func() isolationConfig) {
-			return NewMiddleware("desc", p), func() isolationConfig { return p }
+			return NewMiddlewareDesc(p, WithDescription("desc")), func() isolationConfig { return p }
 		}},
 		{"pointer prototype", func(p isolationConfig) (*MiddlewareDesc, func() isolationConfig) {
 			ptr := &p
-			return NewMiddleware("desc", ptr), func() isolationConfig { return *ptr }
+			return NewMiddlewareDesc(ptr, WithDescription("desc")), func() isolationConfig { return *ptr }
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,7 +250,7 @@ func (c *ptrRecvConfig) New(context.Context) (*Hooks, error) {
 // process. A call that sends no config has nothing to unmarshal, so nothing
 // allocates through the pointer and New would otherwise get a nil receiver.
 func TestBuildFromJSON_NilPrototype(t *testing.T) {
-	desc := NewMiddleware("desc", (*ptrRecvConfig)(nil))
+	desc := NewMiddlewareDesc((*ptrRecvConfig)(nil), WithDescription("desc"))
 	h, err := desc.buildFromJSON(testCtx, nil)
 	if err != nil {
 		t.Fatalf("buildFromJSON failed: %v", err)
@@ -288,7 +299,7 @@ func TestCallLevelStateIsolation(t *testing.T) {
 		}
 	}}
 	for i := 0; i < 3; i++ {
-		_, err := Generate(testCtx, r, WithModel(m), WithPrompt("go"), WithUse(cfg))
+		_, err := r.Generate(testCtx, WithModel(m), WithPrompt("go"), WithUse(cfg))
 		assertNoError(t, err)
 	}
 }
@@ -306,7 +317,7 @@ func TestWithUseNoRegistrationNeeded(t *testing.T) {
 	cfg := counterConfig{sharedModelCalls: &called}
 	// Note: no Register call anywhere.
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(cfg))
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hi"), WithUse(cfg))
 	assertNoError(t, err)
 	if atomic.LoadInt32(&called) != 1 {
 		t.Errorf("expected 1 model-hook call, got %d", called)
@@ -329,7 +340,7 @@ func TestMiddlewareModelHook(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hello"), WithUse(tracker))
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hello"), WithUse(tracker))
 	assertNoError(t, err)
 	if atomic.LoadInt32(&called) == 0 {
 		t.Error("expected model hook to be called")
@@ -354,8 +365,7 @@ func TestMiddlewareToolHook(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/toolModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 		WithPrompt("use the tool"),
 		WithTools(ToolName("myTool")),
 		WithUse(tracker),
@@ -380,7 +390,7 @@ func TestMiddlewareGenerateHook(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hello"), WithUse(tracker))
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hello"), WithUse(tracker))
 	assertNoError(t, err)
 	if atomic.LoadInt32(&called) == 0 {
 		t.Error("expected generate hook to be called")
@@ -413,8 +423,7 @@ func TestMiddlewareOrdering(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{})
 
-	_, err := Generate(testCtx, r,
-		WithModel(m),
+	_, err := r.Generate(testCtx, WithModel(m),
 		WithPrompt("hello"),
 		WithUse(tracker("A"), tracker("B")),
 	)
@@ -447,7 +456,7 @@ func TestMiddlewareFunc(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hello"), WithUse(mw))
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hello"), WithUse(mw))
 	assertNoError(t, err)
 	if !called {
 		t.Error("inline middleware hook not called")
@@ -458,7 +467,7 @@ func TestMiddlewareFuncSerializedRequest(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{})
 
-	opts := &GenerateActionOptions{
+	opts := &GenerateActionRequest{
 		Model:    m.Name(),
 		Messages: []*Message{NewUserTextMessage("hi")},
 		Use: []*MiddlewareRef{{
@@ -474,12 +483,12 @@ func TestMiddlewareFuncSerializedRequest(t *testing.T) {
 
 	// Replayed from that JSON, the ref has no closure behind it, and a
 	// middleware registered under the same name must not stand in for it.
-	registerMiddleware(r, NewMiddleware("impostor", inlineNamedConfig{}))
-	var replayed GenerateActionOptions
+	r.RegisterMiddlewares(NewMiddlewareDesc(inlineNamedConfig{}, WithDescription("impostor")))
+	var replayed GenerateActionRequest
 	if err := json.Unmarshal(b, &replayed); err != nil {
 		t.Fatalf("unmarshal request: %v", err)
 	}
-	_, err = GenerateWithRequest(testCtx, r, &replayed, nil)
+	_, err = r.GenerateWithRequest(testCtx, &replayed)
 	if got := status.Of(err); got != status.FailedPrecondition {
 		t.Errorf("status = %v, want FAILED_PRECONDITION (err: %v)", got, err)
 	}
@@ -513,7 +522,7 @@ func TestMiddlewareFuncCoexist(t *testing.T) {
 		}}, nil
 	})
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(useA, useB))
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hi"), WithUse(useA, useB))
 	assertNoError(t, err)
 	if atomic.LoadInt32(&a) != 1 || atomic.LoadInt32(&b) != 1 {
 		t.Errorf("expected both hooks called once, got a=%d b=%d", a, b)
@@ -530,7 +539,7 @@ func TestNilHookFieldsPassThrough(t *testing.T) {
 		return &Hooks{}, nil
 	})
 
-	resp, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(passthrough))
+	resp, err := r.Generate(testCtx, WithModel(m), WithPrompt("hi"), WithUse(passthrough))
 	assertNoError(t, err)
 	if resp == nil {
 		t.Fatal("expected response")
@@ -562,8 +571,7 @@ func TestMiddlewareStreamsAccumulateWithModel(t *testing.T) {
 	})
 
 	var chunks []*ModelResponseChunk
-	_, err := Generate(testCtx, r,
-		WithModel(m),
+	_, err := r.Generate(testCtx, WithModel(m),
 		WithPrompt("go"),
 		WithUse(midChunk),
 		WithStreaming(func(_ context.Context, c *ModelResponseChunk) error {
@@ -583,16 +591,16 @@ func TestMiddlewareStreamsAccumulateWithModel(t *testing.T) {
 		t.Errorf("chunks[0].Index=%d chunks[1].Index=%d; want equal", chunks[0].Index, chunks[1].Index)
 	}
 
-	var midText string
-	if err := chunks[0].Output(&midText); err != nil {
+	midText, err := chunks[0].OutputAs[string]()
+	if err != nil {
 		t.Fatalf("middleware chunk Output error: %v", err)
 	}
 	if midText != "middleware chunk " {
 		t.Errorf("middleware chunk Output = %q, want %q", midText, "middleware chunk ")
 	}
 
-	var modelText string
-	if err := chunks[1].Output(&modelText); err != nil {
+	modelText, err := chunks[1].OutputAs[string]()
+	if err != nil {
 		t.Fatalf("model chunk Output error: %v", err)
 	}
 	if modelText != "middleware chunk model chunk" {
@@ -620,8 +628,7 @@ func TestMiddlewareContributesTool(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/toolModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 		WithPrompt("use it"),
 		WithUse(injectTool),
 	)
@@ -657,8 +664,7 @@ func TestMiddlewareToolSchemaNamesResolve(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/refModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/refModel"),
 		WithPrompt("hi"),
 		WithUse(inject),
 	)
@@ -704,7 +710,7 @@ func TestDuplicateMiddlewareToolRejected(t *testing.T) {
 		})
 	}
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"),
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hi"),
 		WithUse(makeInjector(), makeInjector()))
 	if err == nil {
 		t.Fatal("expected duplicate tool error, got nil")
@@ -721,7 +727,7 @@ func TestBuildMiddlewareErrorPropagates(t *testing.T) {
 		return nil, errors.New("boom")
 	})
 
-	_, err := Generate(testCtx, r, WithModel(m), WithPrompt("hi"), WithUse(bad))
+	_, err := r.Generate(testCtx, WithModel(m), WithPrompt("hi"), WithUse(bad))
 	if err == nil {
 		t.Fatal("expected BuildMiddleware error, got nil")
 	}
@@ -792,8 +798,7 @@ func TestWrapToolInterrupts(t *testing.T) {
 		}, nil
 	})
 
-	resp, err := Generate(testCtx, r,
-		WithModelName("test/toolModel"),
+	resp, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 		WithPrompt("use it"),
 		WithTools(ToolName("myTool")),
 		WithUse(interrupter),
@@ -874,8 +879,7 @@ func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 				return &Hooks{WrapTool: tt.hook}, nil
 			})
 
-			_, err := Generate(testCtx, r,
-				WithModelName("test/toolModel"),
+			_, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 				WithPrompt("use it"),
 				WithTools(tool),
 				WithUse(shortCircuit),
@@ -950,8 +954,7 @@ func TestWrapToolPassThroughEmitsSingleToolSpan(t *testing.T) {
 				return &Hooks{WrapTool: tt.hook}, nil
 			})
 
-			_, err := Generate(testCtx, r,
-				WithModelName("test/toolModel"),
+			_, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 				WithPrompt("use it"),
 				WithTools(tool),
 				WithUse(rewriter),
@@ -1046,8 +1049,7 @@ func TestWrapToolValidationErrorReturnedToModel(t *testing.T) {
 		}, nil
 	})
 
-	resp, err := Generate(testCtx, r,
-		WithModelName("test/model"),
+	resp, err := r.Generate(testCtx, WithModelName("test/model"),
 		WithPrompt("use the tool"),
 		WithTools(ToolName("validateMe")),
 		WithUse(errorHandler),
@@ -1081,8 +1083,7 @@ func TestGenerateHookFiresEachIteration(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/toolLoop"),
+	_, err := r.Generate(testCtx, WithModelName("test/toolLoop"),
 		WithPrompt("use it"),
 		WithTools(ToolName("myTool")),
 		WithUse(tracker),
@@ -1121,8 +1122,7 @@ func TestWrapToolPreservesMetadata(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/toolModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 		WithPrompt("use it"),
 		WithTools(ToolName("myTool")),
 		WithUse(reader),
@@ -1179,7 +1179,7 @@ func TestMiddlewareHookOrderOnToolRestart(t *testing.T) {
 		}, nil
 	})
 
-	first, err := Generate(testCtx, r, WithModel(model), WithPrompt("go"), WithTools(tool))
+	first, err := r.Generate(testCtx, WithModel(model), WithPrompt("go"), WithTools(tool))
 	assertNoError(t, err)
 	if first.FinishReason != "interrupted" {
 		t.Fatalf("expected FinishReason=interrupted, got %q", first.FinishReason)
@@ -1217,8 +1217,7 @@ func TestMiddlewareHookOrderOnToolRestart(t *testing.T) {
 	}
 	restartPart := call.RestartWithInput(restartInput{Interrupt: false}, nil)
 
-	resumed, err := Generate(testCtx, r,
-		WithModel(model),
+	resumed, err := r.Generate(testCtx, WithModel(model),
 		WithMessages(first.History()...),
 		WithTools(tool),
 		WithResume(restartPart),
@@ -1401,8 +1400,7 @@ func TestWrapGenerateOptionsAreIsolatedPerIteration(t *testing.T) {
 		}, nil
 	})
 
-	_, err := Generate(testCtx, r,
-		WithModelName("test/toolModel"),
+	_, err := r.Generate(testCtx, WithModelName("test/toolModel"),
 		WithPrompt("use it"),
 		WithTools(tool),
 		WithUse(clobber),
@@ -1451,8 +1449,7 @@ func TestMiddlewareContributesResumableTool(t *testing.T) {
 		return &Hooks{Tools: []AnyTool{askUser}}, nil
 	})
 
-	resp, err := Generate(testCtx, r,
-		WithModelName("test/askModel"),
+	resp, err := r.Generate(testCtx, WithModelName("test/askModel"),
 		WithPrompt("go"),
 		WithUse(inject),
 	)
@@ -1464,8 +1461,7 @@ func TestMiddlewareContributesResumableTool(t *testing.T) {
 
 	restart, err := interrupts[0].ToToolRestart(answer{Text: "yes"})
 	assertNoError(t, err)
-	resp, err = Generate(testCtx, r,
-		WithModelName("test/askModel"),
+	resp, err = r.Generate(testCtx, WithModelName("test/askModel"),
 		WithMessages(resp.History()...),
 		WithResume(restart),
 		WithUse(inject),

@@ -92,7 +92,7 @@ func TestLoadCatalogFile(t *testing.T) {
 
 	// It must be registered under the a2ui-catalog value type so tooling can
 	// enumerate it (GET /api/values?type=a2ui-catalog).
-	v := genkit.LookupValue(g, catalogRegistryKey("https://x/c.json"))
+	v := g.LookupValue(catalogRegistryKey("https://x/c.json"))
 	if v == nil {
 		t.Fatal("catalog was not registered in the registry")
 	}
@@ -143,7 +143,7 @@ func TestListValuesSurfacesCatalog(t *testing.T) {
 	// by the a2ui-catalog prefix.
 	prefix := "/" + CatalogValueType + "/"
 	found := map[string]bool{}
-	for key := range genkit.ListValues(g) {
+	for key := range g.ListValues() {
 		if strings.HasPrefix(key, prefix) {
 			found[strings.TrimPrefix(key, prefix)] = true
 		}

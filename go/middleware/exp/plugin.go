@@ -46,9 +46,9 @@ func (p *Middleware) Init(ctx context.Context) ([]action.Any, error) { return ni
 
 func (p *Middleware) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc, error) {
 	return []*genkit.MiddlewareDesc{
-		genkit.NewMiddleware("Delegate tasks to registered sub-agents via per-agent tools", Agents{}),
-		genkit.NewMiddleware("Provide read/write tools for session artifacts", Artifacts{}),
-		genkit.NewMiddleware("Cap the usage a generate run or agent session may spend", Budget{}),
-		genkit.NewMiddleware("Compress the conversation when it grows too large, by deduplicating and truncating tool responses, summarizing, and dropping older messages", ContextCompression{}),
+		genkit.NewMiddlewareDesc(Agents{}, genkit.WithDescription("Delegate tasks to registered sub-agents via per-agent tools")),
+		genkit.NewMiddlewareDesc(Artifacts{}, genkit.WithDescription("Provide read/write tools for session artifacts")),
+		genkit.NewMiddlewareDesc(Budget{}, genkit.WithDescription("Cap the usage a generate run or agent session may spend")),
+		genkit.NewMiddlewareDesc(ContextCompression{}, genkit.WithDescription("Compress the conversation when it grows too large, by deduplicating and truncating tool responses, summarizing, and dropping older messages")),
 	}, nil
 }

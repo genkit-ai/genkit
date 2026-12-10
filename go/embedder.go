@@ -91,8 +91,8 @@ type EmbedderOptions struct {
 }
 
 // Embedder is an embedder backed by a registry action. Create one with
-// [NewEmbedder], or [DefineEmbedder] in an application, and find a
-// registered one with [LookupEmbedder]. Pass it to [WithEmbedder] to use it
+// [NewEmbedder], or [Genkit.DefineEmbedder] in an application, and find a
+// registered one with [Genkit.LookupEmbedder]. Pass it to [WithEmbedder] to use it
 // for embedding, or return it from a plugin's Init for the framework to
 // register.
 //
@@ -135,7 +135,7 @@ func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(c
 
 // NewEmbedder creates an unregistered [Embedder]: return it from a
 // plugin's Init for the framework to register, or register it with
-// [RegisterAction]. Applications should define embedders with [DefineEmbedder].
+// [Genkit.RegisterActions]. Applications should define embedders with [Genkit.DefineEmbedder].
 //
 // Config is the embedder's typed configuration; it is usually inferred from
 // fn's signature. The framework deserializes the request's raw options into
@@ -186,7 +186,7 @@ func NewEmbedder[Config any](
 // LookupEmbedder looks up a registered [Embedder] by name.
 // It will try to resolve the embedder dynamically if the embedder is not found.
 // It returns nil if the embedder was not resolved.
-func LookupEmbedder(g *Genkit, name string) *Embedder {
+func (g *Genkit) LookupEmbedder(name string) *Embedder {
 	act := resolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](g, action.TypeEmbedder, name)
 	if act == nil {
 		return nil
@@ -217,7 +217,7 @@ func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse
 //
 // Example:
 //
-//	resp, err := genkit.Embed(ctx, g,
+//	resp, err := g.Embed(ctx,
 //		genkit.WithEmbedderName("myEmbedder"),
 //		genkit.WithTextDocs("Hello, world!"),
 //	)
@@ -228,7 +228,7 @@ func (e *Embedder) Embed(ctx context.Context, req *EmbedRequest) (*EmbedResponse
 //	for i, embedding := range resp.Embeddings {
 //		fmt.Printf("Embedding %d: %v\n", i, embedding.Embedding)
 //	}
-func Embed(ctx context.Context, g *Genkit, opts ...EmbedderOption) (*EmbedResponse, error) {
+func (g *Genkit) Embed(ctx context.Context, opts ...EmbedderOption) (*EmbedResponse, error) {
 	embedOpts := &embedderOptions{}
 	for _, opt := range opts {
 		opt.applyEmbedder(embedOpts)
@@ -241,7 +241,7 @@ func Embed(ctx context.Context, g *Genkit, opts ...EmbedderOption) (*EmbedRespon
 	}
 	e, ok := embedOpts.Embedder.(*Embedder)
 	if !ok {
-		e = LookupEmbedder(g, embedOpts.Embedder.Name())
+		e = g.LookupEmbedder(embedOpts.Embedder.Name())
 	}
 	if e == nil {
 		return nil, fmt.Errorf("Embed: embedder not found: %s", embedOpts.Embedder.Name())

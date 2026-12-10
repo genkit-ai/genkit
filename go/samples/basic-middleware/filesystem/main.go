@@ -95,7 +95,7 @@ func main() {
 	DefineEditFlow(g)
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
@@ -106,10 +106,9 @@ func main() {
 // DefineExploreFlow is read-only. AllowWriteAccess is unset, so write_file and
 // search_and_replace are never registered and the model cannot modify anything.
 func DefineExploreFlow(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "exploreFlow",
+	g.DefineStreamingFlow("exploreFlow",
 		func(ctx context.Context, input ExploreRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			text, err := genkit.GenerateText(ctx, g,
-				genkit.WithModel(model),
+			text, err := g.GenerateText(ctx, genkit.WithModel(model),
 				genkit.WithSystem("You are a helpful project analyst. Use the filesystem tools to explore the workspace before answering."),
 				genkit.WithPrompt(input.Question),
 				genkit.WithUse(&middleware.Filesystem{RootDir: workspaceDir}),
@@ -136,10 +135,9 @@ func DefineExploreFlow(g *genkit.Genkit) {
 // Edits land in workspace/ on disk, so a second run against an already edited
 // workspace may report "search content not found".
 func DefineEditFlow(g *genkit.Genkit) {
-	genkit.DefineStreamingFlow(g, "editFlow",
+	g.DefineStreamingFlow("editFlow",
 		func(ctx context.Context, input EditRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			text, err := genkit.GenerateText(ctx, g,
-				genkit.WithModel(model),
+			text, err := g.GenerateText(ctx, genkit.WithModel(model),
 				genkit.WithSystem(
 					"You are a careful project editor. Use the tools available to you to interact with the workspace. "+
 						"Keep unrelated content unchanged.",

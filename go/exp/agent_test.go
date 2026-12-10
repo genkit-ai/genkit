@@ -1273,7 +1273,7 @@ func TestAgent_AgentMetadata(t *testing.T) {
 			// The registry holds the agent's bidi action under the agent key
 			// (see Agent.Register); resolve it as a plain action.Any and read
 			// its descriptor.
-			act := genkit.LookupAction(reg, action.NewKey(action.TypeAgent, "", flowName))
+			act := reg.LookupAction(action.NewKey(action.TypeAgent, "", flowName))
 			if act == nil {
 				t.Fatal("agent action not registered")
 			}
@@ -1303,7 +1303,7 @@ func TestAgent_AgentMetadata_StateSchema(t *testing.T) {
 	// unstructured `any` state yields none (omitted).
 	readMeta := func(t *testing.T, reg *genkit.Genkit, flowName string) AgentMetadata {
 		t.Helper()
-		act := genkit.LookupAction(reg, action.NewKey(action.TypeAgent, "", flowName))
+		act := reg.LookupAction(action.NewKey(action.TypeAgent, "", flowName))
 		if act == nil {
 			t.Fatal("agent action not registered")
 		}
@@ -1392,13 +1392,13 @@ func TestAgent_CompanionActionAccessors(t *testing.T) {
 		reg := newTestRegistry(t)
 		af := DefineCustomAgent(reg, "bothCompanions", noopFn,
 			WithSessionStore(newTestInMemStore[testState]()))
-		if got, want := af.GetSnapshotAction(), genkit.LookupAction(reg, "/agent-snapshot/bothCompanions"); got == nil || got != want {
+		if got, want := af.GetSnapshotAction(), reg.LookupAction("/agent-snapshot/bothCompanions"); got == nil || got != want {
 			t.Errorf("GetSnapshotAction() = %v, want registered action %v", got, want)
 		}
-		if got, want := af.WaitForSnapshotAction(), genkit.LookupAction(reg, "/agent-wait/bothCompanions"); got == nil || got != want {
+		if got, want := af.WaitForSnapshotAction(), reg.LookupAction("/agent-wait/bothCompanions"); got == nil || got != want {
 			t.Errorf("WaitForSnapshotAction() = %v, want registered action %v", got, want)
 		}
-		if got, want := af.AbortAction(), genkit.LookupAction(reg, "/agent-abort/bothCompanions"); got == nil || got != want {
+		if got, want := af.AbortAction(), reg.LookupAction("/agent-abort/bothCompanions"); got == nil || got != want {
 			t.Errorf("AbortAction() = %v, want registered action %v", got, want)
 		}
 	})
@@ -1520,9 +1520,9 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 	)
 
 	reg2 := newTestRegistry(t)
-	genkit.RegisterAction(reg2, af)
+	reg2.RegisterActions(af)
 	for _, key := range []string{"/agent/mover", "/agent-snapshot/mover", "/agent-abort/mover"} {
-		if genkit.LookupAction(reg2, key) == nil {
+		if reg2.LookupAction(key) == nil {
 			t.Errorf("action %q missing from the registry after Register", key)
 		}
 	}
@@ -1531,7 +1531,7 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 	// facade: consumers recover the companions by their own keys (as the loop
 	// above and the route builders do), not by asserting an interface on the
 	// agent action.
-	runAction := genkit.LookupAction(reg2, "/agent/mover")
+	runAction := reg2.LookupAction("/agent/mover")
 	if _, ok := runAction.(actionx.AnyBidi); !ok {
 		t.Errorf("registered agent action = %T, want an actionx.AnyBidi", runAction)
 	}
@@ -1542,7 +1542,7 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 
 // TestNewCustomAgent_UnregisteredUntilRegister verifies the non-registering
 // constructor: the agent is fully usable before it touches a registry, and
-// registering it later (the genkit.RegisterAction path) surfaces the run
+// registering it later (the RegisterActions path) surfaces the run
 // action and its companions together.
 func TestNewCustomAgent_UnregisteredUntilRegister(t *testing.T) {
 	ctx := context.Background()
@@ -1575,9 +1575,9 @@ func TestNewCustomAgent_UnregisteredUntilRegister(t *testing.T) {
 
 	// Registering later brings the whole unit into the registry.
 	reg := newTestRegistry(t)
-	genkit.RegisterAction(reg, af)
+	reg.RegisterActions(af)
 	for _, key := range []string{"/agent/standalone", "/agent-snapshot/standalone", "/agent-abort/standalone"} {
-		if genkit.LookupAction(reg, key) == nil {
+		if reg.LookupAction(key) == nil {
 			t.Errorf("action %q missing after Register", key)
 		}
 	}
@@ -1850,7 +1850,7 @@ func TestAgent_Usage(t *testing.T) {
 						calls = 1
 					}
 					for range calls {
-						if _, err := genkit.Generate(ctx, reg, genkit.WithModelName("test/usage"), genkit.WithPrompt("go")); err != nil {
+						if _, err := reg.Generate(ctx, genkit.WithModelName("test/usage"), genkit.WithPrompt("go")); err != nil {
 							return nil, err
 						}
 					}
@@ -1979,7 +1979,7 @@ func TestAgent_Usage(t *testing.T) {
 					if got := inputTokens(out.Usage); got != 20 {
 						t.Errorf("child output input tokens = %d, want 20", got)
 					}
-					_, err = genkit.Generate(ctx, reg, genkit.WithModelName("test/usage"), genkit.WithPrompt("go"))
+					_, err = reg.Generate(ctx, genkit.WithModelName("test/usage"), genkit.WithPrompt("go"))
 					return nil, err
 				})
 			},

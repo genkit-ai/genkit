@@ -278,15 +278,15 @@ func TestActionDesc(t *testing.T) {
 				"answer": map[string]any{"type": "string"},
 			},
 		}
-		genkit.DefineSchema(r, "AgentRequest", inputSchema)
-		genkit.DefineSchema(r, "AgentResponse", outputSchema)
+		r.RegisterSchema("AgentRequest", inputSchema)
+		r.RegisterSchema("AgentResponse", outputSchema)
 
 		fn := func(ctx context.Context, input any) (any, error) { return nil, nil }
 		a := action.New(action.TypeCustom, "test/refs", &action.Options{
 			InputSchema:  schema.Ref("AgentRequest"),
 			OutputSchema: schema.Ref("AgentResponse"),
 		}, fn)
-		genkit.RegisterAction(r, a)
+		r.RegisterActions(a)
 
 		desc := a.Desc()
 
@@ -477,9 +477,9 @@ func TestNewActionOf(t *testing.T) {
 		r := genkit.MustInit(context.Background())
 		a := action.New(action.TypeCustom, "registered", nil,
 			func(ctx context.Context, s string) (string, error) { return s, nil })
-		genkit.RegisterAction(r, a)
+		r.RegisterActions(a)
 
-		if got := genkit.LookupAction(r, action.KeyFromName(action.TypeCustom, "registered")); got == nil {
+		if got := r.LookupAction(action.KeyFromName(action.TypeCustom, "registered")); got == nil {
 			t.Error("action not resolvable after Register")
 		}
 	})
@@ -502,7 +502,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		if v, ok := a.Desc().Metadata["dynamic"]; !ok || v != true {
 			t.Fatalf("unregistered action missing dynamic marker: %v", a.Desc().Metadata)
 		}
-		genkit.RegisterAction(r, a)
+		r.RegisterActions(a)
 		if _, ok := a.Desc().Metadata["dynamic"]; ok {
 			t.Errorf("registered action still carries dynamic marker: %v", a.Desc().Metadata)
 		}
@@ -513,7 +513,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		metadata := map[string]any{"dynamic": true, "keep": "me"}
 		a := newDynamic("detached", metadata)
 
-		genkit.RegisterAction(r, a)
+		r.RegisterActions(a)
 		if v, ok := metadata["dynamic"]; !ok || v != true {
 			t.Errorf("Register mutated the caller's metadata map: %v", metadata)
 		}
@@ -528,7 +528,7 @@ func TestRegisterClearsDynamicMarker(t *testing.T) {
 		a := newDynamic("one", shared)
 		b := newDynamic("two", shared)
 
-		genkit.RegisterAction(r, a)
+		r.RegisterActions(a)
 		if _, ok := b.Desc().Metadata["dynamic"]; !ok {
 			t.Errorf("registering one action stripped the marker from its sibling: %v", b.Desc().Metadata)
 		}
@@ -561,31 +561,31 @@ func TestActionContextValue(t *testing.T) {
 	})
 
 	for _, name := range []string{"go", "json"} {
-		if got, ok := action.ContextValue[user](ctx, name); !ok || got.UID == "" {
-			t.Errorf("action.ContextValue[user](%q) = %+v, %v; want a user", name, got, ok)
+		if got, ok := action.ContextValueAs[user](ctx, name); !ok || got.UID == "" {
+			t.Errorf("action.ContextValueAs[user](%q) = %+v, %v; want a user", name, got, ok)
 		}
 	}
-	if got, ok := action.ContextValue[int](ctx, "count"); !ok || got != 3 {
-		t.Errorf("action.ContextValue[int](count) = %v, %v; want 3, true", got, ok)
+	if got, ok := action.ContextValueAs[int](ctx, "count"); !ok || got != 3 {
+		t.Errorf("action.ContextValueAs[int](count) = %v, %v; want 3, true", got, ok)
 	}
 	for _, name := range []string{"missing", "nil"} {
-		if _, ok := action.ContextValue[user](ctx, name); ok {
-			t.Errorf("action.ContextValue[user](%q) ok = true, want false", name)
+		if _, ok := action.ContextValueAs[user](ctx, name); ok {
+			t.Errorf("action.ContextValueAs[user](%q) ok = true, want false", name)
 		}
 	}
-	if _, ok := action.ContextValue[int](ctx, "json"); ok {
-		t.Error("action.ContextValue[int](json) ok = true, want false")
+	if _, ok := action.ContextValueAs[int](ctx, "json"); ok {
+		t.Error("action.ContextValueAs[int](json) ok = true, want false")
 	}
 }
 
 func defineAction[In, Out any](r *genkit.Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.Func[In, Out]) *action.Action[In, Out, struct{}] {
 	a := action.New(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
-	genkit.RegisterAction(r, a)
+	r.RegisterActions(a)
 	return a
 }
 
 func defineStreamingAction[In, Out, Stream any](r *genkit.Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.StreamingFunc[In, Out, Stream]) *action.Action[In, Out, Stream] {
 	a := action.NewStreaming(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
-	genkit.RegisterAction(r, a)
+	r.RegisterActions(a)
 	return a
 }

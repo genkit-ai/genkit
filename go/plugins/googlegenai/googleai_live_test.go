@@ -52,7 +52,7 @@ func TestGoogleAILive(t *testing.T) {
 	})
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   genkit.LookupEmbedder(g, "googleai/gemini-embedding-001"),
+		Embedder:   g.LookupEmbedder("googleai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})

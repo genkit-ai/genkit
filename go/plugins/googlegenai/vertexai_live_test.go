@@ -64,7 +64,7 @@ func TestVertexAILive(t *testing.T) {
 	runGenAI(t, g, s)
 
 	livetest.RunEmbedder(t, g, livetest.EmbedderSuite{
-		Embedder:   genkit.LookupEmbedder(g, "vertexai/gemini-embedding-001"),
+		Embedder:   g.LookupEmbedder("vertexai/gemini-embedding-001"),
 		Dimensions: 3072,
 		Normalized: true,
 	})
@@ -74,8 +74,7 @@ func TestVertexAILive(t *testing.T) {
 	sayHello := func(t *testing.T, plugin *googlegenai.VertexAI) {
 		t.Helper()
 		gAlt := genkit.MustInit(t.Context(), genkit.WithPlugins(plugin))
-		resp, err := genkit.Generate(t.Context(), gAlt,
-			genkit.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
+		resp, err := gAlt.Generate(t.Context(), genkit.WithModel(googlegenai.ModelRef("vertexai/"+flash, nil)),
 			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)
@@ -96,8 +95,7 @@ func TestVertexAILive(t *testing.T) {
 		}
 		// The plugin resolves a tuned endpoint from its name, in either form.
 		gTuned := genkit.MustInit(t.Context(), genkit.WithPlugins(&googlegenai.VertexAI{ProjectID: projectID, Location: location}))
-		resp, err := genkit.Generate(t.Context(), gTuned,
-			genkit.WithModelName("vertexai/"+name),
+		resp, err := gTuned.Generate(t.Context(), genkit.WithModelName("vertexai/"+name),
 			genkit.WithPrompt("Say hello in one short sentence."))
 		if err != nil {
 			t.Fatalf("Generate() error = %v", err)

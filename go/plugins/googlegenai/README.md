@@ -190,7 +190,7 @@ response message then carries the interaction ID in its `interactionId`
 metadata, and the next request sends only the messages after that message:
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-3.8-flash"),
     genkit.WithConfig(&genai.GenerateContentConfig{Store: genai.Ptr(true)}),
     genkit.WithMessages(history...),
@@ -266,7 +266,7 @@ import (
 func main() {
     // ... Init genkit with googlegenai plugin ...
 
-    resp, err := genkit.Generate(ctx, g,
+    resp, err := g.Generate(ctx,
         genkit.WithModelName("googleai/gemini-flash-latest"),
         genkit.WithPrompt("Explain how neural networks learn in simple terms."),
     )
@@ -284,7 +284,7 @@ carries both:
 ```go
 import "google.golang.org/genai"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModel(googlegenai.ModelRef("googleai/gemini-flash-latest", &genai.GenerateContentConfig{
         Temperature: genai.Ptr[float32](0.2),
     })),
@@ -306,7 +306,7 @@ type Character struct {
 }
 
 // Automatically infers schema from the struct and unmarshals the result
-char, resp, err := genkit.GenerateData[Character](ctx, g,
+char, resp, err := g.GenerateData[Character](ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Generate a profile for a fictional character"),
 )
@@ -322,7 +322,7 @@ fmt.Printf("Name: %s, Age: %d\n", char.Name, char.Age)
 You can also use the standard `Generate` function and unmarshal manually:
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Generate a profile for a fictional character"),
     genkit.WithOutputType(Character{}),
@@ -331,8 +331,8 @@ if err != nil {
     log.Fatal(err)
 }
 
-var char Character
-if err := resp.Output(&char); err != nil {
+char, err := resp.OutputAs[Character]()
+if err != nil {
     log.Fatal(err)
 }
 ```
@@ -354,7 +354,7 @@ Gemini 2.5 and newer models use an internal thinking process that improves reaso
 ```go
 import "google.golang.org/genai"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("what is heavier, one kilo of steel or one kilo of feathers"),
     genkit.WithConfig(&genai.GenerateContentConfig{
@@ -385,7 +385,7 @@ the first message is enough.
 Read the hit off the response:
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithMessages(genkit.NewUserTextMessage(largeStableContext)),
     genkit.WithPrompt("Task 1..."),
@@ -407,7 +407,7 @@ API errors carry the status the service reported, so status-aware code
 include the delay the service asked you to wait:
 
 ```go
-resp, err := genkit.Generate(ctx, g, /* ... */)
+resp, err := g.Generate(ctx, /* ... */)
 if err != nil {
  if delay, ok := googlegenai.RetryDelay(err); ok {
   time.Sleep(delay) // or hand the delay to your retry policy
@@ -436,7 +436,7 @@ You can configure safety settings to control content filtering:
 ```go
 import "google.golang.org/genai"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Your prompt here"),
     genkit.WithConfig(&genai.GenerateContentConfig{
@@ -461,7 +461,7 @@ Enable Google Search to provide answers with current information and verifiable 
 ```go
 import "google.golang.org/genai"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("What are the top tech news stories this week?"),
     genkit.WithConfig(&genai.GenerateContentConfig{
@@ -484,7 +484,7 @@ import (
     "google.golang.org/genai/interactions/models/interactions"
 )
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Find coffee shops near Times Square"),
     genkit.WithConfig(&genai.GenerateContentConfig{
@@ -529,7 +529,7 @@ Enable the model to write and execute Python code for calculations and logic.
 ```go
 import "google.golang.org/genai"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithPrompt("Calculate the 20th Fibonacci number"),
     genkit.WithConfig(&genai.GenerateContentConfig{
@@ -549,7 +549,7 @@ images natively alongside text. They default `ResponseModalities` to
 `["TEXT", "IMAGE"]`; set it in the config to ask for something else.
 
 ```go
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-3.1-flash-image"),
     genkit.WithPrompt("Create a picture of a futuristic city and describe it"),
 )
@@ -575,7 +575,7 @@ videoPart := genkit.NewMediaPart("video/mp4", "https://example.com/video.mp4")
 // Using inline data (base64)
 imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-flash-latest"),
     genkit.WithMessages(
         genkit.NewUserMessage(
@@ -597,7 +597,7 @@ resp, err := genkit.Generate(ctx, g,
 ### Usage
 
 ```go
-res, err := genkit.Embed(ctx, g,
+res, err := g.Embed(ctx,
     genkit.WithEmbedderName("googleai/gemini-embedding-001"),
     genkit.WithTextDocs("Machine learning models process data to make predictions."),
 )
@@ -682,7 +682,7 @@ Veo has strict safety policies. If a prompt triggers a safety filter, the operat
 Generate a video from a text description.
 
 ```go
-op, err := genkit.GenerateOperation(ctx, g,
+op, err := g.GenerateOperation(ctx,
     genkit.WithModelName("vertexai/veo-3.1-generate-001"),
     genkit.WithMessages(genkit.NewUserTextMessage("A majestic dragon soaring over a mystical forest at dawn.")),
     genkit.WithConfig(&genai.GenerateVideosConfig{
@@ -696,7 +696,7 @@ if err != nil {
 }
 
 // Poll for completion
-op, err = genkit.CheckModelOperation(ctx, g, op)
+op, err = g.CheckOperation(ctx, op)
 ```
 
 #### Image-to-Video
@@ -707,7 +707,7 @@ Animate a static image using a text prompt.
 // Load image data (e.g., base64 encoded)
 imagePart := genkit.NewMediaPart("image/jpeg", "data:image/jpeg;base64,...")
 
-op, err := genkit.GenerateOperation(ctx, g,
+op, err := g.GenerateOperation(ctx,
     genkit.WithModelName("vertexai/veo-3.1-generate-001"),
     genkit.WithMessages(genkit.NewUserMessage(
         genkit.NewTextPart("The cat wakes up and starts accelerating the go-kart."),
@@ -729,7 +729,7 @@ Edit or transform an existing video.
 // Provide the URI of a Veo-generated video to edit
 videoPart := genkit.NewMediaPart("video/mp4", "gs://my-bucket/previous-output.mp4")
 
-op, err := genkit.GenerateOperation(ctx, g,
+op, err := g.GenerateOperation(ctx,
     genkit.WithModelName("vertexai/veo-3.1-generate-001"),
     genkit.WithMessages(genkit.NewUserMessage(
         genkit.NewTextPart("Change the video style to be a cartoon from 1950."),
@@ -759,7 +759,7 @@ the JavaScript Gemini TTS samples, which convert the returned PCM bytes with a
 ```go
 import "google.golang.org/genai"
 
-resp, err := genkit.Generate(ctx, g,
+resp, err := g.Generate(ctx,
     genkit.WithModelName("googleai/gemini-3.1-flash-tts-preview"),
     genkit.WithPrompt("Say that Genkit is an amazing AI framework"),
     genkit.WithConfig(&genai.GenerateContentConfig{

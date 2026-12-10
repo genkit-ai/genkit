@@ -491,7 +491,7 @@ func TestReflectionServerV2_HandlerPanicRecovered(t *testing.T) {
 	defer m.close()
 
 	g := MustInit(context.Background())
-	DefineFlow(g, "panicky", func(ctx context.Context, _ string) (string, error) {
+	g.DefineFlow("panicky", func(ctx context.Context, _ string) (string, error) {
 		panic("boom")
 	})
 

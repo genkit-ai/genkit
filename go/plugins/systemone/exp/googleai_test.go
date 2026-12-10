@@ -60,8 +60,7 @@ func newGoogleAI(t *testing.T, fake *systemonetest.Server, headers http.Header) 
 func TestGoogleAI(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGoogleAI(t, fake, nil)
-	out, resp, err := genkit.GenerateData[triage](t.Context(), g,
-		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+	out, resp, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("googleai-decisions/gemini-decision-1"),
 		genkit.WithConfig(&Config{MediaResolution: "low"}),
 		genkit.WithMessages(genkit.NewUserMessage(
 			genkit.NewTextPart("Arrived like this."),
@@ -99,8 +98,7 @@ func TestGoogleAIBlocked(t *testing.T) {
 		return map[string]any{"prompt_feedback": map[string]any{"block_reason": "safety", "block_reason_message": "Input blocked."}}
 	}}
 	g := newGoogleAI(t, fake, nil)
-	resp, err := genkit.Generate(t.Context(), g,
-		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+	resp, err := g.Generate(t.Context(), genkit.WithModelName("googleai-decisions/gemini-decision-1"),
 		genkit.WithOutputType(triage{}),
 		genkit.WithPrompt("something unsafe"))
 	if err != nil {
@@ -116,8 +114,7 @@ func TestGoogleAICallerHeaderWins(t *testing.T) {
 	// key, rather than going out beside it in random order.
 	fake := &systemonetest.Server{}
 	g := newGoogleAI(t, fake, http.Header{"x-goog-api-client": {"myapp/1.0"}})
-	if _, _, err := genkit.GenerateData[triage](t.Context(), g,
-		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+	if _, _, err := g.GenerateData[triage](t.Context(), genkit.WithModelName("googleai-decisions/gemini-decision-1"),
 		genkit.WithPrompt("hi")); err != nil {
 		t.Fatal(err)
 	}
@@ -130,8 +127,7 @@ func TestGoogleAICallerHeaderWins(t *testing.T) {
 func TestMediaResolutionRefusedElsewhere(t *testing.T) {
 	fake := &systemonetest.Server{}
 	g := newGenkit(t, fake)
-	_, err := genkit.Generate(t.Context(), g,
-		genkit.WithModelName("typesafe/jev-latest"),
+	_, err := g.Generate(t.Context(), genkit.WithModelName("typesafe/jev-latest"),
 		genkit.WithOutputType(triage{}),
 		genkit.WithConfig(&Config{MediaResolution: "low"}),
 		genkit.WithPrompt("hi"))
@@ -144,8 +140,7 @@ func TestGoogleAIExtraRefused(t *testing.T) {
 	// The SDK builds the whole request, so extra fields would be dropped.
 	fake := &systemonetest.Server{}
 	g := newGoogleAI(t, fake, nil)
-	_, err := genkit.Generate(t.Context(), g,
-		genkit.WithModelName("googleai-decisions/gemini-decision-1"),
+	_, err := g.Generate(t.Context(), genkit.WithModelName("googleai-decisions/gemini-decision-1"),
 		genkit.WithOutputType(triage{}),
 		genkit.WithConfig(&Config{Extra: map[string]any{"seed": 1}}),
 		genkit.WithPrompt("hi"))

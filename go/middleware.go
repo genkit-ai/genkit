@@ -63,7 +63,7 @@ type Hooks struct {
 	//
 	// An interrupt the hook raises with tool.Interrupt, to hold the call
 	// without running the tool, is the hook's own: the restart that answers
-	// it reaches this hook through tool.ResumeData, and the tool then runs
+	// it reaches this hook through tool.ResumeDataAs, and the tool then runs
 	// as a fresh call that may interrupt in turn. A restart answering a
 	// later stage, such an interrupt of the tool's included, reports
 	// tool.Released here when the interrupted call records that this hook
@@ -73,13 +73,13 @@ type Hooks struct {
 
 // GenerateParams holds params for the WrapGenerate hook.
 type GenerateParams struct {
-	// Options is a per-turn copy of the options [Generate] was called with,
+	// Options is a per-turn copy of the options [Genkit.Generate] was called with,
 	// for the settings Request does not carry: model name, turn limit, resume
 	// directives. Its Messages are the call's original ones; read
 	// Request.Messages for the conversation as of this turn. Treat it as
 	// read-only: the loop keeps its own copy, so writes here reach nothing.
 	// The copy is shallow, so values it points at are still shared.
-	Options *GenerateActionOptions
+	Options *GenerateActionRequest
 	// Request is the model request for this turn, with the messages
 	// accumulated so far. Replace it, or edit it in place, to change what the
 	// model receives. Each turn gets its own value, so an edit stays with this
@@ -92,7 +92,7 @@ type GenerateParams struct {
 	// chunks at this index and advance it so downstream middleware and the model
 	// receive the shifted value.
 	MessageIndex int
-	// Callback is the streaming callback supplied to [Generate], or nil if not streaming.
+	// Callback is the streaming callback supplied to [Genkit.Generate], or nil if not streaming.
 	// Middleware may invoke it to emit chunks, setting [ModelResponseChunk.Role] and
 	// [ModelResponseChunk.Index] explicitly.
 	Callback ModelStreamCallback
@@ -153,7 +153,7 @@ type Middleware interface {
 
 // middlewareFactoryFunc is the closure stored on [MiddlewareDesc] that
 // materializes a [Hooks] bundle from JSON config. It is produced by
-// [NewMiddleware] and copies the prototype per call so unexported
+// [NewMiddlewareDesc] and copies the prototype per call so unexported
 // plugin-level state carries into each JSON-dispatched invocation.
 type middlewareFactoryFunc = func(ctx context.Context, configJSON []byte) (*Hooks, error)
 
@@ -161,16 +161,30 @@ func middlewareRegistryKey(name string) string {
 	return base.MiddlewareRegistryPrefix + name
 }
 
-// NewMiddleware constructs a descriptor without registering it. Useful for
-// [MiddlewarePlugin.Middlewares] implementations that defer registration
-// to [Init]. The prototype argument supplies the registered name (via
-// its [Middleware.Name] method), the config schema, and any plugin-level
-// state on unexported fields; see [Middleware] for what belongs where.
-func NewMiddleware[M Middleware](description string, prototype M) *MiddlewareDesc {
+// NewMiddlewareDesc constructs a [MiddlewareDesc] without registering it. Pass
+// the result to [Genkit.RegisterMiddlewares] or return it from
+// [MiddlewarePlugin.Middlewares].
+//
+// The prototype argument supplies the registered name (via its
+// [Middleware.Name] method), the config schema, and any plugin-level state on
+// unexported fields; see [Middleware] for what belongs where.
+//
+// # Options
+//
+//   - [WithDescription]: Set a human-readable description
+//   - [WithMetadata]: Attach arbitrary metadata to the descriptor
+func NewMiddlewareDesc[M Middleware](prototype M, opts ...MiddlewareOption) *MiddlewareDesc {
+	mOpts := &middlewareOptions{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt.applyMiddleware(mOpts)
+		}
+	}
 	name := prototype.Name()
 	return &MiddlewareDesc{
 		Name:         name,
-		Description:  description,
+		Description:  mOpts.Description,
+		Metadata:     mOpts.Metadata,
 		ConfigSchema: schema.Infer(prototype),
 		buildFromJSON: func(ctx context.Context, configJSON []byte) (*Hooks, error) {
 			cfg := isolate(prototype)
@@ -205,7 +219,7 @@ func isolate[M Middleware](prototype M) M {
 // MiddlewareFunc adapts a per-call factory closure to the [Middleware]
 // interface for ad-hoc inline use, without a registered descriptor or plugin
 // wiring. It works anywhere [WithUse] does, including the options of
-// [DefinePrompt] and an agent's inline prompt.
+// [Genkit.DefinePrompt] and an agent's inline prompt.
 //
 // A closure has no JSON form, so a MiddlewareFunc lives only in the Go
 // process that created it. Wherever the request is serialized (prompt
@@ -215,7 +229,7 @@ func isolate[M Middleware](prototype M) M {
 // The name "inline" is reserved for this reason: a middleware registered
 // under it is never resolved from JSON. For middleware that must run from
 // JSON, define a named struct that implements [Middleware] and register it
-// with [DefineMiddleware] (or return [NewMiddleware] from
+// with [Genkit.RegisterMiddlewares] and [NewMiddlewareDesc] (or return [NewMiddlewareDesc] from
 // [MiddlewarePlugin.Middlewares]).
 //
 // Example:
@@ -247,7 +261,7 @@ func (MiddlewareFunc) MarshalJSON() ([]byte, error) { return []byte("null"), nil
 // channel that [WithUse] uses, while [configsToRefs] strips the adapter out
 // and routes resolution through the registry rather than the local fast
 // path. The type is unexported on purpose: users who want this shape should
-// build a [GenerateActionOptions] with [MiddlewareRef]s directly.
+// build a [GenerateActionRequest] with [MiddlewareRef]s directly.
 type middlewareRefArg struct {
 	name   string
 	config any
@@ -266,7 +280,7 @@ func (middlewareRefArg) New(context.Context) (*Hooks, error) {
 // given name, or nil if no such descriptor exists in the registry or any
 // ancestor. Primarily useful for inspection and for the reflection API;
 // callers dispatching middleware should do so through [WithUse].
-func LookupMiddleware(g *Genkit, name string) *MiddlewareDesc {
+func (g *Genkit) LookupMiddleware(name string) *MiddlewareDesc {
 	v := g.reg.lookupValue(middlewareRegistryKey(name))
 	if v == nil {
 		return nil
@@ -278,13 +292,13 @@ func LookupMiddleware(g *Genkit, name string) *MiddlewareDesc {
 // MiddlewarePlugin is implemented by plugins that provide middleware. The
 // returned descriptors are registered in the registry during [Init],
 // with any plugin-level state captured by the descriptor's build closure via
-// the prototype passed to [NewMiddleware].
+// the prototype passed to [NewMiddlewareDesc].
 type MiddlewarePlugin interface {
 	Middlewares(ctx context.Context) ([]*MiddlewareDesc, error)
 }
 
 // configsToRefs converts a user-supplied slice of [Middleware] values into
-// the [MiddlewareRef] entries carried on [GenerateActionOptions.Use]. For
+// the [MiddlewareRef] entries carried on [GenerateActionRequest.Use]. For
 // regular middleware the Go value is stored on each ref so [resolveRefs] can
 // build the hooks bundle directly without a registry round trip. For
 // [middlewareRefArg] only the name and raw config travel; this routes
@@ -372,9 +386,9 @@ func resolveRefs(ctx context.Context, g *Genkit, refs []*MiddlewareRef) ([]named
 			// the Dev UI) arrives here as a name with no closure behind it.
 			// The name is checked before the registry so a middleware
 			// registered as "inline" cannot stand in for the lost closure.
-			return nil, status.Errorf(status.ErrFailedPrecondition, "genkit: inline middleware (MiddlewareFunc) cannot run from a serialized request, and the name %q is reserved for it; define a named struct that implements Middleware and register it with NewMiddleware", inlineMiddlewareName)
+			return nil, status.Errorf(status.ErrFailedPrecondition, "genkit: inline middleware (MiddlewareFunc) cannot run from a serialized request, and the name %q is reserved for it; define a named struct that implements Middleware and register it with RegisterMiddlewares and NewMiddlewareDesc", inlineMiddlewareName)
 		}
-		d := LookupMiddleware(g, ref.Name)
+		d := g.LookupMiddleware(ref.Name)
 		if d == nil {
 			return nil, status.Errorf(status.ErrNotFound, "ai: middleware %q not registered (is the providing plugin installed?)", ref.Name)
 		}

@@ -41,8 +41,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		history := make([]*genkit.Message, 1, 4)
 		history[0] = genkit.NewUserTextMessage("a")
 
-		_, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model),
+		_, err := g.Generate(t.Context(), genkit.WithModel(sm.Model),
 			genkit.WithMessages(history...),
 			genkit.WithMessages(genkit.NewUserTextMessage("b"), genkit.NewUserTextMessage("c")),
 			genkit.WithMessagesFn(func(context.Context, any) ([]*genkit.Message, error) {
@@ -100,8 +99,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 			}
 		}
 
-		_, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model),
+		_, err := g.Generate(t.Context(), genkit.WithModel(sm.Model),
 			genkit.WithMessages(genkit.NewUserMessage(
 				genkit.NewResourcePart("res://a"),
 				genkit.NewResourcePart("res://b"),
@@ -148,7 +146,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 		type approval struct {
 			OK bool `json:"ok"`
 		}
-		gate := genkit.DefineResumableTool[gateIn, string, approval](g, "gate", "asks before acting",
+		gate := g.DefineResumableTool[gateIn, string, approval]("gate", "asks before acting",
 			func(ctx context.Context, in gateIn, approved *approval) (string, error) {
 				if approved == nil {
 					return "", tool.Interrupt(ctx, map[string]any{"id": in.ID})
@@ -172,8 +170,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 			}},
 		)
 
-		first, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model), genkit.WithTools(gate), genkit.WithPrompt("go"))
+		first, err := g.Generate(t.Context(), genkit.WithModel(sm.Model), genkit.WithTools(gate), genkit.WithPrompt("go"))
 		if err != nil {
 			t.Fatalf("Generate (initial): %v", err)
 		}
@@ -189,8 +186,7 @@ func TestCollectionOptionsAccumulate(t *testing.T) {
 			t.Fatalf("interrupted refs = %v, want a and b", calls)
 		}
 
-		if _, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model), genkit.WithTools(gate),
+		if _, err := g.Generate(t.Context(), genkit.WithModel(sm.Model), genkit.WithTools(gate),
 			genkit.WithMessages(first.History()...),
 			genkit.WithResume(calls["a"].Respond("answered:a")),
 			genkit.WithResume(calls["b"].Restart(approval{OK: true})),
@@ -226,8 +222,7 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 			Temperature float64 `json:"temperature,omitempty"`
 		}
 		var firstStreamCalls, secondStreamCalls int
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(first.Model),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(first.Model),
 			genkit.WithModelName("test/second"),
 			// A typed nil *Model must not erase an earlier model selection.
 			genkit.WithModel((*genkit.Model)(nil)),
@@ -275,7 +270,7 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 		t.Parallel()
 		g := genkittest.MustInit(t)
 		var runs atomic.Int64
-		tl := genkit.DefineTool(g, "step", "counts runs",
+		tl := g.DefineTool("step", "counts runs",
 			func(context.Context, struct{}) (string, error) {
 				runs.Add(1)
 				return "ok", nil
@@ -289,8 +284,7 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 
 		// Two tool turns exceed a limit of 1, so only the last WithMaxTurns lets
 		// the run finish; WithReturnToolRequests(false) last means tools run.
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(sm.Model),
 			genkit.WithTools(tl),
 			genkit.WithPrompt("go"),
 			genkit.WithMaxTurns(1), genkit.WithMaxTurns(5),
@@ -315,8 +309,7 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 			"properties": map[string]any{"n": map[string]any{"type": "string"}},
 			"required":   []any{"n"},
 		}
-		if _, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model),
+		if _, err := g.Generate(t.Context(), genkit.WithModel(sm.Model),
 			genkit.WithPrompt("go"),
 			genkit.WithOutputType(struct {
 				Value int `json:"value"`
@@ -337,11 +330,11 @@ func TestSingleValueOptionsLastWins(t *testing.T) {
 	t.Run("input schema name overrides WithInputType and clears stale defaults", func(t *testing.T) {
 		t.Parallel()
 		g := genkittest.MustInit(t)
-		genkit.DefineSchema(g, "Override", map[string]any{
+		g.RegisterSchema("Override", map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"label": map[string]any{"type": "string"}},
 		})
-		p := genkit.DefinePrompt[map[string]any](g, "override-prompt",
+		p := g.DefinePrompt[map[string]any]("override-prompt",
 			genkit.WithPrompt("test={{test}} label={{label}}"),
 			genkit.WithInputType(struct {
 				Test string `json:"test"`
@@ -371,8 +364,7 @@ func TestWithOutputEnums(t *testing.T) {
 		genkit.WithOutputEnums("red", "green", "blue"),
 		genkit.WithOutputEnums(color("red"), color("blue")),
 	} {
-		resp, err := genkit.Generate(t.Context(), g,
-			genkit.WithModel(sm.Model),
+		resp, err := g.Generate(t.Context(), genkit.WithModel(sm.Model),
 			genkit.WithPrompt("pick a color"),
 			opt,
 		)
@@ -397,7 +389,7 @@ func TestPromptOptions(t *testing.T) {
 	t.Run("description and metadata reach the action descriptor", func(t *testing.T) {
 		t.Parallel()
 		g := genkittest.MustInit(t)
-		p := genkit.DefinePrompt[map[string]any](g, "described",
+		p := g.DefinePrompt[map[string]any]("described",
 			genkit.WithDescription("test description"),
 			genkit.WithMetadata(map[string]any{"key": "value"}),
 			genkit.WithPrompt("hi"),
@@ -419,7 +411,7 @@ func TestPromptOptions(t *testing.T) {
 			genkittest.Turn{Text: "from-override", Chunks: []string{"chunk"}})
 		tl := genkit.NewTool("noop", "does nothing", func(context.Context, struct{}) (string, error) { return "", nil })
 
-		p := genkit.DefinePrompt[map[string]any](g, "overridable",
+		p := g.DefinePrompt[map[string]any]("overridable",
 			genkit.WithModel(defined.Model),
 			genkit.WithConfig(&testGenConfig{Temperature: 0.1}),
 			genkit.WithPrompt("hi"),

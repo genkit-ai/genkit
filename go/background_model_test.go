@@ -158,7 +158,7 @@ func TestGenerateOperationKeepsErrorStatus(t *testing.T) {
 		func(ctx context.Context, op *ModelOperation) (*ModelOperation, error) { return op, nil },
 	))
 
-	op, err := GenerateOperation(context.Background(), r, WithModelName("test/failing"), WithPrompt("go"))
+	op, err := r.GenerateOperation(context.Background(), WithModelName("test/failing"), WithPrompt("go"))
 	if err != nil {
 		t.Fatalf("GenerateOperation() error = %v", err)
 	}

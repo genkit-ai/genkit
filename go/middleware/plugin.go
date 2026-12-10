@@ -35,13 +35,13 @@ func (p *Middleware) Init(ctx context.Context) ([]action.Any, error) { return ni
 
 func (p *Middleware) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc, error) {
 	return []*genkit.MiddlewareDesc{
-		genkit.NewMiddleware("Retry failed model calls with exponential backoff", Retry{}),
-		genkit.NewMiddleware("Try alternative models when the primary model fails", Fallback{}),
-		genkit.NewMiddleware("Require approval, from the caller or a judge model, before executing tools", ToolApproval{}),
-		genkit.NewMiddleware("Return tool errors to the model instead of failing the generation", SoftToolErrors{}),
-		genkit.NewMiddleware("Expose a local library of skills as loadable system instructions", Skills{}),
-		genkit.NewMiddleware("Grant the model file access scoped to a directory", Filesystem{}),
-		genkit.NewMiddleware("Download HTTP(S) media URLs and inline them before each model call", DownloadRequestMedia{}),
-		genkit.NewMiddleware("Fold tool response content into the output and a user message, for models that do not deliver it", FoldToolResponseContent{}),
+		genkit.NewMiddlewareDesc(Retry{}, genkit.WithDescription("Retry failed model calls with exponential backoff")),
+		genkit.NewMiddlewareDesc(Fallback{}, genkit.WithDescription("Try alternative models when the primary model fails")),
+		genkit.NewMiddlewareDesc(ToolApproval{}, genkit.WithDescription("Require approval, from the caller or a judge model, before executing tools")),
+		genkit.NewMiddlewareDesc(SoftToolErrors{}, genkit.WithDescription("Return tool errors to the model instead of failing the generation")),
+		genkit.NewMiddlewareDesc(Skills{}, genkit.WithDescription("Expose a local library of skills as loadable system instructions")),
+		genkit.NewMiddlewareDesc(Filesystem{}, genkit.WithDescription("Grant the model file access scoped to a directory")),
+		genkit.NewMiddlewareDesc(DownloadRequestMedia{}, genkit.WithDescription("Download HTTP(S) media URLs and inline them before each model call")),
+		genkit.NewMiddlewareDesc(FoldToolResponseContent{}, genkit.WithDescription("Fold tool response content into the output and a user message, for models that do not deliver it")),
 	}, nil
 }

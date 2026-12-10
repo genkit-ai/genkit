@@ -84,11 +84,9 @@ func main() {
 
 	// Streaming starts only once the cascade settles on a model that answers,
 	// so nothing arrives until Fallback has done its work.
-	genkit.DefineStreamingFlow(g, "resilientFlow",
+	g.DefineStreamingFlow("resilientFlow",
 		func(ctx context.Context, input TopicRequest, sendChunk genkit.StreamCallback[string]) (string, error) {
-			text, err := genkit.GenerateText(ctx, g,
-				// Deliberately non-existent, so Fallback fires on every request.
-				genkit.WithModelName("googleai/gemini-does-not-exist"),
+			text, err := g.GenerateText(ctx, genkit.WithModelName("googleai/gemini-does-not-exist"),
 				genkit.WithPrompt("Explain %s in one concise paragraph.", input.Topic),
 				genkit.WithUse(
 					&middleware.Retry{MaxRetries: 1},
@@ -110,7 +108,7 @@ func main() {
 		})
 
 	mux := http.NewServeMux()
-	for _, a := range genkit.ListFlows(g) {
+	for _, a := range g.ListFlows() {
 		mux.Handle("POST /"+a.Name(), genkithttp.NewHandler(a))
 	}
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {

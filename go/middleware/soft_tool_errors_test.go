@@ -72,8 +72,7 @@ func TestSoftToolErrorsReturnsErrorsOnEveryTurn(t *testing.T) {
 	m := defineToolModel(t, r, "test/loop", toolLoopModel(&got, "flaky", "missing", "flaky"))
 	flaky := failingTool(r, "flaky", errors.New("upstream timeout"))
 
-	resp, err := genkit.Generate(ctx, r,
-		genkit.WithModel(m),
+	resp, err := r.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(flaky),
 		genkit.WithUse(&SoftToolErrors{}),
@@ -101,8 +100,7 @@ func TestSoftToolErrorsLimitedToListedTools(t *testing.T) {
 	covered := failingTool(r, "covered", errors.New("boom"))
 	uncovered := failingTool(r, "uncovered", errors.New("boom"))
 
-	_, err := genkit.Generate(ctx, r,
-		genkit.WithModel(m),
+	_, err := r.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(covered, uncovered),
 		genkit.WithUse(&SoftToolErrors{Tools: []string{"covered"}}),
@@ -122,8 +120,7 @@ func TestSoftToolErrorsCombineAcrossInstances(t *testing.T) {
 	a := failingTool(r, "a", errors.New("boom"))
 	b := failingTool(r, "b", errors.New("boom"))
 
-	_, err := genkit.Generate(ctx, r,
-		genkit.WithModel(m),
+	_, err := r.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(a, b),
 		genkit.WithUse(&SoftToolErrors{Tools: []string{"a"}}, &SoftToolErrors{Tools: []string{"b"}}),
@@ -142,8 +139,7 @@ func TestSoftToolErrorsKeepsApprovalInterrupts(t *testing.T) {
 	m := defineToolModel(t, r, "test/loop", toolLoopModel(&got, "dangerous"))
 	dangerous := defineTool(t, r, "dangerous")
 
-	resp, err := genkit.Generate(ctx, r,
-		genkit.WithModel(m),
+	resp, err := r.Generate(ctx, genkit.WithModel(m),
 		genkit.WithPrompt("go"),
 		genkit.WithTools(dangerous),
 		genkit.WithUse(&SoftToolErrors{}, &ToolApproval{}),

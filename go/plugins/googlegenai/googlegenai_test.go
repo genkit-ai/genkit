@@ -488,8 +488,7 @@ func TestGoogleAI_ConcurrentGenerate(t *testing.T) {
 				g = gGenContent
 			}
 			tag := fmt.Sprintf("g-%d", id)
-			resp, err := genkit.Generate(t.Context(), g,
-				genkit.WithModelName("googleai/gemini-flash-latest"),
+			resp, err := g.Generate(t.Context(), genkit.WithModelName("googleai/gemini-flash-latest"),
 				genkit.WithPrompt(tag),
 			)
 			if err != nil {

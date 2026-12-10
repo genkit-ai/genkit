@@ -88,8 +88,7 @@ func TestSupportedModelsAreServableLive(t *testing.T) {
 	for id := range supportedModels {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			resp, err := genkit.Generate(ctx, g,
-				genkit.WithModelName(provider+"/"+id),
+			resp, err := g.Generate(ctx, genkit.WithModelName(provider+"/"+id),
 				// No temperature: it is deprecated on Claude 4.7 and later and
 				// returns 400 when set, so the request must not carry one.
 				// A model that thinks by default can use the whole budget

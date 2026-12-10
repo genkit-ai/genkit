@@ -63,8 +63,8 @@ var defaultFormats = []Formatter{
 	enumFormatter{},
 }
 
-// Formatter defines an output format for model responses (see [DefineFormats]
-// and [WithOutputFormat]).
+// Formatter defines an output format for model responses (see
+// [Genkit.RegisterFormatters] and [WithOutputFormat]).
 type Formatter interface {
 	// Name returns the name of the formatter.
 	Name() string
@@ -82,11 +82,11 @@ type FormatHandler interface {
 	// Config returns the output config for the model request.
 	Config() ModelOutputConfig
 	// ParseMessage parses a complete message into the output value that
-	// [ModelResponse.Output] returns. An error means the message does not hold
+	// [ModelResponse.OutputAs] returns. An error means the message does not hold
 	// valid output, and generation reports it as invalid output.
 	ParseMessage(message *Message) (any, error)
 	// ParseChunk parses the output streamed so far, which
-	// [ModelResponseChunk.Output] returns, or nil if nothing can be parsed
+	// [ModelResponseChunk.OutputAs] returns, or nil if nothing can be parsed
 	// yet. The handler accumulates chunks itself and starts again when a
 	// chunk's Index changes.
 	ParseChunk(chunk *ModelResponseChunk) (any, error)
@@ -94,10 +94,10 @@ type FormatHandler interface {
 
 // configureFormats registers default formats on g.
 func configureFormats(g *Genkit) {
-	DefineFormats(g, defaultFormats...)
+	g.RegisterFormatters(defaultFormats...)
 }
 
-// DefineFormats registers each [Formatter] under the name returned by its Name
+// RegisterFormatters registers each [Formatter] under the name returned by its Name
 // method. Formatters control how model responses are structured and parsed.
 //
 // Formatters can be used with [WithOutputFormat] to inject specific formatting
@@ -121,21 +121,39 @@ func configureFormats(g *Genkit) {
 //	}
 //
 //	// Register the formatter
-//	genkit.DefineFormats(g, csvFormatter{})
+//	g.RegisterFormatters(csvFormatter{})
 //
 //	// Use the formatter in a generation request
-//	resp, err := genkit.Generate(ctx, g,
+//	resp, err := g.Generate(ctx,
 //		genkit.WithPrompt("List 3 countries and their capitals"),
 //		genkit.WithOutputFormat("csv"), // Use the custom formatter
 //	)
 //
 // It panics if a format with that name is already registered, which
 // includes the built-in formats registered during [Init], so a format
-// cannot be replaced once defined.
-func DefineFormats(g *Genkit, formatters ...Formatter) {
+// cannot be replaced once registered.
+func (g *Genkit) RegisterFormatters(formatters ...Formatter) {
 	for _, f := range formatters {
 		g.reg.registerValue("/format/"+f.Name(), f)
 	}
+}
+
+// LookupFormatter returns the [Formatter] registered under name, or nil if
+// none is registered. The name may optionally carry the "/format/" prefix.
+func (g *Genkit) LookupFormatter(name string) Formatter {
+	v := g.reg.lookupValue("/format/" + formatName(name))
+	if v == nil {
+		return nil
+	}
+	f, _ := v.(Formatter)
+	return f
+}
+
+// formatName normalizes a caller-supplied format name to its bare form. Before
+// custom formats resolved correctly, passing an already-prefixed name was the
+// only way to make one work, so both spellings have to keep resolving.
+func formatName(name string) string {
+	return strings.TrimPrefix(name, "/format/")
 }
 
 // resolveFormat returns a [Formatter], either a default one or one from g.
