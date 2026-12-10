@@ -159,10 +159,7 @@ func (m *model) generate(ctx context.Context, req *genkit.ModelRequest, cfg *Con
 	if err != nil {
 		return nil, err
 	}
-	part := genkit.NewJSONPart(text)
-	if enum {
-		part = genkit.NewTextPart(text)
-	}
+	part := genkit.NewTextPart(text)
 
 	return &genkit.ModelResponse{
 		Message:      genkit.NewModelMessage(part),

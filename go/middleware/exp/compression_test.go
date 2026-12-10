@@ -209,7 +209,7 @@ func TestContextCompressionTriggersOnEstimateBeforeAnyUsage(t *testing.T) {
 	}, []*genkit.Message{
 		// Reasoning and data parts count toward the estimate.
 		{Role: genkit.RoleModel, Content: []*genkit.Part{
-			genkit.NewReasoningPart(strings.Repeat("R", 400), nil),
+			genkit.NewReasoningPart(strings.Repeat("R", 400), ""),
 			genkit.NewDataPart(map[string]any{"payload": strings.Repeat("D", 400)}),
 		}},
 		toolResultMsg(&genkit.ToolResponse{Name: "search", Ref: "1", Output: strings.Repeat("X", 500)}),
@@ -724,7 +724,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 		f.generate(t, &ContextCompression{MaxMessages: 2, DedupeToolResponses: &CompressionDedupe{KeepRecent: 1}}, []*genkit.Message{
 			userMsg("fetch both reports"),
 			{Role: genkit.RoleModel, Content: []*genkit.Part{
-				genkit.NewReasoningPart("Thinking...", nil),
+				genkit.NewReasoningPart("Thinking...", ""),
 				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fetchReport", Input: map[string]any{"reportId": "report-101"}}),
 				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fetchReport", Input: map[string]any{"reportId": "report-102"}}),
 			}},
@@ -744,7 +744,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 		f.generate(t, &ContextCompression{MaxInputTokens: 150, PreserveRecent: 10, DedupeToolResponses: &CompressionDedupe{KeepRecent: 1}}, []*genkit.Message{
 			userMsg("fetch reports"),
 			{Role: genkit.RoleModel, Content: []*genkit.Part{
-				genkit.NewReasoningPart("First turn reasoning", nil),
+				genkit.NewReasoningPart("First turn reasoning", ""),
 				genkit.NewTextPart("Fetching 101 and 102"),
 				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fetchReport", Input: map[string]any{"reportId": "report-101"}}),
 				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fetchReport", Input: map[string]any{"reportId": "report-102"}}),
@@ -754,7 +754,7 @@ func TestContextCompressionDeduplication(t *testing.T) {
 				&genkit.ToolResponse{Name: "fetchReport", Output: "Report 102 v1 " + strings.Repeat("Y", 100)},
 			),
 			{Role: genkit.RoleModel, Content: []*genkit.Part{
-				genkit.NewReasoningPart("Second turn reasoning", nil),
+				genkit.NewReasoningPart("Second turn reasoning", ""),
 				genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "fetchReport", Input: map[string]any{"reportId": "report-102"}}),
 			}},
 			toolResultMsg(&genkit.ToolResponse{Name: "fetchReport", Output: "Report 102 v2 " + strings.Repeat("Z", 100)}),
@@ -1418,11 +1418,11 @@ func TestContextCompressionSummarizerRendering(t *testing.T) {
 	}, []*genkit.Message{
 		genkit.NewUserMessage(
 			genkit.NewTextPart("Check these attachments "+strings.Repeat("X", 200)),
-			&genkit.Part{Kind: genkit.PartMedia, Text: "data:image/png;base64," + payload},
+			genkit.NewMediaPart("", "data:image/png;base64,"+payload),
 			genkit.NewMediaPart("application/pdf", "https://example.com/spec.pdf"),
 		),
 		{Role: genkit.RoleModel, Content: []*genkit.Part{
-			genkit.NewReasoningPart("Thinking through the spec carefully", nil),
+			genkit.NewReasoningPart("Thinking through the spec carefully", ""),
 			genkit.NewDataPart(map[string]any{"status": "analyzed"}),
 			genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "inspect", Input: map[string]any{"target": "spec"}}),
 		}},
@@ -1708,7 +1708,7 @@ func TestContextCompressionCountsResumedTurnOnce(t *testing.T) {
 	approve := genkit.DefineTool(f.g, "approve", "Asks for approval.",
 		func(ctx context.Context, in struct{}) (string, error) { return "", tool.Interrupt(ctx, nil) })
 	pending := toolCallMsg(&genkit.ToolRequest{Name: "approve", Ref: "r1", Input: map[string]any{}})
-	pending.Content[0].Interrupt = &genkit.ToolInterrupt{}
+	pending.Content[0].ToolRequest.Interrupt = &genkit.ToolInterrupt{}
 	answer, err := pending.Content[0].ToToolResponse("yes")
 	if err != nil {
 		t.Fatal(err)
@@ -1802,7 +1802,7 @@ func TestContextCompressionMultipartToolResponses(t *testing.T) {
 		if s := stats(resp); s != nil {
 			t.Errorf("stats = %v, want none", s)
 		}
-		if got := sentResponse(); len(got.Content) != 1 || got.Content[0].Text != dataURL {
+		if got := sentResponse(); len(got.Content) != 1 || got.Content[0].Media == nil || got.Content[0].Media.DataURL() != dataURL {
 			t.Error("the media part was not sent intact")
 		}
 

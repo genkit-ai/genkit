@@ -1131,9 +1131,10 @@ func TestToGeminiPartCodeExecution(t *testing.T) {
 // steps the server ran itself are left out, and code execution goes as the
 // generateContent parts it also carries.
 func TestToGeminiPartsSkipsInteractionSteps(t *testing.T) {
-	search := genkit.NewCustomPart(map[string]any{interactionStepKey: map[string]any{"type": "google_search_call", "id": "s1"}})
+	search := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "google_search", Ref: "s1", ProviderExecuted: true})
+	search.Metadata = map[string]any{interactionStepKey: map[string]any{"type": "google_search_call", "id": "s1"}}
 	code := newExecutableCodePart("python", "print(1)")
-	code.Custom[interactionStepKey] = map[string]any{"type": "code_execution_call", "id": "c1"}
+	code.Metadata = map[string]any{interactionStepKey: map[string]any{"type": "code_execution_call", "id": "c1"}}
 
 	got, err := toGeminiParts([]*genkit.Part{search, genkit.NewTextPart("found"), code})
 	if err != nil {
@@ -1170,8 +1171,8 @@ func TestThoughtSignatureRoundTrip(t *testing.T) {
 	})
 
 	t.Run("reasoning part preserves signature", func(t *testing.T) {
-		// Create a Genkit reasoning part (signature is embedded via NewReasoningPart)
-		genkitPart := genkit.NewReasoningPart("I'm thinking about this...", testSignature)
+		// Create a Genkit reasoning part (signature is base64-encoded on Part.Signature)
+		genkitPart := genkit.NewReasoningPart("I'm thinking about this...", encodeThoughtSignature(testSignature))
 
 		// Convert to Gemini part
 		geminiPart, err := toGeminiPart(genkitPart)
@@ -1313,16 +1314,11 @@ func TestTranslateCandidateThoughtSignature(t *testing.T) {
 		}
 
 		part := resp.Message.Content[0]
-		if part.Metadata == nil {
-			t.Fatal("expected Metadata to be set")
+		if got := string(partSignatureBytes(part)); got != string(testSignature) {
+			t.Errorf("signature mismatch: got %q (raw %q), want %q", got, part.Signature, testSignature)
 		}
-
-		sig, ok := part.Metadata["signature"].([]byte)
-		if !ok {
-			t.Fatal("expected signature in metadata")
-		}
-		if string(sig) != string(testSignature) {
-			t.Errorf("signature mismatch: got %q, want %q", sig, testSignature)
+		if part.Metadata != nil {
+			t.Errorf("expected nil Metadata, got %v", part.Metadata)
 		}
 	})
 
@@ -1354,16 +1350,8 @@ func TestTranslateCandidateThoughtSignature(t *testing.T) {
 		if !part.IsReasoning() {
 			t.Error("expected part to be reasoning")
 		}
-		if part.Metadata == nil {
-			t.Fatal("expected Metadata to be set")
-		}
-
-		sig, ok := part.Metadata["signature"].([]byte)
-		if !ok {
-			t.Fatal("expected signature in metadata")
-		}
-		if string(sig) != string(testSignature) {
-			t.Errorf("signature mismatch: got %q, want %q", sig, testSignature)
+		if got := string(partSignatureBytes(part)); got != string(testSignature) {
+			t.Errorf("signature mismatch: got %q, want %q", got, testSignature)
 		}
 	})
 
@@ -1397,16 +1385,8 @@ func TestTranslateCandidateThoughtSignature(t *testing.T) {
 		if !part.IsToolRequest() {
 			t.Error("expected part to be tool request")
 		}
-		if part.Metadata == nil {
-			t.Fatal("expected Metadata to be set")
-		}
-
-		sig, ok := part.Metadata["signature"].([]byte)
-		if !ok {
-			t.Fatal("expected signature in metadata")
-		}
-		if string(sig) != string(testSignature) {
-			t.Errorf("signature mismatch: got %q, want %q", sig, testSignature)
+		if got := string(partSignatureBytes(part)); got != string(testSignature) {
+			t.Errorf("signature mismatch: got %q, want %q", got, testSignature)
 		}
 	})
 }
@@ -1477,14 +1457,157 @@ func TestTranslateCandidateMultiFieldPart(t *testing.T) {
 		if got, want := len(resp.Message.Content), 2; got != want {
 			t.Fatalf("expected %d parts, got %d", want, got)
 		}
-		sig, ok := resp.Message.Content[0].Metadata["signature"].([]byte)
-		if !ok || string(sig) != string(testSignature) {
-			t.Errorf("expected signature on first part, got metadata %#v", resp.Message.Content[0].Metadata)
+		if got := string(partSignatureBytes(resp.Message.Content[0])); got != string(testSignature) {
+			t.Errorf("expected signature on first part, got %q", got)
 		}
-		if _, ok := resp.Message.Content[1].Metadata["signature"]; ok {
-			t.Errorf("did not expect signature on second part, got metadata %#v", resp.Message.Content[1].Metadata)
+		if resp.Message.Content[1].Signature != "" {
+			t.Errorf("did not expect signature on second part, got %q", resp.Message.Content[1].Signature)
 		}
 	})
+}
+
+func TestServerSideToolCallRoundTrip(t *testing.T) {
+	candidate := &genai.Candidate{
+		FinishReason: genai.FinishReasonStop,
+		Content: &genai.Content{
+			Role: "model",
+			Parts: []*genai.Part{
+				{ToolCall: &genai.ToolCall{ID: "tc-1", ToolType: genai.ToolTypeGoogleSearchWeb, Args: map[string]any{"query": "genkit"}}},
+				{ToolResponse: &genai.ToolResponse{ID: "tc-1", ToolType: genai.ToolTypeGoogleSearchWeb, Response: map[string]any{"results": []any{"genkit.dev"}}}},
+				{Text: "Found it."},
+			},
+		},
+	}
+
+	resp, err := translateCandidate(candidate)
+	if err != nil {
+		t.Fatalf("translateCandidate failed: %v", err)
+	}
+	if len(resp.Message.Content) != 3 {
+		t.Fatalf("len(content) = %d, want 3", len(resp.Message.Content))
+	}
+	if !resp.Message.Content[0].ToolRequest.IsProviderExecuted() {
+		t.Fatalf("content[0] = %+v, want provider-executed tool request", resp.Message.Content[0])
+	}
+	if !resp.Message.Content[1].ToolResponse.IsProviderExecuted() {
+		t.Fatalf("content[1] = %+v, want provider-executed tool response", resp.Message.Content[1])
+	}
+	if len(resp.ToolRequests()) != 0 {
+		t.Errorf("ToolRequests() = %v, want empty for server-side tool call", resp.ToolRequests())
+	}
+
+	// Same-provider replay round-trips ToolCall and ToolResponse.
+	resp.Message.Model = "googleai/gemini-4-neon"
+	contents, err := toGeminiContentsForProvider([]*genkit.Message{resp.Message}, googleAIProvider)
+	if err != nil {
+		t.Fatalf("toGeminiContentsForProvider(same) error = %v", err)
+	}
+	if len(contents) != 1 || len(contents[0].Parts) != 3 || contents[0].Parts[0].ToolCall == nil || contents[0].Parts[1].ToolResponse == nil {
+		t.Fatalf("same-provider replay parts = %+v, want ToolCall, ToolResponse, Text", contents)
+	}
+
+	// Cross-provider replay drops foreign server-side tool steps.
+	contents, err = toGeminiContentsForProvider([]*genkit.Message{resp.Message}, vertexAIProvider)
+	if err != nil {
+		t.Fatalf("toGeminiContentsForProvider(foreign) error = %v", err)
+	}
+	if len(contents) != 1 || len(contents[0].Parts) != 1 || contents[0].Parts[0].Text != "Found it." {
+		t.Fatalf("foreign-provider replay parts = %+v, want only text", contents)
+	}
+}
+
+func TestCrossProviderThoughtSignatures(t *testing.T) {
+	sig := encodeThoughtSignature([]byte("gemini-sig"))
+	fcPart := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "getWeather", Ref: "c1", Input: map[string]any{"city": "NYC"}})
+	fcPart.Signature = sig
+
+	msgs := []*genkit.Message{
+		genkit.NewUserTextMessage("weather?"),
+		{
+			Role:  genkit.RoleModel,
+			Model: "anthropic/claude-opus-4-6",
+			Content: []*genkit.Part{
+				genkit.NewReasoningPart("", "not-valid-base64!!!"),
+				genkit.NewReasoningPart("thinking", "not-valid-base64!!!"),
+				fcPart,
+			},
+		},
+	}
+
+	// Foreign provider (anthropic -> googleai): strips foreign signature, drops
+	// signature-only reasoning, and injects skip_thought_signature_validator on
+	// the current-turn function call.
+	contents, err := toGeminiContentsForProvider(msgs, googleAIProvider)
+	if err != nil {
+		t.Fatalf("toGeminiContentsForProvider error = %v", err)
+	}
+	modelParts := contents[1].Parts
+	if len(modelParts) != 2 {
+		t.Fatalf("got %d model parts, want 2 (reasoning + functionCall)", len(modelParts))
+	}
+	if len(modelParts[0].ThoughtSignature) != 0 {
+		t.Errorf("foreign reasoning kept signature %q, want stripped", modelParts[0].ThoughtSignature)
+	}
+	if string(modelParts[1].ThoughtSignature) != string(skipThoughtSignatureValidator) {
+		t.Errorf("foreign functionCall signature = %q, want %q", modelParts[1].ThoughtSignature, skipThoughtSignatureValidator)
+	}
+
+	// Same provider, different model (googleai/gemini-4-neon -> googleai):
+	// preserves thought signature unchanged.
+	msgs[1].Model = "googleai/gemini-4-neon"
+	contents, err = toGeminiContentsForProvider(msgs, googleAIProvider)
+	if err != nil {
+		t.Fatalf("toGeminiContentsForProvider(same) error = %v", err)
+	}
+	if got := string(contents[1].Parts[2].ThoughtSignature); got != "gemini-sig" {
+		t.Errorf("same-provider functionCall signature = %q, want %q", got, "gemini-sig")
+	}
+
+	// Shared "vertexai" namespace: Vertex Claude (Model Garden) sent to Vertex
+	// Gemini must be treated as foreign, dropping Claude's redactedThinking
+	// custom part, stripping its signature, and injecting the skip sentinel.
+	vertexClaudeMsgs := []*genkit.Message{
+		genkit.NewUserTextMessage("weather?"),
+		{
+			Role:  genkit.RoleModel,
+			Model: "vertexai/claude-opus-4-6",
+			Content: []*genkit.Part{
+				genkit.NewCustomPart(map[string]any{"redactedThinking": "opaque"}),
+				genkit.NewReasoningPart("thinking", "Y2xhdWRlLXNpZw=="),
+				fcPart,
+			},
+		},
+	}
+	contents, err = toGeminiContentsForProvider(vertexClaudeMsgs, vertexAIProvider)
+	if err != nil {
+		t.Fatalf("toGeminiContentsForProvider(vertex claude -> vertex gemini) error = %v", err)
+	}
+	if len(contents[1].Parts) != 2 {
+		t.Fatalf("got %d model parts, want 2 (redactedThinking custom part dropped)", len(contents[1].Parts))
+	}
+	if len(contents[1].Parts[0].ThoughtSignature) != 0 {
+		t.Errorf("vertex claude reasoning kept signature %q, want stripped", contents[1].Parts[0].ThoughtSignature)
+	}
+	if string(contents[1].Parts[1].ThoughtSignature) != string(skipThoughtSignatureValidator) {
+		t.Errorf("vertex claude functionCall signature = %q, want %q", contents[1].Parts[1].ThoughtSignature, skipThoughtSignatureValidator)
+	}
+
+	// Same provider on vertexai (vertexai/gemini-* -> vertexai): preserves signature.
+	vertexGeminiMsgs := []*genkit.Message{
+		genkit.NewUserTextMessage("weather?"),
+		{
+			Role:    genkit.RoleModel,
+			Model:   "vertexai/gemini-4-neon",
+			Content: []*genkit.Part{fcPart},
+		},
+	}
+	contents, err = toGeminiContentsForProvider(vertexGeminiMsgs, vertexAIProvider)
+	if err != nil {
+		t.Fatalf("toGeminiContentsForProvider(vertex gemini -> vertex gemini) error = %v", err)
+	}
+	if got := string(contents[1].Parts[0].ThoughtSignature); got != "gemini-sig" {
+		t.Errorf("vertex gemini functionCall signature = %q, want %q", got, "gemini-sig")
+	}
 }
 
 // TestFinishReasonMapping tests the mapping of Gemini finish reasons to Genkit finish reasons.
@@ -1945,7 +2068,11 @@ func TestGenerateStreamMergesTextParts(t *testing.T) {
 	}
 	var got []part
 	for _, p := range r.Message.Content {
-		got = append(got, part{p.Kind, p.Text, string(metadataSignature(p.Metadata))})
+		text := p.Text
+		if p.IsReasoning() {
+			text = p.Reasoning
+		}
+		got = append(got, part{p.Kind, text, string(partSignatureBytes(p))})
 	}
 	want := []part{
 		{genkit.PartReasoning, "plan more", ""},

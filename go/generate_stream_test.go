@@ -369,17 +369,17 @@ func TestGenerateDataStream(t *testing.T) {
 		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			if cb != nil {
 				cb(ctx, &genkit.ModelResponseChunk{
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"partial","value":1}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"name":"partial","value":1}`)},
 				})
 				cb(ctx, &genkit.ModelResponseChunk{
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"complete","value":42}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"name":"complete","value":42}`)},
 				})
 			}
 			return &genkit.ModelResponse{
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"final","value":42}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"name":"final","value":42}`)},
 				},
 			}, nil
 		})
@@ -457,7 +457,7 @@ func TestGenerateDataStream(t *testing.T) {
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"result","value":123}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"name":"result","value":123}`)},
 				},
 			}, nil
 		})
@@ -500,7 +500,7 @@ func TestGenerateDataStream(t *testing.T) {
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"test","value":1}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"name":"test","value":1}`)},
 				},
 			}, nil
 		})
@@ -684,7 +684,7 @@ func TestGenerateDataStream(t *testing.T) {
 			},
 		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			for i := range 3 {
-				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewJSONPart(fmt.Sprintf(`{"name":"chunk","value":%d}`, i))}}); err != nil {
+				if err := cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(fmt.Sprintf(`{"name":"chunk","value":%d}`, i))}}); err != nil {
 					return nil, err
 				}
 			}
@@ -692,7 +692,7 @@ func TestGenerateDataStream(t *testing.T) {
 				Request: req,
 				Message: &genkit.Message{
 					Role:    genkit.RoleModel,
-					Content: []*genkit.Part{genkit.NewJSONPart(`{"name":"done","value":4}`)},
+					Content: []*genkit.Part{genkit.NewTextPart(`{"name":"done","value":4}`)},
 				},
 			}, nil
 		})
@@ -746,7 +746,7 @@ func TestGenerateDataStream(t *testing.T) {
 		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			for _, c := range []*genkit.ModelResponseChunk{
 				{Content: []*genkit.Part{genkit.NewTextPart(`"hel`)}},
-				{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)}},
+				{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", "")}},
 				{Content: []*genkit.Part{genkit.NewTextPart(`lo"`)}},
 			} {
 				if cb != nil {
@@ -769,7 +769,7 @@ func TestGenerateDataStream(t *testing.T) {
 			{Content: []*genkit.Part{genkit.NewTextPart("")}},
 			{Content: []*genkit.Part{genkit.NewTextPart("{\"a\":1}\n")}},
 			{Content: []*genkit.Part{genkit.NewTextPart("")}},
-			{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)}},
+			{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", "")}},
 		}
 		model := genkittest.DefineModelWithOptions(r, "test/streamJSONL", &genkit.ModelOptions{
 			Supports: &genkit.ModelSupports{Multiturn: true, Constrained: genkit.ConstrainedSupportAll},
@@ -1018,17 +1018,17 @@ func TestNewPartialToolResponsePart(t *testing.T) {
 	if !p.IsToolResponse() {
 		t.Fatal("partial part must be a tool response")
 	}
-	if !p.IsPartial() {
+	if !p.ToolResponse.IsPartial() {
 		t.Error("NewPartialToolResponsePart must be marked partial")
 	}
-	if genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t"}).IsPartial() {
+	if genkit.NewToolResponsePart(&genkit.ToolResponse{Name: "t"}).ToolResponse.IsPartial() {
 		t.Error("a plain tool response must not be partial")
 	}
-	if genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t"}).IsPartial() {
-		t.Error("a tool request must not be partial")
+	if genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "t"}).ToolResponse.IsPartial() {
+		t.Error("a tool request must not have a partial tool response")
 	}
-	if (*genkit.Part)(nil).IsPartial() {
-		t.Error("nil part must not be partial")
+	if (*genkit.ToolResponse)(nil).IsPartial() {
+		t.Error("nil tool response must not be partial")
 	}
 }
 
@@ -1041,10 +1041,10 @@ func TestModelResponseChunk_ToolResponses(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("ToolResponses() len = %d, want 2", len(got))
 	}
-	if !got[0].IsPartial() {
+	if !got[0].ToolResponse.IsPartial() {
 		t.Error("first tool response should be the streamed partial")
 	}
-	if got[1].IsPartial() {
+	if got[1].ToolResponse.IsPartial() {
 		t.Error("second tool response should be the final (non-partial) result")
 	}
 
@@ -1056,13 +1056,13 @@ func TestModelResponseChunk_ToolResponses(t *testing.T) {
 func TestModelResponseChunk_TextIgnoresNonTextParts(t *testing.T) {
 	// A lone non-text part (here reasoning) must not leak into Text(); the old
 	// single-part fast path returned Content[0].Text regardless of kind.
-	if got := (&genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)}}).Text(); got != "" {
+	if got := (&genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", "")}}).Text(); got != "" {
 		t.Errorf("Text() with a single reasoning part = %q, want empty", got)
 	}
 	// Text and data parts concatenate; other kinds are skipped.
 	mixed := &genkit.ModelResponseChunk{Content: []*genkit.Part{
 		genkit.NewTextPart("a"),
-		genkit.NewReasoningPart("ignore", nil),
+		genkit.NewReasoningPart("ignore", ""),
 		genkit.NewTextPart("b"),
 	}}
 	if got := mixed.Text(); got != "ab" {

@@ -55,7 +55,7 @@ func toolLoopModel(got *[]*genkit.Part, names ...string) untypedModelFunc {
 // errorMessage returns the error a tool error response carries, or fails t.
 func errorMessage(t *testing.T, p *genkit.Part) string {
 	t.Helper()
-	if !p.IsToolError() {
+	if !p.ToolResponse.IsError() {
 		t.Fatalf("part %+v is not a tool error response", p)
 	}
 	out, ok := p.ToolResponse.Output.(map[string]any)

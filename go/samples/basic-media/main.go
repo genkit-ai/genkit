@@ -52,7 +52,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/genkit-ai/genkit-go/plugins/googlegenai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -275,11 +274,7 @@ func deleteImage(ctx context.Context, client *genai.Client, name string) {
 func image(resp *genkit.ModelResponse) *Image {
 	out := &Image{Caption: resp.Text()}
 	for _, p := range resp.MediaParts() {
-		image := p.Text
-		if !strings.HasPrefix(image, "data:") && !strings.Contains(image, "://") {
-			image = fmt.Sprintf("data:%s;base64,%s", p.ContentType, image)
-		}
-		out.Images = append(out.Images, image)
+		out.Images = append(out.Images, p.Media.DataURL())
 	}
 	return out
 }

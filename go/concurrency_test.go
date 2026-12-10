@@ -65,7 +65,7 @@ func TestConcurrentGenerateAndPromptIsolation(t *testing.T) {
 							payload, _ := json.Marshal(echoOut{Tag: tag, Result: outStr})
 							return &genkit.ModelResponse{
 								Request: req,
-								Message: &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewJSONPart(string(payload))}},
+								Message: &genkit.Message{Role: genkit.RoleModel, Content: []*genkit.Part{genkit.NewTextPart(string(payload))}},
 							}, nil
 						}
 						if cb != nil {
@@ -327,7 +327,7 @@ func TestGeneratePipeline_EndToEnd(t *testing.T) {
 			Chunks: []string{`{"status":"ok",`, `"detail":"executed:deploy"}`},
 			Message: &genkit.Message{
 				Role:    genkit.RoleModel,
-				Content: []*genkit.Part{genkit.NewJSONPart(`{"status":"ok","detail":"executed:deploy"}`)},
+				Content: []*genkit.Part{genkit.NewTextPart(`{"status":"ok","detail":"executed:deploy"}`)},
 			},
 		},
 	)

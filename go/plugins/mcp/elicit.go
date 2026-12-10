@@ -123,7 +123,7 @@ type Elicitation struct {
 // part, a part of [genkit.ModelResponse.Interrupts], or false if the call was
 // interrupted by something else.
 func ElicitationFrom(part *genkit.Part) (*Elicitation, bool) {
-	if part == nil || !part.IsInterrupt() {
+	if part == nil || !part.ToolRequest.IsInterrupt() {
 		return nil, false
 	}
 	data, ok := genkit.InterruptAs[elicitationInterrupt](part)

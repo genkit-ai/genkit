@@ -68,22 +68,22 @@ func CalculateInputOutputUsage(req *ModelRequest, resp *ModelResponse) {
 		resp.Usage.OutputCharacters = countOutputCharacters(resp)
 	}
 	if resp.Usage.InputImages == 0 {
-		resp.Usage.InputImages = countInputParts(req, func(part *Part) bool { return part.IsImage() })
+		resp.Usage.InputImages = countInputParts(req, func(part *Part) bool { return part != nil && part.Media.IsImage() })
 	}
 	if resp.Usage.OutputImages == 0 {
-		resp.Usage.OutputImages = countOutputParts(resp, func(part *Part) bool { return part.IsImage() })
+		resp.Usage.OutputImages = countOutputParts(resp, func(part *Part) bool { return part != nil && part.Media.IsImage() })
 	}
 	if resp.Usage.InputVideos == 0 {
-		resp.Usage.InputVideos = countInputParts(req, func(part *Part) bool { return part.IsVideo() })
+		resp.Usage.InputVideos = countInputParts(req, func(part *Part) bool { return part != nil && part.Media.IsVideo() })
 	}
 	if resp.Usage.OutputVideos == 0 {
-		resp.Usage.OutputVideos = countOutputParts(resp, func(part *Part) bool { return part.IsVideo() })
+		resp.Usage.OutputVideos = countOutputParts(resp, func(part *Part) bool { return part != nil && part.Media.IsVideo() })
 	}
 	if resp.Usage.InputAudioFiles == 0 {
-		resp.Usage.InputAudioFiles = countInputParts(req, func(part *Part) bool { return part.IsAudio() })
+		resp.Usage.InputAudioFiles = countInputParts(req, func(part *Part) bool { return part != nil && part.Media.IsAudio() })
 	}
 	if resp.Usage.OutputAudioFiles == 0 {
-		resp.Usage.OutputAudioFiles = countOutputParts(resp, func(part *Part) bool { return part.IsAudio() })
+		resp.Usage.OutputAudioFiles = countOutputParts(resp, func(part *Part) bool { return part != nil && part.Media.IsAudio() })
 	}
 }
 
@@ -125,6 +125,22 @@ func reportUsage() modelMiddleware {
 				if sink := base.UsageSinkFromContext(ctx); sink != nil {
 					sink(resp.Usage)
 				}
+			}
+			return resp, err
+		}
+	}
+}
+
+// stampMessageModel stamps the model's action name on the response message when
+// the plugin did not set one, so downstream plugins can detect cross-provider
+// history when replaying reasoning, thought signatures, and server-executed
+// tool parts.
+func stampMessageModel(model string) modelMiddleware {
+	return func(fn modelFunc) modelFunc {
+		return func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
+			resp, err := fn(ctx, req, cb)
+			if resp != nil && resp.Message != nil && resp.Message.Model == "" {
+				resp.Message.Model = model
 			}
 			return resp, err
 		}
@@ -255,20 +271,16 @@ func renamePartsTools(parts []*Part, names map[string]string) ([]*Part, bool) {
 	for i, p := range parts {
 		var renamed *Part
 		switch {
-		case p == nil:
+		case p == nil || p.isProviderExecuted():
 		case p.ToolRequest != nil:
 			if n, ok := names[p.ToolRequest.Name]; ok {
-				tr := *p.ToolRequest
-				tr.Name = n
 				renamed = p.Clone()
-				renamed.ToolRequest = &tr
+				renamed.ToolRequest.Name = n
 			}
 		case p.ToolResponse != nil:
 			if n, ok := names[p.ToolResponse.Name]; ok {
-				tr := *p.ToolResponse
-				tr.Name = n
 				renamed = p.Clone()
-				renamed.ToolResponse = &tr
+				renamed.ToolResponse.Name = n
 			}
 		}
 		if renamed == nil {
@@ -327,7 +339,7 @@ func countInputCharacters(req *ModelRequest) int {
 			continue
 		}
 		for _, part := range msg.Content {
-			if part != nil && part.Text != "" {
+			if part.IsText() && part.Text != "" {
 				total += len(part.Text)
 			}
 		}
@@ -358,7 +370,7 @@ func countOutputCharacters(resp *ModelResponse) int {
 
 	total := 0
 	for _, part := range resp.Message.Content {
-		if part != nil && part.Text != "" {
+		if part.IsText() && part.Text != "" {
 			total += len(part.Text)
 		}
 	}

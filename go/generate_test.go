@@ -254,9 +254,8 @@ func TestGenerate(t *testing.T) {
 					Content: []*Part{
 						NewTextPart("You are a helpful assistant."),
 						{
-							ContentType: "plain/text",
-							Text:        "ignored (conformance message)",
-							Metadata:    map[string]any{"purpose": string("output")},
+							Text:     "ignored (conformance message)",
+							Metadata: map[string]any{"purpose": string("output")},
 						},
 					},
 				},
@@ -395,13 +394,13 @@ func TestGenerate(t *testing.T) {
 			t.Fatalf("expected 1 content part, got %d", len(res.Message.Content))
 		}
 
-		if !res.Message.Content[0].IsInterrupt() {
+		if !res.Message.Content[0].ToolRequest.IsInterrupt() {
 			t.Fatal("expected an interrupted tool request")
 		}
 
-		interrupt, ok := res.Message.Content[0].Interrupt.Data.(map[string]any)
+		interrupt, ok := res.Message.Content[0].ToolRequest.Interrupt.Data.(map[string]any)
 		if !ok {
-			t.Fatalf("interrupt data = %T, want map[string]any", res.Message.Content[0].Interrupt.Data)
+			t.Fatalf("interrupt data = %T, want map[string]any", res.Message.Content[0].ToolRequest.Interrupt.Data)
 		}
 
 		reason, ok := interrupt["reason"].(string)
@@ -1014,7 +1013,7 @@ func TestModelResponseOutput(t *testing.T) {
 			Message: &Message{
 				Role: RoleModel,
 				Content: []*Part{
-					NewJSONPart(`{"name":"Alice","age":30}`),
+					NewTextPart(`{"name":"Alice","age":30}`),
 				},
 			},
 		}
@@ -1378,7 +1377,7 @@ func TestModelResponseReasoning(t *testing.T) {
 			Message: &Message{
 				Role: RoleModel,
 				Content: []*Part{
-					NewReasoningPart("thinking about this...", nil),
+					NewReasoningPart("thinking about this...", ""),
 					NewTextPart("final answer"),
 				},
 			},
@@ -1506,7 +1505,7 @@ func TestModelResponseInterrupts(t *testing.T) {
 			Name:  "confirmAction",
 			Input: map[string]any{},
 		})
-		interruptPart.Interrupt = &ToolInterrupt{}
+		interruptPart.ToolRequest.Interrupt = &ToolInterrupt{}
 
 		resp := &ModelResponse{
 			Message: &Message{
@@ -1537,41 +1536,6 @@ func TestModelResponseInterrupts(t *testing.T) {
 
 		if len(interrupts) != 0 {
 			t.Errorf("len(Interrupts()) = %d, want 0", len(interrupts))
-		}
-	})
-}
-
-func TestModelResponseMedia(t *testing.T) {
-	t.Run("returns media URL from response", func(t *testing.T) {
-		resp := &ModelResponse{
-			Message: &Message{
-				Role: RoleModel,
-				Content: []*Part{
-					NewTextPart("Here's an image"),
-					NewMediaPart("image/png", "data:image/png;base64,abc123"),
-				},
-			},
-		}
-
-		media := resp.Media()
-
-		if media == "" {
-			t.Error("Media() returned empty string")
-		}
-		if media != "data:image/png;base64,abc123" {
-			t.Errorf("Media() = %q, want %q", media, "data:image/png;base64,abc123")
-		}
-	})
-
-	t.Run("returns empty string when no media", func(t *testing.T) {
-		resp := &ModelResponse{
-			Message: NewModelTextMessage("just text"),
-		}
-
-		media := resp.Media()
-
-		if media != "" {
-			t.Errorf("Media() = %q, want empty string", media)
 		}
 	})
 }
@@ -1724,7 +1688,7 @@ func TestMessageText(t *testing.T) {
 		},
 		{
 			name:    "lone reasoning part",
-			message: NewMessage(RoleModel, nil, NewReasoningPart("thinking", nil)),
+			message: NewMessage(RoleModel, nil, NewReasoningPart("thinking", "")),
 			want:    "",
 		},
 		{
@@ -1779,14 +1743,10 @@ func TestMediaParts(t *testing.T) {
 			{"image/png", "first"},
 			{"image/jpeg", "second"},
 		} {
-			if parts[i].ContentType != want.contentType || parts[i].Text != want.data {
+			if parts[i].Media.ContentType != want.contentType || parts[i].Media.URL != want.data {
 				t.Errorf("part %d = (%q, %q), want (%q, %q)",
-					i, parts[i].ContentType, parts[i].Text, want.contentType, want.data)
+					i, parts[i].Media.ContentType, parts[i].Media.URL, want.contentType, want.data)
 			}
-		}
-		// Media returns only the first, which is why MediaParts exists.
-		if got := resp.Media(); got != "first" {
-			t.Errorf("Media() = %q, want %q", got, "first")
 		}
 	})
 
@@ -2355,6 +2315,7 @@ func TestGenerateAction(t *testing.T) {
 					// The shared spec states totalUsage only once every runtime
 					// sets it; TestGenerateTotalUsage covers it here.
 					cmpopts.IgnoreFields(ModelResponse{}, "LatencyMs", "TotalUsage", "formatHandler"),
+					cmpopts.IgnoreFields(Message{}, "Model"),
 					cmpopts.IgnoreFields(GenerationUsage{}, "InputCharacters", "OutputCharacters"),
 					cmpopts.IgnoreFields(ToolDefinition{}, "Metadata"),
 				}); diff != "" {
@@ -2371,6 +2332,7 @@ func TestGenerateAction(t *testing.T) {
 					// The shared spec states totalUsage only once every runtime
 					// sets it; TestGenerateTotalUsage covers it here.
 					cmpopts.IgnoreFields(ModelResponse{}, "LatencyMs", "TotalUsage", "formatHandler"),
+					cmpopts.IgnoreFields(Message{}, "Model"),
 					cmpopts.IgnoreFields(GenerationUsage{}, "InputCharacters", "OutputCharacters"),
 					cmpopts.IgnoreFields(ToolDefinition{}, "Metadata"),
 				}); diff != "" {

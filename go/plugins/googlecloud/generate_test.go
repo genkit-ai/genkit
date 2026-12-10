@@ -5,8 +5,10 @@ package googlecloud
 
 import (
 	"context"
+	"encoding/base64"
 	"testing"
 
+	genkit "github.com/genkit-ai/genkit-go/v2"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -617,4 +619,16 @@ func verifyHistogramMetricValue(t *testing.T, metric *metricdata.Metrics, expect
 	}
 
 	t.Errorf("Expected metric to be a Histogram[int64] or Histogram[float64], got %T", metric.Data)
+}
+
+func TestToPartLogMedia_ConsistentHash(t *testing.T) {
+	raw := []byte("hello image bytes")
+	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
+
+	g := NewGenerateTelemetry()
+	fromBytes := g.toPartLogMedia(genkit.NewMediaBytesPart("image/png", raw))
+	fromURL := g.toPartLogMedia(genkit.NewMediaPart("image/png", dataURL))
+	if fromBytes != fromURL {
+		t.Errorf("toPartLogMedia mismatch:\n bytes: %s\n   url: %s", fromBytes, fromURL)
+	}
 }

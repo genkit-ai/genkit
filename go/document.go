@@ -17,6 +17,7 @@
 package genkit
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -41,25 +42,279 @@ type Document struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
+// Message represents the contents of a model message in a conversation.
+type Message struct {
+	// Content holds the message parts (text, media, tool calls, etc.).
+	Content []*Part `json:"content,omitempty"`
+	// Metadata contains arbitrary key-value data associated with this message.
+	Metadata map[string]any `json:"metadata,omitempty"`
+	// Role indicates which entity (system, user, model, or tool) generated this message.
+	Role Role `json:"role,omitempty"`
+	// Model is the full Genkit model name that produced this message (e.g.
+	// "googleai/gemini-4-neon"). The model wrapper stamps it on model responses
+	// so plugins can identify cross-provider history. Carried on the wire under
+	// Metadata["model"] for compatibility with the JS runtime.
+	Model string `json:"-"`
+}
+
+const metaMessageModel = "model"
+
+type messageWire struct {
+	Content  []*Part        `json:"content,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
+	Role     Role           `json:"role,omitempty"`
+}
+
+// MarshalJSON implements [json.Marshaler], folding [Message.Model] into wire
+// metadata under "model" for compatibility with the JS runtime.
+func (m *Message) MarshalJSON() ([]byte, error) {
+	if m == nil {
+		return []byte("null"), nil
+	}
+	meta := m.Metadata
+	if m.Model != "" {
+		meta = maps.Clone(m.Metadata)
+		if meta == nil {
+			meta = make(map[string]any, 1)
+		}
+		meta[metaMessageModel] = m.Model
+	}
+	return json.Marshal(messageWire{
+		Content:  m.Content,
+		Metadata: meta,
+		Role:     m.Role,
+	})
+}
+
+// UnmarshalJSON implements [json.Unmarshaler], lifting wire metadata["model"]
+// back onto [Message.Model].
+func (m *Message) UnmarshalJSON(b []byte) error {
+	var w messageWire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*m = Message{
+		Content:  w.Content,
+		Metadata: w.Metadata,
+		Role:     w.Role,
+	}
+	if model, ok := m.Metadata[metaMessageModel].(string); ok && model != "" {
+		m.Model = model
+		delete(m.Metadata, metaMessageModel)
+		if len(m.Metadata) == 0 {
+			m.Metadata = nil
+		}
+	}
+	return nil
+}
+
+// Clone returns a shallow copy of the Message with its own Content slice
+// and Metadata map. Callers can replace parts or add metadata keys without
+// mutating the original.
+func (m *Message) Clone() *Message {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	cp.Content = slices.Clone(m.Content)
+	cp.Metadata = maps.Clone(m.Metadata)
+	return &cp
+}
+
+// Media represents media content, either referenced by URL or carried inline
+// as raw bytes in Data. URL and Data are mutually exclusive.
+type Media struct {
+	// ContentType specifies the MIME type of the media. Inferred from a "data:"
+	// URL if not provided.
+	ContentType string `json:"contentType,omitempty"`
+	// URL is a remote URI (such as "https:" or "gs:") or a "data:" URI.
+	URL string `json:"url,omitempty"`
+	// Data holds inline raw media bytes. On the wire it marshals as a base64
+	// "data:" URL in URL.
+	Data []byte `json:"-"`
+}
+
+// IsInline reports whether m carries inline bytes (in Data or as a "data:" URL).
+func (m *Media) IsInline() bool {
+	return m != nil && (m.Data != nil || strings.HasPrefix(m.URL, "data:"))
+}
+
+// IsImage reports whether m represents an image.
+func (m *Media) IsImage() bool {
+	return m != nil && IsImageContentType(m.EffectiveContentType())
+}
+
+// IsVideo reports whether m represents a video.
+func (m *Media) IsVideo() bool {
+	return m != nil && IsVideoContentType(m.EffectiveContentType())
+}
+
+// IsAudio reports whether m represents an audio file.
+func (m *Media) IsAudio() bool {
+	return m != nil && IsAudioContentType(m.EffectiveContentType())
+}
+
+// EffectiveContentType returns m.ContentType when set, or the MIME type from
+// a "data:" URL header otherwise.
+func (m *Media) EffectiveContentType() string {
+	if m == nil {
+		return ""
+	}
+	if m.ContentType != "" {
+		return m.ContentType
+	}
+	if rest, ok := strings.CutPrefix(m.URL, "data:"); ok {
+		if header, _, ok := strings.Cut(rest, ","); ok {
+			ct, _ := strings.CutSuffix(header, ";base64")
+			return ct
+		}
+	}
+	return ""
+}
+
+// Bytes returns the content type and decoded bytes of inline media.
+// When Data is populated, it is returned directly without base64 decoding.
+// Otherwise URL must be a "data:" URL, with m.ContentType taking precedence
+// over the URL's media type.
+func (m *Media) Bytes() (contentType string, data []byte, err error) {
+	if m == nil {
+		return "", nil, errors.New("media is nil")
+	}
+	if m.Data != nil {
+		return m.ContentType, m.Data, nil
+	}
+	ct, data, err := ParseDataURL(m.URL)
+	if err != nil {
+		return "", nil, err
+	}
+	if m.ContentType != "" {
+		ct = m.ContentType
+	}
+	return ct, data, nil
+}
+
+// DataURL returns m.URL if set, or encodes m.Data as a base64 "data:" URL.
+func (m *Media) DataURL() string {
+	if m == nil {
+		return ""
+	}
+	if m.Data != nil {
+		return "data:" + m.ContentType + ";base64," + base64.StdEncoding.EncodeToString(m.Data)
+	}
+	return m.URL
+}
+
+// A ToolRequest is a message from the model to the client that it should run a
+// specific tool and pass a ToolResponse to the model on the next chat request it makes.
+// Any client ToolRequest corresponds to a ToolDefinition previously sent by the client.
+// When ProviderExecuted is true, the model provider ran the tool server-side and
+// this request is recorded for conversation history and observability.
+type ToolRequest struct {
+	// Input is a JSON object containing the input parameters for the tool.
+	// For example: map[string]any{"country":"USA", "president":3}.
+	Input any `json:"input,omitempty"`
+	// Name is the name of the tool to call.
+	Name string `json:"name,omitempty"`
+	// Partial indicates whether this is a partial streaming chunk.
+	Partial bool `json:"partial,omitempty"`
+	// Ref is the call ID or reference for this specific request.
+	Ref string `json:"ref,omitempty"`
+	// ProviderExecuted reports whether the model provider executed this tool
+	// server-side (e.g. web search, code execution). Carried on the wire in
+	// Part.Metadata under "providerExecuted".
+	ProviderExecuted bool `json:"-"`
+	// Interrupt is the interrupt state when this tool request paused execution.
+	// Carried on the wire in Part.Metadata for compatibility with the JS runtime.
+	Interrupt *ToolInterrupt `json:"-"`
+	// Restart is the restart state when this tool request resumes an interrupted
+	// call. Carried on the wire in Part.Metadata for compatibility with the JS runtime.
+	Restart *ToolRestart `json:"-"`
+}
+
+// IsPartial reports whether r is a partial streaming chunk.
+func (r *ToolRequest) IsPartial() bool {
+	return r != nil && r.Partial
+}
+
+// IsProviderExecuted reports whether the model provider executed this tool
+// server-side rather than locally by Genkit.
+func (r *ToolRequest) IsProviderExecuted() bool {
+	return r != nil && r.ProviderExecuted
+}
+
+// IsInterrupt reports whether r has an interrupt awaiting resolution.
+// Resolved interrupts are kept on the request (see [ToolInterrupt.Resolved])
+// but no longer count.
+func (r *ToolRequest) IsInterrupt() bool {
+	return r != nil && r.Interrupt != nil && !r.Interrupt.Resolved
+}
+
+// IsRestart reports whether r restarts an interrupted tool call.
+func (r *ToolRequest) IsRestart() bool {
+	return r != nil && r.Restart != nil
+}
+
+// A ToolResponse is a message containing the results of running a specific tool
+// on the arguments passed in a ToolRequest.
+type ToolResponse struct {
+	// Content holds additional message parts that provide context or details about the tool response.
+	Content []*Part `json:"content,omitempty"`
+	// Name is the name of the tool that was executed.
+	Name string `json:"name,omitempty"`
+	// Output is a JSON object describing the results of running the tool.
+	// For example: map[string]any{"name":"Thomas Jefferson", "born":1743}.
+	Output any `json:"output,omitempty"`
+	// Ref is the call ID or reference matching the original request.
+	Ref string `json:"ref,omitempty"`
+	// Error reports whether this response answers the call with a tool error
+	// rather than a result. Carried on the wire in Part.Metadata under "isError".
+	Error bool `json:"-"`
+	// Partial reports whether this response is a partial progress update streamed
+	// during tool execution. Carried on the wire in Part.Metadata under "partial".
+	Partial bool `json:"-"`
+	// ProviderExecuted reports whether this response came from a server-side tool
+	// executed by the model provider. Carried on the wire in Part.Metadata under
+	// "providerExecuted".
+	ProviderExecuted bool `json:"-"`
+}
+
+// IsError reports whether r answers the tool call with an error the model can
+// act on, rather than a result.
+func (r *ToolResponse) IsError() bool {
+	return r != nil && r.Error
+}
+
+// IsPartial reports whether r is a partial progress update streamed during
+// tool execution.
+func (r *ToolResponse) IsPartial() bool {
+	return r != nil && r.Partial
+}
+
+// IsProviderExecuted reports whether r came from a server-side tool executed
+// by the model provider.
+func (r *ToolResponse) IsProviderExecuted() bool {
+	return r != nil && r.ProviderExecuted
+}
+
 // A Part is one piece of content in a [Message] or [Document]: text, media,
-// structured data, a tool request or response, reasoning, a resource
+// structured data, reasoning, a tool request or response, a resource
 // reference, or custom plugin data. Use the New*Part constructors to build one.
 type Part struct {
 	Kind         PartKind       `json:"kind,omitempty"`
-	ContentType  string         `json:"contentType,omitempty"`  // MIME type for PartMedia, PartText, or PartReasoning
-	Text         string         `json:"text,omitempty"`         // text content, or media URL / data: URL for PartMedia
+	Text         string         `json:"text,omitempty"`         // payload for PartText
+	Media        *Media         `json:"media,omitempty"`        // payload for PartMedia
 	Data         any            `json:"data,omitempty"`         // payload for PartData
+	Reasoning    string         `json:"reasoning,omitempty"`    // payload for PartReasoning
+	Signature    string         `json:"-"`                      // opaque provider thought signature (wire-folded to Metadata["signature"])
 	ToolRequest  *ToolRequest   `json:"toolRequest,omitempty"`  // payload for PartToolRequest
 	ToolResponse *ToolResponse  `json:"toolResponse,omitempty"` // payload for PartToolResponse
 	Resource     *ResourcePart  `json:"resource,omitempty"`     // payload for PartResource
 	Custom       map[string]any `json:"custom,omitempty"`       // payload for PartCustom
-	Interrupt    *ToolInterrupt `json:"-"`                      // interrupt state for PartToolRequest
-	Restart      *ToolRestart   `json:"-"`                      // restart state for PartToolRequest
 	Metadata     map[string]any `json:"metadata,omitempty"`     // arbitrary metadata for any kind
 }
 
-// ToolInterrupt is the interrupt state of a tool request [Part]. A non-nil
-// Interrupt on a tool request part means the tool paused execution and returned
+// ToolInterrupt is the interrupt state of a [ToolRequest]. A non-nil
+// Interrupt on a tool request means the tool paused execution and returned
 // control to the caller; the caller resolves it through the tool, with
 // [ResumableTool.Interrupted], or on the part, with
 // [Part.ToToolRestart] and [Part.ToToolResponse].
@@ -68,12 +323,10 @@ type Part struct {
 // "resolvedInterrupt" once resolved, plus "interruptedBy" when a hook raised
 // it) for compatibility with the JS runtime;
 // marshaling folds it in and unmarshaling lifts it back out. In process the
-// state lives on [Part.Interrupt] alone: the generate loop and unmarshaling
+// state lives on [ToolRequest.Interrupt] alone: the generate loop and unmarshaling
 // set the field and leave the metadata map to user and plugin metadata, so
-// the key is not on Metadata in process. A part assembled with the key
-// instead of the field reads as the same state through [Part.IsInterrupt],
-// [InterruptAs] and [ResumableTool.Interrupted], while its field
-// stays nil, so read the state through those rather than through the field.
+// the key is not on Metadata in process. Read the active state with
+// [ToolRequest.IsInterrupt], [InterruptAs], or [ResumableTool.Interrupted].
 type ToolInterrupt struct {
 	// Data is the payload the tool interrupted with, e.g. the question it
 	// needs answered. It must serialize to a JSON object (a struct or a map);
@@ -100,14 +353,13 @@ type ToolInterrupt struct {
 	ReleasedBy []string
 }
 
-// ToolRestart marks a tool request [Part] as a restart of an interrupted call,
+// ToolRestart marks a [ToolRequest] as a restart of an interrupted call,
 // carrying the data the caller sends back to the tool when it re-executes.
 //
 // On the wire it is carried in the part's metadata map (under "resumed" and
 // "replacedInput") for compatibility with the JS runtime; marshaling folds it
-// in and unmarshaling lifts it back out. As with [ToolInterrupt], a part
-// assembled with the keys reads as the same state through [Part.IsRestart]
-// and the generate loop while its [Part.Restart] field stays nil.
+// in and unmarshaling lifts it back out. Read the state with
+// [ToolRequest.IsRestart].
 type ToolRestart struct {
 	// Resume is the payload delivered to the tool function's resume parameter,
 	// e.g. the user's answer to the question the tool interrupted with. It must
@@ -125,16 +377,12 @@ type ToolRestart struct {
 	OriginalInput any
 }
 
-// Clone returns a shallow copy of the Part with its own Metadata and Custom
-// maps and its own Interrupt and Restart state. Callers can add or remove map
-// keys or flip interrupt state without mutating the original. When Data, or a
-// payload of the interrupt or restart state, holds a map[string]any or []any
-// (the common cases for data parts, e.g. A2UI envelopes, and for every payload
-// that crossed the wire), the top-level container is cloned too so callers can
-// mutate its keys/elements without disturbing the original; nested values are
-// still shared by reference. Cloning both shapes (rather than only maps) keeps
-// the isolation guarantee independent of whether a payload is an object or an
-// array.
+// Clone returns a copy of the Part with its own Metadata and Custom maps,
+// Media, ToolRequest (including Interrupt and Restart), ToolResponse, and
+// Resource structs. When Data, or a payload of the interrupt or restart state,
+// holds a map[string]any or []any, the top-level container is cloned too so
+// callers can mutate its keys/elements without disturbing the original; nested
+// values are still shared by reference.
 func (p *Part) Clone() *Part {
 	if p == nil {
 		return nil
@@ -143,17 +391,37 @@ func (p *Part) Clone() *Part {
 	cp.Custom = maps.Clone(p.Custom)
 	cp.Metadata = maps.Clone(p.Metadata)
 	cp.Data = cloneContainer(p.Data)
-	if p.Interrupt != nil {
-		i := *p.Interrupt
-		i.Data = cloneContainer(i.Data)
-		i.ReleasedBy = slices.Clone(i.ReleasedBy)
-		cp.Interrupt = &i
+	if p.Media != nil {
+		m := *p.Media
+		if p.Media.Data != nil {
+			m.Data = slices.Clone(p.Media.Data)
+		}
+		cp.Media = &m
 	}
-	if p.Restart != nil {
-		r := *p.Restart
-		r.Resume = cloneContainer(r.Resume)
-		r.OriginalInput = cloneContainer(r.OriginalInput)
-		cp.Restart = &r
+	if p.ToolRequest != nil {
+		tr := *p.ToolRequest
+		if tr.Interrupt != nil {
+			i := *tr.Interrupt
+			i.Data = cloneContainer(i.Data)
+			i.ReleasedBy = slices.Clone(i.ReleasedBy)
+			tr.Interrupt = &i
+		}
+		if tr.Restart != nil {
+			r := *tr.Restart
+			r.Resume = cloneContainer(r.Resume)
+			r.OriginalInput = cloneContainer(r.OriginalInput)
+			tr.Restart = &r
+		}
+		cp.ToolRequest = &tr
+	}
+	if p.ToolResponse != nil {
+		tr := *p.ToolResponse
+		tr.Content = slices.Clone(tr.Content)
+		cp.ToolResponse = &tr
+	}
+	if p.Resource != nil {
+		r := *p.Resource
+		cp.Resource = &r
 	}
 	return &cp
 }
@@ -169,19 +437,6 @@ func cloneContainer(v any) any {
 		return slices.Clone(d)
 	}
 	return v
-}
-
-// Clone returns a shallow copy of the Message with its own Content slice
-// and Metadata map. Callers can replace parts or add metadata keys without
-// mutating the original.
-func (m *Message) Clone() *Message {
-	if m == nil {
-		return nil
-	}
-	cp := *m
-	cp.Content = slices.Clone(m.Content)
-	cp.Metadata = maps.Clone(m.Metadata)
-	return &cp
 }
 
 // PartKind is what a [Part] carries: text, media, a tool request, and so on.
@@ -221,20 +476,23 @@ func (k PartKind) String() string {
 	return "unknown"
 }
 
-// NewTextPart returns a Part containing text.
+// NewTextPart returns a Part containing plain text.
 func NewTextPart(text string) *Part {
-	return &Part{Kind: PartText, ContentType: "plain/text", Text: text}
+	return &Part{Kind: PartText, Text: text}
 }
 
-// NewJSONPart returns a Part containing JSON.
-func NewJSONPart(text string) *Part {
-	return &Part{Kind: PartText, ContentType: "application/json", Text: text}
+// NewMediaPart returns a Part containing media referenced by a URL or "data:"
+// URI described by contentType. For raw binary bytes, prefer [NewMediaBytesPart].
+func NewMediaPart(contentType, url string) *Part {
+	return &Part{Kind: PartMedia, Media: &Media{ContentType: contentType, URL: url}}
 }
 
-// NewMediaPart returns a Part containing media content (a URL or "data:" URL)
-// described by mimeType.
-func NewMediaPart(mimeType, contents string) *Part {
-	return &Part{Kind: PartMedia, ContentType: mimeType, Text: contents}
+// NewMediaBytesPart returns a Part containing inline raw media bytes described
+// by contentType.
+func NewMediaBytesPart(contentType string, data []byte) *Part {
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	return &Part{Kind: PartMedia, Media: &Media{ContentType: contentType, Data: cp}}
 }
 
 // NewDataPart returns a Part containing arbitrary structured data. The value is
@@ -276,20 +534,13 @@ func NewCustomPart(customData map[string]any) *Part {
 }
 
 // NewReasoningPart returns a Part containing reasoning text and an optional
-// provider signature.
-func NewReasoningPart(text string, signature []byte) *Part {
-	p := &Part{
-		Kind:        PartReasoning,
-		ContentType: "plain/text",
-		Text:        text,
+// opaque provider signature.
+func NewReasoningPart(text, signature string) *Part {
+	return &Part{
+		Kind:      PartReasoning,
+		Reasoning: text,
+		Signature: signature,
 	}
-	if len(signature) > 0 {
-		// Cloned because the part outlives the call: [Part.Clone] copies the
-		// metadata map but not the bytes under it, so a caller reusing a
-		// buffer across chunks would mutate signatures already handed off.
-		p.Metadata = map[string]any{"signature": slices.Clone(signature)}
-	}
-	return p
 }
 
 // NewResourcePart returns a Part containing a resource reference.
@@ -314,10 +565,7 @@ func (p *Part) IsData() bool {
 
 // DataString returns a data part's payload as a string: the string as-is if
 // Data already holds one (e.g. a "data:" URI), otherwise its JSON encoding.
-// Provider converters read a data part's payload through it, so a structured Data value (a
-// map/slice, as [NewDataPart] and the A2UI middleware now produce) yields the
-// same answer everywhere instead of failing one converter and silently
-// dropping in another. Returns "" for a nil Part or nil Data.
+// Returns "" for a nil Part or nil Data.
 func (p *Part) DataString() string {
 	if p == nil || p.Data == nil {
 		return ""
@@ -342,42 +590,54 @@ func (p *Part) IsToolResponse() bool {
 	return p != nil && p.Kind == PartToolResponse
 }
 
-// IsInterrupt reports whether the [Part] contains a tool request whose
-// interrupt is awaiting resolution. Resolved interrupts are kept on the part
-// (see [ToolInterrupt.Resolved]) but no longer count.
-func (p *Part) IsInterrupt() bool {
+// isProviderExecuted reports whether the [Part] is a tool request or response
+// executed server-side by the model provider rather than locally by Genkit.
+func (p *Part) isProviderExecuted() bool {
+	if p == nil {
+		return false
+	}
+	if p.IsToolRequest() {
+		return p.ToolRequest.IsProviderExecuted() ||
+			(p.Metadata != nil && p.Metadata[metaProviderExecuted] == true)
+	}
+	if p.IsToolResponse() {
+		return p.ToolResponse.IsProviderExecuted() ||
+			(p.Metadata != nil && p.Metadata[metaProviderExecuted] == true)
+	}
+	return false
+}
+
+// isClientToolRequest reports whether p is a tool request that Genkit (or its
+// caller) must execute, excluding server-side provider-executed tool calls.
+func (p *Part) isClientToolRequest() bool {
+	return p.IsToolRequest() && !p.isProviderExecuted()
+}
+
+// isInterrupt reports whether p contains a tool request whose interrupt is
+// awaiting resolution, including hand-assembled wire metadata keys.
+func (p *Part) isInterrupt() bool {
 	it := p.interruptState()
 	return it != nil && !it.Resolved
 }
 
-// IsRestart reports whether the [Part] contains a tool request that restarts an
-// interrupted call.
-func (p *Part) IsRestart() bool {
+// isRestart reports whether p contains a tool request that restarts an
+// interrupted call, including hand-assembled wire metadata keys.
+func (p *Part) isRestart() bool {
 	return p.restartState() != nil
-}
-
-// IsPartial reports whether the [Part] contains a partial tool response
-// streamed during tool execution (e.g., a progress update).
-func (p *Part) IsPartial() bool {
-	return p != nil && p.IsToolResponse() && p.Metadata != nil && p.Metadata["partial"] == true
-}
-
-// IsToolError reports whether the [Part] is a tool response that answers the
-// call with an error the model can act on, rather than a result. Its output
-// is {"error": message} and its metadata carries {"isError": true}, the name
-// MCP uses. Model plugins whose API marks such results (for example
-// Anthropic's is_error) read this.
-func (p *Part) IsToolError() bool {
-	return p != nil && p.IsToolResponse() && p.Metadata != nil && p.Metadata["isError"] == true
 }
 
 // NewPartialToolResponsePart returns a [Part] containing a partial tool response.
 // Partial tool responses are streamed during tool execution for client-side
 // display (e.g., progress indicators) and are not included in conversation history.
 func NewPartialToolResponsePart(r *ToolResponse) *Part {
-	p := NewToolResponsePart(r)
-	p.Metadata = map[string]any{"partial": true}
-	return p
+	if r == nil {
+		r = &ToolResponse{Partial: true}
+	} else {
+		cp := *r
+		cp.Partial = true
+		r = &cp
+	}
+	return NewToolResponsePart(r)
 }
 
 // IsCustom reports whether the [Part] contains custom plugin-specific data.
@@ -396,30 +656,6 @@ func (p *Part) IsReasoning() bool {
 // that holds this part, or the model loses the format directive.
 func (p *Part) IsOutputInstructions() bool {
 	return p != nil && p.Metadata[partPurposeKey] == partPurposeOutput
-}
-
-// IsImage reports whether the [Part] contains an image.
-func (p *Part) IsImage() bool {
-	if p == nil || !p.IsMedia() {
-		return false
-	}
-	return IsImageContentType(p.ContentType) || strings.HasPrefix(p.Text, "data:image/")
-}
-
-// IsVideo reports whether the [Part] contains a video.
-func (p *Part) IsVideo() bool {
-	if p == nil || !p.IsMedia() {
-		return false
-	}
-	return IsVideoContentType(p.ContentType) || strings.HasPrefix(p.Text, "data:video/")
-}
-
-// IsAudio reports whether the [Part] contains an audio file.
-func (p *Part) IsAudio() bool {
-	if p == nil || !p.IsMedia() {
-		return false
-	}
-	return IsAudioContentType(p.ContentType) || strings.HasPrefix(p.Text, "data:audio/")
 }
 
 // IsResource reports whether the [Part] contains a resource reference.
@@ -444,11 +680,15 @@ func (p *Part) MarshalJSON() ([]byte, error) {
 		}
 		return json.Marshal(v)
 	case PartMedia:
+		var m *Media
+		if p.Media != nil {
+			m = &Media{
+				ContentType: p.Media.ContentType,
+				URL:         p.Media.DataURL(),
+			}
+		}
 		v := mediaPart{
-			Media: &Media{
-				ContentType: p.ContentType,
-				URL:         p.Text,
-			},
+			Media:    m,
 			Metadata: meta,
 		}
 		return json.Marshal(v)
@@ -484,7 +724,7 @@ func (p *Part) MarshalJSON() ([]byte, error) {
 		return json.Marshal(v)
 	case PartReasoning:
 		v := reasoningPart{
-			Reasoning: p.Text,
+			Reasoning: p.Reasoning,
 			Metadata:  meta,
 		}
 		return json.Marshal(v)
@@ -493,13 +733,20 @@ func (p *Part) MarshalJSON() ([]byte, error) {
 	}
 }
 
-// Metadata keys of the interrupt and resume wire contract, mirroring the JS
-// runtime so that messages cross runtimes intact. In memory this state lives
-// on the typed [Part] fields Interrupt and Restart: marshaling folds it into
-// these keys and unmarshaling lifts it back out, and a tool request part
-// hand-assembled with the keys instead of the fields reads as the same state
-// through [Part.interruptState] and [Part.restartState].
+// Metadata keys of the wire contract, mirroring the JS runtime so that messages
+// cross runtimes intact. In memory this state lives on typed fields on [Part],
+// [ToolRequest], and [ToolResponse]; marshaling folds it into these keys and
+// unmarshaling lifts it back out.
 const (
+	// metaSignature carries [Part.Signature] on the wire.
+	metaSignature = "signature"
+	// metaProviderExecuted marks a tool request or response executed server-side
+	// by the model provider.
+	metaProviderExecuted = "providerExecuted"
+	// metaIsError marks a tool response that answers the call with a tool error.
+	metaIsError = "isError"
+	// metaPartial marks a streamed partial tool response.
+	metaPartial = "partial"
 	// metaInterrupt marks a tool request part as interrupted. Holds the
 	// interrupt data object, or true for a bare interrupt.
 	metaInterrupt = "interrupt"
@@ -515,56 +762,78 @@ const (
 	metaReplacedInput = "replacedInput"
 	// metaInterruptedBy names, on an interrupted tool request part, the
 	// WrapTool hook that raised the interrupt (ToolInterrupt.RaisedBy);
-	// absent when the tool itself did. A Go-only key: the JS runtime has no
-	// tool hooks and carries it through untouched.
+	// absent when the tool itself did.
 	metaInterruptedBy = "interruptedBy"
 	// metaReleasedBy lists, on an interrupted tool request part, the WrapTool
 	// hooks that let the call through before it interrupted
-	// (ToolInterrupt.ReleasedBy). A Go-only key, like metaInterruptedBy.
+	// (ToolInterrupt.ReleasedBy).
 	metaReleasedBy = "releasedBy"
 	// metaInterruptResponse marks a caller-provided tool response part that
 	// resolves an interrupt in place of re-executing the tool.
 	metaInterruptResponse = "interruptResponse"
 )
 
-// wireMetadata returns the metadata map to serialize for the Part, folding the
-// typed Interrupt and Restart fields into the wire keys. The Part's own
-// Metadata map is never mutated.
+// wireMetadata returns the metadata map to serialize for the Part, folding
+// typed Go-only fields into the wire keys. The Part's own Metadata map is
+// never mutated.
 func (p *Part) wireMetadata() map[string]any {
-	if p.Interrupt == nil && p.Restart == nil {
+	tr := p.ToolRequest
+	resp := p.ToolResponse
+	hasReqState := tr != nil && (tr.Interrupt != nil || tr.Restart != nil || tr.ProviderExecuted)
+	hasRespState := resp != nil && (resp.Error || resp.Partial || resp.ProviderExecuted)
+	if p.Signature == "" && !hasReqState && !hasRespState {
 		return p.Metadata
 	}
 	m := maps.Clone(p.Metadata)
 	if m == nil {
 		m = make(map[string]any, 2)
 	}
-	if it := p.Interrupt; it != nil {
-		// The typed state is authoritative: a stale key of the other
-		// resolution state, left by a part assembled with the keys and then
-		// resolved on the field, would otherwise read back as the state.
-		key, stale := metaInterrupt, metaResolvedInterrupt
-		if it.Resolved {
-			key, stale = stale, key
+	if p.Signature != "" {
+		m[metaSignature] = p.Signature
+	}
+	if tr != nil {
+		if tr.ProviderExecuted {
+			m[metaProviderExecuted] = true
 		}
-		m[key] = orTrue(it.Data)
-		delete(m, stale)
-		if it.RaisedBy != "" {
-			m[metaInterruptedBy] = it.RaisedBy
-		} else {
-			delete(m, metaInterruptedBy)
+		if it := tr.Interrupt; it != nil {
+			// The typed state is authoritative: a stale key of the other
+			// resolution state, left by a part assembled with the keys and then
+			// resolved on the field, would otherwise read back as the state.
+			key, stale := metaInterrupt, metaResolvedInterrupt
+			if it.Resolved {
+				key, stale = stale, key
+			}
+			m[key] = orTrue(it.Data)
+			delete(m, stale)
+			if it.RaisedBy != "" {
+				m[metaInterruptedBy] = it.RaisedBy
+			} else {
+				delete(m, metaInterruptedBy)
+			}
+			if len(it.ReleasedBy) > 0 {
+				m[metaReleasedBy] = it.ReleasedBy
+			} else {
+				delete(m, metaReleasedBy)
+			}
 		}
-		if len(it.ReleasedBy) > 0 {
-			m[metaReleasedBy] = it.ReleasedBy
-		} else {
-			delete(m, metaReleasedBy)
+		if rs := tr.Restart; rs != nil {
+			m[metaResumed] = orTrue(rs.Resume)
+			if rs.OriginalInput != nil {
+				m[metaReplacedInput] = rs.OriginalInput
+			} else {
+				delete(m, metaReplacedInput)
+			}
 		}
 	}
-	if rs := p.Restart; rs != nil {
-		m[metaResumed] = orTrue(rs.Resume)
-		if rs.OriginalInput != nil {
-			m[metaReplacedInput] = rs.OriginalInput
-		} else {
-			delete(m, metaReplacedInput)
+	if resp != nil {
+		if resp.Error {
+			m[metaIsError] = true
+		}
+		if resp.Partial {
+			m[metaPartial] = true
+		}
+		if resp.ProviderExecuted {
+			m[metaProviderExecuted] = true
 		}
 	}
 	return m
@@ -584,9 +853,7 @@ func orTrue(v any) any {
 // wirePayload decodes a wire marker written by orTrue, the way the JS runtime
 // reads these keys, by truthiness: an absent key, null, false, "" and 0 mean
 // no state, true means state with no payload, and any other value is the
-// payload itself. A part that carries "interrupt": null therefore reads as a plain
-// tool request, not as a bare interrupt. Zero is zero of any numeric type, so
-// a Go int 0 in a hand-built map reads the same as a decoded JSON 0.
+// payload itself.
 func wirePayload(v any) (payload any, set bool) {
 	switch b := v.(type) {
 	case nil:
@@ -633,17 +900,14 @@ func wireStrings(v any) []string {
 }
 
 // interruptState returns the interrupt state of a tool request part: the
-// typed field, or the state a part hand-assembled with the wire keys
-// describes. Every reader of interrupt state goes through it, so such a part
-// behaves like one built by the loop, without being copied or mutated. Nil
-// for any other part, and for a tool request part with no [ToolRequest]: it
-// names no tool, so no verb could act on it, and [Part.Validate] reports it.
+// typed field on [ToolRequest.Interrupt], or the state a part hand-assembled
+// with the wire keys describes.
 func (p *Part) interruptState() *ToolInterrupt {
 	if !p.IsToolRequest() || p.ToolRequest == nil {
 		return nil
 	}
-	if p.Interrupt != nil {
-		return p.Interrupt
+	if p.ToolRequest.Interrupt != nil {
+		return p.ToolRequest.Interrupt
 	}
 	raisedBy, _ := p.Metadata[metaInterruptedBy].(string)
 	releasedBy := wireStrings(p.Metadata[metaReleasedBy])
@@ -656,17 +920,13 @@ func (p *Part) interruptState() *ToolInterrupt {
 	return nil
 }
 
-// restartState is [Part.interruptState] for the restart state. A part marked
-// "resumed": false is not a restart, even with a "replacedInput" key beside
-// it: the tool re-executes on the input the part carries, without a resume
-// payload, as it would for a request the model made afresh. The JS runtime
-// runs such a part the same way.
+// restartState is [Part.interruptState] for the restart state.
 func (p *Part) restartState() *ToolRestart {
 	if !p.IsToolRequest() || p.ToolRequest == nil {
 		return nil
 	}
-	if p.Restart != nil {
-		return p.Restart
+	if p.ToolRequest.Restart != nil {
+		return p.ToolRequest.Restart
 	}
 	resume, resumed := wirePayload(p.Metadata[metaResumed])
 	if !resumed {
@@ -675,22 +935,60 @@ func (p *Part) restartState() *ToolRestart {
 	return &ToolRestart{Resume: resume, OriginalInput: p.Metadata[metaReplacedInput]}
 }
 
-// liftWireMetadata moves the interrupt and restart state a tool request part
-// carries in its wire keys onto the typed fields, leaving the map to user and
-// plugin metadata. Typed state already present is kept.
+// liftWireMetadata moves wire-contract keys carried in Metadata onto the typed
+// fields of p, leaving Metadata for user and plugin metadata. Typed state
+// already present is kept.
 func (p *Part) liftWireMetadata() {
-	if !p.IsToolRequest() || p.Metadata == nil {
+	if p == nil || p.Metadata == nil {
 		return
 	}
-	p.Interrupt = p.interruptState()
-	p.Restart = p.restartState()
-	p.Metadata = stripWireKeys(p.Metadata)
+	if p.Signature == "" {
+		switch sig := p.Metadata[metaSignature].(type) {
+		case string:
+			p.Signature = sig
+		case []byte:
+			if len(sig) > 0 {
+				p.Signature = base64.StdEncoding.EncodeToString(sig)
+			}
+		}
+	}
+	delete(p.Metadata, metaSignature)
+
+	if p.IsToolRequest() && p.ToolRequest != nil {
+		p.ToolRequest.Interrupt = p.interruptState()
+		p.ToolRequest.Restart = p.restartState()
+		if !p.ToolRequest.ProviderExecuted && p.Metadata[metaProviderExecuted] == true {
+			p.ToolRequest.ProviderExecuted = true
+		}
+		p.Metadata = stripWireKeys(p.Metadata)
+		return
+	}
+	if p.IsToolResponse() && p.ToolResponse != nil {
+		if !p.ToolResponse.Error && p.Metadata[metaIsError] == true {
+			p.ToolResponse.Error = true
+		}
+		if !p.ToolResponse.Partial && p.Metadata[metaPartial] == true {
+			p.ToolResponse.Partial = true
+		}
+		if !p.ToolResponse.ProviderExecuted && p.Metadata[metaProviderExecuted] == true {
+			p.ToolResponse.ProviderExecuted = true
+		}
+		delete(p.Metadata, metaIsError)
+		delete(p.Metadata, metaPartial)
+		delete(p.Metadata, metaProviderExecuted)
+	}
+	if len(p.Metadata) == 0 {
+		p.Metadata = nil
+	}
 }
 
-// stripWireKeys deletes the wire keys from m in place and returns m, or nil
-// when nothing is left.
+// stripWireKeys deletes the tool-request wire keys from m in place and returns
+// m, or nil when nothing is left.
 func stripWireKeys(m map[string]any) map[string]any {
-	for _, key := range [...]string{metaInterrupt, metaResolvedInterrupt, metaInterruptedBy, metaReleasedBy, metaResumed, metaReplacedInput} {
+	for _, key := range [...]string{
+		metaInterrupt, metaResolvedInterrupt, metaInterruptedBy,
+		metaReleasedBy, metaResumed, metaReplacedInput, metaProviderExecuted,
+	} {
 		delete(m, key)
 	}
 	if len(m) == 0 {
@@ -710,11 +1008,7 @@ func (p *Part) typedClone() *Part {
 
 // Validate checks that the Part's fields are consistent with its Kind: that the
 // kind's own payload field is set and that no field belonging to another kind
-// is set (e.g. no ToolResponse on a tool request part, no Interrupt on a text
-// part). It reports the first inconsistency found.
-//
-// A restart part may still carry the interrupt it resolves: that is the shape
-// the JS runtime's restartTool builds, and the restart supersedes it.
+// is set. It reports the first inconsistency found.
 func (p *Part) Validate() error {
 	if p == nil {
 		return status.Errorf(ErrInvalidPart, "part is nil")
@@ -727,17 +1021,15 @@ func (p *Part) Validate() error {
 		set     bool
 		validOn bool
 	}{
-		// Text parts carry a content type too ("plain/text", "application/json"),
-		// so ContentType is valid on every kind that has text or media.
-		{"Text", p.Text != "", p.Kind == PartText || p.Kind == PartMedia || p.Kind == PartReasoning},
-		{"ContentType", p.ContentType != "", p.Kind == PartText || p.Kind == PartMedia || p.Kind == PartReasoning},
+		{"Text", p.Text != "", p.Kind == PartText},
+		{"Media", p.Media != nil, p.Kind == PartMedia},
 		{"Data", p.Data != nil, p.Kind == PartData},
+		{"Reasoning", p.Reasoning != "", p.Kind == PartReasoning},
+		{"Signature", p.Signature != "", p.Kind == PartReasoning || p.Kind == PartToolRequest || p.Kind == PartText || p.Kind == PartToolResponse || p.Kind == PartMedia},
 		{"ToolRequest", p.ToolRequest != nil, p.Kind == PartToolRequest},
 		{"ToolResponse", p.ToolResponse != nil, p.Kind == PartToolResponse},
 		{"Resource", p.Resource != nil, p.Kind == PartResource},
 		{"Custom", p.Custom != nil, p.Kind == PartCustom},
-		{"Interrupt", p.Interrupt != nil, p.Kind == PartToolRequest},
-		{"Restart", p.Restart != nil, p.Kind == PartToolRequest},
 	}
 	for _, f := range fields {
 		if f.set && !f.validOn {
@@ -748,6 +1040,7 @@ func (p *Part) Validate() error {
 		name string
 		set  bool
 	}{
+		PartMedia:        {"Media", p.Media != nil},
 		PartToolRequest:  {"ToolRequest", p.ToolRequest != nil},
 		PartToolResponse: {"ToolResponse", p.ToolResponse != nil},
 		PartResource:     {"Resource", p.Resource != nil},
@@ -755,6 +1048,9 @@ func (p *Part) Validate() error {
 	}
 	if r, ok := required[p.Kind]; ok && !r.set {
 		return status.Errorf(ErrInvalidPart, "field %s is required on a %s part", r.name, p.Kind)
+	}
+	if p.Kind == PartMedia && p.Media.URL != "" && p.Media.Data != nil {
+		return status.Errorf(ErrInvalidPart, "Media.URL and Media.Data cannot both be set")
 	}
 	return nil
 }
@@ -777,11 +1073,20 @@ type partSchema struct {
 // unmarshalPartFromSchema updates Part p based on the schema s. nullData
 // reports that s holds a null data payload that marks a data part.
 func (p *Part) unmarshalPartFromSchema(s partSchema, nullData bool) {
+	*p = Part{}
 	switch {
 	case s.Media != nil:
 		p.Kind = PartMedia
-		p.Text = s.Media.URL
-		p.ContentType = s.Media.ContentType
+		m := &Media{ContentType: s.Media.ContentType, URL: s.Media.URL}
+		if strings.HasPrefix(s.Media.URL, "data:") {
+			if ct, data, err := ParseDataURL(s.Media.URL); err == nil {
+				if data == nil {
+					data = []byte{}
+				}
+				m = &Media{ContentType: cmp.Or(s.Media.ContentType, ct), Data: data}
+			}
+		}
+		p.Media = m
 	case s.ToolRequest != nil:
 		p.Kind = PartToolRequest
 		p.ToolRequest = s.ToolRequest
@@ -796,8 +1101,7 @@ func (p *Part) unmarshalPartFromSchema(s partSchema, nullData bool) {
 		p.Custom = s.Custom
 	case s.Reasoning != nil:
 		p.Kind = PartReasoning
-		p.Text = *s.Reasoning
-		p.ContentType = "plain/text"
+		p.Reasoning = *s.Reasoning
 	case s.Data != nil || nullData:
 		p.Kind = PartData
 		p.Data = s.Data
@@ -805,12 +1109,8 @@ func (p *Part) unmarshalPartFromSchema(s partSchema, nullData bool) {
 		// Note: if part is completely empty, we use text by default.
 		p.Kind = PartText
 		p.Text = s.Text
-		p.ContentType = ""
 	}
 	p.Metadata = s.Metadata
-	// Lifting keeps typed state already on the part, so state left by an
-	// earlier decode into the same Part is cleared first.
-	p.Interrupt, p.Restart = nil, nil
 	p.liftWireMetadata()
 }
 
@@ -884,8 +1184,7 @@ func (p *Part) UnmarshalYAML(unmarshal func(any) error) error {
 // JSONSchemaAlias tells the JSON schema reflection code to use a different
 // type for the schema for this type. This is needed because the JSON
 // marshaling of Part uses a schema that matches the TypeScript code,
-// rather than the natural JSON marshaling. This matters because the
-// current JSON validation code works by marshaling the JSON.
+// rather than the natural JSON marshaling.
 func (Part) JSONSchemaAlias() any {
 	return partSchema{}
 }
@@ -919,13 +1218,10 @@ func IsAudioContentType(contentType string) bool {
 	return strings.HasPrefix(contentType, "audio/") || strings.HasPrefix(contentType, "data:audio/")
 }
 
-// ParseDataURL decodes a "data:" URL (RFC 2397), the form a media part
-// carries inline content in. It returns the URL's media type, with any
-// parameters (as in "text/plain;charset=utf-8"), and the decoded bytes. The
-// media type is empty when the URL names none. A URL of another scheme, such
-// as http or gs, is an error: the content is not in it.
-//
-//	contentType, data, err := genkit.ParseDataURL(part.Text)
+// ParseDataURL decodes a "data:" URL (RFC 2397). It returns the URL's media
+// type, with any parameters (as in "text/plain;charset=utf-8"), and the decoded
+// bytes. The media type is empty when the URL names none. A URL of another
+// scheme, such as http or gs, is an error.
 func ParseDataURL(url string) (contentType string, data []byte, err error) {
 	rest, ok := strings.CutPrefix(url, "data:")
 	if !ok {
@@ -949,49 +1245,28 @@ func ParseDataURL(url string) (contentType string, data []byte, err error) {
 	return meta, []byte(text), nil
 }
 
-// InlineData returns the content type and bytes of a media or data part
-// whose content is inline as a "data:" URL. The part's ContentType, when
-// set, takes precedence over the URL's media type. A part of another kind, or
-// one whose content is at a URL such as http or gs, is an error: a plugin
-// that can send such a URL checks for it first.
-//
-//	if strings.HasPrefix(p.Text, "data:") {
-//		contentType, data, err := p.InlineData()
-//		...
-//	}
+// InlineData returns the content type and bytes of a media part whose content
+// is inline (in [Media.Data] or as a "data:" [Media.URL]), or of a legacy data
+// part carrying a "data:" URL string. A remote URL such as http or gs is an
+// error.
 func (p *Part) InlineData() (contentType string, data []byte, err error) {
-	var src string
 	switch {
 	case p.IsMedia():
-		src = p.Text
+		return p.Media.Bytes()
 	case p.IsData():
-		src = p.DataString()
+		return ParseDataURL(p.DataString())
 	default:
 		return "", nil, errors.New("not a media or data part")
 	}
-	contentType, data, err = ParseDataURL(src)
-	if err != nil {
-		return "", nil, err
-	}
-	if p.ContentType != "" {
-		contentType = p.ContentType
-	}
-	return contentType, data, nil
 }
 
 // MergeAdjacentText merges each run of adjacent text parts, and each run of
 // adjacent reasoning parts, into one part. Plugins call it when they fold a
-// stream back into the final message: a stream arrives one delta at a time,
-// and a message with one part per delta splits the answer mid-sentence for
-// any reader of a single part.
+// stream back into the final message.
 //
-// Only bare parts merge. A part that carries metadata or custom data is a
-// boundary and stays as it is, so a per-part provider payload never joins or
-// moves to another part. Gemini, for one, ends a streamed text reply with an
-// empty text part that carries the thought signature; it stays a separate
-// part, which a middleware that rewrites text passes through untouched. Part
-// order is kept. The input parts are not modified, because the stream
-// callback has already handed them out.
+// Only bare parts merge. A part that carries a signature, metadata, or custom
+// data is a boundary and stays as it is, so a per-part provider payload never
+// joins or moves to another part.
 func MergeAdjacentText(parts []*Part) []*Part {
 	out := make([]*Part, 0, len(parts))
 	var b strings.Builder
@@ -1009,10 +1284,17 @@ func MergeAdjacentText(parts []*Part) []*Part {
 			continue
 		}
 		b.Reset()
-		for _, q := range parts[i:j] {
-			b.WriteString(q.Text)
+		if p.IsText() {
+			for _, q := range parts[i:j] {
+				b.WriteString(q.Text)
+			}
+			out = append(out, &Part{Kind: PartText, Text: b.String()})
+		} else {
+			for _, q := range parts[i:j] {
+				b.WriteString(q.Reasoning)
+			}
+			out = append(out, &Part{Kind: PartReasoning, Reasoning: b.String()})
 		}
-		out = append(out, &Part{Kind: p.Kind, ContentType: p.ContentType, Text: b.String()})
 		i = j
 	}
 	return out
@@ -1021,7 +1303,7 @@ func MergeAdjacentText(parts []*Part) []*Part {
 // mergeable reports whether p is a text or reasoning part with nothing on it
 // but its text.
 func mergeable(p *Part) bool {
-	return (p.IsText() || p.IsReasoning()) && len(p.Metadata) == 0 && p.Custom == nil
+	return (p.IsText() || p.IsReasoning()) && p.Signature == "" && len(p.Metadata) == 0 && p.Custom == nil
 }
 
 // NewModelRequest creates a new ModelRequest with provided config and

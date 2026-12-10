@@ -179,12 +179,12 @@ func TestConvertChatCompletionToModelResponseContentChunks(t *testing.T) {
 			if len(resp.Message.Content) != tc.wantParts {
 				t.Errorf("content = %#v, want %d parts", resp.Message.Content, tc.wantParts)
 			}
-			if got := string(metadataSignature(resp.Message.Content[0].Metadata)); got != tc.wantSignature {
+			if got := resp.Message.Content[0].Signature; got != tc.wantSignature {
 				t.Errorf("signature = %q, want %q", got, tc.wantSignature)
 			}
 			if name == "two thinking chunks" {
 				second := resp.Message.Content[1]
-				if !second.IsReasoning() || second.Text != "Second." || string(metadataSignature(second.Metadata)) != "sig-2" {
+				if !second.IsReasoning() || second.Reasoning != "Second." || second.Signature != "sig-2" {
 					t.Errorf("second part = %#v, want reasoning %q signed %q", second, "Second.", "sig-2")
 				}
 			}
@@ -213,20 +213,20 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		want     any
 	}{
 		"reasoning and text": {
-			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", nil), genkit.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", ""), genkit.NewTextPart("Final answer")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}},
 				map[string]any{"type": "text", "text": "Final answer"},
 			},
 		},
 		"reasoning alone": {
-			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", nil)},
+			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", "")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}},
 			},
 		},
 		"reasoning with a signature": {
-			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", []byte("sig-1")), genkit.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("Think carefully.", "sig-1"), genkit.NewTextPart("Final answer")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}, "signature": "sig-1"},
 				map[string]any{"type": "text", "text": "Final answer"},
@@ -235,9 +235,9 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		// History persisted as JSON carries the signature as base64.
 		"signature after a JSON round trip": {
 			parts: []*genkit.Part{{
-				Kind:     genkit.PartReasoning,
-				Text:     "Think carefully.",
-				Metadata: map[string]any{"signature": base64.StdEncoding.EncodeToString([]byte("sig-1"))},
+				Kind:      genkit.PartReasoning,
+				Reasoning: "Think carefully.",
+				Metadata:  map[string]any{"signature": base64.StdEncoding.EncodeToString([]byte("sig-1"))},
 			}},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Think carefully."}}, "signature": "sig-1"},
@@ -246,7 +246,7 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		// Each reasoning part goes back as its own thinking chunk, so each
 		// signature stays with the reasoning it signs.
 		"two reasoning parts": {
-			parts: []*genkit.Part{genkit.NewReasoningPart("First.", []byte("sig-1")), genkit.NewReasoningPart("Second.", []byte("sig-2")), genkit.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("First.", "sig-1"), genkit.NewReasoningPart("Second.", "sig-2"), genkit.NewTextPart("Final answer")},
 			want: []any{
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "First."}}, "signature": "sig-1"},
 				map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": "Second."}}, "signature": "sig-2"},
@@ -254,16 +254,16 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 			},
 		},
 		"empty reasoning": {
-			parts: []*genkit.Part{genkit.NewReasoningPart("", nil), genkit.NewTextPart("Final answer")},
+			parts: []*genkit.Part{genkit.NewReasoningPart("", ""), genkit.NewTextPart("Final answer")},
 			want:  "Final answer",
 		},
 		// Another model's reasoning in a mixed history, signed or not, stays
 		// out; the provider's own goes back.
 		"mixed history": {
 			parts: []*genkit.Part{
-				{Kind: genkit.PartReasoning, Text: "Gemini thought.", Metadata: map[string]any{"signature": []byte("gemini-sig"), reasoningSourceKey: "googleai"}},
-				genkit.NewReasoningPart("Claude thought.", []byte("claude-sig")),
-				mine(genkit.NewReasoningPart("Mistral thought.", []byte("sig-1"))),
+				{Kind: genkit.PartReasoning, Reasoning: "Gemini thought.", Signature: "gemini-sig", Metadata: map[string]any{reasoningSourceKey: "googleai"}},
+				genkit.NewReasoningPart("Claude thought.", "claude-sig"),
+				mine(genkit.NewReasoningPart("Mistral thought.", "sig-1")),
 				genkit.NewTextPart("Final answer"),
 			},
 			untagged: true,
@@ -275,7 +275,7 @@ func TestWithMessagesSendsThinkingChunks(t *testing.T) {
 		// Reasoning with no tag, such as history saved before parts were
 		// tagged, goes back as plain text.
 		"untagged reasoning": {
-			parts:    []*genkit.Part{genkit.NewReasoningPart("Think carefully.", []byte("sig-1")), genkit.NewTextPart("Final answer")},
+			parts:    []*genkit.Part{genkit.NewReasoningPart("Think carefully.", "sig-1"), genkit.NewTextPart("Final answer")},
 			untagged: true,
 			want:     "Final answer",
 		},
@@ -348,7 +348,7 @@ func TestGenerateStreamContentChunks(t *testing.T) {
 	if got := resp.Reasoning(); got != "Think carefully." {
 		t.Errorf("Reasoning() = %q, want %q", got, "Think carefully.")
 	}
-	if got := string(metadataSignature(resp.Message.Content[0].Metadata)); got != "sig-1" {
+	if got := resp.Message.Content[0].Signature; got != "sig-1" {
 		t.Errorf("final signature = %q, want the streamed %q", got, "sig-1")
 	}
 	if got := resp.Text(); got != "Hello there!" {
@@ -1009,7 +1009,7 @@ func TestWithMessagesPreservesReasoningContent(t *testing.T) {
 	g := newGen().WithMessages([]*genkit.Message{{
 		Role: genkit.RoleModel,
 		Content: []*genkit.Part{
-			genkit.NewReasoningPart("Think carefully.", nil),
+			genkit.NewReasoningPart("Think carefully.", ""),
 			genkit.NewTextPart("Final answer"),
 		},
 	}})
@@ -1118,7 +1118,7 @@ func TestWithMessagesSkipsNilMessagesAndParts(t *testing.T) {
 			Role: genkit.RoleModel,
 			Content: []*genkit.Part{
 				nil,
-				genkit.NewReasoningPart("Reasoning", nil),
+				genkit.NewReasoningPart("Reasoning", ""),
 				genkit.NewTextPart("Answer"),
 			},
 		},
@@ -1492,7 +1492,7 @@ func TestConcatenateContentSkipsNonTextParts(t *testing.T) {
 	parts := []*genkit.Part{
 		nil,
 		genkit.NewTextPart("visible"),
-		genkit.NewReasoningPart("thought", nil),
+		genkit.NewReasoningPart("thought", ""),
 		nil,
 		// Data and media parts carry their payload on Data (not Text) and must
 		// not contribute to concatenated text.

@@ -68,7 +68,7 @@ func TestElicitationInterrupts(t *testing.T) {
 	last := history[len(history)-1]
 	var part *genkit.Part
 	for _, p := range last.Content {
-		if p.IsInterrupt() {
+		if p.ToolRequest.IsInterrupt() {
 			part = p
 		}
 	}

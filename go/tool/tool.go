@@ -81,7 +81,7 @@ func Interrupt(ctx context.Context, data any) error {
 
 // Fail marks err as a result for the model rather than a failure of the tool
 // loop. The loop answers the tool call with {"error": err.Error()} (see
-// [genkit.Part.IsToolError]) and continues, so the model can correct its input
+// [genkit.ToolResponse.IsError]) and continues, so the model can correct its input
 // and try again. Return any other error to stop the loop.
 //
 // Use it for errors the model can act on, such as invalid input or a missing

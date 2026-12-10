@@ -356,7 +356,7 @@ func (s *streamStep) applyDelta(delta map[string]any) []*genkit.Part {
 		}
 		s.raw["summary"] = summary
 		if isText && text != "" {
-			return []*genkit.Part{genkit.NewReasoningPart(text, nil)}
+			return []*genkit.Part{genkit.NewReasoningPart(text, "")}
 		}
 
 	case "thought_signature":

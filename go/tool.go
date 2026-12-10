@@ -772,7 +772,7 @@ type InterruptedCall[In, Out, Res any] struct {
 //		}
 //	}
 func (t *ResumableTool[In, Out, Res]) Interrupted(part *Part) (*InterruptedCall[In, Out, Res], bool) {
-	if t == nil || !part.IsInterrupt() || part.ToolRequest.Name != t.Name() {
+	if t == nil || !part.isInterrupt() || part.ToolRequest.Name != t.Name() {
 		return nil, false
 	}
 	if it := part.interruptState(); it.RaisedBy != "" {
@@ -822,7 +822,7 @@ func (t *ResumableTool[In, Out, Res]) Interrupted(part *Part) (*InterruptedCall[
 // string keys), as [NewResumableTool] does for a tool's resume type.
 func MiddlewareInterrupted[Res any](name string, part *Part) (*InterruptedCall[any, any, Res], bool) {
 	requireObjectTypeParam[Res]("MiddlewareInterrupted", name, "the answer type Res")
-	if !part.IsInterrupt() {
+	if !part.isInterrupt() {
 		return nil, false
 	}
 	it := part.interruptState()
@@ -929,7 +929,7 @@ func (p *Part) ToToolRestartWithInput(input, resume any) (*Part, error) {
 // differ only in the name they report and in whether newInput replaces the
 // tool's input.
 func (p *Part) toToolRestart(fnName string, resume, newInput any, replace bool) (*Part, error) {
-	if !p.IsInterrupt() {
+	if !p.isInterrupt() {
 		return nil, status.Errorf(ErrInvalidPart, "%s: part is not an interrupted tool request", fnName)
 	}
 	if err := base.CheckObjectPayload(resume, "resume data"); err != nil {
@@ -944,7 +944,7 @@ func (p *Part) toToolRestart(fnName string, resume, newInput any, replace bool) 
 // schema when generation resumes. With the tool value in scope,
 // [ResumableTool.Interrupted] gives the same verb typed.
 func (p *Part) ToToolResponse(output any) (*Part, error) {
-	if !p.IsInterrupt() {
+	if !p.isInterrupt() {
 		return nil, status.Errorf(ErrInvalidPart, "Part.ToToolResponse: part is not an interrupted tool request")
 	}
 	return newResponsePart(p, output, nil), nil
@@ -970,13 +970,17 @@ func buildRestartPart(interruptPart *Part, resume, newInput any, replace bool) *
 		Name:  toolReq.Name,
 		Ref:   toolReq.Ref,
 		Input: input,
+		Restart: &ToolRestart{
+			Resume:        bareIfNil(resume),
+			OriginalInput: originalInput,
+		},
 	})
+	restartPart.Signature = interruptPart.Signature
 	// The restart keeps the interrupted part's metadata, less its interrupt
 	// state and less the loop's bookkeeping of a sibling's outcome
 	// (pendingOutput and its companions), which describes the request in
 	// history, not the restart.
 	restartPart.Metadata = stripPendingKeys(stripWireKeys(maps.Clone(interruptPart.Metadata)))
-	restartPart.Restart = &ToolRestart{Resume: bareIfNil(resume), OriginalInput: originalInput}
 	return restartPart
 }
 

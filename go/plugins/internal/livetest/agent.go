@@ -173,7 +173,7 @@ func (res *turn) interrupt(t *testing.T) *genkit.Part {
 	var interrupts []*genkit.Part
 	if res.out.Message != nil {
 		for _, p := range res.out.Message.Content {
-			if p.IsInterrupt() {
+			if p.ToolRequest.IsInterrupt() {
 				interrupts = append(interrupts, p)
 			}
 		}

@@ -305,8 +305,8 @@ func TestInterruptAs_DecodesIntoAnyMatchingType(t *testing.T) {
 	}
 	interrupt := singleInterrupt(t, resp)
 
-	if _, ok := interrupt.Interrupt.Data.(map[string]any); !ok {
-		t.Errorf("Interrupt.Data = %T, want the JSON object the tool's struct serializes to", interrupt.Interrupt.Data)
+	if _, ok := interrupt.ToolRequest.Interrupt.Data.(map[string]any); !ok {
+		t.Errorf("Interrupt.Data = %T, want the JSON object the tool's struct serializes to", interrupt.ToolRequest.Interrupt.Data)
 	}
 	view, ok := genkit.InterruptAs[transferInterruptView](interrupt)
 	if !ok || view.Reason != "large_amount" || view.Amount != 200 {
@@ -764,8 +764,8 @@ func TestRestart_AnswersTheStageThatInterrupted(t *testing.T) {
 				t.Fatalf("Generate: %v", err)
 			}
 			held := singleInterrupt(t, resp)
-			if held.Interrupt == nil || held.Interrupt.RaisedBy != "inline" {
-				t.Fatalf("held part interrupt = %+v, want one raised by the inline hook", held.Interrupt)
+			if held.ToolRequest.Interrupt == nil || held.ToolRequest.Interrupt.RaisedBy != "inline" {
+				t.Fatalf("held part interrupt = %+v, want one raised by the inline hook", held.ToolRequest.Interrupt)
 			}
 
 			// Answering the hook releases the call: the tool runs afresh,
@@ -779,8 +779,8 @@ func TestRestart_AnswersTheStageThatInterrupted(t *testing.T) {
 				t.Fatalf("tool saw resume = %+v, want none: the answer to the hook must not reach it", *res)
 			}
 			asked := singleInterrupt(t, resp2)
-			if asked.Interrupt == nil || asked.Interrupt.RaisedBy != "" {
-				t.Fatalf("re-interrupt = %+v, want one the tool raised", asked.Interrupt)
+			if asked.ToolRequest.Interrupt == nil || asked.ToolRequest.Interrupt.RaisedBy != "" {
+				t.Fatalf("re-interrupt = %+v, want one the tool raised", asked.ToolRequest.Interrupt)
 			}
 
 			// Answering the tool passes the hook, which released the call.
@@ -827,8 +827,8 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 	heldA := singleInterrupt(t, resp)
-	if heldA.Interrupt.RaisedBy != "inline" {
-		t.Fatalf("first hold raised by %q, want the first inline hook", heldA.Interrupt.RaisedBy)
+	if heldA.ToolRequest.Interrupt.RaisedBy != "inline" {
+		t.Fatalf("first hold raised by %q, want the first inline hook", heldA.ToolRequest.Interrupt.RaisedBy)
 	}
 
 	resp2, err := generate(genkit.WithMessages(resp.History()...), answer(t, heldA))
@@ -836,8 +836,8 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 		t.Fatalf("answering the first hook = (%v, %v), want the second hook's hold", resp2, err)
 	}
 	heldB := singleInterrupt(t, resp2)
-	if heldB.Interrupt.RaisedBy != "inline#2" {
-		t.Fatalf("second hold raised by %q, want the second inline hook", heldB.Interrupt.RaisedBy)
+	if heldB.ToolRequest.Interrupt.RaisedBy != "inline#2" {
+		t.Fatalf("second hold raised by %q, want the second inline hook", heldB.ToolRequest.Interrupt.RaisedBy)
 	}
 
 	resp3, err := generate(genkit.WithMessages(resp2.History()...), answer(t, heldB))
@@ -845,8 +845,8 @@ func TestRestart_TwoGatesAnswerInTurn(t *testing.T) {
 		t.Fatalf("answering the second hook = (%v, %v), want the tool's own interrupt", resp3, err)
 	}
 	asked := singleInterrupt(t, resp3)
-	if asked.Interrupt.RaisedBy != "" {
-		t.Fatalf("re-interrupt raised by %q, want the tool", asked.Interrupt.RaisedBy)
+	if asked.ToolRequest.Interrupt.RaisedBy != "" {
+		t.Fatalf("re-interrupt raised by %q, want the tool", asked.ToolRequest.Interrupt.RaisedBy)
 	}
 	if res := saw(); res != nil {
 		t.Fatalf("tool saw resume = %+v before it was answered", *res)
@@ -898,7 +898,7 @@ func TestRestart_ReleasesOnlyTheHooksThatLetTheCallThrough(t *testing.T) {
 			t.Fatalf("answering the gate = (%v, %v), want the tool's own interrupt", resp, err)
 		}
 		asked := singleInterrupt(t, resp)
-		if diff := cmp.Diff([]string{"inline"}, asked.Interrupt.ReleasedBy); diff != "" {
+		if diff := cmp.Diff([]string{"inline"}, asked.ToolRequest.Interrupt.ReleasedBy); diff != "" {
 			t.Fatalf("ReleasedBy (-want +got):\n%s", diff)
 		}
 		return reg, transfer, a, &log, resp, asked
@@ -1201,7 +1201,7 @@ func TestResumableTool_TypedRestart(t *testing.T) {
 	if call.Input.Amount != 200 {
 		t.Errorf("call.Input = %+v, want the input decoded from the wire {200}", call.Input)
 	}
-	if call.Part == nil || !call.Part.IsInterrupt() {
+	if call.Part == nil || !call.Part.ToolRequest.IsInterrupt() {
 		t.Errorf("call.Part = %+v, want the interrupted part", call.Part)
 	}
 	meta, ok := genkit.InterruptAs[transferInterrupt](call.Part)
@@ -1533,13 +1533,10 @@ func TestInterrupted_ClaimsOnlyOwnUnresolvedInterrupts(t *testing.T) {
 	mine := genkit.NewResumableTool("mine", "d",
 		func(ctx context.Context, _ struct{}, _ *confirmation) (string, error) { return "", nil })
 
-	foreign := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "other"})
-	foreign.Interrupt = &genkit.ToolInterrupt{}
-	resolved := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine"})
-	resolved.Interrupt = &genkit.ToolInterrupt{Resolved: true}
+	foreign := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "other", Interrupt: &genkit.ToolInterrupt{}})
+	resolved := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine", Interrupt: &genkit.ToolInterrupt{Resolved: true}})
 	plain := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine"})
-	held := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine"})
-	held.Interrupt = &genkit.ToolInterrupt{RaisedBy: "genkit-middleware/toolApproval"}
+	held := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine", Interrupt: &genkit.ToolInterrupt{RaisedBy: "genkit-middleware/toolApproval"}})
 
 	for name, part := range map[string]*genkit.Part{
 		"another tool's interrupt": foreign,
@@ -1554,8 +1551,7 @@ func TestInterrupted_ClaimsOnlyOwnUnresolvedInterrupts(t *testing.T) {
 		}
 	}
 
-	own := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine"})
-	own.Interrupt = &genkit.ToolInterrupt{}
+	own := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "mine", Interrupt: &genkit.ToolInterrupt{}})
 	if _, ok := mine.Interrupted(own); !ok {
 		t.Error("Interrupted did not claim the tool's own interrupt")
 	}
@@ -1572,9 +1568,11 @@ func TestInterrupted_ClaimsOnlyOwnUnresolvedInterrupts(t *testing.T) {
 func TestMiddlewareInterrupted_ClaimsOnlyItsHolds(t *testing.T) {
 	const name = "genkit-middleware/toolApproval"
 	held := func(raisedBy string, resolved bool) *genkit.Part {
-		p := genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "transfer", Input: map[string]any{"amount": 200}})
-		p.Interrupt = &genkit.ToolInterrupt{RaisedBy: raisedBy, Resolved: resolved}
-		return p
+		return genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Name:      "transfer",
+			Input:     map[string]any{"amount": 200},
+			Interrupt: &genkit.ToolInterrupt{RaisedBy: raisedBy, Resolved: resolved},
+		})
 	}
 	claim := func(p *genkit.Part) bool {
 		_, ok := genkit.MiddlewareInterrupted[map[string]any](name, p)

@@ -3378,8 +3378,8 @@ func ValidateResumeAgainstHistory(resume *ToolResume, history []*genkit.Message)
 // typed state or under the wire key a peer runtime writes, else the request's
 // own input.
 func restartOriginalInput(p *genkit.Part) any {
-	if p.Restart != nil && p.Restart.OriginalInput != nil {
-		return p.Restart.OriginalInput
+	if p.ToolRequest != nil && p.ToolRequest.Restart != nil && p.ToolRequest.Restart.OriginalInput != nil {
+		return p.ToolRequest.Restart.OriginalInput
 	}
 	if v, ok := p.Metadata["replacedInput"]; ok && v != nil {
 		return v

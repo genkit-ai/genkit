@@ -423,7 +423,7 @@ func TestToolApprovalRestartWithoutApprovalDenies(t *testing.T) {
 			if resp.Text() != "done" {
 				t.Errorf("Text() = %q, want done", resp.Text())
 			}
-			if !got.IsToolError() {
+			if !got.ToolResponse.IsError() {
 				t.Fatalf("model read %+v, want the refusal as a tool error", got)
 			}
 			msg, _ := got.ToolResponse.Output.(map[string]any)["error"].(string)
@@ -492,7 +492,7 @@ func TestToolApprovalReleasesTheToolsOwnInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := resp.Interrupts()
-	if len(held) != 1 || held[0].Interrupt == nil || held[0].Interrupt.RaisedBy != ta.Name() {
+	if len(held) != 1 || held[0].ToolRequest.Interrupt == nil || held[0].ToolRequest.Interrupt.RaisedBy != ta.Name() {
 		t.Fatalf("interrupts = %+v, want one hold raised by %s", held, ta.Name())
 	}
 	if _, ok := transfer.Interrupted(held[0]); ok {
@@ -507,7 +507,7 @@ func TestToolApprovalReleasesTheToolsOwnInterrupt(t *testing.T) {
 		t.Fatalf("tool saw resumes %v, want one fresh call: the approval must not reach it", resumes)
 	}
 	asked := resp2.Interrupts()
-	if len(asked) != 1 || asked[0].Interrupt == nil || asked[0].Interrupt.RaisedBy != "" {
+	if len(asked) != 1 || asked[0].ToolRequest.Interrupt == nil || asked[0].ToolRequest.Interrupt.RaisedBy != "" {
 		t.Fatalf("interrupts = %+v, want the tool's own question", asked)
 	}
 
@@ -576,12 +576,12 @@ func TestToolApprovalHoldWithoutRecordedStageNeedsApproval(t *testing.T) {
 	var held *genkit.Part
 	for _, msg := range history {
 		for _, p := range msg.Content {
-			if p.IsInterrupt() {
+			if p.ToolRequest.IsInterrupt() {
 				held = p
 			}
 		}
 	}
-	if held == nil || held.Interrupt.RaisedBy != "" {
+	if held == nil || held.ToolRequest.Interrupt.RaisedBy != "" {
 		t.Fatalf("held part = %+v, want an interrupt with no recorded stage", held)
 	}
 
@@ -597,7 +597,7 @@ func TestToolApprovalHoldWithoutRecordedStageNeedsApproval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bare restart: %v", err)
 	}
-	if tr := resp.History()[len(resp.History())-2].Content[0]; !tr.IsToolError() {
+	if tr := resp.History()[len(resp.History())-2].Content[0]; !tr.ToolResponse.IsError() {
 		t.Fatalf("bare restart answered the call with %+v, want the refusal", tr)
 	}
 	resp, err = resume(map[string]any{"toolApproved": true})
@@ -875,7 +875,7 @@ func TestToolApprovalJudgeVerdicts(t *testing.T) {
 			var denied *genkit.Part
 			for _, m := range resp.History() {
 				for _, p := range m.Content {
-					if p.IsToolResponse() && p.ToolResponse.Name == "dangerous" && p.IsToolError() {
+					if p.IsToolResponse() && p.ToolResponse.Name == "dangerous" && p.ToolResponse.IsError() {
 						denied = p
 					}
 				}

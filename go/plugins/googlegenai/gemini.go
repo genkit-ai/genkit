@@ -183,7 +183,11 @@ func generate(
 		return nil, err
 	}
 
-	contents, err := toGeminiContents(input.Messages)
+	provider := googleAIProvider
+	if client.ClientConfig().Backend == genai.BackendVertexAI {
+		provider = vertexAIProvider
+	}
+	contents, err := toGeminiContentsForProvider(input.Messages, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -339,18 +343,43 @@ func mergeCandidateMetadata(dst, src *genai.Candidate) {
 	}
 }
 
+// skipThoughtSignatureValidator is the dummy thought signature documented by
+// Google for transferring a current-turn function call from another provider
+// into Gemini 3/4 without failing thought-signature validation.
+var skipThoughtSignatureValidator = []byte("skip_thought_signature_validator")
+
 // toGeminiContents converts non-system messages to a slice of
 // [*genai.Content]. System messages are handled separately via the request's
 // system instruction.
 func toGeminiContents(msgs []*genkit.Message) ([]*genai.Content, error) {
+	return toGeminiContentsForProvider(msgs, "")
+}
+
+// toGeminiContentsForProvider converts non-system messages for target provider
+// ("googleai" or "vertexai"). Messages produced by a different provider drop
+// foreign signatures and provider-executed steps, and current-turn foreign
+// function calls carry Google's documented skip-validator sentinel.
+func toGeminiContentsForProvider(msgs []*genkit.Message, provider string) ([]*genai.Content, error) {
+	turnStart := -1
+	for i, m := range msgs {
+		if m != nil && m.Role == genkit.RoleUser {
+			turnStart = i
+		}
+	}
+
 	contents := make([]*genai.Content, 0, len(msgs))
-	for _, m := range msgs {
+	for i, m := range msgs {
 		// system parts are handled separately
-		if m.Role == genkit.RoleSystem {
+		if m == nil || m.Role == genkit.RoleSystem {
 			continue
 		}
 
-		parts, err := toGeminiParts(m.Content)
+		sameProvider := sameGeminiProvider(m.Model, provider)
+		opts := geminiPartOptions{
+			sameProvider:   sameProvider,
+			skipSigOnCalls: !sameProvider && m.Role == genkit.RoleModel && i > turnStart,
+		}
+		parts, err := toGeminiPartsWithOptions(m.Content, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -367,6 +396,29 @@ func toGeminiContents(msgs []*genkit.Message) ([]*genai.Content, error) {
 		})
 	}
 	return contents, nil
+}
+
+// sameGeminiProvider reports whether msgModel was produced by provider (or has
+// no recorded model provenance). Vertex AI shares the "vertexai" namespace
+// with Model Garden third-party models (Claude, Llama, Mistral), so on
+// vertexai we also verify the model ID belongs to the Gemini family.
+func sameGeminiProvider(msgModel, provider string) bool {
+	if msgModel == "" || provider == "" {
+		return true
+	}
+	p, id := action.ParseName(msgModel)
+	if p != provider {
+		return false
+	}
+	if provider == vertexAIProvider {
+		return ClassifyModel(strings.TrimPrefix(id, "models/")) == ModelTypeGemini
+	}
+	return true
+}
+
+type geminiPartOptions struct {
+	sameProvider   bool
+	skipSigOnCalls bool
 }
 
 // toGeminiRole maps a Genkit [genkit.Role] to a Gemini content role. The Gemini
@@ -630,12 +682,12 @@ func translateCandidate(cand *genai.Candidate) (*genkit.ModelResponse, error) {
 		var emitted []*genkit.Part
 
 		if part.Thought {
-			emitted = append(emitted, genkit.NewReasoningPart(part.Text, part.ThoughtSignature))
+			emitted = append(emitted, genkit.NewReasoningPart(part.Text, encodeThoughtSignature(part.ThoughtSignature)))
 		} else if part.Text != "" {
 			emitted = append(emitted, genkit.NewTextPart(part.Text))
 		}
 		if part.InlineData != nil {
-			emitted = append(emitted, genkit.NewMediaPart(part.InlineData.MIMEType, "data:"+part.InlineData.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(part.InlineData.Data)))
+			emitted = append(emitted, genkit.NewMediaBytesPart(part.InlineData.MIMEType, part.InlineData.Data))
 		}
 		if part.FileData != nil {
 			emitted = append(emitted, genkit.NewMediaPart(part.FileData.MIMEType, part.FileData.FileURI))
@@ -643,7 +695,24 @@ func translateCandidate(cand *genai.Candidate) (*genkit.ModelResponse, error) {
 		if part.FunctionCall != nil {
 			emitted = append(emitted, genkit.NewToolRequestPart(&genkit.ToolRequest{
 				Name:  part.FunctionCall.Name,
+				Ref:   part.FunctionCall.ID,
 				Input: part.FunctionCall.Args,
+			}))
+		}
+		if part.ToolCall != nil {
+			emitted = append(emitted, genkit.NewToolRequestPart(&genkit.ToolRequest{
+				Name:             string(part.ToolCall.ToolType),
+				Ref:              part.ToolCall.ID,
+				Input:            part.ToolCall.Args,
+				ProviderExecuted: true,
+			}))
+		}
+		if part.ToolResponse != nil {
+			emitted = append(emitted, genkit.NewToolResponsePart(&genkit.ToolResponse{
+				Name:             string(part.ToolResponse.ToolType),
+				Ref:              part.ToolResponse.ID,
+				Output:           part.ToolResponse.Response,
+				ProviderExecuted: true,
 			}))
 		}
 		if part.CodeExecutionResult != nil {
@@ -672,11 +741,7 @@ func translateCandidate(cand *genai.Candidate) (*genkit.ModelResponse, error) {
 		// Attach the thought signature to the first emitted part so that a
 		// subsequent request round-trips a single signature per genai.Part.
 		if len(part.ThoughtSignature) > 0 {
-			first := emitted[0]
-			if first.Metadata == nil {
-				first.Metadata = make(map[string]any)
-			}
-			first.Metadata["signature"] = part.ThoughtSignature
+			emitted[0].Signature = encodeThoughtSignature(part.ThoughtSignature)
 		}
 
 		msg.Content = append(msg.Content, emitted...)
@@ -753,8 +818,16 @@ func translateResponse(resp *genai.GenerateContentResponse) (*genkit.ModelRespon
 
 // toGeminiParts converts a slice of [genkit.Part] to a slice of [genai.Part].
 func toGeminiParts(parts []*genkit.Part) ([]*genai.Part, error) {
+	return toGeminiPartsWithOptions(parts, geminiPartOptions{sameProvider: true})
+}
+
+func toGeminiPartsWithOptions(parts []*genkit.Part, opts geminiPartOptions) ([]*genai.Part, error) {
 	res := make([]*genai.Part, 0, len(parts))
+	addedSkipSig := false
 	for _, p := range parts {
+		if p == nil {
+			continue
+		}
 		// A step an Interactions model's server ran itself (a search, a
 		// Maps lookup, an MCP call) has no generateContent form: that API
 		// keeps its own server-side tool use out of the history. Code
@@ -763,9 +836,24 @@ func toGeminiParts(parts []*genkit.Part) ([]*genai.Part, error) {
 		if isInteractionOnlyStep(p) {
 			continue
 		}
-		part, err := toGeminiPart(p)
+		// Foreign provider-executed steps, custom blocks (e.g. Anthropic
+		// redactedThinking), and signature-only foreign reasoning parts have no
+		// valid representation on this backend.
+		if !opts.sameProvider {
+			if p.ToolRequest.IsProviderExecuted() || p.ToolResponse.IsProviderExecuted() || p.IsCustom() {
+				continue
+			}
+			if p.IsReasoning() && p.Reasoning == "" {
+				continue
+			}
+		}
+		part, err := toGeminiPartWithOptions(p, opts.sameProvider)
 		if err != nil {
 			return nil, err
+		}
+		if opts.skipSigOnCalls && !addedSkipSig && part.FunctionCall != nil && len(part.ThoughtSignature) == 0 {
+			part.ThoughtSignature = skipThoughtSignatureValidator
+			addedSkipSig = true
 		}
 		res = append(res, part)
 	}
@@ -775,33 +863,47 @@ func toGeminiParts(parts []*genkit.Part) ([]*genai.Part, error) {
 // isInteractionOnlyStep reports whether p is a server-side Interactions step
 // with no generateContent equivalent.
 func isInteractionOnlyStep(p *genkit.Part) bool {
-	if !p.IsCustom() {
+	if ToExecutableCode(p) != nil || ToCodeExecutionResult(p) != nil {
 		return false
 	}
-	if _, ok := p.Custom[interactionStepKey]; !ok {
-		return false
+	if (p.ToolRequest.IsProviderExecuted() || p.ToolResponse.IsProviderExecuted()) && p.Metadata != nil {
+		if _, ok := p.Metadata[interactionStepKey]; ok {
+			return true
+		}
 	}
-	return ToExecutableCode(p) == nil && ToCodeExecutionResult(p) == nil
+	if p.IsCustom() && p.Custom != nil {
+		if _, ok := p.Custom[interactionStepKey]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // toGeminiPart converts a [genkit.Part] to a [genai.Part].
 func toGeminiPart(p *genkit.Part) (*genai.Part, error) {
+	return toGeminiPartWithOptions(p, true)
+}
+
+func toGeminiPartWithOptions(p *genkit.Part, sameProvider bool) (*genai.Part, error) {
 	var gp *genai.Part
 	switch {
 	case p.IsReasoning():
-		gp = genai.NewPartFromText(p.Text)
+		gp = genai.NewPartFromText(p.Reasoning)
 		gp.Thought = true
 	case p.IsText():
 		gp = genai.NewPartFromText(p.Text)
 	case p.IsMedia():
-		if strings.HasPrefix(p.Text, "data:") {
-			contentType, data, err := p.InlineData()
+		if p.Media == nil {
+			return nil, status.Errorf(status.ErrInvalidArgument, "media part has no media")
+		}
+		if p.Media.IsInline() {
+			contentType, data, err := p.Media.Bytes()
 			if err != nil {
 				return nil, err
 			}
 			gp = genai.NewPartFromBytes(data, contentType)
 		} else {
-			gp = genai.NewPartFromURI(p.Text, p.ContentType)
+			gp = genai.NewPartFromURI(p.Media.URL, p.Media.ContentType)
 		}
 	case p.IsData():
 		contentType, data, err := p.InlineData()
@@ -810,29 +912,58 @@ func toGeminiPart(p *genkit.Part) (*genai.Part, error) {
 		}
 		gp = genai.NewPartFromBytes(data, contentType)
 	case p.IsToolResponse():
-		var err error
-		if gp, err = toGeminiFunctionResponse(p.ToolResponse); err != nil {
-			return nil, err
-		}
-	case p.IsToolRequest():
-		toolReq := p.ToolRequest
-		var input map[string]any
-		if m, ok := toolReq.Input.(map[string]any); ok {
-			input = m
+		if cr := ToCodeExecutionResult(p); cr != nil {
+			gp = genai.NewPartFromCodeExecutionResult(genai.Outcome(cr.Outcome), cr.Output)
+		} else if p.ToolResponse.IsProviderExecuted() {
+			respMap, ok := p.ToolResponse.Output.(map[string]any)
+			if !ok && p.ToolResponse.Output != nil {
+				respMap = map[string]any{"result": p.ToolResponse.Output}
+			}
+			gp = &genai.Part{
+				ToolResponse: &genai.ToolResponse{
+					ID:       p.ToolResponse.Ref,
+					ToolType: genai.ToolType(p.ToolResponse.Name),
+					Response: respMap,
+				},
+			}
 		} else {
-			input = map[string]any{
-				"input": toolReq.Input,
+			var err error
+			if gp, err = toGeminiFunctionResponse(p.ToolResponse); err != nil {
+				return nil, err
 			}
 		}
-		fc := genai.NewPartFromFunctionCall(toolReq.Name, input)
-		// Restore ThoughtSignature if present in metadata.
-		if p.Metadata != nil {
-			fc.ThoughtSignature = metadataSignature(p.Metadata)
+	case p.IsToolRequest():
+		if ec := ToExecutableCode(p); ec != nil {
+			gp = genai.NewPartFromExecutableCode(ec.Code, genai.Language(ec.Language))
+		} else if p.ToolRequest.IsProviderExecuted() {
+			args, ok := p.ToolRequest.Input.(map[string]any)
+			if !ok && p.ToolRequest.Input != nil {
+				args = map[string]any{"input": p.ToolRequest.Input}
+			}
+			gp = &genai.Part{
+				ToolCall: &genai.ToolCall{
+					ID:       p.ToolRequest.Ref,
+					ToolType: genai.ToolType(p.ToolRequest.Name),
+					Args:     args,
+				},
+			}
+		} else {
+			toolReq := p.ToolRequest
+			var input map[string]any
+			if m, ok := toolReq.Input.(map[string]any); ok {
+				input = m
+			} else {
+				input = map[string]any{
+					"input": toolReq.Input,
+				}
+			}
+			gp = genai.NewPartFromFunctionCall(toolReq.Name, input)
+			if toolReq.Ref != "" {
+				gp.FunctionCall.ID = toolReq.Ref
+			}
 		}
-		return fc, nil
 	case p.IsCustom():
-		// Code execution comes back as custom parts, which the next turn
-		// sends back as history.
+		// Legacy custom code execution parts from persisted sessions.
 		if ec := ToExecutableCode(p); ec != nil {
 			gp = genai.NewPartFromExecutableCode(ec.Code, genai.Language(ec.Language))
 		} else if cr := ToCodeExecutionResult(p); cr != nil {
@@ -844,19 +975,37 @@ func toGeminiPart(p *genkit.Part) (*genai.Part, error) {
 		return nil, status.Errorf(status.ErrInvalidArgument, "unknown part kind %d in the request", p.Kind)
 	}
 
-	// Restore ThoughtSignature if present in metadata.
-	if p.Metadata != nil {
-		gp.ThoughtSignature = metadataSignature(p.Metadata)
+	if sameProvider {
+		if sig := partSignatureBytes(p); len(sig) > 0 {
+			gp.ThoughtSignature = sig
+		}
 	}
 
 	return gp, nil
 }
 
-// metadataSignature extracts the thought signature from part metadata.
-// It handles both []byte (original value) and string (base64-encoded
-// after a JSON clone roundtrip).
-func metadataSignature(metadata map[string]any) []byte {
-	switch sig := metadata["signature"].(type) {
+// encodeThoughtSignature encodes raw Gemini thought signature bytes as base64.
+func encodeThoughtSignature(sig []byte) string {
+	if len(sig) == 0 {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(sig)
+}
+
+// partSignatureBytes extracts Gemini thought signature bytes from p.Signature,
+// falling back to legacy Metadata["signature"] for hand-assembled parts.
+func partSignatureBytes(p *genkit.Part) []byte {
+	if p.Signature != "" {
+		decoded, err := base64.StdEncoding.DecodeString(p.Signature)
+		if err != nil {
+			return nil
+		}
+		return decoded
+	}
+	if p.Metadata == nil {
+		return nil
+	}
+	switch sig := p.Metadata["signature"].(type) {
 	case []byte:
 		return sig
 	case string:
@@ -880,7 +1029,10 @@ var geminiFetchedHosts = []string{
 
 // needsDownload reports whether Gemini needs part's media downloaded for it.
 func needsDownload(part *genkit.Part) bool {
-	u, err := url.Parse(part.Text)
+	if part == nil || part.Media == nil {
+		return false
+	}
+	u, err := url.Parse(part.Media.URL)
 	if err != nil {
 		return true
 	}

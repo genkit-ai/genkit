@@ -5,7 +5,10 @@ package googlegenai
 
 import (
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"google.golang.org/genai"
 )
+
+const codeExecutionToolName = "code_execution"
 
 // CodeExecutionResult represents the result of a code execution.
 type CodeExecutionResult struct {
@@ -19,74 +22,99 @@ type ExecutableCode struct {
 	Code     string `json:"code"`
 }
 
-// newCodeExecutionResultPart returns a Part containing the result of code execution.
-// This is internal and used by translateCandidate.
+// newCodeExecutionResultPart returns a provider-executed ToolResponse Part
+// containing the result of server-side code execution.
 func newCodeExecutionResultPart(outcome string, output string) *genkit.Part {
-	return genkit.NewCustomPart(map[string]any{
-		"codeExecutionResult": map[string]any{
+	return genkit.NewToolResponsePart(&genkit.ToolResponse{
+		Name: codeExecutionToolName,
+		Output: map[string]any{
 			"outcome": outcome,
 			"output":  output,
 		},
+		Error:            outcome != "" && outcome != string(genai.OutcomeOK),
+		ProviderExecuted: true,
 	})
 }
 
-// newExecutableCodePart returns a Part containing executable code.
-// This is internal and used by translateCandidate.
+// newExecutableCodePart returns a provider-executed ToolRequest Part
+// containing executable code run server-side by the model.
 func newExecutableCodePart(language string, code string) *genkit.Part {
-	return genkit.NewCustomPart(map[string]any{
-		"executableCode": map[string]any{
+	return genkit.NewToolRequestPart(&genkit.ToolRequest{
+		Name: codeExecutionToolName,
+		Input: map[string]any{
 			"language": language,
 			"code":     code,
 		},
+		ProviderExecuted: true,
 	})
 }
 
-// ToCodeExecutionResult tries to convert an genkit.Part to a CodeExecutionResult.
+// ToCodeExecutionResult tries to convert a genkit.Part to a CodeExecutionResult.
 // Returns nil if the part doesn't contain code execution results.
 func ToCodeExecutionResult(part *genkit.Part) *CodeExecutionResult {
+	if part == nil {
+		return nil
+	}
+	if part.ToolResponse.IsProviderExecuted() && part.ToolResponse.Name == codeExecutionToolName {
+		if result, ok := part.ToolResponse.Output.(map[string]any); ok {
+			outcome, _ := result["outcome"].(string)
+			output, _ := result["output"].(string)
+			return &CodeExecutionResult{
+				Outcome: outcome,
+				Output:  output,
+			}
+		}
+	}
+	// Legacy PartCustom form for previously persisted sessions.
 	if !part.IsCustom() {
 		return nil
 	}
-
 	codeExec, ok := part.Custom["codeExecutionResult"]
 	if !ok {
 		return nil
 	}
-
 	result, ok := codeExec.(map[string]any)
 	if !ok {
 		return nil
 	}
-
 	outcome, _ := result["outcome"].(string)
 	output, _ := result["output"].(string)
-
 	return &CodeExecutionResult{
 		Outcome: outcome,
 		Output:  output,
 	}
 }
 
-// ToExecutableCode tries to convert an genkit.Part to an ExecutableCode.
+// ToExecutableCode tries to convert a genkit.Part to an ExecutableCode.
 // Returns nil if the part doesn't contain executable code.
 func ToExecutableCode(part *genkit.Part) *ExecutableCode {
+	if part == nil {
+		return nil
+	}
+	if part.ToolRequest.IsProviderExecuted() && part.ToolRequest.Name == codeExecutionToolName {
+		if code, ok := part.ToolRequest.Input.(map[string]any); ok {
+			language, _ := code["language"].(string)
+			codeStr, _ := code["code"].(string)
+			return &ExecutableCode{
+				Language: language,
+				Code:     codeStr,
+			}
+		}
+	}
+	// Legacy PartCustom form for previously persisted sessions.
 	if !part.IsCustom() {
 		return nil
 	}
-
 	execCode, ok := part.Custom["executableCode"]
 	if !ok {
 		return nil
 	}
-
 	code, ok := execCode.(map[string]any)
 	if !ok {
 		return nil
 	}
-
 	language, _ := code["language"].(string)
 	codeStr, _ := code["code"].(string)
-
 	return &ExecutableCode{
 		Language: language,
 		Code:     codeStr,

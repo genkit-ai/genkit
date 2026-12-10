@@ -18,6 +18,7 @@ package googlegenai
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,11 +44,15 @@ func generateInteraction(
 	config *genai.GenerateContentConfig,
 	cb genkit.ModelStreamCallback,
 ) (*genkit.ModelResponse, error) {
-	body, opts, err := toInteractionRequest(model, input, config)
+	cc := client.ClientConfig()
+	provider := googleAIProvider
+	if cc.Backend == genai.BackendVertexAI {
+		provider = vertexAIProvider
+	}
+	body, opts, err := toInteractionRequestForProvider(provider, model, input, config)
 	if err != nil {
 		return nil, err
 	}
-	cc := client.ClientConfig()
 	// Labels are a Vertex AI feature. Google AI rejects them with an error
 	// that asks for another API version, which does not help.
 	if len(body.Labels) > 0 && cc.Backend != genai.BackendVertexAI {
@@ -285,11 +290,21 @@ func pendingFunctionCalls(steps []step, st gi.InteractionStatus) map[string]bool
 	return pending
 }
 
-// stepParts converts one output step into message parts. Steps the server ran
-// itself become custom parts that keep the step, so the next request sends
-// them back as they came.
+// stepParts converts one output step into message parts. Server-side tool
+// steps become provider-executed tool requests/responses carrying the raw step
+// in Metadata[interactionStepKey] so the next request replays them verbatim.
 func stepParts(s step, pending map[string]bool) ([]*genkit.Part, error) {
 	t := s.typed
+	attachRaw := func(p *genkit.Part, sig *string) []*genkit.Part {
+		p.Signature = deref(sig)
+		if s.raw != nil {
+			if p.Metadata == nil {
+				p.Metadata = make(map[string]any, 1)
+			}
+			p.Metadata[interactionStepKey] = s.raw
+		}
+		return []*genkit.Part{p}
+	}
 	switch {
 	case t.ModelOutputStep != nil:
 		var parts []*genkit.Part
@@ -311,14 +326,14 @@ func stepParts(s step, pending map[string]bool) ([]*genkit.Part, error) {
 		return []*genkit.Part{genkit.NewToolRequestPart(&genkit.ToolRequest{Name: fc.Name, Ref: fc.ID, Input: fc.Arguments})}, nil
 
 	case t.CodeExecutionCallStep != nil:
-		args := t.CodeExecutionCallStep.Arguments
+		ce := t.CodeExecutionCallStep
 		var lang string
-		if args.Language != nil {
-			lang = string(*args.Language)
+		if ce.Arguments.Language != nil {
+			lang = string(*ce.Arguments.Language)
 		}
-		p := newExecutableCodePart(lang, deref(args.Code))
-		p.Custom[interactionStepKey] = s.raw
-		return []*genkit.Part{p}, nil
+		p := newExecutableCodePart(lang, deref(ce.Arguments.Code))
+		p.ToolRequest.Ref = ce.ID
+		return attachRaw(p, ce.Signature), nil
 
 	case t.CodeExecutionResultStep != nil:
 		cr := t.CodeExecutionResultStep
@@ -327,8 +342,114 @@ func stepParts(s step, pending map[string]bool) ([]*genkit.Part, error) {
 			outcome = string(genai.OutcomeFailed)
 		}
 		p := newCodeExecutionResultPart(outcome, deref(cr.Result.Str))
-		p.Custom[interactionStepKey] = s.raw
-		return []*genkit.Part{p}, nil
+		p.ToolResponse.Ref = cr.CallID
+		return attachRaw(p, cr.Signature), nil
+
+	case t.GoogleSearchCallStep != nil:
+		gs := t.GoogleSearchCallStep
+		p := genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Name:             "google_search",
+			Ref:              gs.ID,
+			Input:            s.raw["arguments"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, gs.Signature), nil
+
+	case t.GoogleSearchResultStep != nil:
+		gs := t.GoogleSearchResultStep
+		p := genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name:             "google_search",
+			Ref:              gs.CallID,
+			Output:           s.raw["result"],
+			Error:            deref(gs.IsError),
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, gs.Signature), nil
+
+	case t.URLContextCallStep != nil:
+		uc := t.URLContextCallStep
+		p := genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Name:             "url_context",
+			Ref:              uc.ID,
+			Input:            s.raw["arguments"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, uc.Signature), nil
+
+	case t.URLContextResultStep != nil:
+		uc := t.URLContextResultStep
+		p := genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name:             "url_context",
+			Ref:              uc.CallID,
+			Output:           s.raw["result"],
+			Error:            deref(uc.IsError),
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, uc.Signature), nil
+
+	case t.GoogleMapsCallStep != nil:
+		gm := t.GoogleMapsCallStep
+		p := genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Name:             "google_maps",
+			Ref:              gm.ID,
+			Input:            s.raw["arguments"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, gm.Signature), nil
+
+	case t.GoogleMapsResultStep != nil:
+		gm := t.GoogleMapsResultStep
+		p := genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name:             "google_maps",
+			Ref:              gm.CallID,
+			Output:           s.raw["result"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, gm.Signature), nil
+
+	case t.FileSearchCallStep != nil:
+		fs := t.FileSearchCallStep
+		p := genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Name:             "file_search",
+			Ref:              fs.ID,
+			Input:            s.raw["arguments"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, fs.Signature), nil
+
+	case t.FileSearchResultStep != nil:
+		fs := t.FileSearchResultStep
+		p := genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name:             "file_search",
+			Ref:              fs.CallID,
+			Output:           s.raw["result"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, fs.Signature), nil
+
+	case t.MCPServerToolCallStep != nil:
+		mc := t.MCPServerToolCallStep
+		p := genkit.NewToolRequestPart(&genkit.ToolRequest{
+			Name:             mc.Name,
+			Ref:              mc.ID,
+			Input:            mc.Arguments,
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, nil), nil
+
+	case t.MCPServerToolResultStep != nil:
+		mc := t.MCPServerToolResultStep
+		name := deref(mc.Name)
+		if name == "" {
+			name = "mcp_server_tool"
+		}
+		p := genkit.NewToolResponsePart(&genkit.ToolResponse{
+			Name:             name,
+			Ref:              mc.CallID,
+			Output:           s.raw["result"],
+			ProviderExecuted: true,
+		})
+		return attachRaw(p, nil), nil
 	}
 
 	if s.raw == nil {
@@ -351,11 +472,7 @@ func thoughtParts(ts *gi.ThoughtStep) []*genkit.Part {
 	if text == "" && sig == "" {
 		return nil
 	}
-	p := genkit.NewReasoningPart(text, nil)
-	if sig != "" {
-		p.Metadata = map[string]any{"signature": sig}
-	}
-	return []*genkit.Part{p}
+	return []*genkit.Part{genkit.NewReasoningPart(text, sig)}
 }
 
 // fromInteractionContent converts an output content block into a part, or nil
@@ -367,6 +484,9 @@ func fromInteractionContent(c gi.Content) *genkit.Part {
 		case data != nil:
 			if mt == "" {
 				mt = "application/octet-stream"
+			}
+			if raw, err := base64.StdEncoding.DecodeString(*data); err == nil {
+				return genkit.NewMediaBytesPart(mt, raw)
 			}
 			return genkit.NewMediaPart(mt, "data:"+mt+";base64,"+*data)
 		case uri != nil:

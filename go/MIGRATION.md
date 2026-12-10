@@ -1277,6 +1277,25 @@ the interaction and continue it on the next turn.
   native config struct (for example `*genai.GenerateContentConfig`,
   `*ollama.GenerateContentConfig`) or a `map[string]any` to `genkit.WithConfig`.
 - **`ModelResponse.Custom` is removed.** Read `ModelResponse.Raw` instead.
+- **`Part` separates text, media, reasoning, and thought signatures.**
+  `Part.ContentType`, `Part.Interrupt`, `Part.Restart`, `NewJSONPart`, and
+  `ModelResponse.Media()` are removed:
+  - Media lives on `Part.Media` (`ContentType`, `URL`, `Data []byte`) with
+    `NewMediaPart(contentType, url)` for URLs and `NewMediaBytesPart(contentType, data)`
+    for raw bytes. Read media from a response via `ModelResponse.MediaParts()`
+    and `Media.Bytes()` / `Media.DataURL()`.
+  - Reasoning text lives on `Part.Reasoning` and opaque thought signatures live
+    on `Part.Signature string` (`NewReasoningPart(text, signature string)`).
+  - Tool interrupt and restart state live on `ToolRequest.Interrupt` and
+    `ToolRequest.Restart`, with nil-safe helpers on `Media` (`IsImage`, `IsVideo`,
+    `IsAudio`, `IsInline`), `ToolRequest` (`IsInterrupt`, `IsRestart`, `IsPartial`,
+    `IsProviderExecuted`), and `ToolResponse` (`IsError`, `IsPartial`,
+    `IsProviderExecuted`). Server-executed tools set `ProviderExecuted: true` on
+    `ToolRequest` and `ToolResponse`; tool error and partial flags live on
+    `ToolResponse.Error` and `ToolResponse.Partial`.
+  - Model responses stamp `Message.Model` with the Genkit model action name so
+    plugins can handle cross-provider history safely. Wire JSON stays compatible
+    with the JS runtime.
 
 ## Experimental packages are named after their import aliases
 

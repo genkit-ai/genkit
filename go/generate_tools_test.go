@@ -128,12 +128,12 @@ func TestToolInterruptsAndResume(t *testing.T) {
 			t.Fatal("expected second part to be a tool request")
 		}
 
-		if !interruptedPart.IsInterrupt() {
+		if !interruptedPart.ToolRequest.IsInterrupt() {
 			t.Fatal("expected the tool request to be interrupted")
 		}
-		interruptMeta, ok := interruptedPart.Interrupt.Data.(map[string]any)
+		interruptMeta, ok := interruptedPart.ToolRequest.Interrupt.Data.(map[string]any)
 		if !ok {
-			t.Fatalf("interrupt data = %T, want map[string]any", interruptedPart.Interrupt.Data)
+			t.Fatalf("interrupt data = %T, want map[string]any", interruptedPart.ToolRequest.Interrupt.Data)
 		}
 
 		if reason, ok := interruptMeta["reason"].(string); !ok || reason != "user_intervention_required" {
@@ -226,16 +226,16 @@ func TestToolInterruptsAndResume(t *testing.T) {
 			t.Errorf("expected interrupt to be false, got %v", replacedInput.Interrupt)
 		}
 
-		if restartPart.Interrupt != nil {
+		if restartPart.ToolRequest.Interrupt != nil {
 			t.Error("expected the interrupt state to be dropped from the restart part")
 		}
 
-		if restartPart.Restart == nil {
+		if restartPart.ToolRequest.Restart == nil {
 			t.Fatal("expected restart state on the restart part")
 		}
-		resumedMeta, ok := restartPart.Restart.Resume.(map[string]any)
+		resumedMeta, ok := restartPart.ToolRequest.Restart.Resume.(map[string]any)
 		if !ok {
-			t.Fatalf("resume data = %T, want map[string]any", restartPart.Restart.Resume)
+			t.Fatalf("resume data = %T, want map[string]any", restartPart.ToolRequest.Restart.Resume)
 		}
 
 		if resumedMeta["data"] != "resumed_data" {
@@ -714,7 +714,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 
 		var interruptPart *Part
 		for _, p := range msgs[len(msgs)-1].Content {
-			if p.IsInterrupt() {
+			if p.ToolRequest.IsInterrupt() {
 				interruptPart = p
 			}
 		}
@@ -748,7 +748,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			t.Errorf("replayed output = %v, want %q", mediaResp.ToolResponse.Output, "described")
 		}
 		content := mediaResp.ToolResponse.Content
-		if len(content) != 1 || !content[0].IsMedia() || content[0].ContentType != "image/png" {
+		if len(content) != 1 || !content[0].IsMedia() || content[0].Media.ContentType != "image/png" {
 			t.Fatalf("replayed content = %+v, want the tool's media part restored", content)
 		}
 		if _, ok := mediaResp.Metadata["pendingContent"]; ok {
@@ -967,7 +967,7 @@ func assertToolError(t *testing.T, p *Part, want string) string {
 	if p == nil {
 		t.Fatal("the model never received a tool response")
 	}
-	if !p.IsToolError() {
+	if !p.ToolResponse.IsError() {
 		t.Fatalf("IsToolError() = false for %+v, want true", p)
 	}
 	out, _ := p.ToolResponse.Output.(map[string]any)
@@ -1486,7 +1486,7 @@ func TestResumeFailureRecordsFinishedSiblings(t *testing.T) {
 	if _, ok := parts[0].Metadata["pendingOutput"]; !ok {
 		t.Errorf("charge part metadata = %v, want pendingOutput", parts[0].Metadata)
 	}
-	if !parts[1].IsInterrupt() {
+	if !parts[1].ToolRequest.IsInterrupt() {
 		t.Errorf("confirm part metadata = %v, want it still interrupted", parts[1].Metadata)
 	}
 
@@ -1580,7 +1580,7 @@ func TestResumeReadsJSRestartMarkers(t *testing.T) {
 			res, err := Generate(testCtx, r, WithModelName("test/jsRestart"), WithPrompt("go"), WithTools(confirm))
 			assertNoError(t, err)
 			restart := jsRestartOf(t, res.Interrupts()[0], tc.marker, tc.replacedInput)
-			if !restart.IsInterrupt() {
+			if !restart.ToolRequest.IsInterrupt() {
 				t.Fatalf("restart = %+v, want the interrupt it resolves still on it", restart)
 			}
 
@@ -1622,7 +1622,7 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 	}{
 		{"typed field", func(_ *Tool[map[string]any, string], interrupt *Part) *Part {
 			p := interrupt.typedClone()
-			p.Restart = &ToolRestart{Resume: true}
+			p.ToolRequest.Restart = &ToolRestart{Resume: true}
 			return p
 		}},
 	} {
