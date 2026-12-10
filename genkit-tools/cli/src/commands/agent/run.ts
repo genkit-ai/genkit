@@ -20,6 +20,7 @@ import {
   ACTION_RUN_JSON_FIELDS,
   addActionRunOptions,
   executeActionRun,
+  parseRuntimeCommandArgs,
   resolveActionKey,
   type ActionRunOptions,
 } from '../../utils/action-utils.js';
@@ -69,19 +70,12 @@ export const agentRun = addActionRunOptions(
       options: AgentRunOptions,
       cmd: Command
     ) => {
-      // Determine whether [data] was actually provided (not part of `-- <command...>`).
-      const dashDashIndex = process.argv.indexOf('--');
-      let actualData: string | undefined = data;
-      if (dashDashIndex !== -1) {
-        const numArgsAfterDashDash = process.argv.length - dashDashIndex - 1;
-        if (numArgsAfterDashDash > 0) {
-          const commandArgs = cmd.args.slice(
-            0,
-            cmd.args.length - numArgsAfterDashDash
-          );
-          actualData = commandArgs.length > 1 ? commandArgs[1] : undefined;
-        }
-      }
+      const { commandArgs, runtimeCommand } = parseRuntimeCommandArgs(cmd);
+      const actualData: string | undefined = runtimeCommand
+        ? commandArgs.length > 1
+          ? commandArgs[1]
+          : undefined
+        : data;
 
       if (options.prompt !== undefined && actualData !== undefined) {
         logger.error('Cannot specify both [data] and --prompt <text>.');

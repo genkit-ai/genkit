@@ -44,8 +44,10 @@ describe('agent view command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    agentView.args = [];
     agentView.setOptionValue('json', undefined);
     agentView.setOptionValue('fields', undefined);
+    agentView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
@@ -137,5 +139,46 @@ describe('agent view command', () => {
     );
     expect(process.exitCode).toBe(1);
     expect(output.writeStdout).not.toHaveBeenCalled();
+  });
+
+  it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/agent/supportAgent': makeAction({
+        key: '/agent/supportAgent',
+        name: 'supportAgent',
+      }),
+    });
+    const origArgv = process.argv;
+    process.argv = [
+      'node',
+      'genkit',
+      'agent',
+      'view',
+      'supportAgent',
+      '--',
+      'npm',
+      'start',
+    ];
+    try {
+      await agentView.parseAsync([
+        'node',
+        'view',
+        'supportAgent',
+        '--',
+        'npm',
+        'start',
+      ]);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        {
+          runtimeCommand: ['npm', 'start'],
+          waitForActionKeys: ['/agent/supportAgent'],
+          auth: undefined,
+        }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
   });
 });

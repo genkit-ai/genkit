@@ -38,8 +38,10 @@ describe('agent list command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    agentList.args = [];
     agentList.setOptionValue('json', undefined);
     agentList.setOptionValue('fields', undefined);
+    agentList.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
@@ -133,5 +135,35 @@ describe('agent list command', () => {
 
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
     expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('forwards -- <command...> and ignores trailing --', async () => {
+    mockManager.listActions.mockResolvedValue({});
+    const origArgv = process.argv;
+    process.argv = ['node', 'genkit', 'agent', 'list', '--', 'npm', 'start'];
+    try {
+      await agentList.parseAsync(['node', 'list', '--', 'npm', 'start']);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        { runtimeCommand: ['npm', 'start'], auth: undefined }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
+
+    vi.clearAllMocks();
+    agentList.args = [];
+    process.argv = ['node', 'genkit', 'agent', 'list', '--'];
+    try {
+      await agentList.parseAsync(['node', 'list', '--']);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        { runtimeCommand: undefined, auth: undefined }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
   });
 });
