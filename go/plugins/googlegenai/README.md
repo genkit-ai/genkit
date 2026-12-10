@@ -285,7 +285,7 @@ The Gemini API relies on a specific subset of the OpenAPI 3.0 standard. When def
 
 - **Validation**: Keywords like `pattern`, `minLength`, `maxLength` are **not supported** by the API's constrained decoding.
 - **Unions**: Complex unions are often problematic.
-- **Recursion**: Recursive schemas are generally not supported.
+- **Recursion**: Recursive types, such as a tree, are supported. Their schema is sent with its `$defs` as JSON Schema, which Gemini resolves, so nesting isn't cut short.
 
 ### Thinking and Reasoning
 
