@@ -970,8 +970,8 @@ describe('Chat Completions transport key', () => {
     expect(requests[0].body).not.toHaveProperty('transport');
   });
 
-  it.each(['responses', 'auto', 'Responses'])(
-    'rejects transport %s on a chat-only model',
+  it.each(['auto', 'Responses'])(
+    'rejects the unknown transport %s',
     async (transport) => {
       const { fetch, requests } = fakeFetch();
       const ai = genkit({ plugins: [openAI({ apiKey: 'key', fetch })] });
