@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { InvalidArgumentError, type Command } from 'commander';
+import { InvalidArgumentError, Option, type Command } from 'commander';
 import { formatHelpSection } from './help.js';
 import { writeStdout } from './output.js';
 
@@ -101,13 +101,16 @@ export function addJsonOutputOption(
   cmd: Command,
   fields: readonly string[]
 ): Command {
-  cmd.option('--json', 'Output data as JSON');
+  cmd.addOption(new Option('--json', 'Output data as JSON').helpGroup('FLAGS'));
   if (fields.length > 0) {
     cmd
-      .option(
-        '--fields <fields>',
-        'Comma-separated JSON fields to include (requires --json)',
-        (value: string) => parseJsonFields(value, fields)
+      .addOption(
+        new Option(
+          '--fields <fields>',
+          'Comma-separated JSON fields to include (requires --json)'
+        )
+          .argParser((value: string) => parseJsonFields(value, fields))
+          .helpGroup('FLAGS')
       )
       .addHelpText(
         'after',
@@ -185,14 +188,7 @@ export function formatJsonOutput(
  */
 export function writeJsonOutput(
   data: unknown,
-  options?: Pick<JsonOutputOptions, 'fields'> & {
-    transform?: JsonOutputTransform;
-  }
+  options?: FormatJsonOutputOptions
 ): void {
-  writeStdout(
-    formatJsonOutput(data, {
-      fields: options?.fields,
-      transform: options?.transform,
-    })
-  );
+  writeStdout(formatJsonOutput(data, options));
 }
