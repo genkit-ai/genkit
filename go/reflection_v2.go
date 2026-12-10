@@ -32,6 +32,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/genkit-ai/genkit-go/v2/internal"
+	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/bidibridge"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
@@ -617,12 +619,12 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 		return
 	}
 
-	action := s.g.resolveAction(params.Key)
-	if action == nil {
+	act := s.g.resolveAction(params.Key)
+	if act == nil {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, fmt.Sprintf("action not found: %s", params.Key), nil)
 		return
 	}
-	bidi, ok := action.(AnyBidiAction)
+	bidi, ok := bidibridge.AsBidi(act)
 	if !ok {
 		s.sendErrorResponse(req.ID, jsonRPCInvalidParams, fmt.Sprintf("action %s does not support bidirectional streaming", params.Key), nil)
 		return
@@ -640,10 +642,10 @@ func (s *reflectionServerV2) handleRunActionBidi(ctx context.Context, req *jsonR
 			s.sendErrorResponse(req.ID, jsonRPCInvalidParams, "invalid context: "+err.Error(), nil)
 			return
 		}
-		actionCtx = withActionContext(actionCtx, contextMap)
+		actionCtx = base.WithActionContext(actionCtx, contextMap)
 	}
 
-	conn, err := bidi.ConnectJSON(actionCtx, &BidiJSONOptions{Init: params.Init})
+	conn, err := bidi.ConnectJSON(actionCtx, params.Init)
 	if err != nil {
 		s.sendErrorResponse(req.ID, jsonRPCServerError, err.Error(), nil)
 		return
@@ -807,7 +809,7 @@ func newBidiSession() *bidiSession {
 
 // run forwards queued events to the connection in order. Returns after a
 // close event or when the session is stopped.
-func (s *bidiSession) run(conn BidiJSONConnection) {
+func (s *bidiSession) run(conn bidibridge.Connection) {
 	for {
 		ev, ok := s.next()
 		if !ok {

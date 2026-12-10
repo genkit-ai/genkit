@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"encoding/json"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -330,8 +331,8 @@ func TestReflectionServerV2_ListActions(t *testing.T) {
 	defer m.close()
 
 	g := MustInit(context.Background())
-	defineTestAction(g, "test/inc", ActionTypeCustom, nil, nil, inc)
-	defineTestAction(g, "test/dec", ActionTypeCustom, nil, nil, dec)
+	defineTestAction(g, "test/inc", action.TypeCustom, nil, nil, inc)
+	defineTestAction(g, "test/dec", action.TypeCustom, nil, nil, dec)
 
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
@@ -434,7 +435,7 @@ func TestReflectionServerV2_RunAction(t *testing.T) {
 	defer m.close()
 
 	g := MustInit(context.Background())
-	defineTestAction(g, "test/inc", ActionTypeCustom, nil, nil, inc)
+	defineTestAction(g, "test/inc", action.TypeCustom, nil, nil, inc)
 
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
@@ -559,7 +560,7 @@ func TestReflectionServerV2_StreamingRunAction(t *testing.T) {
 		}
 		return x, nil
 	}
-	defineTestStreamingAction(g, "test/streaming", ActionTypeCustom, nil, nil, streamInc)
+	defineTestStreamingAction(g, "test/streaming", action.TypeCustom, nil, nil, streamInc)
 
 	ctx, cancel := startRuntime(t, g, m)
 	defer cancel()
@@ -654,7 +655,7 @@ func TestReflectionServerV2_CancelAction(t *testing.T) {
 
 	g := MustInit(context.Background())
 	started := make(chan struct{})
-	defineTestAction(g, "test/slow", ActionTypeCustom, nil, nil,
+	defineTestAction(g, "test/slow", action.TypeCustom, nil, nil,
 		func(ctx context.Context, _ any) (any, error) {
 			close(started)
 			<-ctx.Done()
@@ -723,7 +724,7 @@ func TestReflectionServerV2_BidiRunAction(t *testing.T) {
 		Prefix string `json:"prefix"`
 	}
 
-	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-echo", nil,
+	defineTestBidiAction(g, action.TypeCustom, "test/bidi-echo", nil,
 		func(ctx context.Context, cfg initConfig, inCh <-chan string, outCh chan<- string) (string, error) {
 			var n int
 			for chunk := range inCh {
@@ -837,7 +838,7 @@ func TestReflectionServerV2_BidiRunActionDropsAfterEnd(t *testing.T) {
 	var seenMu sync.Mutex
 	var seen []string
 
-	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-record", nil,
+	defineTestBidiAction(g, action.TypeCustom, "test/bidi-record", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for chunk := range inCh {
 				seenMu.Lock()
@@ -921,7 +922,7 @@ func TestReflectionServerV2_BidiRunActionErrors(t *testing.T) {
 
 	g := MustInit(context.Background())
 
-	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-fail", nil,
+	defineTestBidiAction(g, action.TypeCustom, "test/bidi-fail", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}
@@ -980,7 +981,7 @@ func TestReflectionServerV2_BidiInvalidChunkFailsRun(t *testing.T) {
 
 	g := MustInit(context.Background())
 
-	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-strict", nil,
+	defineTestBidiAction(g, action.TypeCustom, "test/bidi-strict", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for {
 				select {
@@ -1113,7 +1114,7 @@ func TestReflectionServerV2_BidiRunActionNoStream(t *testing.T) {
 
 	g := MustInit(context.Background())
 
-	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-quiet", nil,
+	defineTestBidiAction(g, action.TypeCustom, "test/bidi-quiet", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			var last string
 			for chunk := range inCh {
@@ -1193,7 +1194,7 @@ func TestReflectionServerV2_BidiInputClosedOnDisconnect(t *testing.T) {
 	g := MustInit(context.Background())
 
 	inputEnded := make(chan struct{})
-	defineTestBidiAction(g, ActionTypeCustom, "test/bidi-hang", nil,
+	defineTestBidiAction(g, action.TypeCustom, "test/bidi-hang", nil,
 		func(ctx context.Context, _ struct{}, inCh <-chan string, outCh chan<- string) (string, error) {
 			for range inCh {
 			}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -24,7 +25,7 @@ func advertisedSchema() map[string]any {
 
 // modelDesc is the descriptor a Claude model advertises, whose input schema is
 // what requests are validated against.
-func modelDesc() genkit.ActionDesc {
+func modelDesc() action.Desc {
 	return NewModel(anthropic.Client{}, "anthropic", "claude-opus-4-8", genkit.ModelOptions{}).Desc()
 }
 

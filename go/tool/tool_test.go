@@ -18,13 +18,16 @@ package tool
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestInterrupt_CarriesData(t *testing.T) {
@@ -42,8 +45,8 @@ func TestInterrupt_CarriesData(t *testing.T) {
 	if got, ok := ie.Data.(map[string]any); !ok || got["reason"] != "large_amount" {
 		t.Errorf("interrupt data = %#v, want map{reason: large_amount}", ie.Data)
 	}
-	if ok, m := genkit.IsToolInterruptError(err); !ok || m["reason"] != "large_amount" {
-		t.Errorf("genkit.IsToolInterruptError = (%v, %v), want (true, {reason: large_amount})", ok, m)
+	if ok, m := IsInterruptError(err); !ok || m["reason"] != "large_amount" {
+		t.Errorf("IsInterruptError = (%v, %v), want (true, {reason: large_amount})", ok, m)
 	}
 }
 
@@ -59,15 +62,15 @@ func TestInterrupt_BareAndNonObject(t *testing.T) {
 			if !errors.As(err, &ie) || ie.Data != nil {
 				t.Fatalf("Interrupt(%v) = %#v, want a bare interrupt", data, err)
 			}
-			if ok, m := genkit.IsToolInterruptError(err); !ok || m != nil {
-				t.Errorf("genkit.IsToolInterruptError = (%v, %v), want (true, nil)", ok, m)
+			if ok, m := IsInterruptError(err); !ok || m != nil {
+				t.Errorf("IsInterruptError = (%v, %v), want (true, nil)", ok, m)
 			}
 		})
 	}
 	for name, data := range map[string]any{"string": "approve?", "slice": []string{"a"}, "number": 3} {
 		t.Run(name, func(t *testing.T) {
 			err := Interrupt(context.Background(), data)
-			if ok, _ := genkit.IsToolInterruptError(err); ok {
+			if ok, _ := IsInterruptError(err); ok {
 				t.Fatalf("Interrupt(%v) raised an interrupt, want a plain error", data)
 			}
 			if err == nil || !strings.Contains(err.Error(), "JSON object") {
@@ -99,7 +102,7 @@ func TestFail_MarksError(t *testing.T) {
 
 	cause := errors.New("no such city")
 	err := Fail(ctx, cause)
-	if !genkit.IsToolFailError(err) {
+	if !IsFailError(err) {
 		t.Fatalf("IsToolFailError(Fail(ctx, err)) = false, want true")
 	}
 	if !errors.Is(err, cause) {
@@ -184,4 +187,74 @@ func TestSendChunk_InvokesSenderWhenPresent(t *testing.T) {
 	}
 	// No sender wired: no-op, no panic.
 	SendChunk(context.Background(), want)
+}
+
+func TestIsInterruptError(t *testing.T) {
+	meta := map[string]any{"step": 3}
+	inner := &base.ToolInterruptError{Data: meta}
+	for _, tc := range []struct {
+		name     string
+		err      error
+		wantOK   bool
+		wantMeta map[string]any
+	}{
+		{"direct", inner, true, meta},
+		{"wrapped", fmt.Errorf("context: %w", inner), true, meta},
+		{"regular error", errors.New("boom"), false, nil},
+		{"nil", nil, false, nil},
+	} {
+		ok, got := IsInterruptError(tc.err)
+		if ok != tc.wantOK {
+			t.Errorf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
+		}
+		if diff := cmp.Diff(tc.wantMeta, got); diff != "" {
+			t.Errorf("%s: metadata mismatch (-want +got):\n%s", tc.name, diff)
+		}
+	}
+}
+
+func TestIsFailError(t *testing.T) {
+	marked := &base.ToolFailError{Err: errors.New("no such city")}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"marked", marked, true},
+		{"wrapped by a hook", fmt.Errorf("attempt 3: %w", marked), true},
+		{"unmarked", errors.New("boom"), false},
+		{"nil", nil, false},
+	} {
+		if got := IsFailError(tc.err); got != tc.want {
+			t.Errorf("%s: IsFailError() = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestHintsMetadata(t *testing.T) {
+	no := false
+	want := Hints{Idempotent: true, Destructive: &no}
+	tl := genkit.NewTool("put", "d",
+		func(ctx context.Context, _ struct{}) (string, error) { return "", nil },
+		genkit.WithMetadata(map[string]any{HintsMetadataKey: want}))
+
+	got, ok := tl.Definition().Metadata[HintsMetadataKey].(Hints)
+	if !ok {
+		t.Fatalf("Metadata[%q] = %T, want Hints", HintsMetadataKey, tl.Definition().Metadata[HintsMetadataKey])
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Hints mismatch (-want +got):\n%s", diff)
+	}
+	b, err := json.Marshal(tl.Definition())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var def genkit.ToolDefinition
+	if err := json.Unmarshal(b, &def); err != nil {
+		t.Fatal(err)
+	}
+	wantMap := map[string]any{"idempotentHint": true, "destructiveHint": false}
+	if diff := cmp.Diff(wantMap, def.Metadata[HintsMetadataKey]); diff != "" {
+		t.Errorf("Metadata[%q] after JSON mismatch (-want +got):\n%s", HintsMetadataKey, diff)
+	}
 }

@@ -317,10 +317,11 @@ errors:
 # Action Context
 
 The action context carries named request values (such as caller identity) to
-flows, tools, and Dotprompt templates ({{@name}}):
+flows, tools, and Dotprompt templates ({{@name}}), via
+[github.com/genkit-ai/genkit-go/v2/action]:
 
-	ctx = genkit.WithActionContextValue(ctx, "auth", user)
-	user, ok := genkit.ActionContextValue[User](ctx, "auth")
+	ctx = action.WithContextValue(ctx, "auth", user)
+	user, ok := action.ContextValue[User](ctx, "auth")
 
 # HTTP Server Integration
 
@@ -365,7 +366,8 @@ compat_oai (OpenAI-compatible APIs), and mcp:
 
 # Writing a Plugin
 
-Implement [Plugin] and return the plugin's actions from Init:
+Implement [Plugin] and return the plugin's actions from Init (types in
+[github.com/genkit-ai/genkit-go/v2/action]):
 
 	type MyPlugin struct {
 		APIKey string
@@ -373,11 +375,11 @@ Implement [Plugin] and return the plugin's actions from Init:
 
 	func (p *MyPlugin) Name() string { return "myplugin" }
 
-	func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+	func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) {
 		if p.APIKey == "" {
 			return nil, errors.New("myplugin: APIKey is required")
 		}
-		return []genkit.AnyAction{
+		return []action.Any{
 			genkit.NewModel(...),
 			genkit.NewTool(...),
 		}, nil
@@ -385,9 +387,10 @@ Implement [Plugin] and return the plugin's actions from Init:
 
 Use the New* constructors to build unregistered components for a plugin to
 return or a caller to pass directly ([NewModel], [NewBackgroundModel],
-[NewEmbedder], [NewTool], [NewResumableTool], [NewResource], [NewAction],
-[NewStreamingAction], [NewBackgroundAction]). Applications use the Define*
-functions instead to create and register components on a [Genkit] instance.
+[NewEmbedder], [NewTool], [NewResumableTool], [NewResource], and
+[action.New], [action.NewStreaming], [action.NewBackground] for custom
+actions). Applications use the Define* functions instead to create and
+register components on a [Genkit] instance.
 
 [ModelOptions] and [EmbedderOptions] are copied by constructors, so model
 tables may share a [ModelSupports] value; [ModelOptions.Overlay] lets callers
@@ -395,14 +398,14 @@ override selected fields while keeping plugin defaults for zero-value fields.
 
 A plugin that resolves actions on demand also implements [DynamicPlugin]:
 
-	func (p *MyPlugin) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
-		return []genkit.ActionDesc{
+	func (p *MyPlugin) ListActions(ctx context.Context) ([]action.Desc, error) {
+		return []action.Desc{
 			newModel("myplugin/model-a").Desc(),
 		}, nil
 	}
 
-	func (p *MyPlugin) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
-		if atype != genkit.ActionTypeModel {
+	func (p *MyPlugin) ResolveAction(atype action.Type, id string) action.Any {
+		if atype != action.TypeModel {
 			return nil
 		}
 		return newModel("myplugin/" + id)
@@ -410,7 +413,8 @@ A plugin that resolves actions on demand also implements [DynamicPlugin]:
 
 # Companion Packages
 
-  - [github.com/genkit-ai/genkit-go/v2/tool]: In-tool runtime verbs (interrupt, fail, attach parts, stream chunks)
+  - [github.com/genkit-ai/genkit-go/v2/action]: Low-level action primitives, descriptors, background operations, and key/context helpers (plus [github.com/genkit-ai/genkit-go/v2/action/exp] for experimental bidi actions)
+  - [github.com/genkit-ai/genkit-go/v2/tool]: In-tool runtime verbs, error predicates, and tool hints
   - [github.com/genkit-ai/genkit-go/v2/status]: Canonical status codes and error classification
   - [github.com/genkit-ai/genkit-go/v2/middleware]: Reusable generation middleware
   - [github.com/genkit-ai/genkit-go/v2/genkithttp]: Standard net/http handlers for actions

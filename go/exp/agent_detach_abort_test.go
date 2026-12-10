@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"slices"
 	"strings"
@@ -1804,12 +1805,12 @@ func TestAgent_AbortAction_GatedOnCapabilities(t *testing.T) {
 			WithSessionStore(store),
 		)
 		getAction := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-			reg, genkit.ActionTypeAgentSnapshot, "fullCaps")
+			reg, action.TypeAgentSnapshot, "fullCaps")
 		if getAction == nil {
 			t.Error("getSnapshot action should be registered")
 		}
 		abortAction := resolveTestAction[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-			reg, genkit.ActionTypeAgentAbort, "fullCaps")
+			reg, action.TypeAgentAbort, "fullCaps")
 		if abortAction == nil {
 			t.Error("abort action should be registered when store implements SnapshotSubscriber")
 		}
@@ -1824,18 +1825,18 @@ func TestAgent_AbortAction_GatedOnCapabilities(t *testing.T) {
 			WithSessionStore[testState](minimalStore[testState]{}),
 		)
 		getAction := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-			reg, genkit.ActionTypeAgentSnapshot, "minCaps")
+			reg, action.TypeAgentSnapshot, "minCaps")
 		if getAction == nil {
 			t.Error("getSnapshot action should be registered even when store lacks SnapshotSubscriber")
 		}
 		// Waiting needs no subscription: without one it re-reads the row.
 		waitAction := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-			reg, genkit.ActionTypeAgentWait, "minCaps")
+			reg, action.TypeAgentWait, "minCaps")
 		if waitAction == nil {
 			t.Error("waitForSnapshot action should be registered even when store lacks SnapshotSubscriber")
 		}
 		abortAction := resolveTestAction[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-			reg, genkit.ActionTypeAgentAbort, "minCaps")
+			reg, action.TypeAgentAbort, "minCaps")
 		if abortAction != nil {
 			t.Error("abort action should NOT be registered when store lacks SnapshotSubscriber")
 		}
@@ -1855,7 +1856,7 @@ func TestAgent_AbortAction_NotFound(t *testing.T) {
 	)
 
 	abortAction := resolveTestAction[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-		reg, genkit.ActionTypeAgentAbort, "missingFlow")
+		reg, action.TypeAgentAbort, "missingFlow")
 	if abortAction == nil {
 		t.Fatal("abort action should be registered")
 	}

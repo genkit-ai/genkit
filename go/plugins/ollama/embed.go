@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 type EmbedOptions struct {
@@ -156,7 +157,7 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 
 	meta.Dimensions = dimensions
 
-	return genkit.DefineEmbedder(g, genkit.NewName(provider, model), meta, func(ctx context.Context, req *genkit.EmbedRequest, _ any) (*genkit.EmbedResponse, error) {
+	return genkit.DefineEmbedder(g, action.NewName(provider, model), meta, func(ctx context.Context, req *genkit.EmbedRequest, _ any) (*genkit.EmbedResponse, error) {
 		normalizedReq := *req
 
 		if req.Options == nil {
@@ -181,11 +182,11 @@ func (o *Ollama) DefineEmbedder(g *genkit.Genkit, model string, dimensions int, 
 
 // IsDefinedEmbedder reports whether the embedder with the given model is defined by this plugin.
 func IsDefinedEmbedder(g *genkit.Genkit, model string) bool {
-	return genkit.LookupEmbedder(g, genkit.NewName(provider, model)) != nil
+	return genkit.LookupEmbedder(g, action.NewName(provider, model)) != nil
 }
 
 // Embedder returns the [genkit.Embedder] with the given model.
 // It returns nil if the embedder was not defined.
 func Embedder(g *genkit.Genkit, model string) *genkit.Embedder {
-	return genkit.LookupEmbedder(g, genkit.NewName(provider, model))
+	return genkit.LookupEmbedder(g, action.NewName(provider, model))
 }

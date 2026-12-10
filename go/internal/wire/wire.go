@@ -29,8 +29,9 @@ import (
 	"context"
 	"encoding/json"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/bidibridge"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -154,9 +155,9 @@ func ServesAction(ctx context.Context, key string) bool {
 // action is not bidi, and nil otherwise. Transports call it before committing
 // to a response shape (e.g. before writing SSE headers) so the rejection
 // surfaces as a proper request error on every path.
-func CheckInitSupported(a genkit.AnyAction, init json.RawMessage) error {
+func CheckInitSupported(a action.Any, init json.RawMessage) error {
 	if base.HasJSONValue(init) {
-		if _, ok := a.(genkit.AnyBidiAction); !ok {
+		if _, ok := bidibridge.AsBidi(a); !ok {
 			return status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
 		}
 	}
@@ -167,12 +168,12 @@ func CheckInitSupported(a genkit.AnyAction, init json.RawMessage) error {
 // dispatching to the bidi one-shot path when init carries a value. Init on a
 // non-bidi action is rejected with INVALID_ARGUMENT. Shared by the reflection
 // servers and genkithttp so the init-acceptance contract stays in one place.
-func RunActionWithOptionalInit(ctx context.Context, a genkit.AnyAction, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (genkit.RunResult, error) {
+func RunActionWithOptionalInit(ctx context.Context, a action.Any, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	if err := CheckInitSupported(a, init); err != nil {
-		return genkit.RunResult{}, err
+		return action.RunResult{}, err
 	}
-	if bidi, ok := a.(genkit.AnyBidiAction); ok && base.HasJSONValue(init) {
-		return bidi.RunBidiJSON(ctx, input, cb, &genkit.BidiJSONOptions{Init: init})
+	if bidi, ok := bidibridge.AsBidi(a); ok && base.HasJSONValue(init) {
+		return bidi.RunBidiJSON(ctx, input, cb, init)
 	}
 	return a.RunJSON(ctx, input, cb)
 }

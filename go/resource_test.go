@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"strings"
 	"testing"
 
@@ -71,8 +72,8 @@ func TestStaticResource(t *testing.T) {
 	if desc.Metadata["custom"] != "kept" {
 		t.Errorf("Metadata[custom] = %v, want %q", desc.Metadata["custom"], "kept")
 	}
-	if desc.Metadata["type"] != ActionTypeResource {
-		t.Errorf("Metadata[type] = %v, want %q", desc.Metadata["type"], ActionTypeResource)
+	if desc.Metadata["type"] != action.TypeResource {
+		t.Errorf("Metadata[type] = %v, want %q", desc.Metadata["type"], action.TypeResource)
 	}
 	if _, ok := desc.Metadata["resource"].(map[string]any); !ok {
 		t.Errorf("Metadata[resource] = %T, want map[string]any", desc.Metadata["resource"])

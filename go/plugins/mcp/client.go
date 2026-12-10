@@ -476,7 +476,7 @@ func WithToolPrefix(prefix string) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) { o.prefix = &prefix })
 }
 
-// WithTrustedHints records [genkit.ToolHints] under [genkit.ToolHintsMetadataKey] on
+// WithTrustedHints records [tool.Hints] under [tool.HintsMetadataKey] on
 // each server tool's metadata from its MCP annotations, such as readOnlyHint,
 // so that middleware that reads hints, like ToolApproval with AllowReadOnly,
 // acts on them. Use it only for a server you trust: annotations are what the

@@ -39,6 +39,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -537,7 +538,7 @@ func (o *OpenRouter) Name() string {
 // Init implements genkit.Plugin. It registers no models: OpenRouter's catalog
 // is too large and too fast-moving to enumerate, so every model is resolved on
 // demand by [OpenRouter.ResolveAction].
-func (o *OpenRouter) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (o *OpenRouter) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("OPENROUTER_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -599,14 +600,14 @@ func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
 // so listing the catalog would put megabytes on every reflection poll for a
 // list nobody reads in full. Models stay reachable by name through
 // [OpenRouter.ResolveAction].
-func (o *OpenRouter) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (o *OpenRouter) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return nil, nil
 }
 
 // ResolveAction dynamically builds a model served by OpenRouter, described by
 // the plugin's config schema and capabilities. Any model ID the gateway
 // serves resolves, whether or not this plugin has heard of it.
-func (o *OpenRouter) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+func (o *OpenRouter) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&o.openAICompatible, atype, id, o.modelOptions)
 }
 

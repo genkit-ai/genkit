@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
@@ -30,23 +31,23 @@ import (
 // [LookupBackgroundModel]. Return it from a plugin's Init for the framework
 // to register.
 //
-// It implements [AnyAction], which lets a plugin resolver return the whole
+// It implements [action.Any], which lets a plugin resolver return the whole
 // model as the resolved action so its start, check, and cancel actions
 // register together.
 type BackgroundModel struct {
 	regBinder
-	action *BackgroundAction[*ModelRequest, *ModelResponse] // named, not embedded; see Model
+	action *action.Background[*ModelRequest, *ModelResponse] // named, not embedded; see Model
 }
 
-func newBackgroundModelHandle(action *BackgroundAction[*ModelRequest, *ModelResponse]) *BackgroundModel {
-	h := &BackgroundModel{action: action}
-	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), action) })
+func newBackgroundModelHandle(act *action.Background[*ModelRequest, *ModelResponse]) *BackgroundModel {
+	h := &BackgroundModel{action: act}
+	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), act) })
 	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type
 // rather than during plugin resolution.
-var _ AnyAction = (*BackgroundModel)(nil)
+var _ action.Any = (*BackgroundModel)(nil)
 
 // Name returns the registry name of the background model, or "" for a nil
 // background model.
@@ -60,12 +61,12 @@ func (b *BackgroundModel) Name() string {
 func (*BackgroundModel) modelArg() {}
 
 // Desc returns the start action's descriptor: its name, schemas, and metadata.
-func (b *BackgroundModel) Desc() ActionDesc { return b.action.Desc() }
+func (b *BackgroundModel) Desc() action.Desc { return b.action.Desc() }
 
 // RunJSON starts an operation from a JSON-encoded [ModelRequest] and returns
 // the JSON-encoded [ModelOperation]. The framework calls it to serve the
 // model; application code calls [BackgroundModel.Start].
-func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+func (b *BackgroundModel) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	return b.action.RunJSON(ctx, input, cb)
 }
 
@@ -101,7 +102,7 @@ func (b *BackgroundModel) Cancel(ctx context.Context, op *ModelOperation) (*Mode
 func (b *BackgroundModel) SupportsCancel() bool { return b.action.SupportsCancel() }
 
 // ModelOperation is a background operation for a model.
-type ModelOperation = Operation[*ModelResponse]
+type ModelOperation = action.Operation[*ModelResponse]
 
 // BackgroundModelFunc starts a background model operation. It receives the
 // request's config as a typed Config: the framework deserializes the
@@ -135,12 +136,12 @@ type BackgroundModelOptions struct {
 // LookupBackgroundModel looks up a registered [BackgroundModel] by name.
 // It returns nil if the background model was not found.
 func LookupBackgroundModel(g *Genkit, name string) *BackgroundModel {
-	key := KeyFromName(ActionTypeBackgroundModel, name)
-	action := LookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
-	if action == nil {
+	key := action.KeyFromName(action.TypeBackgroundModel, name)
+	act := LookupBackgroundAction[*ModelRequest, *ModelResponse](g, key)
+	if act == nil {
 		return nil
 	}
-	return newBackgroundModelHandle(action)
+	return newBackgroundModelHandle(act)
 }
 
 // NewBackgroundModel creates an unregistered [BackgroundModel]:
@@ -181,7 +182,7 @@ func NewBackgroundModel[Config any](
 
 	// The top-level Metadata wins over the embedded ModelOptions.Metadata on
 	// key conflicts.
-	metadata := modelActionMetadata(ActionTypeBackgroundModel, &o.ModelOptions, configSchema, o.ModelOptions.Metadata, o.Metadata)
+	metadata := modelActionMetadata(action.TypeBackgroundModel, &o.ModelOptions, configSchema, o.ModelOptions.Metadata, o.Metadata)
 
 	typedStartFn := func(ctx context.Context, req *ModelRequest) (*ModelOperation, error) {
 		// req.Config was normalized to the exact Config type by
@@ -224,7 +225,7 @@ func NewBackgroundModel[Config any](
 			description = ""
 		}
 	}
-	return newBackgroundModelHandle(NewBackgroundAction(ActionTypeBackgroundModel, name, &BackgroundActionOptions[*ModelRequest, *ModelResponse]{
+	return newBackgroundModelHandle(action.NewBackground(action.TypeBackgroundModel, name, &action.BackgroundOptions[*ModelRequest, *ModelResponse]{
 		Description: description,
 		Metadata:    metadata,
 		InputSchema: inputSchema,

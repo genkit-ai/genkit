@@ -2259,7 +2259,7 @@ func (pm *programmableModel) Name() string {
 	return "programmableModel"
 }
 
-func (pm *programmableModel) Generate(ctx context.Context, r *Genkit, req *ModelRequest, toolCfg *ToolConfig, cb func(context.Context, *ModelResponseChunk) error) (*ModelResponse, error) {
+func (pm *programmableModel) Generate(ctx context.Context, r *Genkit, req *ModelRequest, cb func(context.Context, *ModelResponseChunk) error) (*ModelResponse, error) {
 	// Make a copy of the request to modify for testing purposes
 	if req != nil && req.Tools != nil {
 		for _, tool := range req.Tools {
@@ -2281,7 +2281,7 @@ func defineProgrammableModel(r *Genkit) *programmableModel {
 		Multiturn: true,
 	}
 	defineModel(r, "programmableModel", &ModelOptions{Supports: supports}, func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
-		return pm.Generate(ctx, r, req, &ToolConfig{MaxTurns: 5}, cb)
+		return pm.Generate(ctx, r, req, cb)
 	})
 	return pm
 }

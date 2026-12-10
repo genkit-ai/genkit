@@ -36,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
@@ -508,39 +509,39 @@ func pluginNames(plugins []Plugin) []string {
 	return names
 }
 
-// RegisterAction registers an [AnyAction] created with a New* constructor
+// RegisterAction registers an [action.Any] created with a New* constructor
 // (such as [NewModel], [NewTool], or [NewFlow]). A Genkit primitive also
 // registers its companion keys (for example, a background model's check and
-// cancel actions). A custom [AnyAction] implementation is registered under its
+// cancel actions). A custom [action.Any] implementation is registered under its
 // descriptor's key.
 //
 // It panics if an action is already registered under the same key, or if
 // action is a custom type that embeds a Genkit primitive: register the
-// primitive itself, or implement [AnyAction] without embedding one.
+// primitive itself, or implement [action.Any] without embedding one.
 //
 // Example:
 //
 //	model := genkit.NewModel(...)
 //	genkit.RegisterAction(g, model)
-func RegisterAction(g *Genkit, action AnyAction) {
-	registerAction(g, action)
+func RegisterAction(g *Genkit, act action.Any) {
+	registerAction(g, act)
 }
 
 // LookupAction returns the action registered with g under key, or nil if
 // none is registered. key is an action's fully qualified
-// "/type/provider/name" identifier; build it with [NewKey] or
-// [KeyFromName]. For example, an agent's getSnapshot companion is keyed
-// by KeyFromName(ActionTypeAgentSnapshot, agentName).
+// "/type/provider/name" identifier; build it with [action.NewKey] or
+// [action.KeyFromName]. For example, an agent's getSnapshot companion is keyed
+// by action.KeyFromName(action.TypeAgentSnapshot, agentName).
 //
 // This is the generic, type-agnostic lookup. Prefer a typed accessor
 // ([LookupModel], [LookupPrompt], etc.) when one exists for the kind of
 // action you need.
-func LookupAction(g *Genkit, key string) AnyAction {
+func LookupAction(g *Genkit, key string) action.Any {
 	return g.reg.lookupAction(key)
 }
 
 // ListActions returns all actions registered with g.
-func ListActions(g *Genkit) []AnyAction {
+func ListActions(g *Genkit) []action.Any {
 	return g.reg.listActions()
 }
 
@@ -577,8 +578,8 @@ func ListValues(g *Genkit) map[string]any {
 	return g.reg.listValues()
 }
 
-// DefineFlow defines a non-streaming flow, registers it on g as an [Action] of
-// type [ActionTypeFlow] (discoverable by the CLI, Dev UI, and Reflection API),
+// DefineFlow defines a non-streaming flow, registers it on g as an [action.Action] of
+// type [action.TypeFlow] (discoverable by the CLI, Dev UI, and Reflection API),
 // and returns a [Flow] handle callable from Go via [Flow.Run].
 //
 // Each run is traced; use [Run] inside fn to record traced sub-steps. For
@@ -592,14 +593,14 @@ func ListValues(g *Genkit) map[string]any {
 //		},
 //	)
 //	result, err := greetFlow.Run(ctx, "World")
-func DefineFlow[In, Out any](g *Genkit, name string, fn ActionFunc[In, Out]) *Flow[In, Out, struct{}] {
+func DefineFlow[In, Out any](g *Genkit, name string, fn func(context.Context, In) (Out, error)) *Flow[In, Out, struct{}] {
 	f := NewFlow(name, fn)
 	registerAction(g, f)
 	return f
 }
 
 // DefineStreamingFlow defines a streaming flow, registers it on g as an
-// [Action] of type [ActionTypeFlow], and returns a [Flow] handle callable via
+// [action.Action] of type [action.TypeFlow], and returns a [Flow] handle callable via
 // [Flow.Stream] or [Flow.Run].
 //
 // fn streams intermediate chunks of type Stream by invoking the callback,
@@ -629,7 +630,7 @@ func DefineFlow[In, Out any](g *Genkit, name string, fn ActionFunc[In, Out]) *Fl
 //			fmt.Println("Chunk:", result.Chunk)
 //		}
 //	}
-func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn StreamingActionFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
+func DefineStreamingFlow[In, Out, Stream any](g *Genkit, name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error)) *Flow[In, Out, Stream] {
 	f := NewStreamingFlow(name, fn)
 	registerAction(g, f)
 	return f
@@ -643,7 +644,7 @@ func ListFlows(g *Genkit) []AnyFlow {
 	acts := listActions(g)
 	flows := []AnyFlow{}
 	for _, act := range acts {
-		if act.Type == ActionTypeFlow {
+		if act.Type == action.TypeFlow {
 			if f, ok := AsFlow(g.reg.lookupAction(act.Key)); ok {
 				flows = append(flows, f)
 			}
@@ -662,7 +663,7 @@ func ListTools(g *Genkit) []AnyTool {
 	for _, desc := range listActions(g) {
 		// A non-multipart tool is registered under both the "tool.v2" and the
 		// legacy "tool" key, so the same name comes up twice.
-		if desc.Type != ActionTypeToolV2 && desc.Type != ActionTypeTool {
+		if desc.Type != action.TypeToolV2 && desc.Type != action.TypeTool {
 			continue
 		}
 		if seen[desc.Name] {
@@ -676,8 +677,8 @@ func ListTools(g *Genkit) []AnyTool {
 	return tools
 }
 
-// DefineModel defines a custom model, registers it on g as an [Action] of type
-// [ActionTypeModel], and returns the [Model].
+// DefineModel defines a custom model, registers it on g as an [action.Action] of type
+// [action.TypeModel], and returns the [Model].
 //
 // name identifies the model (e.g. "myProvider/myModel"), opts describes its
 // capabilities, and fn implements generation, streaming chunks through cb when
@@ -752,7 +753,7 @@ func DefineBackgroundModel[Config any](
 }
 
 // DefineTool defines a tool that models can invoke during generation, registers
-// it on g as an [Action], and returns the [Tool].
+// it on g as an [action.Action], and returns the [Tool].
 //
 // name identifies the tool to the model and description tells the model when
 // to call it. In and Out determine the tool's input and output JSON schemas.
@@ -783,7 +784,7 @@ func DefineTool[In, Out any](g *Genkit, name, description string, fn ToolFunc[In
 
 // DefineResumableTool defines a tool that can pause generation to ask the
 // caller for input and resume with the caller's answer (typed as Res),
-// registers it on g as an [Action], and returns the [ResumableTool].
+// registers it on g as an [action.Action], and returns the [ResumableTool].
 //
 // fn receives a third parameter for the resume payload: nil on the first call,
 // and set to the caller's answer on re-execution. Inside fn, return
@@ -891,7 +892,7 @@ func DefineMiddleware[M Middleware](g *Genkit, description string, prototype M) 
 func ListPrompts(g *Genkit) []*TextPrompt[any] {
 	var names []string
 	for _, a := range g.reg.listActions() {
-		if desc := a.Desc(); desc.Type == ActionTypeExecutablePrompt {
+		if desc := a.Desc(); desc.Type == action.TypeExecutablePrompt {
 			names = append(names, desc.Name)
 		}
 	}
@@ -990,8 +991,8 @@ func DefineSchemaFor[T any](g *Genkit) {
 	defineSchemasFor(g, "genkit.DefineSchemaFor", v)
 }
 
-// DefineEmbedder defines a custom embedder, registers it on g as an [Action]
-// of type [ActionTypeEmbedder], and returns the [Embedder]. Embedders convert
+// DefineEmbedder defines a custom embedder, registers it on g as an [action.Action]
+// of type [action.TypeEmbedder], and returns the [Embedder]. Embedders convert
 // [Document] inputs into vector embeddings (see [Embed]).
 //
 // name identifies the embedder (e.g. "myProvider/embed-v1") and fn processes
@@ -1153,8 +1154,8 @@ func DefineResourceTemplate(g *Genkit, name, template string, fn ResourceFunc, o
 // ListResources returns all registered resources, sorted by name.
 func ListResources(g *Genkit) []*Resource {
 	var names []string
-	for _, action := range g.reg.listActions() {
-		if desc := action.Desc(); desc.Type == ActionTypeResource {
+	for _, act := range g.reg.listActions() {
+		if desc := act.Desc(); desc.Type == action.TypeResource {
 			names = append(names, desc.Name)
 		}
 	}
@@ -1196,19 +1197,19 @@ type Plugin interface {
 	// Report configuration problems, such as a missing API key, as errors.
 	// A plugin whose Init fails is not shut down: release anything it
 	// started before returning the error.
-	Init(ctx context.Context) ([]AnyAction, error)
+	Init(ctx context.Context) ([]action.Any, error)
 }
 
 // DynamicPlugin is a [Plugin] that can dynamically resolve actions.
 type DynamicPlugin interface {
 	Plugin
 	// ListActions returns descriptors of the actions the plugin can resolve
-	// to [AnyAction] values. It may call the provider's API, for example to list
+	// to [action.Any] values. It may call the provider's API, for example to list
 	// its models. When it returns an error, the descriptors returned alongside
 	// the error are still listed, so a plugin can report a failed listing and
 	// still describe the actions it knows without one.
-	ListActions(ctx context.Context) ([]ActionDesc, error)
-	// ResolveAction resolves an action type and ID to an [AnyAction]. id is the
+	ListActions(ctx context.Context) ([]action.Desc, error)
+	// ResolveAction resolves an action type and ID to an [action.Any]. id is the
 	// bare action ID: the registry has already parsed the key and matched the
 	// provider to this plugin, so the prefix is gone by the time it arrives.
 	// It returns nil when the plugin does not serve the action.
@@ -1223,7 +1224,7 @@ type DynamicPlugin interface {
 	// action, whose registration covers its start, check, and cancel actions)
 	// is the correct return value for a request for any of its component types;
 	// do not hand-roll a standalone action per component type.
-	ResolveAction(atype ActionType, id string) AnyAction
+	ResolveAction(atype action.Type, id string) action.Any
 }
 
 // Failure modes generation reports. Match them with errors.Is rather than by

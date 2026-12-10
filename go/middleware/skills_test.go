@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/tool"
 )
 
@@ -312,7 +313,7 @@ func TestSkillsToolReadFailureIsRecoverable(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, h.Tools[0].(genkit.AnyAction))
+	genkit.RegisterAction(r, h.Tools[0].(action.Any))
 
 	resp, err := h.WrapTool(ctx, &genkit.ToolParams{
 		Tool:    h.Tools[0],
@@ -343,7 +344,7 @@ func TestSkillsToolInterruptsPropagate(t *testing.T) {
 	}, func(ctx context.Context, _ *genkit.ToolParams) (*genkit.MultipartToolResponse, error) {
 		return nil, tool.Interrupt(ctx, map[string]any{"reason": "approval"})
 	})
-	if isInterrupt, _ := genkit.IsToolInterruptError(err); !isInterrupt {
+	if isInterrupt, _ := tool.IsInterruptError(err); !isInterrupt {
 		t.Errorf("interrupt was swallowed: err=%v", err)
 	}
 }
@@ -869,7 +870,7 @@ func seed(t *testing.T, h *genkit.Hooks, msgs ...*genkit.Message) {
 func activate(t *testing.T, h *genkit.Hooks, name string) string {
 	t.Helper()
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, h.Tools[0].(genkit.AnyAction))
+	genkit.RegisterAction(r, h.Tools[0].(action.Any))
 	out, err := h.Tools[0].RunRaw(ctx, map[string]any{"skillName": name})
 	if err != nil {
 		return err.Error()
@@ -1041,7 +1042,7 @@ func TestSkillsResourceReadIsConfinedToSkillDirectory(t *testing.T) {
 		t.Fatalf("read_skill_file was not registered; tools=%v", toolNames(h))
 	}
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, read.(genkit.AnyAction))
+	genkit.RegisterAction(r, read.(action.Any))
 
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "references/api.md"})
 	if err != nil {
@@ -1085,7 +1086,7 @@ func TestSkillsResourceReadRefusesHiddenPaths(t *testing.T) {
 	h := mustHooks(t, &Skills{SkillPaths: []string{skillsDir}, AllowResourceAccess: true})
 	read := findTool(h, SkillResourceToolName)
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, read.(genkit.AnyAction))
+	genkit.RegisterAction(r, read.(action.Any))
 
 	for _, bad := range []string{".git/config", ".env", "references/.secret", "references/../.env"} {
 		if got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": bad}); err == nil {
@@ -1167,7 +1168,7 @@ func TestSkillsResourceReadDescribesBinaryFiles(t *testing.T) {
 
 	h := mustHooks(t, &Skills{SkillPaths: []string{skillsDir}, AllowResourceAccess: true})
 	read := findTool(h, SkillResourceToolName)
-	genkit.RegisterAction(newTestRegistry(t), read.(genkit.AnyAction))
+	genkit.RegisterAction(newTestRegistry(t), read.(action.Any))
 
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "assets/logo.png"})
 	if err != nil {
@@ -1638,7 +1639,7 @@ func TestSkillsSkillFSReadIsConfined(t *testing.T) {
 	if read == nil {
 		t.Fatalf("read_skill_file was not registered; tools=%v", toolNames(h))
 	}
-	genkit.RegisterAction(newTestRegistry(t), read.(genkit.AnyAction))
+	genkit.RegisterAction(newTestRegistry(t), read.(action.Any))
 	got, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "references/api.md"})
 	if err != nil {
 		t.Fatalf("reading a bundled file failed: %v", err)

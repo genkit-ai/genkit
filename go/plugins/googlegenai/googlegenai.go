@@ -51,6 +51,7 @@ import (
 	"cloud.google.com/go/auth/credentials"
 	"cloud.google.com/go/auth/httptransport"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
 
@@ -313,7 +314,7 @@ func (v *VertexAI) customEndpointOnly() bool {
 // models and embedders are resolved on demand via "googleai/<id>" (see
 // [GoogleAI]). Configure [GoogleAI.Models] or [GoogleAI.Embedders] only to
 // override capabilities for a specific ID.
-func (ga *GoogleAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (ga *GoogleAI) Init(ctx context.Context) ([]action.Any, error) {
 	ga.mu.Lock()
 	defer ga.mu.Unlock()
 	if ga.initted {
@@ -365,7 +366,7 @@ func (ga *GoogleAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 // models and embedders are resolved on demand via "vertexai/<id>" (see
 // [VertexAI]). Configure [VertexAI.Models] or [VertexAI.Embedders] only to
 // override capabilities for a specific ID.
-func (v *VertexAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (v *VertexAI) Init(ctx context.Context) ([]action.Any, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.initted {

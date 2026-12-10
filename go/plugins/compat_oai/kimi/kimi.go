@@ -22,6 +22,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -237,7 +238,7 @@ func (k *Kimi) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (k *Kimi) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (k *Kimi) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("KIMI_BASE_URL")
 	if baseURL == "" {
 		baseURL = os.Getenv("MOONSHOT_BASE_URL")
@@ -308,12 +309,12 @@ func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
 
 // ListActions lists the models the configured Kimi endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (k *Kimi) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (k *Kimi) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &k.openAICompatible, k.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the Kimi endpoint,
 // described by the plugin's config schema and capabilities.
-func (k *Kimi) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+func (k *Kimi) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&k.openAICompatible, atype, id, k.modelOptions)
 }

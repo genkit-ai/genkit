@@ -31,6 +31,7 @@ import (
 	"google.golang.org/genai"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -94,7 +95,7 @@ func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interac
 	// Image generation reads only the request's text prompt, so imagen models
 	// skip the media download the generateContent path does.
 	if mt == ModelTypeImagen {
-		return genkit.NewModel(genkit.NewName(provider, id), &opts,
+		return genkit.NewModel(action.NewName(provider, id), &opts,
 			func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateImagesConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 				return generateImage(ctx, client, id, input, &config, cb)
 			})
@@ -113,7 +114,7 @@ func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interac
 	// The Gemini API cannot download media from most HTTP(S) URLs.
 	download := opts.Supports != nil && opts.Supports.Media
 
-	return genkit.NewModel(genkit.NewName(provider, id), &opts,
+	return genkit.NewModel(action.NewName(provider, id), &opts,
 		func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateContentConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
 			// A decision model fails before the media is downloaded. Only
 			// the Gemini API serves decisions, so only its models are

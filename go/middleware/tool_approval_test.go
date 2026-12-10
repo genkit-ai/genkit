@@ -29,6 +29,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
@@ -158,8 +159,8 @@ func TestToolApprovalAllowReadOnly(t *testing.T) {
 	}) (string, error) {
 		return "result:" + input.V, nil
 	}
-	lookup := registerTestTool(r, "lookup", "test tool", run, genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{ReadOnly: true}}))
-	write := registerTestTool(r, "write", "test tool", run, genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{Idempotent: true}}))
+	lookup := registerTestTool(r, "lookup", "test tool", run, genkit.WithMetadata(map[string]any{tool.HintsMetadataKey: tool.Hints{ReadOnly: true}}))
+	write := registerTestTool(r, "write", "test tool", run, genkit.WithMetadata(map[string]any{tool.HintsMetadataKey: tool.Hints{Idempotent: true}}))
 
 	ta := &ToolApproval{AllowReadOnly: true}
 	registerTestMiddleware(r, "toolApproval", ta)
@@ -216,7 +217,7 @@ func TestToolApprovalInterruptIsTracedOnce(t *testing.T) {
 	if !ok {
 		t.Fatalf("span %q: missing attribute %q", "dangerous", subtypeKey)
 	}
-	if want := string(genkit.ActionTypeToolV2); subtype != want {
+	if want := string(action.TypeToolV2); subtype != want {
 		t.Errorf("span %q: %s = %q, want %q", "dangerous", subtypeKey, subtype, want)
 	}
 }

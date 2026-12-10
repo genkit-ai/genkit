@@ -31,6 +31,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/exp/localstore"
 	genkithttpx "github.com/genkit-ai/genkit-go/v2/genkithttp/exp"
@@ -194,7 +196,7 @@ func TestDefineRemoteAgent(t *testing.T) {
 	t.Run("carries the session across the inputs of one invocation", func(t *testing.T) {
 		// The registered agent action, as the Dev UI drives it: two inputs
 		// on one connection, each its own request to the server.
-		act := genkit.LookupAction(client, genkit.KeyFromName(genkit.ActionTypeAgent, "echo")).(genkit.AnyBidiAction)
+		act := genkit.LookupAction(client, action.KeyFromName(action.TypeAgent, "echo")).(actionx.AnyBidiAction)
 		conn, err := act.ConnectJSON(ctx, nil)
 		if err != nil {
 			t.Fatalf("ConnectJSON: %v", err)

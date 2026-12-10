@@ -28,6 +28,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -114,7 +115,7 @@ func TestLookupAgent(t *testing.T) {
 			t.Errorf("LookupAgent(unregistered) = %+v, want nil", h)
 		}
 
-		genkit.RegisterAction(reg, genkit.NewAction(genkit.ActionTypeAgent, "impostor", nil,
+		genkit.RegisterAction(reg, action.New(action.TypeAgent, "impostor", nil,
 			func(ctx context.Context, in string) (string, error) { return in, nil },
 		))
 		if h := LookupAgent(reg, "impostor"); h != nil {
@@ -158,15 +159,15 @@ func TestLookupAgent(t *testing.T) {
 	})
 }
 
-// fakeDescAction is an genkit.AnyAction stub carrying only a descriptor, for
+// fakeDescAction is an action.Any stub carrying only a descriptor, for
 // agentMetadataOf's decode paths. The embedded nil interface covers the
 // methods agentMetadataOf never calls.
 type fakeDescAction struct {
-	genkit.AnyAction
-	desc genkit.ActionDesc
+	action.Any
+	desc action.Desc
 }
 
-func (f fakeDescAction) Desc() genkit.ActionDesc { return f.desc }
+func (f fakeDescAction) Desc() action.Desc { return f.desc }
 
 func TestAgentMetadataOf(t *testing.T) {
 	t.Run("nil action", func(t *testing.T) {
@@ -191,7 +192,7 @@ func TestAgentMetadataOf(t *testing.T) {
 	})
 
 	t.Run("pointer form", func(t *testing.T) {
-		a := fakeDescAction{desc: genkit.ActionDesc{Metadata: map[string]any{
+		a := fakeDescAction{desc: action.Desc{Metadata: map[string]any{
 			"agent": &AgentMetadata{StateManagement: AgentStateManagementServer, Abortable: true},
 		}}}
 		meta := agentMetadataOf(a)
@@ -213,7 +214,7 @@ func TestAgentMetadataOf(t *testing.T) {
 		if err := json.Unmarshal(b, &decoded); err != nil {
 			t.Fatalf("unmarshal metadata: %v", err)
 		}
-		meta := agentMetadataOf(fakeDescAction{desc: genkit.ActionDesc{Metadata: decoded}})
+		meta := agentMetadataOf(fakeDescAction{desc: action.Desc{Metadata: decoded}})
 		if meta == nil {
 			t.Fatal("agentMetadataOf = nil, want metadata decoded from map")
 		}
@@ -228,7 +229,7 @@ func TestAgentMetadataOf(t *testing.T) {
 		// as a definite "cannot run in the background" and get the agent
 		// refused work it can do. Callers treat nil as "unknown" and ask the
 		// runtime instead.
-		a := fakeDescAction{desc: genkit.ActionDesc{Metadata: map[string]any{
+		a := fakeDescAction{desc: action.Desc{Metadata: map[string]any{
 			"agent": map[string]any{"stateManagement": "client", "abortable": "true"},
 		}}}
 		if meta := agentMetadataOf(a); meta != nil {
@@ -240,7 +241,7 @@ func TestAgentMetadataOf(t *testing.T) {
 		// The copy claim has to cover StateSchema too: it is a map, so a
 		// struct copy alone shares it with every other reader of a descriptor
 		// documented as immutable.
-		desc := genkit.ActionDesc{Metadata: map[string]any{
+		desc := action.Desc{Metadata: map[string]any{
 			"agent": AgentMetadata{StateSchema: map[string]any{"type": "object"}},
 		}}
 		meta := agentMetadataOf(fakeDescAction{desc: desc})
@@ -255,7 +256,7 @@ func TestAgentMetadataOf(t *testing.T) {
 	})
 
 	t.Run("action without agent metadata", func(t *testing.T) {
-		a := fakeDescAction{desc: genkit.ActionDesc{Metadata: map[string]any{"other": true}}}
+		a := fakeDescAction{desc: action.Desc{Metadata: map[string]any{"other": true}}}
 		if got := agentMetadataOf(a); got != nil {
 			t.Fatalf("agentMetadataOf = %+v, want nil", got)
 		}
@@ -922,7 +923,7 @@ func TestActionTransportForwardsStreamChunks(t *testing.T) {
 }
 
 func TestAgentHandle_MetadataKeepsEagerValue(t *testing.T) {
-	// A transport with no genkit.AnyAction to derive metadata from (the shape a
+	// A transport with no action.Any to derive metadata from (the shape a
 	// remote handle takes) sets meta at construction and leaves metaSrc nil.
 	// The lazy derivation must not run over the nil source and clobber the
 	// eager value back to nil.

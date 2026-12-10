@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/go-cmp/cmp"
@@ -1122,8 +1123,8 @@ func TestActionContextInTemplate(t *testing.T) {
 	p := DefinePrompt[any](r, "actionContextPrompt",
 		WithPrompt("Hello {{@auth.uid}} until {{@auth.exp}}, tenant {{@tenant}}"))
 
-	ctx := WithActionContextValue(context.Background(), "auth", &user{UID: "ada", Expires: 1733265000})
-	ctx = WithActionContextValue(ctx, "tenant", "acme")
+	ctx := action.WithContextValue(context.Background(), "auth", &user{UID: "ada", Expires: 1733265000})
+	ctx = action.WithContextValue(ctx, "tenant", "acme")
 	opts, err := p.Render(ctx, nil)
 	if err != nil {
 		t.Fatalf("Render() error = %v", err)

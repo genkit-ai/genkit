@@ -23,6 +23,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -280,7 +281,7 @@ func (d *DashScope) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (d *DashScope) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (d *DashScope) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("DASHSCOPE_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -308,7 +309,7 @@ func (d *DashScope) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 		return nil, err
 	}
 
-	var actions []genkit.AnyAction
+	var actions []action.Any
 	actions = append(actions, compatActions...)
 
 	// define default models
@@ -350,12 +351,12 @@ func ModelRef(id string, config *ChatConfig) genkit.ModelRef {
 
 // ListActions lists the models the configured DashScope endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (d *DashScope) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (d *DashScope) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &d.openAICompatible, d.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the DashScope endpoint,
 // described by the plugin's config schema and capabilities.
-func (d *DashScope) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+func (d *DashScope) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&d.openAICompatible, atype, id, d.modelOptions)
 }

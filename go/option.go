@@ -27,26 +27,17 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
-// PromptFn is a function that generates a prompt from a prompt's input.
-//
-// The input is untyped. [WithPromptFn] and [WithSystemFn] take a function with
-// a concrete input type and convert for you.
-type PromptFn = func(context.Context, any) (string, error)
+// promptFn is a function that generates a prompt from a prompt's input.
+type promptFn = func(context.Context, any) (string, error)
 
-// MessagesFn is a function that generates messages from a prompt's input.
-//
-// The input is untyped. [WithMessagesFn] takes a function with a concrete input
-// type and converts for you.
-type MessagesFn = func(context.Context, any) ([]*Message, error)
+// messagesFn is a function that generates messages from a prompt's input.
+type messagesFn = func(context.Context, any) ([]*Message, error)
 
 // appendFn composes two content-producing functions so their outputs
 // concatenate in call order. It backs the accumulate semantics of the
 // collection options: passing several of them, in any mix, appends instead of
 // overwriting. Either side may be nil, in which case the other is returned
 // unwrapped.
-//
-// [MessagesFn] and [DocsFn] are aliases for this shape, so one helper serves
-// both.
 func appendFn[T any](existing, next func(context.Context, any) ([]T, error)) func(context.Context, any) ([]T, error) {
 	if existing == nil {
 		return next
@@ -71,17 +62,11 @@ func appendFn[T any](existing, next func(context.Context, any) ([]T, error)) fun
 	}
 }
 
-// PartsFn is a function that generates message content from a prompt's input.
-//
-// The input is untyped. [WithPromptPartsFn] and [WithSystemPartsFn] take a
-// function with a concrete input type and convert for you.
-type PartsFn = func(context.Context, any) ([]*Part, error)
+// partsFn is a function that generates message content from a prompt's input.
+type partsFn = func(context.Context, any) ([]*Part, error)
 
-// DocsFn is a function that generates context documents from a prompt's input.
-//
-// The input is untyped. [WithDocsFn] takes a function with a concrete input
-// type and converts for you.
-type DocsFn = func(context.Context, any) ([]*Document, error)
+// docsFn is a function that generates context documents from a prompt's input.
+type docsFn = func(context.Context, any) ([]*Document, error)
 
 // coerceFn adapts a typed content function to the untyped signature the option
 // structs store. option names the option in the error, since a prompt can fill
@@ -109,7 +94,7 @@ func coerceFn[In, Out any](option string, fn func(context.Context, In) (Out, err
 // staticPartsFn adapts fixed parts to a [PartsFn]. It clones per render, so a
 // later append to the message's content cannot reach the parts stored on the
 // prompt.
-func staticPartsFn(parts []*Part) PartsFn {
+func staticPartsFn(parts []*Part) partsFn {
 	return func(context.Context, any) ([]*Part, error) {
 		return slices.Clone(parts), nil
 	}
@@ -117,7 +102,7 @@ func staticPartsFn(parts []*Part) PartsFn {
 
 // textPartsFn adapts a string-returning content function to a [PartsFn]. An
 // empty string yields no parts and so no message, matching empty template text.
-func textPartsFn[In any](option string, fn func(context.Context, In) (string, error)) PartsFn {
+func textPartsFn[In any](option string, fn func(context.Context, In) (string, error)) partsFn {
 	coerced := coerceFn(option, fn)
 	return func(ctx context.Context, raw any) ([]*Part, error) {
 		text, err := coerced(ctx, raw)
@@ -169,7 +154,7 @@ func WithConfig(config any) ConfigOption {
 type commonGenOptions struct {
 	configOptions
 	Model              ModelArg      // Model to use.
-	MessagesFn         MessagesFn    // Function to generate messages. Used verbatim.
+	MessagesFn         messagesFn    // Function to generate messages. Used verbatim.
 	MessagesText       *string       // Template text for the conversation, rendered as a dotprompt template.
 	Tools              []ToolArg     // References to tools to use.
 	Resources          []ResourceArg // Resources available during generation.
@@ -370,19 +355,18 @@ type inputOptions struct {
 	DefaultInput map[string]any // Default input that will be used if no input is provided.
 }
 
-// InputOption is an option for the input of a prompt.
-// It applies to [DefinePrompt] and [DefineDataPrompt].
-type InputOption interface {
+// inputOption is an option for the input of a prompt.
+type inputOption interface {
 	PromptOption
 	applyInput(*inputOptions)
 }
 
-// InputSchemaOption is an [InputOption] that also applies to the tool
-// constructors, where the input schema it supplies stands in for an In type
+// InputSchemaOption is an option for the input schema of a prompt or tool.
+// On tool constructors, the input schema it supplies stands in for an In type
 // parameter of 'any'. A tool whose input shape a Go type can express should
 // use the type parameter instead.
 type InputSchemaOption interface {
-	InputOption
+	inputOption
 	ToolOption
 }
 
@@ -553,9 +537,9 @@ type ResourceOption interface {
 // since only text the prompt author wrote is compiled.
 type promptingOptions struct {
 	SystemText *string // Template text for the system prompt.
-	SystemFn   PartsFn // Function returning system prompt content.
+	SystemFn   partsFn // Function returning system prompt content.
 	PromptText *string // Template text for the user prompt.
-	PromptFn   PartsFn // Function returning user prompt content.
+	PromptFn   partsFn // Function returning user prompt content.
 }
 
 // PromptingOption is an option for the system and user prompts of a prompt or
@@ -907,7 +891,7 @@ func withChainedStreaming(callback ModelStreamCallback) ExecutionOption {
 // documentOptions are options for providing context documents to a prompt or generate request or as input to an embedder.
 type documentOptions struct {
 	Documents []*Document // Docs to pass as context or input.
-	DocsFn    DocsFn      // Function to generate docs from a prompt's input.
+	DocsFn    docsFn      // Function to generate docs from a prompt's input.
 }
 
 // DocumentOption is an option for providing context or input documents.
@@ -1106,7 +1090,7 @@ type toolOptions struct {
 //   - [WithOutputSchema]: Provide a JSON schema for the output
 //   - [WithOutputSchemaName]: Reference a pre-registered output schema by name
 //   - [WithStrictSchema]: Have the provider enforce the input schema strictly, where supported
-//   - [WithMetadata]: Attach metadata, for example [ToolHints] under [ToolHintsMetadataKey]
+//   - [WithMetadata]: Attach metadata, for example [github.com/genkit-ai/genkit-go/v2/tool.Hints] under [github.com/genkit-ai/genkit-go/v2/tool.HintsMetadataKey]
 type ToolOption interface {
 	applyTool(*toolOptions)
 }

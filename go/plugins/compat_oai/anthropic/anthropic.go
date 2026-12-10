@@ -26,6 +26,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -240,7 +241,7 @@ func (a *Anthropic) Name() string {
 	return provider
 }
 
-func (a *Anthropic) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (a *Anthropic) Init(ctx context.Context) ([]action.Any, error) {
 	url := os.Getenv("ANTHROPIC_BASE_URL")
 	if url == "" {
 		url = baseURL
@@ -352,12 +353,12 @@ func listClaudeModels(ctx context.Context, client *openai.Client) ([]string, err
 
 // ListActions lists the Claude models the configured endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (a *Anthropic) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (a *Anthropic) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &a.openAICompatible, a.modelOptions)
 }
 
 // ResolveAction dynamically builds a Claude model, described by the plugin's
 // config schema and capabilities.
-func (a *Anthropic) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+func (a *Anthropic) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&a.openAICompatible, atype, id, a.modelOptions)
 }

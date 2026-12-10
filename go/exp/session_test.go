@@ -28,6 +28,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
@@ -709,8 +710,8 @@ func TestNewSnapshotActions_WaitAction(t *testing.T) {
 	if wait == nil {
 		t.Fatal("newSnapshotActions returned no wait action for a store-backed agent")
 	}
-	if got := wait.Desc().Type; got != genkit.ActionTypeAgentWait {
-		t.Errorf("wait action type = %q, want %q", got, genkit.ActionTypeAgentWait)
+	if got := wait.Desc().Type; got != action.TypeAgentWait {
+		t.Errorf("wait action type = %q, want %q", got, action.TypeAgentWait)
 	}
 
 	// A session ID alone resolves whichever row is latest at resolution time,

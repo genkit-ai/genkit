@@ -26,6 +26,7 @@ import (
 	"firebase.google.com/go/v4/auth"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/genkithttp"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -80,7 +81,7 @@ func (a authContextValue) MarshalJSON() ([]byte, error) {
 // SDK decodes a token: the standard claims fill the token's fields and the
 // rest go into Claims. ok is false when ctx carries no auth object.
 func AuthFromContext(ctx context.Context) (token AuthContext, ok bool) {
-	v, _ := genkit.ActionContextValue[any](ctx, authContextName)
+	v, _ := action.ContextValue[any](ctx, authContextName)
 	switch v := v.(type) {
 	case authContextValue:
 		return v.token, v.token != nil
@@ -198,7 +199,7 @@ func NewAuthMiddleware(client AuthClient, policy AuthPolicy) func(http.Handler) 
 				}
 			}
 
-			ctx := genkit.WithActionContextValue(r.Context(), authContextName, authContextValue{token: token})
+			ctx := action.WithContextValue(r.Context(), authContextName, authContextValue{token: token})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

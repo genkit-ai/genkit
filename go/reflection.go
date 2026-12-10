@@ -34,8 +34,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/bidibridge"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingbridge"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -696,7 +698,7 @@ func handleNotify() func(w http.ResponseWriter, r *http.Request) error {
 func handleListActions(g *Genkit) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		ads := listResolvableActions(r.Context(), g)
-		descMap := map[string]ActionDesc{}
+		descMap := map[string]action.Desc{}
 		for _, d := range ads {
 			descMap[d.Key] = d
 		}
@@ -725,8 +727,8 @@ func handleListValues(g *Genkit) func(w http.ResponseWriter, r *http.Request) er
 }
 
 // listActions lists all the registered actions.
-func listActions(g *Genkit) []ActionDesc {
-	ads := []ActionDesc{}
+func listActions(g *Genkit) []action.Desc {
+	ads := []action.Desc{}
 
 	actions := g.reg.listActions()
 	for _, a := range actions {
@@ -743,7 +745,7 @@ func listActions(g *Genkit) []ActionDesc {
 // listResolvableActions lists all the registered and resolvable actions.
 // Schema references in the descriptors are resolved to their concrete schemas
 // so that consumers (e.g., the Dev UI) don't have to perform secondary lookups.
-func listResolvableActions(ctx context.Context, g *Genkit) []ActionDesc {
+func listResolvableActions(ctx context.Context, g *Genkit) []action.Desc {
 	ads := listActions(g)
 	keys := make(map[string]struct{}, len(ads))
 	for _, d := range ads {
@@ -801,7 +803,7 @@ func logListFailure(ctx context.Context, g *Genkit, plugin string, err error) {
 // resolveDescSchemas best-effort resolves any "genkit:" schema references in
 // the descriptor's InputSchema and OutputSchema. Unresolvable references are
 // left as-is.
-func resolveDescSchemas(r *registry, desc *ActionDesc) {
+func resolveDescSchemas(r *registry, desc *action.Desc) {
 	if resolved, err := resolveSchema(r, desc.InputSchema); err == nil {
 		desc.InputSchema = resolved
 	}
@@ -825,23 +827,23 @@ type errorResponse struct {
 	Error reflectionError `json:"error"`
 }
 
-func runActionWithOptionalInit(ctx context.Context, a AnyAction, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+func runActionWithOptionalInit(ctx context.Context, a action.Any, input, init json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	if base.HasJSONValue(init) {
-		bidi, ok := a.(AnyBidiAction)
+		bidi, ok := bidibridge.AsBidi(a)
 		if !ok {
-			return RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
+			return action.RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q does not accept init", a.Name())
 		}
-		return bidi.RunBidiJSON(ctx, input, cb, &BidiJSONOptions{Init: init})
+		return bidi.RunBidiJSON(ctx, input, cb, init)
 	}
 	return a.RunJSON(ctx, input, cb)
 }
 
 func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawMessage, telemetryLabels json.RawMessage, cb streamingCallback[json.RawMessage], runtimeContext map[string]any) (*runActionResponse, error) {
-	action := g.resolveAction(key)
-	if action == nil {
+	act := g.resolveAction(key)
+	if act == nil {
 		return nil, status.Errorf(status.ErrActionNotFound, "action %q not found", key)
 	}
-	ctx = withActionContext(ctx, runtimeContext)
+	ctx = base.WithActionContext(ctx, runtimeContext)
 
 	// Parse telemetry attributes if provided
 	if base.HasJSONValue(telemetryLabels) {
@@ -853,7 +855,7 @@ func runAction(ctx context.Context, g *Genkit, key string, input, init json.RawM
 		ctx = tracing.WithTelemetryLabels(ctx, telemetryAttributes)
 	}
 
-	res, err := runActionWithOptionalInit(ctx, action, input, init, cb)
+	res, err := runActionWithOptionalInit(ctx, act, input, init, cb)
 	if err != nil {
 		return &runActionResponse{Telemetry: telemetry{TraceID: res.TraceID}}, err
 	}

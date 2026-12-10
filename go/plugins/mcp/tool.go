@@ -308,7 +308,7 @@ func outputSchema(t *sdk.Tool) map[string]any {
 func (c *Client) toolOptions(t *sdk.Tool) []genkit.ToolOption {
 	md := map[string]any{metadataKey: toolMetadata(c.name, t)}
 	if c.opts.trustHints && t.Annotations != nil {
-		md[genkit.ToolHintsMetadataKey] = hintsFromAnnotations(t.Annotations)
+		md[tool.HintsMetadataKey] = hintsFromAnnotations(t.Annotations)
 	}
 	opts := []genkit.ToolOption{
 		genkit.WithInputSchema(inputSchema(t)),
@@ -335,8 +335,8 @@ func (c *Client) newTool(name string, t *sdk.Tool) genkit.AnyTool {
 }
 
 // hintsFromAnnotations returns the Genkit hints of MCP tool annotations.
-func hintsFromAnnotations(a *sdk.ToolAnnotations) genkit.ToolHints {
-	return genkit.ToolHints{
+func hintsFromAnnotations(a *sdk.ToolAnnotations) tool.Hints {
+	return tool.Hints{
 		ReadOnly:    a.ReadOnlyHint,
 		Idempotent:  a.IdempotentHint,
 		Destructive: a.DestructiveHint,
@@ -344,40 +344,40 @@ func hintsFromAnnotations(a *sdk.ToolAnnotations) genkit.ToolHints {
 	}
 }
 
-// hintsFromDefinition reads [genkit.ToolHints] from def.Metadata[genkit.ToolHintsMetadataKey],
+// hintsFromDefinition reads [tool.Hints] from def.Metadata[tool.HintsMetadataKey],
 // handling both in-process Go values and JSON-decoded maps.
-func hintsFromDefinition(def *genkit.ToolDefinition) genkit.ToolHints {
+func hintsFromDefinition(def *genkit.ToolDefinition) tool.Hints {
 	if def == nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
-	raw, ok := def.Metadata[genkit.ToolHintsMetadataKey]
+	raw, ok := def.Metadata[tool.HintsMetadataKey]
 	if !ok || raw == nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
 	switch h := raw.(type) {
-	case genkit.ToolHints:
+	case tool.Hints:
 		return h
-	case *genkit.ToolHints:
+	case *tool.Hints:
 		if h != nil {
 			return *h
 		}
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
-	var h genkit.ToolHints
+	var h tool.Hints
 	if err := json.Unmarshal(b, &h); err != nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
 	return h
 }
 
 // annotationsFromHints returns the MCP tool annotations of Genkit hints, nil
 // for none.
-func annotationsFromHints(h genkit.ToolHints) *sdk.ToolAnnotations {
-	if h == (genkit.ToolHints{}) {
+func annotationsFromHints(h tool.Hints) *sdk.ToolAnnotations {
+	if h == (tool.Hints{}) {
 		return nil
 	}
 	return &sdk.ToolAnnotations{

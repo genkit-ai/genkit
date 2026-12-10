@@ -7,9 +7,10 @@ code for each one.
 
 Genkit Go moves to its own repository. The core module is
 `github.com/genkit-ai/genkit-go/v2`, and the `genkit` package is at its root.
-`ai`, `core`, and `core/api` are consolidated into `genkit`, so application and
-plugin code imports one primary package instead of bridging `genkit`, `ai`, and
-`core`. Focused subpackages live directly at the module root (`status`,
+The application-facing parts of `ai`, `core`, and `genkit` are consolidated into
+`genkit`, while low-level action primitives live in `action` (and `action/exp`
+for experimental bidirectional streaming) for plugin and transport authors.
+Focused subpackages live directly at the module root (`action`, `status`,
 `logger`, `schema`, `tracing`, `tool`, `exp`, `genkithttp`, `middleware`).
 
 Each plugin is a separate module under `github.com/genkit-ai/genkit-go/plugins/`,
@@ -20,7 +21,8 @@ needs.
 
 | v1 import path | v2 import path |
 | --- | --- |
-| `github.com/firebase/genkit/go/genkit`, `.../ai`, `.../core`, `.../core/api` | `github.com/genkit-ai/genkit-go/v2` (`genkit`) |
+| `github.com/firebase/genkit/go/genkit`, `.../ai`, `.../core` (app API) | `github.com/genkit-ai/genkit-go/v2` (`genkit`) |
+| `github.com/firebase/genkit/go/core` (actions), `.../core/api` | `github.com/genkit-ai/genkit-go/v2/action` (`action`) and `.../action/exp` (`actionx`) |
 | `github.com/firebase/genkit/go/genkit/exp`, `.../ai/exp`, `.../core/x/streaming` | `github.com/genkit-ai/genkit-go/v2/exp` (`genkitx`) |
 | `github.com/firebase/genkit/go/ai/exp/localstore`, `.../sessionstoretest` | `github.com/genkit-ai/genkit-go/v2/exp/localstore`, `.../exp/sessionstoretest` |
 | `github.com/firebase/genkit/go/ai/tool` | `github.com/genkit-ai/genkit-go/v2/tool` |
@@ -42,13 +44,14 @@ import (
 
 Notable renames from the package consolidation:
 
-| v1 | v2 (`genkit`) |
+| v1 | v2 |
 | --- | --- |
 | `genkit.GenkitOption` | `genkit.InitOption` |
-| `core.Func[In, Out]` | `genkit.ActionFunc[In, Out]` |
-| `core.StreamingFunc[In, Out, Stream]` | `genkit.StreamingActionFunc[In, Out, Stream]` |
+| `core.Func[In, Out]` | `action.Func[In, Out]` |
+| `core.StreamingFunc[In, Out, Stream]` | `action.StreamingFunc[In, Out, Stream]` |
 | `ai.StreamValue[Out, Stream]` | `genkit.GenerateStreamValue[Out, Stream]` |
-| `ai.Operation` / `core.Operation[Out]` | `genkit.Operation[Out]` (`ModelResponse.Operation` is `*genkit.ModelOperation`) |
+| `ai.Operation` / `core.Operation[Out]` | `action.Operation[Out]` (`genkit.ModelOperation` is an alias for `action.Operation[*genkit.ModelResponse]`) |
+| `ai.IsToolInterruptError`, `ai.IsToolFailError`, `ai.ToolHints`, `ai.ToolHintsMetadataKey` | `tool.IsInterruptError`, `tool.IsFailError`, `tool.Hints`, `tool.HintsMetadataKey` |
 | `api.Registry` | Removed. Pass `*genkit.Genkit` directly. |
 | `ai.LoadPrompt(r, dir, file, ns)` | `genkit.LoadPrompt(g, path, ns)` |
 | `ai.LoadPromptFromFS(r, fsys, dir, file, ns)` | `genkit.LoadPromptFromFS(g, fsys, path, ns)` |
@@ -271,7 +274,7 @@ server (such as tests) should call `g.Close()` or `g.Shutdown(ctx)` instead.
 
 ## `Plugin.Init` returns an error
 
-For plugin authors. `genkit.Plugin.Init` returns `([]genkit.AnyAction, error)`, and
+For plugin authors. `genkit.Plugin.Init` returns `([]action.Any, error)`, and
 `genkit.Init` fails with that error, naming the plugin. Report configuration
 problems as errors, not panics.
 
@@ -285,11 +288,11 @@ func (p *MyPlugin) Init(ctx context.Context) []api.Action {
 }
 
 // v2
-func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) {
 	if p.APIKey == "" {
 		return nil, errors.New("myplugin: APIKey is required")
 	}
-	return []genkit.AnyAction{p.newModel()}, nil
+	return []action.Any{p.newModel()}, nil
 }
 ```
 
@@ -303,7 +306,7 @@ returned error instead.
 ## `DynamicPlugin.ListActions` returns an error
 
 For plugin authors. `genkit.DynamicPlugin.ListActions` returns
-`([]genkit.ActionDesc, error)`. Return a failed listing (an unreachable server, a
+`([]action.Desc, error)`. Return a failed listing (an unreachable server, a
 rejected key) as an error rather than logging it and returning nothing. The
 Dev UI's action list logs the error once per run of failures and still shows
 the actions of the other plugins. Descriptors returned together with an error
@@ -322,7 +325,7 @@ func (p *MyPlugin) ListActions(ctx context.Context) []api.ActionDesc {
 }
 
 // v2
-func (p *MyPlugin) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (p *MyPlugin) ListActions(ctx context.Context) ([]action.Desc, error) {
 	ids, err := p.client.ListModels(ctx)
 	if err != nil {
 		return nil, err
@@ -332,7 +335,7 @@ func (p *MyPlugin) ListActions(ctx context.Context) ([]genkit.ActionDesc, error)
 ```
 
 `compat_oai.ListChatActions` and `compat_oai.ListModelActions` also return
-`([]genkit.ActionDesc, error)`.
+`([]action.Desc, error)`.
 
 `ResolveAction` is unchanged. It only builds the action, has no context, and
 must not call the network. The provider decides whether an ID exists when the
@@ -372,10 +375,10 @@ constructors are removed, and the typed ones take their names.
 | `ai.ModelFunc` | `ai.ModelActionFunc[Config]` | `genkit.ModelFunc[Config]` |
 | `ai.StartModelOpFunc` | `ai.BackgroundModelActionFunc[Config]` | `genkit.BackgroundModelFunc[Config]` |
 | `ai.EmbedderFunc` | `ai.EmbedderActionFunc[Config]` | `genkit.EmbedderFunc[Config]` |
-| `core.NewAction` | `core.NewActionOf` | `genkit.NewAction` |
-| `core.NewStreamingAction` | `core.NewStreamingActionOf` | `genkit.NewStreamingAction` |
-| `core.NewBackgroundAction` | `core.NewBackgroundActionOf` | `genkit.NewBackgroundAction` |
-| `core.NewBidiAction` | `core.NewBidiActionOf` | `genkit.NewBidiAction` |
+| `core.NewAction` | `core.NewActionOf` | `action.New` |
+| `core.NewStreamingAction` | `core.NewStreamingActionOf` | `action.NewStreaming` |
+| `core.NewBackgroundAction` | `core.NewBackgroundActionOf` | `action.NewBackground` |
+| `core.NewBidiAction` | `core.NewBidiActionOf` | `actionx.NewBidiAction` |
 
 Code that already uses the typed forms only renames them. Code on the untyped
 forms adds a config parameter. `Config` is inferred from the function, and
@@ -410,8 +413,8 @@ core.NewAction(name, atype, metadata, inputSchema, fn)
 core.NewBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
 
 // v2
-genkit.NewAction(atype, name, &genkit.ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
-genkit.NewBackgroundAction(atype, name, &genkit.BackgroundActionOptions[In, Out]{
+action.New(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
+action.NewBackground(atype, name, &action.BackgroundOptions[In, Out]{
 	Metadata: metadata, Check: checkFn, Cancel: cancelFn,
 }, startFn)
 ```
@@ -572,27 +575,27 @@ alias (use `genkit.Tool`), the `Respond` and `Restart` methods of the v1
 
 ## `RunJSON` returns the run's trace and span IDs
 
-For code that runs actions through `genkit.AnyAction`. `RunJSON` returns a
-`genkit.RunResult` value, which has the output in `Output` and the run's
+For code that runs actions through `action.Any`. `RunJSON` returns an
+`action.RunResult` value, which has the output in `Output` and the run's
 `TraceID` and `SpanID`. `RunJSONWithTelemetry` and `api.ActionRunResult`,
-which it returned, are removed. `genkit.AnyBidiAction.RunBidiJSON` returns
-`genkit.RunResult` too. This applies to each action type, such as `genkit.Action`,
+which it returned, are removed. `actionx.AnyBidiAction.RunBidiJSON` returns
+`action.RunResult` too. This applies to each action type, such as `action.Action`,
 `genkit.Flow`, and the model, embedder, and tool types.
 
 ```go
 // v1
-out, err := action.RunJSON(ctx, input, nil)
-res, err := action.RunJSONWithTelemetry(ctx, input, nil)
+out, err := act.RunJSON(ctx, input, nil)
+res, err := act.RunJSONWithTelemetry(ctx, input, nil)
 traceID := res.TraceId
 
 // v2
-res, err := action.RunJSON(ctx, input, nil)
+res, err := act.RunJSON(ctx, input, nil)
 out, traceID := res.Output, res.TraceID
 ```
 
 When `RunJSON` returns an error, the result still holds the trace and span
 IDs if the run started, and the output if the action returned output together
-with its error. `genkit.BidiAction.RunBidi` also returns that output with its
+with its error. `actionx.BidiAction.RunBidi` also returns that output with its
 error, the same as `Run`.
 
 ## Explicit context caching is removed
@@ -621,7 +624,7 @@ with `INVALID_ARGUMENT`.
 
 The primitives are exported structs with the plain names, and the interfaces
 of the same names are removed. Constructors and lookups return the structs.
-Each one implements `genkit.AnyAction`, so it goes to `genkit.RegisterAction` or a
+Each one implements `action.Any`, so it goes to `genkit.RegisterAction` or a
 plugin's `Init` result without a type assertion.
 
 | v1 interface | v1 concrete type | v2 |
@@ -647,7 +650,7 @@ action, ok := m.(api.Action)
 
 // v2
 var m *genkit.Model = genkit.LookupModel(g, "googleai/gemini-flash-latest")
-var action genkit.AnyAction = m // no assertion needed
+var act action.Any = m // no assertion needed
 ```
 
 A lookup that finds nothing returns a nil pointer. Passing it to
@@ -657,12 +660,12 @@ the same as the nil interface did in v1.
 ## The primitives do not expose their core action
 
 A model, background model, embedder, resource, prompt, or flow holds its
-`genkit.Action` in an unexported field. The methods that each type declares are
+`action.Action` in an unexported field. The methods that each type declares are
 its full API, and the package documentation shows all of them. These changes
 follow:
 
 - `genkit.Flow` has no `Action` field. Use `Run` or `Stream` on the flow, and
-  `Name`, `Desc`, or `RunJSON` where the flow is a `genkit.AnyAction`.
+  `Name`, `Desc`, or `RunJSON` where the flow is an `action.Any`.
 - The three-argument `Run(ctx, input, cb)` is removed from the model,
   background model, and embedder types. Use the method of the type:
 
@@ -673,23 +676,23 @@ follow:
 | `(*ai.BackgroundModelAction).Run(ctx, req, nil)` | `(*genkit.BackgroundModel).Start(ctx, req)` |
 | `flow.Action.Run(ctx, input, cb)` | `flow.Stream(ctx, input)` |
 
-## `core/api` is merged into `genkit`
+## `core/api` is split into `action` and `genkit`
 
-The `core/api`, `core`, and `ai` packages are merged into `genkit`, so
-application and plugin authors import one package. The interfaces that see any
-action without its type parameters are renamed, because `genkit.Action` and
-`genkit.BidiAction` already name the concrete generic types.
+The low-level action types from `core` and `core/api` move to `action` (and
+experimental bidirectional actions to `action/exp`, package `actionx`), while
+plugin interfaces and application primitives live in `genkit`.
 
 | v1 | v2 |
 | --- | --- |
-| `api.Action` | `genkit.AnyAction` |
-| `api.BidiAction` | `genkit.AnyBidiAction` |
+| `api.Action` | `action.Any` |
+| `api.BidiAction` | `actionx.AnyBidiAction` |
 | `api.Plugin`, `api.DynamicPlugin` | `genkit.Plugin`, `genkit.DynamicPlugin` |
 | `api.Registry` | Removed. Use `*genkit.Genkit`. |
-| `api.ActionDesc`, `api.ActionType`, `api.ActionType*` constants | `genkit.ActionDesc`, `genkit.ActionType`, `genkit.ActionType*` constants |
-| `api.KeyFromName`, `api.NewKey`, `api.ParseKey`, `api.NewName`, `api.ParseName` | Same names in `genkit` |
-| `api.RunResult`, `api.BidiJSONOptions`, `api.BidiJSONConnection` | Same names in `genkit` |
-| `api.Registerable` | Removed. `genkit.RegisterAction` takes a `genkit.AnyAction`. |
+| `api.ActionDesc`, `api.ActionType`, `api.ActionType*` constants | `action.Desc`, `action.Type`, `action.Type*` constants |
+| `api.KeyFromName`, `api.NewKey`, `api.ParseKey`, `api.NewName`, `api.ParseName` | Same names in `action` |
+| `api.RunResult` | `action.RunResult` |
+| `api.BidiJSONOptions`, `api.BidiJSONConnection` | Same names in `action/exp` (`actionx`) |
+| `api.Registerable` | Removed. `genkit.RegisterAction` takes an `action.Any`. |
 | `api.Environment`, `api.CurrentEnvironment`, `api.EnvironmentDev`, `api.EnvironmentProd` | Removed. Read the `GENKIT_ENV` environment variable: `os.Getenv("GENKIT_ENV") == "dev"`. |
 | `api.DefaultModelKey`, `api.PromptDirKey`, `api.ExperimentalKey` | Removed. Use `genkit.WithDefaultModel`, `genkit.WithPromptDir`, and `genkit.WithExperimental`. |
 
@@ -699,15 +702,15 @@ import "github.com/firebase/genkit/go/core/api"
 
 func (p *MyPlugin) Init(ctx context.Context) []api.Action { ... }
 // v2
-import genkit "github.com/genkit-ai/genkit-go/v2"
+import "github.com/genkit-ai/genkit-go/v2/action"
 
-func (p *MyPlugin) Init(ctx context.Context) ([]genkit.AnyAction, error) { ... }
+func (p *MyPlugin) Init(ctx context.Context) ([]action.Any, error) { ... }
 ```
 
 ## Actions are registered through `genkit.RegisterAction`
 
-The `Register(r)` method is removed from `Action`, `Flow`, `BackgroundAction`,
-`BidiAction`, the AI primitives, `genkitx.Agent`, `genkitx.AgentHandle`, and
+The `Register(r)` method is removed from `action.Action`, `Flow`, `action.Background`,
+`actionx.BidiAction`, the AI primitives, `genkitx.Agent`, `genkitx.AgentHandle`, and
 `MiddlewareDesc`. Registration goes through the Genkit instance, so the
 registry is not part of each type's API.
 
@@ -727,7 +730,7 @@ A middleware descriptor is not an action. Register one with
 primitive, such as a struct that embeds a `*genkit.Flow` to override `RunJSON`.
 In v1 the promoted `Register` registered the embedded primitive and dropped the
 type's own methods without an error. Register the primitive itself, or
-implement `genkit.AnyAction` without embedding one.
+implement `action.Any` without embedding one.
 
 An agent from `genkitx.NewCustomAgent` goes to `genkit.RegisterAction`, which also
 registers its snapshot companions and makes the instance available to the
@@ -743,7 +746,7 @@ These other changes make the action API smaller:
 - `core.ResolveActionFor` and `core.ResolveBidiActionFor` are removed. Use a
   typed lookup such as `genkit.LookupModel`, which also resolves an action
   that a dynamic plugin has not loaded yet. `genkit.LookupAction` with a key
-  from `genkit.KeyFromName` finds only actions that are registered already.
+  from `action.KeyFromName` finds only actions that are registered already.
 
 ## Resources use split static/template constructors and functional options
 
@@ -826,8 +829,8 @@ the replacement that the deprecation notice gave.
 | Removed | Use |
 | --- | --- |
 | `genkit.DefineFormat(g, name, f)` | `genkit.DefineFormats(g, f)`, which takes the name from `f.Name()` |
-| `core.ActionDef`, `core.BackgroundActionDef` | `genkit.Action`, `genkit.BackgroundAction` |
-| `core.LookupActionFor` | `genkit.LookupAction(g, genkit.KeyFromName(typ, name))` with a type assertion, or a typed lookup such as `genkit.LookupModel` |
+| `core.ActionDef`, `core.BackgroundActionDef` | `action.Action`, `action.Background` |
+| `core.LookupActionFor` | `genkit.LookupAction(g, action.KeyFromName(typ, name))` with a type assertion, or a typed lookup such as `genkit.LookupModel` |
 | `tracing.TracerProvider()`, `tracing.Tracer()` | Your own OpenTelemetry setup: `otel.SetTracerProvider`, `otel.GetTracerProvider().Tracer(...)` |
 | `tracing.WriteTelemetryImmediate`, `WriteTelemetryBatch`, `WriteTelemetryRealtime` | `tracing.SetInstrumentation(&tracing.OTelInstrumentation{}, tracing.NewDirectTelemetryInstrumentation(client))` |
 | `(*anthropic.Anthropic).DefineModel`, `(*compat_oai/anthropic.Anthropic).DefineModel`, `(*openai.OpenAI).DefineModel`, `(*googlegenai.GoogleAI).DefineModel`, `(*googlegenai.VertexAI).DefineModel` | An entry in the plugin's `Models` field |
@@ -1014,7 +1017,7 @@ joke, err := genkit.OutputAs[Joke](resp)
 
 ## Operation errors are `*status.Error`
 
-`genkit.Operation.Error` is `*status.Error`, the same as
+`action.Operation.Error` is `*status.Error`, the same as
 `genkit.ModelResponse.Error`. A failed operation keeps its status class through
 `GenerateOperation` and across the wire, so `errors.Is` works on it. The
 `error` interface field could not be decoded from JSON, and a plain error
@@ -1023,7 +1026,7 @@ encoded as `{}`.
 | v1 | v2 |
 | --- | --- |
 | `core.Operation[Out].Error error` | `*status.Error` |
-| `ai.Operation.Error *ai.OperationError` | `genkit.Operation[Out].Error *status.Error`. Read the text with `Error.Message`. |
+| `ai.Operation.Error *ai.OperationError` | `action.Operation[Out].Error *status.Error`. Read the text with `Error.Message`. |
 | `ai.Operation`, `ai.OperationError` | Removed (`ModelResponse.Operation` is `*genkit.ModelOperation`) |
 
 ```go
@@ -1067,7 +1070,7 @@ middleware:
 | `server.Start(ctx, addr, mux)` (`plugins/server`) | `http.ListenAndServe` or your own `http.Server` |
 | `genkitx.AgentRoutes`, `AllAgentRoutes` | `genkithttpx.AgentRoutes(path, agent)`, once per agent |
 | `genkitx.FlowRoutes`, `AllFlowRoutes`, `Route` | `mux.Handle("POST /"+flow.Name(), genkithttp.NewHandler(flow))` per flow |
-| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `genkit.WithActionContextValue` |
+| `genkit.WithContextProviders`, `core.ContextProvider`, `core.RequestData` | Standard `net/http` middleware setting values on `r.Context()` + `genkithttp.WriteError` + `action.WithContextValue` |
 | `firebase.ContextProvider(ctx, g, policy)` | `firebase.AuthMiddleware(ctx, g, policy)` (or `firebase.NewAuthMiddleware(client, policy)`) + `firebase.AuthFromContext(ctx)`; the policy signature changes (see below) |
 
 **Before:**
@@ -1093,7 +1096,7 @@ func requireAuth(next http.Handler) http.Handler {
 			genkithttp.WriteError(w, status.PublicErrorf(status.ErrUnauthenticated, "sign in required"))
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(genkit.WithActionContextValue(r.Context(), "auth", user)))
+		next.ServeHTTP(w, r.WithContext(action.WithContextValue(r.Context(), "auth", user)))
 	})
 }
 
@@ -1113,9 +1116,9 @@ library such as `github.com/rs/cors`, and allow `genkithttp.DefaultAllowedHeader
 and expose `genkithttp.DefaultExposedHeaders()` so clients can send and read
 the Genkit headers.
 
-`genkit.WithActionContextValue(ctx, name, v)` adds `v` to the action context,
+`action.WithContextValue(ctx, name, v)` adds `v` to the action context,
 where the Dev UI and CLI `--context` also put values. Flows read it with
-`genkit.ActionContextValue[T](ctx, name)`, which also converts the decoded JSON
+`action.ContextValue[T](ctx, name)`, which also converts the decoded JSON
 that a Dev UI run holds in place of your Go type. Dotprompt templates read it
 as `{{@name}}`, addressing a struct's fields by their JSON names
 (`{{@auth.uid}}`). For a value that only Go code reads, use plain
@@ -1123,7 +1126,7 @@ as `{{@name}}`, addressing a struct's fields by their JSON names
 
 ```go
 flow := genkit.DefineFlow(g, "greet", func(ctx context.Context, _ string) (string, error) {
-	user, ok := genkit.ActionContextValue[User](ctx, "auth")
+	user, ok := action.ContextValue[User](ctx, "auth")
 	if !ok {
 		return "", status.PublicErrorf(status.ErrUnauthenticated, "sign in required")
 	}
@@ -1245,8 +1248,8 @@ the interaction and continue it on the next turn.
 
 - **The action context is read and written one value at a time.**
   `core.FromContext`, `core.WithActionContext`, and the `core.ActionContext`
-  map type are removed. Add a value with `genkit.WithActionContextValue` and
-  read one with `genkit.ActionContextValue[T]`; `ActionContextValue[any]`
+  map type are removed. Add a value with `action.WithContextValue` and
+  read one with `action.ContextValue[T]`; `action.ContextValue[any]`
   returns a value as stored. `core.FromContext` returned the stored map, so a
   flow that wrote to it changed the values its caller's context held.
 - **`WithPlugins` accumulates.** A second `genkit.WithPlugins` option adds to
@@ -1262,8 +1265,8 @@ the interaction and continue it on the next turn.
   always returned false.
 - **`genkit.ListFlows` returns `[]genkit.AnyFlow`.** `genkit.ListFlows(g)`
   returns `[]genkit.AnyFlow` instead of `[]api.Action`. `AnyFlow` embeds
-  `AnyAction`, so range loops over the slice need no change, while explicit
-  `[]api.Action` or `[]genkit.AnyAction` slice types must change to
+  `action.Any`, so range loops over the slice need no change, while explicit
+  `[]api.Action` or `[]action.Any` slice types must change to
   `[]genkit.AnyFlow`.
 - **Generated struct fields follow Go initialism casing.**
   `GenerateActionOutputConfig.JsonSchema` is `JSONSchema`, `Media.Url` is `URL`,
@@ -1281,6 +1284,7 @@ no longer have the same name.
 
 | Import path | v1 package name | v2 package name |
 | --- | --- | --- |
+| `github.com/genkit-ai/genkit-go/v2/action/exp` | (new) | `actionx` |
 | `github.com/genkit-ai/genkit-go/v2/exp` (includes v1 `ai/exp` and `core/x/streaming`) | `exp` | `genkitx` |
 | `github.com/genkit-ai/genkit-go/v2/middleware/exp` | `exp` | `middlewarex` |
 | `github.com/genkit-ai/genkit-go/plugins/a2ui/exp` | `exp` | `a2uix` |

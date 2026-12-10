@@ -68,7 +68,7 @@ func newGenkitApp(t *testing.T) *genkitApp {
 	})
 	a.shout = genkit.DefineTool(g, "shout", "Shouts.", func(ctx context.Context, in string) (string, error) {
 		return strings.ToUpper(in), nil
-	}, genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{ReadOnly: true}}))
+	}, genkit.WithMetadata(map[string]any{tool.HintsMetadataKey: tool.Hints{ReadOnly: true}}))
 	a.draw = genkit.DefineTool(g, "draw", "Draws.", func(ctx context.Context, _ struct{}) (string, error) {
 		tool.AttachParts(ctx, genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgo="))
 		return "a drawing", nil
@@ -157,7 +157,7 @@ func TestServerTools(t *testing.T) {
 	if h := hintsFromDefinition(byName["shout"].Definition()); !h.ReadOnly {
 		t.Errorf("shout hints = %+v, want read-only", h)
 	}
-	if h := hintsFromDefinition(byName["notes_add"].Definition()); h != (genkit.ToolHints{}) {
+	if h := hintsFromDefinition(byName["notes_add"].Definition()); h != (tool.Hints{}) {
 		t.Errorf("notes_add hints = %+v, want none", h)
 	}
 
@@ -181,7 +181,7 @@ func TestServerTools(t *testing.T) {
 
 	// A failing tool is an error result for the model.
 	_, err = byName["broken"].RunRaw(ctx, map[string]any{})
-	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "disk full") {
+	if !tool.IsFailError(err) || !strings.Contains(err.Error(), "disk full") {
 		t.Errorf("broken error = %v, want a tool failure", err)
 	}
 
@@ -235,7 +235,7 @@ func TestServerNilObjectOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = tools[0].RunRaw(ctx, map[string]any{})
-	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "output schema") {
+	if !tool.IsFailError(err) || !strings.Contains(err.Error(), "output schema") {
 		t.Errorf("find error = %v, want a tool failure about the output schema", err)
 	}
 }
@@ -532,7 +532,7 @@ func TestServerHandlerDefaultsStateless(t *testing.T) {
 	}
 	if _, err := tl.RunRaw(ctx, map[string]any{}); err == nil {
 		t.Fatal("confirm succeeded without interrupting")
-	} else if ok, _ := genkit.IsToolInterruptError(err); !ok {
+	} else if ok, _ := tool.IsInterruptError(err); !ok {
 		t.Fatalf("confirm error = %v, want elicitation interrupt", err)
 	}
 }

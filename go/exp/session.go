@@ -25,6 +25,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/logger"
@@ -670,19 +671,19 @@ func waitSnapshot[State any](
 // newSnapshotActions creates the agent's companion actions, without
 // registering them, when the agent has a [SessionStore] configured:
 //
-//   - The agent's name under [genkit.ActionTypeAgentSnapshot] — getSnapshot,
+//   - The agent's name under [action.TypeAgentSnapshot] — getSnapshot,
 //     the remote counterpart to [SnapshotReader.GetSnapshot] (by snapshot
 //     ID) and [SnapshotReader.GetLatestSnapshot] (by session ID) for Dev UI
 //     and non-Go clients. Local Go callers use the store reference directly.
 //
-//   - The agent's name under [genkit.ActionTypeAgentWait] — waitForSnapshot,
+//   - The agent's name under [action.TypeAgentWait] — waitForSnapshot,
 //     getSnapshot's blocking counterpart: it resolves the same request and
 //     returns once the snapshot settles, or as it stands once maxWait passes
 //     (see [WithMaxSnapshotWait]). It is how a caller that holds only actions
 //     follows a detached invocation without re-dispatching a read per tick,
 //     which is one call and one span per maxWait instead of a stream of them.
 //
-//   - The agent's name under [genkit.ActionTypeAgentAbort] — abort,
+//   - The agent's name under [action.TypeAgentAbort] — abort,
 //     created only when the store also implements [SnapshotSubscriber], so the
 //     runtime can react to the abort it writes via SaveSnapshot.
 //
@@ -700,16 +701,16 @@ func newSnapshotActions[State any](
 	store SessionStore[State],
 	transform StateTransform[State],
 	maxWait time.Duration,
-) (getSnapshot, waitForSnapshot, abort genkit.AnyAction) {
+) (getSnapshot, waitForSnapshot, abort action.Any) {
 	if store == nil {
 		return nil, nil, nil
 	}
 	if maxWait <= 0 {
 		maxWait = defaultMaxSnapshotWait
 	}
-	getSnapshotKey := genkit.KeyFromName(genkit.ActionTypeAgentSnapshot, agentName)
-	waitKey := genkit.KeyFromName(genkit.ActionTypeAgentWait, agentName)
-	getSnapshotAction := genkit.NewAction(genkit.ActionTypeAgentSnapshot, agentName, nil,
+	getSnapshotKey := action.KeyFromName(action.TypeAgentSnapshot, agentName)
+	waitKey := action.KeyFromName(action.TypeAgentWait, agentName)
+	getSnapshotAction := action.New(action.TypeAgentSnapshot, agentName, nil,
 		func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[State], error) {
 			if err := checkGetSnapshotRequest(req); err != nil {
 				return nil, err
@@ -727,7 +728,7 @@ func newSnapshotActions[State any](
 	// does on a read. One request holds for at most maxWait, so a long task
 	// does not outlive a proxy's or a platform's request timeout: the caller
 	// asks again.
-	waitAction := genkit.NewAction(genkit.ActionTypeAgentWait, agentName, nil,
+	waitAction := action.New(action.TypeAgentWait, agentName, nil,
 		func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[State], error) {
 			if err := checkWaitRequest(req); err != nil {
 				return nil, err
@@ -741,7 +742,7 @@ func newSnapshotActions[State any](
 		// abort lifecycle is unsupported; don't surface the action.
 		return getSnapshotAction, waitAction, nil
 	}
-	abortAction := genkit.NewAction(genkit.ActionTypeAgentAbort, agentName, nil,
+	abortAction := action.New(action.TypeAgentAbort, agentName, nil,
 		func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 			if err := checkAbortRequest(req); err != nil {
 				return nil, err

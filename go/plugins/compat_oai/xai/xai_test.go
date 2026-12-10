@@ -30,6 +30,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -561,7 +562,7 @@ func TestConstrainedSupport(t *testing.T) {
 	plugin := &xai.XAI{}
 	g := genkit.MustInit(ctx, genkit.WithPlugins(plugin))
 
-	constrained := func(a genkit.AnyAction) genkit.ConstrainedSupport {
+	constrained := func(a action.Any) genkit.ConstrainedSupport {
 		t.Helper()
 		supports := a.Desc().Metadata["model"].(map[string]any)["supports"].(map[string]any)
 		got, _ := supports["constrained"].(genkit.ConstrainedSupport)
@@ -587,7 +588,7 @@ func TestConstrainedSupport(t *testing.T) {
 	}
 
 	// A model xAI adds later may sit outside the Grok 4 family.
-	resolved := plugin.ResolveAction(genkit.ActionTypeModel, "grok-not-yet-released")
+	resolved := plugin.ResolveAction(action.TypeModel, "grok-not-yet-released")
 	if resolved == nil {
 		t.Fatal("ResolveAction returned nil for an unknown model")
 	}

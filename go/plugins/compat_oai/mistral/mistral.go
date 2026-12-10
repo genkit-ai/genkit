@@ -28,6 +28,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -377,7 +378,7 @@ func (m *Mistral) Name() string {
 }
 
 // Init implements genkit.Plugin.
-func (m *Mistral) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (m *Mistral) Init(ctx context.Context) ([]action.Any, error) {
 	baseURL := os.Getenv("MISTRAL_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
@@ -534,13 +535,13 @@ func EmbedderRef(id string, config *EmbedConfig) genkit.EmbedderRef {
 
 // ListActions lists the chat models the configured Mistral endpoint exposes,
 // described by the plugin's config schema and capabilities.
-func (m *Mistral) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (m *Mistral) ListActions(ctx context.Context) ([]action.Desc, error) {
 	return compat_oai.ListChatActions[ChatConfig](ctx, &m.openAICompatible, m.modelOptions)
 }
 
 // ResolveAction dynamically builds a model exposed by the Mistral endpoint,
 // described by the plugin's config schema and capabilities.
-func (m *Mistral) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
+func (m *Mistral) ResolveAction(atype action.Type, id string) action.Any {
 	return compat_oai.ResolveChatAction[ChatConfig](&m.openAICompatible, atype, id, m.modelOptions)
 }
 

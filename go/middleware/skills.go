@@ -318,7 +318,7 @@ func (s Skills) New(ctx context.Context) (*genkit.Hooks, error) {
 		if err == nil {
 			return resp, nil
 		}
-		if isInterrupt, _ := genkit.IsToolInterruptError(err); isInterrupt {
+		if isInterrupt, _ := tool.IsInterruptError(err); isInterrupt {
 			return nil, err
 		}
 		logger.Debug(ctx, "skills tool failed, reporting to the model",

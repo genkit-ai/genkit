@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"strings"
@@ -1117,7 +1118,7 @@ func TestAgent_FailedTurn_OutputCarriesSessionID(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 	sendTurn(t, conn, "turn one")
-	if err := conn.SendText("boom"); err != nil && !errors.Is(err, genkit.ErrActionCompleted) {
+	if err := conn.SendText("boom"); err != nil && !errors.Is(err, actionx.ErrActionCompleted) {
 		t.Fatalf("SendText: %v", err)
 	}
 	out, err := conn.Output()

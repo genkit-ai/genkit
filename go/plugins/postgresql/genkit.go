@@ -19,7 +19,7 @@ import (
 	"errors"
 	"sync"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // The provider used in the registry.
@@ -37,7 +37,7 @@ func (p *Postgres) Name() string {
 }
 
 // Init initialize the PostgreSQL
-func (p *Postgres) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (p *Postgres) Init(ctx context.Context) ([]action.Any, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.initted {

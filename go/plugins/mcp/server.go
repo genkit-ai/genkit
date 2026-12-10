@@ -32,6 +32,7 @@ import (
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	"github.com/genkit-ai/genkit-go/v2/logger"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -561,10 +562,10 @@ func toolHandler(t genkit.AnyTool) (*sdk.Tool, sdk.ToolHandler) {
 		}
 		resp, err := t.RunRawMultipart(withRequest(ctx, req.Session, req.Params.GetProgressToken()), input)
 		if err != nil {
-			switch ok, _ := genkit.IsToolInterruptError(err); {
+			switch ok, _ := tool.IsInterruptError(err); {
 			case ok:
 				err = errors.New("the tool needs input that MCP clients cannot give it yet")
-			case genkit.IsToolFailError(err):
+			case tool.IsFailError(err):
 				// The message the tool wrote for the model, without the
 				// wrapping that names the tool.
 				if inner := errors.Unwrap(err); inner != nil {

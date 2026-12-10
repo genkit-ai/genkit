@@ -61,7 +61,7 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 
 	"github.com/genkit-ai/genkit-go/plugins/otelgenai/internal/genai"
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
@@ -240,9 +240,9 @@ func (g *Instrumentation) StartSpan(ctx context.Context, info *tracing.SpanInfo)
 		actionType = info.Type()
 	}
 	switch actionType {
-	case string(genkit.ActionTypeModel):
+	case string(action.TypeModel):
 		return g.startModelSpan(ctx, info)
-	case string(genkit.ActionTypeTool), string(genkit.ActionTypeToolV2):
+	case string(action.TypeTool), string(action.TypeToolV2):
 		// DefineTool registers tool.v2; plain "tool" is the legacy spelling.
 		if g.emitToolSpans {
 			return g.startToolSpan(ctx, info)

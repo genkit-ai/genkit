@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 )
@@ -205,10 +206,10 @@ func TestSDKModelsCountReasoningApart(t *testing.T) {
 	o := &OpenAICompatible{Provider: "testprovider", APIKey: "stub", BaseURL: server.URL, SeparateReasoningTokens: true}
 	o.Init(context.Background())
 
-	for name, m := range map[string]genkit.AnyAction{
+	for name, m := range map[string]action.Any{
 		"NewModel":           o.NewModel("m", genkit.ModelOptions{}),
-		"ResolveAction":      o.ResolveAction(genkit.ActionTypeModel, "m"),
-		"ResolveModelAction": ResolveModelAction(o, genkit.ActionTypeModel, "m", func(string) genkit.ModelOptions { return genkit.ModelOptions{} }),
+		"ResolveAction":      o.ResolveAction(action.TypeModel, "m"),
+		"ResolveModelAction": ResolveModelAction(o, action.TypeModel, "m", func(string) genkit.ModelOptions { return genkit.ModelOptions{} }),
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp, err := m.(*genkit.Model).Generate(context.Background(), &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserTextMessage("hi")}}, nil)

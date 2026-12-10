@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package genkit
+package actionx
 
 import (
 	"context"
@@ -25,10 +25,36 @@ import (
 	"sync"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/internal/bidibridge"
+	"github.com/genkit-ai/genkit-go/v2/internal/metrics"
+	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
+
+func init() {
+	bidibridge.Adapt = func(a any) (bidibridge.Target, bool) {
+		b, ok := a.(AnyBidiAction)
+		if !ok {
+			return nil, false
+		}
+		return bidiBridgeTarget{b: b}, true
+	}
+}
+
+type bidiBridgeTarget struct {
+	b AnyBidiAction
+}
+
+func (t bidiBridgeTarget) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, init json.RawMessage) (action.RunResult, error) {
+	return t.b.RunBidiJSON(ctx, input, cb, &BidiJSONOptions{Init: init})
+}
+
+func (t bidiBridgeTarget) ConnectJSON(ctx context.Context, init json.RawMessage) (bidibridge.Connection, error) {
+	return t.b.ConnectJSON(ctx, &BidiJSONOptions{Init: init})
+}
 
 // BidiFunc is the function signature for bidirectional streaming actions.
 // It receives an initial configuration of type Init, reads incoming stream
@@ -68,12 +94,12 @@ type BidiJSONOptions struct {
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 type AnyBidiAction interface {
-	AnyAction
+	action.Any
 	// RunBidiJSON runs the bidi action as a single one-shot call: input is
 	// delivered as the only chunk on the input stream, outgoing chunks are
 	// forwarded to cb, and opts carries the session init. Input is required;
 	// only a streaming session can defer it past startup.
-	RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *BidiJSONOptions) (RunResult, error)
+	RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *BidiJSONOptions) (action.RunResult, error)
 	// ConnectJSON starts a bidirectional streaming session using
 	// JSON-encoded messages.
 	ConnectJSON(ctx context.Context, opts *BidiJSONOptions) (BidiJSONConnection, error)
@@ -102,33 +128,34 @@ type BidiJSONConnection interface {
 	Output() (json.RawMessage, error)
 }
 
+type regBinder = base.RegisterBinder
+
 // A BidiAction is a named, observable bidirectional streaming operation. It
 // receives an initial configuration of type Init when a session starts, then
 // consumes a stream of In messages while producing a stream of Stream chunks,
 // and finishes with a final output of type Out.
 //
-// BidiAction embeds [Action], so it can also be invoked through the regular
-// unary surface (Run, RunJSON): the input is delivered as a single chunk on
-// the input stream with the zero Init value. Use [BidiAction.RunBidi] or
-// [BidiAction.RunBidiJSON] for one-shot calls that supply init.
-//
-// For plugin and framework extensions.
+// BidiAction also supports the regular unary surface (Run, RunJSON): the input
+// is delivered as a single chunk on the input stream with the zero Init value.
+// Use [BidiAction.RunBidi] or [BidiAction.RunBidiJSON] for one-shot calls that
+// supply init.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiAction[In, Out, Stream, Init any] struct {
 	regBinder
-	*Action[In, Out, Stream]
-	bidiFn BidiFunc[In, Out, Stream, Init]
+	desc      *action.Desc
+	registrar base.ActionRegistrar
+	bidiFn    BidiFunc[In, Out, Stream, Init]
 }
 
 // BidiActionOptions configures the optional attributes of a [BidiAction]. It
-// is [ActionOptions] plus the init schema slot. A nil options value is valid:
+// is [action.Options] plus the init schema slot. A nil options value is valid:
 // schemas are inferred from the action's type parameters and the descriptor
 // carries no metadata.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiActionOptions struct {
-	Description  string         // Human-readable description of the action. Metadata["description"] is used if empty; see [ActionOptions].
+	Description  string         // Human-readable description of the action. Metadata["description"] is used if empty; see [action.Options].
 	Metadata     map[string]any // Arbitrary key-value data attached to the action descriptor.
 	InputSchema  map[string]any // JSON schema for messages streamed into the action. Inferred from In if nil.
 	OutputSchema map[string]any // JSON schema for the action's final output. Inferred from Out if nil.
@@ -141,7 +168,7 @@ type BidiActionOptions struct {
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
 func NewBidiAction[In, Out, Stream, Init any](
-	atype ActionType,
+	atype action.Type,
 	name string,
 	opts *BidiActionOptions,
 	fn BidiFunc[In, Out, Stream, Init],
@@ -150,72 +177,210 @@ func NewBidiAction[In, Out, Stream, Init any](
 		opts = &BidiActionOptions{}
 	}
 
+	description := opts.Description
+	if description == "" {
+		if d, ok := opts.Metadata["description"].(string); ok {
+			description = d
+		}
+	}
+
 	metadata := make(map[string]any, len(opts.Metadata)+1)
 	maps.Copy(metadata, opts.Metadata)
 	metadata["bidi"] = true
 
+	outputSchema := opts.OutputSchema
+	if atype != action.TypeToolV2 {
+		outputSchema = base.SchemaFor[Out](outputSchema, false)
+	}
+
 	b := &BidiAction[In, Out, Stream, Init]{
-		Action: newAction[In, Out, Stream](atype, name, &ActionOptions{
-			Description:  opts.Description,
+		desc: &action.Desc{
+			Type:         atype,
+			Key:          action.KeyFromName(atype, name),
+			Name:         name,
+			Description:  description,
+			InputSchema:  base.SchemaFor[In](opts.InputSchema, false),
+			OutputSchema: outputSchema,
+			StreamSchema: base.SchemaFor[Stream](opts.StreamSchema, true),
+			InitSchema:   base.SchemaFor[Init](opts.InitSchema, true),
 			Metadata:     metadata,
-			InputSchema:  opts.InputSchema,
-			OutputSchema: opts.OutputSchema,
-			StreamSchema: opts.StreamSchema,
-		}),
+		},
 		bidiFn: fn,
 	}
-	b.regBinder = base.NewRegisterBinder(b, func(g any) { b.register(g.(*Genkit).reg) })
-	// The embedded action's fn backs the promoted unary surface (Run,
-	// RunJSON): a one-shot session with the zero Init value.
-	b.Action.fn = b.oneShotFn(base.Zero[Init]())
-	b.desc.InitSchema = schemaFor[Init](opts.InitSchema, true)
-
+	b.regBinder = base.NewActionRegisterBinder(b, func(r base.ActionRegistrar) { b.register(r) })
 	return b
 }
 
-// register registers the bidi action with the given registry. It overrides
-// the embedded Action's register so that the registry holds the BidiAction
-// itself; registry lookups must satisfy [AnyBidiAction].
-func (b *BidiAction[In, Out, Stream, Init]) register(r *registry) {
-	// See Action.register: the "dynamic" marker is dropped on
-	// definition-time registration only, into a fresh map.
-	if shouldStripDynamicMarker(b.desc.Metadata, r) {
-		b.desc.Metadata = withoutDynamicMarker(b.desc.Metadata)
+// Name returns the BidiAction's Name.
+func (b *BidiAction[In, Out, Stream, Init]) Name() string { return b.desc.Name }
+
+// Desc returns a descriptor of the action with resolved schema references.
+func (b *BidiAction[In, Out, Stream, Init]) Desc() action.Desc {
+	desc := *b.desc
+	if b.registrar == nil {
+		return desc
 	}
-	b.Action.registry = r
-	r.registerAction(b.desc.Key, b)
+	for _, p := range []*map[string]any{&desc.InputSchema, &desc.OutputSchema, &desc.StreamSchema, &desc.InitSchema} {
+		if resolved, err := base.ResolveSchema(b.registrar, *p); err == nil {
+			*p = resolved
+		}
+	}
+	return desc
+}
+
+// register registers the bidi action with r under its descriptor key so
+// registry lookups satisfy [AnyBidiAction].
+func (b *BidiAction[In, Out, Stream, Init]) register(r base.ActionRegistrar) {
+	if base.ShouldStripDynamicMarker(b.desc.Metadata, r) {
+		b.desc.Metadata = base.WithoutDynamicMarker(b.desc.Metadata)
+	}
+	b.registrar = r
+	r.RegisterAction(b.desc.Key, b)
+}
+
+// Run executes the bidi action as a single one-shot call with the zero Init
+// value.
+func (b *BidiAction[In, Out, Stream, Init]) Run(ctx context.Context, input In, cb action.StreamCallback[Stream]) (Out, error) {
+	out, _, err := b.run(ctx, input, cb, b.oneShotFn(base.Zero[Init]()), nil)
+	return out, err
+}
+
+// RunJSON runs the bidi action as a single one-shot call with JSON input and
+// the zero Init value.
+func (b *BidiAction[In, Out, Stream, Init]) RunJSON(ctx context.Context, input json.RawMessage, cb action.StreamCallback[json.RawMessage]) (action.RunResult, error) {
+	return b.runJSON(ctx, input, cb, b.oneShotFn(base.Zero[Init]()), nil)
+}
+
+func (b *BidiAction[In, Out, Stream, Init]) run(ctx context.Context, input In, cb action.StreamCallback[Stream], fn action.StreamingFunc[In, Out, Stream], spanInit any) (Out, tracing.TraceInfo, error) {
+	var trace tracing.TraceInfo
+	out, err := tracing.RunInNewSpan(ctx, b.spanMetadata(ctx, spanInit), input,
+		func(ctx context.Context, input In) (output Out, err error) {
+			trace = tracing.SpanTraceInfo(ctx)
+
+			start := time.Now()
+			defer func() { recordActionMetrics(ctx, b.desc.Name, start, err) }()
+
+			var inputSchema map[string]any
+			inputSchema, err = base.ResolveSchema(b.registrar, b.desc.InputSchema)
+			if err != nil {
+				return base.Zero[Out](), status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
+			}
+
+			var outputSchema map[string]any
+			outputSchema, err = b.resolveOutputSchema()
+			if err != nil {
+				return base.Zero[Out](), err
+			}
+
+			if err = base.ValidateValue(input, inputSchema); err != nil {
+				return base.Zero[Out](), status.Errorf(status.ErrInvalidInput, "invalid input to action %q: %w", b.desc.Key, err)
+			}
+
+			output, err = fn(ctx, input, cb)
+			if err != nil {
+				return output, err
+			}
+			return output, b.validateOutput(output, outputSchema)
+		},
+	)
+	return out, trace, err
+}
+
+func (b *BidiAction[In, Out, Stream, Init]) runJSON(ctx context.Context, input json.RawMessage, cb action.StreamCallback[json.RawMessage], fn action.StreamingFunc[In, Out, Stream], spanInit any) (action.RunResult, error) {
+	in, err := base.UnmarshalAndNormalize[In](input, b.desc.InputSchema)
+	if err != nil {
+		return action.RunResult{}, status.Errorf(status.ErrInvalidInput, "invalid input to action %q: %w", b.desc.Key, err)
+	}
+
+	var scb action.StreamCallback[Stream]
+	if cb != nil {
+		scb = func(ctx context.Context, s Stream) error {
+			bytes, err := json.Marshal(s)
+			if err != nil {
+				return err
+			}
+			return cb(ctx, bytes)
+		}
+	}
+
+	out, trace, err := b.run(ctx, in, scb, fn, spanInit)
+	res := action.RunResult{TraceID: trace.TraceID, SpanID: trace.SpanID}
+	if err != nil {
+		if !base.IsNil(out) {
+			if bytes, merr := json.Marshal(out); merr != nil {
+				logger.Error(ctx, "failed to marshal partial action output",
+					"action", b.desc.Key, "error", merr)
+			} else {
+				res.Output = bytes
+			}
+		}
+		return res, err
+	}
+
+	res.Output, err = json.Marshal(out)
+	return res, err
+}
+
+func (b *BidiAction[In, Out, Stream, Init]) spanMetadata(ctx context.Context, spanInit any) *tracing.SpanMetadata {
+	sm := &tracing.SpanMetadata{
+		Name:            b.desc.Name,
+		Type:            "action",
+		Subtype:         string(b.desc.Type),
+		Init:            spanInit,
+		Metadata:        make(map[string]string),
+		TelemetryLabels: tracing.TelemetryLabelsFromContext(ctx),
+	}
+	if fc := base.FlowContextKey.FromContext(ctx); fc != nil && fc.FlowName != "" {
+		sm.Metadata["flow:name"] = fc.FlowName
+	}
+	return sm
+}
+
+func (b *BidiAction[In, Out, Stream, Init]) resolveOutputSchema() (map[string]any, error) {
+	schema, err := base.ResolveSchema(b.registrar, b.desc.OutputSchema)
+	if err != nil {
+		return nil, status.Errorf(status.ErrInvalidSchema, "invalid output schema for action %q: %w", b.desc.Key, err)
+	}
+	return schema, nil
+}
+
+func (b *BidiAction[In, Out, Stream, Init]) validateOutput(out Out, schema map[string]any) error {
+	if b.desc.Type == action.TypeToolV2 {
+		return nil
+	}
+	if err := base.ValidateValue(out, schema); err != nil {
+		return status.Errorf(status.ErrInvalidOutput, "invalid output from action %q: %w", b.desc.Key, err)
+	}
+	return nil
+}
+
+func recordActionMetrics(ctx context.Context, name string, start time.Time, err error) {
+	latency := time.Since(start)
+	if err != nil {
+		metrics.WriteActionFailure(ctx, name, latency, err)
+	} else {
+		metrics.WriteActionSuccess(ctx, name, latency)
+	}
 }
 
 // oneShotFn adapts the bidi function into a single streaming call with the
 // given init: the call's input becomes the only chunk on the input stream and
-// outgoing chunks are forwarded to cb. The call's span and metrics come from
-// the unary path (run), so unlike startBidi the connection runs
-// the function bare. Init is validated inside the call so that validation
-// failures are recorded on the action's trace span, like input validation
-// failures.
-func (b *BidiAction[In, Out, Stream, Init]) oneShotFn(init Init) StreamingActionFunc[In, Out, Stream] {
-	return func(ctx context.Context, input In, cb StreamCallback[Stream]) (Out, error) {
+// outgoing chunks are forwarded to cb.
+func (b *BidiAction[In, Out, Stream, Init]) oneShotFn(init Init) action.StreamingFunc[In, Out, Stream] {
+	return func(ctx context.Context, input In, cb action.StreamCallback[Stream]) (Out, error) {
 		if err := b.validateInit(init); err != nil {
 			return base.Zero[Out](), err
 		}
 
 		conn := newBidiConnection[In, Out, Stream](ctx)
-		// Released on every exit path, including a panicking callback below:
-		// an unwinding panic must not strand the function goroutine blocked
-		// on a stream write with no consumer. A cause recorded earlier (cb
-		// error) wins; the first cancel is sticky.
 		defer conn.cancel(nil)
 		go conn.run(b.desc.Name, func(ctx context.Context) (Out, error) {
 			return callBidiFn(ctx, b.desc.Name, b.bidiFn, init, conn.inputCh, conn.streamCh)
 		})
 
-		// inputCh is buffered, so delivering the single input cannot block.
 		conn.inputCh <- input
 		close(conn.inputCh)
 
-		// Drain the stream until the function returns so its goroutine is
-		// never blocked on a stream write, even after a callback failure
-		// cancels the function's context.
 		var cbErr error
 		for chunk := range conn.streamCh {
 			if cb == nil || cbErr != nil {
@@ -236,10 +401,8 @@ func (b *BidiAction[In, Out, Stream, Init]) oneShotFn(init Init) StreamingAction
 	}
 }
 
-// spanInitValue returns the value to record as the span's genkit:init
-// attribute, or nil when Init is the no-init sentinel.
 func (b *BidiAction[In, Out, Stream, Init]) spanInitValue(init Init) any {
-	if isUnitType[Init]() {
+	if base.IsUnitType[Init]() {
 		return nil
 	}
 	return init
@@ -251,8 +414,8 @@ func (b *BidiAction[In, Out, Stream, Init]) spanInitValue(init Init) any {
 // init fails validation against the action's InitSchema.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
-func (b *BidiAction[In, Out, Stream, Init]) RunBidi(ctx context.Context, init Init, input In, cb StreamCallback[Stream]) (Out, error) {
-	out, _, err := b.Action.run(ctx, input, cb, b.oneShotFn(init), b.spanInitValue(init))
+func (b *BidiAction[In, Out, Stream, Init]) RunBidi(ctx context.Context, init Init, input In, cb action.StreamCallback[Stream]) (Out, error) {
+	out, _, err := b.run(ctx, input, cb, b.oneShotFn(init), b.spanInitValue(init))
 	return out, err
 }
 
@@ -262,24 +425,19 @@ func (b *BidiAction[In, Out, Stream, Init]) RunBidi(ctx context.Context, init In
 // input is absent or init fails to decode or validate.
 //
 // Experimental: bidirectional streaming is experimental and subject to change.
-func (b *BidiAction[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage], opts *BidiJSONOptions) (RunResult, error) {
-	// A one-shot run with no input would start the function and run zero
-	// turns, so reject it with a clearer message than the schema failure
-	// it would otherwise hit (JSON null never satisfies an object input
-	// schema). Deferring input past startup is a streaming session
-	// capability; see ConnectJSON.
+func (b *BidiAction[In, Out, Stream, Init]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb action.StreamCallback[json.RawMessage], opts *BidiJSONOptions) (action.RunResult, error) {
 	if !base.HasJSONValue(input) {
-		return RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
+		return action.RunResult{}, status.PublicErrorf(status.ErrInvalidArgument, "action %q requires input for a one-shot run; open a streaming session to defer input", b.desc.Key)
 	}
 	init, hasInit, err := b.decodeInit(opts)
 	if err != nil {
-		return RunResult{}, err
+		return action.RunResult{}, err
 	}
 	var spanInit any
 	if hasInit {
 		spanInit = init
 	}
-	return b.Action.runJSON(ctx, input, cb, b.oneShotFn(init), spanInit)
+	return b.runJSON(ctx, input, cb, b.oneShotFn(init), spanInit)
 }
 
 // Connect starts a bidirectional streaming connection with the given
@@ -309,18 +467,14 @@ func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opt
 	if err := b.validateInit(init); err != nil {
 		return nil, err
 	}
-	inputSchema, err := resolveSchema(b.registry, b.desc.InputSchema)
+	inputSchema, err := base.ResolveSchema(b.registrar, b.desc.InputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
 	}
-	// Compiled once per session: Send validates every inbound chunk, and
-	// recompiling the schema per chunk would dominate the streaming hot path.
 	compiledInput, err := base.CompileSchema(inputSchema)
 	if err != nil {
 		return nil, status.Errorf(status.ErrInvalidSchema, "invalid input schema for action %q: %w", b.desc.Key, err)
 	}
-	// Like RunBidiJSON, record init on the span only when the client actually
-	// supplied one; the zero value from an absent init is not meaningful.
 	var spanInit any
 	if hasInit {
 		spanInit = init
@@ -334,27 +488,12 @@ func (b *BidiAction[In, Out, Stream, Init]) ConnectJSON(ctx context.Context, opt
 	}, nil
 }
 
-// decodeInit decodes the JSON init payload from opts into the action's Init
-// type through the same validate-and-normalize pipeline the unary input path
-// uses (base.UnmarshalAndNormalize against the resolved schema): the raw
-// payload is validated before it is unmarshaled, and JSON values are normalized
-// to the schema (e.g. number widening) exactly as input chunks are. Validating
-// the raw payload is what rejects a field the InitSchema does not declare;
-// decoding straight into a struct Init would drop it silently, leaving the
-// typed-value validateInit that follows nothing to catch (by then the unknown
-// field is already gone).
-//
-// Returns hasInit=false when opts is nil or the payload is empty or JSON null,
-// so transports can pass the request's init field through unconditionally. An
-// action with no InitSchema (e.g. a struct{} Init) resolves to a nil schema,
-// which UnmarshalAndNormalize accepts and normalizes structurally, matching the
-// input path's handling of a schemaless action.
 func (b *BidiAction[In, Out, Stream, Init]) decodeInit(opts *BidiJSONOptions) (Init, bool, error) {
 	var init Init
 	if opts == nil || !base.HasJSONValue(opts.Init) {
 		return init, false, nil
 	}
-	schema, err := resolveSchema(b.registry, b.desc.InitSchema)
+	schema, err := base.ResolveSchema(b.registrar, b.desc.InitSchema)
 	if err != nil {
 		return init, false, status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -365,23 +504,14 @@ func (b *BidiAction[In, Out, Stream, Init]) decodeInit(opts *BidiJSONOptions) (I
 	return init, true, nil
 }
 
-// validateInit checks an init value against the action's InitSchema (if any),
-// resolving schema $refs through the registry first. Validation runs whenever
-// InitSchema is present, even for the zero init value, so a struct Init with
-// required fields surfaces as INVALID_ARGUMENT rather than silently
-// defaulting. A nil init carries no value to validate and is skipped: it is
-// the zero value of a pointer Init type, produced whenever the action runs
-// without init (the unary surface, a JSON transport request with no init
-// field), and would otherwise always fail the inferred object schema as JSON
-// null. The action function receives the nil and applies its defaults.
 func (b *BidiAction[In, Out, Stream, Init]) validateInit(init Init) error {
 	if b.desc.InitSchema == nil {
 		return nil
 	}
-	if isNilValue(init) {
+	if base.IsNil(init) {
 		return nil
 	}
-	schema, err := resolveSchema(b.registry, b.desc.InitSchema)
+	schema, err := base.ResolveSchema(b.registrar, b.desc.InitSchema)
 	if err != nil {
 		return status.Errorf(status.ErrInvalidSchema, "invalid init schema for action %q: %w", b.desc.Key, err)
 	}
@@ -391,17 +521,8 @@ func (b *BidiAction[In, Out, Stream, Init]) validateInit(init Init) error {
 	return nil
 }
 
-// startBidi launches the bidi function in a goroutine with the given initial
-// configuration and returns a live connection for sending/receiving chunks.
-// The session gets its own span (open for the connection's lifetime) and
-// metrics, unlike the one-shot path, which gets both from run.
-// spanInit, when non-nil, is recorded as the span's genkit:init attribute.
 func (b *BidiAction[In, Out, Stream, Init]) startBidi(ctx context.Context, init Init, spanInit any) *BidiConnection[In, Out, Stream] {
 	conn := newBidiConnection[In, Out, Stream](ctx)
-
-	// Init is recorded as its own span attribute (genkit:init), not as the
-	// span input: the input slot describes per-call input, which a bidi
-	// session receives incrementally over the connection.
 	spanMetadata := b.spanMetadata(ctx, spanInit)
 
 	go conn.run(b.desc.Name, func(ctx context.Context) (Out, error) {
@@ -413,8 +534,6 @@ func (b *BidiAction[In, Out, Stream, Init]) startBidi(ctx context.Context, init 
 				if err != nil {
 					return out, err
 				}
-				// Mirror the unary path: the final output is validated
-				// against the action's OutputSchema.
 				outputSchema, err := b.resolveOutputSchema()
 				if err != nil {
 					return out, err
@@ -427,9 +546,6 @@ func (b *BidiAction[In, Out, Stream, Init]) startBidi(ctx context.Context, init 
 	return conn
 }
 
-// callBidiFn invokes the bidi function, converting a panic into an INTERNAL
-// error. The function runs in a framework-owned goroutine, so an unrecovered
-// panic would crash the process rather than fail the session.
 func callBidiFn[In, Out, Stream, Init any](
 	ctx context.Context,
 	name string,
@@ -448,11 +564,6 @@ func callBidiFn[In, Out, Stream, Init any](
 
 // BidiConnection represents an active bidirectional streaming session.
 //
-// The connection applies backpressure: the action blocks writing a chunk
-// until the consumer reads earlier ones, so a session that streams more than
-// one chunk requires the caller to drain [BidiConnection.Receive] before (or
-// concurrently with) waiting on [BidiConnection.Output].
-//
 // Experimental: bidirectional streaming is experimental and subject to change.
 type BidiConnection[In, Out, Stream any] struct {
 	inputCh  chan In
@@ -462,17 +573,11 @@ type BidiConnection[In, Out, Stream any] struct {
 	err      error
 	ctx      context.Context
 	cancelFn context.CancelCauseFunc
-	abortErr error // guarded by mu: why the framework poisoned the session; see cancel
+	abortErr error
 	mu       sync.Mutex
 	closed   bool
 }
 
-// newBidiConnection creates an idle connection whose context derives from ctx.
-// The caller must start exactly one [BidiConnection.run] goroutine to operate
-// it. The context carries a cancel cause so that an abort reason recorded by
-// [BidiConnection.cancel] (e.g. an invalid inbound chunk poisoning the
-// session) reaches a function selecting on the context, rather than flattening
-// to context.Canceled.
 func newBidiConnection[In, Out, Stream any](ctx context.Context) *BidiConnection[In, Out, Stream] {
 	ctx, cancel := context.WithCancelCause(ctx)
 	return &BidiConnection[In, Out, Stream]{
@@ -484,22 +589,6 @@ func newBidiConnection[In, Out, Stream any](ctx context.Context) *BidiConnection
 	}
 }
 
-// cancel aborts the session, cancelling the action's context. A non-nil err
-// records why the framework poisoned this connection (an invalid inbound
-// chunk, a failed stream marshal, a callback error), which makes it the
-// session's terminal error; the first one recorded wins, as with the context's
-// own cause. The reason is recorded here rather than read back off the
-// connection context, whose cause the caller's own cancellation also sets; see
-// [BidiConnection.run].
-//
-// A reason must say what failed. Aborting without one (teardown,
-// [BidiConnection.Cancel]) passes nil, and a bare context.Canceled is the same
-// statement: it says only that someone stopped waiting, so it cancels the
-// context without becoming the session's error.
-//
-// Recording happens before the context is cancelled, and must stay that way:
-// cancelling first would let the action wake, return, and settle in run
-// against an abort reason this call has not stored yet, losing it.
 func (c *BidiConnection[In, Out, Stream]) cancel(err error) {
 	if err != nil && !errors.Is(err, context.Canceled) {
 		c.mu.Lock()
@@ -511,9 +600,6 @@ func (c *BidiConnection[In, Out, Stream]) cancel(err error) {
 	c.cancelFn(err)
 }
 
-// ctxErr returns the reason the connection's context was cancelled, preferring
-// the recorded cause over the bare context error. Only meaningful once the
-// context is done.
 func (c *BidiConnection[In, Out, Stream]) ctxErr() error {
 	if cause := context.Cause(c.ctx); cause != nil {
 		return cause
@@ -521,15 +607,7 @@ func (c *BidiConnection[In, Out, Stream]) ctxErr() error {
 	return c.ctx.Err()
 }
 
-// run executes fn, which reads c.inputCh and writes c.streamCh, then records
-// its result and settles the connection. It must be called exactly once, in
-// its own goroutine. fn receives the connection's context and must honor its
-// cancellation; convert panics inside fn with callBidiFn.
 func (c *BidiConnection[In, Out, Stream]) run(name string, fn func(context.Context) (Out, error)) {
-	// Deferred calls run in reverse order: the stream channel closes first,
-	// then doneCh signals completion, then the connection context is
-	// released. Receive/Output rely on this ordering to prefer delivering
-	// results over reporting cancellation.
 	defer c.cancel(nil)
 	defer close(c.doneCh)
 	closingStream := false
@@ -538,13 +616,8 @@ func (c *BidiConnection[In, Out, Stream]) run(name string, fn func(context.Conte
 			c.mu.Lock()
 			if c.err == nil {
 				if closingStream {
-					// The close below panicked: the action closed the output
-					// channel itself, which the framework owns.
 					c.err = status.Errorf(status.ErrInternal, "bidi action %q closed its output channel; the framework owns closing it", name)
 				} else {
-					// A panic escaped fn's own wrapping (span, schema
-					// resolution, metrics); report it as what it is rather
-					// than misattributing it to the channel close.
 					c.err = status.Errorf(status.ErrPanic, "panic in bidi session %q: %v", name, r)
 				}
 			}
@@ -552,27 +625,12 @@ func (c *BidiConnection[In, Out, Stream]) run(name string, fn func(context.Conte
 		}
 	}()
 	defer func() {
-		// closingStream brackets the close so the recover above can tell a
-		// double-close panic apart from one unwinding out of fn.
 		closingStream = true
 		close(c.streamCh)
 		closingStream = false
 	}()
 	output, err := fn(c.ctx)
 	c.mu.Lock()
-	// An abort recorded a cause (invalid inbound chunk, failed stream
-	// marshal, callback error): that cause is the session's terminal error.
-	// It overrides a nil error from a function that never observed the
-	// cancellation and the bare Canceled it unwound with, but not a distinct
-	// error the function chose to report.
-	//
-	// Only a recorded abort qualifies. A cause that reached the connection
-	// through the caller's context (a deadline, a custom cancel cause) says
-	// the caller stopped waiting, not that this session failed: a function
-	// that committed its result anyway must return it. Discarding the result
-	// would strand work the caller can no longer reach, such as the snapshot
-	// ID a detached agent invocation returns for background work that is
-	// already running.
 	if c.abortErr != nil && (err == nil || errors.Is(err, context.Canceled)) {
 		err = c.abortErr
 	}
@@ -590,29 +648,14 @@ var ErrConnectionClosed = status.ErrFailedPrecondition.Subtype("connection is cl
 // available via [BidiConnection.Output].
 var ErrActionCompleted = status.ErrFailedPrecondition.Subtype("action has completed")
 
-// Send sends an input message to the bidi action. It blocks until the action
-// reads the message (backpressure), the connection is cancelled, or the
-// action completes. It fails with an error matching [ErrConnectionClosed]
-// after [BidiConnection.Close], with one matching [ErrActionCompleted] once
-// the action has returned, or with the context's error if the connection's
-// context is cancelled. Typed inputs are not re-validated against the
-// action's InputSchema; the JSON transport path is.
+// Send sends an input message to the bidi action.
 func (c *BidiConnection[In, Out, Stream]) Send(input In) (err error) {
-	// Close may close inputCh concurrently with this send; sending on a
-	// closed channel panics, and the recover converts that into the same
-	// "connection is closed" error a pre-checked Send would return.
 	defer func() {
 		if r := recover(); r != nil {
 			err = status.Errorf(ErrConnectionClosed, "connection is closed")
 		}
 	}()
 
-	// A completed or aborted connection must fail deterministically: in the
-	// blocking select below all arms can be ready at once (inputCh keeps a
-	// free buffer slot once the action exits) and the runtime picks one at
-	// random, which would let a post-completion Send "succeed" into a
-	// channel nothing reads. Like Output, completion is preferred over
-	// cancellation.
 	select {
 	case <-c.doneCh:
 		return status.Errorf(ErrActionCompleted, "action has completed")
@@ -634,14 +677,6 @@ func (c *BidiConnection[In, Out, Stream]) Send(input In) (err error) {
 	}
 }
 
-// completedOrCtxErr reports the reason a send cannot proceed, preferring
-// completion over cancellation the way [BidiConnection.Output] and
-// [BidiConnection.Receive] do. Completion closes doneCh and then releases the
-// connection context, so a context that reads as done may already be the
-// action's own teardown rather than an abort: a teardown landing between the
-// checks above, or racing the blocking select, must still surface as
-// [ErrActionCompleted] so the caller goes to Output for the real result
-// instead of reporting a cancellation that never happened.
 func (c *BidiConnection[In, Out, Stream]) completedOrCtxErr() error {
 	select {
 	case <-c.doneCh:
@@ -651,10 +686,7 @@ func (c *BidiConnection[In, Out, Stream]) completedOrCtxErr() error {
 	return c.ctxErr()
 }
 
-// Close signals that no more inputs will be sent. It does not terminate
-// the session: the action keeps running until it returns on its own,
-// typically after observing the closed input stream. To abort the session
-// and the work behind it, use [BidiConnection.Cancel].
+// Close signals that no more inputs will be sent.
 func (c *BidiConnection[In, Out, Stream]) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -667,14 +699,6 @@ func (c *BidiConnection[In, Out, Stream]) Close() error {
 }
 
 // Receive returns an iterator for receiving streamed response chunks.
-// The iterator completes when the action finishes.
-//
-// Breaking out of the loop stops consumption but does not abort the session:
-// the action keeps running and later chunks remain subject to backpressure
-// until Receive is iterated again or the session ends. Use
-// [BidiConnection.Cancel] to abort the session. Chunks are delivered to a
-// single consumer; concurrent Receive iterations split the stream between
-// them.
 func (c *BidiConnection[In, Out, Stream]) Receive() iter.Seq2[Stream, error] {
 	return func(yield func(Stream, error) bool) {
 		for {
@@ -687,9 +711,6 @@ func (c *BidiConnection[In, Out, Stream]) Receive() iter.Seq2[Stream, error] {
 					return
 				}
 			case <-c.ctx.Done():
-				// Completion closes the stream channel before releasing the
-				// connection context, so prefer delivering chunks (and the
-				// clean end of stream) over reporting cancellation.
 				for {
 					select {
 					case chunk, ok := <-c.streamCh:
@@ -711,15 +732,10 @@ func (c *BidiConnection[In, Out, Stream]) Receive() iter.Seq2[Stream, error] {
 }
 
 // Output returns the final output after the action completes.
-// Blocks until done or context cancelled. If the action streams more than
-// one chunk, [BidiConnection.Receive] must be drained for the action to
-// finish; see the BidiConnection doc.
 func (c *BidiConnection[In, Out, Stream]) Output() (Out, error) {
 	select {
 	case <-c.doneCh:
 	case <-c.ctx.Done():
-		// Completion closes doneCh before releasing the connection context,
-		// but both may be ready when this select runs; prefer the result.
 		select {
 		case <-c.doneCh:
 		default:
@@ -732,11 +748,7 @@ func (c *BidiConnection[In, Out, Stream]) Output() (Out, error) {
 	return c.output, c.err
 }
 
-// Cancel aborts the session by cancelling the connection's context: the
-// action's context is cancelled and blocked Sends unblock. Output reports the
-// cancellation only while the action is still running; once it has returned,
-// Output reports its result, including from an action that ignored the cancel
-// and finished anyway. Safe to call multiple times and after completion.
+// Cancel aborts the session by cancelling the connection's context.
 func (c *BidiConnection[In, Out, Stream]) Cancel() {
 	c.cancel(nil)
 }
@@ -746,33 +758,19 @@ func (c *BidiConnection[In, Out, Stream]) Done() <-chan struct{} {
 	return c.doneCh
 }
 
-// bidiJSONConn adapts a typed BidiConnection to the JSON-encoded
-// BidiJSONConnection interface.
 type bidiJSONConn[In, Out, Stream any] struct {
 	conn          *BidiConnection[In, Out, Stream]
-	key           string               // action key, for error messages
-	inputSchema   map[string]any       // resolved InputSchema, used for chunk normalization
-	compiledInput *base.CompiledSchema // inputSchema compiled once; every inbound chunk validates against it
+	key           string
+	inputSchema   map[string]any
+	compiledInput *base.CompiledSchema
 }
 
 func (b *bidiJSONConn[In, Out, Stream]) Send(chunk json.RawMessage) error {
-	// Mirrors the unary RunJSON path: normalize and validate every inbound
-	// chunk against the action's input schema, since JSON transports carry
-	// untrusted payloads. An explicit JSON null is validated like any other
-	// payload.
 	in, err := base.UnmarshalAndNormalizeWith[In](chunk, b.inputSchema, b.compiledInput)
 	if err == nil && len(chunk) == 0 {
-		// UnmarshalAndNormalizeWith skips validation entirely for empty
-		// input; validate the zero value it produced so an absent chunk
-		// payload cannot bypass a schema the zero value does not satisfy,
-		// mirroring the unary path, which validates the decoded value.
 		err = b.compiledInput.ValidateValue(in)
 	}
 	if err != nil {
-		// An invalid chunk fails the session (matching the JS runtime and
-		// the one-shot path, where invalid input fails the call): the error
-		// poisons the connection as its cancel cause so Output reports it,
-		// and is also returned for the transport to log or relay.
 		err = status.Errorf(status.ErrInvalidArgument, "invalid stream chunk for action %q: %w", b.key, err)
 		b.conn.cancel(err)
 		return err
@@ -793,9 +791,6 @@ func (b *bidiJSONConn[In, Out, Stream]) Receive() iter.Seq2[json.RawMessage, err
 			}
 			bytes, mErr := json.Marshal(chunk)
 			if mErr != nil {
-				// Later chunks of the same type would fail the same way,
-				// leaving the session running with no consumer; abort it
-				// with the marshal error as the cause so Output reports it.
 				b.conn.cancel(mErr)
 				yield(nil, mErr)
 				return
@@ -816,6 +811,6 @@ func (b *bidiJSONConn[In, Out, Stream]) Output() (json.RawMessage, error) {
 }
 
 var (
-	_ AnyAction     = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
+	_ action.Any    = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
 	_ AnyBidiAction = (*BidiAction[struct{}, struct{}, struct{}, struct{}])(nil)
 )

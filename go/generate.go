@@ -31,6 +31,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -60,15 +61,9 @@ type ModelRef struct {
 	config any
 }
 
-// ToolConfig handles configuration around tool calls during generation.
-type ToolConfig struct {
-	MaxTurns           int  // Maximum number of tool call iterations before erroring.
-	ReturnToolRequests bool // Whether to return tool requests instead of making the tool calls and continuing the generation.
-}
-
 // modelFunc is the untyped form of a model function that the built-in
 // wrappers and middleware chain around: the config stays on the request.
-type modelFunc = StreamingActionFunc[*ModelRequest, *ModelResponse, *ModelResponseChunk]
+type modelFunc = action.StreamingFunc[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 
 // ModelFunc generates a [ModelResponse] for a request, optionally streaming
 // chunks through the callback. It receives the request's config as a typed
@@ -89,25 +84,25 @@ type modelMiddleware = func(modelFunc) modelFunc
 // with [LookupModel]. Pass it to [WithModel] to use it for generation, or
 // return it from a plugin's Init for the framework to register.
 //
-// It implements [AnyAction].
+// It implements [action.Any].
 type Model struct {
 	regBinder
 	// action is a named field rather than an embedded one, as in every
 	// primitive: callers cannot replace it, nothing is promoted, and the
 	// methods declared on the type, all of which godoc shows, are its whole
 	// surface.
-	action *Action[*ModelRequest, *ModelResponse, *ModelResponseChunk]
+	action *action.Action[*ModelRequest, *ModelResponse, *ModelResponseChunk]
 }
 
-func newModelHandle(action *Action[*ModelRequest, *ModelResponse, *ModelResponseChunk]) *Model {
-	h := &Model{action: action}
-	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), action) })
+func newModelHandle(act *action.Action[*ModelRequest, *ModelResponse, *ModelResponseChunk]) *Model {
+	h := &Model{action: act}
+	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), act) })
 	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type
 // rather than at a call site.
-var _ AnyAction = (*Model)(nil)
+var _ action.Any = (*Model)(nil)
 
 // Name returns the registry name of the model, or "" for a nil model, so
 // that a model a lookup did not find reads as no model rather than panicking.
@@ -121,12 +116,12 @@ func (m *Model) Name() string {
 func (*Model) modelArg() {}
 
 // Desc returns the model's action descriptor: its name, schemas, and metadata.
-func (m *Model) Desc() ActionDesc { return m.action.Desc() }
+func (m *Model) Desc() action.Desc { return m.action.Desc() }
 
 // RunJSON runs the model with a JSON-encoded [ModelRequest] and returns the
 // JSON-encoded [ModelResponse]. The framework calls it to serve the model;
 // application code calls [Model.Generate].
-func (m *Model) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+func (m *Model) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	return m.action.RunJSON(ctx, input, cb)
 }
 
@@ -174,8 +169,8 @@ type ModelOptions struct {
 // DefineGenerateAction defines and registers the "generate" utility action,
 // which runs a [GenerateActionOptions] request through the generate loop.
 // [genkit.Init] defines it.
-func defineGenerateAction(g *Genkit) *Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk] {
-	a := NewStreamingAction(ActionTypeUtil, "generate", nil,
+func defineGenerateAction(g *Genkit) *action.Action[*GenerateActionOptions, *ModelResponse, *ModelResponseChunk] {
+	a := action.NewStreaming(action.TypeUtil, "generate", nil,
 		func(ctx context.Context, actionOpts *GenerateActionOptions, cb ModelStreamCallback) (resp *ModelResponse, err error) {
 			// The action's own span records the request and response, and
 			// stands in for the first turn's: opening one would nest a
@@ -223,7 +218,7 @@ func NewModel[Config any](
 	o.Supports = cloneModelSupports(o.Supports)
 
 	configSchema, inputSchema := modelConfigSchemas[Config](o.ConfigSchema, o.Versions)
-	metadata := modelActionMetadata(ActionTypeModel, &o, configSchema, o.Metadata)
+	metadata := modelActionMetadata(action.TypeModel, &o, configSchema, o.Metadata)
 
 	typedFn := func(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 		// req.Config was normalized to the exact Config type by
@@ -246,7 +241,7 @@ func NewModel[Config any](
 		addAutomaticTelemetry(),
 	)(typedFn)
 
-	return newModelHandle(NewStreamingAction(ActionTypeModel, name, &ActionOptions{
+	return newModelHandle(action.NewStreaming(action.TypeModel, name, &action.Options{
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 	}, rawFn))
@@ -254,7 +249,7 @@ func NewModel[Config any](
 
 // modelActionMetadata builds the descriptor metadata shared by model and
 // background-model actions.
-func modelActionMetadata(actionType ActionType, opts *ModelOptions, configSchema map[string]any, callerMetadata ...map[string]any) map[string]any {
+func modelActionMetadata(actionType action.Type, opts *ModelOptions, configSchema map[string]any, callerMetadata ...map[string]any) map[string]any {
 	model := map[string]any{
 		"label": opts.Label,
 		"supports": map[string]any{
@@ -283,11 +278,11 @@ func modelActionMetadata(actionType ActionType, opts *ModelOptions, configSchema
 // resolve the model dynamically by matching the provider prefix; this does not
 // necessarily mean the model ID is valid.
 func LookupModel(g *Genkit, name string) *Model {
-	action := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](g, ActionTypeModel, name)
-	if action == nil {
+	act := resolveActionFor[*ModelRequest, *ModelResponse, *ModelResponseChunk](g, action.TypeModel, name)
+	if act == nil {
 		return nil
 	}
-	return newModelHandle(action)
+	return newModelHandle(act)
 }
 
 // isAbnormal reports whether generation ended in a way known to carry no
@@ -1278,7 +1273,7 @@ func recordToolShortCircuit(ctx context.Context, name string, input any, resp *M
 	spanMeta := &tracing.SpanMetadata{
 		Name:            name,
 		Type:            "action",
-		Subtype:         string(ActionTypeToolV2),
+		Subtype:         string(action.TypeToolV2),
 		Metadata:        map[string]string{},
 		TelemetryLabels: tracing.TelemetryLabelsFromContext(ctx),
 	}
@@ -1785,7 +1780,7 @@ func GenerateDataStream[Out any](ctx context.Context, g *Genkit, opts ...Generat
 	}
 }
 
-// Generate applies the [Action] to provided request.
+// Generate applies the [action.Action] to provided request.
 func (m *Model) Generate(ctx context.Context, req *ModelRequest, cb ModelStreamCallback) (*ModelResponse, error) {
 	if m == nil {
 		return nil, status.Errorf(status.ErrInvalidArgument, "Model.Generate: generate called on a nil model; check that all models are defined")

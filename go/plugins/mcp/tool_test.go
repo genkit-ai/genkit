@@ -26,6 +26,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -116,7 +117,7 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 	ctx := context.Background()
 	c := connect(t)
 	_, err := clientTool(t, c, "fail").RunRaw(ctx, map[string]any{})
-	if !genkit.IsToolFailError(err) || !strings.Contains(err.Error(), "no such city") {
+	if !tool.IsFailError(err) || !strings.Contains(err.Error(), "no such city") {
 		t.Fatalf("RunRaw error = %v, want a tool failure with the server's message", err)
 	}
 
@@ -133,7 +134,7 @@ func TestToolErrorResultReachesModel(t *testing.T) {
 }
 
 func TestToolHintsNeedTrust(t *testing.T) {
-	if h := hintsFromDefinition(clientTool(t, connect(t), "weather").Definition()); h != (genkit.ToolHints{}) {
+	if h := hintsFromDefinition(clientTool(t, connect(t), "weather").Definition()); h != (tool.Hints{}) {
 		t.Errorf("hints without WithTrustedHints = %+v, want none", h)
 	}
 	if h := hintsFromDefinition(clientTool(t, connect(t, WithTrustedHints()), "weather").Definition()); !h.ReadOnly {

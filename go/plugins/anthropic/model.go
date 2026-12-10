@@ -29,6 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/schema"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/invopop/jsonschema"
 
@@ -108,7 +109,7 @@ func NewModel(client anthropic.Client, provider, name string, opts genkit.ModelO
 		opts.Label = providerLabel(displayName(provider), name)
 	}
 
-	return genkit.NewModel(genkit.NewName(provider, name), &opts, func(
+	return genkit.NewModel(action.NewName(provider, name), &opts, func(
 		ctx context.Context,
 		input *genkit.ModelRequest,
 		config anthropic.MessageNewParams,

@@ -31,6 +31,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/oaitest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -93,7 +94,7 @@ func TestInitAdvertisesSDKConfigSchema(t *testing.T) {
 func TestUncuratedModelDefaults(t *testing.T) {
 	o, _ := initPlugin(t)
 
-	m := o.ResolveAction(genkit.ActionTypeModel, "brand-new-model")
+	m := o.ResolveAction(action.TypeModel, "brand-new-model")
 	if m == nil {
 		t.Fatal("ResolveAction(brand-new-model) = nil")
 	}
@@ -809,7 +810,7 @@ func TestModelsOverride(t *testing.T) {
 	}
 
 	// Resolved on demand, and carrying the override.
-	resolved := o.ResolveAction(genkit.ActionTypeModel, "proxy-model")
+	resolved := o.ResolveAction(action.TypeModel, "proxy-model")
 	if resolved == nil {
 		t.Fatal("ResolveAction(proxy-model) = nil")
 	}

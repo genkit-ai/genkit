@@ -505,7 +505,7 @@ type TurnEnd struct {
 	// [AgentFinishReasonFailed] reports a failed turn; unless the agent
 	// recovers and keeps processing, the invocation then resolves with a failed
 	// [AgentOutput] carrying the error and the resume point, and further
-	// sends fail with [genkit.ErrActionCompleted].
+	// sends fail with [github.com/genkit-ai/genkit-go/v2/action/exp.ErrActionCompleted].
 	FinishReason AgentFinishReason `json:"finishReason,omitempty"`
 	// SnapshotID is the ID of the snapshot persisted at the end of this turn,
 	// whether it succeeded or failed. Empty if no snapshot was written (no store
