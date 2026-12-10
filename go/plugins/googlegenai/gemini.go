@@ -491,11 +491,17 @@ func toGeminiRequest(input *ai.ModelRequest, config *genai.GenerateContentConfig
 	}
 
 	if input.Output != nil && input.Output.Constrained && gcc.ResponseMIMEType != "" {
-		schema, err := toGeminiSchema(input.Output.Schema, input.Output.Schema)
-		if err != nil {
-			return nil, err
+		// ResponseSchema has no references, so a recursive schema would be
+		// cut short. Gemini resolves $defs in a JSON schema itself.
+		if base.IsRecursiveSchema(input.Output.Schema) {
+			gcc.ResponseJsonSchema = input.Output.Schema
+		} else {
+			schema, err := toGeminiSchema(input.Output.Schema, input.Output.Schema)
+			if err != nil {
+				return nil, err
+			}
+			gcc.ResponseSchema = schema
 		}
-		gcc.ResponseSchema = schema
 	}
 
 	// Add tool configuration from input.Tools and input.ToolChoice directly

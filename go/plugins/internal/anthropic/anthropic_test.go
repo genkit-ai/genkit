@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -1270,11 +1271,11 @@ type recursiveNode struct {
 	Children []*recursiveNode `json:"children"`
 }
 
-// TestRecursiveSchemasAreInlined pins that a recursive type reaches Anthropic
-// without references, which it rejects in strict tools and structured output
-// and which ToolInputSchemaParam would drop: definitions are inlined and the
-// recursion cut to an object.
-func TestRecursiveSchemasAreInlined(t *testing.T) {
+// TestRecursiveSchemas pins how a recursive type reaches Anthropic, which
+// rejects recursion in strict tools and structured output. A tool is sent
+// without strict, keeping its definitions, unless it asks for strict; then,
+// as for structured output, definitions are inlined and the recursion cut.
+func TestRecursiveSchemas(t *testing.T) {
 	schema := base.SchemaAsMap(base.InferJSONSchema(recursiveNode{}))
 	cut := map[string]any{"type": "object", "additionalProperties": false}
 	children := func(items any) map[string]any {
@@ -1290,35 +1291,43 @@ func TestRecursiveSchemasAreInlined(t *testing.T) {
 	}
 	want := node(children(node(children(cut))))
 
-	t.Run("tool input", func(t *testing.T) {
+	// ToolInputSchemaParam drops the root's additionalProperties when not
+	// strict, as it does for any tool.
+	native := maps.Clone(schema)
+	delete(native, "additionalProperties")
+
+	toolSchema := func(t *testing.T, provider string, metadata map[string]any) (map[string]any, bool) {
+		t.Helper()
+		tools, err := toAnthropicTools(provider, []*ai.ToolDefinition{{Name: "walk", InputSchema: schema, Metadata: metadata}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(base.JSONString(tools[0].OfTool.InputSchema)), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got, tools[0].OfTool.Strict.Valid()
+	}
+
+	t.Run("tool input keeps its definitions", func(t *testing.T) {
 		for _, provider := range []string{"anthropic", "vertexai"} {
-			tools, err := toAnthropicTools(provider, []*ai.ToolDefinition{{Name: "walk", InputSchema: schema}})
-			if err != nil {
-				t.Fatal(err)
+			got, strict := toolSchema(t, provider, nil)
+			if strict {
+				t.Errorf("%s: strict is set for a recursive tool", provider)
 			}
-			var got map[string]any
-			if err := json.Unmarshal([]byte(base.JSONString(tools[0].OfTool.InputSchema)), &got); err != nil {
-				t.Fatal(err)
-			}
-			wantTool := want
-			if provider == "vertexai" {
-				// Not strict, so the cut stays open, and the root's
-				// additionalProperties is dropped by ToolInputSchemaParam as
-				// before.
-				wantTool = map[string]any{
-					"type": "object",
-					"properties": map[string]any{"name": map[string]any{"type": "string"}, "children": children(map[string]any{
-						"type":                 "object",
-						"additionalProperties": false,
-						"properties":           map[string]any{"name": map[string]any{"type": "string"}, "children": children(map[string]any{"type": "object", "additionalProperties": true})},
-						"required":             []any{"name", "children"},
-					})},
-					"required": []any{"name", "children"},
-				}
-			}
-			if diff := cmp.Diff(wantTool, got); diff != "" {
+			if diff := cmp.Diff(native, got); diff != "" {
 				t.Errorf("%s: input schema diff (-want +got):\n%s", provider, diff)
 			}
+		}
+	})
+
+	t.Run("tool input asking for strict is inlined", func(t *testing.T) {
+		got, strict := toolSchema(t, "anthropic", map[string]any{"strict": true})
+		if !strict {
+			t.Error("strict is not set")
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("input schema diff (-want +got):\n%s", diff)
 		}
 	})
 

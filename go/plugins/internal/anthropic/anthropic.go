@@ -479,22 +479,30 @@ func toAnthropicTools(provider string, tools []*ai.ToolDefinition) ([]anthropic.
 			return nil, status.Errorf(status.ErrInvalidArgument, "tool name %q must match regex: %s", t.Name, ToolNameRegex)
 		}
 
-		// Anthropic rejects recursive schemas, and ToolInputSchemaParam would
-		// drop $defs, so definitions are inlined and recursion is cut to an
-		// open object.
-		inputSchema := base.InlineSchemaRefs(t.InputSchema)
-		if len(inputSchema) == 0 {
-			inputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
-		}
-
 		// Vertex AI's Anthropic endpoint does not support the strict field;
 		// elsewhere, strict is the default unless the tool opts out.
 		strictSupported := provider != "vertexai"
 		strictRequested := true
+		strictSet := false
 		if v, ok := t.Metadata["strict"].(bool); ok {
-			strictRequested = v
+			strictRequested, strictSet = v, true
 		}
 		strict := strictSupported && strictRequested
+
+		// Strict mode rejects recursive schemas, so a recursive tool is sent
+		// without it, with its definitions, unless it asked for strict.
+		// Otherwise definitions are inlined, since ToolInputSchemaParam would
+		// drop $defs, and any recursion is cut to an open object.
+		inlined, recursive := base.InlineSchemaRefsAndReport(t.InputSchema)
+		keepRefs := recursive && !(strict && strictSet)
+		inputSchema := inlined
+		if keepRefs {
+			inputSchema = t.InputSchema
+			strict = false
+		}
+		if len(inputSchema) == 0 {
+			inputSchema = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
 
 		if strict {
 			inputSchema = pluginjsonschema.EnforceStrict(inputSchema)
@@ -513,6 +521,17 @@ func toAnthropicTools(provider string, tools []*ai.ToolDefinition) ([]anthropic.
 			}
 			if typ, ok := inputSchema["type"].(string); ok && typ == "object" {
 				schema.ExtraFields["additionalProperties"] = false
+			}
+		}
+
+		if keepRefs {
+			for _, k := range []string{"$ref", "$defs", "definitions"} {
+				if v, ok := inputSchema[k]; ok {
+					if schema.ExtraFields == nil {
+						schema.ExtraFields = make(map[string]any)
+					}
+					schema.ExtraFields[k] = v
+				}
 			}
 		}
 
