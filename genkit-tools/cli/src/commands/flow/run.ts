@@ -98,25 +98,26 @@ export const flowRun = new Command('run')
         }
       }
 
-      if (options.batch && actualData !== undefined) {
+      const hasBatch = options.batch !== undefined;
+      if (hasBatch && actualData !== undefined) {
         logger.error('Cannot specify both [data] and --batch <file>.');
         process.exitCode = 1;
         return;
       }
 
-      if (options.batch && options.stream) {
+      if (hasBatch && options.stream) {
         logger.error('--stream is not supported with --batch.');
         process.exitCode = 1;
         return;
       }
 
-      if (options.label && !options.batch) {
+      if (options.label && !hasBatch) {
         logger.error('--label can only be used with --batch.');
         process.exitCode = 1;
         return;
       }
 
-      if (options.batch) {
+      if (options.batch !== undefined) {
         let inputs: unknown[];
         try {
           const parsed: unknown = JSON.parse(
