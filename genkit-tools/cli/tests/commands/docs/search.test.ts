@@ -62,6 +62,27 @@ describe('docs search command', () => {
     expect(output).toContain('Path: python/flows.md');
   });
 
+  it('outputs full JSON search results when --json is specified without --fields', async () => {
+    await docsSearch.parseAsync([
+      'node',
+      'search',
+      '--json',
+      'Flows',
+      'python',
+    ]);
+
+    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+      {
+        path: 'python/flows.md',
+        title: 'Defining Flows (Python)',
+        description: 'Define flows in Python with @ai.flow.',
+        lang: 'python',
+        score: expect.any(Number),
+      },
+    ]);
+    expect(stderrLines).toEqual([]);
+  });
+
   it('outputs search results as JSON with optional field selection to stdout', async () => {
     await docsSearch.parseAsync([
       'node',
