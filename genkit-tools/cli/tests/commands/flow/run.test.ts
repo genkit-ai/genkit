@@ -245,9 +245,11 @@ describe('flow run command', () => {
           result: 'res-b',
           telemetry: { traceId: 't-2' },
         });
-      vi.mocked(runWithManager).mockImplementation(async (_root, action) => {
-        await action({ runAction } as any);
-      });
+      vi.mocked(runWithManager).mockImplementationOnce(
+        async (_root, action) => {
+          await action({ runAction } as any);
+        }
+      );
 
       try {
         await flowRun.parseAsync([
@@ -283,7 +285,7 @@ describe('flow run command', () => {
       }
     });
 
-    it('fails fast before starting manager when batch file is empty or missing', async () => {
+    it('fails fast before starting manager when batch file is empty', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'genkit-flow-batch-'));
       const emptyFile = path.join(dir, 'empty.json');
       fs.writeFileSync(emptyFile, '[]');
@@ -303,6 +305,60 @@ describe('flow run command', () => {
         expect(process.exitCode).toBe(1);
         expect(runWithManager).not.toHaveBeenCalled();
       } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('fails fast before starting manager when --batch is an empty string', async () => {
+      await flowRun.parseAsync(['node', 'run', 'myFlow', '--batch', '']);
+
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining("Error reading batch file ''")
+      );
+      expect(process.exitCode).toBe(1);
+      expect(runWithManager).not.toHaveBeenCalled();
+    });
+
+    it('passes runtimeCommand to runWithManager when --batch is combined with -- <command...>', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'genkit-flow-batch-'));
+      const inputFile = path.join(dir, 'inputs.json');
+      fs.writeFileSync(inputFile, JSON.stringify([{ topic: 'a' }]));
+      const origArgv = process.argv;
+      process.argv = [
+        'node',
+        'genkit',
+        'flow',
+        'run',
+        'myFlow',
+        '--batch',
+        inputFile,
+        '--',
+        'npm',
+        'start',
+      ];
+
+      try {
+        await flowRun.parseAsync([
+          'node',
+          'run',
+          'myFlow',
+          '--batch',
+          inputFile,
+          '--',
+          'npm',
+          'start',
+        ]);
+
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(runWithManager).toHaveBeenCalledWith(
+          '/mock/project/root',
+          expect.any(Function),
+          expect.objectContaining({
+            runtimeCommand: ['npm', 'start'],
+          })
+        );
+      } finally {
+        process.argv = origArgv;
         fs.rmSync(dir, { recursive: true, force: true });
       }
     });
