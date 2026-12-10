@@ -9,14 +9,14 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@ai-sdk/react": "^3.0.336",
+    "@ai-sdk/react": "^4.0.181",
     "@genkit-ai/google-genai": "workspace:*",
     "@genkit-ai/vercel-ai": "workspace:*",
     "@streamdown/cjk": "^1.0.5",
     "@streamdown/code": "^1.1.1",
     "@streamdown/math": "^1.0.4",
     "@streamdown/mermaid": "^1.0.4",
-    "ai": "^6.0.333",
+    "ai": "^7.0.177",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
