@@ -18,9 +18,12 @@ import type { BaseRuntimeManager } from '@genkit-ai/tools-common/manager';
 import { findProjectRoot } from '@genkit-ai/tools-common/utils';
 import { Command } from 'commander';
 import {
+  addRuntimeCommandOptions,
   filterActions,
   formatTable,
+  parseRuntimeCommandArgs,
   toActionSummary,
+  type RuntimeCommandOptions,
 } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { runWithManager } from '../../utils/manager-utils.js';
@@ -44,67 +47,75 @@ export const MODEL_LIST_JSON_FIELDS = [
   'versions',
 ] as const;
 
-export type ModelListOptions = JsonOutputOptions;
+export type ModelListOptions = JsonOutputOptions & RuntimeCommandOptions;
 
 /** Command to list registered Genkit models and their supported capabilities. */
-export const modelList = addJsonOutputOption(
-  new Command('list').description(
-    'List registered models and their supported capabilities'
-  ),
-  MODEL_LIST_JSON_FIELDS
+export const modelList = addRuntimeCommandOptions(
+  addJsonOutputOption(
+    new Command('list')
+      .usage('[flags] [-- <command...>]')
+      .description('List registered models and their supported capabilities'),
+    MODEL_LIST_JSON_FIELDS
+  )
 )
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit model list',
       '$ genkit model list --json --fields name,label,supports',
+      '$ genkit model list --json -- npm start',
     ])
   )
-  .action(async (options: ModelListOptions) => {
+  .action(async (options: ModelListOptions, cmd: Command) => {
+    const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
 
-    await runWithManager(projectRoot, async (manager: BaseRuntimeManager) => {
-      const actionsMap = await manager.listActions();
-      const models = filterActions(actionsMap, { type: 'model' }).map(
-        (action) => {
-          const summary = toActionSummary(action);
-          const meta = extractModelMetadata(action);
-          return {
-            key: summary.key,
-            name: summary.name,
-            ...(meta.label ? { label: meta.label } : {}),
-            ...(meta.stage ? { stage: meta.stage } : {}),
-            ...(meta.supports ? { supports: meta.supports } : {}),
-            ...(meta.versions ? { versions: meta.versions } : {}),
-          };
-        }
-      );
+    await runWithManager(
+      projectRoot,
+      async (manager: BaseRuntimeManager) => {
+        const actionsMap = await manager.listActions();
+        const models = filterActions(actionsMap, { type: 'model' }).map(
+          (action) => {
+            const summary = toActionSummary(action);
+            const meta = extractModelMetadata(action);
+            return {
+              key: summary.key,
+              name: summary.name,
+              ...(meta.label ? { label: meta.label } : {}),
+              ...(meta.stage ? { stage: meta.stage } : {}),
+              ...(meta.supports ? { supports: meta.supports } : {}),
+              ...(meta.versions ? { versions: meta.versions } : {}),
+            };
+          }
+        );
 
-      if (models.length === 0) {
+        if (models.length === 0) {
+          if (options.json) {
+            writeJsonOutput([], options);
+          } else {
+            writeStderr('No models found.');
+          }
+          return;
+        }
+
         if (options.json) {
-          writeJsonOutput([], options);
-        } else {
-          writeStderr('No models found.');
+          writeJsonOutput(models, options);
+          return;
         }
-        return;
-      }
 
-      if (options.json) {
-        writeJsonOutput(models, options);
-        return;
-      }
-
-      const table = formatTable(
-        ['NAME', 'LABEL', 'CAPABILITIES'],
-        models.map((m) => [
-          m.name,
-          m.label ?? '',
-          formatModelCapabilities(m.supports),
-        ])
-      );
-      writeStdout(table);
-      writeStderr(
-        `\nTip: Use "genkit model view <name>" to inspect a model's capabilities and config schema.`
-      );
-    });
+        const table = formatTable(
+          ['NAME', 'LABEL', 'CAPABILITIES'],
+          models.map((m) => [
+            m.name,
+            m.label ?? '',
+            formatModelCapabilities(m.supports),
+          ])
+        );
+        writeStdout(table);
+        writeStderr(
+          `\nTip: Use "genkit model view <name>" to inspect a model's capabilities and config schema.`
+        );
+      },
+      { runtimeCommand, auth: options.experimentalAuth }
+    );
   });

@@ -44,8 +44,10 @@ describe('model view command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    modelView.args = [];
     modelView.setOptionValue('json', undefined);
     modelView.setOptionValue('fields', undefined);
+    modelView.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
@@ -139,5 +141,48 @@ describe('model view command', () => {
     );
     expect(process.exitCode).toBe(1);
     expect(output.writeStdout).not.toHaveBeenCalled();
+  });
+
+  it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/model/googleai/gemini-4-hydrogen': makeAction({
+        key: '/model/googleai/gemini-4-hydrogen',
+        name: 'googleai/gemini-4-hydrogen',
+      }),
+    });
+    const origArgv = process.argv;
+    process.argv = [
+      'node',
+      'genkit',
+      'model',
+      'view',
+      'googleai/gemini-4-hydrogen',
+      '--',
+      'uv',
+      'run',
+      'main.py',
+    ];
+    try {
+      await modelView.parseAsync([
+        'node',
+        'view',
+        'googleai/gemini-4-hydrogen',
+        '--',
+        'uv',
+        'run',
+        'main.py',
+      ]);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        {
+          runtimeCommand: ['uv', 'run', 'main.py'],
+          waitForActionKeys: ['/model/googleai/gemini-4-hydrogen'],
+          auth: undefined,
+        }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
   });
 });

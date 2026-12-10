@@ -36,7 +36,7 @@ Available commands (run `genkit <command> --help` for the options of each comman
 
   list, inspect, and run Genkit flows
 
-- `model list [flags]`, `model view [flags] <name>`, `model run [flags] <name> [data] [-- <command...>]`
+- `model list [flags] [-- <command...>]`, `model view [flags] <name> [-- <command...>]`, `model run [flags] <name> [data] [-- <command...>]`
 
   list, inspect, and run registered Genkit models
 

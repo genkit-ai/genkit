@@ -38,8 +38,10 @@ describe('model list command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+    modelList.args = [];
     modelList.setOptionValue('json', undefined);
     modelList.setOptionValue('fields', undefined);
+    modelList.setOptionValue('experimentalAuth', undefined);
 
     mockManager = { listActions: vi.fn() };
     vi.mocked(findProjectRoot).mockResolvedValue('/mock/project/root');
@@ -136,5 +138,51 @@ describe('model list command', () => {
 
     expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith('[]');
     expect(output.writeStderr).not.toHaveBeenCalled();
+  });
+
+  it('forwards -- <command...> and ignores trailing --', async () => {
+    mockManager.listActions.mockResolvedValue({});
+    const origArgv = process.argv;
+    process.argv = [
+      'node',
+      'genkit',
+      'model',
+      'list',
+      '--json',
+      '--',
+      'npm',
+      'start',
+    ];
+    try {
+      await modelList.parseAsync([
+        'node',
+        'list',
+        '--json',
+        '--',
+        'npm',
+        'start',
+      ]);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        { runtimeCommand: ['npm', 'start'], auth: undefined }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
+
+    vi.clearAllMocks();
+    modelList.args = [];
+    process.argv = ['node', 'genkit', 'model', 'list', '--'];
+    try {
+      await modelList.parseAsync(['node', 'list', '--']);
+      expect(runWithManager).toHaveBeenCalledWith(
+        '/mock/project/root',
+        expect.any(Function),
+        { runtimeCommand: undefined, auth: undefined }
+      );
+    } finally {
+      process.argv = origArgv;
+    }
   });
 });
