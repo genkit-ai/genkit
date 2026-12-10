@@ -532,7 +532,7 @@ func TestServerHandlerDefaultsStateless(t *testing.T) {
 	}
 	if _, err := tl.RunRaw(ctx, map[string]any{}); err == nil {
 		t.Fatal("confirm succeeded without interrupting")
-	} else if ok, _ := tool.IsInterruptError(err); !ok {
+	} else if !genkit.IsInterruptError(err) {
 		t.Fatalf("confirm error = %v, want elicitation interrupt", err)
 	}
 }

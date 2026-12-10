@@ -45,8 +45,11 @@ func TestInterrupt_CarriesData(t *testing.T) {
 	if got, ok := ie.Data.(map[string]any); !ok || got["reason"] != "large_amount" {
 		t.Errorf("interrupt data = %#v, want map{reason: large_amount}", ie.Data)
 	}
-	if ok, m := IsInterruptError(err); !ok || m["reason"] != "large_amount" {
-		t.Errorf("IsInterruptError = (%v, %v), want (true, {reason: large_amount})", ok, m)
+	if !genkit.IsInterruptError(err) {
+		t.Errorf("genkit.IsInterruptError = false, want true")
+	}
+	if got, ok := genkit.InterruptErrorAs[payload](err); !ok || got.Reason != "large_amount" {
+		t.Errorf("genkit.InterruptErrorAs = (%+v, %v), want ({Reason: large_amount}, true)", got, ok)
 	}
 }
 
@@ -62,15 +65,18 @@ func TestInterrupt_BareAndNonObject(t *testing.T) {
 			if !errors.As(err, &ie) || ie.Data != nil {
 				t.Fatalf("Interrupt(%v) = %#v, want a bare interrupt", data, err)
 			}
-			if ok, m := IsInterruptError(err); !ok || m != nil {
-				t.Errorf("IsInterruptError = (%v, %v), want (true, nil)", ok, m)
+			if !genkit.IsInterruptError(err) {
+				t.Errorf("genkit.IsInterruptError = false, want true")
+			}
+			if got, ok := genkit.InterruptErrorAs[map[string]any](err); ok || got != nil {
+				t.Errorf("genkit.InterruptErrorAs = (%v, %v), want (nil, false)", got, ok)
 			}
 		})
 	}
 	for name, data := range map[string]any{"string": "approve?", "slice": []string{"a"}, "number": 3} {
 		t.Run(name, func(t *testing.T) {
 			err := Interrupt(context.Background(), data)
-			if ok, _ := IsInterruptError(err); ok {
+			if genkit.IsInterruptError(err) {
 				t.Fatalf("Interrupt(%v) raised an interrupt, want a plain error", data)
 			}
 			if err == nil || !strings.Contains(err.Error(), "JSON object") {
@@ -187,30 +193,6 @@ func TestSendChunk_InvokesSenderWhenPresent(t *testing.T) {
 	}
 	// No sender wired: no-op, no panic.
 	SendChunk(context.Background(), want)
-}
-
-func TestIsInterruptError(t *testing.T) {
-	meta := map[string]any{"step": 3}
-	inner := &base.ToolInterruptError{Data: meta}
-	for _, tc := range []struct {
-		name     string
-		err      error
-		wantOK   bool
-		wantMeta map[string]any
-	}{
-		{"direct", inner, true, meta},
-		{"wrapped", fmt.Errorf("context: %w", inner), true, meta},
-		{"regular error", errors.New("boom"), false, nil},
-		{"nil", nil, false, nil},
-	} {
-		ok, got := IsInterruptError(tc.err)
-		if ok != tc.wantOK {
-			t.Errorf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
-		}
-		if diff := cmp.Diff(tc.wantMeta, got); diff != "" {
-			t.Errorf("%s: metadata mismatch (-want +got):\n%s", tc.name, diff)
-		}
-	}
 }
 
 func TestIsFailError(t *testing.T) {
