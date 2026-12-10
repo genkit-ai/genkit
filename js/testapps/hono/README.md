@@ -1,10 +1,10 @@
-# Genkit + Hono + @genkit-ai/fetch
+# Genkit + Hono
 
-This sample runs a [Hono](https://hono.dev) server and exposes Genkit flows over HTTP using [@genkit-ai/fetch](https://www.npmjs.com/package/@genkit-ai/fetch). It uses the Web API `Request`/`Response` so the same code can run on Node, Cloudflare Workers, Deno, or Bun.
+This sample runs a [Hono](https://hono.dev) server and exposes Genkit flows and a model over HTTP with `genkitRouter` and `actionHandler` from `genkit/http`. They use the Web API `Request`/`Response`, so the same code can run on Node, Cloudflare Workers, Deno, or Bun.
 
 ## Setup
 
-1. Set `GOOGLE_GENAI_API_KEY` (or `GOOGLE_API_KEY` / `GEMINI_API_KEY`).
+1. Set `GEMINI_API_KEY`.
 2. Install and build:
 
    ```bash
@@ -28,11 +28,12 @@ This sample runs a [Hono](https://hono.dev) server and exposes Genkit flows over
 
 ## Usage
 
-- **GET /** – Info and list of flow names.
-- **POST /api/hello** – Flow with string input. Body: `{ "data": "World" }`.
-- **POST /api/greeting** – Flow with object input. Body: `{ "data": { "name": "Alice" } }`.
-- **POST /api/streaming** – Streaming flow. Body: `{ "data": { "prompt": "Say hi in 3 words" } }`. Use `Accept: text/event-stream` or `?stream=true` to stream.
-- **POST /api/secureGreeting** – Same as greeting but requires auth. Header: `Authorization: Bearer open-sesame`. Body: `{ "data": { "name": "Alice" } }`. Uses `withFlowOptions(flow, { contextProvider })` to attach a context provider.
+- **GET /**: info and the list of mounted routes.
+- **POST /api/hello**: flow with string input. Body: `{ "data": "World" }`.
+- **POST /api/greeting**: flow with object input. Body: `{ "data": { "name": "Alice" } }`.
+- **POST /api/streaming**: streaming flow. Body: `{ "data": { "prompt": "Say hi in 3 words" } }`. Use `Accept: text/event-stream` or `?stream=true` to stream.
+- **POST /api/secureGreeting**: same as greeting but requires auth. Header: `Authorization: Bearer open-sesame`.
+- **POST /models/gemini-flash**: the Gemini model as a single action (for `genkit/beta/client` callers), also behind auth.
 
 Example:
 
@@ -50,7 +51,19 @@ curl -X POST http://localhost:3780/api/secureGreeting \
 
 ## How it works
 
-- **Hono** handles routing; **@genkit-ai/fetch**’s `handleFlows(request, flows, pathPrefix)` turns a Web `Request` into a Genkit flow call and returns a Web `Response`.
-- Flow URLs are `POST /api/<flowName>` with body `{ "data": <input> }`, matching the [Genkit callable protocol](https://firebase.google.com/docs/genkit/reference/js/client).
+```ts
+import { actionHandler, genkitRouter } from 'genkit/http';
 
-**Developing in the genkit repo:** In `package.json` set `"@genkit-ai/fetch": "file:../../js/plugins/web"`, then build the web plugin (`cd ../../js/plugins/web && pnpm run build`) and run `pnpm install` from this directory.
+// Every route is either public or names a context provider.
+const api = genkitRouter({ basePath: '/api' })
+  .add(helloFlow, { public: true })
+  .add(secureGreetingFlow, { contextProvider: authContextProvider });
+
+app.all('/api/*', (c) => api.fetch(c.req.raw));
+
+// A single action on its own route
+const flashHandler = actionHandler(flash, { contextProvider: authContextProvider });
+app.post('/models/gemini-flash', (c) => flashHandler(c.req.raw));
+```
+
+Routes are `POST <path>` with body `{ "data": <input> }`, matching the [Genkit callable protocol](https://firebase.google.com/docs/genkit/reference/js/client).

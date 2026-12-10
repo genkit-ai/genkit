@@ -306,7 +306,7 @@ type jsonHandler struct{ baseHandler }
 
 // ParseMessage parses the final message and returns the parsed JSON value.
 func (j *jsonHandler) ParseMessage(m *Message) (any, error) {
-	result, err := j.parseJSON(m.Text())
+	result, err := j.parseJSON(m.Text(), hasScalarRoot(j.config.Schema))
 	if err != nil {
 		return nil, err
 	}
@@ -321,12 +321,16 @@ func (j *jsonHandler) ParseMessage(m *Message) (any, error) {
 }
 
 // ParseChunk processes a streaming chunk and returns parsed output.
+//
+// A scalar schema root is held back until the final message: any prefix of a
+// number is itself a number, so a partial scalar cannot be told from a whole one.
 func (j *jsonHandler) ParseChunk(chunk *ModelResponseChunk) (any, error) {
-	return j.parseJSON(j.accumulate(chunk))
+	return j.parseJSON(j.accumulate(chunk), false)
 }
 
 // parseJSON is the shared parsing logic used by both ParseMessage and ParseChunk.
-func (j *jsonHandler) parseJSON(text string) (any, error) {
+// With scalar set, text holding no object or array is parsed as one JSON value.
+func (j *jsonHandler) parseJSON(text string, scalar bool) (any, error) {
 	if text == "" {
 		return nil, nil
 	}
@@ -340,8 +344,35 @@ func (j *jsonHandler) parseJSON(text string) (any, error) {
 	if err != nil {
 		return nil, nil
 	}
+	if result == nil && scalar {
+		// A scalar schema root has no object or array to extract, so try the whole text.
+		var value any
+		if json.Unmarshal([]byte(extracted), &value) == nil {
+			return value, nil
+		}
+	}
 
 	return result, nil
+}
+
+// hasScalarRoot reports whether schema's root is a number, boolean or string
+// (enums included) rather than an object or array. A nil schema, or a root with no type
+// (such as a $ref), is not treated as scalar.
+func hasScalarRoot(schema map[string]any) bool {
+	switch t := schema["type"].(type) {
+	case string:
+		return t != "object" && t != "array"
+	case []any:
+		for _, v := range t {
+			if v == "object" || v == "array" {
+				return false
+			}
+		}
+		return len(t) > 0
+	case []string:
+		return len(t) > 0 && !slices.Contains(t, "object") && !slices.Contains(t, "array")
+	}
+	return false
 }
 
 type jsonlFormatter struct{}

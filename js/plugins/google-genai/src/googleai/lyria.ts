@@ -17,6 +17,7 @@
 import { ActionMetadata, modelActionMetadata, z } from 'genkit';
 import { ModelAction, ModelInfo, ModelReference, modelRef } from 'genkit/model';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   ensureToolIds,
   fromInteractionSync,
@@ -33,11 +34,13 @@ import {
   Model,
 } from './types.js';
 import {
+  DEFAULT_NAMESPACE,
   calculateApiKey,
   checkApiKey,
   checkModelName,
   extractVersion,
   modelName,
+  type PluginNamespace,
 } from './utils.js';
 
 export const LyriaConfigSchema = z
@@ -68,7 +71,7 @@ export const LyriaConfigSchema = z
   .passthrough();
 
 export type LyriaConfigSchemaType = typeof LyriaConfigSchema;
-export type LyriaConfig = z.infer<LyriaConfigSchemaType>;
+export type LyriaConfig = InferOutput<LyriaConfigSchemaType>;
 
 type ConfigSchemaType = LyriaConfigSchemaType;
 
@@ -77,21 +80,20 @@ function commonRef(
   info?: ModelInfo,
   configSchema: ConfigSchemaType = LyriaConfigSchema
 ): ModelReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
-    info:
-      info ??
-      ({
-        supports: {
-          multiturn: false,
-          media: true, // Lyria supports images as multimodal input
-          tools: false,
-          toolChoice: false,
-          systemRole: false,
-          output: ['media', 'text'],
-        },
-      } as ModelInfo),
+    info: info ?? {
+      supports: {
+        multiturn: false,
+        media: true, // Lyria supports images as multimodal input
+        tools: false,
+        toolChoice: false,
+        systemRole: false,
+        output: ['media', 'text'],
+      },
+    },
   });
 }
 
@@ -112,48 +114,67 @@ export function isLyriaModelName(value?: string): value is LyriaModelName {
 
 export function model(
   version: string,
-  config: LyriaConfig = {}
+  config: LyriaConfig = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, KNOWN_MODELS)) {
-    return KNOWN_MODELS[name].withConfig(config);
+    const known = KNOWN_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   return modelRef({
-    name: `googleai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: LyriaConfigSchema,
     info: { ...GENERIC_MODEL.info },
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
-  return models
-    .filter((m) => isLyriaModelName(modelName(m.name)))
-    .filter((m) => !m.description || !m.description.includes('deprecated'))
-    .map((m) => {
-      const ref = model(m.name);
-      return modelActionMetadata({
-        name: ref.name,
-        info: ref.info,
-        configSchema: ref.configSchema,
-      });
-    });
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
+  return (
+    models
+      .filter((m) => isLyriaModelName(modelName(m.name)))
+      // lyria-realtime-exp only lists bidiGenerateMusic (a streaming API this
+      // plugin doesn't call); every callable Lyria model lists generateContent.
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .filter((m) => !m.description || !m.description.includes('deprecated'))
+      .map((m) => {
+        const ref = model(m.name, {}, namespace);
+        return modelActionMetadata({
+          name: ref.name,
+          info: ref.info,
+          configSchema: ref.configSchema,
+        });
+      })
+  );
 }
 
-export function listKnownModels(options?: GoogleAIPluginOptions) {
+export function listKnownModels(
+  options?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+) {
   return Object.keys(KNOWN_MODELS).map((name: string) =>
-    defineModel(name, options)
+    defineModel(name, options, namespace)
   );
 }
 
 export function defineModel(
   name: string,
-  pluginOptions?: GoogleAIPluginOptions
+  pluginOptions?: GoogleAIPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction<LyriaConfigSchemaType> {
   checkApiKey(pluginOptions?.apiKey);
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
   const clientOptions: ClientOptions = {
     apiVersion: pluginOptions?.apiVersion,
     baseUrl: pluginOptions?.baseUrl,

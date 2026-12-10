@@ -16,13 +16,12 @@
 
 import * as assert from 'assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { AgentError, remoteAgent } from '../src/client/agent';
+import { AgentError, remoteAgent } from '../src/client/agent.js';
 // Custom-transport tests import from the public entry point on purpose, to
 // verify everything needed is exported from `genkit/beta/client`.
 import {
   createAgentAPI,
   remoteAgentTransport,
-  streamFlow,
   type AgentInit,
   type AgentInput,
   type AgentOutput,
@@ -30,7 +29,7 @@ import {
   type AgentTransport,
   type SessionSnapshot,
   type SnapshotLookup,
-} from '../src/client/index';
+} from '../src/client/index.js';
 
 // ---------------------------------------------------------------------------
 // Test transport: a fake `fetch` that drives the streamFlow/runFlow protocol.
@@ -421,6 +420,45 @@ describe('remoteAgent', () => {
         // drain
       }
     }, AgentError);
+  });
+
+  it('keeps the status and message of a rejected request', async () => {
+    // A context provider rejecting before the turn starts.
+    mock.onNext(
+      () =>
+        new Response(
+          JSON.stringify({ status: 'UNAUTHENTICATED', message: 'bad token' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    const agent = remoteAgent({ url: '/api/a' });
+    await assert.rejects(
+      () => agent.chat().send('hi'),
+      (err: AgentError) => {
+        assert.ok(err instanceof AgentError);
+        assert.equal(err.status, 'UNAUTHENTICATED');
+        assert.equal(err.message, 'bad token');
+        return true;
+      }
+    );
+  });
+
+  it('keeps the status and message of a stream error frame', async () => {
+    mock.onNext(() =>
+      sseResponse([
+        modelChunk('partial'),
+        { error: { status: 'RESOURCE_EXHAUSTED', message: 'slow down' } },
+      ])
+    );
+    const agent = remoteAgent({ url: '/api/a' });
+    await assert.rejects(
+      () => agent.chat().send('hi'),
+      (err: AgentError) => {
+        assert.equal(err.status, 'RESOURCE_EXHAUSTED');
+        assert.equal(err.message, 'slow down');
+        return true;
+      }
+    );
   });
 
   it('loadChat() loads a snapshot and restores history', async () => {
@@ -832,65 +870,5 @@ describe('custom transport', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
-  });
-});
-
-describe('streamFlow SSE parsing', () => {
-  let originalFetch: typeof globalThis.fetch;
-
-  beforeEach(() => {
-    originalFetch = globalThis.fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
-  function rawSSEResponse(payload: string): Response {
-    const encoder = new TextEncoder();
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encoder.encode(payload));
-        controller.close();
-      },
-    });
-    return new Response(stream, {
-      status: 200,
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
-  }
-
-  it('ignores SSE keepalive comments and id fields', async () => {
-    globalThis.fetch = (async () =>
-      rawSSEResponse(
-        ': keepalive\n\n' +
-          'id: 1\ndata: {"message":"a"}\n\n' +
-          ': keepalive\r\n\r\n' +
-          'id: 2\ndata: {"message":"b"}\n\n' +
-          'data: {"result":"done"}\n\n'
-      )) as any;
-
-    const res = streamFlow<string, string>({ url: '/api/flow', input: 'x' });
-    const chunks: string[] = [];
-    for await (const c of res.stream) {
-      chunks.push(c);
-    }
-    assert.deepEqual(chunks, ['a', 'b']);
-    assert.equal(await res.output, 'done');
-  });
-
-  it('rejects cleanly when the stream ends without a result frame', async () => {
-    globalThis.fetch = (async () =>
-      rawSSEResponse(': keepalive\n\ndata: {"message":"partial"}\n\n')) as any;
-
-    const res = streamFlow<string, string>({ url: '/api/flow', input: 'x' });
-    const chunks: string[] = [];
-    await assert.rejects(async () => {
-      for await (const c of res.stream) {
-        chunks.push(c);
-      }
-      await res.output;
-    }, /stream did not terminate correctly/);
-    assert.deepEqual(chunks, ['partial']);
   });
 });

@@ -44,6 +44,9 @@ func newVeoModel(
 	}
 
 	startFunc := func(ctx context.Context, req *genkit.ModelRequest, videoConfig genai.GenerateVideosConfig) (*genkit.ModelOperation, error) {
+		if provider == googleAIProvider {
+			return nil, errVeoRetired(name)
+		}
 		// Extract text prompt from the request
 		prompt := extractTextFromRequest(req)
 		if prompt == "" {
@@ -87,6 +90,9 @@ func newVeoModel(
 	}
 
 	checkFunc := func(ctx context.Context, op *genkit.ModelOperation) (*genkit.ModelOperation, error) {
+		if provider == googleAIProvider {
+			return nil, errVeoRetired(name)
+		}
 		veoOp, err := checkVeoOperation(ctx, client, op)
 		if err != nil {
 			return nil, fmt.Errorf("veo operation status check failed: %w", wrapAPIError(err))
@@ -125,6 +131,16 @@ func newVeoModel(
 	}
 
 	return genkit.NewBackgroundModel(genkit.NewName(provider, name), &genkit.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
+}
+
+// errVeoRetired refuses a Veo model on the Gemini API before any request.
+// Google retired every Veo model there by 2026-10-22
+// (https://aistudio.google.com/docs/deprecations), and later genai SDKs refuse
+// video generation on that backend with an unclassified error.
+func errVeoRetired(name string) error {
+	return status.Errorf(status.ErrUnimplemented,
+		"%s/%s: the Gemini API no longer serves Veo; generate video with a Veo model on Vertex AI, such as %s/%s",
+		googleAIProvider, name, vertexAIProvider, veo31Generate001)
 }
 
 // extractTextFromRequest extracts the text prompt from a model request.

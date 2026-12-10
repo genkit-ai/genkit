@@ -26,11 +26,13 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/plugins/internal/plugintest"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
 
@@ -2104,5 +2106,37 @@ func TestToGeminiRequestResponseModalities(t *testing.T) {
 				t.Errorf("ResponseModalities = %v, want %v", gcc.ResponseModalities, tt.want)
 			}
 		})
+	}
+}
+
+// A decision model named on this plugin, by its ID or its resource name,
+// fails before any request, the media download included, with an error
+// that names the plugin that serves it.
+func TestDecisionModelRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request to %s", r.URL.Path)
+	}))
+	defer srv.Close()
+	client := newTestClient(t, srv.URL)
+	req := &genkit.ModelRequest{Messages: []*genkit.Message{genkit.NewUserMessage(
+		genkit.NewTextPart("Is it damaged?"), genkit.NewMediaPart("image/png", srv.URL+"/photo.png"))}}
+	for _, id := range []string{"gemini-decision-1", "models/gemini-decision-1"} {
+		m := newModel(client, id, GetModelOptions(id, googleAIProvider), false)
+		_, err := m.Generate(t.Context(), req, nil)
+		if !errors.Is(err, status.ErrInvalidArgument) || !strings.Contains(err.Error(), "googleai-decisions/gemini-decision-1") {
+			t.Errorf("%s: error = %v, want INVALID_ARGUMENT naming googleai-decisions/gemini-decision-1", id, err)
+		}
+	}
+	// Vertex AI serves no decisions, so its error names no plugin.
+	vertex, err := genai.NewClient(t.Context(), &genai.ClientConfig{
+		Backend: genai.BackendVertexAI, APIKey: "test-api-key",
+		HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(vertex, "gemini-decision-1", GetModelOptions("gemini-decision-1", vertexAIProvider), false)
+	if _, err := m.Generate(t.Context(), req, nil); !errors.Is(err, status.ErrInvalidArgument) || strings.Contains(err.Error(), "systemonex") {
+		t.Errorf("vertexai: error = %v, want INVALID_ARGUMENT that names no plugin", err)
 	}
 }

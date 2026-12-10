@@ -44,4 +44,4 @@ export {
   type MockRespond,
   type MockRespondFn,
   type MockResponse,
-} from '@genkit-ai/ai/testing';
+} from './ai/testing/index.js';

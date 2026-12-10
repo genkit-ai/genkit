@@ -36,7 +36,11 @@ func listActions(ctx context.Context, client *genai.Client, c catalog) ([]genkit
 		actions = append(actions, newModel(client, name, c.modelOptions(name), c.usesInteractions(name)).Desc())
 	}
 
-	// Veo models (background models)
+	// Veo models (background models). The Gemini API no longer serves Veo, so
+	// a listing from it offers none even while it still names some.
+	if client.ClientConfig().Backend == genai.BackendGeminiAPI {
+		models.veo = nil
+	}
 	for _, name := range models.veo {
 		actions = append(actions, newVeoModel(client, name, c.modelOptions(name)).Desc())
 	}

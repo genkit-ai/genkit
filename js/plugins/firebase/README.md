@@ -26,22 +26,22 @@ npm i --save @genkit-ai/firebase
 
 ## Telemetry / Monitoring
 
-Call `enableFirebaseTelemetry()` to export Genkit traces, metrics, and logs to Google Cloud / Firebase:
+This plugin no longer exports telemetry (`enableFirebaseTelemetry` was removed).
+To send Genkit traces and metrics to Google Cloud (or any OpenTelemetry backend),
+use [`@genkit-ai/otel`](https://www.npmjs.com/package/@genkit-ai/otel):
 
 ```ts
-import { genkit } from 'genkit';
-import { enableFirebaseTelemetry } from '@genkit-ai/firebase';
+import { TraceExporter } from '@google-cloud/opentelemetry-cloud-trace-exporter';
+import { GenAiInstrumentation } from '@genkit-ai/otel';
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { configureInstrumentation } from 'genkit/tracing';
 
-enableFirebaseTelemetry();
-
-const ai = genkit({
-  plugins: [
-    // ...
-  ],
-});
+new NodeSDK({
+  spanProcessors: [new BatchSpanProcessor(new TraceExporter())],
+}).start();
+configureInstrumentation(new GenAiInstrumentation());
 ```
-
-See the [monitoring documentation](https://genkit.dev/docs/js/observability/getting-started/) for details.
 
 ## Durable Streaming (Beta)
 
@@ -50,18 +50,19 @@ This plugin provides two `StreamManager` implementations for durable streaming:
 *   `FirestoreStreamManager`: Persists stream state in Google Firestore.
 *   `RtdbStreamManager`: Persists stream state in the Firebase Realtime Database.
 
-You can use these with `expressHandler` or `appRoute` to make your flow streams durable.
+You can pass these to any `genkit/http` route (`actionHandler`, `genkitRouter().add`, or `addAgent` from `genkit/beta/http`) to make your flow streams durable: clients can reconnect to an in-flight stream with its stream id.
 
 ### Usage
 
-To use a stream manager, import it from `@genkit-ai/firebase/beta` and provide it to your flow handler:
+To use a stream manager, import it from `@genkit-ai/firebase/beta` and set it as the route's `streamManager`:
 
 ```ts
-import { expressHandler } from '@genkit-ai/express';
+import { firebaseContext } from '@genkit-ai/firebase/context';
 import { FirestoreStreamManager } from '@genkit-ai/firebase/beta';
-import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { genkitRouter } from 'genkit/http';
+import { serve } from 'genkit/http/node';
 
 // ... define your flow: myFlow
 
@@ -72,12 +73,15 @@ const firestore = new FirestoreStreamManager({
   collection: 'streams',
 });
 
-const app = express();
-app.use(express.json());
+// Only signed-in Firebase users can start (or resubscribe to) a stream.
+const auth = firebaseContext({ signedIn: true });
 
-app.post('/myDurableFlow', expressHandler(myFlow, { streamManager: firestore }));
+const api = genkitRouter({ contextProvider: auth }).add(myFlow, {
+  path: '/myDurableFlow',
+  streamManager: firestore,
+});
 
-app.listen(8080);
+await serve(api, { port: 8080 });
 ```
 
 Similarly, for the Realtime Database:
@@ -90,7 +94,7 @@ const rtdb = new RtdbStreamManager({
   refPrefix: 'streams',
 });
 
-app.post('/myDurableRtdbFlow', expressHandler(myFlow, { streamManager: rtdb }));
+api.add(myFlow, { path: '/myDurableRtdbFlow', streamManager: rtdb });
 ```
 
 ### Limitations

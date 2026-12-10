@@ -10,8 +10,8 @@
 // required "<provider>/<model-id>" prefix (for example,
 // "googleai/gemini-flash-latest" or "vertexai/gemini-3.8-flash"), including
 // newly released models not listed in internal capability tables. Veo video
-// models resolve on demand as background models via [VideoModelRef] and
-// [genkit.GenerateOperation].
+// models, which only Vertex AI serves, resolve on demand as background models
+// via [VideoModelRef] and [genkit.GenerateOperation].
 //
 // Gemini models are served through the Interactions API
 // (https://ai.google.dev/gemini-api/docs/interactions) where it serves them,
@@ -78,12 +78,12 @@ func displayName(provider string) string {
 //
 // It implements [genkit.DynamicPlugin] and resolves Gemini, Imagen, and embedder
 // IDs served by the Gemini API on demand when referenced as "googleai/<id>"
-// (for example, genkit.WithModelName("googleai/gemini-flash-latest")). Veo video
-// models resolve as background models via [VideoModelRef] and
-// [genkit.GenerateOperation].
+// (for example, genkit.WithModelName("googleai/gemini-flash-latest")). The Gemini
+// API no longer serves Veo, so a "googleai/veo-*" model fails with
+// UNIMPLEMENTED before any request; generate video through [VertexAI].
 type GoogleAI struct {
 	APIKey     string // API key to access the service. If empty, the values of the environment variables GEMINI_API_KEY or GOOGLE_API_KEY will be consulted, in that order.
-	APIVersion string // API version to use ("v1", "v1beta", or "v1alpha"). If empty, the genai SDK default (v1beta) is used. Can be overridden per-request via config.HTTPOptions.APIVersion.
+	APIVersion string // API version to use ("v1", "v1beta", or "v1alpha"). If empty, the GOOGLE_GENAI_API_VERSION environment variable is consulted, then v1beta, which serves context caching. Can be overridden per-request via config.HTTPOptions.APIVersion.
 
 	// BaseURL overrides the default API endpoint
 	// (https://generativelanguage.googleapis.com), e.g. to point at a proxy
@@ -334,6 +334,12 @@ func (ga *GoogleAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 		}
 	}
 
+	// The SDK defaults the Gemini API to v1, which does not serve context
+	// caching, so the plugin keeps v1beta unless told otherwise.
+	apiVersion := ga.APIVersion
+	if apiVersion == "" && os.Getenv("GOOGLE_GENAI_API_VERSION") == "" {
+		apiVersion = "v1beta"
+	}
 	gc := genai.ClientConfig{
 		Backend:    genai.BackendGeminiAPI,
 		APIKey:     apiKey,
@@ -341,7 +347,7 @@ func (ga *GoogleAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 		HTTPOptions: genai.HTTPOptions{
 			BaseURL:    ga.BaseURL,
 			Headers:    mergedHeaders(ga.Headers),
-			APIVersion: ga.APIVersion,
+			APIVersion: apiVersion,
 		},
 	}
 

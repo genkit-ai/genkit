@@ -15,11 +15,22 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# this script lets you bump and tag a specifific package
-# js/scripts/bump_and_tag.sh genkit-tools/cli genkit-cli prerelease rc
+# this script lets you bump and tag a specific package
+# js/scripts/bump_and_tag.sh genkit-tools/cli genkit-cli prerelease rc [--dry-run]
 
 set -e
 set -x
+
+DRY_RUN="${DRY_RUN:-false}"
+ARGS=()
+for arg in "$@"; do
+  if [[ "$arg" == "--dry-run" ]]; then
+    DRY_RUN="true"
+  else
+    ARGS+=("$arg")
+  fi
+done
+set -- "${ARGS[@]}"
 
 PACKAGE_PATH=$1
 PACKAGE_NAME=$2

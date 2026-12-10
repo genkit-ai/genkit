@@ -728,6 +728,62 @@ func TestDataPromptExecuteStream(t *testing.T) {
 	})
 }
 
+// TestDataPromptExecuteStreamSkipsUnparsedChunks pins that DataPrompt streams
+// skip chunks with nothing parseable yet, as GenerateDataStream does, rather
+// than yielding a zero value for them.
+func TestDataPromptExecuteStreamSkipsUnparsedChunks(t *testing.T) {
+	r := genkittest.MustInit(t)
+
+	streamModel := func(name, final string, parts ...string) *genkit.Model {
+		return genkittest.DefineModelWithOptions(r, name, &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true, Constrained: genkit.ConstrainedSupportAll},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			for _, p := range parts {
+				if cb != nil {
+					cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(p)}})
+				}
+			}
+			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage(final)}, nil
+		})
+	}
+
+	t.Run("bool", func(t *testing.T) {
+		dp := genkit.DefineDataPrompt[struct{}, bool](r, "boolStreamPrompt",
+			genkit.WithModel(streamModel("test/dpStreamBool", "true", "tr", "ue")), genkit.WithPrompt("go"))
+		var chunks []bool
+		var final bool
+		for v, err := range dp.ExecuteStream(context.Background(), struct{}{}) {
+			if err != nil {
+				t.Fatalf("ExecuteStream() error = %v", err)
+			}
+			if v.Done {
+				final = v.Output
+			} else {
+				chunks = append(chunks, v.Chunk)
+			}
+		}
+		if len(chunks) != 0 || !final {
+			t.Errorf("chunks = %v, final = %v; want no chunks and true", chunks, final)
+		}
+	})
+
+	t.Run("struct after prose", func(t *testing.T) {
+		type out struct {
+			Name string `json:"name"`
+		}
+		dp := genkit.DefineDataPrompt[struct{}, out](r, "structStreamPrompt",
+			genkit.WithModel(streamModel("test/dpStreamStruct", `{"name":"a"}`, "Sure: ", `{"name":"a"}`)), genkit.WithPrompt("go"))
+		for v, err := range dp.ExecuteStream(context.Background(), struct{}{}) {
+			if err != nil {
+				t.Fatalf("ExecuteStream() error = %v", err)
+			}
+			if !v.Done && v.Chunk.Name == "" {
+				t.Errorf("yielded a zero chunk %+v before any output", v.Chunk)
+			}
+		}
+	})
+}
+
 func TestPromptExecuteStream(t *testing.T) {
 	r := genkittest.MustInit(t)
 

@@ -408,6 +408,9 @@ type ollamaChatResponse struct {
 		Thinking  string           `json:"thinking"`
 		ToolCalls []ollamaToolCall `json:"tool_calls,omitempty"`
 	} `json:"message"`
+	// Error is set when a reply with a 200 status reports a failure, as a
+	// stream line does once the stream has started.
+	Error string `json:"error"`
 	ollamaUsage
 }
 
@@ -415,6 +418,8 @@ type ollamaModelResponse struct {
 	Model     string `json:"model"`
 	CreatedAt string `json:"created_at"`
 	Response  string `json:"response"`
+	// Error is as in [ollamaChatResponse].
+	Error string `json:"error"`
 	ollamaUsage
 }
 
@@ -762,15 +767,20 @@ func (g *generator) generate(ctx context.Context, input *genkit.ModelRequest, cb
 	}
 	defer resp.Body.Close()
 
+	// Check the status before reading the body in either mode: a streaming
+	// request would otherwise decode the error reply as a chunk. Ollama's
+	// error replies are short, so a longer body is cut off.
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return nil, fmt.Errorf("server returned non-200 status: %d, body: %s", resp.StatusCode, body)
+	}
+
 	if cb == nil {
 		// Existing behavior for non-streaming responses
 		var err error
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read response body: %v", err)
-		}
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("server returned non-200 status: %d, body: %s", resp.StatusCode, body)
+			return nil, fmt.Errorf("failed to read response body: %w", err)
 		}
 
 		var response *genkit.ModelResponse
@@ -780,7 +790,7 @@ func (g *generator) generate(ctx context.Context, input *genkit.ModelRequest, cb
 			response, err = translateModelResponse(body)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse response: %v", err)
+			return nil, fmt.Errorf("failed to parse response: %w", err)
 		}
 		response.Request = input
 		return response, nil
@@ -792,10 +802,10 @@ func (g *generator) generate(ctx context.Context, input *genkit.ModelRequest, cb
 
 		for {
 			var raw json.RawMessage
-			if err := decoder.Decode(&raw); err == io.EOF {
+			if err := decoder.Decode(&raw); errors.Is(err, io.EOF) {
 				break
 			} else if err != nil {
-				return nil, fmt.Errorf("reading response stream: %v", err)
+				return nil, fmt.Errorf("reading response stream: %w", err)
 			}
 			chunkCount++
 
@@ -807,13 +817,15 @@ func (g *generator) generate(ctx context.Context, input *genkit.ModelRequest, cb
 				chunk, u, err = translateGenerateChunk(string(raw))
 			}
 			if err != nil {
-				return nil, fmt.Errorf("failed to translate chunk: %v", err)
+				return nil, fmt.Errorf("failed to translate chunk: %w", err)
 			}
 			if u != (ollamaUsage{}) {
 				usage = u
 			}
 			chunks = append(chunks, chunk)
-			cb(ctx, chunk)
+			if err := cb(ctx, chunk); err != nil {
+				return nil, err
+			}
 		}
 
 		// Create a final response with the merged chunks
@@ -999,6 +1011,9 @@ func translateChatResponse(responseData []byte, thinkingEnabled bool) (*genkit.M
 	if err := json.Unmarshal(responseData, &response); err != nil {
 		return nil, fmt.Errorf("failed to parse response JSON: %v", err)
 	}
+	if response.Error != "" {
+		return nil, fmt.Errorf("server reported an error: %s", response.Error)
+	}
 
 	modelResponse := &genkit.ModelResponse{
 		FinishReason: genkit.FinishReason("stop"),
@@ -1052,6 +1067,9 @@ func translateModelResponse(responseData []byte) (*genkit.ModelResponse, error) 
 	if err := json.Unmarshal(responseData, &response); err != nil {
 		return nil, fmt.Errorf("failed to parse response JSON: %v", err)
 	}
+	if response.Error != "" {
+		return nil, fmt.Errorf("server reported an error: %s", response.Error)
+	}
 
 	modelResponse := &genkit.ModelResponse{
 		FinishReason: genkit.FinishReason("stop"),
@@ -1073,6 +1091,9 @@ func translateChatChunk(input string) (*genkit.ModelResponseChunk, ollamaUsage, 
 
 	if err := json.Unmarshal([]byte(input), &response); err != nil {
 		return nil, ollamaUsage{}, fmt.Errorf("failed to parse response JSON: %v", err)
+	}
+	if response.Error != "" {
+		return nil, ollamaUsage{}, fmt.Errorf("server reported an error: %s", response.Error)
 	}
 	chunk := &genkit.ModelResponseChunk{}
 
@@ -1108,6 +1129,9 @@ func translateGenerateChunk(input string) (*genkit.ModelResponseChunk, ollamaUsa
 
 	if err := json.Unmarshal([]byte(input), &response); err != nil {
 		return nil, ollamaUsage{}, fmt.Errorf("failed to parse response JSON: %v", err)
+	}
+	if response.Error != "" {
+		return nil, ollamaUsage{}, fmt.Errorf("server reported an error: %s", response.Error)
 	}
 	chunk := &genkit.ModelResponseChunk{}
 	aiPart := genkit.NewTextPart(response.Response)

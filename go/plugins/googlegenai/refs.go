@@ -27,7 +27,7 @@ func ImageModelRef(name string, config *genai.GenerateImagesConfig) genkit.Model
 // --- Video generation (Veo) ---
 
 // VideoModelRef creates a ModelRef for a video generation model.
-// The name should include provider prefix (e.g., "googleai/veo-3.1-generate-preview").
+// The name should include provider prefix (e.g., "vertexai/veo-3.1-generate-001").
 func VideoModelRef(name string, config *genai.GenerateVideosConfig) genkit.ModelRef {
 	return genkit.NewModelRef(name, config)
 }

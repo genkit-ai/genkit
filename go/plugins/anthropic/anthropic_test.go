@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -531,6 +532,124 @@ func TestOverrideKeysAcceptProviderPrefix(t *testing.T) {
 			if got := a.modelOptions(id).Label; got != "custom" {
 				t.Errorf("Models[%q] did not apply to %q: label = %q", key, id, got)
 			}
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestGoogleAPIClientHeader verifies that X-Goog-Api-Client is attached only
+// when requests target a Google Cloud API host (e.g. Vertex AI via Opts),
+// preserving any caller-supplied tokens, and never sent to non-Google hosts.
+func TestGoogleAPIClientHeader(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	t.Setenv("ANTHROPIC_BASE_URL", "")
+
+	newCapturingClient := func(captured *http.Header) *http.Client {
+		return &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				*captured = req.Header.Clone()
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"data":[],"has_more":false}`)),
+					Request:    req,
+				}, nil
+			}),
+		}
+	}
+
+	t.Run("VertexAIHostSetsHeader", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://aiplatform.googleapis.com/"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
+
+		got := gotHeader.Get(xGoogAPIClientHeader)
+		if want := googleAPIClientHeaderValue; got != want {
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
+		}
+	})
+
+	t.Run("VertexAIHostAppendsToCallerHeader", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://us-east5-aiplatform.googleapis.com/"),
+			option.WithHeader(xGoogAPIClientHeader, "custom-app/1.0"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
+
+		got := gotHeader.Get(xGoogAPIClientHeader)
+		want := "custom-app/1.0 " + googleAPIClientHeaderValue
+		if got != want {
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
+		}
+	})
+
+	t.Run("VertexAIHostKeepsEveryCallerValue", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{Opts: []option.RequestOption{
+			option.WithBaseURL("https://aiplatform.googleapis.com/"),
+			option.WithHeaderAdd(xGoogAPIClientHeader, "app-a/1.0"),
+			option.WithHeaderAdd(xGoogAPIClientHeader, "app-b/2.0"),
+			option.WithHTTPClient(newCapturingClient(&gotHeader)),
+		}}
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
+
+		got := strings.Join(gotHeader.Values(xGoogAPIClientHeader), " ")
+		want := "app-a/1.0 app-b/2.0 " + googleAPIClientHeaderValue
+		if got != want {
+			t.Errorf("%s = %q, want %q", xGoogAPIClientHeader, got, want)
+		}
+	})
+
+	t.Run("DirectAnthropicHostOmitsHeader", func(t *testing.T) {
+		var gotHeader http.Header
+		a := &Anthropic{
+			APIKey: "test-key",
+			Opts: []option.RequestOption{
+				option.WithBaseURL("https://api.anthropic.com/"),
+				option.WithHTTPClient(newCapturingClient(&gotHeader)),
+			},
+		}
+		_, _ = a.Init(context.Background())
+		_, _ = a.ListActions(context.Background())
+
+		if gotHeader == nil {
+			t.Fatal("no outbound HTTP request captured")
+		}
+		if got := gotHeader.Get(xGoogAPIClientHeader); got != "" {
+			t.Errorf("%s = %q on api.anthropic.com, want empty", xGoogAPIClientHeader, got)
+		}
+	})
+}
+
+func TestIsGoogleAPIHost(t *testing.T) {
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"aiplatform.googleapis.com", true},
+		{"us-east5-aiplatform.googleapis.com", true},
+		{"AIPLATFORM.GOOGLEAPIS.COM.", true},
+		{"googleapis.com", true},
+		{"api.anthropic.com", false},
+		{"notgoogleapis.com", false},
+		{"googleapis.com.evil.example", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		if got := isGoogleAPIHost(tc.host); got != tc.want {
+			t.Errorf("isGoogleAPIHost(%q) = %v, want %v", tc.host, got, tc.want)
 		}
 	}
 }

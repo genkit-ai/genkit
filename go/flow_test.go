@@ -18,6 +18,7 @@ package genkit
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,40 @@ func TestRunFlow(t *testing.T) {
 	}
 	if want := 3; got != want {
 		t.Errorf("got %d, want %d", got, want)
+	}
+}
+
+func TestRunInFlowPreservesPartialResult(t *testing.T) {
+	r := MustInit(context.Background())
+	capture := tracingtest.Capture(t)
+	boom := errors.New("step failed")
+	var stepErr error
+	flow := defineFlow(r, "recover-partial", func(ctx context.Context, input string) (string, error) {
+		output, err := Run(ctx, "partial-step", func(context.Context) (string, error) {
+			return input, boom
+		})
+		stepErr = err
+		return output, nil
+	})
+
+	const want = "partial result"
+	got, err := flow.Run(context.Background(), want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(stepErr, boom) {
+		t.Errorf("step error = %v, want %v", stepErr, boom)
+	}
+	if got != want {
+		t.Errorf("recovered flow output = %q, want %q", got, want)
+	}
+
+	step := capture.First("partial-step")
+	if step == nil {
+		t.Fatal("partial step span was not recorded")
+	}
+	if output, ok := tracingtest.Attr(step, "genkit:output"); !ok || output != `"partial result"` {
+		t.Errorf("step trace output = %q (present %v), want %q", output, ok, `"partial result"`)
 	}
 }
 

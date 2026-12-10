@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docsList, docsRead, docsSearch } from '../../src/commands/docs.js';
 import * as docsUtils from '../../src/utils/docs.js';
 import * as outputUtils from '../../src/utils/output.js';
-import { SAMPLE_DOCS } from '../utils/docs.js';
+import { SAMPLE_DOCS } from '../fixtures/docs.js';
 
 describe('docs CLI commands', () => {
   let stdoutLines: string[];

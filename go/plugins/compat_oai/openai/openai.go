@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
+	"github.com/genkit-ai/genkit-go/plugins/compat_oai/internal/hooks"
 	genkit "github.com/genkit-ai/genkit-go/v2"
 	openaiGo "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -364,6 +365,7 @@ func (o *OpenAI) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 
 	o.openAICompatible.Provider = provider
 	o.openAICompatible.MediaTypes = mediaTypes
+	hooks.SetObjectSchemaRoot(&o.openAICompatible)
 	actions, err := o.openAICompatible.Init(ctx)
 	if err != nil {
 		return nil, err

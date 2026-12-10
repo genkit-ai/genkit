@@ -25,6 +25,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/tool"
 	"github.com/google/go-cmp/cmp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -703,6 +704,115 @@ func TestGenerateDataStream(t *testing.T) {
 			break
 		}
 	})
+
+	t.Run("streams scalar roots and prose-prefixed objects", func(t *testing.T) {
+		scalarStreamModel := func(name string, parts ...string) *genkit.Model {
+			return genkittest.DefineModelWithOptions(r, name, &genkit.ModelOptions{
+				Supports: &genkit.ModelSupports{Multiturn: true, Constrained: genkit.ConstrainedSupportAll},
+			}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+				for _, p := range parts {
+					if cb != nil {
+						cb(ctx, &genkit.ModelResponseChunk{Content: []*genkit.Part{genkit.NewTextPart(p)}})
+					}
+				}
+				return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage(strings.Join(parts, ""))}, nil
+			})
+		}
+
+		t.Run("int", func(t *testing.T) {
+			chunks, final := collectStream[int](t, r, scalarStreamModel("test/streamInt", "4", "2"))
+			if len(chunks) != 0 || final != 42 {
+				t.Errorf("chunks = %v, final = %v; want no chunks and 42", chunks, final)
+			}
+		})
+		t.Run("object after leading prose", func(t *testing.T) {
+			model := scalarStreamModel("test/streamProseObject", "2", " results:\n", "```json\n{\"name\":\"a\",\"value\":1}\n```")
+			_, final := collectStream[streamingTestData](t, r, model)
+			if final.Name != "a" || final.Value != 1 {
+				t.Errorf("final = %+v, want {a 1}", final)
+			}
+		})
+		t.Run("bool", func(t *testing.T) {
+			chunks, final := collectStream[bool](t, r, scalarStreamModel("test/streamBool", "tr", "ue"))
+			if len(chunks) != 0 || !final {
+				t.Errorf("chunks = %v, final = %v; want no chunks and true", chunks, final)
+			}
+		})
+	})
+
+	t.Run("streams a string as raw deltas", func(t *testing.T) {
+		model := genkittest.DefineModelWithOptions(r, "test/streamString", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true, Constrained: genkit.ConstrainedSupportAll},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			for _, c := range []*genkit.ModelResponseChunk{
+				{Content: []*genkit.Part{genkit.NewTextPart(`"hel`)}},
+				{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)}},
+				{Content: []*genkit.Part{genkit.NewTextPart(`lo"`)}},
+			} {
+				if cb != nil {
+					cb(ctx, c)
+				}
+			}
+			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage(`"hello"`)}, nil
+		})
+		chunks, _ := collectStream[string](t, r, model)
+		if want := []string{`"hel`, "", `lo"`}; !slices.Equal(chunks, want) {
+			t.Errorf("chunks = %q, want %q", chunks, want)
+		}
+	})
+
+	t.Run("skips jsonl chunks without a line", func(t *testing.T) {
+		type item struct {
+			A int `json:"a"`
+		}
+		chunks := []*genkit.ModelResponseChunk{
+			{Content: []*genkit.Part{genkit.NewTextPart("")}},
+			{Content: []*genkit.Part{genkit.NewTextPart("{\"a\":1}\n")}},
+			{Content: []*genkit.Part{genkit.NewTextPart("")}},
+			{Content: []*genkit.Part{genkit.NewReasoningPart("thinking", nil)}},
+		}
+		model := genkittest.DefineModelWithOptions(r, "test/streamJSONL", &genkit.ModelOptions{
+			Supports: &genkit.ModelSupports{Multiturn: true, Constrained: genkit.ConstrainedSupportAll},
+		}, func(ctx context.Context, req *genkit.ModelRequest, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			for _, c := range chunks {
+				if cb != nil {
+					cb(ctx, c)
+				}
+			}
+			return &genkit.ModelResponse{Request: req, Message: genkit.NewModelTextMessage("{\"a\":1}\n")}, nil
+		})
+
+		var got [][]item
+		for val, err := range genkit.GenerateDataStream[[]item](context.Background(), r,
+			genkit.WithModel(model), genkit.WithPrompt("go"), genkit.WithOutputFormat(genkit.OutputFormatJSONL)) {
+			if err != nil {
+				t.Fatalf("GenerateDataStream error: %v", err)
+			}
+			if !val.Done {
+				got = append(got, val.Chunk)
+			}
+		}
+		if len(got) != 1 || len(got[0]) != 1 || got[0][0].A != 1 {
+			t.Errorf("chunks = %+v, want only [[{A:1}]]", got)
+		}
+	})
+}
+
+func collectStream[Out any](t *testing.T, r *genkit.Genkit, model *genkit.Model) ([]Out, Out) {
+	t.Helper()
+	var chunks []Out
+	var final Out
+	for val, err := range genkit.GenerateDataStream[Out](context.Background(), r, genkit.WithModel(model), genkit.WithPrompt("go")) {
+		if err != nil {
+			t.Fatalf("GenerateDataStream error: %v", err)
+		}
+		if val.Done {
+			final = val.Output
+		} else {
+			chunks = append(chunks, val.Chunk)
+		}
+	}
+	return chunks, final
 }
 
 // TestGenerateStreamChainsUserCallback verifies that the stream-returning

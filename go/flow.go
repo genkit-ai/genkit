@@ -147,11 +147,7 @@ func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Ou
 		Subtype: "flowStep",
 	}
 	return tracing.RunInNewSpan(ctx, spanMetadata, nil, func(ctx context.Context, _ any) (Out, error) {
-		o, err := fn(ctx)
-		if err != nil {
-			return base.Zero[Out](), err
-		}
-		return o, nil
+		return fn(ctx)
 	})
 }
 

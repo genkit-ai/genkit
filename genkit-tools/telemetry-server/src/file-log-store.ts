@@ -132,7 +132,7 @@ export class LocalFileLogStore implements LogStore {
               fd = fs.openSync(logFile, 'r');
               fdCache.set(logFile, fd);
             } catch (e) {
-              logger.error(`Error opening log file ${logFile}: ${e}`);
+              logger.error(`Error opening log file ${logFile}: ${String(e)}`);
               continue;
             }
           }
@@ -147,7 +147,7 @@ export class LocalFileLogStore implements LogStore {
             );
           } catch (e) {
             logger.error(
-              `Error reading or parsing log at ${entry.file}:${entry.offset}: ${e}`
+              `Error reading or parsing log at ${entry.file}:${entry.offset}: ${String(e)}`
             );
           }
         }
@@ -157,7 +157,9 @@ export class LocalFileLogStore implements LogStore {
         try {
           fs.closeSync(fd);
         } catch (e) {
-          logger.error(`Error closing file descriptor for log file: ${e}`);
+          logger.error(
+            `Error closing file descriptor for log file: ${String(e)}`
+          );
         }
       }
     }
@@ -223,7 +225,7 @@ export class LogIndex {
       fs.appendFileSync(this.currentIndexFile, lines);
     } catch (err) {
       logger.error(
-        `Failed to lock log index file ${this.currentIndexFile}: ${err}`
+        `Failed to lock log index file ${this.currentIndexFile}: ${String(err)}`
       );
     } finally {
       if (fs.existsSync(lockFile(this.currentIndexFile))) {
@@ -270,14 +272,16 @@ export class LogIndex {
           if (
             query.severityText &&
             d.severityText?.toLowerCase() !== query.severityText.toLowerCase()
-          )
+          ) {
             return false;
+          }
           if (
             query.severityNumber !== undefined &&
             (d.severityNumber === undefined ||
               d.severityNumber < query.severityNumber)
-          )
+          ) {
             return false;
+          }
           return true;
         });
 

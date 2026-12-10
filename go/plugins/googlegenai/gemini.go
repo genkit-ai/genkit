@@ -35,7 +35,8 @@ import (
 )
 
 var (
-	// Attribution header
+	// Attribution header. The genai SDK appends its own gl-go token, so only
+	// the genkit-go token is set here.
 	xGoogApiClientHeader = http.CanonicalHeaderKey("x-goog-api-client")
 	genkitClientHeader   = http.Header{
 		xGoogApiClientHeader: {fmt.Sprintf("genkit-go/%s", genkit.Version())},
@@ -114,6 +115,16 @@ func newModel(client *genai.Client, id string, opts genkit.ModelOptions, interac
 
 	return genkit.NewModel(genkit.NewName(provider, id), &opts,
 		func(ctx context.Context, input *genkit.ModelRequest, config genai.GenerateContentConfig, cb genkit.ModelStreamCallback) (*genkit.ModelResponse, error) {
+			// A decision model fails before the media is downloaded. Only
+			// the Gemini API serves decisions, so only its models are
+			// pointed at the plugin that reaches them.
+			if name := modelID(id); isDecisionModel(name) {
+				if provider == googleAIProvider {
+					return nil, status.Errorf(status.ErrInvalidArgument,
+						"%s is a decision model, which generateContent does not serve; register systemonex.GoogleAI() from github.com/genkit-ai/genkit-go/plugins/systemone/exp and use googleai-decisions/%s", id, name)
+				}
+				return nil, status.Errorf(status.ErrInvalidArgument, "%s is a decision model, which generateContent does not serve", id)
+			}
 			if download {
 				if err := downloadMedia(ctx, input, maxDownloadBytes, needsDownload); err != nil {
 					return nil, err

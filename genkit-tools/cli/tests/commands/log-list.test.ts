@@ -50,8 +50,8 @@ describe('log:list command', () => {
       }
     );
 
-    vi.spyOn(logger, 'info').mockImplementation((() => {}) as any);
-    vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
+    vi.spyOn(logger, 'info').mockImplementation(() => {});
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
     vi.spyOn(output, 'writeStdout').mockImplementation(() => {});
     vi.spyOn(output, 'writeStderr').mockImplementation(() => {});
   });
@@ -246,10 +246,9 @@ describe('log:list command', () => {
       filter: undefined,
     });
 
-    expect(output.writeStdout).toHaveBeenCalledWith(
+    expect(output.writeStdout).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify({ timestamp: 1718302195000, body: 'JSONL log' })
     );
-    expect(output.writeStdout).toHaveBeenCalledOnce();
     expect(output.writeStderr).toHaveBeenCalledExactlyOnceWith(
       'To get the next page, use: --continuation-token next-jsonl-token'
     );

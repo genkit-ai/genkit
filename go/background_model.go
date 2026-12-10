@@ -242,7 +242,7 @@ func NewBackgroundModel[Config any](
 // Example:
 //
 //	op, err := genkit.GenerateOperation(ctx, g,
-//		genkit.WithModelName("googleai/veo-3.1-generate-preview"),
+//		genkit.WithModelName("vertexai/veo-3.1-generate-001"),
 //		genkit.WithPrompt("A banana riding a bicycle."),
 //	)
 //	if err != nil {

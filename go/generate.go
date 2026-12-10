@@ -2454,7 +2454,7 @@ func (c *ModelResponseChunk) parseOutput(v any) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if output == nil {
+	if base.IsNil(output) {
 		return false, nil
 	}
 
@@ -2469,9 +2469,14 @@ func (c *ModelResponseChunk) parseOutput(v any) (bool, error) {
 }
 
 // chunkOutput returns the typed output of a streamed chunk, and false when the
-// chunk has none yet.
+// chunk has none yet. A string Out takes the chunk's own text, as
+// [extractTypedOutput] does, and is never skipped.
 func chunkOutput[Out any](c *ModelResponseChunk) (Out, bool, error) {
 	var output Out
+	if _, isString := any(output).(string); isString {
+		output, err := extractTypedOutput[Out](c)
+		return output, err == nil, err
+	}
 	ok, err := c.parseOutput(&output)
 	if err != nil {
 		return base.Zero[Out](), false, err

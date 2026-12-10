@@ -119,13 +119,13 @@ describe('skills middleware', () => {
     const ai = genkit({});
     const pm = createToolModel(ai, 'use_skill', { skillName: 'nonexistent' });
 
-    await assert.rejects(async () => {
-      await ai.generate({
-        model: pm,
-        prompt: 'use skill',
-        use: [skills({ skillPaths: [skillsDir] })],
-      });
-    }, /not found/);
+    const res = await ai.generate({
+      model: pm,
+      prompt: 'use skill',
+      use: [skills({ skillPaths: [skillsDir] })],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    assert.match(res.error?.message ?? '', /not found/);
   });
 
   it('is idempotent when injecting prompt', async () => {

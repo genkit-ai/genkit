@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-import { expressHandler } from '@genkit-ai/express';
 import { googleAI, vertexAI } from '@genkit-ai/google-genai';
 import express, { type Request, type Response } from 'express';
 import { UserFacingError, genkit, z } from 'genkit';
 import type { ContextProvider, RequestData } from 'genkit/context';
+import { actionHandler, genkitRouter } from 'genkit/http';
+import { toNodeHandler } from 'genkit/http/node';
 import { logger } from 'genkit/logging';
 import { ollama } from 'genkitx-ollama';
 
@@ -41,8 +42,13 @@ const ai = genkit({
 export const jokeFlow = ai.defineFlow(
   { name: 'jokeFlow', inputSchema: z.string(), outputSchema: z.string() },
   async (subject, { context, sendChunk }) => {
-    if (context!.auth!.username != 'Ali Baba') {
-      throw new UserFacingError('PERMISSION_DENIED', context!.auth!.username!);
+    // Also runs from the Dev UI, where there is no auth context.
+    const username = context?.auth?.username;
+    if (username !== 'Ali Baba') {
+      throw new UserFacingError(
+        'PERMISSION_DENIED',
+        `${username ?? 'anonymous'} is not allowed`
+      );
     }
     return await ai.run('call-llm', async () => {
       const llmResponse = await ai.generate({
@@ -91,20 +97,19 @@ function auth(requiredUser?: string): ContextProvider<AuthContext> {
 const app = express();
 app.use(express.json());
 
-const acls: Record<string, string> = {
-  jokeFlow: 'Ali Baba',
-};
-
+// Every flow registered on this router requires 'Ali Baba' by default.
 // curl http://localhost:5000/jokeFlow?stream=true -d '{"data": "banana"}' -H "content-type: application/json" -H "authorization: open sesame"
-ai.flows.forEach((f) => {
-  app.post(
-    `/${f.name}`,
-    expressHandler(f, { contextProvider: auth(acls[f.name]) })
-  );
-});
+const api = genkitRouter({ contextProvider: auth('Ali Baba') }).add(jokeFlow);
+// Requests that match no route fall through to the routes below via next().
+app.use(toNodeHandler(api));
 
+// A single action on its own route. `auth()` with no required user lets any
+// caller in, and jokeFlow itself rejects everyone but 'Ali Baba'.
 // curl http://localhost:5000/jokeHandler?stream=true -d '{"data": "banana"}' -H "content-type: application/json"
-app.post('/jokeHandler', expressHandler(jokeFlow));
+app.post(
+  '/jokeHandler',
+  toNodeHandler(actionHandler(jokeFlow, { contextProvider: auth() }))
+);
 
 // curl http://localhost:5000/jokeWithFlow?subject=banana
 app.get('/jokeWithFlow', async (req: Request, res: Response) => {
@@ -135,7 +140,9 @@ app.get('/jokeStream', async (req: Request, res: Response) => {
       temperature: 1,
     },
     onChunk: (c) => {
-      res.write(c.content[0].text);
+      if (c.text) {
+        res.write(c.text);
+      }
     },
   });
 

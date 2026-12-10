@@ -404,6 +404,10 @@ packages:
       GenerateActionOptions:
         doc: GenerateActionOptions holds configuration for a generate action request.
         fields:
+          background:
+            doc: |-
+              Background, when true, resolves Model as a background model; the response
+              carries an operation instead of a message.
           config:
             doc: Config contains configuration parameters for the generation request.
           docs:

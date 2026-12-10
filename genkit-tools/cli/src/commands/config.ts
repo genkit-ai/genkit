@@ -89,8 +89,9 @@ config
     let parsedValue: string | boolean | number;
     try {
       parsedValue = CONFIG_TAGS[tag](value);
-    } catch (e: any) {
-      logger.error(`Invalid type for "${clc.bold(tag)}".\n${e.message}`);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error(`Invalid type for "${clc.bold(tag)}".\n${msg}`);
       process.exitCode = 1;
       return;
     }

@@ -14,21 +14,14 @@
  * limitations under the License.
  */
 
-import { VertexAI } from '@google-cloud/vertexai';
 import { getClientHeader as defaultGetClientHeader } from 'genkit';
-import type { GenerateRequest } from 'genkit/model';
 import { GoogleAuth } from 'google-auth-library';
-import type { GeminiConfigSchema } from '../gemini.js';
 import { CLOUD_PLATFORM_OAUTH_SCOPE } from './constants.js';
-import type { PluginOptions } from './types.js';
-export type { PluginOptions };
+import type { CommonPluginOptions } from './types.js';
 
 interface DerivedParams {
   location: string;
   projectId: string;
-  vertexClientFactory: (
-    request: GenerateRequest<typeof GeminiConfigSchema>
-  ) => VertexAI;
   authClient: GoogleAuth;
 }
 
@@ -48,7 +41,7 @@ export function __setFakeDerivedParams(params: any) {
 let __fake_getDerivedParams: any;
 
 export async function getDerivedParams(
-  options?: PluginOptions
+  options?: CommonPluginOptions
 ): Promise<DerivedParams> {
   if (__fake_getDerivedParams) {
     return __fake_getDerivedParams;
@@ -93,25 +86,9 @@ export async function getDerivedParams(
     );
   }
 
-  const vertexClientFactoryCache: Record<string, VertexAI> = {};
-  const vertexClientFactory = (
-    request: GenerateRequest<typeof GeminiConfigSchema>
-  ): VertexAI => {
-    const requestLocation = request.config?.location || location;
-    if (!vertexClientFactoryCache[requestLocation]) {
-      vertexClientFactoryCache[requestLocation] = new VertexAI({
-        project: projectId,
-        location: requestLocation,
-        googleAuthOptions: { projectId: providedProjectId, ...authOptions },
-      });
-    }
-    return vertexClientFactoryCache[requestLocation];
-  };
-
   return {
     location,
     projectId,
-    vertexClientFactory,
     authClient,
   };
 }

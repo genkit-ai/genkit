@@ -52,7 +52,7 @@ describe('config command', () => {
     vi.spyOn(output, 'writeStderr').mockImplementation((text = '') => {
       stderrLines.push(text);
     });
-    vi.spyOn(logger, 'error').mockImplementation((() => {}) as any);
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {

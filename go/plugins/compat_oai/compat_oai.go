@@ -225,6 +225,14 @@ type OpenAICompatible struct {
 	// is sent as an image and is not checked.
 	MediaTypes []string
 
+	// objectSchemaRoot records that the provider's json_schema response
+	// format accepts only an object at the schema root, as OpenAI's does.
+	// A JSON output schema with any other root (an array, enum, scalar or
+	// anyOf) is then sent wrapped as the single property "value" of an
+	// object, and the reply is unwrapped before it is parsed. It is not
+	// public: the openai plugin sets it through [hooks.SetObjectSchemaRoot].
+	objectSchemaRoot bool
+
 	// OmitStreamOptions records that the provider rejects the stream_options
 	// request field, as Mistral does, whose request schema is closed to
 	// fields it does not declare. Left false, every streaming request asks
@@ -334,7 +342,8 @@ func (o *OpenAICompatible) newGenerator(client *openai.Client, id string, suppor
 		withMediaTypes(o.MediaTypes).
 		withMedia(supports != nil && supports.Media).
 		withOmitStreamOptions(o.OmitStreamOptions).
-		withReasoningAsThinkingChunks(o.reasoningSource())
+		withReasoningAsThinkingChunks(o.reasoningSource()).
+		withObjectSchemaRoot(o.objectSchemaRoot)
 }
 
 // Name implements genkit.Plugin.

@@ -48,7 +48,7 @@ func TestContract(t *testing.T) {
 		ModelRef:       func(name string) genkit.ModelRef { return zai.ModelRef(name, cfg) },
 		ModelRefConfig: cfg,
 		ConfigProps: []string{
-			"temperature", "maxOutputTokens", "stopSequences", "thinking", "doSample", "version", "extra",
+			"temperature", "maxOutputTokens", "stopSequences", "thinking", "reasoningEffort", "doSample", "version", "extra",
 		},
 		ConfigBounds: map[string]map[string]any{
 			"temperature":     {"minimum": 0.0, "maximum": 1.0},
@@ -57,6 +57,14 @@ func TestContract(t *testing.T) {
 			"stopSequences":   {"maxItems": 4.0},
 		},
 		ConfigCheck: func(t *testing.T, props map[string]any) {
+			effort, _ := props["reasoningEffort"].(map[string]any)
+			if got, want := effort["enum"], []any{
+				string(zai.ReasoningEffortNone), string(zai.ReasoningEffortMinimal),
+				string(zai.ReasoningEffortLow), string(zai.ReasoningEffortMedium),
+				string(zai.ReasoningEffortHigh), string(zai.ReasoningEffortXHigh),
+				string(zai.ReasoningEffortMax)}; !reflect.DeepEqual(got, want) {
+				t.Errorf("reasoningEffort enum = %#v, want %#v", got, want)
+			}
 			thinking, _ := props["thinking"].(map[string]any)
 			thinkingProps, _ := thinking["properties"].(map[string]any)
 			thinkingType, _ := thinkingProps["type"].(map[string]any)
@@ -154,6 +162,8 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 	}
 
 	textModels := []string{
+		"glm-5.3",
+		"glm-5.2",
 		"glm-5.1",
 		"glm-5-turbo",
 		"glm-5",
@@ -169,6 +179,10 @@ func TestPluginRegistersGLMModelsAndHandlesReasoning(t *testing.T) {
 		"glm-4-32b-0414-128k",
 	}
 	visionModels := []string{
+		"glm-5.4",
+		"glm-5.3-flash",
+		"glm-5.3-flashx",
+		"glm-5.3-flashx-legal",
 		"glm-5v-turbo",
 		"glm-4.6v",
 		"glm-4.6v-flash",
@@ -595,6 +609,7 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 			Temperature:     openai.Ptr(0.3),
 			MaxOutputTokens: 512,
 			Thinking:        &zai.ThinkingConfig{Type: "enabled"},
+			ReasoningEffort: zai.ReasoningEffortLow,
 			DoSample:        openai.Ptr(true),
 		})),
 		genkit.WithPrompt("hi"),
@@ -608,10 +623,11 @@ func TestModelRefConfigReachesTheWire(t *testing.T) {
 
 	body := cap.LastBody(t)
 	for key, want := range map[string]any{
-		"model":       "glm-5-20260101",
-		"temperature": 0.3,
-		"max_tokens":  512.0,
-		"do_sample":   true,
+		"model":            "glm-5-20260101",
+		"temperature":      0.3,
+		"max_tokens":       512.0,
+		"reasoning_effort": "low",
+		"do_sample":        true,
 	} {
 		if got := body[key]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %#v, want %#v", key, got, want)

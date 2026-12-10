@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-import type { PromptMessage } from '@modelcontextprotocol/sdk/types.js' with {
-  'resolution-mode': 'import',
-};
+import type {
+  ContentBlock,
+  PromptMessage,
+} from '@modelcontextprotocol/sdk/types.js';
 import { type MessageData, type Part } from 'genkit';
 
 const ROLE_MAP = {
@@ -41,34 +42,70 @@ export function fromMcpPromptMessage(message: PromptMessage): MessageData {
 }
 
 /**
- * Converts an MCP message content part (text, image, or resource) into a Genkit
- * Part.
- * - Text parts are directly mapped.
- * - Image parts are converted to Genkit media parts with a data URL.
- * - Resource parts currently result in an empty Genkit Part (further
- *   implementation may be needed).
+ * Converts an MCP content block (`text`, `image`, `audio`, embedded `resource`,
+ * or `resource_link`) into a Genkit Part.
+ * - Text blocks are mapped to text parts.
+ * - Image and audio blocks are mapped to media parts with base64 data URLs.
+ * - Embedded resource blocks with inline `text` or `blob` are mapped to text or
+ *   media parts, with `uri` (and `mimeType` for text) preserved under
+ *   `metadata.mcp`; embedded resources without an inline payload fall back to a
+ *   resource reference part.
+ * - Resource links are mapped to resource reference parts with link metadata
+ *   preserved under `metadata.mcp`.
+ * - Any block annotations are preserved under `metadata.mcp.annotations`.
  *
- * @param part The MCP PromptMessage content part to convert.
+ * @param part The MCP content block to convert.
  * @returns The corresponding Genkit Part.
  */
-export function fromMcpPart(part: PromptMessage['content']): Part {
+export function fromMcpPart(part: ContentBlock): Part {
+  const annotations =
+    'annotations' in part && part.annotations
+      ? { annotations: part.annotations }
+      : {};
+  const withMcp = (out: Part, mcp: Record<string, unknown> = {}): Part => {
+    const meta = { ...annotations, ...mcp };
+    return Object.keys(meta).length ? { ...out, metadata: { mcp: meta } } : out;
+  };
+  const dataUrl = (mimeType: string | undefined, data: string) => {
+    // mimeType is optional on embedded resources; providers need one.
+    const type = mimeType || 'application/octet-stream';
+    return { url: `data:${type};base64,${data}`, contentType: type };
+  };
+
   switch (part.type) {
     case 'text':
-      return { text: part.text };
+      return withMcp({ text: part.text });
     case 'image':
-      return {
-        media: {
-          contentType: part.mimeType,
-          url: `data:${part.mimeType};base64,${part.data}`,
-        },
-      };
-    case 'resource':
-      return {
-        resource: {
-          uri: part.resource.uri,
-        },
-      };
+    case 'audio':
+      return withMcp({ media: dataUrl(part.mimeType, part.data) });
+    case 'resource': {
+      const { uri, mimeType } = part.resource;
+      if ('text' in part.resource && typeof part.resource.text === 'string') {
+        return withMcp(
+          { text: part.resource.text },
+          { uri, ...(mimeType ? { mimeType } : {}) }
+        );
+      }
+      if ('blob' in part.resource && typeof part.resource.blob === 'string') {
+        return withMcp(
+          { media: dataUrl(mimeType, part.resource.blob) },
+          { uri }
+        );
+      }
+      return withMcp({ resource: { uri } });
+    }
+    case 'resource_link': {
+      const { uri, name, title, mimeType, description, size } = part;
+      return withMcp(
+        { resource: { uri } },
+        Object.fromEntries(
+          Object.entries({ name, title, mimeType, description, size }).filter(
+            ([, v]) => v !== undefined
+          )
+        )
+      );
+    }
     default:
-      return {};
+      return { text: JSON.stringify(part) };
   }
 }

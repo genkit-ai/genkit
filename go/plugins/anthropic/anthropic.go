@@ -19,8 +19,11 @@ package anthropic
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"regexp"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,6 +149,10 @@ func (a *Anthropic) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
 
+	// When requests target a Google Cloud API (e.g. via vertex.WithGoogleAuth
+	// in Opts), attach Genkit's X-Goog-Api-Client attribution header.
+	opts = append(opts, option.WithMiddleware(googleAPIClientMiddleware))
+
 	// The caller's options come last so they win over the fields above.
 	opts = append(opts, a.Opts...)
 
@@ -153,6 +160,33 @@ func (a *Anthropic) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 	a.initted = true
 
 	return nil, nil
+}
+
+const xGoogAPIClientHeader = "X-Goog-Api-Client"
+
+var googleAPIClientHeaderValue = "genkit-go/" + genkit.Version() + " gl-go/" + strings.TrimPrefix(runtime.Version(), "go")
+
+func isGoogleAPIHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return host == "googleapis.com" || strings.HasSuffix(host, ".googleapis.com")
+}
+
+// googleAPIClientMiddleware adds Genkit's X-Goog-Api-Client attribution header
+// when the outbound request targets a Google Cloud API host (such as Vertex AI
+// via anthropic-sdk-go/vertex). Requests to non-Google hosts are untouched.
+func googleAPIClientMiddleware(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	if req.URL != nil && isGoogleAPIHost(req.URL.Hostname()) {
+		token := googleAPIClientHeaderValue
+		// Join every value so tokens a caller added with WithHeaderAdd survive
+		// the Set below.
+		cur := strings.Join(req.Header.Values(xGoogAPIClientHeader), " ")
+		if cur == "" {
+			req.Header.Set(xGoogAPIClientHeader, token)
+		} else if !strings.Contains(cur, "genkit-go/") {
+			req.Header.Set(xGoogAPIClientHeader, cur+" "+token)
+		}
+	}
+	return next(req)
 }
 
 // ListActions describes every model the API currently advertises.

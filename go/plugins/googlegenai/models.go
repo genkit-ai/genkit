@@ -148,14 +148,10 @@ const (
 	// Served under the same ID by both backends.
 	gemini31FlashTTSPreview = "gemini-3.1-flash-tts-preview"
 
-	// Vertex AI serves Veo 3.1 as GA "-001" IDs; Google AI serves it as
-	// "-preview". Each backend has retired the other's spelling.
-	veo31Generate001         = "veo-3.1-generate-001"
-	veo31FastGenerate001     = "veo-3.1-fast-generate-001"
-	veo31LiteGenerate001     = "veo-3.1-lite-generate-001"
-	veo31GeneratePreview     = "veo-3.1-generate-preview"
-	veo31FastGeneratePreview = "veo-3.1-fast-generate-preview"
-	veo31LiteGeneratePreview = "veo-3.1-lite-generate-preview"
+	// Only Vertex AI serves Veo; see [errVeoRetired].
+	veo31Generate001     = "veo-3.1-generate-001"
+	veo31FastGenerate001 = "veo-3.1-fast-generate-001"
+	veo31LiteGenerate001 = "veo-3.1-lite-generate-001"
 
 	textembedding005             = "text-embedding-005"
 	textembedding004             = "text-embedding-004"
@@ -215,10 +211,6 @@ var (
 		gemini25FlashPreviewTTS,
 		gemini25ProPreviewTTS,
 		gemini31FlashTTSPreview,
-
-		veo31GeneratePreview,
-		veo31FastGeneratePreview,
-		veo31LiteGeneratePreview,
 	}
 
 	supportedGeminiModels = map[string]genkit.ModelOptions{
@@ -369,26 +361,8 @@ var (
 			Supports: &VeoSupports,
 			Stage:    genkit.ModelStageStable,
 		},
-		veo31GeneratePreview: {
-			Label:    "Veo 3.1 Generate Preview",
-			Versions: []string{},
-			Supports: &VeoSupports,
-			Stage:    genkit.ModelStageStable,
-		},
-		veo31FastGeneratePreview: {
-			Label:    "Veo 3.1 Fast Generate Preview",
-			Versions: []string{},
-			Supports: &VeoSupports,
-			Stage:    genkit.ModelStageStable,
-		},
 		veo31LiteGenerate001: {
 			Label:    "Veo 3.1 Lite Generate 001",
-			Versions: []string{},
-			Supports: &VeoSupports,
-			Stage:    genkit.ModelStageStable,
-		},
-		veo31LiteGeneratePreview: {
-			Label:    "Veo 3.1 Lite Generate Preview",
 			Versions: []string{},
 			Supports: &VeoSupports,
 			Stage:    genkit.ModelStageStable,
@@ -566,7 +540,11 @@ func listGenaiModels(ctx context.Context, client *genai.Client) (genaiModels, er
 			continue
 		}
 
-		// Only include models with known generative prefixes.
+		// Only include models with known generative prefixes. Decision
+		// models answer questions on their own endpoint, not generateContent.
+		if isDecisionModel(modelID(name)) {
+			continue
+		}
 		if strings.HasPrefix(name, "gemini") || strings.HasPrefix(name, "gemma") {
 			models.gemini = append(models.gemini, name)
 		}
