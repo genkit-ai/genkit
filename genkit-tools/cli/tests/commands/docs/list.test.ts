@@ -67,6 +67,20 @@ describe('docs list command', () => {
     ]);
   });
 
+  it('outputs full JSON doc entries when --json is specified without --fields', async () => {
+    await docsList.parseAsync(['node', 'list', '--json', 'python']);
+
+    expect(JSON.parse(stdoutLines.join('\n'))).toEqual([
+      {
+        path: 'python/flows.md',
+        title: 'Defining Flows (Python)',
+        description: 'Define flows in Python with @ai.flow.',
+        lang: 'python',
+      },
+    ]);
+    expect(stderrLines).toEqual([]);
+  });
+
   it('outputs structured JSON with optional field selection to stdout', async () => {
     await docsList.parseAsync([
       'node',
