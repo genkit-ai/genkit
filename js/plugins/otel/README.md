@@ -67,10 +67,10 @@ To keep exporting to Google Cloud, register a Cloud Trace exporter with the SDK:
 ```ts
 import { TraceExporter } from '@google-cloud/opentelemetry-cloud-trace-exporter';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
 
 new NodeSDK({
-  spanProcessors: [new BatchSpanProcessor(new TraceExporter())],
+  spanProcessors: [new BatchSpanProcessor({ exporter: new TraceExporter() })],
 }).start();
 configureInstrumentation(new GenAiInstrumentation());
 ```

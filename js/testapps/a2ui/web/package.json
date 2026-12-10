@@ -15,10 +15,10 @@
     "@genkit-ai/a2ui": "workspace:*",
     "@lit/context": "^1.1.6",
     "genkit": "workspace:*",
-    "lit": "^3.2.1"
+    "lit": "^3.3.3"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
-    "vite": "^8.2.2"
+    "vite": "^8.3.8"
   }
 }

@@ -42,7 +42,7 @@
   "devDependencies": {
     "cross-env": "^10.1.0",
     "genkit-cli": "link:../../../genkit-tools/cli",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }

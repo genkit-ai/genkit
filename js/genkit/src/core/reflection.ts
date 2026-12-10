@@ -16,7 +16,7 @@
 
 import express from 'express';
 import fs from 'fs/promises';
-import getPort, { makeRange } from 'get-port';
+import getPort, { portNumbers } from 'get-port';
 import type { Server } from 'http';
 import path from 'path';
 import * as z from 'zod';
@@ -49,11 +49,13 @@ function listenOnce(
   host: string
 ): Promise<Server> {
   return new Promise<Server>((resolve, reject) => {
-    const s = app.listen(port, host, () => {
-      s.removeListener('error', reject);
-      resolve(s);
+    const s = app.listen(port, host, (err?: Error) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve(s);
+      }
     });
-    s.once('error', reject);
   });
 }
 
@@ -150,9 +152,9 @@ export class ReflectionServer {
   async findPort(startPort: number = DEFAULT_REFLECTION_PORT): Promise<number> {
     const chosenPort = startPort;
     const freePort = await getPort({
-      // Clamped: makeRange rejects anything above 65536, which a caller
+      // Clamped: portNumbers rejects anything above 65535, which a caller
       // starting from a high ephemeral port would otherwise hit.
-      port: makeRange(chosenPort, Math.min(chosenPort + 100, 65535)),
+      port: portNumbers(chosenPort, Math.min(chosenPort + 100, 65535)),
     });
     if (freePort !== chosenPort) {
       logger.warn(
@@ -363,7 +365,7 @@ export class ReflectionServer {
     });
 
     server.post('/api/runAction', async (request, response, next) => {
-      const { key, input, init, context, telemetryLabels } = request.body;
+      const { key, input, init, context, telemetryLabels } = request.body ?? {};
       const { stream } = request.query;
       logger.debug(`Running action \`${key}\` with stream=${stream}...`);
       const abortController = new AbortController();
@@ -498,7 +500,7 @@ export class ReflectionServer {
     });
 
     server.post('/api/cancelAction', async (request, response) => {
-      const { traceId } = request.body;
+      const { traceId } = request.body ?? {};
 
       if (!traceId || typeof traceId !== 'string') {
         response.status(400).json({ error: 'traceId is required' });
@@ -523,7 +525,8 @@ export class ReflectionServer {
     });
 
     server.post('/api/notify', async (request, response) => {
-      const { telemetryServerUrl, reflectionApiSpecVersion } = request.body;
+      const { telemetryServerUrl, reflectionApiSpecVersion } =
+        request.body ?? {};
       if (!process.env.GENKIT_TELEMETRY_SERVER) {
         if (typeof telemetryServerUrl === 'string') {
           setTelemetryServerUrl(telemetryServerUrl);

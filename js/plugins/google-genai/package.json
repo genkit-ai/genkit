@@ -34,19 +34,19 @@
   "author": "genkit",
   "license": "Apache-2.0",
   "dependencies": {
-    "google-auth-library": "^9.14.2",
-    "jsonpath-plus": "^10.3.0"
+    "google-auth-library": "^11.4.0",
+    "jsonpath-plus": "^11.3.0"
   },
   "peerDependencies": {
     "genkit": "workspace:^"
   },
   "devDependencies": {
     "@types/jsonpath-plus": "^5.0.5",
-    "@types/node": "^22.15.3",
-    "@types/sinon": "^17.0.4",
-    "rimraf": "^6.0.1",
-    "sinon": "^21.0.0",
-    "tsx": "^4.19.2",
+    "@types/node": "^22.20.5",
+    "@types/sinon": "^22.0.2",
+    "rimraf": "^6.1.4",
+    "sinon": "^22.1.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "main": "./lib/index.js",
