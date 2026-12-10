@@ -61,6 +61,7 @@ export const agentRun = addActionRunOptions(
       `$ genkit agent run supportAgent --prompt "What is my order status?"`,
       `$ genkit agent run supportAgent -p "Follow up" --session-id sess_123`,
       `$ genkit agent run supportAgent '{"message":{"role":"user","content":[{"text":"Hello"}]}}' --json --fields result,traceId`,
+      `$ genkit agent run supportAgent --prompt "Hello" -- npm start`,
     ])
   )
   .action(

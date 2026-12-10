@@ -15,6 +15,7 @@
  */
 
 import { Command } from 'commander';
+import { RUNTIME_HELP_SECTION } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { agentList } from './list.js';
 import { agentRun } from './run.js';
@@ -26,10 +27,12 @@ export const agent = new Command('agent')
   .addCommand(agentList)
   .addCommand(agentView)
   .addCommand(agentRun)
+  .addHelpText('after', RUNTIME_HELP_SECTION)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit agent list',
+      '$ genkit agent list -- npm start',
       '$ genkit agent view supportAgent',
       `$ genkit agent run supportAgent --prompt "Hello"`,
     ])
