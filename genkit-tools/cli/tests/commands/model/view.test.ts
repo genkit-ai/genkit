@@ -143,6 +143,55 @@ describe('model view command', () => {
     expect(output.writeStdout).not.toHaveBeenCalled();
   });
 
+  it('resolves background models by short name or explicit /background-model/ key', async () => {
+    mockManager.listActions.mockResolvedValue({
+      '/background-model/googleai/veo-2.0': makeAction({
+        key: '/background-model/googleai/veo-2.0',
+        name: 'googleai/veo-2.0',
+        metadata: {
+          model: {
+            label: 'Veo 2.0',
+            supports: { longRunning: true, media: true },
+          },
+        },
+      }),
+    });
+
+    await modelView.parseAsync([
+      'node',
+      'view',
+      'googleai/veo-2.0',
+      '--json',
+      '--fields',
+      'key,type,name',
+    ]);
+    expect(output.writeStdout).toHaveBeenCalledWith(
+      JSON.stringify(
+        {
+          key: '/background-model/googleai/veo-2.0',
+          type: 'background-model',
+          name: 'googleai/veo-2.0',
+        },
+        undefined,
+        2
+      )
+    );
+
+    vi.clearAllMocks();
+    modelView.args = [];
+    modelView.setOptionValue('json', undefined);
+    modelView.setOptionValue('fields', undefined);
+    await modelView.parseAsync([
+      'node',
+      'view',
+      '/background-model/googleai/veo-2.0',
+    ]);
+    const rendered = vi.mocked(output.writeStdout).mock.calls[0]?.[0] ?? '';
+    expect(rendered).toContain('/background-model/googleai/veo-2.0');
+    expect(rendered).toContain('background-model');
+    expect(rendered).toContain('Veo 2.0');
+  });
+
   it('forwards -- <command...> with waitForActionKeys to runWithManager', async () => {
     mockManager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeAction({
