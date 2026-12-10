@@ -15,6 +15,7 @@
  */
 
 import { Command } from 'commander';
+import { RUNTIME_HELP_SECTION } from '../../utils/action-utils.js';
 import { formatHelpSection } from '../../utils/help.js';
 import { modelList } from './list.js';
 import { modelView } from './view.js';
@@ -24,6 +25,7 @@ export const model = new Command('model')
   .description('List and inspect Genkit models')
   .addCommand(modelList)
   .addCommand(modelView)
+  .addHelpText('after', RUNTIME_HELP_SECTION)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
