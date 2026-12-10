@@ -280,5 +280,20 @@ describe('output-format', () => {
       await cmd.parseAsync(['node', 'sample', '--json']);
       expect(receivedOpts?.json).toBe(true);
     });
+
+    it('pins --json and --fields to FLAGS even after optionsGroup("Experimental Flags")', () => {
+      const cmd = new Command('sample')
+        .optionsGroup('Experimental Flags')
+        .option('--experimental-foo', 'Experimental option');
+      addJsonOutputOption(cmd, ['id', 'name']);
+
+      const jsonOpt = cmd.options.find((o) => o.long === '--json');
+      const fieldsOpt = cmd.options.find((o) => o.long === '--fields');
+      const expOpt = cmd.options.find((o) => o.long === '--experimental-foo');
+
+      expect(jsonOpt?.helpGroupHeading).toBe('FLAGS');
+      expect(fieldsOpt?.helpGroupHeading).toBe('FLAGS');
+      expect(expOpt?.helpGroupHeading).toBe('Experimental Flags');
+    });
   });
 });
