@@ -10,6 +10,7 @@
 
 - Run `pnpm format` from the repo root to apply Prettier formatting and add missing `Copyright <year> Google LLC` Apache-2.0 headers (`pnpm format:check` to verify; `go fmt -C go ./...` for Go).
 - Use Conventional Commit and PR headers (`<= 120` chars, non-empty scope per `commitlint.config.js`) with scopes prefixed by the workspace directory, e.g. `fix(js/genkit): ...`, `fix(genkit-tools/cli): ...`, or `feat(go/ai): ...`.
+- When changing workspace layout, build/test commands, or repo-wide conventions, update the relevant `AGENTS.md` in the same PR.
 
 ## pnpm Workspaces & Catalogs
 

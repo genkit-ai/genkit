@@ -1,6 +1,6 @@
 # Genkit JS - Developer Guide
 
-This document defines module, documentation, and testing conventions for contributors and AI coding agents working under `js/` (`genkit`, `plugins/*`, and `testapps/*`).
+This document defines module, documentation, and testing conventions for contributors and AI coding agents working under `js/`.
 
 ## 1. Imports & Documentation
 
