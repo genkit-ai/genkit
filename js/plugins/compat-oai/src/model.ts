@@ -36,6 +36,7 @@ import {
   type ErrorResponseMetadata,
 } from 'genkit';
 import { parsePartialJson } from 'genkit/extract';
+import { logger } from 'genkit/logging';
 import type { ModelAction, ModelInfo, ToolDefinition } from 'genkit/model';
 import { model } from 'genkit/plugin';
 import OpenAI, { APIError } from 'openai';
@@ -60,6 +61,7 @@ import {
   wrapSchemaRoot,
 } from './schema-root.js';
 import { closeObjectSchemas } from './strict-schema.js';
+import { effectiveToolChoice } from './tool-choice.js';
 import { maybeCreateRequestScopedOpenAIClient, toModelName } from './utils.js';
 
 /**
@@ -79,6 +81,10 @@ const VisualDetailLevelSchema = z.enum(['auto', 'low', 'high']).optional();
 
 type VisualDetailLevel = z.infer<typeof VisualDetailLevelSchema>;
 
+/**
+ * Edits the chat request body before it is sent.
+ * A builder that sets `max_tokens` or `max_completion_tokens` owns the cap.
+ */
 export type ModelRequestBuilder = (
   req: GenerateRequest,
   params: ChatCompletionCreateParams
@@ -91,6 +97,13 @@ export const ChatCompletionCommonConfigSchema = z.looseObject({
     .describe('A specific model version to call instead of the selected model.')
     .optional(),
   temperature: z.number().min(0).max(2).optional(),
+  maxOutputTokens: z
+    .number()
+    .describe(
+      'Maximum number of tokens to generate. openAICompatible sends it only ' +
+        'when tokenCapField is set.'
+    )
+    .optional(),
   topP: z
     .number()
     .describe(
@@ -631,10 +644,12 @@ export function fromOpenAIChoice(
     content.push({ reasoning: choice.message.reasoning_content as string });
   }
 
+  const refusal = choice.message.refusal;
+
   // Handle regular content if present. Text that accompanies tool calls is a
   // preamble, not JSON output, so it is never parsed. An array is Mistral's
   // `ContentChunk` shape; in JSON mode its text chunks are joined and parsed.
-  const messageContent: unknown = choice.message.content;
+  const messageContent: unknown = refusal ? null : choice.message.content;
   if (Array.isArray(messageContent)) {
     const chunkParts = fromContentChunks(messageContent);
     if (jsonMode && !hasToolRequests) {
@@ -646,11 +661,11 @@ export function fromOpenAIChoice(
     } else {
       content.push(...chunkParts);
     }
-  } else if (choice.message.content) {
+  } else if (typeof messageContent === 'string' && messageContent) {
     content.push(
       jsonMode && !hasToolRequests
-        ? { data: parseJsonContent(choice.message.content, unwrapRoot) }
-        : { text: choice.message.content! }
+        ? { data: parseJsonContent(messageContent, unwrapRoot) }
+        : { text: messageContent }
     );
   }
 
@@ -659,7 +674,10 @@ export function fromOpenAIChoice(
   }
 
   return {
-    finishReason: finishReasonMap[choice.finish_reason] || 'other',
+    finishReason: refusal
+      ? 'blocked'
+      : finishReasonMap[choice.finish_reason] || 'other',
+    ...(refusal ? { finishMessage: refusal } : {}),
     message: {
       role: 'model',
       content,
@@ -843,7 +861,7 @@ export function toOpenAIRequestBody(
   modelName: string,
   request: GenerateRequest,
   requestBuilder?: ModelRequestBuilder,
-  pluginOptions?: InternalModelOptions,
+  pluginOptions?: Pick<PluginOptions, 'tokenCapField'> & InternalModelOptions,
   mediaSupported = true
 ) {
   const messages = toOpenAIMessages(
@@ -853,8 +871,8 @@ export function toOpenAIRequestBody(
   );
   const {
     temperature,
-    // Not in the schema and not mapped; stripped so they aren't forwarded.
     maxOutputTokens,
+    // Not in the schema and not mapped; stripped so it isn't forwarded.
     topK,
     topP: top_p,
     frequencyPenalty: frequency_penalty,
@@ -886,12 +904,42 @@ export function toOpenAIRequestBody(
     top_logprobs,
     logprobs,
   } as ChatCompletionCreateParamsNonStreaming;
+  const toolChoice = effectiveToolChoice(request, tools.length > 0);
+  const tokenCapField = pluginOptions?.tokenCapField;
   if (requestBuilder) {
+    body.tool_choice = toolChoice;
     // If override provided, apply the override to the OpenAI request.
     // User must control passthrough config too.
     requestBuilder(request, body);
+    if (
+      tokenCapField &&
+      maxOutputTokens !== undefined &&
+      !('max_tokens' in body) &&
+      !('max_completion_tokens' in body)
+    ) {
+      body[tokenCapField] = maxOutputTokens;
+    }
   } else {
     body = { ...body, ...restOfConfig }; // passthrough for other config
+    if (tokenCapField && maxOutputTokens !== undefined) {
+      delete body.max_tokens;
+      delete body.max_completion_tokens;
+      body[tokenCapField] = maxOutputTokens;
+    }
+    if (request.toolChoice !== undefined) {
+      body.tool_choice = toolChoice;
+    }
+  }
+  if (
+    !tokenCapField &&
+    maxOutputTokens !== undefined &&
+    !('max_tokens' in body) &&
+    !('max_completion_tokens' in body)
+  ) {
+    logger.warn(
+      `maxOutputTokens is not sent to model "${modelName}": set tokenCapField ` +
+        'in the plugin options to send it as max_tokens or max_completion_tokens.'
+    );
   }
   const response_format = request.output?.format;
   if (

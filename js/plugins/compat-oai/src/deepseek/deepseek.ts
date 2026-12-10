@@ -31,7 +31,7 @@ export const DeepSeekChatCompletionConfigSchema =
 export const deepSeekRequestBuilder: ModelRequestBuilder = (req, params) => {
   const { maxTokens } = req.config;
   // DeepSeek still uses max_tokens
-  params.max_tokens = maxTokens;
+  if (maxTokens !== undefined) params.max_tokens = maxTokens;
 };
 
 /** DeepSeek ModelRef helper, with DeepSeek specific config. */
@@ -47,6 +47,7 @@ export function deepSeekModelRef(params: {
       supports: {
         multiturn: true,
         tools: true,
+        toolChoice: true,
         media: false,
         systemRole: true,
         output: ['text', 'json'],
