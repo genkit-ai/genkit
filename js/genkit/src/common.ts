@@ -40,6 +40,7 @@ export {
   embedderRef,
   generateMiddleware,
   isOperationHandle,
+  isToolError,
   modelActionMetadata,
   modelRef,
   resource,

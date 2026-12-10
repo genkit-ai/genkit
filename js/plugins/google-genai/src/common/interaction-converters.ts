@@ -1273,6 +1273,7 @@ export function toInteractionSteps(messages: MessageData[]): Step[] {
           name: part.toolResponse.name,
           result: parsedResult,
           call_id: part.toolResponse.ref || '',
+          ...(part.metadata?.isError === true ? { is_error: true } : {}),
         });
       } else if (part.custom?.googleSearchCall) {
         const gsCall = GoogleSearchCallSchema.parse(

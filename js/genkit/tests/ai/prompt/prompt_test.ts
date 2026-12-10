@@ -924,6 +924,22 @@ describe('prompt', () => {
       resetInstrumentation();
     }
   });
+
+  it('forwards failOnToolError from prompt config and call options', async () => {
+    const prompt = definePrompt(registry, {
+      name: 'strictPrompt',
+      model: 'echoModel',
+      prompt: 'go',
+      failOnToolError: true,
+    });
+    const rendered = await prompt.render();
+    assert.strictEqual(rendered.failOnToolError, true);
+
+    const overridden = await prompt.render(undefined, {
+      failOnToolError: false,
+    });
+    assert.strictEqual(overridden.failOnToolError, false);
+  });
 });
 
 function stripUndefined(input: any) {

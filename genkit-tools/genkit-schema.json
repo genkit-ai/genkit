@@ -878,6 +878,9 @@
         "returnToolRequests": {
           "type": "boolean"
         },
+        "failOnToolError": {
+          "type": "boolean"
+        },
         "maxTurns": {
           "type": "number"
         },

@@ -1908,6 +1908,34 @@ describe('Interaction Converters', () => {
       ]);
     });
 
+    it('should forward metadata.isError as is_error on function_result step', () => {
+      const messages: MessageData[] = [
+        {
+          role: 'tool',
+          content: [
+            {
+              toolResponse: {
+                name: 'func',
+                output: { error: 'failed' },
+                ref: 'ref1',
+              },
+              metadata: { isError: true },
+            },
+          ],
+        },
+      ];
+      const result = toInteractionSteps(messages);
+      assert.deepStrictEqual(result, [
+        {
+          type: 'function_result',
+          name: 'func',
+          result: { error: 'failed' },
+          call_id: 'ref1',
+          is_error: true,
+        },
+      ]);
+    });
+
     it('should group text contents into model_output step', () => {
       const messages: MessageData[] = [
         {
