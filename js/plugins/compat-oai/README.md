@@ -49,7 +49,9 @@ const { text } = await ai.generate({
 - `store` defaults to `false`.
 - `strict: true` sends a strict output schema, as on Chat Completions.
 - `timeout` (ms) is passed to the OpenAI SDK. Long `pro` runs can need more than the default.
-- Function tools, built-in tools (`config.tools`) and streaming events are not supported yet. A streaming request gets the whole reply as one chunk.
+- Genkit tools are sent as function tools with `strict: false`, as on Chat Completions. `toolChoice` is sent as on Chat Completions: `required` becomes `auto` after a tool response.
+- Streaming sends text, reasoning summaries and partial tool requests as they arrive. A tool call cut off by the token cap streams its partial chunks, but the final response holds no tool request for it. `o1-pro` and `o3-pro` reject streaming: a streaming request to them gets the whole reply as one chunk.
+- Built-in tools (`config.tools`) are not supported yet. A prior model message is replayed from its Genkit parts, without OpenAI item ids or reasoning.
 
 ## Installation
 

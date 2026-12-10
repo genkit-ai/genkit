@@ -23,6 +23,7 @@ import {
 } from '../src/openai/transport-data.js';
 import {
   defaultTransport,
+  isNonStreamingResponsesModel,
   isOpenAIHost,
   isResponsesOnlyModelName,
   parseTransport,
@@ -137,5 +138,17 @@ describe('resolveTransport', () => {
         baseURL: OPENAI,
       })
     ).toThrow(expect.objectContaining({ status: 'INVALID_ARGUMENT' }));
+  });
+});
+
+describe('isNonStreamingResponsesModel', () => {
+  it.each([
+    ['o3-pro', true],
+    ['o3-pro-2025-06-10', true],
+    ['o1-pro', true],
+    ['gpt-5-pro', false],
+    ['o3', false],
+  ])('%s -> %s', (name, expected) => {
+    expect(isNonStreamingResponsesModel(name)).toBe(expected);
   });
 });
