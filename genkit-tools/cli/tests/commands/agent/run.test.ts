@@ -156,4 +156,22 @@ describe('agent run command', () => {
     expect(process.exitCode).toBe(1);
     expect(runWithManager).not.toHaveBeenCalled();
   });
+
+  it('rejects specifying both --batch and --prompt before starting manager', async () => {
+    await agentRun.parseAsync([
+      'node',
+      'run',
+      'supportAgent',
+      '--batch',
+      'batch.json',
+      '--prompt',
+      'Hello',
+    ]);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Cannot specify both --prompt <text> and --batch <file>.'
+    );
+    expect(process.exitCode).toBe(1);
+    expect(runWithManager).not.toHaveBeenCalled();
+  });
 });
