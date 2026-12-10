@@ -29,18 +29,11 @@ export interface JsonOutputOptions {
 }
 
 /**
- * Post-projection transform applied to structured data before JSON serialization.
- */
-export type JsonOutputTransform = (data: unknown) => unknown;
-
-/**
  * Options for {@link formatJsonOutput}.
  */
 export interface FormatJsonOutputOptions {
   /** Optional list of top-level fields to project from objects or arrays of objects. */
   fields?: readonly string[];
-  /** Optional transform applied after field projection and before serialization. */
-  transform?: JsonOutputTransform;
 }
 
 /**
@@ -164,7 +157,7 @@ export function projectFields(
 
 /**
  * Formats structured command output as pretty-printed JSON (without ANSI color
- * codes), applying optional field projection and a post-projection transform.
+ * codes), applying optional field projection.
  */
 export function formatJsonOutput(
   data: unknown,
@@ -174,10 +167,7 @@ export function formatJsonOutput(
     options?.fields && options.fields.length > 0
       ? projectFields(data, options.fields)
       : data;
-  const transformed = options?.transform
-    ? options.transform(projected)
-    : projected;
-  return JSON.stringify(transformed, undefined, 2) ?? 'null';
+  return JSON.stringify(projected, undefined, 2) ?? 'null';
 }
 
 /**

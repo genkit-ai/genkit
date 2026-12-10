@@ -139,25 +139,15 @@ describe('output-format', () => {
       expect(formatJsonOutput(data)).toBe(JSON.stringify(data, undefined, 2));
     });
 
-    it('applies field projection before invoking the transform hook', () => {
+    it('applies field projection when fields are provided', () => {
       const data = [
         { id: 1, name: 'alpha', hidden: true },
         { id: 2, name: 'beta', hidden: false },
       ];
-      const transform = vi.fn((projected: unknown) =>
-        (projected as Array<{ name: string }>).map((item) => item.name)
-      );
 
-      const result = formatJsonOutput(data, {
-        fields: ['name'],
-        transform,
-      });
+      const result = formatJsonOutput(data, { fields: ['name'] });
 
-      expect(transform).toHaveBeenCalledWith([
-        { name: 'alpha' },
-        { name: 'beta' },
-      ]);
-      expect(JSON.parse(result)).toEqual(['alpha', 'beta']);
+      expect(JSON.parse(result)).toEqual([{ name: 'alpha' }, { name: 'beta' }]);
     });
 
     it('falls back to "null" when data serializes to undefined', () => {
