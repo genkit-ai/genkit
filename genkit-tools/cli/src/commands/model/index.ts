@@ -17,20 +17,18 @@
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
 import { modelList } from './list.js';
-import { modelRun } from './run.js';
 import { modelView } from './view.js';
 
-/** Command group for discovering, inspecting, and running Genkit models. */
+/** Command group for discovering and inspecting Genkit models. */
 export const model = new Command('model')
-  .description('List, inspect, and run Genkit models')
+  .description('List and inspect Genkit models')
   .addCommand(modelList)
   .addCommand(modelView)
-  .addCommand(modelRun)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit model list',
       '$ genkit model view googleai/gemini-4-hydrogen',
-      `$ genkit model run googleai/gemini-4-hydrogen '{"messages":[{"role":"user","content":[{"text":"Hello"}]}]}'`,
+      '$ genkit model list --json -- npm start',
     ])
   );
