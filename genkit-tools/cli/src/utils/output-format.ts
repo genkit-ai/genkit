@@ -30,8 +30,6 @@ export interface JsonOutputOptions {
 
 /**
  * Post-projection transform applied to structured data before JSON serialization.
- * Designed as an extension point so follow-up filters (such as `--jq`) can plug
- * directly into {@link formatJsonOutput} and {@link writeJsonOutput}.
  */
 export type JsonOutputTransform = (data: unknown) => unknown;
 
@@ -166,8 +164,7 @@ export function projectFields(
 
 /**
  * Formats structured command output as pretty-printed JSON (without ANSI color
- * codes), applying optional field projection and a post-projection transform
- * hook (e.g. for future `--jq` filtering).
+ * codes), applying optional field projection and a post-projection transform.
  */
 export function formatJsonOutput(
   data: unknown,
