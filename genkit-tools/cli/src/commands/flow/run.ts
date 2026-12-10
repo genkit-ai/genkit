@@ -26,6 +26,7 @@ import { readFile, writeFile } from 'fs/promises';
 import { formatHelpSection } from '../../utils/help.js';
 import {
   EXPERIMENTAL_AUTH_OPTION_HELP,
+  RUNTIME_HELP_SECTION,
   runWithManager,
 } from '../../utils/manager-utils.js';
 import { parseJson } from '../../utils/option-parsers.js';
@@ -61,12 +62,14 @@ export const flowRun = new Command('run')
   )
   .optionsGroup('Experimental Flags')
   .option('--experimental-auth', EXPERIMENTAL_AUTH_OPTION_HELP)
+  .addHelpText('after', RUNTIME_HELP_SECTION)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       `$ genkit flow run myFlow '{"topic": "pizza"}'`,
       `$ genkit flow run myFlow --stream '{"topic": "pizza"}'`,
       '$ genkit flow run myFlow --batch inputs.json --output results.json',
+      `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm start`,
     ])
   )
   .action(

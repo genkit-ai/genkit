@@ -16,16 +16,19 @@
 
 import { Command } from 'commander';
 import { formatHelpSection } from '../../utils/help.js';
+import { RUNTIME_HELP_SECTION } from '../../utils/manager-utils.js';
 import { flowRun } from './run.js';
 
 /** Command group for running Genkit flows. */
 export const flow = new Command('flow')
   .description('Run Genkit flows')
   .addCommand(flowRun)
+  .addHelpText('after', RUNTIME_HELP_SECTION)
   .addHelpText(
     'after',
     formatHelpSection('EXAMPLES', [
       `$ genkit flow run myFlow '{"topic": "pizza"}'`,
+      `$ genkit flow run myFlow '{"topic": "pizza"}' -- npm start`,
       '$ genkit flow run myFlow --batch inputs.json',
     ])
   );
