@@ -57,9 +57,7 @@ setup_install_mocks() {
   chmod +x "$d/f/good" "$d/f/bad"
   local h; h=$(sha256_of "$d/f/good")
   printf '%s  %s\n' "$h" "$ASSET_NAME" > "$d/f/SHA256SUMS"
-  printf '%s  %s\n' "$h" "$BIN_NAME" > "$d/f/next.sha256"
   printf '{"latestVersion":"1.46.0"}\n' > "$d/f/latest.json"
-  printf '{"latestVersion":"1.47.0-rc.1"}\n' > "$d/f/next.json"
   printf '#!/usr/bin/env bash\necho SUDO >> "%s/logs/sudo.log"\nexit 99\n' "$d" > "$d/bin/sudo"
   cat > "$d/bin/curl" << EOF
 #!/usr/bin/env bash
@@ -69,9 +67,7 @@ while [[ \$# -gt 0 ]]; do case "\$1" in -o) out="\$2"; shift 2;; -d) shift 2;; -
 echo "\$url" >> "$d/logs/curl.log"
 case "\$url" in
   */latest.json) f="$d/f/latest.json" ;;
-  */next.json) f="$d/f/next.json" ;;
-  */prod/$MACHINE/v1.46.0/$BIN_NAME|*/next/$MACHINE/v1.47.0-rc.1/$BIN_NAME) f="\${MOCK_BIN:-$d/f/good}" ;;
-  */next/$MACHINE/v1.47.0-rc.1/$BIN_NAME.sha256) f="$d/f/next.sha256" ;;
+  */prod/$MACHINE/v1.46.0/$BIN_NAME) f="\${MOCK_BIN:-$d/f/good}" ;;
   */releases/download/genkit-cli@1.46.0/SHA256SUMS) f="\${MOCK_SHA:-$d/f/SHA256SUMS}" ;;
   *) exit 22 ;;
 esac
@@ -129,7 +125,9 @@ case "\$1 \$2" in
     e=""; [[ "\$n" == "genkit-win32-x64" ]] && e=".exe"
     cp "$d/art/\$n\$e" "./\$n\$e"
     [[ -f "$d/art/\$n\$e.sha256" ]] && cp "$d/art/\$n\$e.sha256" "./\$n\$e.sha256" || true ;;
-  "release view") [[ -f "$d/gh_out/SHA256SUMS" ]] && echo "SHA256SUMS" || true ;;
+  "release view")
+    if [[ -n "\${MOCK_GH_VIEW_ERR:-}" ]]; then echo "\$MOCK_GH_VIEW_ERR" >&2; exit 1; fi
+    [[ -f "$d/gh_out/SHA256SUMS" ]] && echo "SHA256SUMS" || true ;;
   "release download")
     o=""; while [[ \$# -gt 0 ]]; do [[ "\$1" == "-O" ]] && o="\$2" && shift 2 || shift; done
     cp "$d/gh_out/SHA256SUMS" "\$o" ;;
@@ -145,7 +143,13 @@ set -euo pipefail
 shift; sub="\$1"; shift
 p() { echo "$d/gcs/\${1#gs://}"; }
 case "\$sub" in
-  objects) shift; [[ -f "\$(p "\$1")" ]] && echo "\$1" ;;
+  objects)
+    if [[ "\${1:-}" != "describe" ]]; then echo "BAD_OBJECTS_SUBCMD: \$*" >> "$d/bad_gcloud.log"; exit 97; fi
+    shift; obj="\$1"; shift
+    for x in "\$@"; do
+      if [[ "\$x" != --format=* ]]; then echo "BAD_OBJECTS_FLAG: \$x" >> "$d/bad_gcloud.log"; exit 97; fi
+    done
+    [[ -f "\$(p "\$obj")" ]] && echo "\$obj" ;;
   cat) cat "\$(p "\$1")" ;;
   cp)
     no_overwrite=false; a=()
@@ -164,27 +168,34 @@ test_promote_and_metadata_invariants() {
   local d="$1" rc=0
   setup_release_mocks "$d"
 
-  # 1. Missing build-time .sha256 in --github-run-id mode fails closed with zero GCS writes
+  # 1. gh release view failures surface underlying stderr (auth/rate-limit/network)
+  PATH="$d/bin:$SAFE_PATH" MOCK_GH_VIEW_ERR="HTTP 403: API rate limit exceeded" \
+    bash "$PROMOTE_SCRIPT" --github-run-id=1 --channel=prod --version=1.46.0 --bucket=b >"$d/out.log" 2>"$d/err.log" || rc=$?
+  [[ "$rc" -ne 0 ]] && grep -q "HTTP 403: API rate limit exceeded" "$d/err.log"
+
+  # 2. Missing build-time .sha256 in --github-run-id mode fails closed with zero GCS writes
   mv "$d/art/genkit-darwin-arm64.sha256" "$d/art/genkit-darwin-arm64.sha256.bak"
+  rc=0
   PATH="$d/bin:$SAFE_PATH" bash "$PROMOTE_SCRIPT" --github-run-id=1 --channel=prod --version=1.46.0 --bucket=b >/dev/null 2>&1 || rc=$?
   [[ "$rc" -ne 0 && ! -d "$d/gcs/b" ]]
   mv "$d/art/genkit-darwin-arm64.sha256.bak" "$d/art/genkit-darwin-arm64.sha256"
 
-  # 2. Conflicting existing GitHub Release SHA256SUMS fails closed with zero GCS writes
+  # 3. Conflicting existing GitHub Release SHA256SUMS fails closed with zero GCS writes
   echo "0000000000000000000000000000000000000000000000000000000000000000  genkit-linux-x64" > "$d/gh_out/SHA256SUMS"
   rc=0
   PATH="$d/bin:$SAFE_PATH" bash "$PROMOTE_SCRIPT" --github-run-id=1 --channel=prod --version=1.46.0 --bucket=b >/dev/null 2>&1 || rc=$?
   [[ "$rc" -ne 0 && ! -d "$d/gcs/b" ]]
   rm -f "$d/gh_out/SHA256SUMS"
 
-  # 3. Happy path: promotes binaries + .sha256, uploads SHA256SUMS without --clobber, updates latest.json
+  # 4. Happy path: promotes binaries + .sha256, uploads SHA256SUMS without --clobber, updates latest.json
   PATH="$d/bin:$SAFE_PATH" bash "$PROMOTE_SCRIPT" --github-run-id=1 --channel=prod --version=1.46.0 --bucket=b >/dev/null
   PATH="$d/bin:$SAFE_PATH" bash "$METADATA_SCRIPT" --channel=prod --version=1.46.0 --bucket=b >/dev/null
   [[ -f "$d/gcs/b/prod/linux-x64/v1.46.0/genkit.sha256" && -f "$d/gh_out/SHA256SUMS" && -f "$d/gcs/b/latest.json" ]]
   python3 -c "import json,re; d=json.load(open('$d/gcs/b/latest.json')); assert all(re.fullmatch(r'[0-9a-f]{64}', v['sha256']) for v in d['platforms'].values())"
 
-  # 4. Idempotent re-promotion skips matching existing GCS + GitHub objects cleanly
+  # 5. Idempotent re-promotion skips matching existing GCS + GitHub objects cleanly
   PATH="$d/bin:$SAFE_PATH" bash "$PROMOTE_SCRIPT" --github-run-id=1 --channel=prod --version=1.46.0 --bucket=b >/dev/null
+  [[ ! -s "$d/bad_gcloud.log" ]]
 }
 
 run_case test_install_verification_and_no_sudo

@@ -157,22 +157,7 @@ echo "GitHub Release tag: $GITHUB_RELEASE_TAG"
 echo "Dry run: $DRY_RUN"
 echo ""
 
-# Pre-flight: verify GitHub Release readiness before mutating GCS
-RELEASE_ASSETS=""
-if [[ "$CHANNEL" == "prod" && "$SKIP_GITHUB_RELEASE" == "false" && "$DRY_RUN" == "false" ]]; then
-  if ! command -v gh >/dev/null 2>&1; then
-    echo "Error: GitHub CLI (gh) is required to upload SHA256SUMS to GitHub Release $GITHUB_RELEASE_TAG" >&2
-    echo "Pass --skip-github-release to bypass GitHub Release upload." >&2
-    exit 1
-  fi
-  if ! RELEASE_ASSETS=$(gh release view "$GITHUB_RELEASE_TAG" --json assets --jq '.assets[].name' -R genkit-ai/genkit 2>/dev/null); then
-    echo "Error: GitHub Release '$GITHUB_RELEASE_TAG' does not exist in genkit-ai/genkit." >&2
-    echo "Create the release first or pass --github-release-tag=<tag> / --skip-github-release." >&2
-    exit 1
-  fi
-fi
-
-# Create temporary directory for downloads
+# Create temporary directory for downloads and error logs
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 trap 'rm -rf "$TMP_DIR"; exit 130' INT
@@ -181,6 +166,22 @@ trap 'rm -rf "$TMP_DIR"; exit 143' TERM
 if [[ -z "$TMP_DIR" || ! -d "$TMP_DIR" || ! -w "$TMP_DIR" ]]; then
   echo "Error: Failed to create a writable temporary directory." >&2
   exit 1
+fi
+
+# Pre-flight: verify GitHub Release readiness before mutating GCS
+RELEASE_ASSETS=""
+if [[ "$CHANNEL" == "prod" && "$SKIP_GITHUB_RELEASE" == "false" && "$DRY_RUN" == "false" ]]; then
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "Error: GitHub CLI (gh) is required to upload SHA256SUMS to GitHub Release $GITHUB_RELEASE_TAG" >&2
+    echo "Pass --skip-github-release to bypass GitHub Release upload." >&2
+    exit 1
+  fi
+  if ! RELEASE_ASSETS=$(gh release view "$GITHUB_RELEASE_TAG" --json assets --jq '.assets[].name' -R genkit-ai/genkit 2>"$TMP_DIR/gh_release_view.err"); then
+    echo "Error: Failed to inspect GitHub Release '$GITHUB_RELEASE_TAG' in genkit-ai/genkit:" >&2
+    cat "$TMP_DIR/gh_release_view.err" >&2
+    echo "Create the release first or pass --github-release-tag=<tag> / --skip-github-release." >&2
+    exit 1
+  fi
 fi
 
 cd "$TMP_DIR"
@@ -315,8 +316,9 @@ for platform in "${PLATFORMS[@]}"; do
   # so re-promotion never publishes a conflicting SHA256SUMS for an existing version.
   if [[ "$FROM_GCS" == "false" ]] && gcloud storage objects describe "$versioned_path" --format="value(name)" >/dev/null 2>&1; then
     existing_bin="existing-$source_file"
-    if ! gcloud storage cp "$versioned_path" "$existing_bin" >/dev/null 2>&1; then
-      echo "Error: Failed to download existing $versioned_path for integrity verification" >&2
+    if ! gcloud storage cp "$versioned_path" "$existing_bin" >/dev/null 2>"$TMP_DIR/gcloud.err"; then
+      echo "Error: Failed to download existing $versioned_path for integrity verification:" >&2
+      cat "$TMP_DIR/gcloud.err" >&2
       exit 1
     fi
     existing_hash=$(compute_sha256 "$existing_bin")
@@ -331,7 +333,11 @@ for platform in "${PLATFORMS[@]}"; do
 
   # If immutable versioned .sha256 already exists in GCS, verify it matches actual_hash
   if gcloud storage objects describe "$versioned_sha_path" --format="value(name)" >/dev/null 2>&1; then
-    existing_sha_content=$(gcloud storage cat "$versioned_sha_path" 2>/dev/null || true)
+    if ! existing_sha_content=$(gcloud storage cat "$versioned_sha_path" 2>"$TMP_DIR/gcloud.err"); then
+      echo "Error: Failed to read existing GCS checksum at $versioned_sha_path:" >&2
+      cat "$TMP_DIR/gcloud.err" >&2
+      exit 1
+    fi
     existing_sha=$(printf '%s\n' "$existing_sha_content" | awk 'NF {print tolower($1); exit}')
     if [[ "$existing_sha" != "$actual_hash" ]]; then
       echo "Error: Existing GCS checksum at $versioned_sha_path ($existing_sha) conflicts with $actual_hash" >&2

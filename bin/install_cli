@@ -504,7 +504,7 @@ fi
 
 # Mark executable before moving into place, and fail closed on placement errors.
 echo "-- Setting permissions on binary... $GENKIT_BINARY"
-if ! chmod +rx -- "$TMP_BINARY"; then
+if ! chmod +rx "$TMP_BINARY"; then
     echo "Error: Failed to set executable permissions on '$TMP_BINARY'." >&2
     send_analytics_event install_failure
     exit 1
