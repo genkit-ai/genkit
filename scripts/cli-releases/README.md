@@ -176,4 +176,4 @@ bash ./scripts/cli-releases/test_cli_scripts.sh
 
 - Binary naming conventions match those from `build-cli-binaries.yml`.
 - Cache headers are set appropriately (1 hour for versioned files and `.sha256`, 5 minutes for `latest` and `latest.sha256`, 1 minute for metadata JSON).
-- Before deploying an updated `bin/install_cli` to `cli.genkit.dev`, run `--from-gcs` backfill + `update_cli_metadata.sh` for the currently live `prod` version so `SHA256SUMS` is present on GitHub Releases and `.sha256` files exist in GCS.
+- Before deploying an updated `bin/install_cli` to `cli.genkit.dev`, run `--from-gcs` backfill + `update_cli_metadata.sh` for both the currently live `prod` version (e.g. `1.46.0`) and `next` version (e.g. `1.33.0`, or promote a fresh `next` build) so `SHA256SUMS` is present on GitHub Releases and `.sha256` files exist in GCS for both channels.

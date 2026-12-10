@@ -158,13 +158,14 @@ echo "Dry run: $DRY_RUN"
 echo ""
 
 # Pre-flight: verify GitHub Release readiness before mutating GCS
+RELEASE_ASSETS=""
 if [[ "$CHANNEL" == "prod" && "$SKIP_GITHUB_RELEASE" == "false" && "$DRY_RUN" == "false" ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     echo "Error: GitHub CLI (gh) is required to upload SHA256SUMS to GitHub Release $GITHUB_RELEASE_TAG" >&2
     echo "Pass --skip-github-release to bypass GitHub Release upload." >&2
     exit 1
   fi
-  if ! gh release view "$GITHUB_RELEASE_TAG" -R genkit-ai/genkit >/dev/null 2>&1; then
+  if ! RELEASE_ASSETS=$(gh release view "$GITHUB_RELEASE_TAG" --json assets --jq '.assets[].name' -R genkit-ai/genkit 2>/dev/null); then
     echo "Error: GitHub Release '$GITHUB_RELEASE_TAG' does not exist in genkit-ai/genkit." >&2
     echo "Create the release first or pass --github-release-tag=<tag> / --skip-github-release." >&2
     exit 1
@@ -295,7 +296,7 @@ for platform in "${PLATFORMS[@]}"; do
     exit 1
   fi
 
-  # Verify against build-time .sha256 if present
+  # Verify against build-time .sha256 (required for --github-run-id artifacts)
   if [[ -f "${source_file}.sha256" ]]; then
     expected_hash=$(awk 'NF {print tolower($1); exit}' "${source_file}.sha256")
     if ! is_valid_sha256 "$expected_hash" || [[ "$expected_hash" != "$actual_hash" ]]; then
@@ -303,13 +304,16 @@ for platform in "${PLATFORMS[@]}"; do
       exit 1
     fi
     echo "Verified build-time SHA-256 for $source_file: $actual_hash"
+  elif [[ -n "$GITHUB_RUN_ID" ]]; then
+    echo "Error: Missing build-time checksum '${source_file}.sha256' in GitHub Actions artifact for $source_file" >&2
+    exit 1
   else
     echo "Computed SHA-256 for $source_file: $actual_hash"
   fi
 
   # If immutable versioned binary already exists in GCS (non-backfill mode), verify it matches
   # so re-promotion never publishes a conflicting SHA256SUMS for an existing version.
-  if [[ "$FROM_GCS" == "false" ]] && gcloud storage objects list --stat --fetch-encrypted-object-hashes "$versioned_path" >/dev/null 2>&1; then
+  if [[ "$FROM_GCS" == "false" ]] && gcloud storage objects describe "$versioned_path" --format="value(name)" >/dev/null 2>&1; then
     existing_bin="existing-$source_file"
     if ! gcloud storage cp "$versioned_path" "$existing_bin" >/dev/null 2>&1; then
       echo "Error: Failed to download existing $versioned_path for integrity verification" >&2
@@ -326,7 +330,7 @@ for platform in "${PLATFORMS[@]}"; do
   fi
 
   # If immutable versioned .sha256 already exists in GCS, verify it matches actual_hash
-  if gcloud storage objects list --stat --fetch-encrypted-object-hashes "$versioned_sha_path" >/dev/null 2>&1; then
+  if gcloud storage objects describe "$versioned_sha_path" --format="value(name)" >/dev/null 2>&1; then
     existing_sha_content=$(gcloud storage cat "$versioned_sha_path" 2>/dev/null || true)
     existing_sha=$(printf '%s\n' "$existing_sha_content" | awk 'NF {print tolower($1); exit}')
     if [[ "$existing_sha" != "$actual_hash" ]]; then
@@ -341,6 +345,23 @@ for platform in "${PLATFORMS[@]}"; do
   printf '%s  %s\n' "$actual_hash" "$binary_name" > "${source_file}.versioned.sha256"
   printf '%s  %s\n' "$actual_hash" "$latest_name" > "${source_file}.latest.sha256"
 done
+
+# If GitHub Release already has a SHA256SUMS asset, verify it matches before mutating GCS
+if [[ "$CHANNEL" == "prod" && "$SKIP_GITHUB_RELEASE" == "false" && "$DRY_RUN" == "false" ]]; then
+  if printf '%s\n' "$RELEASE_ASSETS" | grep -qx "SHA256SUMS"; then
+    if ! gh release download "$GITHUB_RELEASE_TAG" -p "SHA256SUMS" -O existing-SHA256SUMS -R genkit-ai/genkit; then
+      echo "Error: Failed to download existing SHA256SUMS from GitHub Release '$GITHUB_RELEASE_TAG'." >&2
+      exit 1
+    fi
+    if ! cmp -s existing-SHA256SUMS SHA256SUMS; then
+      echo "Error: Existing GitHub Release SHA256SUMS on '$GITHUB_RELEASE_TAG' differs from computed checksums." >&2
+      echo "Refusing to overwrite SHA256SUMS for an existing release." >&2
+      exit 1
+    fi
+    echo "Confirmed existing GitHub Release SHA256SUMS on $GITHUB_RELEASE_TAG matches."
+    touch gh_sha256sums_exists
+  fi
+fi
 
 # Pass 2: Upload verified binaries and checksums to GCS
 echo ""
@@ -385,7 +406,7 @@ for platform in "${PLATFORMS[@]}"; do
       echo "Version $VERSION binary for $platform already exists in GCS (verified matching), skipping upload."
     else
       echo "Uploading $source_file to $versioned_path"
-      gcloud storage cp --cache-control="public, max-age=3600" "$source_file" "$versioned_path"
+      gcloud storage cp --if-generation-match=0 --cache-control="public, max-age=3600" "$source_file" "$versioned_path"
     fi
   fi
 
@@ -394,6 +415,7 @@ for platform in "${PLATFORMS[@]}"; do
   else
     echo "Uploading versioned checksum to $versioned_sha_path"
     gcloud storage cp \
+      --if-generation-match=0 \
       --cache-control="public, max-age=3600" \
       --content-type="text/plain; charset=utf-8" \
       "${source_file}.versioned.sha256" "$versioned_sha_path"
@@ -433,8 +455,10 @@ if [[ "$CHANNEL" == "prod" && "$SKIP_GITHUB_RELEASE" == "false" ]]; then
   echo "Publishing SHA256SUMS to GitHub Release: $GITHUB_RELEASE_TAG"
   if [[ "$DRY_RUN" == "true" ]]; then
     echo "[DRY RUN] Would upload SHA256SUMS to GitHub Release $GITHUB_RELEASE_TAG (genkit-ai/genkit)"
+  elif [[ -f gh_sha256sums_exists ]]; then
+    echo "SHA256SUMS on GitHub Release $GITHUB_RELEASE_TAG already exists (verified matching), skipping upload."
   else
-    gh release upload "$GITHUB_RELEASE_TAG" SHA256SUMS --clobber -R genkit-ai/genkit
+    gh release upload "$GITHUB_RELEASE_TAG" SHA256SUMS -R genkit-ai/genkit
     echo "Uploaded SHA256SUMS to https://github.com/genkit-ai/genkit/releases/tag/$GITHUB_RELEASE_TAG"
   fi
 fi
