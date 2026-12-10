@@ -22,7 +22,6 @@ import {
   findActionByKey,
   formatActionDetail,
   parseRuntimeCommandArgs,
-  resolveActionKey,
   toActionDetail,
   type ActionDetailSection,
   type RuntimeCommandOptions,
@@ -57,6 +56,17 @@ export const MODEL_VIEW_JSON_FIELDS = [
 
 export type ModelViewOptions = JsonOutputOptions & RuntimeCommandOptions;
 
+function resolveModelCandidateKeys(nameOrKey: string): string[] {
+  const stripped = nameOrKey.startsWith('/') ? nameOrKey.slice(1) : nameOrKey;
+  if (
+    stripped.startsWith('model/') ||
+    stripped.startsWith('background-model/')
+  ) {
+    return [`/${stripped}`];
+  }
+  return [`/model/${stripped}`, `/background-model/${stripped}`];
+}
+
 /** Command to inspect a model's metadata, capabilities, and config schema. */
 export const modelView = addRuntimeCommandOptions(
   addJsonOutputOption(
@@ -82,13 +92,15 @@ export const modelView = addRuntimeCommandOptions(
   .action(async (name: string, options: ModelViewOptions, cmd: Command) => {
     const { runtimeCommand } = parseRuntimeCommandArgs(cmd);
     const projectRoot = await findProjectRoot();
-    const actionKey = resolveActionKey(name, 'model');
+    const candidateKeys = resolveModelCandidateKeys(name);
 
     await runWithManager(
       projectRoot,
       async (manager: BaseRuntimeManager) => {
         const actionsMap = await manager.listActions();
-        const action = findActionByKey(actionsMap, actionKey);
+        const action = candidateKeys
+          .map((key) => findActionByKey(actionsMap, key))
+          .find((found) => found !== undefined);
 
         if (!action) {
           logger.error(`Model '${name}' not found.`);
@@ -156,7 +168,7 @@ export const modelView = addRuntimeCommandOptions(
       },
       {
         runtimeCommand,
-        waitForActionKeys: [actionKey],
+        waitForActionKeys: [candidateKeys[0]],
         auth: options.experimentalAuth,
       }
     );

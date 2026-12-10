@@ -57,7 +57,7 @@ describe('model list command', () => {
     vi.restoreAllMocks();
   });
 
-  it('lists registered models and their capabilities in a table', async () => {
+  it('lists registered models and background models with their capabilities in a table', async () => {
     mockManager.listActions.mockResolvedValue({
       '/model/googleai/gemini-4-hydrogen': makeAction({
         key: '/model/googleai/gemini-4-hydrogen',
@@ -66,6 +66,16 @@ describe('model list command', () => {
           model: {
             label: 'Gemini 4 Hydrogen',
             supports: { multiturn: true, tools: true, media: true },
+          },
+        },
+      }),
+      '/background-model/googleai/veo-2.0': makeAction({
+        key: '/background-model/googleai/veo-2.0',
+        name: 'googleai/veo-2.0',
+        metadata: {
+          model: {
+            label: 'Veo 2.0',
+            supports: { longRunning: true, media: true },
           },
         },
       }),
@@ -78,6 +88,9 @@ describe('model list command', () => {
     expect(tableOutput).toContain('googleai/gemini-4-hydrogen');
     expect(tableOutput).toContain('Gemini 4 Hydrogen');
     expect(tableOutput).toContain('multiturn, tools, media');
+    expect(tableOutput).toContain('googleai/veo-2.0');
+    expect(tableOutput).toContain('Veo 2.0');
+    expect(tableOutput).toContain('longRunning, media');
     expect(tableOutput).not.toContain('myFlow');
     expect(output.writeStderr).toHaveBeenCalledWith(
       expect.stringContaining('genkit model view <name>')
