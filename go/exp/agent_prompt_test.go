@@ -960,7 +960,7 @@ func TestValidateResumeAgainstHistory(t *testing.T) {
 			name: "restart with replaced input preserves the original",
 			resume: &ToolResume{Restart: func() []*genkit.Part {
 				parts := restart("second", "r2", map[string]any{"b": "revised"})
-				parts[0].Restart = &genkit.ToolRestart{OriginalInput: map[string]any{"b": "x"}}
+				parts[0].ToolRequest.Restart = &genkit.ToolRestart{OriginalInput: map[string]any{"b": "x"}}
 				return parts
 			}()},
 		},
@@ -978,7 +978,7 @@ func TestValidateResumeAgainstHistory(t *testing.T) {
 			name: "restart with replaced input forges the original",
 			resume: &ToolResume{Restart: func() []*genkit.Part {
 				parts := restart("second", "r2", map[string]any{"b": "revised"})
-				parts[0].Restart = &genkit.ToolRestart{OriginalInput: map[string]any{"b": "forged"}}
+				parts[0].ToolRequest.Restart = &genkit.ToolRestart{OriginalInput: map[string]any{"b": "forged"}}
 				return parts
 			}()},
 			wantErr: "modified inputs",

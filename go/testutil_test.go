@@ -195,7 +195,7 @@ func jsonModelHandler(jsonOutput string) func(ctx context.Context, req *ModelReq
 			Request: req,
 			Message: &Message{
 				Role:    RoleModel,
-				Content: []*Part{NewJSONPart(jsonOutput)},
+				Content: []*Part{NewTextPart(jsonOutput)},
 			},
 		}, nil
 	}
@@ -252,8 +252,16 @@ func cmpPartEqual(a, b *Part) bool {
 	if a.Text != b.Text {
 		return false
 	}
-	if a.ContentType != b.ContentType {
+	if a.Reasoning != b.Reasoning {
 		return false
+	}
+	if a.Media != nil || b.Media != nil {
+		if a.Media == nil || b.Media == nil {
+			return false
+		}
+		if a.Media.ContentType != b.Media.ContentType || a.Media.URL != b.Media.URL || string(a.Media.Data) != string(b.Media.Data) {
+			return false
+		}
 	}
 	return true
 }

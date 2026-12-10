@@ -35,11 +35,7 @@ func TestDocumentJSON(t *testing.T) {
 				Kind: PartText,
 				Text: "hi",
 			},
-			&Part{
-				Kind:        PartMedia,
-				ContentType: "text/plain",
-				Text:        "data:,bye",
-			},
+			NewMediaBytesPart("text/plain", []byte("bye")),
 			&Part{
 				Kind: PartData,
 				Data: map[string]any{"some": "data", "n": 3.3},
@@ -80,7 +76,7 @@ func TestDocumentJSON(t *testing.T) {
 		case PartText:
 			return a.Text == b.Text
 		case PartMedia:
-			return a.ContentType == b.ContentType && a.Text == b.Text
+			return reflect.DeepEqual(a.Media, b.Media)
 		case PartData:
 			return reflect.DeepEqual(a.Data, b.Data)
 		case PartToolRequest:
@@ -101,7 +97,7 @@ func TestDocumentJSON(t *testing.T) {
 
 func TestReasoningPartJSON(t *testing.T) {
 	reasoningText := "This is my reasoning process"
-	signature := []byte("sig123")
+	signature := "sig123"
 
 	originalPart := NewReasoningPart(reasoningText, signature)
 
@@ -121,24 +117,20 @@ func TestReasoningPartJSON(t *testing.T) {
 		t.Errorf("unmarshaled part is not reasoning, got kind: %v", unmarshaledPart.Kind)
 	}
 
-	if unmarshaledPart.Text != reasoningText {
-		t.Errorf("unmarshaled reasoning text = %q, want %q", unmarshaledPart.Text, reasoningText)
+	if unmarshaledPart.Reasoning != reasoningText {
+		t.Errorf("unmarshaled reasoning text = %q, want %q", unmarshaledPart.Reasoning, reasoningText)
 	}
 
-	if unmarshaledPart.ContentType != "plain/text" {
-		t.Errorf("unmarshaled reasoning content type = %q, want %q", unmarshaledPart.ContentType, "plain/text")
+	if unmarshaledPart.Signature != signature {
+		t.Errorf("unmarshaled signature = %q, want %q", unmarshaledPart.Signature, signature)
 	}
-
-	if got := unmarshaledPart.Metadata["signature"]; got == nil {
-		t.Errorf("unmarshaled reasoning part lost its signature, metadata = %v", unmarshaledPart.Metadata)
+	if unmarshaledPart.Metadata != nil {
+		t.Errorf("unmarshaled metadata = %v, want nil (signature lifted to Part.Signature)", unmarshaledPart.Metadata)
 	}
 }
 
 func TestReasoningPartWithoutSignature(t *testing.T) {
-	// A part with no signature carries no metadata at all. A metadata map
-	// holding only a nil signature reads as "this part has metadata" to
-	// consumers, which stops adjacent reasoning parts from being merged.
-	p := NewReasoningPart("thinking", nil)
+	p := NewReasoningPart("thinking", "")
 	if p.Metadata != nil {
 		t.Errorf("Metadata = %v, want nil", p.Metadata)
 	}
@@ -152,19 +144,13 @@ func TestReasoningPartWithoutSignature(t *testing.T) {
 	}
 }
 
-func TestReasoningPartClonesSignature(t *testing.T) {
-	// A caller reusing a buffer across streamed chunks must not be able to
-	// rewrite a signature it has already handed off.
-	buf := []byte("sig123")
-	p := NewReasoningPart("thinking", buf)
-	copy(buf, "XXXXXX")
+func TestMediaBytesPartClonesData(t *testing.T) {
+	buf := []byte("png-bytes")
+	p := NewMediaBytesPart("image/png", buf)
+	copy(buf, "XXXXXXXXX")
 
-	got, ok := p.Metadata["signature"].([]byte)
-	if !ok {
-		t.Fatalf("signature = %#v, want []byte", p.Metadata["signature"])
-	}
-	if string(got) != "sig123" {
-		t.Errorf("signature = %q, want %q: the caller's buffer is aliased", got, "sig123")
+	if got := string(p.Media.Data); got != "png-bytes" {
+		t.Errorf("Media.Data = %q, want %q: caller buffer is aliased", got, "png-bytes")
 	}
 }
 
@@ -172,7 +158,7 @@ func TestEmptyReasoningPartRoundTrip(t *testing.T) {
 	// The reasoning key marks the kind, so it has to survive an empty text:
 	// dropping it turns the part into an empty text part on the way back, and
 	// the wire schema lists reasoning as required.
-	p := NewReasoningPart("", []byte("sig123"))
+	p := NewReasoningPart("", "sig123")
 
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -187,8 +173,11 @@ func TestEmptyReasoningPartRoundTrip(t *testing.T) {
 	if !got.IsReasoning() {
 		t.Errorf("empty reasoning part became kind %v, want %v (marshaled as %s)", got.Kind, PartReasoning, b)
 	}
-	if got.Text != "" {
-		t.Errorf("Text = %q, want empty", got.Text)
+	if got.Reasoning != "" {
+		t.Errorf("Reasoning = %q, want empty", got.Reasoning)
+	}
+	if got.Signature != "sig123" {
+		t.Errorf("Signature = %q, want %q", got.Signature, "sig123")
 	}
 }
 
@@ -412,18 +401,23 @@ func TestNewResponseForToolRequest(t *testing.T) {
 // this test (and Clone) causes a failure.
 func TestPartClone(t *testing.T) {
 	orig := &Part{
-		Kind:        PartToolRequest,
-		ContentType: "application/json",
-		Text:        "body",
-		Data:        map[string]any{"dk": "dv"},
-		ToolRequest: &ToolRequest{Name: "tool", Input: map[string]any{"a": 1}},
+		Kind:      PartToolRequest,
+		Text:      "body",
+		Media:     &Media{ContentType: "image/png", Data: []byte{1, 2, 3}},
+		Data:      map[string]any{"dk": "dv"},
+		Reasoning: "thought",
+		Signature: "sig-abc",
+		ToolRequest: &ToolRequest{
+			Name:      "tool",
+			Input:     map[string]any{"a": 1},
+			Interrupt: &ToolInterrupt{Data: map[string]any{"reason": "confirm"}},
+			Restart:   &ToolRestart{Resume: map[string]any{"approved": true}, OriginalInput: map[string]any{"a": 0}},
+		},
 		// Normally a Part wouldn't have both ToolRequest and ToolResponse,
 		// but we populate everything to catch missing fields.
 		ToolResponse: &ToolResponse{Name: "tool", Output: "ok"},
 		Resource:     &ResourcePart{URI: "res://x"},
 		Custom:       map[string]any{"ck": "cv"},
-		Interrupt:    &ToolInterrupt{Data: map[string]any{"reason": "confirm"}},
-		Restart:      &ToolRestart{Resume: map[string]any{"approved": true}, OriginalInput: map[string]any{"a": 0}},
 		Metadata:     map[string]any{"sig": []byte{1, 2, 3}, "key": "val"},
 	}
 
@@ -455,6 +449,11 @@ func TestPartClone(t *testing.T) {
 		t.Error("mutating clone Custom affected original")
 	}
 
+	cp.Media.Data[0] = 99
+	if orig.Media.Data[0] != 1 {
+		t.Error("mutating clone Media.Data affected original")
+	}
+
 	// A map-shaped Data value is cloned too, so mutating the clone's top-level
 	// keys must not affect the original (data parts, e.g. A2UI envelopes, are
 	// commonly map[string]any and shared by reference before this).
@@ -467,14 +466,13 @@ func TestPartClone(t *testing.T) {
 		t.Error("mutating clone Data affected original")
 	}
 
-	// Interrupt and Restart are pointers; the clone must own its own, so
-	// resolving an interrupt on a copy doesn't reach back into the original.
-	cp.Interrupt.Resolved = true
-	if orig.Interrupt.Resolved {
+	// Interrupt and Restart are pointers on ToolRequest; the clone must own its own.
+	cp.ToolRequest.Interrupt.Resolved = true
+	if orig.ToolRequest.Interrupt.Resolved {
 		t.Error("mutating clone Interrupt affected original")
 	}
-	cp.Restart.Resume = "other"
-	if orig.Restart.Resume == "other" {
+	cp.ToolRequest.Restart.Resume = "other"
+	if orig.ToolRequest.Restart.Resume == "other" {
 		t.Error("mutating clone Restart affected original")
 	}
 
@@ -500,6 +498,7 @@ func TestPartClone(t *testing.T) {
 func TestMessageClone(t *testing.T) {
 	orig := &Message{
 		Role:     RoleModel,
+		Model:    "googleai/gemini-4-neon",
 		Content:  []*Part{NewTextPart("hello"), NewTextPart("world")},
 		Metadata: map[string]any{"k": "v"},
 	}
@@ -587,8 +586,11 @@ func TestPartInterruptWireRoundTrip(t *testing.T) {
 		{
 			name: "interrupt with data",
 			part: func() *Part {
-				p := NewToolRequestPart(&ToolRequest{Name: "transfer", Ref: "r1"})
-				p.Interrupt = &ToolInterrupt{Data: map[string]any{"reason": "large"}}
+				p := NewToolRequestPart(&ToolRequest{
+					Name:      "transfer",
+					Ref:       "r1",
+					Interrupt: &ToolInterrupt{Data: map[string]any{"reason": "large"}},
+				})
 				p.Metadata = map[string]any{"keep": "me"}
 				return p
 			},
@@ -600,9 +602,9 @@ func TestPartInterruptWireRoundTrip(t *testing.T) {
 				if !p.IsInterrupt() {
 					t.Error("lifted part is not an interrupt")
 				}
-				data, _ := p.Interrupt.Data.(map[string]any)
+				data, _ := p.ToolRequest.Interrupt.Data.(map[string]any)
 				if data["reason"] != "large" {
-					t.Errorf("lifted interrupt data = %v, want reason=large", p.Interrupt.Data)
+					t.Errorf("lifted interrupt data = %v, want reason=large", p.ToolRequest.Interrupt.Data)
 				}
 				if p.Metadata["keep"] != "me" {
 					t.Errorf("unrelated metadata lost: %v", p.Metadata)
@@ -612,47 +614,48 @@ func TestPartInterruptWireRoundTrip(t *testing.T) {
 		{
 			name: "bare interrupt",
 			part: func() *Part {
-				p := NewToolRequestPart(&ToolRequest{Name: "transfer"})
-				p.Interrupt = &ToolInterrupt{}
-				return p
+				return NewToolRequestPart(&ToolRequest{Name: "transfer", Interrupt: &ToolInterrupt{}})
 			},
 			wantWire: map[string]any{"interrupt": true},
 			wantLifts: func(t *testing.T, p *Part) {
-				if p.Interrupt == nil || p.Interrupt.Data != nil {
-					t.Errorf("lifted interrupt = %+v, want no data", p.Interrupt)
+				if p.ToolRequest.Interrupt == nil || p.ToolRequest.Interrupt.Data != nil {
+					t.Errorf("lifted interrupt = %+v, want no data", p.ToolRequest.Interrupt)
 				}
 			},
 		},
 		{
 			name: "interrupt a hook raised",
 			part: func() *Part {
-				p := NewToolRequestPart(&ToolRequest{Name: "transfer", Ref: "r1"})
-				p.Interrupt = &ToolInterrupt{RaisedBy: "genkit-middleware/toolApproval"}
-				return p
+				return NewToolRequestPart(&ToolRequest{
+					Name:      "transfer",
+					Ref:       "r1",
+					Interrupt: &ToolInterrupt{RaisedBy: "genkit-middleware/toolApproval"},
+				})
 			},
 			wantWire: map[string]any{
 				"interrupt":     true,
 				"interruptedBy": "genkit-middleware/toolApproval",
 			},
 			wantLifts: func(t *testing.T, p *Part) {
-				if !p.IsInterrupt() || p.Interrupt.RaisedBy != "genkit-middleware/toolApproval" {
-					t.Errorf("lifted interrupt = %+v, want a bare one raised by the middleware", p.Interrupt)
+				if !p.IsInterrupt() || p.ToolRequest.Interrupt.RaisedBy != "genkit-middleware/toolApproval" {
+					t.Errorf("lifted interrupt = %+v, want a bare one raised by the middleware", p.ToolRequest.Interrupt)
 				}
 			},
 		},
 		{
 			name: "resolved interrupt",
 			part: func() *Part {
-				p := NewToolRequestPart(&ToolRequest{Name: "transfer"})
-				p.Interrupt = &ToolInterrupt{Data: map[string]any{"reason": "large"}, Resolved: true}
-				return p
+				return NewToolRequestPart(&ToolRequest{
+					Name:      "transfer",
+					Interrupt: &ToolInterrupt{Data: map[string]any{"reason": "large"}, Resolved: true},
+				})
 			},
 			wantWire: map[string]any{
 				"resolvedInterrupt": map[string]any{"reason": "large"},
 			},
 			wantLifts: func(t *testing.T, p *Part) {
-				if p.Interrupt == nil || !p.Interrupt.Resolved {
-					t.Errorf("lifted interrupt = %+v, want resolved", p.Interrupt)
+				if p.ToolRequest.Interrupt == nil || !p.ToolRequest.Interrupt.Resolved {
+					t.Errorf("lifted interrupt = %+v, want resolved", p.ToolRequest.Interrupt)
 				}
 				if p.IsInterrupt() {
 					t.Error("a resolved interrupt must not still await resolution")
@@ -662,42 +665,42 @@ func TestPartInterruptWireRoundTrip(t *testing.T) {
 		{
 			name: "restart with resume and replaced input",
 			part: func() *Part {
-				p := NewToolRequestPart(&ToolRequest{Name: "transfer", Input: map[string]any{"amount": 50.0}})
-				p.Restart = &ToolRestart{
-					Resume:        map[string]any{"approved": true},
-					OriginalInput: map[string]any{"amount": 200.0},
-				}
-				return p
+				return NewToolRequestPart(&ToolRequest{
+					Name:  "transfer",
+					Input: map[string]any{"amount": 50.0},
+					Restart: &ToolRestart{
+						Resume:        map[string]any{"approved": true},
+						OriginalInput: map[string]any{"amount": 200.0},
+					},
+				})
 			},
 			wantWire: map[string]any{
 				"resumed":       map[string]any{"approved": true},
 				"replacedInput": map[string]any{"amount": 200.0},
 			},
 			wantLifts: func(t *testing.T, p *Part) {
-				if p.Restart == nil {
+				if p.ToolRequest.Restart == nil {
 					t.Fatal("restart state was not lifted")
 				}
-				resume, _ := p.Restart.Resume.(map[string]any)
+				resume, _ := p.ToolRequest.Restart.Resume.(map[string]any)
 				if resume["approved"] != true {
-					t.Errorf("lifted resume = %v, want approved=true", p.Restart.Resume)
+					t.Errorf("lifted resume = %v, want approved=true", p.ToolRequest.Restart.Resume)
 				}
-				orig, _ := p.Restart.OriginalInput.(map[string]any)
+				orig, _ := p.ToolRequest.Restart.OriginalInput.(map[string]any)
 				if orig["amount"] != 200.0 {
-					t.Errorf("lifted original input = %v, want amount=200", p.Restart.OriginalInput)
+					t.Errorf("lifted original input = %v, want amount=200", p.ToolRequest.Restart.OriginalInput)
 				}
 			},
 		},
 		{
 			name: "bare restart",
 			part: func() *Part {
-				p := NewToolRequestPart(&ToolRequest{Name: "transfer"})
-				p.Restart = &ToolRestart{}
-				return p
+				return NewToolRequestPart(&ToolRequest{Name: "transfer", Restart: &ToolRestart{}})
 			},
 			wantWire: map[string]any{"resumed": true},
 			wantLifts: func(t *testing.T, p *Part) {
-				if p.Restart == nil || p.Restart.Resume != nil {
-					t.Errorf("lifted restart = %+v, want no resume payload", p.Restart)
+				if p.ToolRequest.Restart == nil || p.ToolRequest.Restart.Resume != nil {
+					t.Errorf("lifted restart = %+v, want no resume payload", p.ToolRequest.Restart)
 				}
 			},
 		},
@@ -738,9 +741,11 @@ func TestPartInterruptWireRoundTrip(t *testing.T) {
 // the field marshals as resolved only, so it does not read back as pending
 // after a wire hop.
 func TestPartWireMetadata_TypedStateWinsOverStaleKey(t *testing.T) {
-	p := NewToolRequestPart(&ToolRequest{Name: "transfer"})
+	p := NewToolRequestPart(&ToolRequest{
+		Name:      "transfer",
+		Interrupt: &ToolInterrupt{Data: map[string]any{"reason": "old"}, Resolved: true},
+	})
 	p.Metadata = map[string]any{"interrupt": map[string]any{"reason": "old"}}
-	p.Interrupt = &ToolInterrupt{Data: map[string]any{"reason": "old"}, Resolved: true}
 
 	wire := wireMetadataOf(t, p)
 	if _, ok := wire["interrupt"]; ok {
@@ -758,8 +763,8 @@ func TestPartWireMetadata_TypedStateWinsOverStaleKey(t *testing.T) {
 	if err := json.Unmarshal(b, &lifted); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if lifted.IsInterrupt() || lifted.Interrupt == nil || !lifted.Interrupt.Resolved {
-		t.Errorf("after a wire hop the part reads as %+v, want a resolved interrupt", lifted.Interrupt)
+	if lifted.IsInterrupt() || lifted.ToolRequest.Interrupt == nil || !lifted.ToolRequest.Interrupt.Resolved {
+		t.Errorf("after a wire hop the part reads as %+v, want a resolved interrupt", lifted.ToolRequest.Interrupt)
 	}
 }
 
@@ -800,7 +805,7 @@ func TestPartWireMarkersReadByTruthiness(t *testing.T) {
 				t.Errorf("IsRestart() = %v, want %v", got, tt.wantRestart)
 			}
 			if tt.wantRestart {
-				if diff := cmp.Diff(tt.wantResume, p.Restart.Resume); diff != "" {
+				if diff := cmp.Diff(tt.wantResume, p.ToolRequest.Restart.Resume); diff != "" {
 					t.Errorf("Restart.Resume mismatch (-want +got):\n%s", diff)
 				}
 			}
@@ -858,22 +863,23 @@ func TestPartWireState_Hygiene(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"toolRequest":{"name":"t"},"metadata":{"resolvedInterrupt":true}}`), &p); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		if p.IsInterrupt() || p.Interrupt == nil || !p.Interrupt.Resolved {
-			t.Errorf("interrupt = %+v, want the resolved state of the second decode", p.Interrupt)
+		if p.IsInterrupt() || p.ToolRequest.Interrupt == nil || !p.ToolRequest.Interrupt.Resolved {
+			t.Errorf("interrupt = %+v, want the resolved state of the second decode", p.ToolRequest.Interrupt)
 		}
 	})
 	t.Run("a stale replacedInput key is dropped", func(t *testing.T) {
-		p := NewToolRequestPart(&ToolRequest{Name: "t", Input: map[string]any{"a": 1}})
+		p := NewToolRequestPart(&ToolRequest{Name: "t", Input: map[string]any{"a": 1}, Restart: &ToolRestart{}})
 		p.Metadata = map[string]any{"replacedInput": map[string]any{"a": 0}}
-		p.Restart = &ToolRestart{}
 		if wire := wireMetadataOf(t, p); wire["replacedInput"] != nil {
 			t.Errorf("wire metadata = %v, want no replacedInput", wire)
 		}
 	})
 	t.Run("a nil map payload is the bare marker", func(t *testing.T) {
-		p := NewToolRequestPart(&ToolRequest{Name: "t"})
-		p.Interrupt = &ToolInterrupt{Data: map[string]any(nil)}
-		p.Restart = &ToolRestart{Resume: map[string]any(nil)}
+		p := NewToolRequestPart(&ToolRequest{
+			Name:      "t",
+			Interrupt: &ToolInterrupt{Data: map[string]any(nil)},
+			Restart:   &ToolRestart{Resume: map[string]any(nil)},
+		})
 		wire := wireMetadataOf(t, p)
 		if wire["interrupt"] != true || wire["resumed"] != true {
 			t.Errorf("wire metadata = %v, want the bare markers", wire)
@@ -889,26 +895,24 @@ func TestPartValidate(t *testing.T) {
 		part *Part
 	}{
 		{"text", NewTextPart("hi")},
-		{"media", NewMediaPart("image/png", "data:...")},
+		{"media url", NewMediaPart("image/png", "https://example.com/a.png")},
+		{"media bytes", NewMediaBytesPart("image/png", []byte("png"))},
+		{"reasoning", NewReasoningPart("thinking", "sig")},
+		{"signed text", &Part{Kind: PartText, Text: "", Signature: "sig"}},
 		{"tool request", toolReq()},
 		{"tool response", NewToolResponsePart(&ToolResponse{Name: "t"})},
-		{"interrupted tool request", func() *Part { p := toolReq(); p.Interrupt = &ToolInterrupt{}; return p }()},
-		{"restarted tool request", func() *Part { p := toolReq(); p.Restart = &ToolRestart{}; return p }()},
-		{"resolved interrupt restarted", func() *Part {
-			p := toolReq()
-			p.Interrupt = &ToolInterrupt{Resolved: true}
-			p.Restart = &ToolRestart{}
-			return p
-		}()},
-		// The JS restartTool spreads the interrupted part's metadata onto the
-		// restart, so a restart still carrying the interrupt it resolves is
-		// the normal cross-runtime shape.
-		{"restart of an unresolved interrupt", func() *Part {
-			p := toolReq()
-			p.Interrupt = &ToolInterrupt{}
-			p.Restart = &ToolRestart{}
-			return p
-		}()},
+		{"interrupted tool request", NewToolRequestPart(&ToolRequest{Name: "t", Interrupt: &ToolInterrupt{}})},
+		{"restarted tool request", NewToolRequestPart(&ToolRequest{Name: "t", Restart: &ToolRestart{}})},
+		{"resolved interrupt restarted", NewToolRequestPart(&ToolRequest{
+			Name:      "t",
+			Interrupt: &ToolInterrupt{Resolved: true},
+			Restart:   &ToolRestart{},
+		})},
+		{"restart of an unresolved interrupt", NewToolRequestPart(&ToolRequest{
+			Name:      "t",
+			Interrupt: &ToolInterrupt{},
+			Restart:   &ToolRestart{},
+		})},
 		{"custom", NewCustomPart(map[string]any{"k": "v"})},
 		{"resource", NewResourcePart("res://x")},
 	}
@@ -926,16 +930,14 @@ func TestPartValidate(t *testing.T) {
 	}{
 		{"nil part", nil},
 		{"unknown kind", &Part{Kind: PartKind(99)}},
+		{"media without media", &Part{Kind: PartMedia}},
+		{"media with both url and data", &Part{Kind: PartMedia, Media: &Media{URL: "https://example.com/a.png", Data: []byte("x")}}},
 		{"tool request without request", &Part{Kind: PartToolRequest}},
 		{"tool response without response", &Part{Kind: PartToolResponse}},
 		{"custom without custom data", &Part{Kind: PartCustom}},
 		{"resource without resource", &Part{Kind: PartResource}},
-		{"interrupt on a text part", func() *Part { p := NewTextPart("hi"); p.Interrupt = &ToolInterrupt{}; return p }()},
-		{"restart on a tool response", func() *Part {
-			p := NewToolResponsePart(&ToolResponse{Name: "t"})
-			p.Restart = &ToolRestart{}
-			return p
-		}()},
+		{"reasoning on a text part", &Part{Kind: PartText, Reasoning: "oops"}},
+		{"signature on a media part", &Part{Kind: PartMedia, Media: &Media{URL: "https://a"}, Signature: "sig"}},
 		{"tool response on a tool request", func() *Part {
 			p := toolReq()
 			p.ToolResponse = &ToolResponse{Name: "t"}
@@ -953,7 +955,7 @@ func TestPartValidate(t *testing.T) {
 
 func TestMergeAdjacentText(t *testing.T) {
 	signed := func(p *Part) *Part {
-		p.Metadata = map[string]any{"signature": []byte("sig")}
+		p.Signature = "sig"
 		return p
 	}
 	tool := NewToolRequestPart(&ToolRequest{Name: "lookup"})
@@ -971,10 +973,10 @@ func TestMergeAdjacentText(t *testing.T) {
 		{
 			name: "reasoning and text merge separately, in order",
 			in: []*Part{
-				NewReasoningPart("think", nil), NewReasoningPart("ing", nil),
+				NewReasoningPart("think", ""), NewReasoningPart("ing", ""),
 				NewTextPart("ans"), NewTextPart("wer"),
 			},
-			want: []*Part{NewReasoningPart("thinking", nil), NewTextPart("answer")},
+			want: []*Part{NewReasoningPart("thinking", ""), NewTextPart("answer")},
 		},
 		{
 			name: "a signed part keeps its signature and joins nothing",
@@ -982,13 +984,13 @@ func TestMergeAdjacentText(t *testing.T) {
 				NewTextPart("In Go"), NewTextPart(", type parameters use []."),
 				signed(NewTextPart("")),
 				NewTextPart("d"), NewTextPart("e"),
-				NewReasoningPart("r", []byte("sig")), NewReasoningPart("s", nil),
+				NewReasoningPart("r", "sig"), NewReasoningPart("s", ""),
 			},
 			want: []*Part{
 				NewTextPart("In Go, type parameters use []."),
 				signed(NewTextPart("")),
 				NewTextPart("de"),
-				NewReasoningPart("r", []byte("sig")), NewReasoningPart("s", nil),
+				NewReasoningPart("r", "sig"), NewReasoningPart("s", ""),
 			},
 		},
 		{
@@ -1066,6 +1068,7 @@ func TestPartInlineData(t *testing.T) {
 		wantData string
 		wantErr  bool
 	}{
+		{name: "media bytes", part: NewMediaBytesPart("image/png", []byte("hello")), wantType: "image/png", wantData: "hello"},
 		{name: "media takes the URL's type", part: NewMediaPart("", "data:image/png;base64,aGVsbG8="), wantType: "image/png", wantData: "hello"},
 		{name: "part type wins", part: NewMediaPart("image/jpeg", "data:image/png;base64,aGVsbG8="), wantType: "image/jpeg", wantData: "hello"},
 		{name: "data part reads Data", part: NewDataPart("data:text/plain;base64,ZA=="), wantType: "text/plain", wantData: "d"},
@@ -1086,5 +1089,96 @@ func TestPartInlineData(t *testing.T) {
 				t.Errorf("InlineData() = %q, %q; want %q, %q", gotType, gotData, tt.wantType, tt.wantData)
 			}
 		})
+	}
+}
+
+func TestMessageModelWireRoundTrip(t *testing.T) {
+	orig := &Message{
+		Role:     RoleModel,
+		Model:    "googleai/gemini-4-neon",
+		Content:  []*Part{NewTextPart("hello")},
+		Metadata: map[string]any{"custom": "keep"},
+	}
+	b, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if _, ok := orig.Metadata["model"]; ok {
+		t.Error("marshal mutated orig.Metadata")
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatalf("unmarshal raw: %v", err)
+	}
+	meta, _ := raw["metadata"].(map[string]any)
+	if meta["model"] != "googleai/gemini-4-neon" || meta["custom"] != "keep" {
+		t.Errorf("wire metadata = %v, want model and custom", meta)
+	}
+
+	var got Message
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got.Model != "googleai/gemini-4-neon" {
+		t.Errorf("Model = %q, want %q", got.Model, "googleai/gemini-4-neon")
+	}
+	if diff := cmp.Diff(map[string]any{"custom": "keep"}, got.Metadata); diff != "" {
+		t.Errorf("Metadata mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestToolWireFieldsRoundTrip(t *testing.T) {
+	reqPart := NewToolRequestPart(&ToolRequest{
+		Name:             "google_search",
+		Ref:              "call-1",
+		Input:            map[string]any{"query": "genkit"},
+		ProviderExecuted: true,
+	})
+	reqPart.Signature = "sig-req"
+	b, err := json.Marshal(reqPart)
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	var gotReq Part
+	if err := json.Unmarshal(b, &gotReq); err != nil {
+		t.Fatalf("unmarshal request: %v", err)
+	}
+	if !gotReq.IsProviderExecuted() || !gotReq.ToolRequest.ProviderExecuted {
+		t.Errorf("ProviderExecuted lost: %+v", gotReq.ToolRequest)
+	}
+	if gotReq.Signature != "sig-req" {
+		t.Errorf("Signature = %q, want %q", gotReq.Signature, "sig-req")
+	}
+	if gotReq.Metadata != nil {
+		t.Errorf("Metadata = %v, want nil after lift", gotReq.Metadata)
+	}
+
+	respPart := NewToolResponsePart(&ToolResponse{
+		Name:             "google_search",
+		Ref:              "call-1",
+		Output:           map[string]any{"error": "timeout"},
+		IsError:          true,
+		Partial:          true,
+		ProviderExecuted: true,
+	})
+	b, err = json.Marshal(respPart)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	var gotResp Part
+	if err := json.Unmarshal(b, &gotResp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if !gotResp.IsToolError() || !gotResp.ToolResponse.IsError {
+		t.Errorf("IsError lost: %+v", gotResp.ToolResponse)
+	}
+	if !gotResp.IsPartial() || !gotResp.ToolResponse.Partial {
+		t.Errorf("Partial lost: %+v", gotResp.ToolResponse)
+	}
+	if !gotResp.IsProviderExecuted() || !gotResp.ToolResponse.ProviderExecuted {
+		t.Errorf("ProviderExecuted lost: %+v", gotResp.ToolResponse)
+	}
+	if gotResp.Metadata != nil {
+		t.Errorf("Metadata = %v, want nil after lift", gotResp.Metadata)
 	}
 }

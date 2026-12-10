@@ -416,6 +416,7 @@ func TestValidPrompt(t *testing.T) {
 					},
 					{
 						Role:    RoleModel,
+						Model:   "test/chat",
 						Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "testTool", Input: map[string]any{"Test": "Bar"}})},
 					},
 					{
@@ -513,6 +514,7 @@ func TestValidPrompt(t *testing.T) {
 					},
 					{
 						Role:    RoleModel,
+						Model:   "test/chat",
 						Content: []*Part{NewToolRequestPart(&ToolRequest{Name: "executeOverrideTool", Input: map[string]any{"Test": "Bar"}})},
 					},
 					{
@@ -546,9 +548,6 @@ func TestValidPrompt(t *testing.T) {
 			return false
 		}
 		if a.Text != b.Text {
-			return false
-		}
-		if a.ContentType != b.ContentType {
 			return false
 		}
 		return true
@@ -797,9 +796,6 @@ func TestDefaultsOverride(t *testing.T) {
 			return false
 		}
 		if a.Text != b.Text {
-			return false
-		}
-		if a.ContentType != b.ContentType {
 			return false
 		}
 		return true
@@ -1958,11 +1954,11 @@ Analyze the image.
 			if media == nil {
 				t.Fatal("expected a media part in the rendered messages, got none")
 			}
-			if media.Text != tt.url {
-				t.Errorf("media URL = %q, want %q", media.Text, tt.url)
+			if media.Media == nil || media.Media.URL != tt.url {
+				t.Errorf("media URL = %v, want %q", media.Media, tt.url)
 			}
-			if media.ContentType != "" {
-				t.Errorf("content type = %q, want empty (resolved downstream)", media.ContentType)
+			if media.Media.ContentType != "" {
+				t.Errorf("content type = %q, want empty (resolved downstream)", media.Media.ContentType)
 			}
 		})
 	}

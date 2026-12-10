@@ -85,8 +85,8 @@ func TestToolResults(t *testing.T) {
 			for _, p := range resp.Content {
 				if p.IsText() {
 					content = append(content, p.Text)
-				} else {
-					content = append(content, p.ContentType)
+				} else if p.Media != nil {
+					content = append(content, p.Media.ContentType)
 				}
 			}
 			if diff := cmp.Diff(tc.wantContent, content); diff != "" {

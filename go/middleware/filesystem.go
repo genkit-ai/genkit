@@ -19,7 +19,6 @@ package middleware
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -455,10 +454,9 @@ func (f *Filesystem) newReadFileTool(
 			}
 
 			if isImage {
-				encoded := "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(content)
 				enqueueParts(
 					genkit.NewTextPart(fmt.Sprintf("\n\nread_file result %s %s", mimeType, in.FilePath)),
-					genkit.NewMediaPart(mimeType, encoded),
+					genkit.NewMediaBytesPart(mimeType, content),
 				)
 				return fmt.Sprintf("File %s read successfully, see contents below.", in.FilePath), nil
 			}

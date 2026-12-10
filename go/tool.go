@@ -970,13 +970,17 @@ func buildRestartPart(interruptPart *Part, resume, newInput any, replace bool) *
 		Name:  toolReq.Name,
 		Ref:   toolReq.Ref,
 		Input: input,
+		Restart: &ToolRestart{
+			Resume:        bareIfNil(resume),
+			OriginalInput: originalInput,
+		},
 	})
+	restartPart.Signature = interruptPart.Signature
 	// The restart keeps the interrupted part's metadata, less its interrupt
 	// state and less the loop's bookkeeping of a sibling's outcome
 	// (pendingOutput and its companions), which describes the request in
 	// history, not the restart.
 	restartPart.Metadata = stripPendingKeys(stripWireKeys(maps.Clone(interruptPart.Metadata)))
-	restartPart.Restart = &ToolRestart{Resume: bareIfNil(resume), OriginalInput: originalInput}
 	return restartPart
 }
 

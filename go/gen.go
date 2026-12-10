@@ -198,29 +198,11 @@ type GenerationUsage struct {
 	TotalTokens int `json:"totalTokens,omitempty"`
 }
 
-// Media represents media content with a URL and content type.
-type Media struct {
-	// ContentType specifies the MIME type of the media. Inferred from the data URI if not provided.
-	ContentType string `json:"contentType,omitempty"`
-	// URL is a "data:" or "https:" URI containing the media content.
-	URL string `json:"url,omitempty"`
-}
-
 type mediaPart struct {
 	// Media contains the media content and metadata.
 	Media *Media `json:"media,omitempty"`
 	// Metadata contains arbitrary key-value data for this part.
 	Metadata map[string]any `json:"metadata,omitempty"`
-}
-
-// Message represents the contents of a model message in a conversation.
-type Message struct {
-	// Content holds the message parts (text, media, tool calls, etc.).
-	Content []*Part `json:"content,omitempty"`
-	// Metadata contains arbitrary key-value data associated with this message.
-	Metadata map[string]any `json:"metadata,omitempty"`
-	// Role indicates which entity (system, user, model, or tool) generated this message.
-	Role Role `json:"role,omitempty"`
 }
 
 // MiddlewareDesc is the registered descriptor for a middleware.
@@ -548,41 +530,11 @@ type ToolDefinition struct {
 	OutputSchema map[string]any `json:"outputSchema,omitempty"`
 }
 
-// A ToolRequest is a message from the model to the client that it should run a
-// specific tool and pass a ToolResponse to the model on the next chat request it makes.
-// Any ToolRequest will correspond to some ToolDefinition previously sent by the client.
-type ToolRequest struct {
-	// Input is a JSON object containing the input parameters for the tool.
-	// For example: map[string]any{"country":"USA", "president":3}.
-	Input any `json:"input,omitempty"`
-	// Name is the name of the tool to call.
-	Name string `json:"name,omitempty"`
-	// Partial indicates whether this is a partial streaming chunk.
-	Partial bool `json:"partial,omitempty"`
-	// Ref is the call ID or reference for this specific request.
-	Ref string `json:"ref,omitempty"`
-}
-
 type toolRequestPart struct {
 	// Metadata contains arbitrary key-value data for this part.
 	Metadata map[string]any `json:"metadata,omitempty"`
 	// ToolRequest is a request for a tool to be executed, usually provided by a model.
 	ToolRequest *ToolRequest `json:"toolRequest,omitempty"`
-}
-
-// A ToolResponse is a message from the client to the model containing
-// the results of running a specific tool on the arguments passed to the client
-// by the model in a ToolRequest.
-type ToolResponse struct {
-	// Content holds additional message parts that provide context or details about the tool response.
-	Content []*Part `json:"content,omitempty"`
-	// Name is the name of the tool that was executed.
-	Name string `json:"name,omitempty"`
-	// Output is a JSON object describing the results of running the tool.
-	// For example: map[string]any{"name":"Thomas Jefferson", "born":1743}.
-	Output any `json:"output,omitempty"`
-	// Ref is the call ID or reference matching the original request.
-	Ref string `json:"ref,omitempty"`
 }
 
 type toolResponsePart struct {

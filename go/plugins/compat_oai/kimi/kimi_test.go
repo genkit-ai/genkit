@@ -217,7 +217,7 @@ func TestPluginRegistersKimiModelsAndHandlesReasoning(t *testing.T) {
 				for _, part := range chunk.Content {
 					switch {
 					case part.IsReasoning():
-						reasoning.WriteString(part.Text)
+						reasoning.WriteString(part.Reasoning)
 					case part.IsText():
 						text.WriteString(part.Text)
 					}

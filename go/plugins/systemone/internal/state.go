@@ -227,9 +227,12 @@ func (b *stateBuilder) collect(part *genkit.Part) error {
 // or URL. A PDF is a document only for a model that reads documents, so
 // the error for any other model names the kinds it can take.
 func (b *stateBuilder) mediaPart(part *genkit.Part) (MediaPart, error) {
+	if part.Media == nil {
+		return MediaPart{}, status.Errorf(status.ErrInvalidArgument, "systemone: media part has no media")
+	}
 	var media MediaPart
 	var err error
-	if remote(part.Text) && b.reads.URLs {
+	if part.Media.Data == nil && remote(part.Media.URL) && b.reads.URLs {
 		media, err = mediaURI(part)
 	} else {
 		media.Data, media.ContentType, err = inlineMedia(part)
@@ -272,14 +275,15 @@ func remote(text string) bool {
 // signed URLs; the media type must be on the part, since the server is
 // told it rather than reading it off the response.
 func mediaURI(part *genkit.Part) (MediaPart, error) {
-	u, err := url.Parse(part.Text)
+	rawURL := part.Media.URL
+	u, err := url.Parse(rawURL)
 	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
-		return MediaPart{}, status.Errorf(status.ErrInvalidArgument, "systemone: the media %q is not an HTTPS URL; the server fetches HTTPS URLs and Files API URIs only, so download any other first, for example with the middleware.DownloadRequestMedia middleware", part.Text)
+		return MediaPart{}, status.Errorf(status.ErrInvalidArgument, "systemone: the media %q is not an HTTPS URL; the server fetches HTTPS URLs and Files API URIs only, so download any other first, for example with the middleware.DownloadRequestMedia middleware", rawURL)
 	}
-	if part.ContentType == "" {
-		return MediaPart{}, status.Errorf(status.ErrInvalidArgument, "systemone: the media %q has no content type; a media part given by URL needs one, as genkit.NewMediaPart takes", part.Text)
+	if part.Media.ContentType == "" {
+		return MediaPart{}, status.Errorf(status.ErrInvalidArgument, "systemone: the media %q has no content type; a media part given by URL needs one, as genkit.NewMediaPart takes", rawURL)
 	}
-	return MediaPart{ContentType: strings.ToLower(part.ContentType), URI: part.Text}, nil
+	return MediaPart{ContentType: strings.ToLower(part.Media.ContentType), URI: rawURL}, nil
 }
 
 // documentValue is a document's contribution to the context: its content,
@@ -299,19 +303,17 @@ func (b *stateBuilder) documentValue(doc *genkit.Document) (any, error) {
 	return map[string]any{"content": content, "metadata": doc.Metadata}, nil
 }
 
-// inlineMedia reads a media part given as a data URL: its base64 content
-// and its media type. A base64 payload is kept as it is, under the part's
-// media type, since the server decodes it anyway; any other payload is
-// percent-decoded (RFC 2397) and encoded. The scheme, the base64 token,
-// and the media type are read without regard to case. A remote URL is
-// refused: the servers take inline media only, and fetching it here would
-// hide a network call, so the caller downloads it, as
-// the DownloadRequestMedia middleware does.
+// inlineMedia reads a media part given as inline bytes or a data URL: its
+// base64 content and its media type.
 func inlineMedia(part *genkit.Part) (data, contentType string, err error) {
-	if remote(part.Text) {
-		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: the media %q is a URL, and the models take inline media only; download it first, for example with the middleware.DownloadRequestMedia middleware", part.Text)
+	if part.Media.Data != nil {
+		return base64.StdEncoding.EncodeToString(part.Media.Data), strings.ToLower(part.Media.ContentType), nil
 	}
-	scheme, rest, _ := strings.Cut(part.Text, ":")
+	rawURL := part.Media.URL
+	if remote(rawURL) {
+		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: the media %q is a URL, and the models take inline media only; download it first, for example with the middleware.DownloadRequestMedia middleware", rawURL)
+	}
+	scheme, rest, _ := strings.Cut(rawURL, ":")
 	if !strings.EqualFold(scheme, "data") {
 		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: a media part must carry its content as a data URL")
 	}
@@ -320,7 +322,7 @@ func inlineMedia(part *genkit.Part) (data, contentType string, err error) {
 		return "", "", status.Errorf(status.ErrInvalidArgument, "systemone: reading the media: the data URL has no comma")
 	}
 	mediaType, _, _ := strings.Cut(header, ";")
-	contentType = strings.ToLower(cmp.Or(part.ContentType, mediaType))
+	contentType = strings.ToLower(cmp.Or(part.Media.ContentType, mediaType))
 	if strings.HasSuffix(strings.ToLower(header), ";base64") {
 		return payload, contentType, nil
 	}

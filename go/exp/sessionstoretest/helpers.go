@@ -90,9 +90,10 @@ func (s *suite[State]) richState() *genkitx.SessionState[State] {
 				},
 			},
 			{
-				Role: genkit.RoleModel,
+				Role:  genkit.RoleModel,
+				Model: "test/model-a",
 				Content: []*genkit.Part{
-					genkit.NewReasoningPart("thinking it over", []byte{0x00, 0x01, 0xfe, 0xff}),
+					genkit.NewReasoningPart("thinking it over", "AAH+/w=="),
 					genkit.NewTextPart("Let me look that up."),
 					genkit.NewToolRequestPart(&genkit.ToolRequest{Name: "lookup", Ref: "call-1", Input: map[string]any{"query": "weather", "days": 3.0, "units": []any{"c", "f"}, "strict": true, "extra": nil}}),
 				},
@@ -104,7 +105,7 @@ func (s *suite[State]) richState() *genkitx.SessionState[State] {
 			{
 				Role: genkit.RoleModel,
 				Content: []*genkit.Part{
-					genkit.NewMediaPart("image/png", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="),
+					genkit.NewMediaBytesPart("image/png", []byte{0x89, 0x50, 0x4e, 0x47}),
 					genkit.NewDataPart(map[string]any{"chart": []any{1.0, 2.0, 3.0}}),
 					genkit.NewCustomPart(map[string]any{"kind": "widget", "id": "w-1"}),
 					genkit.NewTextPart(""),

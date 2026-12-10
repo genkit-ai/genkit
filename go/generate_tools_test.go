@@ -131,9 +131,9 @@ func TestToolInterruptsAndResume(t *testing.T) {
 		if !interruptedPart.IsInterrupt() {
 			t.Fatal("expected the tool request to be interrupted")
 		}
-		interruptMeta, ok := interruptedPart.Interrupt.Data.(map[string]any)
+		interruptMeta, ok := interruptedPart.ToolRequest.Interrupt.Data.(map[string]any)
 		if !ok {
-			t.Fatalf("interrupt data = %T, want map[string]any", interruptedPart.Interrupt.Data)
+			t.Fatalf("interrupt data = %T, want map[string]any", interruptedPart.ToolRequest.Interrupt.Data)
 		}
 
 		if reason, ok := interruptMeta["reason"].(string); !ok || reason != "user_intervention_required" {
@@ -226,16 +226,16 @@ func TestToolInterruptsAndResume(t *testing.T) {
 			t.Errorf("expected interrupt to be false, got %v", replacedInput.Interrupt)
 		}
 
-		if restartPart.Interrupt != nil {
+		if restartPart.ToolRequest.Interrupt != nil {
 			t.Error("expected the interrupt state to be dropped from the restart part")
 		}
 
-		if restartPart.Restart == nil {
+		if restartPart.ToolRequest.Restart == nil {
 			t.Fatal("expected restart state on the restart part")
 		}
-		resumedMeta, ok := restartPart.Restart.Resume.(map[string]any)
+		resumedMeta, ok := restartPart.ToolRequest.Restart.Resume.(map[string]any)
 		if !ok {
-			t.Fatalf("resume data = %T, want map[string]any", restartPart.Restart.Resume)
+			t.Fatalf("resume data = %T, want map[string]any", restartPart.ToolRequest.Restart.Resume)
 		}
 
 		if resumedMeta["data"] != "resumed_data" {
@@ -748,7 +748,7 @@ func TestGenerateResumePreservesMultipartContent(t *testing.T) {
 			t.Errorf("replayed output = %v, want %q", mediaResp.ToolResponse.Output, "described")
 		}
 		content := mediaResp.ToolResponse.Content
-		if len(content) != 1 || !content[0].IsMedia() || content[0].ContentType != "image/png" {
+		if len(content) != 1 || !content[0].IsMedia() || content[0].Media.ContentType != "image/png" {
 			t.Fatalf("replayed content = %+v, want the tool's media part restored", content)
 		}
 		if _, ok := mediaResp.Metadata["pendingContent"]; ok {
@@ -1622,7 +1622,7 @@ func TestResumeBareTrueInMemory(t *testing.T) {
 	}{
 		{"typed field", func(_ *Tool[map[string]any, string], interrupt *Part) *Part {
 			p := interrupt.typedClone()
-			p.Restart = &ToolRestart{Resume: true}
+			p.ToolRequest.Restart = &ToolRestart{Resume: true}
 			return p
 		}},
 	} {

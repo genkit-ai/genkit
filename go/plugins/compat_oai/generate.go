@@ -27,6 +27,7 @@ import (
 	"github.com/genkit-ai/genkit-go/v2/schema"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/packages/param"
@@ -211,7 +212,7 @@ func (g *ModelGenerator) WithMessages(messages []*genkit.Message) *ModelGenerato
 				// chain of thought, and the signature it carries, mean
 				// nothing to it. An empty chain of thought with no
 				// signature has nothing to send back.
-				if blocks := thinkingBlocks(msg.Content, g.reasoningSource); len(blocks) > 0 {
+				if blocks := thinkingBlocks(msg.Content, msg.Model, g.reasoningSource); len(blocks) > 0 {
 					am.SetExtraFields(map[string]any{
 						"content": thinkingContent(blocks, content),
 					})
@@ -355,10 +356,10 @@ func (g *ModelGenerator) toolContentPart(p *genkit.Part) (string, *openai.ChatCo
 		return string(b), nil, nil
 	}
 	contentType := mediaContentType(p)
-	inline := strings.HasPrefix(p.Text, "data:")
+	inline := p.Media != nil && p.Media.IsInline()
 	note := fmt.Sprintf("[%s content omitted: not supported by the model]", cmp.Or(contentType, "media"))
 	if strings.HasPrefix(contentType, "text/") && inline {
-		if _, data, err := p.InlineData(); err == nil {
+		if _, data, err := p.Media.Bytes(); err == nil {
 			return string(data), nil, nil
 		}
 		return note, nil, nil
@@ -383,9 +384,13 @@ func (g *ModelGenerator) toolContentPart(p *genkit.Part) (string, *openai.ChatCo
 // mediaContentPart converts a user message's media part to the content part
 // its type calls for: image_url for images and for media of no known type,
 // input_audio for audio, and file for every other type. Audio and files are
-// sent inline, so they must come as data URIs: the plugin does not fetch URLs.
+// sent inline, so they must carry inline bytes or a data URI: the plugin does
+// not fetch URLs.
 func (g *ModelGenerator) mediaContentPart(p *genkit.Part) (openai.ChatCompletionContentPartUnionParam, error) {
 	var none openai.ChatCompletionContentPartUnionParam
+	if p.Media == nil {
+		return none, status.Errorf(status.ErrInvalidArgument, "media part has no media")
+	}
 	contentType := mediaContentType(p)
 	if contentType != "" && !mediaTypeAccepted(g.mediaTypes, contentType) {
 		return none, status.Errorf(status.ErrInvalidArgument,
@@ -393,16 +398,16 @@ func (g *ModelGenerator) mediaContentPart(p *genkit.Part) (openai.ChatCompletion
 	}
 	switch {
 	case contentType == "" || strings.HasPrefix(contentType, "image/"):
-		return openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: p.Text}), nil
+		return openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: p.Media.DataURL()}), nil
 	case strings.HasPrefix(contentType, "video/"):
 		return none, status.Errorf(status.ErrInvalidArgument,
 			"%s media is not supported: chat completions have no standard content part for video", contentType)
 	}
-	if !strings.HasPrefix(p.Text, "data:") {
+	if !p.Media.IsInline() {
 		return none, status.Errorf(status.ErrInvalidArgument,
 			"%s media must be a data URI: chat completions take audio and files inline, and the plugin does not fetch URLs", contentType)
 	}
-	_, data, err := p.InlineData()
+	_, data, err := p.Media.Bytes()
 	if err != nil {
 		return none, status.Errorf(status.ErrInvalidArgument, "%s media: %w", contentType, err)
 	}
@@ -422,12 +427,10 @@ func (g *ModelGenerator) mediaContentPart(p *genkit.Part) (openai.ChatCompletion
 // mediaContentType returns the part's media type, lowercased and without
 // parameters: the declared content type, or else the one its data URI names.
 func mediaContentType(p *genkit.Part) string {
-	contentType := p.ContentType
-	if contentType == "" {
-		if rest, ok := strings.CutPrefix(p.Text, "data:"); ok {
-			contentType, _, _ = strings.Cut(rest, ",")
-		}
+	if p == nil || p.Media == nil {
+		return ""
 	}
+	contentType := p.Media.EffectiveContentType()
 	contentType, _, _ = strings.Cut(contentType, ";")
 	return strings.ToLower(strings.TrimSpace(contentType))
 }
@@ -767,18 +770,19 @@ func concatenateTextContent(parts []*genkit.Part) string {
 // thinkingBlocks returns one block per reasoning part among parts that
 // source answered with, in order, each with the signature its own part
 // carries. A part with neither text nor a signature is left out, as is one
-// without source's tag, such as another model's or one from history saved
-// before parts were tagged.
-func thinkingBlocks(parts []*genkit.Part, source string) []thinkingBlock {
+// from another provider.
+func thinkingBlocks(parts []*genkit.Part, msgModel, source string) []thinkingBlock {
+	msgProvider, _ := action.ParseName(msgModel)
 	var blocks []thinkingBlock
 	for _, part := range parts {
 		if part == nil || !part.IsReasoning() {
 			continue
 		}
-		if tag, _ := part.Metadata[reasoningSourceKey].(string); tag != source {
+		tag, _ := part.Metadata[reasoningSourceKey].(string)
+		if tag != source && (tag != "" || msgProvider != source) {
 			continue
 		}
-		b := thinkingBlock{text: part.Text, signature: string(metadataSignature(part.Metadata))}
+		b := thinkingBlock{text: part.Reasoning, signature: partSignature(part)}
 		if b.text != "" || b.signature != "" {
 			blocks = append(blocks, b)
 		}
@@ -786,21 +790,25 @@ func thinkingBlocks(parts []*genkit.Part, source string) []thinkingBlock {
 	return blocks
 }
 
-// metadataSignature extracts a reasoning signature from part metadata: the
-// []byte [genkit.NewReasoningPart] stores, or the base64 string it becomes after
-// a JSON round trip, such as persisted session history.
-func metadataSignature(metadata map[string]any) []byte {
-	switch sig := metadata["signature"].(type) {
-	case []byte:
-		return sig
-	case string:
-		decoded, err := base64.StdEncoding.DecodeString(sig)
-		if err != nil {
-			return nil
-		}
-		return decoded
+// partSignature extracts a reasoning signature from part.Signature, falling
+// back to legacy Metadata["signature"].
+func partSignature(part *genkit.Part) string {
+	if part.Signature != "" {
+		return part.Signature
 	}
-	return nil
+	if part.Metadata == nil {
+		return ""
+	}
+	switch sig := part.Metadata["signature"].(type) {
+	case string:
+		if decoded, err := base64.StdEncoding.DecodeString(sig); err == nil {
+			return string(decoded)
+		}
+		return sig
+	case []byte:
+		return string(sig)
+	}
+	return ""
 }
 
 func concatenateReasoningContent(parts []*genkit.Part) string {
@@ -810,7 +818,7 @@ func concatenateReasoningContent(parts []*genkit.Part) string {
 			continue
 		}
 		if part.IsReasoning() {
-			reasoning.WriteString(part.Text)
+			reasoning.WriteString(part.Reasoning)
 		}
 	}
 	return reasoning.String()
@@ -912,15 +920,13 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *genkit.ModelRe
 			chunk.Choices[0].Delta.JSON.ExtraFields["reasoning_content"].Raw(),
 			chunk.Choices[0].Delta.JSON.ExtraFields["reasoning"].Raw(),
 		)
-		var deltaSignature []byte
+		var deltaSignature string
 		if chunkReasoningSeen {
 			reasoningDelta, ok = chunked.reasoning, true
-			if chunked.signature != "" {
-				deltaSignature = []byte(chunked.signature)
-			}
+			deltaSignature = chunked.signature
 		}
 		reasoningSeen = reasoningSeen || ok
-		if reasoningDelta != "" || len(deltaSignature) > 0 {
+		if reasoningDelta != "" || deltaSignature != "" {
 			reasoning.WriteString(reasoningDelta)
 			modelChunk.Content = append(modelChunk.Content, genkit.NewReasoningPart(reasoningDelta, deltaSignature))
 		}
@@ -1001,14 +1007,10 @@ func (g *ModelGenerator) generateStream(ctx context.Context, req *genkit.ModelRe
 		}
 		var parts []*genkit.Part
 		for _, b := range thinking {
-			var sig []byte
-			if b.signature != "" {
-				sig = []byte(b.signature)
-			}
-			parts = append(parts, genkit.NewReasoningPart(b.text, sig))
+			parts = append(parts, genkit.NewReasoningPart(b.text, b.signature))
 		}
 		if len(parts) == 0 {
-			parts = []*genkit.Part{genkit.NewReasoningPart(reasoning.String(), nil)}
+			parts = []*genkit.Part{genkit.NewReasoningPart(reasoning.String(), "")}
 		}
 		resp.Message.Content = append(parts, resp.Message.Content...)
 	}
@@ -1366,14 +1368,10 @@ func convertChatCompletionToModelResponse(completion *openai.ChatCompletion, sep
 	}
 	if len(thinking) > 0 {
 		for _, b := range thinking {
-			var signature []byte
-			if b.signature != "" {
-				signature = []byte(b.signature)
-			}
-			resp.Message.Content = append(resp.Message.Content, genkit.NewReasoningPart(b.text, signature))
+			resp.Message.Content = append(resp.Message.Content, genkit.NewReasoningPart(b.text, b.signature))
 		}
 	} else if reasoningSeen {
-		resp.Message.Content = append(resp.Message.Content, genkit.NewReasoningPart(reasoning, nil))
+		resp.Message.Content = append(resp.Message.Content, genkit.NewReasoningPart(reasoning, ""))
 	}
 
 	// Add text content
@@ -1524,7 +1522,7 @@ func (g *ModelGenerator) generateComplete(ctx context.Context, req *genkit.Model
 func convertToolCalls(content []*genkit.Part) ([]openai.ChatCompletionMessageToolCallParam, error) {
 	var toolCalls []openai.ChatCompletionMessageToolCallParam
 	for _, p := range content {
-		if p == nil || !p.IsToolRequest() {
+		if p == nil || !p.IsToolRequest() || p.IsProviderExecuted() {
 			continue
 		}
 		toolCall, err := convertToolCall(p)
