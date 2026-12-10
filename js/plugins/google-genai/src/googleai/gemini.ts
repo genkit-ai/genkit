@@ -1448,7 +1448,8 @@ export function defineModel(
                 `speechMetadata (speaker/style) requires a voice for model ` +
                 `'${modelVersion}'. Set ` +
                 'config.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName ' +
-                '(or multiSpeakerVoiceConfig for multiple speakers).',
+                'or voiceConfig.voice (or multiSpeakerVoiceConfig for ' +
+                'multiple speakers).',
             });
           }
         }

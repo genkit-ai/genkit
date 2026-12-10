@@ -22,7 +22,8 @@ interface GoogleGenAICommonOptions {
    * The API key. On the Gemini Developer API it's required, here or in
    * `GEMINI_API_KEY`, `GOOGLE_API_KEY` or `GOOGLE_GENAI_API_KEY`. On the
    * Gemini platform API it selects express mode (or `VERTEX_API_KEY`,
-   * `GOOGLE_API_KEY`, `GOOGLE_GENAI_API_KEY`) when no project is set.
+   * `GOOGLE_API_KEY`, `GOOGLE_GENAI_API_KEY`) when the options set no
+   * `projectId`, `location` or `googleAuth`.
    *
    * `false`: each request must give the key in its config.
    */

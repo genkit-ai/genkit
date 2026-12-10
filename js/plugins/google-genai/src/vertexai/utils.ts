@@ -101,11 +101,13 @@ export async function getDerivedOptions(
     return projectIdPromise;
   };
 
-  // The order is important: a location in the plugin options wins over
-  // express mode (an API key); one from the environment doesn't.
-  if (options?.location) {
+  // The order is important: a location, project or auth in the plugin
+  // options wins over express mode (an API key); the environment doesn't.
+  // Without a location, the one from the environment, else `global`: every
+  // model family is served there.
+  if (options?.location || options?.projectId || options?.googleAuth) {
     return await getLocationDerivedOptions(
-      options.location,
+      options.location || getLocationFromEnv() || 'global',
       await getAuthClientInternal(),
       await getProjectIdInternal(),
       options
@@ -115,11 +117,9 @@ export async function getDerivedOptions(
     return getExpressDerivedOptions(options);
   }
 
-  // The location from the environment, else `global`: every model family
-  // is served there.
   try {
     return await getLocationDerivedOptions(
-      getLocationFromEnv() ?? 'global',
+      getLocationFromEnv() || 'global',
       await getAuthClientInternal(),
       await getProjectIdInternal(),
       options

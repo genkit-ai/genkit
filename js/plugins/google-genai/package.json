@@ -19,12 +19,12 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "check": "tsc --noEmit",
+    "check": "tsc -p tsconfig.test.json",
     "compile": "tsc",
     "build:clean": "rimraf ./lib",
     "build": "rimraf ./lib && tsc",
     "build:watch": "tsc --watch",
-    "test": "tsx --test ./tests/**/*_test.ts"
+    "test": "tsc -p tsconfig.test.json && tsx --test ./tests/**/*_test.ts"
   },
   "repository": {
     "type": "git",

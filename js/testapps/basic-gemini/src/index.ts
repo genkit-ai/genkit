@@ -1284,7 +1284,9 @@ ai.defineFlow(
 
 // TTS through the Interactions API (gemini-3.8 TTS models). These return a
 // complete WAV file, so the media URL can be used directly (no toWav()).
-// Turn-level `style` is set via part metadata and requires a voice.
+// Turn-level `style` is set via part metadata and requires a voice. The voice
+// uses the Gemini platform API shape (`voice`), which works on both backends;
+// the other flows use `prebuiltVoiceConfig.voiceName`.
 ai.defineFlow(
   {
     name: 'tts-interactions-voice-and-style',
@@ -1301,9 +1303,7 @@ ai.defineFlow(
         },
       ],
       config: {
-        speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } },
-        },
+        speechConfig: { voiceConfig: { voice: 'Puck' } },
       },
     });
     if (!media) {
