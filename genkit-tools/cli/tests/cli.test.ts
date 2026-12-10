@@ -412,17 +412,12 @@ describe('startCLI', () => {
   });
 
   it('prints a migration hint on stderr for retired 1.x colon commands', async () => {
-    let stderr = '';
-    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-      stderr += String(chunk);
-      return true;
-    });
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
-      throw new Error('process.exit');
-    });
-    process.argv = ['node', 'genkit', 'trace:get', 'abc'];
-
-    await expect(startCLI()).rejects.toThrow('process.exit');
+    const { stderr, exitSpy } = await runAndCaptureStderr(startCLI, [
+      'node',
+      'genkit',
+      'trace:get',
+      'abc',
+    ]);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(stderr).toContain(
