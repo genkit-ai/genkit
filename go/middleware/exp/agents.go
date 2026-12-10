@@ -26,6 +26,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -1011,11 +1012,11 @@ func (a *Agents) buildInstructions(g *genkit.Genkit, continuable bool) string {
 
 // discoverDescription returns the agent's description from its action
 // descriptor, falling back to the backing prompt's description, or "" if none.
-// The agent key is built with [genkit.KeyFromName] rather than by hand. The prompt
+// The agent key is built with [action.KeyFromName] rather than by hand. The prompt
 // goes through [genkit.LookupPrompt], so it resolves the same way the agent's
 // own prompt does.
 func discoverDescription(g *genkit.Genkit, name string) string {
-	if action := genkit.LookupAction(g, genkit.KeyFromName(genkit.ActionTypeAgent, name)); action != nil {
+	if action := genkit.LookupAction(g, action.KeyFromName(action.TypeAgent, name)); action != nil {
 		if d := action.Desc().Description; d != "" {
 			return d
 		}

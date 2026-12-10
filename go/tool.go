@@ -25,6 +25,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -138,7 +139,7 @@ func (t *toolset) Tools(ctx context.Context) ([]AnyTool, error) {
 // it interrupts. [Tool] is the same type with Res fixed to a map, for
 // tools that do not declare a resume type.
 //
-// It implements [AnyTool] and [AnyAction], so it goes wherever either is
+// It implements [AnyTool] and [action.Any], so it goes wherever either is
 // accepted: [WithTools], [Hooks.Tools], or the action slice a plugin returns
 // from Init.
 //
@@ -156,16 +157,16 @@ func (t *toolset) Tools(ctx context.Context) ([]AnyTool, error) {
 type ResumableTool[In, Out, Res any] struct {
 	regBinder
 	// action is named, not embedded; see Model. Unlike the other primitives it
-	// is a AnyAction rather than a typed Action: LookupTool wraps a
+	// is an action.Any rather than a typed action.Action: LookupTool wraps a
 	// registered tool as a Tool[any, any] without knowing its input type, so
 	// the field cannot carry the type parameters.
-	action   AnyAction
+	action   action.Any
 	registry *registry // Registry for schema resolution. Set when registered.
 }
 
-func newResumableToolHandle[In, Out, Res any](action AnyAction, reg *registry) *ResumableTool[In, Out, Res] {
+func newResumableToolHandle[In, Out, Res any](act action.Any, reg *registry) *ResumableTool[In, Out, Res] {
 	t := &ResumableTool[In, Out, Res]{
-		action:   action,
+		action:   act,
 		registry: reg,
 	}
 	t.regBinder = base.NewRegisterBinder(t, func(g any) { t.registerTool(g.(*Genkit)) })
@@ -182,8 +183,8 @@ type Tool[In, Out any] = ResumableTool[In, Out, map[string]any]
 // Pinned here so that breaking either interface fails the build at the type
 // rather than at a call site.
 var (
-	_ AnyTool   = (*ResumableTool[any, any, any])(nil)
-	_ AnyAction = (*ResumableTool[any, any, any])(nil)
+	_ AnyTool    = (*ResumableTool[any, any, any])(nil)
+	_ action.Any = (*ResumableTool[any, any, any])(nil)
 )
 
 // AnyTool is the type-erased view of a tool: what a model can call, what
@@ -210,32 +211,7 @@ type AnyTool interface {
 	registerTool(g *Genkit)
 	// toolAction returns the underlying action, so generation can tell when a
 	// toolset returns a tool that is already registered.
-	toolAction() AnyAction
-}
-
-// IsToolInterruptError reports whether err is an interrupt raised by a tool
-// call (see [github.com/genkit-ai/genkit-go/v2/tool.Interrupt]) and returns the
-// interrupt data as a map, nil for a bare interrupt. It is for code that runs a
-// tool outside of [Generate], such as middleware; inside the loop, interrupts
-// surface through [ModelResponse.Interrupts].
-func IsToolInterruptError(err error) (bool, map[string]any) {
-	var ie *base.ToolInterruptError
-	if !errors.As(err, &ie) {
-		return false, nil
-	}
-	// tool.Interrupt normalized the payload when it raised the interrupt;
-	// the conversion here covers an error built with a struct directly.
-	m, _ := base.ObjectPayload(ie.Data, "interrupt data")
-	return true, m
-}
-
-// IsToolFailError reports whether err, or any error it wraps, was made with
-// [github.com/genkit-ai/genkit-go/v2/tool.Fail]: an error the loop returns to
-// the model as the tool's response instead of failing the generation. Use it
-// to check in a test that a tool returns its error to the model.
-func IsToolFailError(err error) bool {
-	var fail *base.ToolFailError
-	return errors.As(err, &fail)
+	toolAction() action.Any
 }
 
 // InterruptAs returns the data an interrupted tool request carries, decoded
@@ -269,34 +245,6 @@ const toolStrictKey = "strict"
 // made with [NewResumableTool] validates a resume payload that did not
 // arrive as its Res against it.
 const toolResumeSchemaKey = "resumeSchema"
-
-// ToolHintsMetadataKey is the key in a tool's metadata (set with [WithMetadata]
-// and read from [ToolDefinition.Metadata]) that holds the tool's [ToolHints].
-const ToolHintsMetadataKey = "hints"
-
-// ToolHints describe how a tool acts on the world, as MCP tool annotations
-// do, with the same JSON names. Attach them to a tool with [WithMetadata]
-// under [ToolHintsMetadataKey], and read them from [ToolDefinition.Metadata].
-// They are hints, not guarantees: the code that reads them decides what to
-// trust them for. A tool's own hints are what its author declared; the MCP
-// plugin sets the hints of a server's tools only when told to trust them.
-//
-// A false or nil field is the cautious answer: a tool with no hints may
-// change things, may not be safe to call twice, and may destroy data.
-type ToolHints struct {
-	// ReadOnly reports that the tool does not change its environment.
-	ReadOnly bool `json:"readOnlyHint,omitempty"`
-	// Idempotent reports that calling the tool again with the same input
-	// has no further effect. It matters only when ReadOnly is false.
-	Idempotent bool `json:"idempotentHint,omitempty"`
-	// Destructive reports whether the tool may delete or overwrite data,
-	// rather than only add to it; nil is unknown, which MCP treats as true.
-	// It matters only when ReadOnly is false.
-	Destructive *bool `json:"destructiveHint,omitempty"`
-	// OpenWorld reports whether the tool reaches systems outside the app,
-	// such as the web; nil is unknown, which MCP treats as true.
-	OpenWorld *bool `json:"openWorldHint,omitempty"`
-}
 
 // applyStrictMetadata sets metadata["tool"][toolStrictKey] = *strict when
 // strict is non-nil. A nil value leaves the metadata untouched.
@@ -461,12 +409,12 @@ func newTool[In, Out, Res any](ctor, name, description string, opts []ToolOption
 			return &MultipartToolResponse{Output: output}, nil
 		})
 	}
-	action := NewAction(ActionTypeToolV2, name, &ActionOptions{
+	act := action.New(action.TypeToolV2, name, &action.Options{
 		Metadata:     metadata,
 		InputSchema:  toolOpts.InputSchema,
 		OutputSchema: outputSchema,
 	}, wrapped)
-	return newResumableToolHandle[In, Out, Res](action, nil)
+	return newResumableToolHandle[In, Out, Res](act, nil)
 }
 
 // applyToolOptions applies opts and checks that an explicit input schema comes
@@ -503,7 +451,7 @@ func toolMetadata(name, description string, own, resumeSchema map[string]any) ma
 		metadata = map[string]any{}
 	}
 	maps.Copy(metadata, map[string]any{
-		"type":        ActionTypeToolV2,
+		"type":        action.TypeToolV2,
 		"name":        name,
 		"description": description,
 		"tool":        toolMeta,
@@ -577,7 +525,7 @@ func foldAttachedParts(resp *MultipartToolResponse, sink *base.PartSink) *Multip
 
 func (*ResumableTool[In, Out, Res]) toolArg() {}
 
-func (t *ResumableTool[In, Out, Res]) toolAction() AnyAction {
+func (t *ResumableTool[In, Out, Res]) toolAction() action.Any {
 	if t == nil {
 		return nil
 	}
@@ -652,17 +600,17 @@ func (t *ResumableTool[In, Out, Res]) registerTool(g *Genkit) {
 	registerAction(g, t.action)
 	// Also register under the "tool" key, where the Dev UI and the other
 	// runtimes look for a tool that is not multipart, which no Go tool is.
-	provider, id := ParseName(t.action.Name())
-	g.reg.registerAction(NewKey(ActionTypeTool, provider, id), t.action)
+	provider, id := action.ParseName(t.action.Name())
+	g.reg.registerAction(action.NewKey(action.TypeTool, provider, id), t.action)
 }
 
 // Desc returns the tool's action descriptor: its name, schemas, and metadata.
-func (t *ResumableTool[In, Out, Res]) Desc() ActionDesc { return t.action.Desc() }
+func (t *ResumableTool[In, Out, Res]) Desc() action.Desc { return t.action.Desc() }
 
 // toolMetaOf returns the "tool" map of an action's metadata, where
 // [toolMetadata] records the per-tool flags; nil when absent, so lookups on
 // it are safe.
-func toolMetaOf(desc ActionDesc) map[string]any {
+func toolMetaOf(desc action.Desc) map[string]any {
 	m, _ := desc.Metadata["tool"].(map[string]any)
 	return m
 }
@@ -677,7 +625,7 @@ func errNilTool(method string) error {
 // multipart response envelope, which is what the registry serves for this
 // tool, with the run's trace and span IDs. Prefer [ResumableTool.RunRaw],
 // which unwraps the envelope's output for a regular tool.
-func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (RunResult, error) {
+func (t *ResumableTool[In, Out, Res]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (action.RunResult, error) {
 	return t.action.RunJSON(ctx, input, cb)
 }
 
@@ -693,7 +641,7 @@ func (t *ResumableTool[In, Out, Res]) Run(ctx context.Context, input In) (Out, e
 		return base.Zero[Out](), errNilTool("Run")
 	}
 	var resp *MultipartToolResponse
-	if a, ok := t.action.(*Action[In, *MultipartToolResponse, struct{}]); ok {
+	if a, ok := t.action.(*action.Action[In, *MultipartToolResponse, struct{}]); ok {
 		r, err := a.Run(ctx, input, nil)
 		if err != nil {
 			return base.Zero[Out](), &toolCallError{name: t.Name(), err: err}
@@ -768,22 +716,22 @@ func LookupTool(g *Genkit, name string) AnyTool {
 	if name == "" {
 		return nil
 	}
-	provider, id := ParseName(name)
+	provider, id := action.ParseName(name)
 
 	// First try tool.v2 (all new tools are registered here)
-	key := NewKey(ActionTypeToolV2, provider, id)
-	action := g.resolveAction(key)
+	key := action.NewKey(action.TypeToolV2, provider, id)
+	act := g.resolveAction(key)
 
 	// Fall back to tool for legacy compatibility
-	if action == nil {
-		key = NewKey(ActionTypeTool, provider, id)
-		action = g.resolveAction(key)
+	if act == nil {
+		key = action.NewKey(action.TypeTool, provider, id)
+		act = g.resolveAction(key)
 	}
 
-	if action == nil {
+	if act == nil {
 		return nil
 	}
-	return newResumableToolHandle[any, any, map[string]any](action, g.reg)
+	return newResumableToolHandle[any, any, map[string]any](act, g.reg)
 }
 
 // --- Resolving an interrupt ---

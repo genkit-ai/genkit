@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 )
 
@@ -55,12 +56,12 @@ func defineTestTool[In, Out any](r *genkit.Genkit, name, description string, fn 
 	return t
 }
 
-func resolveTestAction[In, Out, Stream any](g *genkit.Genkit, atype genkit.ActionType, name string) *genkit.Action[In, Out, Stream] {
-	a := genkit.LookupAction(g, genkit.KeyFromName(atype, name))
+func resolveTestAction[In, Out, Stream any](g *genkit.Genkit, atype action.Type, name string) *action.Action[In, Out, Stream] {
+	a := genkit.LookupAction(g, action.KeyFromName(atype, name))
 	if a == nil {
 		return nil
 	}
-	return a.(*genkit.Action[In, Out, Stream])
+	return a.(*action.Action[In, Out, Stream])
 }
 
 // Below is a private session store fixture used only by the agent's

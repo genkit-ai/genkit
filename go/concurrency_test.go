@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/genkittest"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/tool"
@@ -193,17 +194,17 @@ type dynTestPlugin struct {
 }
 
 func (p *dynTestPlugin) Name() string { return "dyn" }
-func (p *dynTestPlugin) Init(context.Context) ([]genkit.AnyAction, error) {
+func (p *dynTestPlugin) Init(context.Context) ([]action.Any, error) {
 	return nil, nil
 }
-func (p *dynTestPlugin) ListActions(context.Context) ([]genkit.ActionDesc, error) {
-	return []genkit.ActionDesc{
-		{Type: genkit.ActionTypeModel, Name: "dyn/model-a"},
-		{Type: genkit.ActionTypeModel, Name: "dyn/model-b"},
+func (p *dynTestPlugin) ListActions(context.Context) ([]action.Desc, error) {
+	return []action.Desc{
+		{Type: action.TypeModel, Name: "dyn/model-a"},
+		{Type: action.TypeModel, Name: "dyn/model-b"},
 	}, nil
 }
-func (p *dynTestPlugin) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
-	if atype != genkit.ActionTypeModel || !strings.HasPrefix(id, "model-") {
+func (p *dynTestPlugin) ResolveAction(atype action.Type, id string) action.Any {
+	if atype != action.TypeModel || !strings.HasPrefix(id, "model-") {
 		return nil
 	}
 	p.resolved.Add(1)

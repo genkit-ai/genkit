@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/google/uuid"
 )
 
@@ -248,7 +249,7 @@ type A2UI struct{}
 func (p *A2UI) Name() string { return provider }
 
 // Init implements [genkit.Plugin]. A2UI registers no actions.
-func (p *A2UI) Init(ctx context.Context) ([]genkit.AnyAction, error) { return nil, nil }
+func (p *A2UI) Init(ctx context.Context) ([]action.Any, error) { return nil, nil }
 
 // Middlewares implements [genkit.MiddlewarePlugin], exposing the [Surfaces]
 // middleware descriptor to Genkit.

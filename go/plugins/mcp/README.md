@@ -67,7 +67,7 @@ parts; for another plugin, add `genkit.WithUse(&middleware.FoldToolResponseConte
 
 A server's annotations, such as `readOnlyHint`, are in each tool's metadata
 under `mcp`. They are what the server says about its tools, so they are copied
-into `genkit.ToolHints` under `genkit.ToolHintsMetadataKey` only for a server you trust:
+into `tool.Hints` under `tool.HintsMetadataKey` only for a server you trust:
 
 ```go
 fs, err := mcp.Connect(ctx, "fs", transport, mcp.WithTrustedHints())
@@ -149,7 +149,7 @@ srv.ServeStdio(ctx)                   // a process a client starts
 http.Handle("/mcp", srv.Handler(nil)) // or over Streamable HTTP (stateless by default)
 ```
 
-A tool's hints, attached with `genkit.WithMetadata(map[string]any{genkit.ToolHintsMetadataKey: genkit.ToolHints{...}})`,
+A tool's hints, attached with `genkit.WithMetadata(map[string]any{tool.HintsMetadataKey: tool.Hints{...}})`,
 reach clients as its MCP annotations.
 
 ## Samples

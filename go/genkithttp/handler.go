@@ -36,7 +36,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
@@ -49,10 +49,10 @@ import (
 // persistence before applying backpressure to the running action.
 const durableWriteBufferSize = 64
 
-// Handler serves a Genkit [genkit.AnyAction] over the Genkit HTTP wire protocol.
+// Handler serves a Genkit [action.Any] over the Genkit HTTP wire protocol.
 // Construct one with [NewHandler]. It implements [http.Handler].
 type Handler struct {
-	action genkit.AnyAction
+	action action.Any
 	key    string
 	cfg    handlerConfig
 
@@ -70,7 +70,7 @@ type Handler struct {
 // Mount it on any router at the path of your choice:
 //
 //	mux.Handle("POST /story", genkithttp.NewHandler(storyFlow))
-func NewHandler(a genkit.AnyAction, opts ...HandlerOption) *Handler {
+func NewHandler(a action.Any, opts ...HandlerOption) *Handler {
 	if isNil(a) {
 		panic("genkithttp.NewHandler: action is nil")
 	}
@@ -91,7 +91,7 @@ func NewHandler(a genkit.AnyAction, opts ...HandlerOption) *Handler {
 }
 
 // Action returns the Genkit action served by h.
-func (h *Handler) Action() genkit.AnyAction {
+func (h *Handler) Action() action.Any {
 	return h.action
 }
 
@@ -149,7 +149,7 @@ func (h *Handler) scopedStreamID(streamID string) string {
 
 // isNil reports whether a is nil, including a typed nil pointer in the
 // interface.
-func isNil(a genkit.AnyAction) bool {
+func isNil(a action.Any) bool {
 	if a == nil {
 		return true
 	}
@@ -332,7 +332,7 @@ func (h *Handler) serveDurableStream(ctx context.Context, w http.ResponseWriter,
 	sse.startHeartbeat(h.cfg.heartbeat)
 
 	type runOutcome struct {
-		res genkit.RunResult
+		res action.RunResult
 		err error
 	}
 	done := make(chan runOutcome, 1)
@@ -425,7 +425,7 @@ func (h *Handler) serveDurableStream(ctx context.Context, w http.ResponseWriter,
 // runRecovered runs the action and turns a panic into an error. A durable run
 // executes on its own goroutine, outside net/http's per-request recovery, so
 // an unrecovered panic would end the process.
-func (h *Handler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res genkit.RunResult, err error) {
+func (h *Handler) runRecovered(ctx context.Context, body *wire.Request, cb func(context.Context, json.RawMessage) error) (res action.RunResult, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = status.Errorf(status.ErrPanic, "panic in action %q: %v", h.action.Name(), p)

@@ -32,6 +32,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
@@ -545,16 +546,16 @@ func TestRemoteAgent_WaitForSnapshot(t *testing.T) {
 }
 
 func TestDefineRemoteAgent(t *testing.T) {
-	key := func(atype genkit.ActionType) string { return genkit.KeyFromName(atype, "a") }
+	key := func(atype action.Type) string { return action.KeyFromName(atype, "a") }
 
 	for _, tc := range []struct {
 		name      string
 		meta      *AgentMetadata
-		companion []genkit.ActionType
+		companion []action.Type
 	}{
-		{"unknown", nil, []genkit.ActionType{genkit.ActionTypeAgentSnapshot, genkit.ActionTypeAgentWait, genkit.ActionTypeAgentAbort}},
+		{"unknown", nil, []action.Type{action.TypeAgentSnapshot, action.TypeAgentWait, action.TypeAgentAbort}},
 		{"client-managed", &AgentMetadata{StateManagement: AgentStateManagementClient}, nil},
-		{"server-managed", &AgentMetadata{StateManagement: AgentStateManagementServer}, []genkit.ActionType{genkit.ActionTypeAgentSnapshot, genkit.ActionTypeAgentWait}},
+		{"server-managed", &AgentMetadata{StateManagement: AgentStateManagementServer}, []action.Type{action.TypeAgentSnapshot, action.TypeAgentWait}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var opts []RemoteAgentOption
@@ -563,12 +564,12 @@ func TestDefineRemoteAgent(t *testing.T) {
 			}
 			r := newTestRegistry(t)
 			DefineRemoteAgent(r, "a", "https://h/agents/a", opts...)
-			run := genkit.LookupAction(r, key(genkit.ActionTypeAgent))
+			run := genkit.LookupAction(r, key(action.TypeAgent))
 			if run == nil || run.Desc().Metadata[wire.RemoteAgentMetadataKey] != true {
 				t.Fatalf("agent action = %v, want one marked remote", run)
 			}
-			var got []genkit.ActionType
-			for _, atype := range []genkit.ActionType{genkit.ActionTypeAgentSnapshot, genkit.ActionTypeAgentWait, genkit.ActionTypeAgentAbort} {
+			var got []action.Type
+			for _, atype := range []action.Type{action.TypeAgentSnapshot, action.TypeAgentWait, action.TypeAgentAbort} {
 				if genkit.LookupAction(r, key(atype)) != nil {
 					got = append(got, atype)
 				}

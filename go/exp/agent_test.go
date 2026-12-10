@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/tracingtest"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
@@ -872,7 +874,7 @@ func TestAgent_JSONInitRejectsUnknownFields(t *testing.T) {
 	badInit := json.RawMessage(`{"bogus":true}`)
 
 	t.Run("ConnectJSON", func(t *testing.T) {
-		_, err := af.ConnectJSON(ctx, &genkit.BidiJSONOptions{Init: badInit})
+		_, err := af.ConnectJSON(ctx, &actionx.BidiJSONOptions{Init: badInit})
 		assertRejected(t, err)
 	})
 
@@ -881,14 +883,14 @@ func TestAgent_JSONInitRejectsUnknownFields(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal input: %v", err)
 		}
-		_, err = af.RunBidiJSON(ctx, input, nil, &genkit.BidiJSONOptions{Init: badInit})
+		_, err = af.RunBidiJSON(ctx, input, nil, &actionx.BidiJSONOptions{Init: badInit})
 		assertRejected(t, err)
 	})
 
 	// An empty init object declares no fields, so it passes validation and
 	// starts a fresh session.
 	t.Run("empty init accepted", func(t *testing.T) {
-		conn, err := af.ConnectJSON(ctx, &genkit.BidiJSONOptions{Init: json.RawMessage(`{}`)})
+		conn, err := af.ConnectJSON(ctx, &actionx.BidiJSONOptions{Init: json.RawMessage(`{}`)})
 		if err != nil {
 			t.Fatalf("ConnectJSON with empty init: %v", err)
 		}
@@ -1269,9 +1271,9 @@ func TestAgent_AgentMetadata(t *testing.T) {
 			tc.define(reg, flowName)
 
 			// The registry holds the agent's bidi action under the agent key
-			// (see Agent.Register); resolve it as a plain genkit.AnyAction and read
+			// (see Agent.Register); resolve it as a plain action.Any and read
 			// its descriptor.
-			act := genkit.LookupAction(reg, genkit.NewKey(genkit.ActionTypeAgent, "", flowName))
+			act := genkit.LookupAction(reg, action.NewKey(action.TypeAgent, "", flowName))
 			if act == nil {
 				t.Fatal("agent action not registered")
 			}
@@ -1301,7 +1303,7 @@ func TestAgent_AgentMetadata_StateSchema(t *testing.T) {
 	// unstructured `any` state yields none (omitted).
 	readMeta := func(t *testing.T, reg *genkit.Genkit, flowName string) AgentMetadata {
 		t.Helper()
-		act := genkit.LookupAction(reg, genkit.NewKey(genkit.ActionTypeAgent, "", flowName))
+		act := genkit.LookupAction(reg, action.NewKey(action.TypeAgent, "", flowName))
 		if act == nil {
 			t.Fatal("agent action not registered")
 		}
@@ -1530,10 +1532,10 @@ func TestAgent_RegisterCarriesCompanions(t *testing.T) {
 	// above and the route builders do), not by asserting an interface on the
 	// agent action.
 	runAction := genkit.LookupAction(reg2, "/agent/mover")
-	if _, ok := runAction.(genkit.AnyBidiAction); !ok {
-		t.Errorf("registered agent action = %T, want an genkit.AnyBidiAction", runAction)
+	if _, ok := runAction.(actionx.AnyBidiAction); !ok {
+		t.Errorf("registered agent action = %T, want an actionx.AnyBidiAction", runAction)
 	}
-	if _, ok := runAction.(interface{ GetSnapshotAction() genkit.AnyAction }); ok {
+	if _, ok := runAction.(interface{ GetSnapshotAction() action.Any }); ok {
 		t.Error("registered agent action should be the bidi run action, not the Agent facade")
 	}
 }

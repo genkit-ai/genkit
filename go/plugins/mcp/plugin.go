@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -117,7 +118,7 @@ func (m *MCP) Name() string { return provider }
 
 // Init connects to the configured servers and lists their tools (except those
 // marked [ServerConfig.Lazy]).
-func (m *MCP) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (m *MCP) Init(ctx context.Context) ([]action.Any, error) {
 	m.mu.Lock()
 	m.clients = map[string]*Client{}
 	m.tools = map[string]pluginTool{}
@@ -314,9 +315,9 @@ func (m *MCP) Close() error {
 }
 
 // ListActions lists the tools of the connected servers.
-func (m *MCP) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (m *MCP) ListActions(ctx context.Context) ([]action.Desc, error) {
 	var (
-		descs []genkit.ActionDesc
+		descs []action.Desc
 		errs  []error
 	)
 	for _, c := range m.Clients() {
@@ -329,7 +330,7 @@ func (m *MCP) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
 			continue
 		}
 		for _, pt := range tools {
-			descs = append(descs, pt.action.(genkit.AnyAction).Desc())
+			descs = append(descs, pt.action.(action.Any).Desc())
 		}
 	}
 	return descs, errors.Join(errs...)
@@ -387,7 +388,7 @@ func (m *MCP) listClientTools(ctx context.Context, c *Client) ([]pluginTool, err
 		// Client was disconnected while listing; return detached tools.
 		out := make([]pluginTool, len(named))
 		for i, nt := range named {
-			out[i] = pluginTool{client: c, tool: nt.tool, action: c.newTool(genkit.NewName(provider, nt.name), nt.tool)}
+			out[i] = pluginTool{client: c, tool: nt.tool, action: c.newTool(action.NewName(provider, nt.name), nt.tool)}
 		}
 		return out, nil
 	}
@@ -428,7 +429,7 @@ func (m *MCP) newPluginTool(id string, c *Client, t *sdk.Tool) genkit.AnyTool {
 	if desc == "" {
 		desc = t.Title
 	}
-	return genkit.NewResumableTool(genkit.NewName(provider, id), desc,
+	return genkit.NewResumableTool(action.NewName(provider, id), desc,
 		func(ctx context.Context, in any, resume *elicitationResume) (any, error) {
 			return m.callPluginTool(ctx, id, in, resume)
 		},
@@ -447,8 +448,8 @@ func (m *MCP) callPluginTool(ctx context.Context, id string, in any, resume *eli
 }
 
 // ResolveAction builds the tool named id from the last listing.
-func (m *MCP) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
-	if atype != genkit.ActionTypeToolV2 && atype != genkit.ActionTypeTool {
+func (m *MCP) ResolveAction(atype action.Type, id string) action.Any {
+	if atype != action.TypeToolV2 && atype != action.TypeTool {
 		return nil
 	}
 	m.mu.Lock()
@@ -461,7 +462,7 @@ func (m *MCP) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction
 		m.resolved = map[string]genkit.AnyTool{}
 	}
 	m.resolved[id] = t.action
-	return t.action.(genkit.AnyAction)
+	return t.action.(action.Any)
 }
 
 // LookupClient returns the client of the server named name that the [MCP]

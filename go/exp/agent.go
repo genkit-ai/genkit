@@ -30,6 +30,8 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/logger"
@@ -788,7 +790,7 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 
 // Agent is a bidirectional streaming agent with automatic snapshot management.
 //
-// Agent implements [genkit.AnyBidiAction], so generic transports accept it directly
+// Agent implements [actionx.AnyBidiAction], so generic transports accept it directly
 // (e.g. mount it with genkithttpx.AgentRoutes or genkithttp.NewHandler to serve
 // it over HTTP, one turn per request).
 // [Agent.Run], [Agent.RunText], and [Agent.Connect] are typed conveniences
@@ -801,13 +803,13 @@ type AgentFunc[State any] = func(ctx context.Context, resp Responder, sess *Sess
 // itself via [Agent.Store].
 type Agent[State any] struct {
 	regBinder
-	action *genkit.BidiAction[*AgentInput, *AgentOutput[State], *AgentStreamChunk, *AgentInit[State]]
+	action *actionx.BidiAction[*AgentInput, *AgentOutput[State], *AgentStreamChunk, *AgentInit[State]]
 	// Companion actions, retained so transports can serve them without a
 	// registry lookup. Nil when the corresponding capability is absent;
 	// see newSnapshotActions.
-	getSnapshot genkit.AnyAction
-	wait        genkit.AnyAction
-	abort       genkit.AnyAction
+	getSnapshot action.Any
+	wait        action.Any
+	abort       action.Any
 	// store is the configured session store, or nil for a client-managed
 	// agent. Retained so callers can reach it via Store without threading
 	// a separate reference.
@@ -841,7 +843,7 @@ func (a *Agent[State]) Name() string {
 // genkithttpx.AgentRoutes or genkithttp.NewHandler next to the agent itself);
 // local Go code should use [Agent.GetSnapshot], which applies the configured
 // state transform.
-func (a *Agent[State]) GetSnapshotAction() genkit.AnyAction {
+func (a *Agent[State]) GetSnapshotAction() action.Any {
 	return a.getSnapshot
 }
 
@@ -858,7 +860,7 @@ func (a *Agent[State]) GetSnapshotAction() genkit.AnyAction {
 // so a remote caller waits in one request instead of a read per tick; local Go
 // code should use [Agent.WaitForSnapshot], which applies the configured state
 // transform.
-func (a *Agent[State]) WaitForSnapshotAction() genkit.AnyAction {
+func (a *Agent[State]) WaitForSnapshotAction() action.Any {
 	return a.wait
 }
 
@@ -871,7 +873,7 @@ func (a *Agent[State]) WaitForSnapshotAction() genkit.AnyAction {
 // Use it to expose aborting over a transport (e.g. via genkithttpx.AgentRoutes
 // or genkithttp.NewHandler next to the agent itself); local Go code aborts with
 // [Agent.Abort]; a store-only caller uses this companion action.
-func (a *Agent[State]) AbortAction() genkit.AnyAction {
+func (a *Agent[State]) AbortAction() action.Any {
 	return a.abort
 }
 
@@ -1021,15 +1023,15 @@ func (a *Agent[State]) DeleteSession(ctx context.Context, sessionID string) (boo
 	return deleter.DeleteSession(ctx, sessionID)
 }
 
-// --- genkit.AnyBidiAction implementation ---
+// --- actionx.AnyBidiAction implementation ---
 
-// Agent is itself an [genkit.AnyBidiAction]: transports that accept an
-// [genkit.AnyAction] (or [genkit.AnyBidiAction]) take an Agent directly. The bidi
+// Agent is itself an [actionx.AnyBidiAction]: transports that accept an
+// [action.Any] (or [actionx.AnyBidiAction]) take an Agent directly. The bidi
 // methods matter beyond mere interface completeness: generic transports
-// type-assert to [genkit.AnyBidiAction] to route session init (the wire
+// type-assert to [actionx.AnyBidiAction] to route session init (the wire
 // counterpart of [WithSessionID], [WithSnapshotID], and [WithState]), so
-// satisfying only [genkit.AnyAction] would silently break session resume.
-var _ genkit.AnyBidiAction = (*Agent[any])(nil)
+// satisfying only [action.Any] would silently break session resume.
+var _ actionx.AnyBidiAction = (*Agent[any])(nil)
 
 // register registers the agent's run action and any companion actions
 // (getSnapshot, waitForSnapshot, abort) with r. Agents defined via
@@ -1049,14 +1051,14 @@ func (a *Agent[State]) register(r *genkit.Genkit) {
 	}
 	// Register the wrapped bidi action under the agent key, the same way
 	// every other action registers itself; the registry holds a uniform
-	// genkit.AnyBidiAction that the reflection servers, ListAgents, and the route
+	// actionx.AnyBidiAction that the reflection servers, ListAgents, and the route
 	// builders consume without knowing about the Agent type.
 	//
 	// The companion actions register independently under their own keys, so
 	// registry consumers recover them by key (genkit.LookupAction) rather
 	// than by reaching through the agent action; see newSnapshotActions.
 	genkit.RegisterAction(r, a.action)
-	for _, companion := range []genkit.AnyAction{a.getSnapshot, a.wait, a.abort} {
+	for _, companion := range []action.Any{a.getSnapshot, a.wait, a.abort} {
 		if companion != nil {
 			genkit.RegisterAction(r, companion)
 		}
@@ -1064,7 +1066,7 @@ func (a *Agent[State]) register(r *genkit.Genkit) {
 }
 
 // Desc returns the descriptor of the agent's run action.
-func (a *Agent[State]) Desc() genkit.ActionDesc {
+func (a *Agent[State]) Desc() action.Desc {
 	return a.action.Desc()
 }
 
@@ -1072,7 +1074,7 @@ func (a *Agent[State]) Desc() genkit.ActionDesc {
 // input is the turn's [AgentInput] and the result is the final
 // [AgentOutput], with the run's trace and span IDs. To supply a session
 // source, use [Agent.RunBidiJSON].
-func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (genkit.RunResult, error) {
+func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	return a.action.RunJSON(ctx, input, cb)
 }
 
@@ -1080,14 +1082,14 @@ func (a *Agent[State]) RunJSON(ctx context.Context, input json.RawMessage, cb fu
 // counterpart of the [InvocationOption] values) rides in opts: input is
 // delivered as the only chunk on the input stream and outgoing chunks are
 // forwarded to cb.
-func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *genkit.BidiJSONOptions) (genkit.RunResult, error) {
+func (a *Agent[State]) RunBidiJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error, opts *actionx.BidiJSONOptions) (action.RunResult, error) {
 	return a.action.RunBidiJSON(ctx, input, cb, opts)
 }
 
 // ConnectJSON starts a bidirectional streaming session using
 // JSON-encoded messages. Local Go callers should prefer the typed
 // [Agent.Connect].
-func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *genkit.BidiJSONOptions) (genkit.BidiJSONConnection, error) {
+func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *actionx.BidiJSONOptions) (actionx.BidiJSONConnection, error) {
 	return a.action.ConnectJSON(ctx, opts)
 }
 
@@ -1116,7 +1118,7 @@ func (a *Agent[State]) ConnectJSON(ctx context.Context, opts *genkit.BidiJSONOpt
 // provided. A typed option that disagrees with the inferred State fails at
 // compile time.
 //
-// The returned agent is a [genkit.AnyBidiAction]; mount the routes that
+// The returned agent is a [actionx.AnyBidiAction]; mount the routes that
 // [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] returns to
 // serve it (and its snapshot companion actions) over HTTP, one turn per
 // request.
@@ -1244,7 +1246,7 @@ func DefinePromptAgent[State any](
 // [SessionRunner] for turn and state management; call [SessionRunner.Run]
 // to enter the per-turn loop.
 //
-// This is the agent counterpart of [genkit.NewStreamingAction]: use it when
+// This is the agent counterpart of [action.NewStreaming]: use it when
 // the agent must outlive or precede a registry (e.g. built in a library,
 // registered conditionally, or moved between registries). For the common
 // case, [DefineCustomAgent] creates and registers in one step.
@@ -1291,17 +1293,17 @@ func newCustomAgent[State any](
 	if cfg.description != "" {
 		metadata["description"] = cfg.description
 	}
-	key := genkit.KeyFromName(genkit.ActionTypeAgent, name)
+	key := action.KeyFromName(action.TypeAgent, name)
 	a := &Agent[State]{store: cfg.store, transform: cfg.transform}
-	a.action = genkit.NewBidiAction(genkit.ActionTypeAgent, name,
-		&genkit.BidiActionOptions{Metadata: metadata},
+	a.action = actionx.NewBidiAction(action.TypeAgent, name,
+		&actionx.BidiActionOptions{Metadata: metadata},
 		func(
 			ctx context.Context,
 			in *AgentInit[State],
 			inCh <-chan *AgentInput,
 			outCh chan<- *AgentStreamChunk,
 		) (*AgentOutput[State], error) {
-			ctx = genkit.WithFlowContext(ctx, name)
+			ctx = base.FlowContextKey.NewContext(ctx, &base.FlowContext{FlowName: name})
 			// Apply any context decorators (e.g. the genkit package seeding its
 			// instance) before the runtime derives the per-turn work context, so
 			// the decorated values reach each turn's prompt, tools, and middleware.
@@ -1347,7 +1349,7 @@ func newCustomAgent[State any](
 // It is [NewCustomAgent] followed by registration. To build an agent without
 // registering it, use [NewCustomAgent] directly.
 //
-// Like [DefineAgent], the returned agent is a [genkit.AnyBidiAction] servable
+// Like [DefineAgent], the returned agent is a [actionx.AnyBidiAction] servable
 // via [github.com/genkit-ai/genkit-go/v2/genkithttp/exp.AgentRoutes] (or
 // [github.com/genkit-ai/genkit-go/v2/genkithttp.NewHandler]), with companion
 // actions on [Agent.GetSnapshotAction], [Agent.WaitForSnapshotAction], and
@@ -3585,7 +3587,7 @@ func (a *Agent[State]) Run(
 	// The invocation may resolve before consuming the input (e.g. an init
 	// validation failure errors out before the first turn); the outcome,
 	// whether output or error, is on Output regardless.
-	if err := conn.Send(input); err != nil && !errors.Is(err, genkit.ErrActionCompleted) {
+	if err := conn.Send(input); err != nil && !errors.Is(err, actionx.ErrActionCompleted) {
 		return nil, err
 	}
 	return conn.Output()
@@ -3660,7 +3662,7 @@ func (a *Agent[State]) Task(snapshotID string) *DetachedTask[State] {
 // exposed by [AgentConnection.Custom], so callers see custom state as it
 // streams without applying patches themselves.
 type AgentConnection[State any] struct {
-	conn *genkit.BidiConnection[*AgentInput, *AgentOutput[State], *AgentStreamChunk]
+	conn *actionx.BidiConnection[*AgentInput, *AgentOutput[State], *AgentStreamChunk]
 
 	mu     sync.Mutex
 	custom any // live custom state (normalized JSON), updated as patches stream
@@ -3669,7 +3671,7 @@ type AgentConnection[State any] struct {
 // Send sends an AgentInput to the agent. The input must not be nil.
 //
 // Once the invocation has resolved (e.g. a failed turn ended it), Send
-// fails with an error matching [genkit.ErrActionCompleted]; the outcome is
+// fails with an error matching [actionx.ErrActionCompleted]; the outcome is
 // on [AgentConnection.Output]. The same applies to the SendMessage,
 // SendText, SendResume, and Detach helpers.
 func (c *AgentConnection[State]) Send(input *AgentInput) error {

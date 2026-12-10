@@ -50,6 +50,15 @@ func (k ContextKey[T]) FromContext(ctx context.Context) T {
 // generations or agent turns; read by genkit.FromContext.
 var GenkitCtxKey = NewContextKey[any]()
 
+// FlowContext carries flow-scoped metadata on a context.
+type FlowContext struct {
+	FlowName string
+}
+
+// FlowContextKey is the context key indicating that the current context is
+// inside a flow (or flow-like action such as an agent).
+var FlowContextKey = NewContextKey[*FlowContext]()
+
 // ToolChunkSenderKey is the context key for streaming raw model response chunks
 // from within a tool. Set by ai/generate.go (handleToolRequests), read by
 // ai/tool (SendChunk). The any value is *ai.ModelResponseChunk (typed as any

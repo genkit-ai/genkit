@@ -29,6 +29,7 @@ import (
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/xai"
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai/zai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // canonicalTypes is the JSON type each shared config field must have wherever
@@ -92,9 +93,9 @@ func TestConfigSchemaConformance(t *testing.T) {
 	genkit.MustInit(context.Background(), genkit.WithPlugins(all...))
 
 	for _, tc := range plugins {
-		name := genkit.NewName(tc.plugin.Name(), tc.id)
+		name := action.NewName(tc.plugin.Name(), tc.id)
 		t.Run(name, func(t *testing.T) {
-			action := tc.plugin.ResolveAction(genkit.ActionTypeModel, tc.id)
+			action := tc.plugin.ResolveAction(action.TypeModel, tc.id)
 			if action == nil {
 				t.Fatalf("%s did not resolve", name)
 			}

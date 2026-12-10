@@ -26,6 +26,7 @@ import (
 	"google.golang.org/genai"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -130,7 +131,7 @@ func newVeoModel(
 		return updatedOp, nil
 	}
 
-	return genkit.NewBackgroundModel(genkit.NewName(provider, name), &genkit.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
+	return genkit.NewBackgroundModel(action.NewName(provider, name), &genkit.BackgroundModelOptions{ModelOptions: info}, startFunc, checkFunc)
 }
 
 // errVeoRetired refuses a Veo model on the Gemini API before any request.
@@ -308,7 +309,7 @@ func fromVeoOperation(veoOp *genai.GenerateVideosOperation) *genkit.ModelOperati
 }
 
 // checkVeoOperation checks the status of a long-running Veo video generation operation.
-func checkVeoOperation(ctx context.Context, client *genai.Client, ops *genkit.Operation[*genkit.ModelResponse]) (*genai.GenerateVideosOperation, error) {
+func checkVeoOperation(ctx context.Context, client *genai.Client, ops *action.Operation[*genkit.ModelResponse]) (*genai.GenerateVideosOperation, error) {
 	genaiOps := &genai.GenerateVideosOperation{
 		Name: ops.ID,
 	}

@@ -31,6 +31,7 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // Opening a named pipe blocks until a writer appears, so the mode is checked
@@ -81,7 +82,7 @@ func TestSkillsResourceReadRefusesFifo(t *testing.T) {
 		t.Fatal("read_skill_file was not registered")
 	}
 	r := newTestRegistry(t)
-	genkit.RegisterAction(r, read.(genkit.AnyAction))
+	genkit.RegisterAction(r, read.(action.Any))
 
 	if err := mustNotBlock(t, "read_skill_file", func() error {
 		_, err := read.RunRaw(ctx, map[string]any{"skillName": "python", "filePath": "scripts/pipe"})

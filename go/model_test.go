@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"fmt"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"reflect"
 	"strings"
 	"testing"
@@ -723,8 +724,8 @@ func TestModelActionMetadata(t *testing.T) {
 	if got := metadata["custom"]; got != "value" {
 		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
 	}
-	if got := metadata["type"]; got != ActionTypeModel {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, ActionTypeModel)
+	if got := metadata["type"]; got != action.TypeModel {
+		t.Errorf(`Metadata["type"] = %v, want %v`, got, action.TypeModel)
 	}
 	if _, ok := metadata["model"].(map[string]any); !ok {
 		t.Errorf(`Metadata["model"] = %v, want the built model info map`, metadata["model"])
@@ -747,8 +748,8 @@ func TestEmbedderActionMetadata(t *testing.T) {
 	if got := metadata["custom"]; got != "value" {
 		t.Errorf(`Metadata["custom"] = %v, want "value"`, got)
 	}
-	if got := metadata["type"]; got != ActionTypeEmbedder {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, ActionTypeEmbedder)
+	if got := metadata["type"]; got != action.TypeEmbedder {
+		t.Errorf(`Metadata["type"] = %v, want %v`, got, action.TypeEmbedder)
 	}
 	if _, ok := metadata["info"].(map[string]any); !ok {
 		t.Errorf(`Metadata["info"] = %v, want the built embedder info map`, metadata["info"])
@@ -784,8 +785,8 @@ func TestBackgroundModelActionMetadata(t *testing.T) {
 	if got := metadata["shared"]; got != "outer" {
 		t.Errorf(`Metadata["shared"] = %v, want the top-level Metadata to win`, got)
 	}
-	if got := metadata["type"]; got != ActionTypeBackgroundModel {
-		t.Errorf(`Metadata["type"] = %v, want %v`, got, ActionTypeBackgroundModel)
+	if got := metadata["type"]; got != action.TypeBackgroundModel {
+		t.Errorf(`Metadata["type"] = %v, want %v`, got, action.TypeBackgroundModel)
 	}
 	if _, ok := metadata["model"].(map[string]any); !ok {
 		t.Errorf(`Metadata["model"] = %v, want the built model info map`, metadata["model"])

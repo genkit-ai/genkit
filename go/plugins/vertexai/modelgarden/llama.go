@@ -27,6 +27,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/openai/openai-go/option"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -61,7 +62,7 @@ func (l *Llama) Name() string { return llamaPluginName }
 // Init initializes the Vertex AI Model Garden Llama plugin and registers all
 // known Llama MaaS models. After calling Init you may call DefineModel to
 // register additional Llama models.
-func (l *Llama) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (l *Llama) Init(ctx context.Context) ([]action.Any, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.initted {
@@ -108,7 +109,7 @@ func (l *Llama) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 // LlamaModel returns the Llama [genkit.Model] with the given id, or nil if it was
 // not defined.
 func LlamaModel(g *genkit.Genkit, id string) *genkit.Model {
-	return genkit.LookupModel(g, genkit.NewName(provider, id))
+	return genkit.LookupModel(g, action.NewName(provider, id))
 }
 
 // DefineModel builds a Llama model. The model is not registered: register the

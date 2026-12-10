@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"fmt"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"strings"
 	"testing"
 
@@ -400,35 +401,35 @@ func respondPart(p *Part, output any, metadata map[string]any) *Part {
 
 // Test-local define helpers: New* + registerAction in one call.
 
-func defineAction[In, Out any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn ActionFunc[In, Out]) *Action[In, Out, struct{}] {
-	a := NewAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+func defineAction[In, Out any](r *Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.Func[In, Out]) *action.Action[In, Out, struct{}] {
+	a := action.New(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
 	registerAction(r, a)
 	return a
 }
 
-func defineStreamingAction[In, Out, Stream any](r *Genkit, name string, atype ActionType, metadata map[string]any, inputSchema map[string]any, fn StreamingActionFunc[In, Out, Stream]) *Action[In, Out, Stream] {
-	a := NewStreamingAction(atype, name, &ActionOptions{Metadata: metadata, InputSchema: inputSchema}, fn)
+func defineStreamingAction[In, Out, Stream any](r *Genkit, name string, atype action.Type, metadata map[string]any, inputSchema map[string]any, fn action.StreamingFunc[In, Out, Stream]) *action.Action[In, Out, Stream] {
+	a := action.NewStreaming(atype, name, &action.Options{Metadata: metadata, InputSchema: inputSchema}, fn)
 	registerAction(r, a)
 	return a
 }
 
-func defineBackgroundAction[In, Out any](r *Genkit, name string, atype ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
+func defineBackgroundAction[In, Out any](r *Genkit, name string, atype action.Type, metadata map[string]any, startFn action.StartOpFunc[In, Out], checkFn action.CheckOpFunc[Out], cancelFn action.CancelOpFunc[Out]) *action.Background[In, Out] {
 	a := newBackgroundAction(name, atype, metadata, startFn, checkFn, cancelFn)
 	registerAction(r, a)
 	return a
 }
 
-func newBackgroundAction[In, Out any](name string, atype ActionType, metadata map[string]any, startFn StartOpFunc[In, Out], checkFn CheckOpFunc[Out], cancelFn CancelOpFunc[Out]) *BackgroundAction[In, Out] {
-	return NewBackgroundAction(atype, name, &BackgroundActionOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
+func newBackgroundAction[In, Out any](name string, atype action.Type, metadata map[string]any, startFn action.StartOpFunc[In, Out], checkFn action.CheckOpFunc[Out], cancelFn action.CancelOpFunc[Out]) *action.Background[In, Out] {
+	return action.NewBackground(atype, name, &action.BackgroundOptions[In, Out]{Metadata: metadata, Check: checkFn, Cancel: cancelFn}, startFn)
 }
 
-func defineFlow[In, Out any](r *Genkit, name string, fn ActionFunc[In, Out]) *Flow[In, Out, struct{}] {
+func defineFlow[In, Out any](r *Genkit, name string, fn action.Func[In, Out]) *Flow[In, Out, struct{}] {
 	f := NewFlow(name, fn)
 	registerAction(r, f)
 	return f
 }
 
-func defineStreamingFlow[In, Out, Stream any](r *Genkit, name string, fn StreamingActionFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
+func defineStreamingFlow[In, Out, Stream any](r *Genkit, name string, fn action.StreamingFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
 	f := NewStreamingFlow(name, fn)
 	registerAction(r, f)
 	return f

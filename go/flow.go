@@ -22,14 +22,18 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
 
+// StreamCallback is a function called during streaming to emit the next chunk.
+type StreamCallback[Stream any] = action.StreamCallback[Stream]
+
 // AnyFlow is the type-erased view of a [Flow]. Every [Flow] satisfies it,
 // regardless of its input, output, and stream types.
 type AnyFlow interface {
-	AnyAction
+	action.Any
 	flow()
 }
 
@@ -40,7 +44,7 @@ type Flow[In, Out, Stream any] struct {
 	// action is a named field rather than an embedded one: callers cannot
 	// replace it, nothing is promoted, and the methods declared on Flow, all
 	// of which godoc shows, are its whole surface.
-	action *Action[In, Out, Stream]
+	action *action.Action[In, Out, Stream]
 }
 
 func (*Flow[In, Out, Stream]) flow() {}
@@ -49,20 +53,20 @@ var _ AnyFlow = (*Flow[any, any, any])(nil)
 
 // flowHandle wraps a registered flow action as an [AnyFlow].
 type flowHandle struct {
-	AnyAction
+	action.Any
 }
 
 func (flowHandle) flow() {}
 
 // AsFlow returns a as an [AnyFlow] if it is a flow action.
-func AsFlow(a AnyAction) (AnyFlow, bool) {
+func AsFlow(a action.Any) (AnyFlow, bool) {
 	if base.IsNil(a) {
 		return nil, false
 	}
 	if f, ok := a.(AnyFlow); ok {
 		return f, true
 	}
-	if a.Desc().Type == ActionTypeFlow {
+	if a.Desc().Type == action.TypeFlow {
 		return flowHandle{a}, true
 	}
 	return nil, false
@@ -76,40 +80,26 @@ type FlowStreamValue[Out, Stream any] struct {
 	Output Out    // valid if Done is true
 }
 
-// flowContextKey is a context key that indicates whether the current context is a flow context.
-var flowContextKey = base.NewContextKey[*flowContext]()
-
-// flowContext is a context that contains flow-specific information.
-type flowContext struct {
-	flowName string
-}
-
 // NewFlow creates a Flow that runs fn without registering it. fn takes an input of type In and returns an output of type Out.
-func NewFlow[In, Out any](name string, fn ActionFunc[In, Out]) *Flow[In, Out, struct{}] {
-	act := NewAction(ActionTypeFlow, name, nil, func(ctx context.Context, input In) (Out, error) {
-		fc := &flowContext{
-			flowName: name,
-		}
-		ctx = flowContextKey.NewContext(ctx, fc)
+func NewFlow[In, Out any](name string, fn func(context.Context, In) (Out, error)) *Flow[In, Out, struct{}] {
+	act := action.New(action.TypeFlow, name, nil, func(ctx context.Context, input In) (Out, error) {
+		ctx = base.FlowContextKey.NewContext(ctx, &base.FlowContext{FlowName: name})
 		return fn(ctx, input)
 	})
 	return newFlow(act)
 }
 
 // newFlow wraps act in a Flow whose registration registers act.
-func newFlow[In, Out, Stream any](act *Action[In, Out, Stream]) *Flow[In, Out, Stream] {
+func newFlow[In, Out, Stream any](act *action.Action[In, Out, Stream]) *Flow[In, Out, Stream] {
 	f := &Flow[In, Out, Stream]{action: act}
-	f.regBinder = base.NewRegisterBinder(f, func(g any) { act.register(g.(*Genkit).reg) })
+	f.regBinder = base.NewRegisterBinder(f, func(g any) { registerAction(g.(*Genkit), act) })
 	return f
 }
 
 // NewStreamingFlow creates a streaming Flow that runs fn without registering it.
-func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingActionFunc[In, Out, Stream]) *Flow[In, Out, Stream] {
-	act := NewStreamingAction(ActionTypeFlow, name, nil, func(ctx context.Context, input In, cb func(context.Context, Stream) error) (Out, error) {
-		fc := &flowContext{
-			flowName: name,
-		}
-		ctx = flowContextKey.NewContext(ctx, fc)
+func NewStreamingFlow[In, Out, Stream any](name string, fn func(context.Context, In, StreamCallback[Stream]) (Out, error)) *Flow[In, Out, Stream] {
+	act := action.NewStreaming(action.TypeFlow, name, nil, func(ctx context.Context, input In, cb func(context.Context, Stream) error) (Out, error) {
+		ctx = base.FlowContextKey.NewContext(ctx, &base.FlowContext{FlowName: name})
 		if cb == nil {
 			cb = func(context.Context, Stream) error { return nil }
 		}
@@ -119,8 +109,8 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingActionFunc[I
 }
 
 // Run runs fn as a traced step of the current flow and returns what fn returns.
-// It returns an error if called outside an active flow (see [DefineFlow],
-// [DefineStreamingFlow], and [WithFlowContext]).
+// It returns an error if called outside an active flow (see [DefineFlow] and
+// [DefineStreamingFlow]).
 //
 // Pass the context supplied to fn into any nested calls so their spans nest
 // under this step rather than beside it:
@@ -137,7 +127,7 @@ func NewStreamingFlow[In, Out, Stream any](name string, fn StreamingActionFunc[I
 //		},
 //	)
 func Run[Out any](ctx context.Context, name string, fn func(context.Context) (Out, error)) (Out, error) {
-	if flowContextKey.FromContext(ctx) == nil {
+	if base.FlowContextKey.FromContext(ctx) == nil {
 		var z Out
 		return z, fmt.Errorf("flow.Run(%q): must be called from a flow", name)
 	}
@@ -160,12 +150,12 @@ func (f *Flow[In, Out, Stream]) Name() string {
 }
 
 // Desc returns the flow's action descriptor: its name, schemas, and metadata.
-func (f *Flow[In, Out, Stream]) Desc() ActionDesc { return f.action.Desc() }
+func (f *Flow[In, Out, Stream]) Desc() action.Desc { return f.action.Desc() }
 
 // RunJSON runs the flow with JSON-encoded input and returns the JSON-encoded
 // output. The framework calls it to serve the flow; application code calls
 // [Flow.Run] or [Flow.Stream].
-func (f *Flow[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (RunResult, error) {
+func (f *Flow[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb StreamCallback[json.RawMessage]) (action.RunResult, error) {
 	return f.action.RunJSON(ctx, input, cb)
 }
 
@@ -214,21 +204,8 @@ var errStop = errors.New("stop")
 
 // FlowNameFromContext returns the flow name from context if we're in a flow, empty string otherwise.
 func FlowNameFromContext(ctx context.Context) string {
-	if fc := flowContextKey.FromContext(ctx); fc != nil {
-		return fc.flowName
+	if fc := base.FlowContextKey.FromContext(ctx); fc != nil {
+		return fc.FlowName
 	}
 	return ""
-}
-
-// WithFlowContext attaches flow-context metadata to ctx so that [Run] and
-// [FlowNameFromContext] work from within. Use it when wiring a custom
-// flow-like action (e.g. via [NewBidiAction]) that
-// should behave like a flow from the user's perspective — letting them
-// call [Run] for sub-step tracking and see the flow name in spans —
-// without going through the flow constructors.
-//
-// The flow constructors attach this context themselves; direct callers
-// only need it when bypassing them, e.g. to set custom [BidiActionOptions].
-func WithFlowContext(ctx context.Context, flowName string) context.Context {
-	return flowContextKey.NewContext(ctx, &flowContext{flowName: flowName})
 }

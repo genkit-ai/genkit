@@ -20,6 +20,7 @@ import (
 	"context"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/tracing"
 )
@@ -87,7 +88,7 @@ type ModelCall struct {
 // StartSpan implements [tracing.Instrumentation]. A span that is not a model
 // call gets no [tracing.Span], which costs nothing.
 func (o Observer) StartSpan(ctx context.Context, info *tracing.SpanInfo) (context.Context, tracing.Span) {
-	if o.ModelDone == nil || info.Type() != "action" || info.Subtype() != string(genkit.ActionTypeModel) {
+	if o.ModelDone == nil || info.Type() != "action" || info.Subtype() != string(action.TypeModel) {
 		return ctx, nil
 	}
 	req, _ := info.Input().(*genkit.ModelRequest)

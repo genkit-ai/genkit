@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/yosida95/uritemplate/v3"
@@ -129,43 +130,43 @@ type ResourceFunc = func(context.Context, *ResourceInput) (*ResourceOutput, erro
 // [WithResources] to make it available during generation ahead of registered
 // resources.
 //
-// It implements [ResourceArg] and [AnyAction].
+// It implements [ResourceArg] and [action.Any].
 type Resource struct {
 	regBinder
-	action   *Action[*ResourceInput, *ResourceOutput, struct{}] // named, not embedded; see Model
-	uri      string                                             // static URI; mutually exclusive with template
-	template string                                             // RFC 6570 URI template; mutually exclusive with uri
-	tmpl     *uritemplate.Template                              // pre-compiled template when template != ""
+	action   *action.Action[*ResourceInput, *ResourceOutput, struct{}] // named, not embedded; see Model
+	uri      string                                                    // static URI; mutually exclusive with template
+	template string                                                    // RFC 6570 URI template; mutually exclusive with uri
+	tmpl     *uritemplate.Template                                     // pre-compiled template when template != ""
 }
 
-func newResourceHandle(action *Action[*ResourceInput, *ResourceOutput, struct{}], uri, template string, tmpl *uritemplate.Template) *Resource {
+func newResourceHandle(act *action.Action[*ResourceInput, *ResourceOutput, struct{}], uri, template string, tmpl *uritemplate.Template) *Resource {
 	h := &Resource{
-		action:   action,
+		action:   act,
 		uri:      uri,
 		template: template,
 		tmpl:     tmpl,
 	}
-	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), action) })
+	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), act) })
 	return h
 }
 
-func newResourceHandleFromAction(action *Action[*ResourceInput, *ResourceOutput, struct{}]) *Resource {
+func newResourceHandleFromAction(act *action.Action[*ResourceInput, *ResourceOutput, struct{}]) *Resource {
 	var uri, template string
 	var tmpl *uritemplate.Template
-	if resourceMeta, ok := action.Desc().Metadata["resource"].(map[string]any); ok {
+	if resourceMeta, ok := act.Desc().Metadata["resource"].(map[string]any); ok {
 		uri, _ = resourceMeta["uri"].(string)
 		template, _ = resourceMeta["template"].(string)
 		if template != "" {
 			tmpl, _ = uritemplate.New(template)
 		}
 	}
-	return newResourceHandle(action, uri, template, tmpl)
+	return newResourceHandle(act, uri, template, tmpl)
 }
 
 // Pinned here so that breaking the interfaces fails the build at the type
 // rather than at a call site.
 var (
-	_ AnyAction   = (*Resource)(nil)
+	_ action.Any  = (*Resource)(nil)
 	_ ResourceArg = (*Resource)(nil)
 )
 
@@ -207,9 +208,9 @@ func (r *Resource) Description() string {
 
 // Desc returns the resource's action descriptor: its name, description,
 // schemas, and metadata.
-func (r *Resource) Desc() ActionDesc {
+func (r *Resource) Desc() action.Desc {
 	if r == nil {
-		return ActionDesc{}
+		return action.Desc{}
 	}
 	return r.action.Desc()
 }
@@ -217,9 +218,9 @@ func (r *Resource) Desc() ActionDesc {
 // RunJSON runs the resource with a JSON-encoded [ResourceInput] and returns the
 // JSON-encoded [ResourceOutput]. The framework calls it to serve the resource;
 // application code calls [Resource.Execute].
-func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+func (r *Resource) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	if r == nil {
-		return RunResult{}, status.Errorf(status.ErrInvalidArgument, "Resource.RunJSON: resource called on a nil resource")
+		return action.RunResult{}, status.Errorf(status.ErrInvalidArgument, "Resource.RunJSON: resource called on a nil resource")
 	}
 	return r.action.RunJSON(ctx, input, cb)
 }
@@ -290,7 +291,7 @@ func newResource(name, uri, template string, tmpl *uritemplate.Template, fn Reso
 		resourceMeta["template"] = template
 	}
 
-	metadata := actionMetadata(ActionTypeResource, map[string]any{
+	metadata := actionMetadata(action.TypeResource, map[string]any{
 		"name":        name,
 		"description": rOpts.Description,
 		"resource":    resourceMeta,
@@ -318,11 +319,11 @@ func newResource(name, uri, template string, tmpl *uritemplate.Template, fn Reso
 		return stampResourceMetadata(out, input.URI, template), nil
 	}
 
-	action := NewAction(ActionTypeResource, name, &ActionOptions{
+	act := action.New(action.TypeResource, name, &action.Options{
 		Description: rOpts.Description,
 		Metadata:    metadata,
 	}, wrapped)
-	return newResourceHandle(action, uri, template, tmpl)
+	return newResourceHandle(act, uri, template, tmpl)
 }
 
 // matchURI checks whether candidate matches either staticURI or tmpl, and
@@ -418,11 +419,11 @@ func (r *Resource) Execute(ctx context.Context, input *ResourceInput) (*Resource
 func FindMatchingResource(g *Genkit, uri string) *Resource {
 	var staticMatches, templateMatches []*Resource
 	for _, a := range g.reg.listActions() {
-		action, ok := a.(*Action[*ResourceInput, *ResourceOutput, struct{}])
+		act, ok := a.(*action.Action[*ResourceInput, *ResourceOutput, struct{}])
 		if !ok {
 			continue
 		}
-		res := newResourceHandleFromAction(action)
+		res := newResourceHandleFromAction(act)
 		if !res.Matches(uri) {
 			continue
 		}
@@ -450,11 +451,11 @@ func FindMatchingResource(g *Genkit, uri string) *Resource {
 // LookupResource looks up a registered [Resource] by name and returns it, or
 // nil if none is registered.
 func LookupResource(g *Genkit, name string) *Resource {
-	action := resolveActionFor[*ResourceInput, *ResourceOutput, struct{}](g, ActionTypeResource, name)
-	if action == nil {
+	act := resolveActionFor[*ResourceInput, *ResourceOutput, struct{}](g, action.TypeResource, name)
+	if act == nil {
 		return nil
 	}
-	return newResourceHandleFromAction(action)
+	return newResourceHandleFromAction(act)
 }
 
 // resourceEntry holds one validated [WithResources] argument: either a concrete

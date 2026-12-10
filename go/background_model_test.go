@@ -19,6 +19,7 @@ package genkit
 import (
 	"context"
 	"errors"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"testing"
 
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -44,7 +45,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 			ModelOptions: ModelOptions{ConfigSchema: configSchema},
 		}, startFn, checkFn)
 
-		var action AnyAction = m
+		var action action.Any = m
 
 		props, ok := action.Desc().InputSchema["properties"].(map[string]any)
 		if !ok {
@@ -82,7 +83,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 		if md["team"] != "media" {
 			t.Errorf("caller metadata dropped: %v", md)
 		}
-		if md["type"] != ActionTypeBackgroundModel {
+		if md["type"] != action.TypeBackgroundModel {
 			t.Errorf("built-in type key must win over caller metadata, got %v", md["type"])
 		}
 	})
@@ -132,7 +133,7 @@ func TestNewBackgroundModelInputSchema(t *testing.T) {
 	t.Run("input schema is inferred without a config schema", func(t *testing.T) {
 		m := NewBackgroundModel("test/bgmodel", nil, startFn, checkFn)
 
-		var action AnyAction = m
+		var action action.Any = m
 
 		props, ok := action.Desc().InputSchema["properties"].(map[string]any)
 		if !ok {

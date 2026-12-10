@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"slices"
 	"strings"
 	"testing"
@@ -353,7 +354,7 @@ type pluginWithTool struct{}
 
 func (p *pluginWithTool) Name() string { return "toolplugin" }
 
-func (p *pluginWithTool) Init(ctx context.Context) ([]AnyAction, error) {
+func (p *pluginWithTool) Init(ctx context.Context) ([]action.Any, error) {
 	model := NewModel("toolplugin/model", nil,
 		func(ctx context.Context, req *ModelRequest, _ any, cb ModelStreamCallback) (*ModelResponse, error) {
 			return &ModelResponse{Message: NewModelTextMessage("ok")}, nil
@@ -362,12 +363,12 @@ func (p *pluginWithTool) Init(ctx context.Context) ([]AnyAction, error) {
 		func(ctx context.Context, in string) (string, error) {
 			return in + "!", nil
 		})
-	return []AnyAction{model, tool}, nil
+	return []action.Any{model, tool}, nil
 }
 
 // A plugin ships tools the same way it ships models: by returning them in its
 // action slice. This is the shape the core package documentation prescribes,
-// and it only compiles because *Tool satisfies AnyAction.
+// and it only compiles because *Tool satisfies action.Any.
 func TestListTools(t *testing.T) {
 	g := MustInit(context.Background())
 	echo := func(ctx context.Context, in string) (string, error) { return in, nil }
@@ -428,8 +429,8 @@ type authedFlow struct {
 	*Flow[string, string, struct{}]
 }
 
-func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context, json.RawMessage) error) (RunResult, error) {
-	return RunResult{}, errors.New("unauthorized")
+func (authedFlow) RunJSON(context.Context, json.RawMessage, func(context.Context, json.RawMessage) error) (action.RunResult, error) {
+	return action.RunResult{}, errors.New("unauthorized")
 }
 
 func TestRegisterAction(t *testing.T) {
@@ -461,8 +462,8 @@ func TestRegisterAction(t *testing.T) {
 
 type namedPlugin string
 
-func (p namedPlugin) Name() string                            { return string(p) }
-func (namedPlugin) Init(context.Context) ([]AnyAction, error) { return nil, nil }
+func (p namedPlugin) Name() string                             { return string(p) }
+func (namedPlugin) Init(context.Context) ([]action.Any, error) { return nil, nil }
 
 // Repeated WithPlugins options add up, so a helper can extend a base list.
 func TestWithPluginsAccumulates(t *testing.T) {
@@ -481,7 +482,7 @@ type failingPlugin struct{}
 
 func (failingPlugin) Name() string { return "failing" }
 
-func (failingPlugin) Init(context.Context) ([]AnyAction, error) {
+func (failingPlugin) Init(context.Context) ([]action.Any, error) {
 	return nil, errors.New("no credentials")
 }
 
@@ -489,7 +490,7 @@ type panickingPlugin struct{}
 
 func (panickingPlugin) Name() string { return "panicky" }
 
-func (panickingPlugin) Init(context.Context) ([]AnyAction, error) { panic("plugin bug") }
+func (panickingPlugin) Init(context.Context) ([]action.Any, error) { panic("plugin bug") }
 
 func TestInitReturnsErrors(t *testing.T) {
 	ctx := context.Background()
@@ -526,7 +527,7 @@ type closingPlugin struct {
 
 func (p *closingPlugin) Name() string { return p.name }
 
-func (p *closingPlugin) Init(context.Context) ([]AnyAction, error) { return nil, nil }
+func (p *closingPlugin) Init(context.Context) ([]action.Any, error) { return nil, nil }
 
 func (p *closingPlugin) Close() error {
 	*p.log = append(*p.log, "close "+p.name)

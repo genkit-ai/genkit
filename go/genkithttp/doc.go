@@ -49,10 +49,10 @@ streaming, see package [github.com/genkit-ai/genkit-go/v2/genkithttp/exp].
 Authentication and other request-scoped values reach actions through standard
 HTTP middleware that sets values on [http.Request.Context]. Reject a request
 with [WriteError] so clients get the same error shape as from the handler.
-Add a value with [github.com/genkit-ai/genkit-go/v2.WithActionContextValue]
+Add a value with [github.com/genkit-ai/genkit-go/v2/action.WithContextValue]
 to also make it available to Dotprompt templates, which read it as {{@name}},
 the same place the Dev UI and CLI --context put values. Flows and tools read
-it with [github.com/genkit-ai/genkit-go/v2.ActionContextValue].
+it with [github.com/genkit-ai/genkit-go/v2/action.ContextValue].
 
 # CORS
 

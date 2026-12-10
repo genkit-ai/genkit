@@ -31,6 +31,7 @@ import (
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
 	"github.com/genkit-ai/genkit-go/plugins/systemone/internal/systemonetest"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // newGenkit starts a fake endpoint and a Genkit with the TypeSafe plugin
@@ -399,7 +400,7 @@ func TestListActions(t *testing.T) {
 		// A failed listing still returns the configured models.
 		gotDescs, _ := genkit.LookupPlugin(g, "typesafe").(*SystemOne).ListActions(t.Context())
 		for _, desc := range gotDescs {
-			if desc.Type != genkit.ActionTypeModel {
+			if desc.Type != action.TypeModel {
 				t.Errorf("listed a %s action", desc.Type)
 			}
 			names = append(names, desc.Name)

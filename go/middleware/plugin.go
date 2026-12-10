@@ -20,6 +20,7 @@ import (
 	"context"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 const provider = "genkit-middleware"
@@ -30,7 +31,7 @@ type Middleware struct{}
 
 func (p *Middleware) Name() string { return provider }
 
-func (p *Middleware) Init(ctx context.Context) ([]genkit.AnyAction, error) { return nil, nil }
+func (p *Middleware) Init(ctx context.Context) ([]action.Any, error) { return nil, nil }
 
 func (p *Middleware) Middlewares(ctx context.Context) ([]*genkit.MiddlewareDesc, error) {
 	return []*genkit.MiddlewareDesc{

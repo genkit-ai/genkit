@@ -163,7 +163,7 @@ func main() {
 			return SearchOutput{Books: matches}, nil
 		},
 		genkit.WithMetadata(map[string]any{
-			genkit.ToolHintsMetadataKey: genkit.ToolHints{ReadOnly: true, Idempotent: true},
+			tool.HintsMetadataKey: tool.Hints{ReadOnly: true, Idempotent: true},
 		}),
 	)
 

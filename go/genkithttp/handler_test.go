@@ -34,6 +34,8 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	genkitx "github.com/genkit-ai/genkit-go/v2/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/status"
@@ -262,7 +264,7 @@ func TestHandler_BidiInitEnvelope(t *testing.T) {
 	type cfg struct {
 		Prefix string `json:"prefix"`
 	}
-	bidi := genkit.NewBidiAction(genkit.ActionTypeCustom, "bidiEcho", nil,
+	bidi := actionx.NewBidiAction(action.TypeCustom, "bidiEcho", nil,
 		func(ctx context.Context, c cfg, inCh <-chan string, outCh chan<- string) (string, error) {
 			for in := range inCh {
 				outCh <- c.Prefix + in
@@ -559,7 +561,7 @@ func TestHandler_ErrorRedactionAndCallbacks(t *testing.T) {
 		t.Setenv("GENKIT_ENV", "prod")
 		cases := []struct {
 			name    string
-			flow    genkit.AnyAction
+			flow    action.Any
 			code    int
 			secrets []string
 		}{
@@ -730,7 +732,7 @@ func (h *recordingHandler) messages(level slog.Level) []string {
 func TestHandler_ClientDisconnectLogging(t *testing.T) {
 	g := genkit.MustInit(context.Background())
 
-	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) genkit.AnyAction {
+	defineFlow := func(name string, selfCancel bool, started chan<- struct{}) action.Any {
 		return genkit.DefineStreamingFlow(g, name,
 			func(ctx context.Context, _ string, cb func(context.Context, string) error) (string, error) {
 				if cb != nil {
@@ -1320,7 +1322,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 
 	tool := genkit.DefineTool(g, "readCtxTool", "reads context values",
 		func(ctx context.Context, _ struct{}) (string, error) {
-			u, ok := genkit.ActionContextValue[user](ctx, "auth")
+			u, ok := action.ContextValue[user](ctx, "auth")
 			if !ok {
 				return "", errors.New("missing auth in the action context")
 			}
@@ -1336,7 +1338,7 @@ func TestHandler_ContextPropagation(t *testing.T) {
 	mw := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := context.WithValue(r.Context(), plainKey{}, "plain-val")
-			ctx = genkit.WithActionContextValue(ctx, "auth", user{UID: "u-99"})
+			ctx = action.WithContextValue(ctx, "auth", user{UID: "u-99"})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

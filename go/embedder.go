@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
@@ -95,21 +96,21 @@ type EmbedderOptions struct {
 // for embedding, or return it from a plugin's Init for the framework to
 // register.
 //
-// It implements [AnyAction].
+// It implements [action.Any].
 type Embedder struct {
 	regBinder
-	action *Action[*EmbedRequest, *EmbedResponse, struct{}] // named, not embedded; see Model
+	action *action.Action[*EmbedRequest, *EmbedResponse, struct{}] // named, not embedded; see Model
 }
 
-func newEmbedderHandle(action *Action[*EmbedRequest, *EmbedResponse, struct{}]) *Embedder {
-	h := &Embedder{action: action}
-	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), action) })
+func newEmbedderHandle(act *action.Action[*EmbedRequest, *EmbedResponse, struct{}]) *Embedder {
+	h := &Embedder{action: act}
+	h.regBinder = base.NewRegisterBinder(h, func(g any) { registerAction(g.(*Genkit), act) })
 	return h
 }
 
 // Pinned here so that breaking the interface fails the build at the type
 // rather than at a call site.
-var _ AnyAction = (*Embedder)(nil)
+var _ action.Any = (*Embedder)(nil)
 
 // Name returns the registry name of the embedder, or "" for a nil embedder.
 func (e *Embedder) Name() string {
@@ -123,12 +124,12 @@ func (*Embedder) embedderArg() {}
 
 // Desc returns the embedder's action descriptor: its name, schemas, and
 // metadata.
-func (e *Embedder) Desc() ActionDesc { return e.action.Desc() }
+func (e *Embedder) Desc() action.Desc { return e.action.Desc() }
 
 // RunJSON runs the embedder with a JSON-encoded [EmbedRequest] and returns the
 // JSON-encoded [EmbedResponse]. The framework calls it to serve the embedder;
 // application code calls [Embedder.Embed].
-func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+func (e *Embedder) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	return e.action.RunJSON(ctx, input, cb)
 }
 
@@ -163,7 +164,7 @@ func NewEmbedder[Config any](
 	o.Supports = cloneEmbedderSupports(o.Supports)
 
 	configSchema, inputSchema := actionConfigSchemas[Config](o.ConfigSchema, EmbedRequest{}, "options")
-	metadata := actionMetadata(ActionTypeEmbedder, map[string]any{
+	metadata := actionMetadata(action.TypeEmbedder, map[string]any{
 		// TODO: This should be under "embedder" but JS has it as "info".
 		"info": map[string]any{
 			"label":      o.Label,
@@ -176,7 +177,7 @@ func NewEmbedder[Config any](
 		"embedder": map[string]any{"customOptions": configSchema},
 	}, o.Metadata)
 
-	return newEmbedderHandle(NewAction(ActionTypeEmbedder, name, &ActionOptions{
+	return newEmbedderHandle(action.New(action.TypeEmbedder, name, &action.Options{
 		Metadata:    metadata,
 		InputSchema: inputSchema,
 	}, typedConfigFn(func(r *EmbedRequest) *any { return &r.Options }, fn)))
@@ -186,11 +187,11 @@ func NewEmbedder[Config any](
 // It will try to resolve the embedder dynamically if the embedder is not found.
 // It returns nil if the embedder was not resolved.
 func LookupEmbedder(g *Genkit, name string) *Embedder {
-	action := resolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](g, ActionTypeEmbedder, name)
-	if action == nil {
+	act := resolveActionFor[*EmbedRequest, *EmbedResponse, struct{}](g, action.TypeEmbedder, name)
+	if act == nil {
 		return nil
 	}
-	return newEmbedderHandle(action)
+	return newEmbedderHandle(act)
 }
 
 // Embed runs the given [Embedder].

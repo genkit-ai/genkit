@@ -17,17 +17,23 @@
 package genkit
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
-	"strings"
 	"sync"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
 )
+
+// regBinder is an unexported alias of [base.RegisterBinder] embedded in
+// concrete primitive types so internal registration never leaks into godoc.
+type regBinder = base.RegisterBinder
 
 // registry holds all registered actions, plugins, schemas, and values for a
 // [Genkit] instance.
@@ -35,17 +41,29 @@ type registry struct {
 	mu        sync.RWMutex
 	resolveMu sync.RWMutex
 	parent    *registry
-	actions   map[string]AnyAction
+	actions   map[string]action.Any
 	plugins   map[string]Plugin
 	schemas   map[string]map[string]any
 	values    map[string]any // Values can truly be anything.
 	dotprompt *dotprompt.Dotprompt
 }
 
+// registrarAdapter adapts *registry to [base.ActionRegistrar] without
+// exporting methods on registry.
+type registrarAdapter struct {
+	r *registry
+}
+
+func (a registrarAdapter) IsChild() bool                           { return a.r.isChild() }
+func (a registrarAdapter) LookupSchema(name string) map[string]any { return a.r.lookupSchema(name) }
+func (a registrarAdapter) RegisterAction(key string, act any) {
+	a.r.registerAction(key, act.(action.Any))
+}
+
 // newRegistry creates a new root registry.
 func newRegistry() *registry {
 	r := &registry{
-		actions: map[string]AnyAction{},
+		actions: map[string]action.Any{},
 		plugins: map[string]Plugin{},
 		values:  map[string]any{},
 		schemas: make(map[string]map[string]any),
@@ -78,23 +96,23 @@ func newRegistry() *registry {
 	return r
 }
 
-// registerAction registers action with g. First-party actions carrying an
+// registerAction registers act with g. First-party actions carrying an
 // internal [base.RegisterBinder] run their full registration hook (binding
 // schema lookup, stripping dynamic markers, and registering companion keys);
-// any other [AnyAction] is registered directly under its descriptor key.
+// any other [action.Any] is registered directly under its descriptor key.
 //
-// It panics if action is a type of its own that embeds a first-party
+// It panics if act is a type of its own that embeds a first-party
 // primitive. The registry must hold the primitive itself, because typed
 // lookups and companion keys depend on it, and holding the primitive would
 // silently drop the embedding type's own methods.
-func registerAction(g *Genkit, action AnyAction) {
-	if rb, ok := action.(base.Registerable); ok {
-		if !base.Register(g, rb) {
-			panic(fmt.Sprintf("cannot register %T: it embeds a Genkit primitive; register the primitive itself, or implement genkit.AnyAction without embedding one", action))
+func registerAction(g *Genkit, act action.Any) {
+	if rb, ok := act.(base.Registerable); ok {
+		if !base.Register(g, registrarAdapter{r: g.reg}, rb) {
+			panic(fmt.Sprintf("cannot register %T: it embeds a Genkit primitive; register the primitive itself, or implement action.Any without embedding one", act))
 		}
 		return
 	}
-	g.reg.registerAction(action.Desc().Key, action)
+	g.reg.registerAction(act.Desc().Key, act)
 }
 
 // newChild creates a new child registry that inherits from this registry.
@@ -103,7 +121,7 @@ func registerAction(g *Genkit, action AnyAction) {
 func (r *registry) newChild() *registry {
 	return &registry{
 		parent:    r,
-		actions:   map[string]AnyAction{},
+		actions:   map[string]action.Any{},
 		plugins:   map[string]Plugin{},
 		values:    map[string]any{},
 		schemas:   make(map[string]map[string]any),
@@ -131,13 +149,13 @@ func (r *registry) registerPlugin(name string, p Plugin) {
 // registerAction records the action in the registry.
 // It panics if an action with the same type, provider and name is already
 // registered.
-func (r *registry) registerAction(key string, action AnyAction) {
+func (r *registry) registerAction(key string, act action.Any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.actions[key]; ok {
 		panic(fmt.Sprintf("action %q is already registered", key))
 	}
-	r.actions[key] = action
+	r.actions[key] = act
 	slog.Debug("registered action", "key", key)
 }
 
@@ -235,12 +253,12 @@ func (r *registry) lookupValue(name string) any {
 
 // lookupAction returns the action for the given key.
 // It first checks the current registry, then falls back to the parent if not found.
-func (r *registry) lookupAction(key string) AnyAction {
+func (r *registry) lookupAction(key string) action.Any {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	if action, ok := r.actions[key]; ok {
-		return action
+	if act, ok := r.actions[key]; ok {
+		return act
 	}
 
 	if r.parent != nil {
@@ -256,22 +274,22 @@ func (r *registry) lookupAction(key string) AnyAction {
 // The resolved action is registered and then the requested key is looked up
 // again, so a plugin may return an action bundle whose registration covers the
 // requested key among others (see [DynamicPlugin]).
-func (g *Genkit) resolveAction(key string) AnyAction {
+func (g *Genkit) resolveAction(key string) action.Any {
 	r := g.reg
-	action := r.lookupAction(key)
-	if action != nil {
-		return action
+	act := r.lookupAction(key)
+	if act != nil {
+		return act
 	}
 
 	r.resolveMu.Lock()
 	defer r.resolveMu.Unlock()
 
-	action = r.lookupAction(key)
-	if action != nil {
-		return action
+	act = r.lookupAction(key)
+	if act != nil {
+		return act
 	}
 
-	typ, provider, name := ParseKey(key)
+	typ, provider, name := action.ParseKey(key)
 	if typ == "" || name == "" {
 		slog.Debug("cannot resolve action with malformed key", "key", key)
 		return nil
@@ -293,36 +311,56 @@ func (g *Genkit) resolveAction(key string) AnyAction {
 
 // resolveActionFor returns the typed action for the given type and name in g,
 // or nil if there is none. It panics if the action is of the wrong type.
-// Bidi actions are a distinct type; resolve those via [resolveBidiActionFor].
-func resolveActionFor[In, Out, Stream any](g *Genkit, atype ActionType, name string) *Action[In, Out, Stream] {
-	provider, id := ParseName(name)
-	key := NewKey(atype, provider, id)
+func resolveActionFor[In, Out, Stream any](g *Genkit, atype action.Type, name string) *action.Action[In, Out, Stream] {
+	provider, id := action.ParseName(name)
+	key := action.NewKey(atype, provider, id)
 	a := g.resolveAction(key)
 	if a == nil {
 		return nil
 	}
-	return a.(*Action[In, Out, Stream])
+	return a.(*action.Action[In, Out, Stream])
 }
 
-// resolveBidiActionFor returns the bidi action for the given type and name in
-// g, or nil if there is none. It panics if the action is of the wrong type.
-func resolveBidiActionFor[In, Out, Stream, Init any](g *Genkit, atype ActionType, name string) *BidiAction[In, Out, Stream, Init] {
-	provider, id := ParseName(name)
-	key := NewKey(atype, provider, id)
+// LookupBackgroundAction looks up a background action by key (which includes
+// the action type, provider, and name).
+func LookupBackgroundAction[In, Out any](g *Genkit, key string) *action.Background[In, Out] {
 	a := g.resolveAction(key)
 	if a == nil {
 		return nil
 	}
-	return a.(*BidiAction[In, Out, Stream, Init])
+	b, ok := a.(*action.Background[In, Out])
+	if !ok {
+		return nil
+	}
+	return b
+}
+
+// CheckOperation checks the status of a background operation by looking up the
+// action and calling its Check method.
+func CheckOperation[In, Out any](ctx context.Context, g *Genkit, op *action.Operation[Out]) (*action.Operation[Out], error) {
+	if op == nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: operation is nil")
+	}
+
+	if op.Action == "" {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: operation is missing original request information")
+	}
+
+	m := LookupBackgroundAction[In, Out](g, op.Action)
+	if m == nil {
+		return nil, status.Errorf(status.ErrInvalidArgument, "CheckOperation: failed to resolve background model %q from original request", op.Action)
+	}
+
+	return m.Check(ctx, op)
 }
 
 // listActions returns a list of all registered actions.
 // This includes actions from both the current registry and its parent hierarchy.
 // Child registry actions take precedence over parent actions with the same key.
-func (r *registry) listActions() []AnyAction {
+func (r *registry) listActions() []action.Any {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var actions []AnyAction
+	var actions []action.Any
 
 	if r.parent != nil {
 		parentValues := r.parent.listActions()
@@ -438,20 +476,8 @@ func (r *registry) cloneDotprompt() *dotprompt.Dotprompt {
 // is returned as it is. A reference to a name that is not registered is an
 // error.
 func resolveSchema(r *registry, schema map[string]any) (map[string]any, error) {
-	if schema == nil {
-		return nil, nil
+	if r == nil {
+		return base.ResolveSchema(nil, schema)
 	}
-	ref, ok := schema["$ref"].(string)
-	if !ok {
-		return schema, nil
-	}
-	name, found := strings.CutPrefix(ref, "genkit:")
-	if !found {
-		return schema, nil
-	}
-	resolved := r.lookupSchema(name)
-	if resolved == nil {
-		return nil, fmt.Errorf("schema %q not found", name)
-	}
-	return resolved, nil
+	return base.ResolveSchema(registrarAdapter{r: r}, schema)
 }

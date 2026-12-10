@@ -13,9 +13,10 @@ As an AI developer working on this codebase, you MUST adhere to these operationa
 ## Architecture & Patterns
 
 * **Package Structure**:
-  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The single entry point for application and plugin developers. Contains `Genkit`, actions, flows, plugins, models, prompts, tools, embedders, resources, middleware interfaces, and functional options.
+  * Module root (package `genkit`, import path `github.com/genkit-ai/genkit-go/v2`): The primary entry point for application developers. Contains `Genkit`, flows, plugins, models, prompts, tools, embedders, resources, middleware interfaces, and functional options.
+  * `action` and `action/exp` (package `actionx`): Low-level action primitives, descriptors, background operations, key/context helpers, and experimental bidirectional streaming actions for plugins and transports.
   * `status`, `logger`, `schema`, `tracing`: Focused leaf subpackages for canonical error statuses, context-scoped `slog` logging, JSON schema helpers, and pluggable tracing.
-  * `tool`: In-tool runtime verbs (`tool.Interrupt`, `tool.Fail`, `tool.AttachParts`, `tool.SendChunk`, etc.).
+  * `tool`: In-tool runtime verbs (`tool.Interrupt`, `tool.Fail`, `tool.AttachParts`, `tool.SendChunk`), error predicates (`tool.IsInterruptError`, `tool.IsFailError`), and tool hints (`tool.Hints`).
   * `exp` (package `genkitx`): Experimental APIs (agents, durable streaming) with `exp/localstore` and `exp/sessionstoretest`.
   * `genkithttp` and `genkithttp/exp`: `net/http` handlers for serving actions and agents over HTTP.
   * `middleware` and `middleware/exp`: Reusable generation middleware implementations.

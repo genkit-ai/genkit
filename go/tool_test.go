@@ -29,48 +29,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestIsToolInterruptError(t *testing.T) {
-	meta := map[string]any{"step": 3}
-	inner := &base.ToolInterruptError{Data: meta}
-	for _, tc := range []struct {
-		name     string
-		err      error
-		wantOK   bool
-		wantMeta map[string]any
-	}{
-		{"direct", inner, true, meta},
-		{"wrapped", fmt.Errorf("context: %w", inner), true, meta},
-		{"regular error", errors.New("boom"), false, nil},
-		{"nil", nil, false, nil},
-	} {
-		ok, got := IsToolInterruptError(tc.err)
-		if ok != tc.wantOK {
-			t.Errorf("%s: ok = %v, want %v", tc.name, ok, tc.wantOK)
-		}
-		if diff := cmp.Diff(tc.wantMeta, got); diff != "" {
-			t.Errorf("%s: metadata mismatch (-want +got):\n%s", tc.name, diff)
-		}
-	}
-}
-
-func TestIsToolFailError(t *testing.T) {
-	marked := &base.ToolFailError{Err: errors.New("no such city")}
-	for _, tc := range []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"marked", marked, true},
-		{"wrapped by a hook", fmt.Errorf("attempt 3: %w", marked), true},
-		{"unmarked", errors.New("boom"), false},
-		{"nil", nil, false},
-	} {
-		if got := IsToolFailError(tc.err); got != tc.want {
-			t.Errorf("%s: IsToolFailError() = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
 // TestToolDefinition_OutputSchema pins what a tool advertises as its output,
 // to models and on its action (the Dev UI reads the action): the schema of
 // its output type, an explicit override when given, and nothing at all when
@@ -124,37 +82,6 @@ func TestToolDefinition_OutputSchema(t *testing.T) {
 			t.Errorf("RunRaw: %v", err)
 		}
 	})
-}
-
-// TestToolHintsMetadata pins that [ToolHints] set via [WithMetadata] under
-// [ToolHintsMetadataKey] reach [ToolDefinition.Metadata] both in-process and
-// after a JSON round trip.
-func TestToolHintsMetadata(t *testing.T) {
-	no := false
-	want := ToolHints{Idempotent: true, Destructive: &no}
-	tl := NewTool("put", "d",
-		func(ctx context.Context, _ struct{}) (string, error) { return "", nil },
-		WithMetadata(map[string]any{ToolHintsMetadataKey: want}))
-
-	got, ok := tl.Definition().Metadata[ToolHintsMetadataKey].(ToolHints)
-	if !ok {
-		t.Fatalf("Metadata[%q] = %T, want ToolHints", ToolHintsMetadataKey, tl.Definition().Metadata[ToolHintsMetadataKey])
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("ToolHints mismatch (-want +got):\n%s", diff)
-	}
-	b, err := json.Marshal(tl.Definition())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var def ToolDefinition
-	if err := json.Unmarshal(b, &def); err != nil {
-		t.Fatal(err)
-	}
-	wantMap := map[string]any{"idempotentHint": true, "destructiveHint": false}
-	if diff := cmp.Diff(wantMap, def.Metadata[ToolHintsMetadataKey]); diff != "" {
-		t.Errorf("Metadata[%q] after JSON mismatch (-want +got):\n%s", ToolHintsMetadataKey, diff)
-	}
 }
 
 // TestToolWithMetadata pins where a tool's own metadata appears: on its
@@ -392,10 +319,11 @@ func TestToolInterrupt(t *testing.T) {
 			t.Fatal("expected interrupt error, got nil")
 		}
 
-		isInterrupt, meta := IsToolInterruptError(err)
-		if !isInterrupt {
-			t.Errorf("IsToolInterruptError() = false, want true")
+		var ie *base.ToolInterruptError
+		if !errors.As(err, &ie) {
+			t.Fatalf("expected *base.ToolInterruptError, got %T", err)
 		}
+		meta, _ := ie.Data.(map[string]any)
 		if meta["step"] != "confirmation" {
 			t.Errorf("metadata[step] = %v, want %q", meta["step"], "confirmation")
 		}

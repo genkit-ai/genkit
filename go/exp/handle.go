@@ -26,6 +26,8 @@ import (
 	"time"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
@@ -59,7 +61,7 @@ type AgentHandle struct {
 	infoOnce  sync.Once
 	meta      *AgentMetadata
 	desc      string
-	src       genkit.AnyAction
+	src       action.Any
 	transport AgentTransport
 }
 
@@ -190,7 +192,7 @@ func cloneAgentMetadata(m *AgentMetadata) *AgentMetadata {
 // both is the same and the caller knows the name it asked for. Guard the
 // result, or call [AgentHandle.Run] and let its nil check report it.
 func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
-	run, ok := genkit.LookupAction(g, genkit.KeyFromName(genkit.ActionTypeAgent, name)).(genkit.AnyBidiAction)
+	run, ok := genkit.LookupAction(g, action.KeyFromName(action.TypeAgent, name)).(actionx.AnyBidiAction)
 	if !ok {
 		return nil
 	}
@@ -200,9 +202,9 @@ func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
 		transport: &actionTransport{
 			name:        name,
 			run:         run,
-			getSnapshot: genkit.LookupAction(g, genkit.KeyFromName(genkit.ActionTypeAgentSnapshot, name)),
-			wait:        genkit.LookupAction(g, genkit.KeyFromName(genkit.ActionTypeAgentWait, name)),
-			abort:       genkit.LookupAction(g, genkit.KeyFromName(genkit.ActionTypeAgentAbort, name)),
+			getSnapshot: genkit.LookupAction(g, action.KeyFromName(action.TypeAgentSnapshot, name)),
+			wait:        genkit.LookupAction(g, action.KeyFromName(action.TypeAgentWait, name)),
+			abort:       genkit.LookupAction(g, action.KeyFromName(action.TypeAgentAbort, name)),
 		},
 	}
 }
@@ -211,14 +213,14 @@ func LookupAgent(g *genkit.Genkit, name string) *AgentHandle {
 // name, for introspection. The list includes proxies for agents in other
 // services (see [DefineRemoteAgent]), which call those services with this
 // app's credentials.
-func ListAgents(g *genkit.Genkit) []genkit.AnyAction {
-	agents := []genkit.AnyAction{}
+func ListAgents(g *genkit.Genkit) []action.Any {
+	agents := []action.Any{}
 	for _, act := range genkit.ListActions(g) {
-		if act.Desc().Type == genkit.ActionTypeAgent {
+		if act.Desc().Type == action.TypeAgent {
 			agents = append(agents, act)
 		}
 	}
-	slices.SortFunc(agents, func(a, b genkit.AnyAction) int {
+	slices.SortFunc(agents, func(a, b action.Any) int {
 		return strings.Compare(a.Name(), b.Name())
 	})
 	return agents
@@ -263,7 +265,7 @@ func (a *Agent[State]) Handle() *AgentHandle {
 // refused background work it can do, and told why in terms that are not true.
 // Absent metadata is the honest answer, and callers already treat it as
 // "unknown" and fall back to asking the runtime.
-func agentMetadataOf(a genkit.AnyAction) *AgentMetadata {
+func agentMetadataOf(a action.Any) *AgentMetadata {
 	if a == nil {
 		return nil
 	}
@@ -614,10 +616,10 @@ func (h *AgentHandle) snapshotTransport(verb string) (SnapshotTransport, error) 
 // against [AgentHandle] match on status name, per [AgentTransport].
 type actionTransport struct {
 	name        string
-	run         genkit.AnyBidiAction
-	getSnapshot genkit.AnyAction
-	wait        genkit.AnyAction
-	abort       genkit.AnyAction
+	run         actionx.AnyBidiAction
+	getSnapshot action.Any
+	wait        action.Any
+	abort       action.Any
 	// deleteSession is set only for an in-process agent ([Agent.Handle]): no
 	// companion action exists for deletion on purpose, so a handle that
 	// reaches the agent through actions cannot delete a session.
@@ -636,7 +638,7 @@ func (t *actionTransport) Run(ctx context.Context, input *AgentInput, init *Agen
 			return nil, fmt.Errorf("agent %q: marshal init: %w", t.name, err)
 		}
 	}
-	res, err := t.run.RunBidiJSON(ctx, inputJSON, cb, &genkit.BidiJSONOptions{Init: initJSON})
+	res, err := t.run.RunBidiJSON(ctx, inputJSON, cb, &actionx.BidiJSONOptions{Init: initJSON})
 	if err != nil {
 		return nil, err
 	}
@@ -659,7 +661,7 @@ func (t *actionTransport) WaitForSnapshot(ctx context.Context, req *GetSnapshotR
 // answer a [GetSnapshotRequest] with a [SessionSnapshot], and decodes the
 // result. verb names what the caller wanted to do with the snapshot, for the
 // message reporting an agent that keeps none.
-func (t *actionTransport) snapshotVia(ctx context.Context, act genkit.AnyAction, verb string, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
+func (t *actionTransport) snapshotVia(ctx context.Context, act action.Any, verb string, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 	if act == nil {
 		// State what is known. A transport built by name binds each companion
 		// by its own registry lookup, so a missing one means only that the
@@ -701,7 +703,7 @@ func (t *actionTransport) DeleteSession(ctx context.Context, sessionID string) (
 // decodes the result into Resp. what names the exchange in the marshal and
 // unmarshal errors; a dispatch error is returned as is, so its status stays
 // matchable.
-func callJSON[Resp any](ctx context.Context, agentName string, act genkit.AnyAction, what string, req any) (*Resp, error) {
+func callJSON[Resp any](ctx context.Context, agentName string, act action.Any, what string, req any) (*Resp, error) {
 	reqJSON, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("agent %q: marshal %s request: %w", agentName, what, err)

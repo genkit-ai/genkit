@@ -32,9 +32,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/genkit-ai/genkit-go/v2/schema"
-
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
+	"github.com/genkit-ai/genkit-go/v2/schema"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"github.com/google/dotprompt/go/dotprompt"
 	"github.com/invopop/jsonschema"
@@ -43,7 +43,7 @@ import (
 // AnyPrompt is the type-erased view of a [Prompt]. Every [TextPrompt] and
 // [DataPrompt] satisfies it, regardless of its input and output types.
 type AnyPrompt interface {
-	AnyAction
+	action.Any
 	prompt()
 }
 
@@ -57,8 +57,8 @@ type AnyPrompt interface {
 // *TextPrompt[any] that [LookupPrompt] returns, accepts any input value.
 type Prompt[In, Out, Stream any] struct {
 	regBinder
-	action *Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
-	opts   promptOptions                                  // what the prompt was defined with
+	action *action.Action[any, *GenerateActionOptions, struct{}] // named, not embedded; see Model
+	opts   promptOptions                                         // what the prompt was defined with
 	g      *Genkit
 }
 
@@ -66,11 +66,11 @@ func (*Prompt[In, Out, Stream]) prompt() {}
 
 var _ AnyPrompt = (*Prompt[any, any, any])(nil)
 
-// newPromptHandle returns a Prompt over action, which may be nil until
+// newPromptHandle returns a Prompt over act, which may be nil until
 // definePrompt sets it, resolving through r. Registering the prompt registers
-// action.
-func newPromptHandle[In, Out, Stream any](action *Action[any, *GenerateActionOptions, struct{}], g *Genkit) *Prompt[In, Out, Stream] {
-	p := &Prompt[In, Out, Stream]{action: action, g: g}
+// act.
+func newPromptHandle[In, Out, Stream any](act *action.Action[any, *GenerateActionOptions, struct{}], g *Genkit) *Prompt[In, Out, Stream] {
+	p := &Prompt[In, Out, Stream]{action: act, g: g}
 	p.regBinder = base.NewRegisterBinder(p, func(reg any) { registerAction(reg.(*Genkit), p.action) })
 	return p
 }
@@ -86,7 +86,7 @@ type TextPrompt[In any] = Prompt[In, string, *ModelResponseChunk]
 type DataPrompt[In, Out any] = Prompt[In, Out, Out]
 
 // DefinePrompt defines a prompt with input type In and text output, registers
-// it on g as an [Action] of type [ActionTypeExecutablePrompt], and returns a
+// it on g as an [action.Action] of type [action.TypeExecutablePrompt], and returns a
 // [TextPrompt]. The input schema is inferred from In unless an input schema
 // option is given; an interface type such as any leaves the input untyped.
 // Use [DefineDataPrompt] for structured output instead.
@@ -235,7 +235,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
-	metadata["type"] = ActionTypeExecutablePrompt
+	metadata["type"] = action.TypeExecutablePrompt
 
 	baseName, variant := splitVariant(name)
 
@@ -271,7 +271,7 @@ func definePrompt[In, Out, Stream any](ctor string, g *Genkit, name string, opts
 		metadata["prompt"] = promptMetadata
 	}
 
-	a := NewAction(ActionTypeExecutablePrompt, name, &ActionOptions{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
+	a := action.New(action.TypeExecutablePrompt, name, &action.Options{Description: p.opts.Description, Metadata: metadata, InputSchema: p.opts.InputSchema}, p.buildRequest)
 	registerAction(g, a)
 	p.action = a
 	if slices.ContainsFunc(p.opts.Tools, func(t ToolArg) bool { _, named := t.(ToolName); return !named }) {
@@ -359,18 +359,18 @@ type promptFallback struct {
 // alone, "main", when no other prompt has that name. That fallback logs a
 // warning and goes away in the next major version.
 func LookupPrompt(g *Genkit, name string) *TextPrompt[any] {
-	action := lookupPromptAction(g, name)
-	if action == nil {
+	act := lookupPromptAction(g, name)
+	if act == nil {
 		return nil
 	}
-	return newPromptHandle[any, string, *ModelResponseChunk](action, g)
+	return newPromptHandle[any, string, *ModelResponseChunk](act, g)
 }
 
 // lookupPromptAction resolves the action of the prompt named name, with the
 // file-name fallback [LookupPrompt] describes, or returns nil.
-func lookupPromptAction(g *Genkit, name string) *Action[any, *GenerateActionOptions, struct{}] {
-	action := resolveActionFor[any, *GenerateActionOptions, struct{}](g, ActionTypeExecutablePrompt, name)
-	if action == nil {
+func lookupPromptAction(g *Genkit, name string) *action.Action[any, *GenerateActionOptions, struct{}] {
+	act := resolveActionFor[any, *GenerateActionOptions, struct{}](g, action.TypeExecutablePrompt, name)
+	if act == nil {
 		f, ok := g.reg.lookupValue(promptFallbackPrefix + name).(*promptFallback)
 		if !ok {
 			return nil
@@ -378,11 +378,11 @@ func lookupPromptAction(g *Genkit, name string) *Action[any, *GenerateActionOpti
 		f.warn.Do(func() {
 			slog.Warn("prompt looked up by its file name; use its full name, the file-name fallback is removed in the next major version", "name", name, "prompt", f.name)
 		})
-		if action = resolveActionFor[any, *GenerateActionOptions, struct{}](g, ActionTypeExecutablePrompt, f.name); action == nil {
+		if act = resolveActionFor[any, *GenerateActionOptions, struct{}](g, action.TypeExecutablePrompt, f.name); act == nil {
 			return nil
 		}
 	}
-	return action
+	return act
 }
 
 // LookupDataPrompt looks up a prompt by name, as [LookupPrompt] does, and gives
@@ -391,11 +391,11 @@ func lookupPromptAction(g *Genkit, name string) *Action[any, *GenerateActionOpti
 // the prompt declares; the input is validated when the prompt runs.
 // It returns nil if the prompt was not defined.
 func LookupDataPrompt[In, Out any](g *Genkit, name string) *DataPrompt[In, Out] {
-	action := lookupPromptAction(g, name)
-	if action == nil {
+	act := lookupPromptAction(g, name)
+	if act == nil {
 		return nil
 	}
-	return newPromptHandle[In, Out, Out](action, g)
+	return newPromptHandle[In, Out, Out](act, g)
 }
 
 // Execute renders the prompt with input and sends the result to the model the
@@ -742,12 +742,12 @@ func (p *Prompt[In, Out, Stream]) Name() string {
 // RunJSON renders the prompt from JSON-encoded input and returns the
 // JSON-encoded [GenerateActionOptions]. The framework calls it to serve the
 // prompt; application code calls [Prompt.Execute] or [Prompt.Render].
-func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (RunResult, error) {
+func (p *Prompt[In, Out, Stream]) RunJSON(ctx context.Context, input json.RawMessage, cb func(context.Context, json.RawMessage) error) (action.RunResult, error) {
 	return p.action.RunJSON(ctx, input, cb)
 }
 
 // Desc returns a descriptor of the prompt with resolved schema references.
-func (p *Prompt[In, Out, Stream]) Desc() ActionDesc {
+func (p *Prompt[In, Out, Stream]) Desc() action.Desc {
 	desc := p.action.Desc()
 	descMeta := maps.Clone(desc.Metadata)
 	if promptMeta, ok := descMeta["prompt"].(map[string]any); ok {
@@ -1121,7 +1121,7 @@ func renderPrompt(ctx context.Context, opts promptOptions, templateText string, 
 func renderDotpromptToMessages(ctx context.Context, promptFn dotprompt.PromptFunction, input map[string]any, history []*Message, additionalMetadata *dotprompt.PromptMetadata) ([]*Message, error) {
 	// Prepare the context for rendering
 	templateContext := map[string]any{}
-	maps.Copy(templateContext, actionContextTemplateValues(ctx))
+	maps.Copy(templateContext, base.ActionContextTemplateValues(ctx))
 
 	// Inject session state if available (accessible via {{@state.field}} in templates)
 	if state := base.PromptStateFromContext(ctx); state != nil {
@@ -1422,7 +1422,7 @@ func LoadPromptFromSource(g *Genkit, source, name, namespace string) (*TextPromp
 		promptMetadata["variant"] = variant
 	}
 	promptOptMetadata["prompt"] = promptMetadata
-	promptOptMetadata["type"] = ActionTypeExecutablePrompt
+	promptOptMetadata["type"] = action.TypeExecutablePrompt
 
 	opts := &promptOptions{
 		commonGenOptions: commonGenOptions{

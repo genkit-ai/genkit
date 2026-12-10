@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"google.golang.org/genai"
 )
 
@@ -69,14 +70,14 @@ func isDecisionModel(name string) bool {
 }
 
 // ActionType returns the appropriate API action type for this model type.
-func (mt ModelType) ActionType() genkit.ActionType {
+func (mt ModelType) ActionType() action.Type {
 	switch mt {
 	case ModelTypeVeo:
-		return genkit.ActionTypeBackgroundModel
+		return action.TypeBackgroundModel
 	case ModelTypeEmbedder:
-		return genkit.ActionTypeEmbedder
+		return action.TypeEmbedder
 	default:
-		return genkit.ActionTypeModel
+		return action.TypeModel
 	}
 }
 

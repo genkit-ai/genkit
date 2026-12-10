@@ -31,6 +31,7 @@ package tool
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
@@ -86,7 +87,7 @@ func Interrupt(ctx context.Context, data any) error {
 // Use it for errors the model can act on, such as invalid input or a missing
 // record. A WrapTool hook may also return it. To return every error of a
 // tool you do not own to the model, use the SoftToolErrors middleware in
-// middleware instead. [genkit.IsToolFailError] reports whether an error
+// middleware instead. [IsFailError] reports whether an error
 // was made with Fail.
 //
 // ctx is the context the tool function or hook received, as for [Interrupt].
@@ -215,4 +216,59 @@ func ResumeData[T any](ctx context.Context) (T, bool) {
 // not record which stage raised it, whose answer every stage reads instead.
 func Released(ctx context.Context) bool {
 	return base.ToolReleasedKey.FromContext(ctx)
+}
+
+// IsInterruptError reports whether err is an interrupt raised by a tool call
+// (see [Interrupt]) and returns the interrupt data as a map, nil for a bare
+// interrupt. It is for code that runs a tool outside of [genkit.Generate],
+// such as middleware; inside the loop, interrupts surface through
+// [genkit.ModelResponse.Interrupts].
+func IsInterruptError(err error) (bool, map[string]any) {
+	var ie *base.ToolInterruptError
+	if !errors.As(err, &ie) {
+		return false, nil
+	}
+	// Interrupt normalized the payload when it raised the interrupt;
+	// the conversion here covers an error built with a struct directly.
+	m, _ := base.ObjectPayload(ie.Data, "interrupt data")
+	return true, m
+}
+
+// IsFailError reports whether err, or any error it wraps, was made with
+// [Fail]: an error the loop returns to the model as the tool's response
+// instead of failing the generation. Use it to check in a test that a tool
+// returns its error to the model.
+func IsFailError(err error) bool {
+	var fail *base.ToolFailError
+	return errors.As(err, &fail)
+}
+
+// HintsMetadataKey is the key in a tool's metadata (set with
+// [genkit.WithMetadata] and read from [genkit.ToolDefinition.Metadata]) that
+// holds the tool's [Hints].
+const HintsMetadataKey = "hints"
+
+// Hints describe how a tool acts on the world, as MCP tool annotations do,
+// with the same JSON names. Attach them to a tool with [genkit.WithMetadata]
+// under [HintsMetadataKey], and read them from
+// [genkit.ToolDefinition.Metadata]. They are hints, not guarantees: the code
+// that reads them decides what to trust them for. A tool's own hints are what
+// its author declared; the MCP plugin sets the hints of a server's tools only
+// when told to trust them.
+//
+// A false or nil field is the cautious answer: a tool with no hints may change
+// things, may not be safe to call twice, and may destroy data.
+type Hints struct {
+	// ReadOnly reports that the tool does not change its environment.
+	ReadOnly bool `json:"readOnlyHint,omitempty"`
+	// Idempotent reports that calling the tool again with the same input
+	// has no further effect. It matters only when ReadOnly is false.
+	Idempotent bool `json:"idempotentHint,omitempty"`
+	// Destructive reports whether the tool may delete or overwrite data,
+	// rather than only add to it; nil is unknown, which MCP treats as true.
+	// It matters only when ReadOnly is false.
+	Destructive *bool `json:"destructiveHint,omitempty"`
+	// OpenWorld reports whether the tool reaches systems outside the app,
+	// such as the web; nil is unknown, which MCP treats as true.
+	OpenWorld *bool `json:"openWorldHint,omitempty"`
 }

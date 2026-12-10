@@ -34,6 +34,8 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
+	actionx "github.com/genkit-ai/genkit-go/v2/action/exp"
 	"github.com/genkit-ai/genkit-go/v2/internal/wire"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
@@ -598,22 +600,22 @@ func (h *AgentHandle) register(g *genkit.Genkit) {
 	if d := h.Description(); d != "" {
 		metadata["description"] = d
 	}
-	genkit.RegisterAction(g, genkit.NewBidiAction(genkit.ActionTypeAgent, h.name,
-		&genkit.BidiActionOptions{Metadata: metadata}, h.forwardTurns))
+	genkit.RegisterAction(g, actionx.NewBidiAction(action.TypeAgent, h.name,
+		&actionx.BidiActionOptions{Metadata: metadata}, h.forwardTurns))
 
 	st, ok := h.transport.(SnapshotTransport)
 	if !ok {
 		return
 	}
 	if meta == nil || meta.StateManagement == AgentStateManagementServer {
-		genkit.RegisterAction(g, genkit.NewAction(genkit.ActionTypeAgentSnapshot, h.name, nil,
+		genkit.RegisterAction(g, action.New(action.TypeAgentSnapshot, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkGetSnapshotRequest(req); err != nil {
 					return nil, err
 				}
 				return st.GetSnapshot(ctx, req)
 			}))
-		genkit.RegisterAction(g, genkit.NewAction(genkit.ActionTypeAgentWait, h.name, nil,
+		genkit.RegisterAction(g, action.New(action.TypeAgentWait, h.name, nil,
 			func(ctx context.Context, req *GetSnapshotRequest) (*SessionSnapshot[json.RawMessage], error) {
 				if err := checkWaitRequest(req); err != nil {
 					return nil, err
@@ -622,7 +624,7 @@ func (h *AgentHandle) register(g *genkit.Genkit) {
 			}))
 	}
 	if meta == nil || meta.Abortable {
-		genkit.RegisterAction(g, genkit.NewAction(genkit.ActionTypeAgentAbort, h.name, nil,
+		genkit.RegisterAction(g, action.New(action.TypeAgentAbort, h.name, nil,
 			func(ctx context.Context, req *AgentAbortRequest) (*AgentAbortResponse, error) {
 				if err := checkAbortRequest(req); err != nil {
 					return nil, err

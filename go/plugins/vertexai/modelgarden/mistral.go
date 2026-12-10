@@ -25,6 +25,7 @@ import (
 
 	"github.com/genkit-ai/genkit-go/plugins/compat_oai"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -62,7 +63,7 @@ func (m *Mistral) Name() string { return mistralPluginName }
 
 // Init initializes the Vertex AI Model Garden Mistral plugin and registers
 // all known Mistral/Codestral MaaS models.
-func (m *Mistral) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (m *Mistral) Init(ctx context.Context) ([]action.Any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.initted {
@@ -120,7 +121,7 @@ func (m *Mistral) Init(ctx context.Context) ([]genkit.AnyAction, error) {
 // same registered model.
 func MistralModel(g *genkit.Genkit, id string) *genkit.Model {
 	id = strings.TrimPrefix(id, mistralPublisher+"/")
-	return genkit.LookupModel(g, genkit.NewName(provider, id))
+	return genkit.LookupModel(g, action.NewName(provider, id))
 }
 
 // DefineModel adds a Mistral model to the registry. The optional

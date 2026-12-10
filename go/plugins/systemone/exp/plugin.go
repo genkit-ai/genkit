@@ -31,6 +31,7 @@ import (
 
 	systemone "github.com/genkit-ai/genkit-go/plugins/systemone/internal"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // listingTimeout bounds a model listing, which serves the Dev UI and must
@@ -140,7 +141,7 @@ type SystemOne struct {
 	// listed is the last list of actions, listErr the error of the listing
 	// that produced it, and listedUntil when it goes stale.
 	listMu      sync.Mutex
-	listed      []genkit.ActionDesc
+	listed      []action.Desc
 	listErr     error
 	listedUntil time.Time
 }
@@ -211,7 +212,7 @@ func (s *SystemOne) Name() string { return s.provider() }
 // for a server that requires one, since every request would fail, and when
 // Models names one model twice. No actions are registered up front:
 // models resolve by name.
-func (s *SystemOne) Init(ctx context.Context) ([]genkit.AnyAction, error) {
+func (s *SystemOne) Init(ctx context.Context) ([]action.Any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Provider == "" {
@@ -315,7 +316,7 @@ func rooted(path string) string {
 // the Dev UI still shows them while offline. A listing is kept for a few minutes, and a
 // failed one is not tried again for a minute, so the Dev UI does not wait
 // on the server each time it lists actions.
-func (s *SystemOne) ListActions(ctx context.Context) ([]genkit.ActionDesc, error) {
+func (s *SystemOne) ListActions(ctx context.Context) ([]action.Desc, error) {
 	c := s.initialized()
 	if c == nil {
 		return nil, nil
@@ -329,7 +330,7 @@ func (s *SystemOne) ListActions(ctx context.Context) ([]genkit.ActionDesc, error
 	ids := append(slices.Collect(maps.Keys(s.models)), listed...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	actions := make([]genkit.ActionDesc, 0, len(ids))
+	actions := make([]action.Desc, 0, len(ids))
 	for _, id := range ids {
 		actions = append(actions, s.newModel(c, id).Desc())
 	}
@@ -362,8 +363,8 @@ func (s *SystemOne) listing(ctx context.Context, c *systemone.Client) ([]string,
 // ResolveAction implements [genkit.DynamicPlugin]. Models are the only action
 // type served. The ID is forwarded as given; whether it exists is for the
 // server to say when the first request is made.
-func (s *SystemOne) ResolveAction(atype genkit.ActionType, id string) genkit.AnyAction {
-	if atype != genkit.ActionTypeModel {
+func (s *SystemOne) ResolveAction(atype action.Type, id string) action.Any {
+	if atype != action.TypeModel {
 		return nil
 	}
 	c := s.initialized()
@@ -382,7 +383,7 @@ func (s *SystemOne) ResolveAction(atype genkit.ActionType, id string) genkit.Any
 // the full name is the usual way to pick the model.
 func (s *SystemOne) ModelRef(id string, config *Config) genkit.ModelRef {
 	provider := s.provider()
-	name := genkit.NewName(provider, trimProvider(provider, id))
+	name := action.NewName(provider, trimProvider(provider, id))
 	if config == nil {
 		return genkit.NewModelRef(name, nil)
 	}
@@ -419,7 +420,7 @@ func (s *SystemOne) newModel(c *systemone.Client, id string) *genkit.Model {
 	// model it serves; the server refuses them for a model that cannot
 	// read them.
 	caps := c.Endpoint.Capabilities()
-	return systemone.NewModel(c, genkit.NewName(c.Endpoint.Name, id), id, systemone.Spec{Label: label, Reads: systemone.Reads{
+	return systemone.NewModel(c, action.NewName(c.Endpoint.Name, id), id, systemone.Spec{Label: label, Reads: systemone.Reads{
 		Images:    reads(s.media[0], spec.Images),
 		Audio:     reads(s.media[1], spec.Audio),
 		Video:     reads(s.media[2], spec.Video),

@@ -195,10 +195,10 @@ func TestUntypedContentFnStillCompiles(t *testing.T) {
 	r := newTestRegistry(t)
 	m := defineFakeModel(t, r, fakeModelConfig{name: "test/echoUntyped"})
 
-	var systemFn PromptFn = func(ctx context.Context, input any) (string, error) {
+	var systemFn promptFn = func(ctx context.Context, input any) (string, error) {
 		return "system", nil
 	}
-	var messagesFn MessagesFn = func(ctx context.Context, input any) ([]*Message, error) {
+	var messagesFn messagesFn = func(ctx context.Context, input any) ([]*Message, error) {
 		return []*Message{NewModelTextMessage("history")}, nil
 	}
 
@@ -617,7 +617,7 @@ func TestDocsFnSkippedOnExecuteOverride(t *testing.T) {
 // whole conversation, so nothing else has a position relative to it.
 func TestConversationMergeSemantics(t *testing.T) {
 	msg := func(text string) *Message { return NewUserTextMessage(text) }
-	collect := func(fn MessagesFn) []string {
+	collect := func(fn messagesFn) []string {
 		t.Helper()
 		if fn == nil {
 			return nil

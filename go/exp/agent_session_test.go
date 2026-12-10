@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"strings"
 	"testing"
@@ -333,7 +334,7 @@ func TestAgent_SnapshotsComeAfterTheirParent(t *testing.T) {
 func getSnapshotViaAction[State any](t *testing.T, reg *genkit.Genkit, agentName, snapshotID string) *SessionSnapshot[State] {
 	t.Helper()
 	action := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[State], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, agentName)
+		reg, action.TypeAgentSnapshot, agentName)
 	if action == nil {
 		t.Fatalf("getSnapshot action not registered for %q", agentName)
 	}
@@ -484,7 +485,7 @@ func TestAgent_GetSnapshotAction_ReturnsTransformedState(t *testing.T) {
 	// Transform is action-layer behavior: invoke the registered action
 	// directly the way a non-Go client would.
 	action := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, "transformedFlow")
+		reg, action.TypeAgentSnapshot, "transformedFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -667,7 +668,7 @@ func TestAgent_GetSnapshotAction_ReturnsFinishReason(t *testing.T) {
 	}
 
 	action := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, "finishReasonActionFlow")
+		reg, action.TypeAgentSnapshot, "finishReasonActionFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -701,7 +702,7 @@ func TestAgent_GetSnapshotAction_BySessionID(t *testing.T) {
 	}
 
 	action := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, "getBySessionFlow")
+		reg, action.TypeAgentSnapshot, "getBySessionFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -799,17 +800,17 @@ func TestAgent_GetSnapshotAction_NoStore(t *testing.T) {
 	)
 
 	getAction := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, "noStoreFlow")
+		reg, action.TypeAgentSnapshot, "noStoreFlow")
 	if getAction != nil {
 		t.Error("getSnapshot action should NOT be registered without a store")
 	}
 	waitAction := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentWait, "noStoreFlow")
+		reg, action.TypeAgentWait, "noStoreFlow")
 	if waitAction != nil {
 		t.Error("waitForSnapshot action should NOT be registered without a store")
 	}
 	abortAction := resolveTestAction[*AgentAbortRequest, *AgentAbortResponse, struct{}](
-		reg, genkit.ActionTypeAgentAbort, "noStoreFlow")
+		reg, action.TypeAgentAbort, "noStoreFlow")
 	if abortAction != nil {
 		t.Error("abort action should NOT be registered without a store")
 	}
@@ -1110,7 +1111,7 @@ func TestAgent_StateTransform_ErrorFailsSnapshotReadClosed(t *testing.T) {
 
 	// The getSnapshot companion action fails the same way for non-Go clients.
 	action := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, "snapXformErr")
+		reg, action.TypeAgentSnapshot, "snapXformErr")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}
@@ -2006,7 +2007,7 @@ func TestAgent_GetSnapshotAction_ReturnsSessionID(t *testing.T) {
 	}
 
 	action := resolveTestAction[*GetSnapshotRequest, *SessionSnapshot[testState], struct{}](
-		reg, genkit.ActionTypeAgentSnapshot, "sessionActionFlow")
+		reg, action.TypeAgentSnapshot, "sessionActionFlow")
 	if action == nil {
 		t.Fatal("getSnapshot action not registered")
 	}

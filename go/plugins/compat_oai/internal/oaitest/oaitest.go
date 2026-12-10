@@ -31,6 +31,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 )
 
@@ -306,7 +307,7 @@ func RunContract(t *testing.T, c Contract) {
 				t.Fatalf("ListActions() error = %v", err)
 			}
 			wantName := c.Provider + "/" + c.DynamicModel
-			var listed *genkit.ActionDesc
+			var listed *action.Desc
 			for i := range descs {
 				if descs[i].Name == wantName {
 					listed = &descs[i]

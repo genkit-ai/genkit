@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"log/slog"
 	"slices"
 	"sync"
@@ -897,7 +898,7 @@ func TestWrapToolShortCircuitEmitsToolSpan(t *testing.T) {
 			}
 			span := toolSpans[0]
 			assertSpanAttr(t, span, "genkit:type", "action")
-			assertSpanAttr(t, span, "genkit:metadata:subtype", string(ActionTypeToolV2))
+			assertSpanAttr(t, span, "genkit:metadata:subtype", string(action.TypeToolV2))
 			assertSpanAttr(t, span, "genkit:state", tt.wantState)
 			assertSpanAttr(t, span, "genkit:input", `{"value":"x"}`)
 		})
@@ -968,7 +969,7 @@ func TestWrapToolPassThroughEmitsSingleToolSpan(t *testing.T) {
 			// The short-circuit span is meant to be indistinguishable from
 			// this one, so pin them to the same shape from both sides.
 			assertSpanAttr(t, toolSpans[0], "genkit:type", "action")
-			assertSpanAttr(t, toolSpans[0], "genkit:metadata:subtype", string(ActionTypeToolV2))
+			assertSpanAttr(t, toolSpans[0], "genkit:metadata:subtype", string(action.TypeToolV2))
 		})
 	}
 }

@@ -207,32 +207,32 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 	return nil, tool.Interrupt(ctx, interrupt)
 }
 
-// toolHints reads [genkit.ToolHints] from def.Metadata[genkit.ToolHintsMetadataKey],
+// toolHints reads [tool.Hints] from def.Metadata[tool.HintsMetadataKey],
 // handling both in-process Go values and JSON-decoded maps.
-func toolHints(def *genkit.ToolDefinition) genkit.ToolHints {
+func toolHints(def *genkit.ToolDefinition) tool.Hints {
 	if def == nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
-	raw, ok := def.Metadata[genkit.ToolHintsMetadataKey]
+	raw, ok := def.Metadata[tool.HintsMetadataKey]
 	if !ok || raw == nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
 	switch h := raw.(type) {
-	case genkit.ToolHints:
+	case tool.Hints:
 		return h
-	case *genkit.ToolHints:
+	case *tool.Hints:
 		if h != nil {
 			return *h
 		}
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
-	var h genkit.ToolHints
+	var h tool.Hints
 	if err := json.Unmarshal(b, &h); err != nil {
-		return genkit.ToolHints{}
+		return tool.Hints{}
 	}
 	return h
 }

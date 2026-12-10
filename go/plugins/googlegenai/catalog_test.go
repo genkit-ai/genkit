@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 )
 
 // useFakeADC points Application Default Credentials at a throwaway file.
@@ -55,7 +56,7 @@ func useFakeADC(t *testing.T) {
 
 // modelLabel reads the label an action advertises, which is where a caller's
 // entry shows up once the plugin has described the model.
-func modelLabel(t *testing.T, a genkit.AnyAction) string {
+func modelLabel(t *testing.T, a action.Any) string {
 	t.Helper()
 	model, ok := a.Desc().Metadata["model"].(map[string]any)
 	if !ok {

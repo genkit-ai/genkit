@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/internal/base"
 	"github.com/genkit-ai/genkit-go/v2/logger"
 	"github.com/genkit-ai/genkit-go/v2/schema"
@@ -679,7 +680,7 @@ func typedConfigFn[Req, Resp, Config any](
 // actionMetadata builds an action descriptor's metadata: the caller's maps are
 // merged in order, then the built-in entries and the action type are stamped
 // over them so they cannot be corrupted. Registry discovery depends on those.
-func actionMetadata(atype ActionType, builtin map[string]any, callerMetadata ...map[string]any) map[string]any {
+func actionMetadata(atype action.Type, builtin map[string]any, callerMetadata ...map[string]any) map[string]any {
 	size := len(builtin) + 1
 	for _, m := range callerMetadata {
 		size += len(m)

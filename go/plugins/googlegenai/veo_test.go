@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	genkit "github.com/genkit-ai/genkit-go/v2"
+	"github.com/genkit-ai/genkit-go/v2/action"
 	"github.com/genkit-ai/genkit-go/v2/status"
 	"google.golang.org/genai"
 )
@@ -431,7 +432,7 @@ func TestCheckVeoOperationStructure(t *testing.T) {
 	// This test verifies the function exists and has the correct signature
 	// In a real test environment, you would mock the genai.Client and its methods
 
-	ops := &genkit.Operation[*genkit.ModelResponse]{
+	ops := &action.Operation[*genkit.ModelResponse]{
 		ID:   "operations/test-123",
 		Done: false,
 	}
@@ -463,21 +464,21 @@ func TestResolveVeoActions(t *testing.T) {
 	}
 
 	const modelName = "veo-3.0-generate-001"
-	startKey := genkit.KeyFromName(genkit.ActionTypeBackgroundModel, genkit.NewName(googleAIProvider, modelName))
-	checkKey := genkit.KeyFromName(genkit.ActionTypeCheckOperation, genkit.NewName(googleAIProvider, modelName+"/check"))
-	cancelKey := genkit.KeyFromName(genkit.ActionTypeCancelOperation, genkit.NewName(googleAIProvider, modelName+"/cancel"))
+	startKey := action.KeyFromName(action.TypeBackgroundModel, action.NewName(googleAIProvider, modelName))
+	checkKey := action.KeyFromName(action.TypeCheckOperation, action.NewName(googleAIProvider, modelName+"/check"))
+	cancelKey := action.KeyFromName(action.TypeCancelOperation, action.NewName(googleAIProvider, modelName+"/cancel"))
 
 	// Resolving either key yields the background model bundle, and registering
 	// it makes both the start and check actions resolvable.
 	for _, tc := range []struct {
 		name  string
-		atype genkit.ActionType
+		atype action.Type
 		// id is what the registry hands the resolver: the bare model for the
 		// start action, the model plus its operation for the check companion.
 		id string
 	}{
-		{"resolved as background model", genkit.ActionTypeBackgroundModel, modelName},
-		{"resolved as check operation", genkit.ActionTypeCheckOperation, modelName + "/check"},
+		{"resolved as background model", action.TypeBackgroundModel, modelName},
+		{"resolved as check operation", action.TypeCheckOperation, modelName + "/check"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			action := resolveAction(client, catalog{provider: googleAIProvider}, tc.atype, tc.id)
@@ -505,7 +506,7 @@ func TestResolveVeoActions(t *testing.T) {
 	}
 
 	t.Run("start action carries model metadata", func(t *testing.T) {
-		action := resolveAction(client, catalog{provider: googleAIProvider}, genkit.ActionTypeBackgroundModel, modelName)
+		action := resolveAction(client, catalog{provider: googleAIProvider}, action.TypeBackgroundModel, modelName)
 		if action == nil {
 			t.Fatal("resolveAction returned nil")
 		}
@@ -518,8 +519,8 @@ func TestResolveVeoActions(t *testing.T) {
 
 	t.Run("non-veo models do not resolve as background models", func(t *testing.T) {
 		for _, id := range []string{"gemini-flash-latest", "gemini-flash-latest/check", "gemini-flash-latest/cancel"} {
-			for _, atype := range []genkit.ActionType{
-				genkit.ActionTypeBackgroundModel, genkit.ActionTypeCheckOperation, genkit.ActionTypeCancelOperation,
+			for _, atype := range []action.Type{
+				action.TypeBackgroundModel, action.TypeCheckOperation, action.TypeCancelOperation,
 			} {
 				if action := resolveAction(client, catalog{provider: googleAIProvider}, atype, id); action != nil {
 					t.Errorf("resolveAction(%s, %q) = %v, want nil", atype, id, action)
