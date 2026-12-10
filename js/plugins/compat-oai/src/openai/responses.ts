@@ -27,6 +27,8 @@ import { OPENAI_TRANSPORTS } from './transport.js';
  * - `store` defaults to `false`.
  * - `strict` maps to `text.format.strict` of an output schema.
  * - `timeout` (ms) is a request option of the OpenAI SDK call.
+ * - `tools` holds raw OpenAI built-in tools (`web_search`, `code_interpreter`,
+ *   ...), sent after the Genkit tools. Function tools are Genkit tools.
  * - `transport` selects the API; see the plugin README.
  *
  * Undeclared keys are sent to the API as they are.
@@ -34,6 +36,7 @@ import { OPENAI_TRANSPORTS } from './transport.js';
 export const OpenAIResponsesConfigSchema = ResponsesCommonConfigSchema.extend({
   ...OPENAI_SHARED_CONFIG_SHAPE,
   timeout: z.number().int().positive().optional(),
+  tools: z.array(z.object({ type: z.string() }).passthrough()).optional(),
   transport: z.enum(OPENAI_TRANSPORTS).optional(),
 }).passthrough();
 
