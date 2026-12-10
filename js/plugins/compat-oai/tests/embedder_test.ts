@@ -14,14 +14,14 @@
  * limitations under the License.
  */
 
-import { describe, expect, it, jest } from '@jest/globals';
 import 'genkit';
 import OpenAI from 'openai';
+import { describe, expect, it, vi } from 'vitest';
 import { defineCompatOpenAIEmbedder } from '../src/embedder';
 
 describe('defineCompatOpenAIEmbedder', () => {
   it('embeds when the request has no options', async () => {
-    const create = jest.fn(async () => ({ data: [{ embedding: [1, 2] }] }));
+    const create = vi.fn(async () => ({ data: [{ embedding: [1, 2] }] }));
     const client = { embeddings: { create } } as unknown as OpenAI;
     const embedder = defineCompatOpenAIEmbedder({ name: 'test', client });
 

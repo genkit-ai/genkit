@@ -18,6 +18,7 @@ import * as assert from 'assert';
 import { z } from 'genkit';
 import { logger } from 'genkit/logging';
 import { GenerateRequest, ModelReference } from 'genkit/model';
+import { toJsonSchema } from 'genkit/schema';
 import { GoogleAuth } from 'google-auth-library';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as sinon from 'sinon';
@@ -172,6 +173,31 @@ describe('Vertex AI Gemini', () => {
     it('treats nano-banana models as image models', () => {
       const modelRef = model('gemini-nano-banana-2.1');
       assert.strictEqual(modelRef.configSchema, GeminiImageConfigSchema);
+    });
+
+    it('names a known model under the given namespace, keeping its schema and info', () => {
+      const known = model('gemini-3-pro-image-preview');
+      const ref = model('gemini-3-pro-image-preview', {}, 'googlegenai');
+      assert.strictEqual(ref.name, 'googlegenai/gemini-3-pro-image-preview');
+      assert.strictEqual(ref.configSchema, GeminiImageConfigSchema);
+      assert.deepStrictEqual(ref.info, known.info);
+    });
+
+    it('names an unknown model under the given namespace', () => {
+      const ref = model('gemini-new-model', { temperature: 1 }, 'googlegenai');
+      assert.strictEqual(ref.name, 'googlegenai/gemini-new-model');
+      assert.strictEqual(ref.configSchema, GeminiConfigSchema);
+      assert.deepStrictEqual(ref.config, { temperature: 1 });
+    });
+
+    it('defines the action under the given namespace', () => {
+      const action = defineModel(
+        'gemini-2.5-flash',
+        defaultRegionalClientOptions,
+        undefined,
+        'googlegenai'
+      );
+      assert.strictEqual(action.__action.name, 'googlegenai/gemini-2.5-flash');
     });
 
     it('keeps hidden models resolvable but out of the known lists', () => {
@@ -619,8 +645,11 @@ describe('Vertex AI Gemini', () => {
             {
               name: 'myFunc',
               description: 'Does something',
-              inputSchema: z.object({ foo: z.string() }),
-              outputSchema: z.string(),
+              // Requests carry JSON schemas (zod instances fail RequestSchema).
+              inputSchema: toJsonSchema({
+                schema: z.object({ foo: z.string() }),
+              }),
+              outputSchema: toJsonSchema({ schema: z.string() }),
             },
           ],
           config: {},
@@ -1068,16 +1097,36 @@ describe('Vertex AI Gemini', () => {
         });
       }
 
+      it('accepts thinkingLevel XHIGH and sends it as xhigh', async () => {
+        mockFetchResponse(interactionResponse);
+        const model = defineModel('gemini-4-hydrogen', clientOptions);
+        await model.run({
+          ...minimalRequest,
+          config: GeminiConfigSchema.parse({
+            thinkingConfig: { thinkingLevel: 'XHIGH' },
+          }),
+        });
+        assert.strictEqual(
+          fetchStub.lastCall.args[0],
+          getExpectedInteractionsUrl()
+        );
+        assert.strictEqual(
+          lastRequestBody().generation_config?.thinking_level,
+          'xhigh'
+        );
+      });
+
       it('sends Omni video format and config to the Interactions API', async () => {
         mockFetchResponse(interactionResponse);
-        const model = defineModel(
-          'gemini-omni-1.1-flash-preview',
-          clientOptions
-        );
+        const model = defineModel('gemini-omni-1.2-flash', clientOptions);
         await model.run({
           ...minimalRequest,
           config: {
-            videoFormat: { aspectRatio: '9:16', resolution: '1080p' },
+            videoFormat: {
+              aspectRatio: '9:16',
+              resolution: '1080p',
+              duration: '8s',
+            },
             videoConfig: { task: 'text_to_video' },
           },
         });
@@ -1090,6 +1139,7 @@ describe('Vertex AI Gemini', () => {
           type: 'video',
           aspect_ratio: '9:16',
           resolution: '1080p',
+          duration: '8s',
         });
         assert.deepStrictEqual(body.generation_config, {
           video_config: { task: 'text_to_video' },
@@ -1202,8 +1252,53 @@ describe('Vertex AI Gemini', () => {
           max_output_tokens: 100,
           thinking_level: 'low',
           thinking_summaries: 'auto',
-          tool_choice: { allowed_tools: { mode: 'any' } },
+          tool_choice: 'any',
         });
+      });
+
+      // The platform rejects {allowed_tools: {mode: 'none' | 'auto'}} with a
+      // 400, as the Gemini API does: plain modes are sent as strings.
+      it('sends toolChoice none as a plain string', async () => {
+        mockFetchResponse(interactionResponse);
+        const model = defineModel(interactionsModel, clientOptions);
+        await model.run({ ...minimalRequest, toolChoice: 'none' });
+        assert.strictEqual(
+          lastRequestBody().generation_config.tool_choice,
+          'none'
+        );
+      });
+
+      it('drops allowedFunctionNames without ANY with a warning', async () => {
+        const warnStub = sinon.stub(logger, 'warn');
+        mockFetchResponse(interactionResponse);
+        // Its own model name: the warning is logged once per model and field.
+        const model = defineModel(
+          `gemini-allowed-names-${clientOptions.kind}`,
+          clientOptions
+        );
+        await model.run({
+          ...minimalRequest,
+          config: {
+            functionCallingConfig: {
+              mode: 'AUTO',
+              allowedFunctionNames: ['getWeather'],
+            },
+          },
+        });
+        assert.strictEqual(
+          lastRequestBody().generation_config.tool_choice,
+          'auto'
+        );
+        assert.ok(
+          warnStub
+            .getCalls()
+            .some((c) =>
+              String(c.args[0]).includes(
+                'functionCallingConfig.allowedFunctionNames is not supported'
+              )
+            ),
+          'expected a warning about allowedFunctionNames'
+        );
       });
 
       it('sends an empty schema for JSON output without a schema', async () => {
@@ -1474,6 +1569,55 @@ describe('Vertex AI Gemini', () => {
         assert.strictEqual(body.store, false);
         assert.strictEqual(body.previous_interaction_id, undefined);
         assert.strictEqual(body.input.length, 3);
+      });
+
+      it('gives tool requests and responses without a ref an ID', async () => {
+        // A history without refs (e.g. saved from a generateContent model) is
+        // rejected with a 400 when the IDs are empty (seen live).
+        mockFetchResponse(interactionResponse);
+        const model = defineModel(interactionsModel, clientOptions);
+        await model.run({
+          messages: [
+            { role: 'user', content: [{ text: 'Weather in Paris?' }] },
+            {
+              role: 'model',
+              content: [
+                { toolRequest: { name: 'getWeather', input: { city: 'P' } } },
+                {
+                  toolRequest: {
+                    name: 'getTime',
+                    ref: 'call_1',
+                    input: { city: 'P' },
+                  },
+                },
+              ],
+            },
+            {
+              role: 'tool',
+              content: [
+                { toolResponse: { name: 'getWeather', output: 'Sunny' } },
+                {
+                  toolResponse: { name: 'getTime', ref: 'call_1', output: '9' },
+                },
+              ],
+            },
+          ],
+        });
+
+        const ids = lastRequestBody().input.flatMap(
+          (step: { type: string; id?: string; call_id?: string }) =>
+            step.type === 'function_call'
+              ? [step.id]
+              : step.type === 'function_result'
+                ? [step.call_id]
+                : []
+        );
+        assert.deepStrictEqual(ids, [
+          'genkit-auto-id-0',
+          'call_1',
+          'genkit-auto-id-0',
+          'call_1',
+        ]);
       });
 
       it('lets a request store: true override the plugin-level store: false', async () => {

@@ -15,8 +15,8 @@
  */
 
 import { record } from '@genkit-ai/tools-common/utils';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ContentBlock } from '@modelcontextprotocol/sdk/types.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ContentBlock } from '@modelcontextprotocol/sdk/types.js';
 import z from 'zod';
 import { loadDocs, searchDocs } from '../utils/docs.js';
 import { McpRunToolEvent } from './analytics.js';
@@ -108,8 +108,9 @@ export async function defineDocsTool(server: McpServer, projectRoot?: string) {
         results
           .map((r) => {
             let summary = `### ${r.doc.title}\n**FilePath**: ${r.file}\n`;
-            if (r.doc.description)
+            if (r.doc.description) {
               summary += `**Description**: ${r.doc.description}\n`;
+            }
             return summary;
           })
           .join('\n') +

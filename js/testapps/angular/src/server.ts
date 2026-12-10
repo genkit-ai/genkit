@@ -20,8 +20,9 @@ import {
   isMainModule,
   writeResponseToNodeResponse,
 } from '@angular/ssr/node';
-import { expressHandler } from '@genkit-ai/express';
 import express from 'express';
+import { actionHandler } from 'genkit/http';
+import { toNodeHandler } from 'genkit/http/node';
 import { join } from 'node:path';
 import { suggestMenu } from './genkit/menu';
 
@@ -30,12 +31,12 @@ const browserDistFolder = join(import.meta.dirname, '../browser');
 const app = express();
 const angularApp = new AngularNodeAppEngine();
 
-// Parse JSON bodies for the API route
-app.use(express.json());
-
-// Genkit flow API endpoint
-// Cast needed: expressHandler types target Express v4, Angular CLI v20 uses Express v5
-app.post('/api/menu', expressHandler(suggestMenu) as any);
+// Genkit flow API endpoint. Public because it's a demo; pass a
+// contextProvider instead to require auth.
+app.post(
+  '/api/menu',
+  toNodeHandler(actionHandler(suggestMenu, { public: true }))
+);
 
 /**
  * Serve static files from /browser

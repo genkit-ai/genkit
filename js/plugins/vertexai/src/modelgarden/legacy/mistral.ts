@@ -30,10 +30,8 @@ import {
   type UserMessage,
 } from '@mistralai/mistralai-gcp/models/components/index.js';
 import {
-  GenerationCommonConfigSchema,
   z,
   type GenerateRequest,
-  type Genkit,
   type MessageData,
   type ModelReference,
   type ModelResponseData,
@@ -41,34 +39,56 @@ import {
   type Role,
   type ToolRequestPart,
 } from 'genkit';
-import {
-  GenerationCommonConfigDescriptions,
-  modelRef,
-  type ModelAction,
-} from 'genkit/model';
+import { modelRef, type ModelAction } from 'genkit/model';
+import { model as createModel } from 'genkit/plugin';
 import { getGenkitClientHeader } from '../../common/index.js';
 
 /**
  * See https://docs.mistral.ai/api/#tag/chat/operation/chat_completion_v1_chat_completions_post
  * @deprecated
  */
-export const MistralConfigSchema = GenerationCommonConfigSchema.extend({
+export const MistralConfigSchema = z.looseObject({
   // TODO: Update this with all the parameters in
   // https://docs.mistral.ai/api/#tag/chat/operation/chat_completion_v1_chat_completions_post.
-  location: z.string().optional(),
+  version: z
+    .string()
+    .describe('A specific model version to call instead of the selected model.')
+    .optional(),
+  temperature: z
+    .number()
+    .describe(
+      'Controls the degree of randomness in token selection. A lower value is ' +
+        'good for a more predictable response. A higher value leads to more ' +
+        'diverse or unexpected results.'
+    )
+    .optional(),
+  maxOutputTokens: z
+    .number()
+    .describe('The maximum number of tokens to include in the response.')
+    .optional(),
   topP: z
     .number()
     .describe(
-      GenerationCommonConfigDescriptions.topP + ' The default value is 1.'
+      'Decides how many possible words to consider. A higher value means ' +
+        'that the model looks at more possible words, even the less likely ' +
+        'ones, which makes the generated text more diverse. The default value is 1.'
     )
     .optional(),
+  stopSequences: z
+    .array(z.string())
+    .max(5)
+    .describe(
+      'Set of character sequences (up to 5) that will stop output generation.'
+    )
+    .optional(),
+  location: z.string().optional(),
 });
 
 /**
  * @deprecated
  */
 export const mistralLarge = modelRef({
-  name: 'vertexai/mistral-large',
+  name: 'vertexAIModelGarden/mistral-large',
   info: {
     label: 'Vertex AI Model Garden - Mistral Large',
     versions: ['mistral-large-2411', 'mistral-large-2407'],
@@ -87,7 +107,7 @@ export const mistralLarge = modelRef({
  * @deprecated
  */
 export const mistralNemo = modelRef({
-  name: 'vertexai/mistral-nemo',
+  name: 'vertexAIModelGarden/mistral-nemo',
   info: {
     label: 'Vertex AI Model Garden - Mistral Nemo',
     versions: ['mistral-nemo-2407'],
@@ -106,7 +126,7 @@ export const mistralNemo = modelRef({
  * @deprecated
  */
 export const codestral = modelRef({
-  name: 'vertexai/codestral',
+  name: 'vertexAIModelGarden/codestral',
   info: {
     label: 'Vertex AI Model Garden - Codestral',
     versions: ['codestral-2405'],
@@ -342,18 +362,12 @@ export function fromMistralResponse(
       inputTokens: response.usage.promptTokens,
       outputTokens: response.usage.completionTokens,
     },
-    custom: {
-      id: response.id,
-      model: response.model,
-      created: response.created,
-    },
     raw: response, // Include the raw response for debugging or additional context
   };
 }
 
 /** @deprecated */
 export function mistralModel(
-  ai: Genkit,
   modelName: string,
   projectId: string,
   region: string
@@ -365,7 +379,7 @@ export function mistralModel(
     throw new Error(`Unsupported Mistral model name ${modelName}`);
   }
 
-  return ai.defineModel(
+  return createModel(
     {
       name: model.name,
       label: model.info?.label,
@@ -373,13 +387,13 @@ export function mistralModel(
       supports: model.info?.supports,
       versions: model.info?.versions,
     },
-    async (input, sendChunk) => {
+    async (input, { streamingRequested, sendChunk }) => {
       const client = getClient(input.config?.location || region);
 
       const versionedModel =
         input.config?.version ?? model.info?.versions?.[0] ?? model.name;
 
-      if (!sendChunk) {
+      if (!streamingRequested) {
         const mistralRequest = toMistralRequest(versionedModel, input);
 
         const response = await client.chat.complete(mistralRequest, {
@@ -450,10 +464,7 @@ function createClientFactory(projectId: string) {
 }
 
 type MistralMessage =
-  | AssistantMessage
-  | ToolMessage
-  | SystemMessage
-  | UserMessage;
+  AssistantMessage | ToolMessage | SystemMessage | UserMessage;
 
 // Helper function to validate tool calls and responses match
 function validateToolSequence(messages: MistralMessage[]) {

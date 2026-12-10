@@ -20,9 +20,10 @@ import {
   modelActionMetadata,
   ModelReference,
   z,
+  type GenkitSchema,
 } from 'genkit';
 import { logger } from 'genkit/logging';
-import { ResolvableAction, type GenkitPluginV2 } from 'genkit/plugin';
+import { ResolvableAction, type GenkitPluginInstance } from 'genkit/plugin';
 import { ActionType } from 'genkit/registry';
 import OpenAI from 'openai';
 import {
@@ -88,7 +89,7 @@ const listActions = async (client: OpenAI): Promise<ActionMetadata[]> => {
   );
 };
 
-export function xAIPlugin(options?: XAIPluginOptions): GenkitPluginV2 {
+export function xAIPlugin(options?: XAIPluginOptions): GenkitPluginInstance {
   const apiKey = options?.apiKey ?? process.env.XAI_API_KEY;
   if (!apiKey) {
     throw new GenkitError({
@@ -134,7 +135,7 @@ export function xAIPlugin(options?: XAIPluginOptions): GenkitPluginV2 {
 }
 
 export type XAIPlugin = {
-  (params?: XAIPluginOptions): GenkitPluginV2;
+  (params?: XAIPluginOptions): GenkitPluginInstance;
   model(
     name: keyof typeof SUPPORTED_LANGUAGE_MODELS,
     config?: z.infer<typeof XaiChatCompletionConfigSchema>
@@ -143,10 +144,10 @@ export type XAIPlugin = {
     name: keyof typeof SUPPORTED_IMAGE_MODELS,
     config?: z.infer<typeof ImageGenerationCommonConfigSchema>
   ): ModelReference<typeof ImageGenerationCommonConfigSchema>;
-  model(name: string, config?: any): ModelReference<z.ZodTypeAny>;
+  model(name: string, config?: any): ModelReference<GenkitSchema>;
 };
 
-const model = ((name: string, config?: any): ModelReference<z.ZodTypeAny> => {
+const model = ((name: string, config?: any): ModelReference<GenkitSchema> => {
   if (name.includes('image')) {
     return xaiImageModelRef({
       name,

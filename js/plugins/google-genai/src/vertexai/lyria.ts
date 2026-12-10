@@ -17,6 +17,7 @@
 import {
   ActionMetadata,
   GenerateRequest,
+  GenerateResponseData,
   modelActionMetadata,
   modelRef,
   ModelReference,
@@ -24,6 +25,7 @@ import {
 } from 'genkit';
 import { ModelAction, ModelInfo } from 'genkit/model';
 import { model as pluginModel } from 'genkit/plugin';
+import type { InferOutput } from 'genkit/schema';
 import {
   ensureToolIds,
   fromInteractionSync,
@@ -39,9 +41,12 @@ import { ClientOptions, Model, VertexPluginOptions } from './types.js';
 import {
   calculateRequestOptions,
   checkModelName,
+  DEFAULT_NAMESPACE,
   extractVersion,
   shouldUseLegacyEndpoint,
   toInteractionsClientOptions,
+  type PluginNamespace,
+  type RequestClientOptions,
 } from './utils.js';
 
 export const LyriaConfigSchema = z
@@ -73,7 +78,7 @@ export const LyriaConfigSchema = z
   })
   .passthrough();
 export type LyriaConfigSchemaType = typeof LyriaConfigSchema;
-export type LyriaConfig = z.infer<LyriaConfigSchemaType>;
+export type LyriaConfig = InferOutput<LyriaConfigSchemaType>;
 
 export const Lyria3ConfigSchema = z
   .object({
@@ -92,32 +97,19 @@ export const Lyria3ConfigSchema = z
   })
   .passthrough();
 export type Lyria3ConfigSchemaType = typeof Lyria3ConfigSchema;
-export type Lyria3Config = z.infer<Lyria3ConfigSchemaType>;
+export type Lyria3Config = InferOutput<Lyria3ConfigSchemaType>;
 
 type ConfigSchemaType = LyriaConfigSchemaType | Lyria3ConfigSchemaType;
-type ConfigSchema = z.infer<ConfigSchemaType>;
-
-function isLegacyLyriaRequest(
-  request: GenerateRequest<ConfigSchemaType>,
-  name: string
-): request is GenerateRequest<LyriaConfigSchemaType> {
-  return shouldUseLegacyEndpoint(name);
-}
-
-function isLyria3Request(
-  request: GenerateRequest<ConfigSchemaType>,
-  name: string
-): request is GenerateRequest<Lyria3ConfigSchemaType> {
-  return !shouldUseLegacyEndpoint(name);
-}
+type ConfigSchema = InferOutput<ConfigSchemaType>;
 
 function commonRef(
   name: string,
   info?: ModelInfo,
   configSchema: ConfigSchemaType = Lyria3ConfigSchema
 ): ModelReference<ConfigSchemaType> {
+  // `model()` re-creates known refs under the requested namespace.
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${DEFAULT_NAMESPACE}/${name}`,
     configSchema,
     info: info ?? {
       supports: {
@@ -187,27 +179,37 @@ export function isLyriaModelName(value?: string): value is LyriaModelName {
 
 export function model(
   version: string,
-  config: ConfigSchema = {}
+  config: ConfigSchema = {},
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelReference<ConfigSchemaType> {
   const name = checkModelName(version);
 
   if (isKnownKey(name, ALL_MODELS)) {
-    return ALL_MODELS[name].withConfig(config);
+    const known = ALL_MODELS[name];
+    return modelRef({
+      name: `${namespace}/${name}`,
+      config,
+      configSchema: known.configSchema,
+      info: known.info,
+    });
   }
 
   return modelRef({
-    name: `vertexai/${name}`,
+    name: `${namespace}/${name}`,
     config,
     configSchema: Lyria3ConfigSchema,
     info: { ...GENERIC_MODEL.info },
   });
 }
 
-export function listActions(models: Model[]): ActionMetadata[] {
+export function listActions(
+  models: Model[],
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
+): ActionMetadata[] {
   return models
     .filter((m: Model) => isLyriaModelName(m.name))
     .map((m: Model) => {
-      const ref = model(m.name);
+      const ref = model(m.name, {}, namespace);
       return modelActionMetadata({
         name: ref.name,
         info: ref.info,
@@ -218,19 +220,21 @@ export function listActions(models: Model[]): ActionMetadata[] {
 
 export function listKnownModels(
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ) {
   return Object.keys(ALL_MODELS).map((name: string) =>
-    defineModel(name, clientOptions, pluginOptions)
+    defineModel(name, clientOptions, pluginOptions, namespace)
   );
 }
 
 export function defineModel(
   name: string,
   clientOptions: ClientOptions,
-  pluginOptions?: VertexPluginOptions
+  pluginOptions?: VertexPluginOptions,
+  namespace: PluginNamespace = DEFAULT_NAMESPACE
 ): ModelAction<ConfigSchemaType> {
-  const ref = model(name);
+  const ref = model(name, {}, namespace);
 
   return pluginModel(
     {
@@ -243,53 +247,76 @@ export function defineModel(
         { ...clientOptions, signal: abortSignal },
         request.config
       );
-      if (isLegacyLyriaRequest(request, name)) {
-        const lyriaPredictRequest = toLyriaPredictRequest(request);
-
-        const response = await lyriaPredict(
-          extractVersion(ref),
-          lyriaPredictRequest,
+      // Dispatch on the model name rather than narrowing `request`: the two
+      // config types are loose objects with all-optional fields, so TS treats
+      // them as mutually assignable and a type guard can't tell them apart.
+      // The model name determines which config schema applies, so narrowing
+      // the request's config type here is safe.
+      if (shouldUseLegacyEndpoint(name)) {
+        return generateLegacyLyria(
+          ref,
+          request as GenerateRequest<LyriaConfigSchemaType>,
           clientOpt
         );
-
-        if (!response.predictions || response.predictions.length == 0) {
-          throw new Error(
-            'Model returned no predictions. Possibly due to content filters.'
-          );
-        }
-
-        return fromLyriaResponse(response, request);
-      } else if (isLyria3Request(request, name)) {
-        const messages = [...request.messages];
-        if (messages.length === 0) throw new Error('No messages provided');
-
-        const req: CreateInteractionRequest = {
-          model: extractVersion(ref),
-          input: toInteractionSteps(ensureToolIds(messages)),
-          // Nothing by default: the server returns the lyrics, caption and
-          // audio. An audio entry without a `bit_rate` is rejected here
-          // with a 400 ("bit_rate must be positive", seen live Oct 2026),
-          // although the Gemini API accepts it.
-          response_format: toInteractionResponseFormat({
-            modalities: request.config?.responseModalities,
-          }),
-        };
-
-        // Lyria 3 is only on global: a defaulted location becomes global.
-        const response = await createInteraction(
-          req,
-          toInteractionsClientOptions(clientOpt)
-        );
-
-        return withBasicUsageStats(
-          fromInteractionSync(response),
-          request.messages
-        );
-      } else {
-        throw new Error(`Unsupported model config schema for ${name}`);
       }
+      return generateLyria3(
+        ref,
+        request as GenerateRequest<Lyria3ConfigSchemaType>,
+        clientOpt
+      );
     }
   );
+}
+
+async function generateLegacyLyria(
+  ref: ModelReference<ConfigSchemaType>,
+  request: GenerateRequest<LyriaConfigSchemaType>,
+  clientOpt: RequestClientOptions
+): Promise<GenerateResponseData> {
+  const lyriaPredictRequest = toLyriaPredictRequest(request);
+
+  const response = await lyriaPredict(
+    extractVersion(ref),
+    lyriaPredictRequest,
+    clientOpt
+  );
+
+  if (!response.predictions || response.predictions.length == 0) {
+    throw new Error(
+      'Model returned no predictions. Possibly due to content filters.'
+    );
+  }
+
+  return fromLyriaResponse(response, request);
+}
+
+async function generateLyria3(
+  ref: ModelReference<ConfigSchemaType>,
+  request: GenerateRequest<Lyria3ConfigSchemaType>,
+  clientOpt: RequestClientOptions
+): Promise<GenerateResponseData> {
+  const messages = [...request.messages];
+  if (messages.length === 0) throw new Error('No messages provided');
+
+  const req: CreateInteractionRequest = {
+    model: extractVersion(ref),
+    input: toInteractionSteps(ensureToolIds(messages)),
+    // Nothing by default: the server returns the lyrics, caption and
+    // audio. An audio entry without a `bit_rate` is rejected here
+    // with a 400 ("bit_rate must be positive", seen live Oct 2026),
+    // although the Gemini API accepts it.
+    response_format: toInteractionResponseFormat({
+      modalities: request.config?.responseModalities,
+    }),
+  };
+
+  // Lyria 3 is only on global: a defaulted location becomes global.
+  const response = await createInteraction(
+    req,
+    toInteractionsClientOptions(clientOpt)
+  );
+
+  return withBasicUsageStats(fromInteractionSync(response), request.messages);
 }
 
 export const TEST_ONLY = {

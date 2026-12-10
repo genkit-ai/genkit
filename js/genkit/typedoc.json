@@ -3,11 +3,12 @@
     "src/index.ts",
     "src/beta.ts",
     "src/client/index.ts",
+    "src/http.ts",
     "src/model.ts",
     "src/tool.ts",
-    "src/retriever.ts",
-    "src/reranker.ts",
     "src/context.ts",
+    "src/http-node.ts",
+    "src/beta-http.ts",
     "src/plugin.ts",
     "src/middleware.ts",
     "src/registry.ts",
@@ -15,7 +16,6 @@
     "src/logging.ts",
     "src/schema.ts",
     "src/embedder.ts",
-    "src/evaluator.ts",
     "src/extract.ts",
     "src/testing.ts"
   ]

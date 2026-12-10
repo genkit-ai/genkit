@@ -2,6 +2,23 @@
 
 We'd love to accept your patches and contributions to this project.
 
+> [!IMPORTANT]
+> **Discuss your change in an issue before you open a pull request.** We
+> automatically close unsolicited pull requests. Before you start work on any
+> change, including small fixes:
+>
+> 1. Find an open issue that covers your change, or create one in the
+>    repository you're contributing to. Say that you'd like to work on it.
+> 2. Wait for a maintainer to reply in the issue, confirm that you can work on
+>    it, and agree on the approach.
+> 3. Link the issue in your pull request description with a
+>    [closing keyword](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword),
+>    for example `Fixes #123`. If the issue and the pull request are in
+>    different repositories, add the repository name, as in
+>    `Fixes genkit-ai/genkit#123`.
+>
+> If we closed your pull request, follow these steps and then open a new one.
+
 ## Before you begin
 
 ### Sign our Contributor License Agreement
@@ -134,34 +151,6 @@ genkit start -- tsx --watch src/index.ts
 
 Point your browser to http://localhost:4000
 
-### Run an evaluation
-
-We'll be using the `pdfQA` flow for our example.
-
-To start, let's make sure we have some context to pull from the vector store.
-
-1. Start the Developer UI
-
-```
-cd js/testapps/evals
-genkit start -- pnpm genkit:dev
-```
-
-2. Click on the `indexPdf` flow in the left nav.
-3. Input paths to pdfs you want to index. There's one checked into the directory:
-
-```
-"./docs/cat-handbook.pdf"
-```
-
-4. Run an evaluation on a sample dataset checked into the testapp
-
-```
-genkit eval:flow pdfQA --input ./data/cat_adoption_questions.json
-```
-
-5. Go to the **Evaluations** tab in the Developer UI to view the evaluation results.
-
 ## Code it
 
 FYI: `js` and `genkit-tools` are in two separate workspaces.
@@ -221,7 +210,7 @@ cd js && pnpm build && pnpm typedoc-html && open api-refs-js/index.html
 
     Examples:
 
-    - `feat(js/ai): add support for custom tool output handlers`
+    - `feat(js/genkit): add support for custom tool output handlers`
     - `fix(go/plugins/googlegenai): default ResponseModalities for image models`
     - `chore(global): update root formatting configuration`
 
@@ -239,7 +228,7 @@ cd js && pnpm build && pnpm typedoc-html && open api-refs-js/index.html
     - `chore`: Changes to the build process or auxiliary tools and libraries that don't modify source or test files
     - `revert`: Reverts a previous commit
 
-4.  **Open a Pull Request**: Submit your pull request to the `main` branch. Provide a clear description of the changes and link to any related issues.
+4.  **Open a Pull Request**: Submit your pull request to the `main` branch. Provide a clear description of the changes and link the issue where a maintainer agreed to the change, for example `Fixes #123`.
 
 ## Pull Request Guidelines
 

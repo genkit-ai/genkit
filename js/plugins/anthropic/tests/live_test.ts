@@ -59,51 +59,53 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     assert.ok(result.text.toLowerCase().includes('hello'));
   });
 
-  it('should return structured output matching the schema', async () => {
-    const ai = genkit({
-      plugins: [anthropic({ apiKey: API_KEY, apiVersion: 'beta' })],
-    });
+  for (const apiVersion of ['stable', 'beta'] as const) {
+    it(`should return structured output matching the schema (${apiVersion})`, async () => {
+      const ai = genkit({
+        plugins: [anthropic({ apiKey: API_KEY, apiVersion })],
+      });
 
-    const schema = z.object({
-      name: z.string(),
-      age: z.number(),
-      city: z.string(),
-      isStudent: z.boolean(),
-      isEmployee: z.boolean(),
-      isRetired: z.boolean(),
-      isUnemployed: z.boolean(),
-      isDisabled: z.boolean(),
-    });
+      const schema = z.object({
+        name: z.string(),
+        age: z.number(),
+        city: z.string(),
+        isStudent: z.boolean(),
+        isEmployee: z.boolean(),
+        isRetired: z.boolean(),
+        isUnemployed: z.boolean(),
+        isDisabled: z.boolean(),
+      });
 
-    const result = await ai.generate({
-      model: 'anthropic/claude-sonnet-4-5',
-      prompt:
-        'Generate a fictional person with name "Alice", age 30, and city "New York". Return only the JSON.',
-      output: { schema, format: 'json', constrained: true },
-    });
+      const result = await ai.generate({
+        model: 'anthropic/claude-sonnet-5-5',
+        prompt:
+          'Generate a fictional person with name "Alice", age 30, and city "New York". Return only the JSON.',
+        output: { schema, format: 'json', constrained: true },
+      });
 
-    const parsed = result.output;
-    assert.ok(parsed, 'Should have parsed output');
-    assert.deepStrictEqual(
-      { name: parsed.name, age: parsed.age, city: parsed.city },
-      { name: 'Alice', age: 30, city: 'New York' }
-    );
-
-    // Check that boolean fields are present and are actually booleans
-    for (const key of [
-      'isStudent',
-      'isEmployee',
-      'isRetired',
-      'isUnemployed',
-      'isDisabled',
-    ]) {
-      assert.strictEqual(
-        typeof parsed[key],
-        'boolean',
-        `Field ${key} should be a boolean but got: ${typeof parsed[key]}`
+      const parsed = result.output;
+      assert.ok(parsed, 'Should have parsed output');
+      assert.deepStrictEqual(
+        { name: parsed.name, age: parsed.age, city: parsed.city },
+        { name: 'Alice', age: 30, city: 'New York' }
       );
-    }
-  });
+
+      // Check that boolean fields are present and are actually booleans
+      for (const key of [
+        'isStudent',
+        'isEmployee',
+        'isRetired',
+        'isUnemployed',
+        'isDisabled',
+      ]) {
+        assert.strictEqual(
+          typeof parsed[key],
+          'boolean',
+          `Field ${key} should be a boolean but got: ${typeof parsed[key]}`
+        );
+      }
+    });
+  }
 
   it('should return citations from a plain text document', async () => {
     const ai = genkit({
@@ -111,7 +113,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     });
 
     const result = await ai.generate({
-      model: anthropic.model('claude-sonnet-4-5'),
+      model: anthropic.model('claude-sonnet-5-5'),
       messages: [
         {
           role: 'user',
@@ -170,7 +172,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     const streamedChunks: string[] = [];
 
     const result = await ai.generate({
-      model: anthropic.model('claude-sonnet-4-5'),
+      model: anthropic.model('claude-sonnet-5-5'),
       messages: [
         {
           role: 'user',
@@ -187,7 +189,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
           ],
         },
       ],
-      streamingCallback: (chunk) => {
+      onChunk: (chunk) => {
         if (chunk.text) {
           streamedChunks.push(chunk.text);
         }
@@ -218,7 +220,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     });
 
     const result = await ai.generate({
-      model: anthropic.model('claude-sonnet-4-5'),
+      model: anthropic.model('claude-sonnet-5-5'),
       messages: [
         {
           role: 'user',
@@ -270,7 +272,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     });
 
     const result = await ai.generate({
-      model: anthropic.model('claude-sonnet-4-5'),
+      model: anthropic.model('claude-sonnet-5-5'),
       messages: [
         {
           role: 'user',
@@ -363,7 +365,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     });
 
     const result = await ai.generate({
-      model: anthropic.model('claude-sonnet-4-5'),
+      model: anthropic.model('claude-sonnet-5-5'),
       messages: [
         {
           role: 'user',
@@ -469,60 +471,54 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
     }
   });
 
-  it('should throw descriptive error for invalid image media types in document content', async () => {
+  it('should report descriptive error for invalid image media types in document content', async () => {
     const ai = genkit({
       plugins: [anthropic({ apiKey: API_KEY, apiVersion: 'beta' })],
     });
 
-    // Test that invalid media type throws descriptive error
-    await assert.rejects(
-      async () => {
-        await ai.generate({
-          model: anthropic.model('claude-sonnet-4-5'),
-          messages: [
-            {
-              role: 'user',
-              content: [
-                anthropicDocument({
-                  source: {
-                    type: 'content',
-                    content: [
-                      {
-                        type: 'image',
-                        source: {
-                          type: 'base64',
-                          mediaType: 'image/bmp', // Invalid - not supported
-                          data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-                        },
-                      },
-                    ],
+    const res = await ai.generate({
+      model: anthropic.model('claude-sonnet-5-5'),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            anthropicDocument({
+              source: {
+                type: 'content',
+                content: [
+                  {
+                    type: 'image',
+                    source: {
+                      type: 'base64',
+                      mediaType: 'image/bmp', // Invalid - not supported
+                      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+                    },
                   },
-                  citations: { enabled: true },
-                }),
-                { text: 'What is in this image?' },
-              ],
-            },
+                ],
+              },
+              citations: { enabled: true },
+            }),
+            { text: 'What is in this image?' },
           ],
-        });
-      },
-      (error: Error) => {
-        assert.ok(
-          error.message.includes('Unsupported image media type'),
-          'Error should mention unsupported media type'
-        );
-        assert.ok(
-          error.message.includes('image/bmp'),
-          'Error should include the invalid media type'
-        );
-        assert.ok(
-          error.message.includes('image/jpeg') ||
-            error.message.includes('image/png') ||
-            error.message.includes('image/gif') ||
-            error.message.includes('image/webp'),
-          'Error should include supported types'
-        );
-        return true;
-      }
+        },
+      ],
+    });
+    assert.strictEqual(res.finishReason, 'failed');
+    const message = res.error?.message ?? '';
+    assert.ok(
+      message.includes('Unsupported image media type'),
+      'Error should mention unsupported media type'
+    );
+    assert.ok(
+      message.includes('image/bmp'),
+      'Error should include the invalid media type'
+    );
+    assert.ok(
+      message.includes('image/jpeg') ||
+        message.includes('image/png') ||
+        message.includes('image/gif') ||
+        message.includes('image/webp'),
+      'Error should include supported types'
     );
   });
 
@@ -537,7 +533,7 @@ describe('Live Anthropic API Tests', { skip: !API_KEY }, () => {
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
     const result = await ai.generate({
-      model: anthropic.model('claude-sonnet-4-5'),
+      model: anthropic.model('claude-sonnet-5-5'),
       messages: [
         {
           role: 'user',
