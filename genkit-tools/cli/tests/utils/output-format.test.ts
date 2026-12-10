@@ -124,12 +124,17 @@ describe('output-format', () => {
       expect(projectFields(record, [])).toBe(record);
     });
 
-    it('returns non-plain values (primitives, null, built-in instances, nested arrays) unchanged', () => {
-      const date = new Date('2026-01-01T00:00:00.000Z');
-      expect(projectFields('raw', ['id'])).toBe('raw');
-      expect(projectFields(null, ['id'])).toBeNull();
-      expect(projectFields(date, ['id'])).toBe(date);
-      expect(projectFields([[1, 2]], ['0'])).toEqual([[1, 2]]);
+    it.each([
+      { name: 'primitive string', value: 'raw', fields: ['id'] },
+      { name: 'null', value: null, fields: ['id'] },
+      {
+        name: 'Date instance',
+        value: new Date('2026-01-01T00:00:00.000Z'),
+        fields: ['id'],
+      },
+      { name: 'nested array', value: [[1, 2]], fields: ['0'] },
+    ])('returns non-plain value ($name) unchanged', ({ value, fields }) => {
+      expect(projectFields(value, fields)).toEqual(value);
     });
   });
 
@@ -201,16 +206,16 @@ describe('output-format', () => {
     it('leaves json and fields undefined when omitted', async () => {
       const { cmd, getOpts } = createTestCommand();
       await cmd.parseAsync(['node', 'sample']);
-      expect(getOpts()?.json).toBeUndefined();
-      expect(getOpts()?.fields).toBeUndefined();
+      expect(getOpts()).toEqual({});
     });
 
     it('does not consume positional arguments placed after boolean --json', async () => {
       const { cmd, getArg, getOpts } = createTestCommand();
       await cmd.parseAsync(['node', 'sample', '--json', 'myTarget']);
-      expect(getArg()).toBe('myTarget');
-      expect(getOpts()?.json).toBe(true);
-      expect(getOpts()?.fields).toBeUndefined();
+      expect({ arg: getArg(), opts: getOpts() }).toEqual({
+        arg: 'myTarget',
+        opts: { json: true },
+      });
     });
 
     it('parses comma-separated --fields when combined with --json', async () => {
@@ -223,9 +228,10 @@ describe('output-format', () => {
         'id,name',
         'myTarget',
       ]);
-      expect(getArg()).toBe('myTarget');
-      expect(getOpts()?.json).toBe(true);
-      expect(getOpts()?.fields).toEqual(['id', 'name']);
+      expect({ arg: getArg(), opts: getOpts() }).toEqual({
+        arg: 'myTarget',
+        opts: { json: true, fields: ['id', 'name'] },
+      });
     });
 
     it('rejects --fields without --json before running the action', async () => {
@@ -264,11 +270,25 @@ describe('output-format', () => {
       expect(helpOutput).toContain('  id, name');
     });
 
-    it('omits --fields and JSON FIELDS help section when fields list is empty', async () => {
-      let receivedOpts: JsonOutputOptions | undefined;
+    it('omits --fields and JSON FIELDS help section when fields list is empty', () => {
       const outLines: string[] = [];
-      const cmd = new Command('sample').exitOverride().configureOutput({
+      const cmd = new Command('sample').configureOutput({
         writeOut: (str) => outLines.push(str),
+        writeErr: () => {},
+      });
+      addJsonOutputOption(cmd, []);
+
+      cmd.outputHelp();
+      const helpOutput = outLines.join('');
+      expect(helpOutput).toContain('--json');
+      expect(helpOutput).not.toContain('--fields');
+      expect(helpOutput).not.toContain('JSON FIELDS');
+    });
+
+    it('still parses boolean --json when fields list is empty', async () => {
+      let receivedOpts: JsonOutputOptions | undefined;
+      const cmd = new Command('sample').exitOverride().configureOutput({
+        writeOut: () => {},
         writeErr: () => {},
       });
       addJsonOutputOption(cmd, []);
@@ -276,14 +296,8 @@ describe('output-format', () => {
         receivedOpts = opts;
       });
 
-      cmd.outputHelp();
-      const helpOutput = outLines.join('');
-      expect(helpOutput).toContain('--json');
-      expect(helpOutput).not.toContain('--fields');
-      expect(helpOutput).not.toContain('JSON FIELDS');
-
       await cmd.parseAsync(['node', 'sample', '--json']);
-      expect(receivedOpts?.json).toBe(true);
+      expect(receivedOpts).toEqual({ json: true });
     });
 
     it('pins --json and --fields to FLAGS even after optionsGroup("Experimental Flags")', () => {
@@ -292,13 +306,13 @@ describe('output-format', () => {
         .option('--experimental-foo', 'Experimental option');
       addJsonOutputOption(cmd, ['id', 'name']);
 
-      const jsonOpt = cmd.options.find((o) => o.long === '--json');
-      const fieldsOpt = cmd.options.find((o) => o.long === '--fields');
-      const expOpt = cmd.options.find((o) => o.long === '--experimental-foo');
-
-      expect(jsonOpt?.helpGroupHeading).toBe('FLAGS');
-      expect(fieldsOpt?.helpGroupHeading).toBe('FLAGS');
-      expect(expOpt?.helpGroupHeading).toBe('Experimental Flags');
+      expect(
+        Object.fromEntries(cmd.options.map((o) => [o.long, o.helpGroupHeading]))
+      ).toEqual({
+        '--experimental-foo': 'Experimental Flags',
+        '--json': 'FLAGS',
+        '--fields': 'FLAGS',
+      });
     });
   });
 });
