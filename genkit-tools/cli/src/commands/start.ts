@@ -91,6 +91,15 @@ export const start = new Command('start')
   )
   .addHelpText(
     'after',
+    formatHelpSection('RUNTIME', [
+      'Pass `-- <command...>` to launch your app runtime automatically alongside',
+      'the Developer UI (e.g. `-- npx tsx src/index.ts`, `-- go run .`, or',
+      '`-- uv run main.py`). Omit `--` to start only the Dev UI and attach an',
+      'app runtime separately.',
+    ])
+  )
+  .addHelpText(
+    'after',
     formatHelpSection('EXAMPLES', [
       '$ genkit start -- npm run dev',
       '$ genkit start -o -- go run .',
