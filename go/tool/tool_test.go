@@ -55,8 +55,9 @@ func TestInterrupt_CarriesData(t *testing.T) {
 
 // TestInterrupt_BareAndNonObject pins the two edges of the payload contract: a
 // nil (or nil map) is a bare interrupt with no data, and a value that is not
-// a JSON object is refused at the raise site with a plain error, so it never
-// reaches a reader as an interrupt with its payload silently dropped.
+// a JSON object is refused at the raise site with a hard tool failure (Fail),
+// so it stops the loop rather than returning to the model or silently dropping
+// its payload.
 func TestInterrupt_BareAndNonObject(t *testing.T) {
 	for name, data := range map[string]any{"nil": nil, "nil map": map[string]any(nil)} {
 		t.Run(name, func(t *testing.T) {
@@ -77,7 +78,10 @@ func TestInterrupt_BareAndNonObject(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			err := Interrupt(context.Background(), data)
 			if genkit.IsInterruptError(err) {
-				t.Fatalf("Interrupt(%v) raised an interrupt, want a plain error", data)
+				t.Fatalf("Interrupt(%v) raised an interrupt, want a hard failure", data)
+			}
+			if !IsFailError(err) {
+				t.Errorf("IsFailError(Interrupt(%v)) = false, want true", data)
 			}
 			if err == nil || !strings.Contains(err.Error(), "JSON object") {
 				t.Errorf("Interrupt(%v) = %v, want an error naming the JSON object constraint", data, err)

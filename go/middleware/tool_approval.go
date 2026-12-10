@@ -176,7 +176,7 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 			return next(ctx, params)
 		}
 		logger.Debug(ctx, "tool denied on resume", "tool", name)
-		return nil, errors.New(callerDeniedMessage(resume.Reason))
+		return deniedResponse(callerDeniedMessage(resume.Reason)), nil
 	}
 
 	interrupt := map[string]any{"message": "Tool not in approved list: " + name}
@@ -193,7 +193,7 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 			case verdictAllow:
 				return next(ctx, params)
 			case verdictDeny:
-				return nil, errors.New(deniedMessage)
+				return deniedResponse(deniedMessage), nil
 			case verdictAsk:
 				interrupt = map[string]any{"message": "Approval judge asked to confirm tool: " + name, "judge": verdictAsk}
 			}
@@ -204,6 +204,16 @@ func (t *ToolApproval) wrapTool(ctx context.Context, params *genkit.ToolParams, 
 	// short-circuits the tool to the tool itself in traces.
 	logger.Debug(ctx, "tool held for approval", "tool", name)
 	return nil, tool.Interrupt(ctx, interrupt)
+}
+
+// deniedResponse builds a tool error response in the shape [genkit.Part.IsToolError]
+// recognizes so approval denials always answer the model instead of failing the
+// loop, even when [genkit.WithFailOnToolError] is enabled.
+func deniedResponse(msg string) *genkit.MultipartToolResponse {
+	return &genkit.MultipartToolResponse{
+		Output:   map[string]any{"error": msg},
+		Metadata: map[string]any{"isError": true},
+	}
 }
 
 // toolHints reads [tool.Hints] from def.Metadata[tool.HintsMetadataKey],
